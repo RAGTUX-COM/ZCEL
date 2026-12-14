@@ -273,10 +273,29 @@ impl Workbook {
             .when_some(style.shown_fill().map(super::styling::color), |d, fill| {
                 d.bg(fill)
             })
-            .when(pointed, |d| d.bg(colors::point_bg()));
+            .when(pointed, |d| d.bg(colors::point_bg()))
+            .when_some(
+                style
+                    .gradient
+                    .filter(|_| !pointed)
+                    .map(zcel_core::GradientFill::gradient),
+                |d, gradient| {
+                    d.child(
+                        gpui::canvas(
+                            |_, _, _| (),
+                            move |bounds, (), window, _| {
+                                styling::paint_gradient(gradient, bounds, window);
+                            },
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                },
+            );
         // Its gridlines, one device pixel on its right and bottom edge
         // as for single cells, which a fill covers.
-        let gridlines = (style.shown_fill().is_none() && self.state.show_gridlines()).then(|| {
+        let filled = style.shown_fill().is_some() || style.gradient.is_some();
+        let gridlines = (!filled && self.state.show_gridlines()).then(|| {
             let line = || div().absolute().bg(colors::grid_line());
             [
                 line().top_0().right_0().w(px(hairline)).h_full(),

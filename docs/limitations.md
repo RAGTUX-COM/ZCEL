@@ -39,25 +39,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (`<f t="dataTable">` with its input cells) is saved as its values
   alone, so Excel no longer recalculates it, and "Automatic except for
   data tables" (`calcMode="autoNoTable"`) is saved as automatic.
-- **Data-loss risk: named cell styles.** A cell in a style such as Good,
-  Heading 1 or one of your own keeps its look as direct formatting and
-  is saved in the Normal style (`xfId="0"`). The styles themselves stay
-  in the file, but Excel's Cell Styles list no longer shows the cells as
-  theirs, and changing a style no longer changes them.
-- **Data-loss risk: cell formats zcel has no field for.** Center Across
-  Selection is saved as Center and Fill alignment as General; a
-  right-to-left or left-to-right reading order is dropped; a single or
-  double accounting underline is saved as a single or double underline;
-  a superscript or subscript set on a whole cell is dropped; and a
-  gradient fill is saved as no fill.
-- **Data-loss risk: cell checkboxes.** A cell made a checkbox by Insert >
-  Checkbox (the `xfComplement` extension of its cell format) is saved as
-  a plain TRUE or FALSE.
 - **Data-loss risk: an advanced filter.** A sheet filtered in place by
   Data > Advanced is saved without the filter's state (the hidden
   `_xlnm._FilterDatabase` name and the sheet's `filterMode`): the rows
   stay hidden and the criteria range's name stays, but Excel's Clear no
   longer shows them again.
+- **Named cell styles.** A cell keeps its style (Good, Heading 1, one of
+  your own) through a load and save, with what was changed over it, but
+  only into a file that has the style: a styled cell pasted into another
+  workbook, or saved into a new file with no original behind it, keeps
+  its look and is written in the Normal style. No command lists, applies
+  or edits styles. A style's tint is kept to a millionth.
+- **Cell checkboxes.** A cell made a checkbox by Insert > Checkbox in
+  Excel stays one through a save, but shows TRUE or FALSE, not a box,
+  and no command makes one. Any `xfComplement` of a cell format is read
+  as a checkbox, the only kind Excel writes.
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
@@ -226,7 +222,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   taller than Excel's.
 - **Text drawing.** Rotated text is kept but drawn level. Justified and
   distributed text is not spread to both edges. A double underline is drawn
-  as one thick line. Show Formulas does not widen columns.
+  as one thick line. Show Formulas does not widen columns. A reading
+  order (right-to-left or left-to-right) is kept but not drawn: text
+  runs as its characters say. An accounting underline is drawn low and
+  across the cell only under one line of plain text or a number; under
+  wrapped, shrunk or merged text, text in runs and text that runs over
+  the next cell it is a plain underline, and it does not make its row
+  taller as Excel's does. Fill alignment repeats the text in the same
+  cells and shows it once in the others. Center Across Selection does
+  not centre wrapped or shrunk text over its cells. A superscript or
+  subscript cell shows a number too wide for it whole, not as `###`. A
+  gradient fill from a rectangle, or at a slant, is painted in bands a
+  pixel wide, at most 128 of them.
 - **Table headers.** Header text is not kept clear of the filter buttons,
   so right-aligned or long headers run under them.
 - **Formatting gaps.** No menu sets pattern fills or diagonal borders, and
@@ -564,6 +571,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - Rich text prints as one run. There is no complex-script shaping or
   right-to-left text. CFF-outline fonts are passed over for TrueType ones.
 - Rotated text is level in the print preview, though turned in the PDF.
+- Center Across Selection prints centred in its own cell, Fill alignment
+  prints the text once, accounting underlines print as plain ones, a
+  superscript or subscript cell prints level at full size, and a
+  gradient fill is not printed.
 - Dates in headers and footers print as `yyyy-mm-dd`.
 - Columns print at Windows Excel's widths, so page breaks can differ
   somewhat from Excel for Mac.

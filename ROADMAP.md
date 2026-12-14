@@ -4971,26 +4971,96 @@ found") come back from zcel's save with nothing dropped, and
   grouped sheets (rows, columns, nested, collapsed, summary rows above)
   round-trip, and after inserting and deleting lines inside and beside
   a group zcel writes the levels Excel writes.
-- **M** Each cell's named style kept: `xfId` and the style records
+- **M** ~~Each cell's named style kept: `xfId` and the style records
   (`cellStyleXfs`, `cellStyles`) carried with each cell format, through
   copying, filling and Format Cells (which keeps the style and overrides
   it, as Excel does). Done when cells in Good, Heading 1 and a custom
-  style come back in their styles, and Excel's Styles list shows them so.
-- **M** Cell formats the model lacks: Center Across Selection and Fill
+  style come back in their styles, and Excel's Styles list shows them so.~~
+  Done 2026-12-14: `CellStyle::named_style` is the style's name
+  (`StyleName`, interned so the style stays `Copy`; `None` is Normal),
+  so copying, filling, sorting and Format Cells carry it like any other
+  field, and a patch that does not name a style keeps it. The reader
+  (`zcel_io/src/styles.rs`) takes `cellStyleXfs`, `cellStyles` and each
+  format's `xfId`. `rust_xlsxwriter` cannot write an `xfId`, so the
+  writer marks a styled format's font with a charset and family that
+  number the style, and `styles::Marks::apply`, run on the finished
+  package after the merge with the original file, takes the marks out,
+  sets `xfId`, derives the `apply*` flags by comparing the cell's look
+  with its style's, and points the cell at the style's own font, fill,
+  border and number format records where they are the same: Excel lets
+  a cell follow a later change of its style only then (checked in Excel
+  over COM: turning Good's font red reddens the cell saved by zcel, and
+  not the one whose font was changed over the style, as in Excel's own
+  file). Held by `cells_come_back_in_their_named_styles`,
+  `formatting_a_styled_cell_keeps_its_style_and_overrides_it`,
+  `a_book_written_from_scratch_keeps_the_looks_of_styled_cells` and
+  `a_gradient_in_a_named_style_is_written_with_both` in
+  `zcel_io/tests/cell_formats.rs` and the unit tests of `styles.rs`;
+  `open-check.ps1` opens the saves cleanly. Left: a styled cell written
+  without the file its style is in (pasted into another book, or a save
+  from scratch) keeps its look in Normal; nothing lists or applies
+  styles until 0.4-J; Excel's reading of the styles was checked through
+  `Range.Style` over COM, not in the gallery by eye. Decision, to
+  reverse in `package.rs` if its owner agrees: the merge of named
+  styles keeps a style's `numFmtId` as the original numbered it, which
+  can then name another format of the new file; `styles.rs` repairs it
+  afterwards by the format's code (`with_style_formats`), where the
+  merge itself should map the id.
+- **M** ~~Cell formats the model lacks: Center Across Selection and Fill
   alignment, right-to-left and left-to-right reading order, single and
   double accounting underlines, superscript and subscript cells, and
   gradient fills, in `CellStyle` and through the reader and writer.
   Until 0.4-J draws them they draw as now (centred, general, plain).
   Done when a book of each, made by Excel, round-trips byte for byte in
-  `styles.xml`'s cell formats.
+  `styles.xml`'s cell formats.~~ Done 2026-12-14, with the drawing:
+  `HAlign::CenterAcross` and `Fill`, `ReadingOrder`,
+  `Underline::SingleAccounting` and `DoubleAccounting`, `Script` and
+  `CellStyle::gradient` (`GradientFill`, an interned `Gradient`: linear
+  at a degree or from a rectangle, with its stops) in
+  `zcel_core/src/style.rs`, read and written in `zcel_io/src/styles.rs`
+  (the gradient through a mark, as the named style is, the writer
+  having no gradient). The grid draws them as Excel does, measured from
+  Excel's own pictures of cells at 175%: text centred over the cell and
+  the empty Center Across cells after it, running out of both sides
+  when longer (`across_end`, `spill_span` in `workbook.rs`); Fill
+  alignment repeating text and numbers as many whole times as fit and
+  cutting longer text at the cell (`styling::fill_repeats`, `spills`);
+  accounting underlines 0.27 of the font below the baseline, across the
+  cell under text and under the digits of a number
+  (`styling::accounting_lines`, painted in `plain.rs`); a superscript or
+  subscript cell as one run of rich text (`rich.rs`, `shown_rich`); and
+  gradients, in merged cells too, as Excel places their colours
+  (`Gradient::position`: a linear one runs across the cell's unit
+  square, one from a rectangle from its inner rectangle to the edges;
+  `styling::paint_gradient`). Held by
+  `the_formats_the_model_lacked_survive_a_load_and_save` in
+  `zcel_io/tests/cell_formats.rs`, `gradient_tests` in `style.rs`, and
+  the tests of `styling.rs`, `rich.rs` and `workbook.rs` named for each
+  look. Left: the test compares each value after a load, save and load,
+  and Excel's reading of the save over COM, not `styles.xml` byte for
+  byte (zcel numbers its records anew); Format Cells does not offer
+  them yet (0.4-J; `docs/limitations.md` lists what the drawing leaves
+  out: reading order, the taller row of an accounting underline,
+  wrapped and merged cases, printing); runs of rich text still read an
+  accounting underline as a plain one (`zcel_io/src/cells.rs`).
 - **S** Data tables kept: the `t="dataTable"` formula and its inputs
   (`r1`, `r2`, `dt2D`, `dtr`) on the block, and `calcMode="autoNoTable"`,
   written back; the block shows its cached values until 0.4-A computes
   it. Done when Excel's data-table sheet round-trips and Excel recomputes
   the table after opening zcel's save.
-- **S** Cell checkboxes kept: the `xfComplement` extension of a cell
+- **S** ~~Cell checkboxes kept: the `xfComplement` extension of a cell
   format and the feature property bag it points into. Done when Excel's
-  checkbox cells come back as checkboxes.
+  checkbox cells come back as checkboxes.~~ Done 2026-12-14:
+  `CellStyle::checkbox`, read from any `xfComplement` of a cell format
+  (Excel writes no other kind) and written by `rust_xlsxwriter`'s
+  checkbox format; saved into a file that had no checkbox,
+  `styles::Marks::apply` adds the feature property bag part with its
+  relationship and content type. Held by
+  `cell_checkboxes_survive_a_load_and_save` and
+  `checkboxes_are_written_into_a_new_book_and_a_file_that_had_none`;
+  Excel reads the cells of the saves as checkboxes
+  (`Range.CellControl.Type`) and opens them cleanly. Left: the cell
+  shows TRUE or FALSE, not a box, until 0.4-G, and nothing inserts one.
 - **S** An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
   when Excel can Clear the filter in zcel's save of its filtered sheet.
