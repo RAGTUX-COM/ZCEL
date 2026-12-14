@@ -22,11 +22,12 @@ pub enum Category {
     Information,
     Engineering,
     Compatibility,
+    Web,
 }
 
 impl Category {
     /// Every category, in the order the docs list them.
-    pub const ALL: [Category; 11] = [
+    pub const ALL: [Category; 12] = [
         Category::Financial,
         Category::DateTime,
         Category::MathTrig,
@@ -38,6 +39,7 @@ impl Category {
         Category::Information,
         Category::Engineering,
         Category::Compatibility,
+        Category::Web,
     ];
 
     /// The category's name as Excel's dialog shows it.
@@ -54,6 +56,7 @@ impl Category {
             Category::Information => "Information",
             Category::Engineering => "Engineering",
             Category::Compatibility => "Compatibility",
+            Category::Web => "Web",
         }
     }
 }
@@ -175,6 +178,18 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "One of 19 summaries of a list, optionally skipping errors and hidden rows.",
     ),
     f(
+        "AMORDEGRC",
+        Financial,
+        "cost, date_purchased, first_period, salvage, period, rate, [basis]",
+        "Depreciation in an accounting period, with a coefficient that goes by the life of the asset.",
+    ),
+    f(
+        "AMORLINC",
+        Financial,
+        "cost, date_purchased, first_period, salvage, period, rate, [basis]",
+        "Depreciation in an accounting period, the same in each full period.",
+    ),
+    f(
         "ANCHORARRAY",
         LookupReference,
         "reference",
@@ -203,6 +218,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Text,
         "array, [format]",
         "An array turned into one piece of text.",
+    ),
+    f(
+        "ASC",
+        Text,
+        "text",
+        "Text as it is; Excel narrows full-width characters only in a double-byte language.",
     ),
     f(
         "ASIN",
@@ -265,10 +286,40 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The mean of the cells that meet every condition.",
     ),
     f(
+        "BAHTTEXT",
+        Text,
+        "number",
+        "Amount in Thai words, in baht and satang.",
+    ),
+    f(
         "BASE",
         MathTrig,
         "number, radix, [min_length]",
         "A number written as text in another base.",
+    ),
+    f(
+        "BESSELI",
+        Engineering,
+        "x, n",
+        "Modified Bessel function In(x), as Excel approximates it.",
+    ),
+    f(
+        "BESSELJ",
+        Engineering,
+        "x, n",
+        "Bessel function Jn(x), as Excel approximates it.",
+    ),
+    f(
+        "BESSELK",
+        Engineering,
+        "x, n",
+        "Modified Bessel function Kn(x), as Excel approximates it.",
+    ),
+    f(
+        "BESSELY",
+        Engineering,
+        "x, n",
+        "Bessel function Yn(x), as Excel approximates it.",
     ),
     f(
         "BETA.DIST",
@@ -745,6 +796,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Depreciation for a period by the fixed-declining-balance method.",
     ),
     f(
+        "DBCS",
+        Text,
+        "text",
+        "Text as it is; Excel widens half-width characters only in a double-byte language.",
+    ),
+    f(
         "DCOUNT",
         Database,
         "database, field, criteria",
@@ -890,6 +947,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The population variance of a field over the records that match the criteria.",
     ),
     f(
+        "ECMA.CEILING",
+        MathTrig,
+        "number, significance",
+        "Rounds a number away from zero to a multiple, as CEILING does.",
+    ),
+    f(
         "EDATE",
         DateTime,
         "start_date, months",
@@ -900,6 +963,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Financial,
         "nominal_rate, npery",
         "The effective annual interest rate for a nominal rate.",
+    ),
+    f(
+        "ENCODEURL",
+        Web,
+        "text",
+        "Text with the characters a URL cannot hold written as percent codes.",
     ),
     f(
         "EOMONTH",
@@ -999,6 +1068,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The two-tailed probability from an F-test on the variances of two data sets.",
     ),
     f("FACT", MathTrig, "number", "The factorial of a number."),
+    f(
+        "FACTDOUBLE",
+        MathTrig,
+        "number",
+        "The product of every second whole number from a number down.",
+    ),
     f("FALSE", Logical, "", "The logical value FALSE."),
     f(
         "FDIST",
@@ -1013,10 +1088,22 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The rows or columns of an array that meet a condition.",
     ),
     f(
+        "FILTERXML",
+        Web,
+        "xml, xpath",
+        "Values of the nodes an XPath expression selects from XML text.",
+    ),
+    f(
         "FIND",
         Text,
         "find_text, within_text, [start_num]",
         "Where one text starts inside another, case-sensitive.",
+    ),
+    f(
+        "FINDB",
+        Text,
+        "find_text, within_text, [start_num]",
+        "Position of one text within another, case-sensitive, counted in bytes.",
     ),
     f(
         "FINV",
@@ -1157,6 +1244,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Engineering,
         "number, [step]",
         "1 when a number is at least the step, otherwise 0.",
+    ),
+    f(
+        "GETPIVOTDATA",
+        LookupReference,
+        "data_field, pivot_table, [field1], [item1], …",
+        "Returns the value a PivotTable shows for a value field and items of its fields.",
     ),
     f(
         "GROUPBY",
@@ -1497,6 +1590,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "TRUE when the value is a number.",
     ),
     f(
+        "ISO.CEILING",
+        MathTrig,
+        "number, [significance]",
+        "Rounds a number up to a multiple, whatever its sign.",
+    ),
+    f(
         "ISODD",
         Information,
         "number",
@@ -1533,6 +1632,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "TRUE when the value is text.",
     ),
     f(
+        "ISTHAIDIGIT",
+        Text,
+        "text",
+        "Whether text starts with a Thai digit. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
         "KURT",
         Statistical,
         "number1, [number2], …",
@@ -1557,7 +1662,19 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "text, [num_chars]",
         "The first characters of text.",
     ),
+    f(
+        "LEFTB",
+        Text,
+        "text, [num_bytes]",
+        "First characters of text; a character is one byte outside double-byte languages.",
+    ),
     f("LEN", Text, "text", "The number of characters in text."),
+    f(
+        "LENB",
+        Text,
+        "text",
+        "Number of bytes in text; a character is one outside double-byte languages.",
+    ),
     f(
         "LET",
         Logical,
@@ -1686,6 +1803,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Characters from the middle of text.",
     ),
     f(
+        "MIDB",
+        Text,
+        "text, start_num, num_bytes",
+        "Characters from the middle of text, by byte position and count.",
+    ),
+    f(
         "MIN",
         Statistical,
         "number1, [number2], …",
@@ -1762,6 +1885,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         MathTrig,
         "number, multiple",
         "Rounds a number to the nearest multiple.",
+    ),
+    f(
+        "MULTINOMIAL",
+        MathTrig,
+        "number1, [number2], …",
+        "The factorial of a sum of numbers over the product of their factorials.",
     ),
     f(
         "MUNIT",
@@ -2006,6 +2135,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "x",
         "The density of the standard normal distribution.",
     ),
+    f(
+        "PHONETIC",
+        Text,
+        "reference",
+        "Furigana of a cell's text; #N/A where the cell has none.",
+    ),
     f("PI", MathTrig, "", "The value of pi."),
     f(
         "PIVOTBY",
@@ -2184,6 +2319,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Text with characters at a position replaced.",
     ),
     f(
+        "REPLACEB",
+        Text,
+        "old_text, start_num, num_bytes, new_text",
+        "Replaces part of text, by byte position and count, with other text.",
+    ),
+    f(
         "REPT",
         Text,
         "text, number_times",
@@ -2196,6 +2337,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The last characters of text.",
     ),
     f(
+        "RIGHTB",
+        Text,
+        "text, [num_bytes]",
+        "Last characters of text; a character is one byte outside double-byte languages.",
+    ),
+    f(
         "ROMAN",
         MathTrig,
         "number, [form]",
@@ -2206,6 +2353,18 @@ const FUNCTIONS: &[FunctionInfo] = &[
         MathTrig,
         "number, num_digits",
         "Rounds a number to a number of digits.",
+    ),
+    f(
+        "ROUNDBAHTDOWN",
+        MathTrig,
+        "number",
+        "Amount of baht rounded down to 25 satang. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "ROUNDBAHTUP",
+        MathTrig,
+        "number",
+        "Amount of baht rounded up to 25 satang. Excel 365 gives #VALUE!, and so does zcel.",
     ),
     f(
         "ROUNDDOWN",
@@ -2254,6 +2413,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Text,
         "find_text, within_text, [start_num]",
         "Where one text starts inside another, ignoring case and allowing wildcards.",
+    ),
+    f(
+        "SEARCHB",
+        Text,
+        "find_text, within_text, [start_num]",
+        "Position of one text within another, ignoring case, counted in bytes.",
     ),
     f(
         "SEC",
@@ -2605,6 +2770,48 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Splits text into rows and columns at delimiters.",
     ),
     f(
+        "THAIDAYOFWEEK",
+        DateTime,
+        "date",
+        "Thai name of a date's day of the week. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAIDIGIT",
+        Text,
+        "text",
+        "Text with its digits as Thai digits. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAIMONTHOFYEAR",
+        DateTime,
+        "date",
+        "Thai name of a date's month. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAINUMSOUND",
+        Text,
+        "number",
+        "Number in Thai words as spoken. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAINUMSTRING",
+        Text,
+        "number",
+        "Number in Thai words. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAISTRINGLENGTH",
+        Text,
+        "text",
+        "Length of Thai text in whole characters. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAIYEAR",
+        DateTime,
+        "date",
+        "Year of a date in the Thai Buddhist calendar. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
         "TIME",
         DateTime,
         "hour, minute, second",
@@ -2703,6 +2910,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The distinct rows or columns of an array.",
     ),
     f("UPPER", Text, "text", "Text in upper case."),
+    f(
+        "USDOLLAR",
+        Text,
+        "number, [decimals]",
+        "Number as text in dollars, with separators and the decimals given.",
+    ),
     f(
         "VALUE",
         Text,

@@ -168,6 +168,8 @@ pub enum LinesError {
     /// Inserting would push cells that hold something off the sheet's end.
     WouldPushOff(Axis),
     NoSuchSheet,
+    /// The lines would go into a data table, or take some of one away.
+    DataTable,
 }
 
 impl fmt::Display for LinesError {
@@ -185,6 +187,7 @@ impl fmt::Display for LinesError {
                 )
             }
             Self::NoSuchSheet => f.write_str("That sheet no longer exists"),
+            Self::DataTable => f.write_str(crate::DataTableError::PartOfDataTable.message()),
         }
     }
 }

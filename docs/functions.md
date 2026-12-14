@@ -2,19 +2,20 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 479 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 514 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
-- [Financial](#financial) (53)
-- [Date & Time](#date--time) (25)
-- [Math & Trig](#math--trig) (77)
+- [Financial](#financial) (55)
+- [Date & Time](#date--time) (28)
+- [Math & Trig](#math--trig) (83)
 - [Statistical](#statistical) (107)
-- [Lookup & Reference](#lookup--reference) (39)
+- [Lookup & Reference](#lookup--reference) (40)
 - [Database](#database) (12)
-- [Text](#text) (36)
+- [Text](#text) (53)
 - [Logical](#logical) (19)
 - [Information](#information) (21)
-- [Engineering](#engineering) (50)
+- [Engineering](#engineering) (54)
 - [Compatibility](#compatibility) (40)
+- [Web](#web) (2)
 
 ## Financial
 
@@ -22,6 +23,8 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | --- | --- | --- |
 | `ACCRINT` | issue, first\_interest, settlement, rate, par, frequency, [basis], [calc\_method] | Interest accrued on a security that pays interest periodically. |
 | `ACCRINTM` | issue, settlement, rate, par, [basis] | Interest accrued on a security that pays interest at maturity. |
+| `AMORDEGRC` | cost, date\_purchased, first\_period, salvage, period, rate, [basis] | Depreciation in an accounting period, with a coefficient that goes by the life of the asset. |
+| `AMORLINC` | cost, date\_purchased, first\_period, salvage, period, rate, [basis] | Depreciation in an accounting period, the same in each full period. |
 | `COUPDAYBS` | settlement, maturity, frequency, [basis] | Days from the start of the coupon period to settlement. |
 | `COUPDAYS` | settlement, maturity, frequency, [basis] | Days in the coupon period that holds settlement. |
 | `COUPDAYSNC` | settlement, maturity, frequency, [basis] | Days from settlement to the next coupon date. |
@@ -94,6 +97,9 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `NETWORKDAYS.INTL` | start\_date, end\_date, [weekend], [holidays] | The working days between two dates, with a choice of weekend. |
 | `NOW` |  | The current date and time. |
 | `SECOND` | serial\_number | The second of a time, 0 to 59. |
+| `THAIDAYOFWEEK` | date | Thai name of a date's day of the week. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAIMONTHOFYEAR` | date | Thai name of a date's month. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAIYEAR` | date | Year of a date in the Thai Buddhist calendar. Excel 365 gives #VALUE!, and so does zcel. |
 | `TIME` | hour, minute, second | The serial number for an hour, minute and second. |
 | `TIMEVALUE` | text | Converts a time written as text to a serial number. |
 | `TODAY` |  | Today's date. |
@@ -133,13 +139,16 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `CSCH` | number | The hyperbolic cosecant of a number. |
 | `DECIMAL` | text, radix | Converts text written in a given base to a decimal number. |
 | `DEGREES` | angle | Converts radians to degrees. |
+| `ECMA.CEILING` | number, significance | Rounds a number away from zero to a multiple, as CEILING does. |
 | `EVEN` | number | Rounds a number away from zero to an even integer. |
 | `EXP` | number | e raised to a power. |
 | `FACT` | number | The factorial of a number. |
+| `FACTDOUBLE` | number | The product of every second whole number from a number down. |
 | `FLOOR.MATH` | number, [significance], [mode] | Rounds a number down to an integer or multiple, with a choice for negatives. |
 | `FLOOR.PRECISE` | number, [significance] | Rounds a number down to a multiple, whatever its sign. |
 | `GCD` | number1, [number2], … | The greatest common divisor. |
 | `INT` | number | Rounds a number down to an integer. |
+| `ISO.CEILING` | number, [significance] | Rounds a number up to a multiple, whatever its sign. |
 | `LCM` | number1, [number2], … | The least common multiple. |
 | `LN` | number | The natural logarithm of a number. |
 | `LOG` | number, [base] | The logarithm of a number to a given base. |
@@ -149,6 +158,7 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `MMULT` | array1, array2 | The matrix product of two arrays. |
 | `MOD` | number, divisor | The remainder after division. |
 | `MROUND` | number, multiple | Rounds a number to the nearest multiple. |
+| `MULTINOMIAL` | number1, [number2], … | The factorial of a sum of numbers over the product of their factorials. |
 | `MUNIT` | dimension | The identity matrix of a given size. |
 | `ODD` | number | Rounds a number away from zero to an odd integer. |
 | `PERCENTOF` | data\_subset, data\_all | The share of a total that a subset makes up. |
@@ -162,6 +172,8 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `RANDBETWEEN` | bottom, top | A random whole number between two numbers. |
 | `ROMAN` | number, [form] | A number written as a Roman numeral. |
 | `ROUND` | number, num\_digits | Rounds a number to a number of digits. |
+| `ROUNDBAHTDOWN` | number | Amount of baht rounded down to 25 satang. Excel 365 gives #VALUE!, and so does zcel. |
+| `ROUNDBAHTUP` | number | Amount of baht rounded up to 25 satang. Excel 365 gives #VALUE!, and so does zcel. |
 | `ROUNDDOWN` | number, num\_digits | Rounds a number toward zero. |
 | `ROUNDUP` | number, num\_digits | Rounds a number away from zero. |
 | `SEC` | number | The secant of an angle in radians. |
@@ -314,6 +326,7 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `EXPAND` | array, rows, [columns], [pad\_with] | An array padded out to the given rows and columns. |
 | `FILTER` | array, include, [if\_empty] | The rows or columns of an array that meet a condition. |
 | `FORMULATEXT` | reference | The formula in a cell, as text. |
+| `GETPIVOTDATA` | data\_field, pivot\_table, [field1], [item1], … | Returns the value a PivotTable shows for a value field and items of its fields. |
 | `GROUPBY` | row\_fields, values, function, [field\_headers], [total\_depth], [sort\_order], [filter\_array], [field\_relationship] | Groups rows by fields and summarises the values of each group. |
 | `HLOOKUP` | lookup\_value, table\_array, row\_index\_num, [range\_lookup] | Finds a value in a table's top row and returns one from the same column. |
 | `HSTACK` | array1, [array2], … | Joins arrays side by side. |
@@ -364,28 +377,40 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | Function | Arguments | Description |
 | --- | --- | --- |
 | `ARRAYTOTEXT` | array, [format] | An array turned into one piece of text. |
+| `ASC` | text | Text as it is; Excel narrows full-width characters only in a double-byte language. |
+| `BAHTTEXT` | number | Amount in Thai words, in baht and satang. |
 | `CHAR` | number | The character with a given code number. |
 | `CLEAN` | text | Text with its non-printing characters removed. |
 | `CODE` | text | The code number of the first character of text. |
 | `CONCAT` | text1, [text2], … | Joins the text of values and ranges. |
 | `CONCATENATE` | text1, [text2], … | Joins text items into one. |
+| `DBCS` | text | Text as it is; Excel widens half-width characters only in a double-byte language. |
 | `DOLLAR` | number, [decimals] | A number formatted as currency text. |
 | `EXACT` | text1, text2 | TRUE when two texts are the same, case included. |
 | `FIND` | find\_text, within\_text, [start\_num] | Where one text starts inside another, case-sensitive. |
+| `FINDB` | find\_text, within\_text, [start\_num] | Position of one text within another, case-sensitive, counted in bytes. |
 | `FIXED` | number, [decimals], [no\_commas] | A number formatted as text with a fixed number of decimals. |
+| `ISTHAIDIGIT` | text | Whether text starts with a Thai digit. Excel 365 gives #VALUE!, and so does zcel. |
 | `LEFT` | text, [num\_chars] | The first characters of text. |
+| `LEFTB` | text, [num\_bytes] | First characters of text; a character is one byte outside double-byte languages. |
 | `LEN` | text | The number of characters in text. |
+| `LENB` | text | Number of bytes in text; a character is one outside double-byte languages. |
 | `LOWER` | text | Text in lower case. |
 | `MID` | text, start\_num, num\_chars | Characters from the middle of text. |
+| `MIDB` | text, start\_num, num\_bytes | Characters from the middle of text, by byte position and count. |
 | `NUMBERVALUE` | text, [decimal\_separator], [group\_separator] | Converts text to a number, with the given separators. |
+| `PHONETIC` | reference | Furigana of a cell's text; #N/A where the cell has none. |
 | `PROPER` | text | Text with the first letter of each word in capitals. |
 | `REGEXEXTRACT` | text, pattern, [return\_mode], [case\_sensitivity] | The text that matches a regular expression. |
 | `REGEXREPLACE` | text, pattern, replacement, [occurrence], [case\_sensitivity] | Text with the matches of a regular expression replaced. |
 | `REGEXTEST` | text, pattern, [case\_sensitivity] | TRUE when text matches a regular expression. |
 | `REPLACE` | old\_text, start\_num, num\_chars, new\_text | Text with characters at a position replaced. |
+| `REPLACEB` | old\_text, start\_num, num\_bytes, new\_text | Replaces part of text, by byte position and count, with other text. |
 | `REPT` | text, number\_times | Text repeated a number of times. |
 | `RIGHT` | text, [num\_chars] | The last characters of text. |
+| `RIGHTB` | text, [num\_bytes] | Last characters of text; a character is one byte outside double-byte languages. |
 | `SEARCH` | find\_text, within\_text, [start\_num] | Where one text starts inside another, ignoring case and allowing wildcards. |
+| `SEARCHB` | find\_text, within\_text, [start\_num] | Position of one text within another, ignoring case, counted in bytes. |
 | `SUBSTITUTE` | text, old\_text, new\_text, [instance\_num] | Text with occurrences of one text replaced by another. |
 | `T` | value | The value when it is text, otherwise empty text. |
 | `TEXT` | value, format\_text | A value formatted as text with a format code. |
@@ -393,10 +418,15 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `TEXTBEFORE` | text, delimiter, [instance\_num], [match\_mode], [match\_end], [if\_not\_found] | The text before a delimiter. |
 | `TEXTJOIN` | delimiter, ignore\_empty, text1, [text2], … | Joins text with a delimiter, optionally skipping empty values. |
 | `TEXTSPLIT` | text, col\_delimiter, [row\_delimiter], [ignore\_empty], [match\_mode], [pad\_with] | Splits text into rows and columns at delimiters. |
+| `THAIDIGIT` | text | Text with its digits as Thai digits. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAINUMSOUND` | number | Number in Thai words as spoken. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAINUMSTRING` | number | Number in Thai words. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAISTRINGLENGTH` | text | Length of Thai text in whole characters. Excel 365 gives #VALUE!, and so does zcel. |
 | `TRIM` | text | Text with extra spaces removed, leaving single spaces between words. |
 | `UNICHAR` | number | The Unicode character for a code point. |
 | `UNICODE` | text | The code point of the first character of text. |
 | `UPPER` | text | Text in upper case. |
+| `USDOLLAR` | number, [decimals] | Number as text in dollars, with separators and the decimals given. |
 | `VALUE` | text | Converts text that reads as a number to a number. |
 | `VALUETOTEXT` | value, [format] | Any value as text. |
 
@@ -454,6 +484,10 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 
 | Function | Arguments | Description |
 | --- | --- | --- |
+| `BESSELI` | x, n | Modified Bessel function In(x), as Excel approximates it. |
+| `BESSELJ` | x, n | Bessel function Jn(x), as Excel approximates it. |
+| `BESSELK` | x, n | Modified Bessel function Kn(x), as Excel approximates it. |
+| `BESSELY` | x, n | Bessel function Yn(x), as Excel approximates it. |
 | `BIN2DEC` | number | Converts a binary number to decimal. |
 | `BIN2HEX` | number, [places] | Converts a binary number to hexadecimal. |
 | `BIN2OCT` | number, [places] | Converts a binary number to octal. |
@@ -549,3 +583,10 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `VARP` | number1, [number2], … | The variance of a population. |
 | `WEIBULL` | x, alpha, beta, cumulative | The Weibull distribution. |
 | `ZTEST` | array, x, [sigma] | The one-tailed probability from a z-test. |
+
+## Web
+
+| Function | Arguments | Description |
+| --- | --- | --- |
+| `ENCODEURL` | text | Text with the characters a URL cannot hold written as percent codes. |
+| `FILTERXML` | xml, xpath | Values of the nodes an XPath expression selects from XML text. |

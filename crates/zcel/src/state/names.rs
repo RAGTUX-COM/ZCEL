@@ -61,6 +61,52 @@ impl GridState {
         }
     }
 
+    /// What `text` parses to, and the cells it stands for when it is a
+    /// reference or a name of cells.
+    fn reference_target(
+        &self,
+        text: &str,
+    ) -> (
+        Result<Expr, zcel_core::FormulaError>,
+        Option<(SheetId, CellRange)>,
+    ) {
+        let parsed = formula::parse_with(text, &|name| self.book.sheet_by_name(name));
+        let target = match &parsed {
+            Ok(Expr::Ref(at)) => Some((self.sheet, CellRange::single(*at))),
+            Ok(Expr::Range(r)) => Some((self.sheet, *r)),
+            Ok(Expr::SheetRef(sheet, r)) => Some((*sheet, *r)),
+            Ok(Expr::Name(name)) => self.book.name_target(self.sheet, name),
+            _ => None,
+        };
+        (parsed, target)
+    }
+
+    /// Go To: selects the cells `text` stands for, a reference or a name,
+    /// on their sheet. Anything else is refused in Excel's words.
+    pub fn go_to_reference(&mut self, text: &str) -> Result<(), String> {
+        let text = text.trim();
+        if !self.commit() {
+            return Ok(());
+        }
+        match self.reference_target(text).1 {
+            Some((sheet, range)) => {
+                self.switch_sheet(sheet);
+                self.select_range(range);
+                Ok(())
+            }
+            None => Err("Reference isn't valid.".to_owned()),
+        }
+    }
+
+    /// The names Go To lists: those that stand for cells, by name.
+    pub fn go_to_names(&self) -> Vec<String> {
+        self.name_list()
+            .into_iter()
+            .filter(|n| self.book.name_target(self.sheet, &n.name).is_some())
+            .map(|n| n.name)
+            .collect()
+    }
+
     /// Acts on text typed in the name box: a reference (`C7`, `B2:D9`,
     /// `Sheet2!A1`) or a name standing for cells selects them, on their
     /// sheet; a name not yet defined is defined, for the whole book, as the
@@ -70,14 +116,7 @@ impl GridState {
         if text.is_empty() || !self.commit() {
             return Ok(());
         }
-        let parsed = formula::parse_with(text, &|name| self.book.sheet_by_name(name));
-        let target = match &parsed {
-            Ok(Expr::Ref(at)) => Some((self.sheet, CellRange::single(*at))),
-            Ok(Expr::Range(r)) => Some((self.sheet, *r)),
-            Ok(Expr::SheetRef(sheet, r)) => Some((*sheet, *r)),
-            Ok(Expr::Name(name)) => self.book.name_target(self.sheet, name),
-            _ => None,
-        };
+        let (parsed, target) = self.reference_target(text);
         if let Some((sheet, range)) = target {
             self.switch_sheet(sheet);
             self.select_range(range);

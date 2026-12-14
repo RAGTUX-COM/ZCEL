@@ -609,3 +609,31 @@ fn during_an_entry_the_commands_excel_keeps_are_enabled() {
     };
     assert!(choosable(&menu(&idle)).len() > 5);
 }
+
+/// Field Settings opens Value Field Settings on a value cell, as Excel's
+/// does; the Insert tab's Recommended Charts and its Charts launcher, and
+/// Chart Design's Change Chart Type, open the Insert Chart dialog.
+#[test]
+fn field_settings_and_the_chart_dialogs_open_what_excels_do() {
+    let action = |id: &str, f: &Facts| match control(id).unwrap().run {
+        Run::Action(action) => action(f),
+        _ => panic!("{id} runs nothing"),
+    };
+    let value = Facts {
+        pivot_value: true,
+        ..Facts::default()
+    };
+    let field = "pivot_analyze.active_field.field_settings";
+    assert!(action(field, &value).partial_eq(&ra::PivotValueSettings));
+    assert!(action(field, &Facts::default()).partial_eq(&ra::PivotFieldSettings));
+    for id in [
+        "insert.charts.recommended_charts",
+        "insert.charts.launcher",
+        "chart_design.type.change_chart_type",
+    ] {
+        assert!(
+            action(id, &Facts::default()).partial_eq(&ra::InsertChartDialog),
+            "{id}"
+        );
+    }
+}

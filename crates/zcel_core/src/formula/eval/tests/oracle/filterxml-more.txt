@@ -1,0 +1,935 @@
+=== filterxml second set
+C	A1	<root><item id="1" kind="a">Apple</item><item id="2" kind="b">Banana</item><item id="3" kind="a">Cherry<sub>x</sub></item><n>10</n><n>2.5</n><n>-3</n><ws>  spaced   out  </ws><t xml:lang="en">Hello <b>big</b> world</t><m> 1 <b/> 2 </m><c> <![CDATA[ x ]]> y </c><my-el.x>5</my-el.x><e>&#32;x&#32;</e><p xml:space="preserve"> keep <q> in </q></p><nl>a&#10;b</nl><at v=" 5 " w=" y " z="" t="a&#9;b"/><!-- note --><?pi data?></root>
+F	FILTERXML(A1,"//ws[.='  spaced   out  ']")	s:spaced   out
+F	FILTERXML(A1,"//ws[.='spaced   out']")	e:#VALUE!
+F	FILTERXML(A1,"//ws[string-length(.)=12]")	e:#VALUE!
+F	FILTERXML(A1,"//ws[string-length(.)=17]")	e:#VALUE!
+F	FILTERXML(A1,"//t[.='Hello big world']")	s:Helloworld
+F	FILTERXML(A1,"//t[.='Hellobigworld']")	e:#VALUE!
+F	FILTERXML(A1,"//t[string-length(.)=13]")	e:#VALUE!
+F	FILTERXML(A1,"//t[count(text())=2]")	s:Helloworld
+F	FILTERXML(A1,"//m")	n:12
+F	FILTERXML(A1,"//m[count(text())=2]")	n:12
+F	FILTERXML(A1,"//m[.='12']")	e:#VALUE!
+F	FILTERXML(A1,"//m[.=' 1  2 ']")	n:12
+F	FILTERXML(A1,"//m[count(node())=3]")	n:12
+F	FILTERXML(A1,"//c")	s: x y
+F	FILTERXML(A1,"//c[count(text())=2]")	e:#VALUE!
+F	FILTERXML(A1,"//c[count(node())=2]")	e:#VALUE!
+F	FILTERXML(A1,"//c[count(text())=3]")	e:#VALUE!
+F	FILTERXML(A1,"//c[.=' x y']")	e:#VALUE!
+F	FILTERXML(A1,"//c[.='  x  y ']")	s: x y
+F	FILTERXML(A1,"//c[.=' x  y ']")	e:#VALUE!
+F	FILTERXML(A1,"//c[.=' x y ']")	e:#VALUE!
+F	FILTERXML(A1,"//my-el.x")	n:5
+F	FILTERXML(A1,"//e")	s:x
+F	FILTERXML(A1,"//e[.=' x ']")	s:x
+F	FILTERXML(A1,"//e[.='x']")	e:#VALUE!
+F	FILTERXML(A1,"//p")	s: keep 
+F	FILTERXML(A1,"//p[.=' keep  in ']")	s: keep 
+F	FILTERXML(A1,"//q")	s: in 
+F	FILTERXML(A1,"//q[.=' in ']")	s: in 
+F	FILTERXML(A1,"//nl")	s:a\nb
+F	FILTERXML(A1,"//nl[string-length(.)=3]")	s:a\nb
+F	FILTERXML(A1,"//at/@v")	n:5
+F	FILTERXML(A1,"//at/@w")	s:y
+F	FILTERXML(A1,"//at/@z")	e:#VALUE!
+F	FILTERXML(A1,"//at/@t")	s:a\tb
+F	FILTERXML(A1,"//at[@w=' y ']")	e:#VALUE!
+F	FILTERXML(A1,"//at[@t='a b']")	e:#VALUE!
+F	FILTERXML(A1,"//at/@*")	a:4x1	n:5	s:y	e:#VALUE!	s:a\tb
+F	FILTERXML(A1,"//item[string(@id div 2)='0.5']")	s:Apple
+F	FILTERXML(A1,"//item[string(@id div 3)='0.3333333333333333']")	s:Apple
+F	FILTERXML(A1,"//item[string(1 div 0)='Infinity']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(-1 div 0)='-Infinity']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(0 div 0)='NaN']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(0.1+0.2)='0.30000000000000004']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(0.1+0.2)='0.3']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(@id*1000000)='1000000']")	s:Apple
+F	FILTERXML(A1,"//item[string(1000000*1000000*1000000*1000000)='1000000000000000000000000']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(1000000*1000000*1000000*1000000)='1e+24']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(1 div 3)='0.3333333333333333']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(1 div 3)='0.333333333333333']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(1 div 3)='0.33333333333333331']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(-0)='0']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(0.000001)='0.000001']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(1 div 10000000)='0.0000001']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(1 div 10000000)='1e-07']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(1 div 10000000)='1E-07']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(12345678901234567890)='12345678901234567000']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(12345678901234567890)='12345678901234567890']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(12345678901234567890)='1.2345678901234567e+19']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(2.50)='2.5']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(true())='true']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(@id=1)='true']")	s:Apple
+F	FILTERXML(A1,"//item[substring('12345',1.5,2.6)='234']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring('12345',0,3)='12']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring('12345',2)='2345']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring('12345',0 div 0,3)='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring('12345',1,0 div 0)='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring('12345',-42,1 div 0)='12345']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring('12345',-1 div 0,1 div 0)='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[round(2.5)=3]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[round(-2.5)=-2]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[round(-0.4)=0]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[floor(-1.5)=-2]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[ceiling(-1.5)=-1]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number('  12  ')=12]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number('+12')=12]")	e:#VALUE!
+F	FILTERXML(A1,"//item[number('1e2')=100]")	e:#VALUE!
+F	FILTERXML(A1,"//item[number('1.')=1]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number('.5')=0.5]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number('-.5')=-0.5]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number('- 5')=-5]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number('abc')=number('abc')]")	e:#VALUE!
+F	FILTERXML(A1,"//item[number('abc')!=number('abc')]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number('')=0]")	e:#VALUE!
+F	FILTERXML(A1,"//item[number(true())=1]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number()=number()]")	e:#VALUE!
+F	FILTERXML(A1,"//n[number()=10]")	n:10
+F	FILTERXML(A1,"//n[number()>0]")	a:2x1	n:10	n:2.5
+F	FILTERXML(A1,"//item[(//n)=10]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[(//n)!=10]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@kind=//item/@kind]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@kind!=//item/@kind]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[boolean(@id)=true()]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@nosuch=false()]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@id=true()]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item['a'<'b']")	e:#VALUE!
+F	FILTERXML(A1,"//item['2'>'10']")	e:#VALUE!
+F	FILTERXML(A1,"//item[@id>'1']")	a:2x1	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[//n>9]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[//n<-2]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@id=1 or @id=2 and @kind='b']")	a:2x1	s:Apple	s:Banana
+F	FILTERXML(A1,"//item[(@id=1 or @id=2) and @kind='b']")	s:Banana
+F	FILTERXML(A1,"//item[@id=1+1*2]")	s:Cherry
+F	FILTERXML(A1,"//item[@id = 8 div 4]")	s:Banana
+F	FILTERXML(A1,"//item[@id=7 mod 4]")	s:Cherry
+F	FILTERXML(A1,"//item[@id=-(-3)]")	s:Cherry
+F	FILTERXML(A1,"//item[@id=--3]")	s:Cherry
+F	FILTERXML(A1,"//item[@id=-7 mod 4+4]")	s:Apple
+F	FILTERXML(A1,"//item[@id=5 mod -3]")	s:Banana
+F	FILTERXML(A1,"//item[@id -1=0]")	s:Apple
+F	FILTERXML(A1,"//item[@id - 1=0]")	s:Apple
+F	FILTERXML(A1,"//item[@id=4-1]")	s:Cherry
+F	FILTERXML(A1,"//item[@id=4 -1]")	s:Cherry
+F	FILTERXML(A1,"//item[@id=4- 1]")	s:Cherry
+F	FILTERXML(A1,"//item[@id = 6 div 3]")	s:Banana
+F	FILTERXML(A1,"//item[@id=6div3]")	e:#VALUE!
+F	FILTERXML(A1,"//item[@id=3mod2]")	e:#VALUE!
+F	FILTERXML(A1,"//item[@id*1=@id]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[ * ]")	s:Cherry
+F	FILTERXML(A1,"//*[*]")	a:5x1	e:#VALUE!	s:Cherry	s:Helloworld	n:12	s: keep 
+F	FILTERXML(A1,"//item[@id=2*1]")	s:Banana
+F	FILTERXML(A1,"//item[2*1]")	s:Banana
+F	FILTERXML(A1,"//item[1.0]")	s:Apple
+F	FILTERXML(A1,"//item[1.5]")	e:#VALUE!
+F	FILTERXML(A1,"//item[.5+.5]")	s:Apple
+F	FILTERXML(A1,"//item[5.-4]")	s:Apple
+F	FILTERXML(A1,"//item['1']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item['']")	e:#VALUE!
+F	FILTERXML(A1,"//item[0]")	e:#VALUE!
+F	FILTERXML(A1,"//item[-1]")	e:#VALUE!
+F	FILTERXML(A1,"//item[4]")	e:#VALUE!
+F	FILTERXML(A1,"//item[1 div 0]")	e:#VALUE!
+F	FILTERXML(A1,"//item[@id]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[number(@id)]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[string(@id)]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item/.")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item/./@id")	a:3x1	n:1	n:2	n:3
+F	FILTERXML(A1,".//item")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"/root//sub")	s:x
+F	FILTERXML(A1,"//item//text()")	a:4x1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//*[.='x']")	s:x
+F	FILTERXML(A1,"//item/@id/.")	a:3x1	n:1	n:2	n:3
+F	FILTERXML(A1,"./*/item[2]")	s:Banana
+F	FILTERXML(A1,"/root/./item[1]")	s:Apple
+F	FILTERXML(A1,"/root/../root/item[1]")	s:Apple
+F	FILTERXML(A1,"//sub/../../item[1]")	s:Apple
+F	FILTERXML(A1,"/..")	e:#VALUE!
+F	FILTERXML(A1,"/root/..")	e:#VALUE!
+F	FILTERXML(A1,"//item[../n]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[../../n]")	e:#VALUE!
+F	FILTERXML(A1,"//item[count(//item)=3]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[position()=last()]")	s:Cherry
+F	FILTERXML(A1,"//item[position()!=last()][last()]")	s:Banana
+F	FILTERXML(A1,"//item[string()='Apple']")	s:Apple
+F	FILTERXML(A1,"//item[name(..)='root']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[local-name(//sub)='sub']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[name(//nosuch)='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[name(@id)='id']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[name(@*)='id']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[namespace-uri()='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[normalize-space()='Apple']")	s:Apple
+F	FILTERXML(A1,"//ws[normalize-space()='spaced out']")	s:spaced   out
+F	FILTERXML(A1,"//item[string-length()=6]")	s:Banana
+F	FILTERXML(A1,"//item[boolean('')]")	e:#VALUE!
+F	FILTERXML(A1,"//item[boolean('0')]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[boolean(0)]")	e:#VALUE!
+F	FILTERXML(A1,"//item[boolean(0 div 0)]")	e:#VALUE!
+F	FILTERXML(A1,"//item[not(false())]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[translate(.,'ap','')='Ale']")	s:Apple
+F	FILTERXML(A1,"//item[translate(.,'pA','P')='PPle']")	s:Apple
+F	FILTERXML(A1,"//item[translate(.,'abc','ABCD')='BAnAnA']")	s:Banana
+F	FILTERXML(A1,"//item[contains('','')]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[contains(.,'')]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[starts-with(.,'')]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring-before(.,'zz')='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring-after(.,'zz')='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[substring-after(.,'')='Apple']")	s:Apple
+F	FILTERXML(A1,"//item[substring-before(.,'')='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[concat('a','b','c','d')='abcd']")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[concat('a')='a']")	e:#VALUE!
+F	FILTERXML(A1,"//item[sum(//n)=9.5]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[sum(//item)=0]")	e:#VALUE!
+F	FILTERXML(A1,"//item[sum(//nosuch)=0]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[count(//n|//item)=6]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[count(.)=1]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[last()=3]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[position()]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[true()=1]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[lang('EN')]")	e:#VALUE!
+F	FILTERXML(A1,"//b[lang('en')]")	s:big
+F	FILTERXML(A1,"//t[lang('en-US')]")	e:#VALUE!
+F	FILTERXML(A1,"//t[lang('e')]")	e:#VALUE!
+F	FILTERXML(A1,"//n[3]/preceding-sibling::*[1]")	n:2.5
+F	FILTERXML(A1,"(//n[3]/preceding-sibling::*)[1]")	s:Apple
+F	FILTERXML(A1,"//sub/ancestor::*[1]")	s:Cherry
+F	FILTERXML(A1,"//sub/ancestor::*[2]")	e:#VALUE!
+F	FILTERXML(A1,"//sub/ancestor-or-self::*[1]")	s:x
+F	FILTERXML(A1,"//n[1]/preceding::*[1]")	s:x
+F	FILTERXML(A1,"//n[1]/preceding::*[2]")	s:Cherry
+F	FILTERXML(A1,"//n[1]/preceding::*[last()]")	s:Apple
+F	FILTERXML(A1,"//item[1]/following::*[1]")	s:Banana
+F	FILTERXML(A1,"//item[3]/following::*[1]")	n:10
+F	FILTERXML(A1,"//item[3]/descendant::*")	s:x
+F	FILTERXML(A1,"//item[2]/following-sibling::*[2]")	n:10
+F	FILTERXML(A1,"//n[2]/preceding-sibling::item[2]")	s:Banana
+F	FILTERXML(A1,"//@kind/following::n[1]")	n:10
+F	FILTERXML(A1,"//@id/following-sibling::*")	e:#VALUE!
+F	FILTERXML(A1,"//@id/preceding::*")	a:2x1	s:Apple	s:Banana
+F	FILTERXML(A1,"//item[1]/@id/following::item")	a:2x1	s:Banana	s:Cherry
+F	FILTERXML(A1,"//sub/ancestor::node()")	a:3x1	e:#VALUE!	e:#VALUE!	s:Cherry
+F	FILTERXML(A1,"//item[1]/@id | //item[1]")	a:2x1	s:Apple	n:1
+F	FILTERXML(A1,"//item[1] | //item[1]/@id | //item[1]/@kind")	a:3x1	s:Apple	n:1	s:a
+F	FILTERXML(A1,"//@*[.='a']")	a:2x1	s:a	s:a
+F	FILTERXML(A1,"//*[@id and @kind]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@*='b']")	s:Banana
+F	FILTERXML(A1,"//item[@*=1]")	s:Apple
+F	FILTERXML(A1,"//*[@*=5]")	e:#VALUE!
+F	FILTERXML(A1,"//item[1]/@kind/../@id")	n:1
+F	FILTERXML(A1,"//comment()|//item[1]")	a:2x1	s:Apple	e:#VALUE!
+F	FILTERXML(A1,"//processing-instruction('pi')|//n[1]")	a:2x1	n:10	e:#VALUE!
+F	FILTERXML(A1,"//processing-instruction('xx')|//n[1]")	n:10
+F	FILTERXML(A1,"//n[1]|//comment()|//processing-instruction()")	a:3x1	n:10	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//node()[self::comment()]")	e:#VALUE!
+F	FILTERXML(A1,"//item[1]/node()")	e:#VALUE!
+F	FILTERXML(A1,"/root/node()[1]")	s:Apple
+F	FILTERXML(A1,"/node()")	e:#VALUE!
+F	FILTERXML(A1,"/comment()")	e:#VALUE!
+F	FILTERXML(A1,"//item[following-sibling::comment()]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[1][preceding::comment()]")	e:#VALUE!
+F	FILTERXML(A1,"//text()[.='Apple']/..")	s:Apple
+F	FILTERXML(A1,"//text()[.='x']/..")	s:x
+F	FILTERXML(A1,"//item/text()/..")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"child::root/descendant::item[position()=2]/attribute::*")	a:2x1	n:2	s:b
+F	FILTERXML(A1,"//item[self::*]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[self::node()]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[self::item][2]")	s:Banana
+F	FILTERXML(A1,"//item/self::*[2]")	e:#VALUE!
+F	FILTERXML(A1,"/root/child::*[self::item or self::n][4]")	n:10
+F	FILTERXML(A1,"/descendant::*[4]")	s:Cherry
+F	FILTERXML(A1,"//descendant::item[2]")	s:Banana
+F	FILTERXML(A1,"/descendant-or-self::item[2]")	s:Banana
+F	FILTERXML(A1,"//*[1]")	a:6x1	e:#VALUE!	s:Apple	s:x	s:big	e:#VALUE!	s: in 
+F	FILTERXML(A1,"//*[last()]")	a:6x1	e:#VALUE!	s:x	s:big	e:#VALUE!	s: in 	e:#VALUE!
+F	FILTERXML(A1,"//item[@id>1][1]")	s:Banana
+F	FILTERXML(A1,"//item[1][@id>1]")	e:#VALUE!
+F	FILTERXML(A1,"(//item[@id>1])[1]")	s:Banana
+F	FILTERXML(A1,"//item[position()>1][position()<2]")	s:Banana
+F	FILTERXML(A1,"/root/item[2]/following-sibling::item[1]/sub")	s:x
+F	FILTERXML(A1,"root/item [2]")	s:Banana
+F	FILTERXML(A1,"root / item")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"root/ item[ 2 ]")	s:Banana
+F	FILTERXML(A1," / root / item [ @id = '1' ] ")	s:Apple
+F	FILTERXML(A1,"//item[@ id=1]")	s:Apple
+F	FILTERXML(A1,"//item[@id = 1 ]/@ kind")	s:a
+F	FILTERXML(A1,"/root/child :: item")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[position ()=1]")	s:Apple
+F	FILTERXML(A1,"//item[position( )=1]")	s:Apple
+F	FILTERXML(A1,"//item[count (sub)=1]")	s:Cherry
+F	FILTERXML(A1,"//child::item")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//attribute::id")	a:3x1	n:1	n:2	n:3
+F	FILTERXML(A1,"/root/item/child::text()")	a:3x1	e:#VALUE!	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//item[text()='Apple']")	s:Apple
+F	FILTERXML(A1,"//item[text()='Cherry']")	s:Cherry
+F	FILTERXML(A1,"//item[node()]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[.//text()='x']")	s:Cherry
+F	FILTERXML(A1,"//item[contains(text(),'err')]")	s:Cherry
+F	FILTERXML(A1,"//item[sub/text()='x']")	s:Cherry
+F	FILTERXML(A1,"//or")	e:#VALUE!
+F	FILTERXML(A1,"//item[or]")	e:#VALUE!
+F	FILTERXML(A1,"//item[@id=1 or div]")	s:Apple
+F	FILTERXML(A1,"//div")	e:#VALUE!
+F	FILTERXML(A1,"//*[name()='my-el.x']")	n:5
+F	FILTERXML(A1,"//my-el.x[.=5]")	n:5
+F	FILTERXML(A1,"//item[@id=1]|//my-el.x")	a:2x1	s:Apple	n:5
+F	FILTERXML(A1,"/root/item[1]/@id+1")	e:#VALUE!
+F	FILTERXML(A1,"(//item)[1]/@id")	n:1
+F	FILTERXML(A1,"(//item/@id)[2]")	n:2
+F	FILTERXML(A1,"(//item/@id)[last()]")	n:3
+F	FILTERXML(A1,"((//item)[2])/@id")	n:2
+F	FILTERXML(A1,"(//item)[2]/../item[1]")	s:Apple
+F	FILTERXML(A1,"(//item)")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"((//item))")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"(//item)[@id=2][1]")	s:Banana
+F	FILTERXML(A1,"(//item)[position()>1][1]")	s:Banana
+F	FILTERXML(A1,"(1)")	e:#VALUE!
+F	FILTERXML(A1,"(//item)/sub")	s:x
+F	FILTERXML(A1,"//item/(sub)")	e:#VALUE!
+F	FILTERXML(A1,"//(item)")	e:#VALUE!
+F	FILTERXML(A1,"/(root)/item")	e:#VALUE!
+F	FILTERXML(A1,"//item[(sub)]")	s:Cherry
+F	FILTERXML(A1,"//item[(@id)=1]")	s:Apple
+F	FILTERXML(A1,"id('x')|//item[1]")	s:Apple
+F	FILTERXML(A1,"//item[id('x')]")	e:#VALUE!
+F	FILTERXML(A1,"//item[not(id('x'))]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@id='1' ]/ @kind")	s:a
+F	FILTERXML(A1,"//item[@kind='a' and position()=2]")	e:#VALUE!
+F	FILTERXML(A1,"//item[@kind='a'][position()=2]")	s:Cherry
+F	FILTERXML(A1,"//item[position()=2][@kind='a']")	e:#VALUE!
+F	FILTERXML(A1,"//item[position()=2 and @kind='b']")	s:Banana
+F	FILTERXML(A1,"//item[last()][@id=3]")	s:Cherry
+F	FILTERXML(A1,"//item[@id=3][last()]")	s:Cherry
+F	FILTERXML(A1,"//n[.>//n]")	a:2x1	n:10	n:2.5
+F	FILTERXML(A1,"//n[.<//n]")	a:2x1	n:2.5	n:-3
+F	FILTERXML(A1,"//n[.=//n]")	a:3x1	n:10	n:2.5	n:-3
+F	FILTERXML(A1,"//n[not(.<//n)]")	n:10
+F	FILTERXML(A1,"//n[not(//n>.)]")	n:10
+F	FILTERXML(A1,"//item[@id=(//n)[1] - 8]")	s:Banana
+F	FILTERXML(A1,"//item[@id=sum(//n) - 7.5]")	s:Banana
+F	FILTERXML(A1,"//item[@id=count(//n)]")	s:Cherry
+F	FILTERXML(A1,"//item[@id=string-length('ab')]")	s:Banana
+F	FILTERXML(A1,"//item[@id=floor(2.7)]")	s:Banana
+F	FILTERXML(A1,"//item[number(@id)=@id]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@id=@id]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@id!=@id]")	e:#VALUE!
+F	FILTERXML(A1,"//item[@kind=@id]")	e:#VALUE!
+F	FILTERXML(A1,"//item[@id<@id+1]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[sub=sub]")	s:Cherry
+F	FILTERXML(A1,"//item[sub!=sub]")	e:#VALUE!
+F	FILTERXML(A1,"//item[not(sub=sub)]")	a:2x1	s:Apple	s:Banana
+F	FILTERXML(A1,"//item[@nosuch!='x']")	e:#VALUE!
+F	FILTERXML(A1,"//item[not(@nosuch='x')]")	a:3x1	s:Apple	s:Banana	s:Cherry
+F	FILTERXML(A1,"//item[@nosuch='']")	e:#VALUE!
+F	FILTERXML(A1,"//item[string(@nosuch)='']")	a:3x1	s:Apple	s:Banana	s:Cherry
+=== filterxml documents
+F	FILTERXML("<a><b></a></b>","/*")	e:#VALUE!
+F	FILTERXML("<a><b></a></b>","//@*")	e:#VALUE!
+F	FILTERXML("<a><!-- x</a>","/*")	e:#VALUE!
+F	FILTERXML("<a><!-- x</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>&</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><</a>","/*")	e:#VALUE!
+F	FILTERXML("<a><</a>","//@*")	e:#VALUE!
+F	FILTERXML("<1a/>","/*")	e:#VALUE!
+F	FILTERXML("<1a/>","//@*")	e:#VALUE!
+F	FILTERXML("<a b/>","/*")	e:#VALUE!
+F	FILTERXML("<a b/>","//@*")	e:#VALUE!
+F	FILTERXML("<a b=""<""/>","/*")	e:#VALUE!
+F	FILTERXML("<a b=""<""/>","//@*")	e:#VALUE!
+F	FILTERXML("<a>]]></a>","/*")	e:#VALUE!
+F	FILTERXML("<a>]]></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><!-- a--b --></a>","/*")	e:#VALUE!
+F	FILTERXML("<a><!-- a--b --></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><?xml v?></a>","/*")	e:#VALUE!
+F	FILTERXML("<a><?xml v?></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a xmlns:x=""""><x:b/></a>","/*")	e:#VALUE!
+F	FILTERXML("<a xmlns:x=""""><x:b/></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a b=""1""c=""2""/>","/*")	e:#VALUE!
+F	FILTERXML("<a b=""1""c=""2""/>","//@*")	e:#VALUE!
+F	FILTERXML("<a b = ""1"" />","/*")	e:#VALUE!
+F	FILTERXML("<a b = ""1"" />","//@*")	n:1
+F	FILTERXML("<a"&CHAR(10)&" b=""1"""&CHAR(10)&"/>","/*")	e:#VALUE!
+F	FILTERXML("<a"&CHAR(10)&" b=""1"""&CHAR(10)&"/>","//@*")	n:1
+F	FILTERXML("<a></a >","/*")	e:#VALUE!
+F	FILTERXML("<a></a >","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</ a>","/*")	e:#VALUE!
+F	FILTERXML("<a>1</ a>","//@*")	e:#VALUE!
+F	FILTERXML("< a>1</a>","/*")	e:#VALUE!
+F	FILTERXML("< a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</a>x","/*")	e:#VALUE!
+F	FILTERXML("<a>1</a>x","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</a><?p?>","/*")	n:1
+F	FILTERXML("<a>1</a><?p?>","//@*")	e:#VALUE!
+F	FILTERXML("<?p?><a>1</a>","/*")	n:1
+F	FILTERXML("<?p?><a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<!--c--><a>1</a>","/*")	n:1
+F	FILTERXML("<!--c--><a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a/>","/*")	e:#VALUE!
+F	FILTERXML("<a/>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&#xD800;</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>&#xD800;</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&#55357;&#56832;</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>&#55357;&#56832;</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&#x41</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>&#x41</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&#;</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>&#;</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&AMP;</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>&AMP;</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&lt</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>&lt</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a b=""x>y"">1</a>","/*")	n:1
+F	FILTERXML("<a b=""x>y"">1</a>","//@*")	s:x>y
+F	FILTERXML("<a>x>y</a>","/*")	s:x>y
+F	FILTERXML("<a>x>y</a>","//@*")	e:#VALUE!
+F	FILTERXML("<名>1</名>","/*")	n:1
+F	FILTERXML("<名>1</名>","//@*")	e:#VALUE!
+F	FILTERXML("<a.b-c_d>1</a.b-c_d>","/*")	n:1
+F	FILTERXML("<a.b-c_d>1</a.b-c_d>","//@*")	e:#VALUE!
+F	FILTERXML("<_a>1</_a>","/*")	n:1
+F	FILTERXML("<_a>1</_a>","//@*")	e:#VALUE!
+F	FILTERXML("<-a>1</-a>","/*")	e:#VALUE!
+F	FILTERXML("<-a>1</-a>","//@*")	e:#VALUE!
+F	FILTERXML("<a:b:c xmlns:a=""u"">1</a:b:c>","/*")	e:#VALUE!
+F	FILTERXML("<a:b:c xmlns:a=""u"">1</a:b:c>","//@*")	e:#VALUE!
+F	FILTERXML("<:a>1</:a>","/*")	e:#VALUE!
+F	FILTERXML("<:a>1</:a>","//@*")	e:#VALUE!
+F	FILTERXML("<a:>1</a:>","/*")	e:#VALUE!
+F	FILTERXML("<a:>1</a:>","//@*")	e:#VALUE!
+F	FILTERXML("<xml>1</xml>","/*")	n:1
+F	FILTERXML("<xml>1</xml>","//@*")	e:#VALUE!
+F	FILTERXML("<XML>1</XML>","/*")	n:1
+F	FILTERXML("<XML>1</XML>","//@*")	e:#VALUE!
+F	FILTERXML("<a xml:lang=""en"">1</a>","/*")	n:1
+F	FILTERXML("<a xml:lang=""en"">1</a>","//@*")	s:en
+F	FILTERXML("<a xmlns:xml=""u"">1</a>","/*")	e:#VALUE!
+F	FILTERXML("<a xmlns:xml=""u"">1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a xmlns="""">1</a>","/*")	n:1
+F	FILTERXML("<a xmlns="""">1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a x:b=""1"" xmlns:x=""u"">1</a>","/*")	n:1
+F	FILTERXML("<a x:b=""1"" xmlns:x=""u"">1</a>","//@*")	n:1
+F	FILTERXML("<a x:b=""1"">1</a>","/*")	e:#VALUE!
+F	FILTERXML("<a x:b=""1"">1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a xmlns:x=""u"" xmlns:y=""u"" x:b=""1"" y:b=""2"">1</a>","/*")	n:1
+F	FILTERXML("<a xmlns:x=""u"" xmlns:y=""u"" x:b=""1"" y:b=""2"">1</a>","//@*")	a:2x1	n:1	n:2
+F	FILTERXML("<a b=""1"" B=""2"">1</a>","/*")	n:1
+F	FILTERXML("<a b=""1"" B=""2"">1</a>","//@*")	a:2x1	n:1	n:2
+F	FILTERXML("<?xml version=""1.0""?>"&CHAR(10)&"<a>1</a>","/*")	n:1
+F	FILTERXML("<?xml version=""1.0""?>"&CHAR(10)&"<a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<?xml version=""1.0"" encoding=""utf-16""?><a>1</a>","/*")	n:1
+F	FILTERXML("<?xml version=""1.0"" encoding=""utf-16""?><a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<?xml version=""1.1""?><a>1</a>","/*")	e:#VALUE!
+F	FILTERXML("<?xml version=""1.1""?><a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<?xml?><a>1</a>","/*")	e:#VALUE!
+F	FILTERXML("<?xml?><a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<?xml version=""1.0"" standalone=""yes""?><a>1</a>","/*")	n:1
+F	FILTERXML("<?xml version=""1.0"" standalone=""yes""?><a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<?XML version=""1.0""?><a>1</a>","/*")	e:#VALUE!
+F	FILTERXML("<?XML version=""1.0""?><a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("﻿<a>1</a>","/*")	e:#VALUE!
+F	FILTERXML("﻿<a>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><![CDATA[1]]></a>","/*")	n:1
+F	FILTERXML("<a><![CDATA[1]]></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><![CDATA[]]></a>","/*")	e:#VALUE!
+F	FILTERXML("<a><![CDATA[]]></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><![cdata[1]]></a>","/*")	e:#VALUE!
+F	FILTERXML("<a><![cdata[1]]></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><![CDATA[1]]]]></a>","/*")	s:1]]
+F	FILTERXML("<a><![CDATA[1]]]]></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>1<![CDATA[2]]>3</a>","/*")	n:123
+F	FILTERXML("<a>1<![CDATA[2]]>3</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>"&CHAR(9)&"1"&CHAR(9)&"</a>","/*")	n:1
+F	FILTERXML("<a>"&CHAR(9)&"1"&CHAR(9)&"</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>1"&CHAR(9)&"2</a>","/*")	s:1\t2
+F	FILTERXML("<a>1"&CHAR(9)&"2</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&#9;1</a>","/*")	n:1
+F	FILTERXML("<a>&#9;1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&#160;1</a>","/*")	s: 1
+F	FILTERXML("<a>&#160;1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a> 1</a>","/*")	s: 1
+F	FILTERXML("<a> 1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>1 </a>","/*")	s:1 
+F	FILTERXML("<a>1 </a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>　1</a>","/*")	s:　1
+F	FILTERXML("<a>　1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><b>1</b> <b>2</b></a>","/*")	e:#VALUE!
+F	FILTERXML("<a><b>1</b> <b>2</b></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&lt;b&gt;</a>","/*")	s:<b>
+F	FILTERXML("<a>&lt;b&gt;</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>&#38;lt;</a>","/*")	s:&lt;
+F	FILTERXML("<a>&#38;lt;</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a b='""'>1</a>","/*")	n:1
+F	FILTERXML("<a b='""'>1</a>","//@*")	s:"
+F	FILTERXML("<a b=""'"">1</a>","/*")	n:1
+F	FILTERXML("<a b=""'"">1</a>","//@*")	s:'
+F	FILTERXML("<a>1</a>"&CHAR(10)&"","/*")	n:1
+F	FILTERXML("<a>1</a>"&CHAR(10)&"","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</a>"&CHAR(10)&""&CHAR(10)&"<!--x-->"&CHAR(10)&"","/*")	n:1
+F	FILTERXML("<a>1</a>"&CHAR(10)&""&CHAR(10)&"<!--x-->"&CHAR(10)&"","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</a><a>2</a>","/*")	e:#VALUE!
+F	FILTERXML("<a>1</a><a>2</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</a><b/>","/*")	e:#VALUE!
+F	FILTERXML("<a>1</a><b/>","//@*")	e:#VALUE!
+F	FILTERXML("text","/*")	e:#VALUE!
+F	FILTERXML("text","//@*")	e:#VALUE!
+F	FILTERXML("<","/*")	e:#VALUE!
+F	FILTERXML("<","//@*")	e:#VALUE!
+F	FILTERXML("<>","/*")	e:#VALUE!
+F	FILTERXML("<>","//@*")	e:#VALUE!
+F	FILTERXML("<a","/*")	e:#VALUE!
+F	FILTERXML("<a","//@*")	e:#VALUE!
+F	FILTERXML("<a>","/*")	e:#VALUE!
+F	FILTERXML("<a>","//@*")	e:#VALUE!
+F	FILTERXML("</a>","/*")	e:#VALUE!
+F	FILTERXML("</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a/><!--","/*")	e:#VALUE!
+F	FILTERXML("<a/><!--","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</a><!---->","/*")	n:1
+F	FILTERXML("<a>1</a><!---->","//@*")	e:#VALUE!
+F	FILTERXML("<a>1</a><!--->","/*")	e:#VALUE!
+F	FILTERXML("<a>1</a><!--->","//@*")	e:#VALUE!
+F	FILTERXML("<a><!----></a>","/*")	e:#VALUE!
+F	FILTERXML("<a><!----></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><??></a>","/*")	e:#VALUE!
+F	FILTERXML("<a><??></a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><?p?>1</a>","/*")	n:1
+F	FILTERXML("<a><?p?>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><?p ?>1</a>","/*")	n:1
+F	FILTERXML("<a><?p ?>1</a>","//@*")	e:#VALUE!
+F	FILTERXML("<a><? p?>1</a>","/*")	e:#VALUE!
+F	FILTERXML("<a><? p?>1</a>","//@*")	e:#VALUE!
+=== filterxml values
+F	FILTERXML("<a>1.5E+2</a>","/a")	n:150
+F	FILTERXML("<a>-</a>","/a")	s:-
+F	FILTERXML("<a>3 1/2</a>","/a")	n:3.5
+F	FILTERXML("<a>1:2:3</a>","/a")	n:0.043090277777777776
+F	FILTERXML("<a>12 PM</a>","/a")	n:0.5
+F	FILTERXML("<a>€5</a>","/a")	n:5
+F	FILTERXML("<a>5 $</a>","/a")	s:5 $
+F	FILTERXML("<a>1.000,5</a>","/a")	s:1.000,5
+F	FILTERXML("<a>TRUE </a>","/a")	b:TRUE
+F	FILTERXML("<a>yes</a>","/a")	s:yes
+F	FILTERXML("<a>True</a>","/a")	b:TRUE
+F	FILTERXML("<a>tRuE</a>","/a")	b:TRUE
+F	FILTERXML("<a>false</a>","/a")	b:FALSE
+F	FILTERXML("<a>1,00</a>","/a")	s:1,00
+F	FILTERXML("<a>1,0000</a>","/a")	n:10000
+F	FILTERXML("<a>1,23,456</a>","/a")	s:1,23,456
+F	FILTERXML("<a>1 000</a>","/a")	s:1 000
+F	FILTERXML("<a>-5</a>","/a")	n:-5
+F	FILTERXML("<a>--5</a>","/a")	s:--5
+F	FILTERXML("<a>- 5</a>","/a")	n:-5
+F	FILTERXML("<a>5-</a>","/a")	s:5-
+F	FILTERXML("<a>5%</a>","/a")	n:0.05
+F	FILTERXML("<a>%5</a>","/a")	n:0.05
+F	FILTERXML("<a>5 %</a>","/a")	n:0.05
+F	FILTERXML("<a>-5%</a>","/a")	n:-0.05
+F	FILTERXML("<a>(5%)</a>","/a")	n:-0.05
+F	FILTERXML("<a>($5)</a>","/a")	n:-5
+F	FILTERXML("<a>$-5</a>","/a")	n:-5
+F	FILTERXML("<a>-$5</a>","/a")	n:-5
+F	FILTERXML("<a>$ 5</a>","/a")	n:5
+F	FILTERXML("<a>1e5</a>","/a")	n:100000
+F	FILTERXML("<a>1E-5</a>","/a")	n:1E-05
+F	FILTERXML("<a>1e</a>","/a")	s:1e
+F	FILTERXML("<a>e5</a>","/a")	s:e5
+F	FILTERXML("<a>1.2.3</a>","/a")	s:1.2.3
+F	FILTERXML("<a>1/2/24</a>","/a")	n:45293
+F	FILTERXML("<a>2024/01/15</a>","/a")	n:45306
+F	FILTERXML("<a>15-Jan-2024</a>","/a")	n:45306
+F	FILTERXML("<a>January 15, 2024</a>","/a")	n:45306
+F	FILTERXML("<a>15 Jan 2024</a>","/a")	n:45306
+F	FILTERXML("<a>1/32/2024</a>","/a")	s:1/32/2024
+F	FILTERXML("<a>24:00</a>","/a")	n:1
+F	FILTERXML("<a>25:00:00</a>","/a")	n:1.0416666666666667
+F	FILTERXML("<a>1:30 PM</a>","/a")	n:0.5625
+F	FILTERXML("<a>13:30:15</a>","/a")	n:0.5626736111111111
+F	FILTERXML("<a>1:30:15.5</a>","/a")	n:0.06267939814814814
+F	FILTERXML("<a>0:0</a>","/a")	n:0
+F	FILTERXML("<a>12/31/1899</a>","/a")	s:12/31/1899
+F	FILTERXML("<a>1/1/1900</a>","/a")	n:1
+F	FILTERXML("<a>1/0/1900</a>","/a")	s:1/0/1900
+F	FILTERXML("<a>2/29/1900</a>","/a")	n:60
+F	FILTERXML("<a>3:</a>","/a")	n:0.125
+F	FILTERXML("<a>0.</a>","/a")	n:0
+F	FILTERXML("<a>5.</a>","/a")	n:5
+F	FILTERXML("<a>00</a>","/a")	n:0
+F	FILTERXML("<a>-0</a>","/a")	n:0
+F	FILTERXML("<a>+0</a>","/a")	n:0
+F	FILTERXML("<a>0x1F</a>","/a")	s:0x1F
+F	FILTERXML("<a>1_000</a>","/a")	s:1_000
+F	FILTERXML("<a>NaN</a>","/a")	s:NaN
+F	FILTERXML("<a>Infinity</a>","/a")	s:Infinity
+F	FILTERXML("<a>inf</a>","/a")	s:inf
+F	FILTERXML("<a>#DIV/0!</a>","/a")	s:#DIV/0!
+F	FILTERXML("<a>#VALUE!</a>","/a")	s:#VALUE!
+F	FILTERXML("<a>#REF!</a>","/a")	s:#REF!
+F	FILTERXML("<a>#NAME?</a>","/a")	s:#NAME?
+F	FILTERXML("<a>#NUM!</a>","/a")	s:#NUM!
+F	FILTERXML("<a>#NULL!</a>","/a")	s:#NULL!
+F	FILTERXML("<a>#N/A</a>","/a")	s:#N/A
+F	FILTERXML("<a>""5""</a>","/a")	s:"5"
+F	FILTERXML("<a>=5</a>","/a")	s:=5
+F	FILTERXML("<a>+5+1</a>","/a")	s:+5+1
+F	FILTERXML("<a>@5</a>","/a")	s:@5
+F	FILTERXML("<a>5a</a>","/a")	s:5a
+F	FILTERXML("<a>a5</a>","/a")	s:a5
+F	FILTERXML("<a>12345678901234567890</a>","/a")	n:1.23456789012345E+19
+F	FILTERXML("<a>0.1234567890123456789</a>","/a")	n:0.123456789012345
+F	FILTERXML("<a>1.7976931348623157E+308</a>","/a")	s:1.7976931348623157E+308
+F	FILTERXML("<a>1E+308</a>","/a")	s:1E+308
+F	FILTERXML("<a>1E+309</a>","/a")	s:1E+309
+F	FILTERXML("<a>9.99E+307</a>","/a")	n:9.99E+307
+F	FILTERXML("<a>1E-307</a>","/a")	n:1E-307
+F	FILTERXML("<a>1E-308</a>","/a")	n:0
+F	FILTERXML("<a>1E-320</a>","/a")	s:1E-320
+F	FILTERXML("<a>٣</a>","/a")	n:3
+F	FILTERXML("<a>１２</a>","/a")	s:１２
+F	FILTERXML("<a>1 000</a>","/a")	s:1 000
+F	FILTERXML("<a>1'000</a>","/a")	s:1'000
+F	FILTERXML("<a>abc def</a>","/a")	s:abc def
+F	FILTERXML("<a>  lead</a>","/a")	s:lead
+F	FILTERXML("<a>trail  </a>","/a")	s:trail
+F	FILTERXML("<a>1.5.</a>","/a")	s:1.5.
+F	FILTERXML("<a>..5</a>","/a")	s:..5
+F	FILTERXML("<a>5..</a>","/a")	s:5..
+F	FILTERXML("<a>5e+</a>","/a")	s:5e+
+F	FILTERXML("<a>5e+2</a>","/a")	n:500
+F	FILTERXML("<a>5E+2 </a>","/a")	n:500
+F	FILTERXML("<a>$1,234.56</a>","/a")	n:1234.56
+F	FILTERXML("<a>1,234.56-</a>","/a")	s:1,234.56-
+F	FILTERXML("<a>(1,234.56)</a>","/a")	n:-1234.56
+F	FILTERXML("<a>12%%</a>","/a")	s:12%%
+F	FILTERXML("<a>50 %</a>","/a")	n:0.5
+F	FILTERXML("<a>1/2/2024 3:00</a>","/a")	n:45293.125
+F	FILTERXML("<a>2024-01-15T10:30:00</a>","/a")	n:45306.4375
+F	FILTERXML("<a>2024-01-15 10:30</a>","/a")	n:45306.4375
+F	FILTERXML("<a>10:30:00 AM</a>","/a")	n:0.4375
+F	FILTERXML("<a>1/2/2024 3 PM</a>","/a")	n:45293.625
+F	FILTERXML("<a>2024-13-01</a>","/a")	s:2024-13-01
+F	FILTERXML("<a>2024-02-30</a>","/a")	s:2024-02-30
+F	FILTERXML("<a>30/12/2024</a>","/a")	s:30/12/2024
+F	FILTERXML("<a>12/30/2024</a>","/a")	n:45656
+F	FILTERXML("<a>12.30.2024</a>","/a")	s:12.30.2024
+F	FILTERXML("<a>1 1/2</a>","/a")	n:1.5
+F	FILTERXML("<a>0 1/2</a>","/a")	n:0.5
+F	FILTERXML("<a>1/2/3/4</a>","/a")	s:1/2/3/4
+F	FILTERXML("<a>a/b</a>","/a")	s:a/b
+F	FILTERXML("<a>1/a</a>","/a")	s:1/a
+F	FILTERXML("<a>Mar 2024</a>","/a")	n:45352
+F	FILTERXML("<a>3/2024</a>","/a")	n:45352
+F	FILTERXML("<a>2024-3</a>","/a")	s:2024-3
+F	FILTERXML("<a>March</a>","/a")	s:March
+F	FILTERXML("<a>Monday</a>","/a")	s:Monday
+=== filterxml white space
+C	A1	<r><c> <![CDATA[ x ]]> y </c><a><![CDATA[x]]>y</a><w> <b/> </w><v> <b>1</b> x</v><u>x <b>1</b> </u><k> <!--c--> z</k><j>a<!--c--> <!--d-->b</j><s xml:space="preserve"> <b/> </s><h> &#32; </h><g>&#32;</g><f>p<![CDATA[]]>q</f><d><![CDATA[ ]]></d><o xml:space="preserve"> a <i xml:space="default"> b </i></o></r>
+F	FILTERXML(A1,"//r[count(//c/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//c/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//c/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//c/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//c/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//c/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//c/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//c/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//c/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//c/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//c)=7]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//c)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//c")	s: x y
+F	FILTERXML(A1,"//c/text()")	a:2x1	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//c/node()")	a:2x1	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//a/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//a/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//a/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=2]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//a)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//a)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//a")	s:xy
+F	FILTERXML(A1,"//a/text()")	a:2x1	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//a/node()")	a:2x1	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/text())=0]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//w/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/text())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//w/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//w/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=2]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//w)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//w)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//w")	e:#VALUE!
+F	FILTERXML(A1,"//w/text()")	e:#VALUE!
+F	FILTERXML(A1,"//w/node()")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//v/node())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/node())=2]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//v/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//v/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=4]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//v)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//v)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//v")	s:x
+F	FILTERXML(A1,"//v/text()")	e:#VALUE!
+F	FILTERXML(A1,"//v/node()")	a:2x1	n:1	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//u/node())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/node())=2]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//u/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//u/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=4]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//u)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//u)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//u")	s:x
+F	FILTERXML(A1,"//u/text()")	e:#VALUE!
+F	FILTERXML(A1,"//u/node()")	a:2x1	e:#VALUE!	n:1
+F	FILTERXML(A1,"//r[count(//k/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//k/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//k/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//k/node())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//k/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//k/node())=2]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//k/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//k/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//k/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//k/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=3]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//k)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//k)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//k")	s:z
+F	FILTERXML(A1,"//k/text()")	e:#VALUE!
+F	FILTERXML(A1,"//k/node()")	a:2x1	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/text())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/node())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/text())=2]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//j/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//j/node())=4]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//j)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//j)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//j)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//j)=3]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//j)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//j)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//j)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//j)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//j)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//j")	s:ab
+F	FILTERXML(A1,"//j/text()")	a:2x1	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//j/node()")	a:4x1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/text())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/node())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/text())=2]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//s/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/node())=3]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//s/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//s/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=2]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//s)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//s)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//s")	s:  
+F	FILTERXML(A1,"//s/text()")	a:2x1	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//s/node()")	a:3x1	e:#VALUE!	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//h/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//h/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//h/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=3]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//h)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//h)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//h")	e:#VALUE!
+F	FILTERXML(A1,"//h/text()")	e:#VALUE!
+F	FILTERXML(A1,"//h/node()")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//g/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//g/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//g/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=1]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//g)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//g)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//g")	e:#VALUE!
+F	FILTERXML(A1,"//g/text()")	e:#VALUE!
+F	FILTERXML(A1,"//g/node()")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//f/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//f/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//f/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=2]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//f)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//f)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//f")	s:pq
+F	FILTERXML(A1,"//f/text()")	a:3x1	e:#VALUE!	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//f/node()")	a:3x1	e:#VALUE!	e:#VALUE!	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//d/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//d/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//d/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=1]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//d)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//d)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//d")	s: 
+F	FILTERXML(A1,"//d/text()")	e:#VALUE!
+F	FILTERXML(A1,"//d/node()")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//o/node())=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/node())=2]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//o/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//o/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=6]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//o)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//o)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//o")	s: a 
+F	FILTERXML(A1,"//o/text()")	e:#VALUE!
+F	FILTERXML(A1,"//o/node()")	a:2x1	e:#VALUE!	s:b
+F	FILTERXML(A1,"//r[count(//i/text())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//i/node())=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//i/text())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//i/node())=1]/a")	s:xy
+F	FILTERXML(A1,"//r[count(//i/text())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//i/node())=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//i/text())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//i/node())=3]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//i/text())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[count(//i/node())=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=0]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=1]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=2]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=3]/a")	s:xy
+F	FILTERXML(A1,"//r[string-length(//i)=4]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=5]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=6]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=7]/a")	e:#VALUE!
+F	FILTERXML(A1,"//r[string-length(//i)=8]/a")	e:#VALUE!
+F	FILTERXML(A1,"//i")	s:b
+F	FILTERXML(A1,"//i/text()")	e:#VALUE!
+F	FILTERXML(A1,"//i/node()")	e:#VALUE!

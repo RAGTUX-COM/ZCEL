@@ -266,7 +266,9 @@ mod format_cells;
 mod formula_aids;
 mod formula_bar;
 mod frames;
+mod go_to;
 mod h_scroll;
+mod insert_chart;
 mod links;
 mod menu;
 mod merges;
@@ -538,6 +540,7 @@ actions!(
         ClearAll,
         ClearContents,
         GoTo,
+        FocusNameBox,
         Quit,
     ]
 );
@@ -623,9 +626,9 @@ pub struct Workbook {
     ribbon: ribbon_view::RibbonUi,
     /// The menus, for the in-window menu bar.
     menu_bar: Vec<gpui::OwnedMenu>,
-    find: find::FindBar,
+    find: find::FindDialog,
     /// The link bar.
-    links: links::LinkBar,
+    links: links::LinkDialog,
     /// The note bar.
     notes: notes::NoteBar,
     /// The cell the pointer is over, for the note it shows.
@@ -633,8 +636,6 @@ pub struct Workbook {
     /// The value menu of a filter column, while open.
     filter_menu: Option<filter::FilterMenu>,
     filter_focus: FocusHandle,
-    /// The popup of condition presets off the filter menu, while open.
-    filter_presets: Option<filter::Presets>,
     /// The Data Validation dialog and list dropdown.
     validation: validation::ValidationUi,
     /// The conditional formatting rule bar and rules panel.
@@ -650,6 +651,8 @@ pub struct Workbook {
     text_files: text_import::TextFiles,
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
+    go_to_ui: go_to::GoToUi,
+    insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
@@ -760,13 +763,12 @@ impl Workbook {
             menu: Default::default(),
             ribbon: ribbon_view::RibbonUi::new(cx),
             menu_bar: menu::owned_menus(menus()),
-            find: find::FindBar::new(cx),
-            links: links::LinkBar::new(cx),
+            find: find::FindDialog::new(cx),
+            links: links::LinkDialog::new(cx),
             notes: notes::NoteBar::new(cx),
             hover: None,
             filter_menu: None,
             filter_focus: cx.focus_handle(),
-            filter_presets: None,
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
@@ -775,6 +777,8 @@ impl Workbook {
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
+            go_to_ui: go_to::GoToUi::new(cx),
+            insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
@@ -808,10 +812,23 @@ impl Workbook {
             || self.protection.dialog.is_some()
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
+            || self.go_to_ui.dialog.is_some()
+            || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.backstage_open()
             || self.options.dialog.is_some()
             || self.conditional.managing()
+            || self.links.is_modal()
+    }
+
+    /// Whether a dialog that leaves the grid in reach has the keyboard:
+    /// Find and Replace, or the AutoFilter's menu and dialogs. Alt and a
+    /// letter is then an access key of the dialog, not a ribbon KeyTip.
+    fn dialog_has_keyboard(&self, window: &Window) -> bool {
+        self.find
+            .focus_handle(find::Field::Query)
+            .is_focused(window)
+            || self.filter_focus.is_focused(window)
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -1367,12 +1384,7 @@ impl Workbook {
     /// Where the column headers start, from the top of the window: below
     /// the formula bar and whichever bars are open.
     fn grid_top(&self) -> f32 {
-        self.formula_bar_top()
-            + self.bar_height()
-            + self.find.height()
-            + self.links.height()
-            + self.notes.height()
-            + self.conditional.height()
+        self.formula_bar_top() + self.bar_height() + self.notes.height() + self.conditional.height()
     }
 
     /// A header of the grid, `width` by `height`: its label in the
@@ -1850,8 +1862,6 @@ impl Workbook {
             - STATUS_H
             - self.state.header_height()
             - tabs::TAB_BAR_H
-            - self.find.height()
-            - self.links.height()
             - self.notes.height()
             - self.conditional.height();
         // The row headers are as wide as the last row on screen needs,
@@ -2716,8 +2726,11 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
+        // Before the frame takes the ring from the keys: a pane or the
+        // backstage that has lost the keyboard gives its ring up first.
+        self.sync_backstage(window, cx);
+        self.sync_dock(window, cx);
         dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
-        self.sync_dock(window);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -2784,7 +2797,7 @@ struct Layers {
     title_bar: Option<AnyElement>,
     menu_bar: Option<AnyElement>,
     ribbon: Option<AnyElement>,
-    /// The find, link, note and rule bars, under the formula bar.
+    /// The note and rule bars, under the formula bar.
     bars: Vec<AnyElement>,
     tabs: Option<AnyElement>,
     dock: Option<AnyElement>,
@@ -2792,6 +2805,8 @@ struct Layers {
     /// What pops up and the dialogs, over the bars.
     over: Vec<AnyElement>,
     rules_panel: Option<AnyElement>,
+    /// Find and Replace and Insert Hyperlink, over the rules panel.
+    modeless: Vec<AnyElement>,
     /// Over the dialogs: the ribbon's popups, its KeyTips, a menu.
     top: Vec<AnyElement>,
 }
@@ -3150,7 +3165,6 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
             .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
             .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
-            .on_action(cx.listener(|this, _: &GoTo, window, cx| this.open_name_box(window, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }))
@@ -3178,14 +3192,31 @@ impl Workbook {
         let root = self.table_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
+        let root = self.go_to_actions(root, cx);
+        let root = self.insert_chart_actions(root, cx);
+        let root = root.on_action(
+            cx.listener(|this, _: &FocusNameBox, window, cx| this.open_name_box(window, cx)),
+        );
         self.edit_ranges_actions(root, cx)
     }
 
     /// The bars under the formula bar, the sheet tabs, and the popups of
     /// filters, validation and formulas.
     fn render_bars(&mut self, l: &mut Layers, window: &mut Window, cx: &mut Context<Self>) {
-        l.bars.extend(layer(|| self.render_find_bar(window, cx)));
-        l.bars.extend(layer(|| self.render_link_bar(window, cx)));
+        // Find and Replace and Insert Hyperlink float over the grid, drawn
+        // above the menus (`render_shell`).
+        entering(
+            &mut l.modeless,
+            "motion: link_dialog",
+            motion::DIALOG,
+            || self.render_link_dialog(window, cx),
+        );
+        entering(
+            &mut l.modeless,
+            "motion: find_dialog",
+            motion::DIALOG,
+            || self.render_find_dialog(window, cx),
+        );
         l.bars.extend(layer(|| self.render_note_bar(window, cx)));
         l.bars.extend(layer(|| self.render_rule_bar(window, cx)));
         l.rules_panel = layer(|| {
@@ -3196,12 +3227,6 @@ impl Workbook {
         entering(&mut l.over, "motion: filter_menu", motion::FLYOUT, || {
             self.render_filter_menu(window, cx)
         });
-        entering(
-            &mut l.over,
-            "motion: filter_presets",
-            motion::FLYOUT,
-            || self.render_filter_presets(cx),
-        );
         let validation = self.validation_layers(window, cx);
         l.over.extend(layer(|| self.render_formula_popups(cx)));
         l.over.extend(validation);
@@ -3286,6 +3311,12 @@ impl Workbook {
         entering(over, "motion: size_dialog", DIALOG, || {
             dialog::scope(|| self.render_size_dialog(window, cx))
         });
+        entering(over, "motion: go_to", DIALOG, || {
+            dialog::scope(|| self.render_go_to(window, cx))
+        });
+        entering(over, "motion: insert_chart", DIALOG, || {
+            dialog::scope(|| self.render_insert_chart(window, cx))
+        });
         entering(over, "motion: edit_ranges_dialog", DIALOG, || {
             dialog::scope(|| self.render_edit_ranges_dialog(window, cx))
         });
@@ -3306,6 +3337,7 @@ impl Workbook {
             self.render_menu(window, cx)
         });
         l.top.extend(l.rules_panel.take());
+        l.top.append(&mut l.modeless);
         l.title_bar = layer(|| self.render_title_bar(window, cx));
         l.system_bar_search = self.system_bar_search(window, cx);
         l.top.extend(self.window_edges(window));
@@ -3397,6 +3429,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-o")), Open, ctx),
         KeyBinding::new(leak(format!("{m}-s")), Save, ctx),
         KeyBinding::new(leak(format!("{m}-shift-s")), SaveAs, ctx),
+        // Excel's key for Save As on Windows.
+        KeyBinding::new("f12", SaveAs, ctx),
         KeyBinding::new(leak(format!("{m}-w")), CloseWindow, ctx),
         // Shift+= is reported as either key depending on the platform.
         KeyBinding::new(leak(format!("{m}-shift-=")), InsertLines, ctx),
@@ -3453,6 +3487,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(pivots::key_bindings(ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
+    bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
     // Replace is Ctrl+H elsewhere, but Cmd+H on macOS hides the app.

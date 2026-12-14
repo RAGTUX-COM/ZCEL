@@ -15,7 +15,8 @@ use super::{Workbook, recent};
 /// How often unsaved changes are written to the recovery copy, and
 /// whether they are: AutoRecover as Options > Save has it, unless
 /// `ZCEL_AUTOSAVE_SECS` in the environment says otherwise. Read at every
-/// turn, so a change in Options counts from the next one.
+/// turn: a new interval counts from the next wait, AutoRecover turned
+/// off from the end of this one.
 fn autosave_every() -> (Duration, bool) {
     let env = std::env::var("ZCEL_AUTOSAVE_SECS")
         .ok()
@@ -103,9 +104,11 @@ impl Workbook {
         let timer = cx.background_executor().clone();
         self.autosave = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
-                let (wait, on) = autosave_every();
+                let (wait, _) = autosave_every();
                 timer.timer(wait).await;
-                if on {
+                // Whether to write is asked when the time comes: AutoRecover
+                // turned off during the wait writes nothing more.
+                if autosave_every().1 {
                     let _ = this.update(cx, |wb, cx| wb.autosave_now(cx));
                 }
             }
