@@ -97,6 +97,7 @@ mod what_if;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
+pub use error_checks::ErrorFix;
 pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;

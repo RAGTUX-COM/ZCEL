@@ -193,8 +193,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   reference in an argument is replaced by its value first is decided
   from a list, so a step may be shown that Excel does not show, or
   the other way round. The values are always the cell's own.
-- **Error checking** has no button beside a marked cell: its fixes are
-  in the Error Checking dialog, which has none for a formula that omits
+- **Error checking** has no fix for a formula that omits
   cells, a table column's odd cell or a misleading number format.
   Ignoring a misleading number format is not saved in the file. Circular
   References is disabled in the button's list. The rules follow what

@@ -8,7 +8,7 @@
 
 use gpui::{Div, Rgba, Window, canvas, div, prelude::*, px, rgb};
 
-use super::{colors, panes, styling, theme};
+use super::{chrome, colors, panes, styling, theme};
 
 /// A dropdown button's side at 100 %: 29 device pixels at 175 %.
 pub(super) const DROPDOWN: f32 = 29. / 1.75;
@@ -211,6 +211,24 @@ fn paint_glyph(b: gpui::Bounds<gpui::Pixels>, look: Dropdown, color: Rgba, windo
             triangle(window, (x0 + side * 0.78, y0 + side * 0.66), side * 0.26);
         }
     }
+}
+
+/// The button beside a cell error checking marks, `side` wide: an
+/// exclamation mark in a circle, in the frame of a dropdown button. Its
+/// look is zcel's, not Excel's.
+pub(super) fn error_button(side: f32) -> Div {
+    panes::bordered(div(), styling::hairline())
+        .size(px(side))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_color(on_sheet(0xA6ACB3, colors::fg1))
+        .bg(on_sheet(0xFFFFFF, colors::bg1))
+        .child(chrome::icon(
+            "error_circle",
+            side * 0.8,
+            on_sheet(0xB64900, colors::fg1),
+        ))
 }
 
 /// The green triangle in the top-left corner, at `(left, top)`, of a

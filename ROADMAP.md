@@ -6027,7 +6027,8 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   selection, writing the block's `TABLE`, and edits inside a table
   refused with Excel's message. Done when Excel opens zcel's table and
   computes the same values. The dialog is done (2026-12-14, the same
-  files). Left: opening a table made by the dialog in Excel.
+  files). Excel opens tables of one row, one column and both as its
+  own, with the same values, also after a full calculation.
 - **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
@@ -6112,10 +6113,11 @@ Exit: the Formula Auditing group runs in full.
   Edit in Formula Bar, Error Checking Options), the Error Checking
   dialog walking them, the rules switched in Options, `ignoredErrors`
   read and written. Done when ignoring an error in zcel writes what
-  Excel writes and Excel's ignored errors stay ignored. All but the menu
-  beside the cell is done (2026-12-14: `state/error_checks.rs`,
-  `workbook/error_checking.rs`, `zcel_io/src/ignored_errors.rs`). Left:
-  that menu, and the check against files Excel saved.
+  Excel writes and Excel's ignored errors stay ignored. Done 2026-12-14: `state/error_checks.rs`,
+  `workbook/error_checking.rs`, `zcel_io/src/ignored_errors.rs`. Checked
+  with Excel 365: it ignores the errors zcel wrote as ignored, six rules,
+  and zcel reads back those Excel added. Left: the fixes for omitted
+  cells, odd cells of a table column and misleading formats.
 - **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
   0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.
