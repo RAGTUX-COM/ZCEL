@@ -164,7 +164,79 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
 /// Opens `path` in a new window: the window appears at once and the file
 /// loads behind it.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
-    open_path_window(cx, path);
+    open_file(cx, path, None);
+}
+
+/// Whether `a` and `b` name the same file: the recent list keeps paths
+/// Windows has made canonical (`\\?\C:\…`), a file opened from the
+/// command line has the path it was given, a mapped drive and its UNC
+/// path, a short 8.3 name, a symbolic link and its target are one file,
+/// and Windows does not tell upper case from lower.
+pub(super) fn same_file(a: &Path, b: &Path) -> bool {
+    // Files that are there are compared by what the system says each is
+    // (on Windows its volume and file index), which no spelling of their
+    // paths can tell apart; paths are compared only when one is not.
+    if let Ok(same) = same_file::is_same_file(a, b) {
+        return same;
+    }
+    let key = |p: &Path| {
+        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let shown = super::backstage::shown_folder(&p.display().to_string());
+        if cfg!(windows) {
+            shown.to_lowercase()
+        } else {
+            shown
+        }
+    };
+    key(a) == key(b)
+}
+
+/// The window that has the file at `path` open, or is reading it.
+fn window_with_file(cx: &App, path: &Path) -> Option<WindowHandle<Workbook>> {
+    cx.windows()
+        .into_iter()
+        .filter_map(|w| w.downcast::<Workbook>())
+        .find(|h| {
+            h.read(cx).is_ok_and(|wb| {
+                wb.path
+                    .as_deref()
+                    .or(wb.loading.as_deref())
+                    .is_some_and(|p| same_file(p, path))
+            })
+        })
+}
+
+/// Every open of a file comes here: Browse and the system's dialog, the
+/// recent list, a drop, the command line, and Explorer through another
+/// launch (`single_instance.rs`). A file a window has open already is
+/// not read a second time, which would make two copies whose saves
+/// overwrite each other: that window comes forward, as Excel switches to
+/// a workbook it has open, and when it has changes asks, as Excel does,
+/// whether to read the file again and drop them. Otherwise the file
+/// loads into `reuse`, an untouched window, or a new one. Returns the
+/// window that has it.
+fn open_file(
+    cx: &mut App,
+    path: PathBuf,
+    reuse: Option<WindowHandle<Workbook>>,
+) -> Option<WindowHandle<Workbook>> {
+    if let Some(handle) = window_with_file(cx, &path) {
+        let _ = handle.update(cx, |wb, window, cx| {
+            window.activate_window();
+            if wb.is_dirty() && wb.loading.is_none() {
+                wb.offer_reopen(window, cx);
+            }
+        });
+        return Some(handle);
+    }
+    let reusable = reuse.filter(|h| h.read(cx).is_ok_and(|wb| wb.is_pristine()));
+    match reusable {
+        Some(handle) => handle
+            .update(cx, |wb, window, cx| wb.load_in_place(path, window, cx))
+            .ok()
+            .map(|()| handle),
+        None => open_path_window(cx, path),
+    }
 }
 
 /// Opens files another launch handed to this process (Windows starts one
@@ -191,13 +263,11 @@ pub fn open_handed_off(cx: &mut App, paths: Vec<PathBuf>) {
     }
     let mut last = None;
     for path in paths {
-        let handle = match pristine.take() {
-            Some(handle) => handle
-                .update(cx, |wb, window, cx| wb.load_in_place(path, window, cx))
-                .ok()
-                .map(|()| handle),
-            None => open_path_window(cx, path),
-        };
+        let reuse = pristine.filter(|_| window_with_file(cx, &path).is_none());
+        let handle = open_file(cx, path, reuse);
+        if handle.is_some() && handle == reuse {
+            pristine = None;
+        }
         last = handle.or(last);
     }
     if let Some(handle) = last {
@@ -374,13 +444,42 @@ impl Workbook {
         }
     }
 
-    /// Loads `path` into this window if it is untouched, else a new one.
+    /// Loads `path` into this window if it is untouched, else a new one,
+    /// unless a window has it open already (see [`open_file`]).
     pub(super) fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_pristine() {
-            cx.defer(move |cx| open_path_in_new_window(cx, path));
+        let reuse = window.window_handle().downcast::<Workbook>();
+        cx.defer(move |cx| {
+            open_file(cx, path, reuse);
+        });
+    }
+
+    /// Asks, in a window whose file is opened again while it has
+    /// changes, whether to read the file again and drop them: Excel's
+    /// question.
+    fn offer_reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        if window.has_active_prompt() {
             return;
         }
-        self.load_in_place(path, window, cx);
+        let name = file_name(&path);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!(
+                "{name} is already open. Reopening will cause any changes you made to be \
+                 discarded. Do you want to reopen {name}?"
+            ),
+            None,
+            &["Yes", "No"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(0) {
+                let _ = this.update_in(cx, |wb, window, cx| wb.reload(window, cx));
+            }
+        })
+        .detach();
     }
 
     /// Reads `path` off the UI thread and shows it here when it arrives.
@@ -822,3 +921,6 @@ impl Workbook {
         false
     }
 }
+
+#[cfg(test)]
+mod tests;
