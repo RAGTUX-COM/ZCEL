@@ -2914,15 +2914,34 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   `up_and_down_move_a_lists_selection` and
   `a_button_that_opens_a_form_gives_the_focus_to_its_first_field` in
   `dialog.rs`; the three in `prompt.rs`; Format Cells' three.
-  Not done, and smaller than what is left: a focused control is not
-  scrolled into view (Edit Chart's body scrolls); the colour and style
+  Not done, and smaller than what is left: the colour and style
   swatches and the style galleries are still not controls; the tab
   strips still read as radio buttons; the Find, Link, Note and rule
   bars, the AutoFilter menu and the print preview are not dialogs and
   keep their own keys; a dialog opens with the focus on its first text
   field, or on the dialog when it has none, not on its first control;
-  Cancel comes before OK where it is drawn first; a field's text is not
-  selected when Tab enters it.
+  Cancel comes before OK where it is drawn first.
+  Review 2026-12-14 (branch `03c/dialog-keys-review`): Tab and Shift+Tab
+  into a text field select its text (`Workbook::focus_stop`), and a
+  control the keys reach in a body that scrolls is scrolled into view
+  (`dialog::scrolled`, used by Edit Chart's body). Fixed: a menu open
+  when an in-window question came took the keyboard back from it, and
+  Alt with a letter opened a menu under it (`menu.rs` now leaves the
+  keys to a question); the file watcher's reload question replaced a
+  question on screen, the save question on closing among them, which
+  then answered nothing and called the close off (it now waits); a
+  button a press took away (Delete in the Name Manager) left the focus
+  on nothing (it goes on to the next control, `Keys::successor`); a
+  screen reader's SetFocus on one of controls made alike (each Sort
+  level's Ascending) focused the first of them. Tests:
+  `the_menus_wait_while_a_question_is_asked`,
+  `a_file_changed_on_disk_waits_for_the_question_on_screen`,
+  `a_button_its_press_takes_away_passes_the_focus_on`,
+  `a_screen_reader_focuses_the_one_of_controls_made_alike_it_asks_for`,
+  `tab_into_a_field_selects_its_text_so_typing_replaces_it` and
+  `the_keys_scroll_the_body_to_the_control_they_reach`. The removed
+  test of Page Setup's Tab order is covered: the Margins page makes its
+  fields in the order it drew them, and a page not shown makes none.
   Left: listening. Ten minutes with Narrator on Windows (Ctrl+Win+Enter
   starts it), then the same with VoiceOver on a Mac (Cmd+F5), noting any
   step that is silent or wrong:

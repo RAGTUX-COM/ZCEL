@@ -87,9 +87,11 @@ ordinary code changes meet the optimised build before a tag.
   once; the arrow keys move the choice within a set and the selection
   in a list; Space presses the focused button, ticks a checkbox or
   chooses a radio button; Enter presses a focused button and otherwise
-  the dialog's default; Escape cancels. The focused control shows a
-  ring, and a screen reader is told it has the focus. Before, Tab moved
-  only between text fields.
+  the dialog's default; Escape cancels. Tab into a text field selects
+  its text, as in Excel, so typing replaces it, and a control Tab
+  reaches in a body that scrolls (Edit Chart's) is scrolled into view.
+  The focused control shows a ring, and a screen reader is told it has
+  the focus. Before, Tab moved only between text fields.
 - Pivot tables: a filter can let several items through (Select multiple
   items in the PivotTable Fields dialog), shown as "(Multiple Items)".
   Value Field Settings shows a value field as any of Excel's fifteen "Show
