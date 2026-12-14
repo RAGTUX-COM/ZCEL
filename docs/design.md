@@ -633,7 +633,239 @@ right and were not opened. The pane's own measurements:
 | Buttons in the body | 24 high, as wide as their text plus 14 each side; background `bg1`, border 1 `stroke_control`, radius 4, `type_body`; 8 apart; first at 10 from the left |
 | Body text | `type_body`, `fg1` |
 
-zcel's right-hand panes use the same values, mirrored.
+zcel's right-hand panes use the same values, mirrored. Section 3.17
+has what the right-docked panes themselves measured.
+
+### 3.15 Backstage view
+
+Measured 2026-12-14 on the same machine, Excel build 20625 at 175%, the
+window 1280 x 800, in the White theme (registry value 5), which was not
+changed. Rectangles are UI Automation's; colours and type were read from
+a capture by handle. Only White was measured: every dark value below is
+derived from the token named. x is from the left edge of the visible
+window, y from its top.
+
+The backstage covers everything under the title bar. The title bar stays
+(48 high, `bg4`) with the document name ("m.xlsx • Saved to this PC",
+now in `fg_disabled`), the account picture and the Help, Minimize,
+Maximize and Close buttons at 48 x 48; the Quick Access Toolbar, the
+search box, the ribbon, the formula bar, the grid and the status bar are
+gone. Escape or the back arrow returns to the workbook; so does closing
+the Options dialog.
+
+| Property | Value |
+| --- | --- |
+| Navigation column | 160 wide (280 d), from under the title bar to the window's bottom; `bg4` (`#F0F0F0`; dark `#0A0A0A`), the same as the title bar, so the two read as one L-shaped frame. It is not brand green in White |
+| Page | the rest, `bg3` (`#F5F5F5`; dark `#141414`); along its top and left edges a 5 d shadow from `#E6E6E6` to `#EFEFEF` (`shadow2` stands for it) |
+| Back | the first item, 160 x 45: a circled left arrow 22 across (38 d), `fg1`, at x 14, its centre 22 below the title bar |
+| Items | 41 high (72 d) by the full 160; icon 16 at x 18; text at x 43, `type_body` (12 px, matched by ink width), `fg1` |
+| Selected item | text Semibold in `brand_stroke` (`#0F703B`; dark `#60BD82`), the icon the same colour, and a bar 2 wide (4 d) and 36 high (64 d) in `brand_stroke` at x 4, centred on the item, its ends rounded (`radius_small`). No fill behind it |
+| Separators | 1 px `stroke1`, from x 20 to x 140, in a 16 px gap between items |
+| Order | Back, Home, New, Open, Share, a separator, Info, Save, Save As, Print, Export, Close; then at the bottom Account and Options under a separator, the last item ending 16 above the window's bottom |
+| Roles | a `List` named "File" of `ListItem`s; a press selects (SelectionItem) |
+| Page title | at x 200 (40 into the page), its box from 16 to 58 below the title bar; 20 px (`type_title`), `fg1`. Ink width fits Segoe UI 20 regular, and the strokes look Semibold; the weight is not settled |
+| Page content | starts 58 below the title bar, at x 200 to 205 |
+
+Home has no title but a greeting at x 212 in a 40-high row, 21.33 px
+(16 pt) Semibold. Under it a "New" row (a collapse chevron, the heading
+at 20 px, "More templates" at the right in `brand_fg`) with template
+tiles 180 x 153 (picture over a 12 px Semibold name), 23 apart, Blank
+workbook first. Then three pill buttons, Recent, Favorites and Shared
+with Me (33 high, fully rounded; the chosen one `brand_bg` with
+`fg_on_brand`, the others `bg3` with a 1 px `stroke_control` border), a
+search field 406 wide at the right (white, 1 px `stroke_control`,
+radius 4), column headings Name and Date modified in `type_body` over a
+1 px `stroke1` line, and the recent list: rows 56 high divided by 1 px
+`stroke1` lines, a 24 px file icon, the name at 15 px over the folder
+path at 12 px `fg2` (its parts joined by " » "), the date at the right.
+"More workbooks" closes the list.
+
+New: the title, a Blank workbook tile 216 x 200, a search field for
+online templates with suggested searches, and a grid of template tiles
+216 x 200 at a 220 pitch, each with a Pin button. zcel has only the
+blank workbook.
+
+Open is two columns divided by a 1 px `stroke1` line at x 480. Left, a
+list of places 280 wide from x 201, each 44 high (60 with a second
+line), a 28 px icon and the name at 15 px: Recent, Shared with Me,
+OneDrive, This PC, Add a Place, and Browse, which is a button and opens
+the system's dialog. The chosen place is `bg1_pressed` (`#E0E0E0`) with
+a 1 px `stroke_accessible` border. Right, from x 511: a search field,
+tabs Workbooks and Folders (13.33 px, the chosen one Semibold with a
+2 px `brand_stroke` underline), the Name and Date modified headings, and
+the list grouped under 15 px Semibold headings (Favorites, Today, Last
+Week, Older) in rows 63 high. A "Recover Unsaved Workbooks" button
+(190 x 29, outline) stands under the list.
+
+Info: the file's name and path, a row of outline buttons (Upload, Share,
+Copy path, Copy local path, Open file location; 29 high), then slabs
+570 wide, each a square button 97 to 114 by 86 with its explanation
+beside it: Protect Workbook, Check for Issues, Version History, Manage
+Workbook, Reset Changes Pane, Browser View Options. A Properties column
+281 wide starts at x 830: Size, Title, Tags, Categories, the dates and
+the people.
+
+Save is a command for a file that has a place; Save As is Open's two
+columns with the places Recent, OneDrive, This PC, Add a Place and
+Browse. Right, at x 516: a Navigate Up button and the folder's path, a
+file-name field 622 x 25, a "Save as type" combo box 624 x 24, a Save
+button 62 x 29 at the right under them, "More options..." and New
+Folder, then the folder's files under sortable Name and Date modified
+headings in rows 56 high.
+
+Print is the settings column, a 1 px `stroke2` line at x 480, and the
+preview. The column starts at x 205 and its controls are 229 wide, each
+white (`bg1`) with a 1 px `stroke_control` border and radius 4:
+
+| Control, in order | Size and notes |
+| --- | --- |
+| Print | button 82 x 86, a printer picture over the word |
+| Copies | label and spin box 67 x 27, beside the button at its top |
+| Printer | heading, 15 px Semibold; combo box 229 x 48 (the printer over its status); "Printer Properties" link right-aligned under it |
+| Settings | heading, as Printer |
+| Print What | combo box 229 x 48, two lines: "Print Active Sheets" over "Only print the active sheets"; a 28 px picture at the left, the chevron at the right |
+| Pages … to … | two spin boxes 67 x 27 on one row |
+| Two-Sided, Collation, Orientation, Page Size, Margins, Scale to Fit | combo boxes 229 x 48 at a 51 pitch, text `type_body` |
+| Page Setup | link, right-aligned under the last |
+
+The preview fills from x 512 to 31 short of the right edge and from 58
+below the title bar to 36 above the bottom, white, with the page drawn
+with a 1 d black outline and a 17 px scroll bar at its right. Under it,
+at the left: Previous Page, a page field 29 x 25, " of 2", Next Page
+(buttons 22 x 22); at the right: Show Margins and Zoom to Page.
+
+Export has a 308-wide list of two choices 55 high (Create PDF/XPS
+Document, Change File Type) and, right, a heading with three lines of
+explanation over a square Create PDF/XPS button 82 x 86. Close closes
+the workbook and is not a page.
+
+Not measured: the hover and pressed colours of a navigation item (the
+captures taken with the pointer over one showed no change), the focus
+ring, the Black theme, and the Account and Share pages.
+
+### 3.16 Options dialog
+
+File > Options leaves the backstage for a separate dialog, "Excel
+Options", measured in White:
+
+| Property | Value |
+| --- | --- |
+| Size | 826 x 678 visible, of which the system's caption is 30; resizable by a size box |
+| Body | `bg1` (`#FFFFFF`) |
+| Category list | 139 x 606 at 6 from the left and 7 under the caption: `bg4` (`#F0F0F0`), 1 px `stroke_control` border, radius 4; items 137 x 27, text at 13 from the list's edge, `type_body`; the chosen one `bg2` (`#FAFAFA`), with a 2 px `stroke_focus` ring while the list has the keyboard |
+| Categories | General, Formulas, Data, Proofing, Copilot, Save, Language, Accessibility, Advanced, a line, Customize Ribbon, Quick Access Toolbar, a line, Add-ins, Trust Center (the lines are 1 px `stroke1` and make the item above 37 high) |
+| Page | from x 151 to the right edge, scrolling, with a 17 px scroll bar: a 32 px picture and one sentence at the top, then sections |
+| Section | a heading 26 high in Semibold (between 12 and 13.33 px by ink width) over a 1 px `stroke1` rule across the page (624 wide from x 165); its controls start 9 under the rule at x 178, rows at a 25 pitch; a control under a radio group is indented to 195 |
+| Controls | checkboxes and radio buttons 22 high (a checked box is `brand_bg`, 13 square); combo boxes 23 high, spin boxes 70 x 26, text fields 23 high, buttons 24 high; labels left, fields in a column beside them; access keys underlined |
+| Buttons | OK 75 x 24 and Cancel 75 x 24, 8 apart, Cancel 6 from the right edge, 7 from the bottom; `bg1` with a 1 px `stroke_control` border, radius 4 |
+
+The pages read, section by section, with the controls in order:
+
+- General. User Interface options: "When using multiple displays" (two
+  radio buttons), Show Mini Toolbar on selection, Show Quick Analysis
+  options on selection, Show Convert to Data Types when typing, Enable
+  Live Preview, Collapse the ribbon automatically, Collapse the
+  Microsoft Search box by default, ScreenTip style (combo). When
+  creating new workbooks: Use this as the default font (combo), Font
+  size (combo), Default view for new sheets (combo), Include this many
+  sheets (spin). Personalize your copy of Microsoft Office: User name
+  (field), Always use these values regardless of sign in to Office,
+  Office Background (combo), Office Theme (combo). Then Privacy
+  Settings, LinkedIn Features and Start up options.
+- Formulas. Calculation options: Workbook Calculation (radio buttons
+  Automatic, Partial, Manual, and under Manual "Recalculate workbook
+  before saving"); in a second column at x 504 Enable iterative
+  calculation, Maximum Iterations (spin), Maximum Change (field).
+  Working with formulas: R1C1 reference style, Formula AutoComplete, Use
+  table names in formulas, Use GetPivotData functions for PivotTable
+  references, two more. Error Checking: Enable background error
+  checking, Indicate errors using this color, Reset Ignored Errors.
+  Error checking rules: twelve checkboxes in two columns.
+- Save. Save workbooks: AutoSave files stored in the Cloud by default,
+  Save files in this format (combo), Save AutoRecover information every
+  n minutes (checkbox and spin), Keep the last AutoRecovered version if
+  I close without saving, AutoRecover file location (field), three
+  checkboxes about the backstage and places, Default local file
+  location (field), Default personal templates location (field), Show
+  data loss warning when editing comma delimited files. AutoRecover
+  exceptions for (combo of open workbooks): Disable AutoRecover for
+  this workbook only. Then offline editing, Preserve visual appearance
+  and Cache Settings.
+- Advanced: 57 checkboxes, 11 radio buttons and 12 combo boxes under
+  Editing options; Cut, copy, and paste; File open preference; Pen;
+  Image Size and Quality; Print; Chart; Display; Display options for
+  this workbook (combo of workbooks); Display options for this
+  worksheet (combo of sheets); Formulas; When calculating this
+  workbook; General; Lotus compatibility. Those zcel has a setting for:
+  "After pressing Enter, move selection" with Direction (Editing
+  options); "Show this number of Recent Workbooks" and "Show formula
+  bar" (Display); "Show horizontal scroll bar", "Show vertical scroll
+  bar", "Show sheet tabs" (this workbook); "Show row and column
+  headers", "Show formulas in cells instead of their calculated
+  results", "Show page breaks", "Show a zero in cells that have zero
+  value", "Show gridlines" with "Gridline color" (this worksheet);
+  "Enable multi-threaded calculation" (Formulas); "Set precision as
+  displayed" and "Use 1904 date system" (When calculating this
+  workbook).
+
+This is a Fluent-drawn dialog, unlike Format Cells (3.13): it follows
+the Office theme. Dark was not measured; the tokens named give it.
+
+### 3.17 Task panes docked at the right
+
+Measured in White on a workbook with a pivot table, a chart and a
+threaded comment. The dock is between the formula bar and the status
+bar, at the window's right edge; the grid, its vertical scroll bar and
+the sheet-tab bar end where it begins, so nothing is covered.
+
+| Property | Value |
+| --- | --- |
+| Pane | `bg_pane`, with a 1 d line `#D4D4D4` on the side facing the grid; the header and its buttons as in 3.14 (28 high, 4 below the top; title at 11 from the line, `type_pane_title` confirmed by ink width; Task Pane Options and Close pane 24 x 24, 8 apart, Close 9 from the pane's right edge) |
+| Width | each pane opens at its own: PivotTable Fields 350, Format Chart Area 285, Comments 320 (as found on this machine; a width the user dragged is kept by Excel, so these may not be the defaults) |
+| One pane open | the dock is the pane |
+| Several open | they do not sit side by side. A rail 40 wide (`bg1`) is added at the far right with one tab 40 x 40 per open pane, top down in the order opened, each a 16 px icon; the chosen tab is `bg1_selected` with a 1 px `stroke_accessible` border and radius 4. One pane shows at a time, left of the rail, and the dock is the pane's width plus 40 (Format Chart Area 325, Comments 360). Choosing another tab kept the dock's width |
+| Grid | narrows by the dock's width: its right edge went from 1246 (no pane) to 921 (325) and 886 (360) |
+| Roles | the rail is a pane "Pane Tabs" of `TabItem`s named after the panes; each pane has a `TitleBar` with a `MenuItem` "Task Pane Options" and a `Button` "Close pane" |
+
+PivotTable Fields, top down, inset 8 from the pane's sides, all text
+`type_body`: "Choose fields to add to report:" with a tools menu button
+46 x 30 at the right; a search field 23 high with its magnifier at the
+right; the field list, a white box with a 1 px `stroke_control` border,
+152 high, one row of 24 per field (a checkbox 13 square at 3, the name
+at 30, Semibold when the field is in the table) and "More Tables...";
+"Drag fields between areas below:"; the four areas in two columns and
+two rows, Filters and Columns over Rows and Values, each a 16 px icon
+and its name over a white box 156 x 57 (161 in the right column), with
+1 px `#ABABAB` lines between the columns and the rows; a field in an
+area is a button 25 high with a chevron; at the bottom a "Defer Layout
+Update" checkbox at the left and an Update button 50 x 27 at the right.
+
+Format Chart Area: under the header a "Chart Elements" chevron and two
+text tabs, Chart Options and Text Options (13.33 px, the chosen one
+Semibold with a 2 px `brand_stroke` underline); a row of picture tabs
+32 x 32 at a 38 pitch (Fill & Line, Effects, Size & Properties; the
+chosen one outlined) over a 1 px line with a notch under the chosen
+one; then collapsible sections, each a row 23 high at a 29 pitch with a
+chevron and a Semibold name: Fill and Border; Shadow, Glow, Soft Edges
+and 3-D Format; Size and Properties. The sections offered no UI
+Automation pattern to expand them, so their controls were not read.
+
+Comments: a "New" button 67 x 24 at the left (outline), the count
+("1 item") in the middle and a Filter button 24 x 24 at the right, all
+8 under the header; then a tree "Comment threads" of cards, 12 below. A
+card is 295 wide, `bg1` with a 1 px `stroke1` border and radius 4, 2
+inside the pane's content edge: a header row 31 high with the author's
+picture 24 across, the name (Semibold, about 14.67 px), the cell
+("F2", `type_caption`) and Edit comment and More thread actions buttons
+at the right; the text at 35 from the card's left in `type_body`, rows
+23 high per comment; and a Reply field 265 x 33 with a 1 px
+`stroke_control` border, 9 inside the card's sides and 9 above its
+bottom. The card of one comment is 100 high.
+
+Not measured: the width of the zone at the pane's edge that resizes it
+and the least and greatest widths; the Task Pane Options menu (not
+opened); hover and focus states; a pane undocked; dark, which the
+tokens give (`bg_pane` `#181818`, the line `#575757` as in 3.14).
 
 ## 4. Which token each surface uses
 
@@ -1380,8 +1612,10 @@ Each is made here and can be reversed by whoever disagrees.
 - Line heights of the type ramp, and all of motion.
 - Corner radius and shadow of menus, flyouts and dialogs (drawn by the
   system outside the captured window).
-- A right-docked task pane, the backstage view, contextual tabs,
-  KeyTips, galleries.
+- Contextual tabs, KeyTips, galleries. Of the backstage, the Options
+  dialog and the right-docked panes (3.15 to 3.17): anything in the
+  Black theme, hover and pressed states, the pane's resize zone, and
+  the controls inside Format Chart Area's sections.
 - That the snap-layouts flyout and Mica work in a gpui-pre window: read
   in the source, not run.
 - The macOS statements come from a neighbouring revision of GPUI, not
