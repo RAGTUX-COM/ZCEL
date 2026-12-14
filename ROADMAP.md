@@ -4964,13 +4964,43 @@ Exit: Excel's two probe workbooks (`docs/excel-gaps.md`, "How it was
 found") come back from zcel's save with nothing dropped, and
 `docs/limitations.md` has no "Data-loss risk" for a format zcel reads.
 
-- **M** Row and column groups kept: `outlineLevel` and `collapsed` on
+- **M** ~~Row and column groups kept: `outlineLevel` and `collapsed` on
   rows and columns, the sheet's outline levels and `outlinePr`, held in
   the book per row and column, moving with inserted, deleted, sorted and
   hidden lines as Excel moves them, and written back. Done when Excel's
   grouped sheets (rows, columns, nested, collapsed, summary rows above)
   round-trip, and after inserting and deleting lines inside and beside
-  a group zcel writes the levels Excel writes.
+  a group zcel writes the levels Excel writes.~~
+  Done 2026-12-14: the levels, collapsed marks and summary sides are in
+  the book per sheet and axis (`zcel_core/src/book/outline.rs`), read by
+  `zcel_io`'s `cells.rs` and `layout.rs` and written by its `outline.rs`
+  (the levels through the writer, the marks, the deepest levels and
+  `outlinePr` patched in; `package::merge_sheet_pr` keeps the file's
+  other outline settings). They move with inserted and deleted lines
+  (`outline::shift_lines`, undone with the layout), and a sort over
+  grouped rows moves each outermost group with its summary row, keyed by
+  that row, as Excel's does (`outline::sort_units`). One step past
+  keeping: `Book::group_lines`, `ungroup_lines`, `show_detail`,
+  `hide_detail`, `show_outline_levels`, `clear_outline`, `hide_lines`
+  (hiding by hand, which collapses a group whose last line it hides) and
+  `set_outline_summary_before`, each returning an `OutlineUndo` for
+  `undo_outline`, and `outline_groups` listing the brackets for an
+  outline bar. `groups_survive_a_load_and_save` and
+  `groups_change_as_excel_changes_them` in `zcel_io/tests/structure.rs`
+  hold it: the second runs the 189 cases Excel ran over COM
+  (`tools/oracle/windows/make-outline.ps1`: `Range.Group`, `Ungroup`,
+  `ShowDetail`, `Outline.ShowLevels`, `ClearOutline`, insert, delete,
+  hide, sort, the summary sides), saves, and compares each row's and
+  column's level, hidden state and mark with Excel's sheet, Excel's
+  refusals with zcel's, and undoes every step. Seven cases are listed
+  there as differing in marks only (`OTHER_MARKS`, and
+  `docs/limitations.md`). Excel opens zcel's saves without repair
+  (`write_files_for_excel` there, run by `resave-check.ps1`). Decided:
+  `Book::set_lines_hidden` stays the plain setter the loader, the filter
+  and undo use, and the marks are kept up by `hide_lines`.
+  Left, for 0.4-D with the outline bar: the window's Hide and Unhide
+  still call the plain setter, so they do not update the marks; no
+  command reaches the group operations yet.
 - **M** Each cell's named style kept: `xfId` and the style records
   (`cellStyleXfs`, `cellStyles`) carried with each cell format, through
   copying, filling and Format Cells (which keeps the style and overrides

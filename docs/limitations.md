@@ -33,6 +33,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
+- **Row and column groups** (Data > Group) are kept through a save:
+  each row's and column's level, the collapsed marks, the hidden lines
+  and the side the summary lines are on. They move with inserted and
+  deleted rows and columns, a sort moves each outermost group with its
+  summary row as Excel's does, and a copied sheet takes them along. The
+  engine has Group, Ungroup, Show Detail, Hide Detail, Clear Outline and
+  the level buttons' effect, each checked against Excel, but the window
+  has no outline bar and no Group commands yet, so a collapsed group is
+  opened by selecting across it and choosing Unhide. Hiding or showing
+  rows by hand in the window does not update the collapsed marks (Excel
+  marks a group collapsed when its last row is hidden), which changes
+  only which of plus and minus Excel shows. zcel's marks differ from
+  Excel's in three cases: a sort moves a mark with its row, where Excel
+  leaves it on the row number; after a row is inserted into a collapsed
+  group, Excel marks some of the hidden groups inside it and zcel does
+  not; and Excel leaves one column unmarked after showing level 1 and
+  then level 2. The levels and hidden lines agree in all of them. Auto
+  Outline, Subtotal, the outline's automatic styles (`applyStyles`) and
+  the "show outline symbols" setting are not modelled; the last two are
+  kept from the file.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or

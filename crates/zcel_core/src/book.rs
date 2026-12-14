@@ -41,6 +41,7 @@ mod load;
 mod merges;
 mod names;
 mod notes;
+mod outline;
 mod pivot_calc;
 mod pivot_formats;
 mod pivot_groups;
@@ -77,6 +78,7 @@ pub use notes::{
     BoxCorner, CommentMeta, Mention, NO_PROVIDER, Note, NoteBox, NoteSnapshot, Person, Reply,
     comment_time_now, comment_time_shown, new_comment_id,
 };
+pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
@@ -343,6 +345,8 @@ struct Grid {
     hidden_rows: BTreeSet<u32>,
     /// Columns that take no space on screen.
     hidden_cols: BTreeSet<u32>,
+    /// The groups of rows and of columns (see `outline.rs`).
+    outline: outline::Outline,
     filter: Option<AutoFilter>,
     frozen: Frozen,
     /// The sheet draws no gridlines (`showGridLines="0"`).
@@ -504,6 +508,7 @@ struct Layout {
     row_heights: BTreeMap<u32, RowHeight>,
     hidden_rows: BTreeSet<u32>,
     hidden_cols: BTreeSet<u32>,
+    outline: outline::Outline,
     filter: Option<AutoFilter>,
     frozen: Frozen,
     merges: Indexed<CellRange>,
@@ -1809,6 +1814,7 @@ impl Book {
             row_heights: grid.row_heights.clone(),
             hidden_rows: grid.hidden_rows.clone(),
             hidden_cols: grid.hidden_cols.clone(),
+            outline: grid.outline.clone(),
             filter: grid.filter.clone(),
             frozen: grid.frozen,
             merges: grid.merges.clone(),
@@ -1883,6 +1889,7 @@ impl Book {
             grid.row_heights = layout.row_heights;
             grid.hidden_rows = layout.hidden_rows;
             grid.hidden_cols = layout.hidden_cols;
+            grid.outline = layout.outline;
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
             grid.merges = layout.merges;
@@ -1987,6 +1994,7 @@ impl Book {
                 }
             }
             hidden::shift_lines(grid, &edit);
+            outline::shift_lines(grid, &edit);
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);
             merges::shift_lines(grid, &edit);

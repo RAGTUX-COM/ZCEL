@@ -947,7 +947,8 @@ fn merge_sheet(
 }
 
 /// The original's sheet properties (code name, tab colour, outline and
-/// page setup properties) with the generated filter mode and fit to page.
+/// page setup properties) with the generated filter mode, sides of the
+/// outline's summary lines and fit to page.
 fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     match (orig, built) {
         (None, None) => Vec::new(),
@@ -964,7 +965,14 @@ fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
                 None => tag.remove("filterMode"),
             }
             let fit = built.is_some_and(|g| g.xml.contains("fitToPage=\"1\""));
-            let inner = crate::print::with_fit_to_page(inner, fit);
+            let sides = built
+                .map(|g| children(&g.xml))
+                .unwrap_or_default()
+                .iter()
+                .find(|c| local(&c.name) == "outlinePr")
+                .and_then(|c| Tag::parse(&c.xml));
+            let inner = crate::outline::with_summary_sides(inner, sides.as_ref());
+            let inner = crate::print::with_fit_to_page(&inner, fit);
             if inner.is_empty() && tag.attrs.is_empty() {
                 return Vec::new();
             }

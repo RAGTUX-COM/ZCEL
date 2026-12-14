@@ -41,6 +41,15 @@ pub struct SheetLayout {
     pub hidden_rows: Vec<u32>,
     /// Zero-based columns marked hidden.
     pub hidden_cols: Vec<u32>,
+    /// The groups of rows and of columns: each grouped line's level, the
+    /// lines marked collapsed, and whether summary lines come before
+    /// their groups (`<outlinePr summaryBelow="0">`, `summaryRight="0"`).
+    pub row_levels: Vec<(u32, u8)>,
+    pub collapsed_rows: Vec<u32>,
+    pub summary_above: bool,
+    pub col_levels: Vec<(u32, u8)>,
+    pub collapsed_cols: Vec<u32>,
+    pub summary_left: bool,
     /// The worksheet's AutoFilter, with the columns filtered by a list of
     /// values. Other kinds of criteria are left out; the rows they hid
     /// are still in `hidden_rows`.
@@ -122,11 +131,17 @@ pub(crate) fn read_layout(
 }
 
 impl SheetLayout {
-    /// Takes in a `<row>`'s hidden flag, style and height.
+    /// Takes in a `<row>`'s hidden flag, style, height and outline level.
     fn add_row(&mut self, row: &RowRecord, looks: &[CellStyle]) {
         let index = row.row - 1;
         if row.hidden {
             self.hidden_rows.push(index);
+        }
+        if row.outline_level > 0 {
+            self.row_levels.push((index, row.outline_level));
+        }
+        if row.collapsed {
+            self.collapsed_rows.push(index);
         }
         if row.custom_format
             && let Some(look) = row
@@ -273,8 +288,9 @@ pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
     })
 }
 
-/// Frozen panes from `<sheetViews>`, widths from `<cols>`, formats, styles
-/// and hidden rows in `<sheetData>`, and the `<autoFilter>` after it.
+/// Frozen panes from `<sheetViews>`, widths and groups from `<cols>`,
+/// formats, styles, hidden rows and groups in `<sheetData>`, and the
+/// `<autoFilter>` after it.
 fn sheet_layout(
     source: impl BufRead,
     styles: &[Option<String>],
@@ -383,6 +399,14 @@ fn sheet_layout(
                     }
                 }
                 "tabColor" => layout.tab_color_attrs = Some(attributes(&e)),
+                "outlinePr" => {
+                    let attrs = attributes(&e);
+                    let off = |key: &str| {
+                        matches!(attrs.get(key).map(String::as_str), Some("0" | "false"))
+                    };
+                    layout.summary_above = off("summaryBelow");
+                    layout.summary_left = off("summaryRight");
+                }
                 "sheetFormatPr" => {
                     let attrs = attributes(&e);
                     layout.default_row_height = attrs
@@ -405,6 +429,18 @@ fn sheet_layout(
                     let attrs = attributes(&e);
                     layout.widths.extend(col_widths(&attrs));
                     layout.hidden_cols.extend(hidden_cols(&attrs));
+                    let level = attrs
+                        .get("outlineLevel")
+                        .and_then(|l| l.parse::<u8>().ok())
+                        .unwrap_or(0);
+                    if let Some(span) = col_span(&attrs) {
+                        if level > 0 {
+                            layout.col_levels.extend(span.clone().map(|c| (c, level)));
+                        }
+                        if col_flag(&attrs, "collapsed") {
+                            layout.collapsed_cols.extend(span);
+                        }
+                    }
                     let look = attrs
                         .get("style")
                         .and_then(|s| s.parse::<usize>().ok())

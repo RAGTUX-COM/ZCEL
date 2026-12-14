@@ -67,6 +67,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Row and column groups are kept. A workbook's groups (Data > Group in
+  Excel) used to lose their levels and collapsed marks on a save; they
+  are now read, moved with inserted, deleted and sorted rows and
+  columns as Excel moves them, and written back, with summary rows
+  above or below. The engine can group, ungroup, show and hide detail,
+  show levels and clear the outline; the outline bar and the Group
+  commands come later.
 - The ribbon. Under the title bar the window has Excel's tabs (File,
   Home, Insert, Page Layout, Formulas, Data, Review and View, and the
   tabs of a table, PivotTable, chart, picture or sparkline while one is

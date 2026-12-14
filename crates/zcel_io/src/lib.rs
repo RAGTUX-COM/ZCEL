@@ -17,6 +17,7 @@ mod layout;
 mod merges;
 mod metadata;
 mod names;
+mod outline;
 mod package;
 mod panes;
 mod pdf;
@@ -1074,6 +1075,20 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 for &col in &layout.hidden_cols {
                     book.set_col_hidden(sheet, col, true);
                 }
+                book.load_outline(
+                    sheet,
+                    zcel_core::Axis::Rows,
+                    layout.row_levels.iter().copied(),
+                    layout.collapsed_rows.iter().copied(),
+                    layout.summary_above,
+                );
+                book.load_outline(
+                    sheet,
+                    zcel_core::Axis::Cols,
+                    layout.col_levels.iter().copied(),
+                    layout.collapsed_cols.iter().copied(),
+                    layout.summary_left,
+                );
                 book.set_auto_filter(sheet, layout.auto_filter.clone());
                 report.not_understood(NotUnderstood::Filters, Some(name), layout.skipped_filters);
                 for (at, style) in &layout.styles {
@@ -1333,6 +1348,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
     // Package entries of the sheets with shared formulas, and those
     // formulas; see `shared_formulas`.
     let mut shared_sheets: Vec<(String, Vec<shared_formulas::Run>)> = Vec::new();
+    // Package entries of the sheets with groups, and what of them the
+    // writer does not write; see `outline`.
+    let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
     let threads = package::threads::Plan::new(book, keep_notes);
     for (index, sheet) in book.sheet_ids().into_iter().enumerate() {
         let worksheet = workbook.add_worksheet();
@@ -1430,6 +1448,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
         }
 
         write_filter(book, sheet, worksheet)?;
+        outline::write_groups(book, sheet, worksheet)?;
+        if let Some(marks) = outline::Collapsed::of(book, sheet) {
+            collapsed_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), marks));
+        }
         validation::write(book, sheet, worksheet)?;
         conditional::write_conditional_formats(book, sheet, worksheet)?;
         let frozen = book.frozen(sheet);
@@ -1613,12 +1635,20 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, d)| *d);
+        let marks = collapsed_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, m)| m);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
-            None if shows || col_default.is_some() => xml.to_owned(),
+            None if shows || col_default.is_some() || marks.is_some() => xml.to_owned(),
             None => return None,
         };
         let xml = if shows { with_show_formulas(&xml) } else { xml };
+        let xml = match marks {
+            Some(marks) => marks.write(&xml),
+            None => xml,
+        };
         Some(match col_default {
             Some(width) => with_default_col_width(&xml, width),
             None => xml,

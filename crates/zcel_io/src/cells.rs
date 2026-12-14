@@ -452,7 +452,7 @@ impl CellRecord<'_> {
 }
 
 /// A `<row>` with something the layout keeps: whether it is hidden, its
-/// style and its height.
+/// style, its height and its place in the outline.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct RowRecord {
     /// One-based, as the file numbers rows.
@@ -462,6 +462,10 @@ pub(crate) struct RowRecord {
     pub style: Option<usize>,
     pub height: Option<f32>,
     pub custom_height: bool,
+    /// How many groups the row is in (`outlineLevel`).
+    pub outline_level: u8,
+    /// The row is marked collapsed (`collapsed`).
+    pub collapsed: bool,
 }
 
 impl RowRecord {
@@ -480,11 +484,18 @@ impl RowRecord {
                 "s" => row.style = value.parse().ok(),
                 "ht" => row.height = value.parse::<f32>().ok().filter(|h| *h >= 0.),
                 "customHeight" => row.custom_height = on(value),
+                "outlineLevel" => row.outline_level = value.parse().unwrap_or(0),
+                "collapsed" => row.collapsed = on(value),
                 _ => {}
             }
         }
         row.row = number.filter(|r| *r >= 1)?;
-        (row.hidden || row.custom_format || row.height.is_some()).then_some(row)
+        (row.hidden
+            || row.custom_format
+            || row.height.is_some()
+            || row.outline_level > 0
+            || row.collapsed)
+            .then_some(row)
     }
 }
 
