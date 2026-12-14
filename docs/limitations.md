@@ -116,6 +116,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   land on a value that is not a root (Excel's own ODDFPRICE then rejects
   that yield). Positive yields, and the other three functions, matched
   Excel in every case tried.
+- **Functions checked against Excel.** The functions added for 0.4 are
+  compared with results Excel 365 computed, case by case
+  (`crates/zcel_core/src/formula/eval/tests/oracle/`). Where they still
+  differ: MULTINOMIAL gives the whole number where Excel is off in the
+  last digits (1259.999999999999 for 2, 3 and 4). A number turned into
+  text by a function or `&` is written as a cell shows it (`1.5E-10`),
+  where Excel writes `0.00000000015`.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
 - **Formula language.** The cell editor, formula bar, Name Manager,

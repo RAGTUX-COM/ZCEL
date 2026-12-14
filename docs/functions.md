@@ -2,11 +2,11 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 479 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 484 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 - [Financial](#financial) (53)
 - [Date & Time](#date--time) (25)
-- [Math & Trig](#math--trig) (77)
+- [Math & Trig](#math--trig) (81)
 - [Statistical](#statistical) (107)
 - [Lookup & Reference](#lookup--reference) (39)
 - [Database](#database) (12)
@@ -15,6 +15,7 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 - [Information](#information) (21)
 - [Engineering](#engineering) (50)
 - [Compatibility](#compatibility) (40)
+- [Web](#web) (1)
 
 ## Financial
 
@@ -133,13 +134,16 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `CSCH` | number | The hyperbolic cosecant of a number. |
 | `DECIMAL` | text, radix | Converts text written in a given base to a decimal number. |
 | `DEGREES` | angle | Converts radians to degrees. |
+| `ECMA.CEILING` | number, significance | Rounds a number away from zero to a multiple, as CEILING does. |
 | `EVEN` | number | Rounds a number away from zero to an even integer. |
 | `EXP` | number | e raised to a power. |
 | `FACT` | number | The factorial of a number. |
+| `FACTDOUBLE` | number | The product of every second whole number from a number down. |
 | `FLOOR.MATH` | number, [significance], [mode] | Rounds a number down to an integer or multiple, with a choice for negatives. |
 | `FLOOR.PRECISE` | number, [significance] | Rounds a number down to a multiple, whatever its sign. |
 | `GCD` | number1, [number2], … | The greatest common divisor. |
 | `INT` | number | Rounds a number down to an integer. |
+| `ISO.CEILING` | number, [significance] | Rounds a number up to a multiple, whatever its sign. |
 | `LCM` | number1, [number2], … | The least common multiple. |
 | `LN` | number | The natural logarithm of a number. |
 | `LOG` | number, [base] | The logarithm of a number to a given base. |
@@ -149,6 +153,7 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `MMULT` | array1, array2 | The matrix product of two arrays. |
 | `MOD` | number, divisor | The remainder after division. |
 | `MROUND` | number, multiple | Rounds a number to the nearest multiple. |
+| `MULTINOMIAL` | number1, [number2], … | The factorial of a sum of numbers over the product of their factorials. |
 | `MUNIT` | dimension | The identity matrix of a given size. |
 | `ODD` | number | Rounds a number away from zero to an odd integer. |
 | `PERCENTOF` | data\_subset, data\_all | The share of a total that a subset makes up. |
@@ -549,3 +554,9 @@ zcel evaluates the 479 worksheet functions below, grouped by category as Excel's
 | `VARP` | number1, [number2], … | The variance of a population. |
 | `WEIBULL` | x, alpha, beta, cumulative | The Weibull distribution. |
 | `ZTEST` | array, x, [sigma] | The one-tailed probability from a z-test. |
+
+## Web
+
+| Function | Arguments | Description |
+| --- | --- | --- |
+| `ENCODEURL` | text | Text with the characters a URL cannot hold written as percent codes. |

@@ -1,5 +1,5 @@
-//! Character codes (CHAR, CODE, UNICHAR, UNICODE), CLEAN, number-to-text
-//! (FIXED, DOLLAR), NUMBERVALUE and T.
+//! Character codes (CHAR, CODE, UNICHAR, UNICODE), CLEAN, ENCODEURL,
+//! number-to-text (FIXED, DOLLAR), NUMBERVALUE and T.
 
 use super::{Arg, Eval, Result, Value, round_half_away};
 use crate::CellError;
@@ -78,8 +78,13 @@ impl Eval<'_> {
                 if !(1. ..=f64::from(u32::from(char::MAX))).contains(&n) {
                     return Err(CellError::Value);
                 }
-                // Halves of surrogate pairs are not characters.
-                let c = char::from_u32(n as u32).ok_or(CellError::NA)?;
+                // Halves of surrogate pairs are not characters, nor are
+                // the code points Unicode sets aside as noncharacters.
+                let code = n as u32;
+                if (0xFDD0..=0xFDEF).contains(&code) || code & 0xFFFE == 0xFFFE {
+                    return Err(CellError::NA);
+                }
+                let c = char::from_u32(code).ok_or(CellError::NA)?;
                 Value::Text(c.to_string())
             }
             "CODE" | "UNICODE" => {
@@ -90,6 +95,23 @@ impl Eval<'_> {
                     u32::from(c)
                 };
                 Value::Number(f64::from(code))
+            }
+            "ENCODEURL" => {
+                let mut out = String::new();
+                for b in text(0)?.bytes() {
+                    // Excel leaves letters, digits, `-`, `_` and `.` alone,
+                    // and encodes `~`, which RFC 3986 would leave.
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
+                        out.push(char::from(b));
+                    } else {
+                        out.push_str(&format!("%{b:02X}"));
+                    }
+                }
+                // One short of the longest text a cell holds, as in Excel.
+                if out.len() >= super::MAX_TEXT {
+                    return Err(CellError::Value);
+                }
+                Value::Text(out)
             }
             "CLEAN" => Value::Text(text(0)?.chars().filter(|c| u32::from(*c) >= 32).collect()),
             "FIXED" => {

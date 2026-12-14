@@ -4926,9 +4926,26 @@ need has its API in `zcel_core`, tested without a window.
 - **S** BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match
   Excel's values across orders 0 to 20 and arguments to 100, to the
   digits Excel gets right.
-- **S** FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and ENCODEURL.
+- **S** ~~FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and ENCODEURL.
   Done when each matches Excel on its edge cases (negative numbers,
-  non-integers, empty and Unicode text).
+  non-integers, empty and Unicode text).~~ Done 2026-12-14: the five
+  functions (`formula/eval/atp.rs`, `math.rs`, `text.rs`), in the catalog
+  under Math & Trig and a new Web category, with their names in the
+  sixteen formula languages. Excel computed 309 cases
+  (`tools/oracle/windows/make-function-cases.ps1` over
+  `function-cases/math-small.txt`), and
+  `small_math_and_text_agree_with_excel` compares zcel with them. What
+  Excel does that its documentation does not say: FACTDOUBLE and
+  MULTINOMIAL refuse logical values and FACTDOUBLE a range of several
+  cells, as the Analysis ToolPak's functions do; FACTDOUBLE takes -1 as
+  0; MULTINOMIAL stops at a sum of 170; ECMA.CEILING is CEILING and
+  ISO.CEILING is CEILING.PRECISE; ENCODEURL encodes `~` and gives
+  `#VALUE!` past 32,766 characters. Excel's MULTINOMIAL is off in the
+  last digits (1259.999999999999 for 2, 3 and 4); zcel gives the whole
+  number. One case differs: ENCODEURL of a very small number, because
+  zcel turns a number into text as a cell shows it (`1.5E-10`) where
+  Excel writes `0.00000000015`, which is the same for `&` and every
+  text function and is outside this item.
 - **L** FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
   FORECAST.ETS.STAT: additive triple exponential smoothing with Excel's
   seasonality detection, aggregation of repeated dates and completion of

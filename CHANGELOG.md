@@ -363,6 +363,10 @@ ordinary code changes meet the optimised build before a tag.
   in one font leave plain text in that font, as Excel stores it; the
   edit is one undo step. A number keeps no runs. A formula's entry still
   formats the whole cell.
+- The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
+  ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
+  for the code points Unicode sets aside as noncharacters, as Excel
+  does.
 
 ### Fixed
 

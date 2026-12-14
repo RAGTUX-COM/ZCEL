@@ -13,6 +13,7 @@ use array::{Array, zip};
 
 mod aggregate;
 mod array;
+mod atp;
 mod criteria;
 mod database;
 mod dates;
@@ -1285,6 +1286,7 @@ impl Eval<'_> {
             | "HYPGEOM.DIST" | "HYPGEOMDIST" | "CONFIDENCE.NORM" | "CONFIDENCE"
             | "CONFIDENCE.T" | "Z.TEST" | "ZTEST" | "T.TEST" | "TTEST" | "PROB" | "FISHER"
             | "FISHERINV" => return self.distribution(name, args),
+            "FACTDOUBLE" | "MULTINOMIAL" => return self.atp(name, args),
             "SUBTOTAL" => return self.subtotal(args),
             "AGGREGATE" => return self.aggregate(args),
             "MMULT" | "MDETERM" | "MINVERSE" | "MUNIT" => return self.matrix(name, args),
@@ -1307,18 +1309,19 @@ impl Eval<'_> {
             | "PERCENTRANK.EXC" | "FREQUENCY" | "MODE.MULT" => {
                 return self.statistics(name, args);
             }
-            "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "FLOOR" | "FLOOR.MATH"
-            | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "LOG" | "LOG10" | "LN" | "EXP"
-            | "FACT" | "GCD" | "LCM" | "QUOTIENT" | "RAND" | "RANDBETWEEN" | "ISEVEN" | "ISODD"
-            | "TYPE" | "ERROR.TYPE" | "N" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
-            | "ATAN2" | "SINH" | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH" | "ACOT" | "COT"
-            | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH" | "SECH" | "DEGREES" | "RADIANS"
-            | "SQRTPI" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "ROMAN" | "ARABIC"
-            | "BASE" | "DECIMAL" => {
+            "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "ISO.CEILING" | "ECMA.CEILING"
+            | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "LOG"
+            | "LOG10" | "LN" | "EXP" | "FACT" | "GCD" | "LCM" | "QUOTIENT" | "RAND"
+            | "RANDBETWEEN" | "ISEVEN" | "ISODD" | "TYPE" | "ERROR.TYPE" | "N" | "SIN" | "COS"
+            | "TAN" | "ASIN" | "ACOS" | "ATAN" | "ATAN2" | "SINH" | "COSH" | "TANH" | "ASINH"
+            | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH"
+            | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "COMBIN" | "COMBINA" | "PERMUT"
+            | "PERMUTATIONA" | "ROMAN" | "ARABIC" | "BASE" | "DECIMAL" => {
                 return self.math(name, args);
             }
             "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
-            | "NUMBERVALUE" | "T" | "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT" | "ARRAYTOTEXT" => {
+            | "ENCODEURL" | "NUMBERVALUE" | "T" | "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT"
+            | "ARRAYTOTEXT" => {
                 return self.text(name, args);
             }
             "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" | "WEEKNUM" | "ISOWEEKNUM" | "DATEVALUE"
@@ -1862,6 +1865,7 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "COUPPCD" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC"
         | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD"
         | "ODDLPRICE" | "ODDLYIELD" => true,
+        "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" => true,
         "FORECAST" | "FORECAST.LINEAR" | "REGEXTEST" | "REGEXREPLACE" => i == 0,
         "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS" | "NORM.INV"
         | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST" | "T.DIST.2T"
@@ -2148,6 +2152,7 @@ mod tests {
     mod excel;
     mod groupby;
     mod lookups;
+    mod oracle;
 
     #[test]
     fn arithmetic() {

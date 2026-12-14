@@ -17,7 +17,7 @@
 //! sorted by the English name; functions missing from a table keep
 //! their English name in that language.
 
-/// de: 385 of 479 functions have a localised name.
+/// de: 389 of 484 functions have a localised name.
 pub(super) const DE: &[(&str, &str)] = &[
     ("ACCRINT", "AUFGELZINS"),
     ("ACCRINTM", "AUFGELZINSF"),
@@ -138,6 +138,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("DVARP", "DBVARIANZN"),
     ("EDATE", "EDATUM"),
     ("EFFECT", "EFFEKTIV"),
+    ("ENCODEURL", "URLCODIEREN"),
     ("EOMONTH", "MONATSENDE"),
     ("ERF", "GAUSSFEHLER"),
     ("ERF.PRECISE", "GAUSSF.GENAU"),
@@ -153,6 +154,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("F.DIST.RT", "F.VERT.RE"),
     ("F.INV.RT", "F.INV.RE"),
     ("FACT", "FAKULTÄT"),
+    ("FACTDOUBLE", "ZWEIFAKULTÄT"),
     ("FALSE", "FALSCH"),
     ("FDIST", "FVERT"),
     ("FIND", "FINDEN"),
@@ -212,6 +214,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ISNA", "ISTNV"),
     ("ISNONTEXT", "ISTKEINTEXT"),
     ("ISNUMBER", "ISTZAHL"),
+    ("ISO.CEILING", "ISO.OBERGRENZE"),
     ("ISODD", "ISTUNGERADE"),
     ("ISOMITTED", "WURDEAUSGELASSEN"),
     ("ISOWEEKNUM", "ISOKALENDERWOCHE"),
@@ -242,6 +245,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("MODE.SNGL", "MODUS.EINF"),
     ("MONTH", "MONAT"),
     ("MROUND", "VRUNDEN"),
+    ("MULTINOMIAL", "POLYNOMIAL"),
     ("MUNIT", "EINHEITSMATRIX"),
     ("NA", "NV"),
     ("NEGBINOM.DIST", "NEGBINOM.VERT"),
@@ -406,7 +410,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ZTEST", "GTEST"),
 ];
 
-/// fr: 376 of 479 functions have a localised name.
+/// fr: 378 of 484 functions have a localised name.
 pub(super) const FR: &[(&str, &str)] = &[
     ("ACCRINT", "INTERET.ACC"),
     ("ACCRINTM", "INTERET.ACC.MAT"),
@@ -596,6 +600,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ISNA", "ESTNA"),
     ("ISNONTEXT", "ESTNONTEXTE"),
     ("ISNUMBER", "ESTNUM"),
+    ("ISO.CEILING", "ISO.PLAFOND"),
     ("ISODD", "EST.IMPAIR"),
     ("ISOMITTED", "ESTOMIS"),
     ("ISOWEEKNUM", "NO.SEMAINE.ISO"),
@@ -629,6 +634,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("MODE.SNGL", "MODE.SIMPLE"),
     ("MONTH", "MOIS"),
     ("MROUND", "ARRONDI.AU.MULTIPLE"),
+    ("MULTINOMIAL", "MULTINOMIALE"),
     ("NEGBINOM.DIST", "LOI.BINOMIALE.NEG"),
     ("NEGBINOMDIST", "LOIBINOMIALENEG"),
     ("NETWORKDAYS", "NB.JOURS.OUVRES"),
@@ -786,7 +792,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// es: 398 of 479 functions have a localised name.
+/// es: 401 of 484 functions have a localised name.
 pub(super) const ES: &[(&str, &str)] = &[
     ("ACCRINT", "INT.ACUM"),
     ("ACCRINTM", "INT.ACUM.V"),
@@ -893,6 +899,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("DVARP", "BDVARP"),
     ("EDATE", "FECHA.MES"),
     ("EFFECT", "INT.EFECTIVO"),
+    ("ENCODEURL", "URLCODIF"),
     ("EOMONTH", "FIN.MES"),
     ("ERF", "FUN.ERROR"),
     ("ERF.PRECISE", "FUN.ERROR.EXACTO"),
@@ -908,6 +915,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("F.DIST.RT", "DISTR.F.CD"),
     ("F.INV.RT", "INV.F.CD"),
     ("F.TEST", "PRUEBA.F.N"),
+    ("FACTDOUBLE", "FACT.DOBLE"),
     ("FALSE", "FALSO"),
     ("FDIST", "DISTR.F"),
     ("FILTER", "FILTRAR"),
@@ -989,6 +997,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ISNA", "ESNOD"),
     ("ISNONTEXT", "ESNOTEXTO"),
     ("ISNUMBER", "ESNUMERO"),
+    ("ISO.CEILING", "MULTIPLO.SUPERIOR.ISO"),
     ("ISODD", "ES.IMPAR"),
     ("ISOWEEKNUM", "ISO.NUM.DE.SEMANA"),
     ("ISPMT", "INT.PAGO.DIR"),
@@ -1188,7 +1197,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ZTEST", "PRUEBA.Z"),
 ];
 
-/// it: 423 of 479 functions have a localised name.
+/// it: 427 of 484 functions have a localised name.
 pub(super) const IT: &[(&str, &str)] = &[
     ("ABS", "ASS"),
     ("ACCRINT", "INT.MATURATO.PER"),
@@ -1309,6 +1318,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("DVARP", "DB.VAR.POP"),
     ("EDATE", "DATA.MESE"),
     ("EFFECT", "INT.EFFETTIVO"),
+    ("ENCODEURL", "CODIFICA.URL"),
     ("EOMONTH", "FINE.MESE"),
     ("ERF", "FUNZ.ERRORE"),
     ("ERF.PRECISE", "FUNZ.ERRORE.PRECISA"),
@@ -1326,6 +1336,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("F.INV.RT", "INV.F.DS"),
     ("F.TEST", "TEST.F"),
     ("FACT", "FATTORIALE"),
+    ("FACTDOUBLE", "FATT.DOPPIO"),
     ("FALSE", "FALSO"),
     ("FDIST", "DISTRIBF"),
     ("FILTER", "FILTRO"),
@@ -1406,6 +1417,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ISNA", "VAL.NON.DISP"),
     ("ISNONTEXT", "VAL.NON.TESTO"),
     ("ISNUMBER", "VAL.NUMERO"),
+    ("ISO.CEILING", "ISO.ARROTONDA.ECCESSO"),
     ("ISODD", "VAL.DISPARI"),
     ("ISOWEEKNUM", "NUM.SETTIMANA.ISO"),
     ("ISPMT", "INTERESSE.RATA"),
@@ -1443,6 +1455,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("MODE.SNGL", "MODA.SNGL"),
     ("MONTH", "MESE"),
     ("MROUND", "ARROTONDA.MULTIPLO"),
+    ("MULTINOMIAL", "MULTINOMIALE"),
     ("MUNIT", "MATR.UNIT"),
     ("N", "NUM"),
     ("NA", "NON.DISP"),
@@ -1615,7 +1628,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// nl: 384 of 479 functions have a localised name.
+/// nl: 388 of 484 functions have a localised name.
 pub(super) const NL: &[(&str, &str)] = &[
     ("ACCRINT", "SAMENG.RENTE"),
     ("ACCRINTM", "SAMENG.RENTE.V"),
@@ -1731,6 +1744,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("DVARP", "DBVARP"),
     ("EDATE", "ZELFDE.DAG"),
     ("EFFECT", "EFFECT.RENTE"),
+    ("ENCODEURL", "URL.CODEREN"),
     ("EOMONTH", "LAATSTE.DAG"),
     ("ERF", "FOUTFUNCTIE"),
     ("ERF.PRECISE", "FOUTFUNCTIE.NAUWKEURIG"),
@@ -1745,6 +1759,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("F.DIST.RT", "F.VERD.RECHTS"),
     ("F.INV.RT", "F.INV.RECHTS"),
     ("FACT", "FACULTEIT"),
+    ("FACTDOUBLE", "DUBBELE.FACULTEIT"),
     ("FALSE", "ONWAAR"),
     ("FDIST", "F.VERDELING"),
     ("FIND", "VIND.ALLES"),
@@ -1822,6 +1837,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ISNA", "ISNB"),
     ("ISNONTEXT", "ISGEENTEKST"),
     ("ISNUMBER", "ISGETAL"),
+    ("ISO.CEILING", "ISO.AFRONDEN.BOVEN"),
     ("ISODD", "IS.ONEVEN"),
     ("ISOWEEKNUM", "ISO.WEEKNUMMER"),
     ("ISPMT", "ISBET"),
@@ -1856,6 +1872,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("MODE.SNGL", "MODUS.ENKELV"),
     ("MONTH", "MAAND"),
     ("MROUND", "AFRONDEN.N.VEELVOUD"),
+    ("MULTINOMIAL", "MULTINOMIAAL"),
     ("MUNIT", "EENHEIDMAT"),
     ("NA", "NB"),
     ("NEGBINOM.DIST", "NEGBINOM.VERD"),
@@ -2003,7 +2020,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ZTEST", "Z.TOETS"),
 ];
 
-/// pt: 367 of 479 functions have a localised name.
+/// pt: 371 of 484 functions have a localised name.
 pub(super) const PT: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2108,6 +2125,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("DVARP", "BDVARP"),
     ("EDATE", "DATAM"),
     ("EFFECT", "EFETIVA"),
+    ("ENCODEURL", "CODIFICAÇÃOURL"),
     ("EOMONTH", "FIMMÊS"),
     ("ERF", "FUNCERRO"),
     ("ERF.PRECISE", "FUNCERRO.PRECISO"),
@@ -2124,6 +2142,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("F.INV.RT", "INV.F.DIR"),
     ("F.TEST", "TESTE.F"),
     ("FACT", "FATORIAL"),
+    ("FACTDOUBLE", "FATDUPLO"),
     ("FALSE", "FALSO"),
     ("FDIST", "DISTF"),
     ("FIND", "LOCALIZAR"),
@@ -2188,6 +2207,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ISNA", "É.NÃO.DISP"),
     ("ISNONTEXT", "É.NÃO.TEXTO"),
     ("ISNUMBER", "É.NÚM"),
+    ("ISO.CEILING", "ARRED.EXCESSO.ISO"),
     ("ISODD", "ÉÍMPAR"),
     ("ISOWEEKNUM", "NÚMSEMANAISO"),
     ("ISPMT", "É.PGTO"),
@@ -2227,6 +2247,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("MODE.SNGL", "MODA.SIMPLES"),
     ("MONTH", "MÊS"),
     ("MROUND", "MARRED"),
+    ("MULTINOMIAL", "POLINOMIAL"),
     ("NA", "NÃO.DISP"),
     ("NEGBINOM.DIST", "DIST.BINOM.NEG"),
     ("NEGBINOMDIST", "DIST.BIN.NEG"),
@@ -2374,7 +2395,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// pt-BR: 399 of 479 functions have a localised name.
+/// pt-BR: 402 of 484 functions have a localised name.
 pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2485,6 +2506,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("DVARP", "BDVARP"),
     ("EDATE", "DATAM"),
     ("EFFECT", "EFETIVA"),
+    ("ENCODEURL", "CODIFURL"),
     ("EOMONTH", "FIMMÊS"),
     ("ERF", "FUNERRO"),
     ("ERF.PRECISE", "FUNERRO.PRECISO"),
@@ -2502,6 +2524,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("F.INV.RT", "F.INV.CD"),
     ("F.TEST", "TESTE.F"),
     ("FACT", "FATORIAL"),
+    ("FACTDOUBLE", "FATDUPLO"),
     ("FALSE", "FALSO"),
     ("FDIST", "DISTF"),
     ("FILTER", "FILTRO"),
@@ -2569,6 +2592,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ISNA", "É.NÃO.DISP"),
     ("ISNONTEXT", "É.NÃO.TEXTO"),
     ("ISNUMBER", "ÉNUM"),
+    ("ISO.CEILING", "ISO.TETO"),
     ("ISODD", "ÉÍMPAR"),
     ("ISOMITTED", "ÉOMITIDO"),
     ("ISOWEEKNUM", "NUMSEMANAISO"),
@@ -2777,7 +2801,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// sv: 358 of 479 functions have a localised name.
+/// sv: 361 of 484 functions have a localised name.
 pub(super) const SV: &[(&str, &str)] = &[
     ("ACCRINT", "UPPLRÄNTA"),
     ("ACCRINTM", "UPPLOBLRÄNTA"),
@@ -2883,6 +2907,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("DVARP", "DVARIANSP"),
     ("EDATE", "EDATUM"),
     ("EFFECT", "EFFRÄNTA"),
+    ("ENCODEURL", "KODAWEBBADRESS"),
     ("EOMONTH", "SLUTMÅNAD"),
     ("ERF", "FELF"),
     ("ERF.PRECISE", "FELF.EXAKT"),
@@ -2897,6 +2922,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("F.DIST", "F.FÖRD"),
     ("F.DIST.RT", "F.FÖRD.RT"),
     ("FACT", "FAKULTET"),
+    ("FACTDOUBLE", "DUBBELFAKULTET"),
     ("FALSE", "FALSKT"),
     ("FDIST", "FFÖRD"),
     ("FIND", "HITTA"),
@@ -2953,6 +2979,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("ISNA", "ÄRSAKNAD"),
     ("ISNONTEXT", "ÄREJTEXT"),
     ("ISNUMBER", "ÄRTAL"),
+    ("ISO.CEILING", "ISO.RUNDA.UPP"),
     ("ISODD", "ÄRUDDA"),
     ("ISOWEEKNUM", "ISOVECKONR"),
     ("ISPMT", "RALÅN"),
@@ -3139,7 +3166,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("YIELDMAT", "NOMAVKFÖRF"),
 ];
 
-/// da: 389 of 479 functions have a localised name.
+/// da: 392 of 484 functions have a localised name.
 pub(super) const DA: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØBRENTE"),
     ("ACCRINTM", "PÅLØBRENTE.UDLØB"),
@@ -3253,6 +3280,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("DVARP", "DVARIANSP"),
     ("EDATE", "EDATO"),
     ("EFFECT", "EFFEKTIV.RENTE"),
+    ("ENCODEURL", "INDKODURL"),
     ("EOMONTH", "SLUT.PÅ.MÅNED"),
     ("ERFC", "FEJLFUNK.KOMP"),
     ("ERROR.TYPE", "FEJLTYPE"),
@@ -3265,6 +3293,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("F.DIST", "F.FORDELING"),
     ("F.DIST.RT", "F.FORD.RT"),
     ("FACT", "FAKULTET"),
+    ("FACTDOUBLE", "DOBBELT.FAKULTET"),
     ("FALSE", "FALSK"),
     ("FDIST", "FFORDELING"),
     ("FILTER", "FILTRER"),
@@ -3337,6 +3366,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("ISNA", "ER.IKKE.TILGÆNGELIG"),
     ("ISNONTEXT", "ER.IKKE.TEKST"),
     ("ISNUMBER", "ER.TAL"),
+    ("ISO.CEILING", "ISO.LOFT"),
     ("ISODD", "ER.ULIGE"),
     ("ISOMITTED", "ER.UDELADT"),
     ("ISOWEEKNUM", "ISOUGE.NR"),
@@ -3532,7 +3562,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("YIELDMAT", "AFKAST.UDLØBSDATO"),
 ];
 
-/// nb: 369 of 479 functions have a localised name.
+/// nb: 373 of 484 functions have a localised name.
 pub(super) const NB: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØPT.PERIODISK.RENTE"),
     ("ACCRINTM", "PÅLØPT.FORFALLSRENTE"),
@@ -3640,6 +3670,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("DVARP", "DVARIANSP"),
     ("EDATE", "DAG.ETTER"),
     ("EFFECT", "EFFEKTIV.RENTE"),
+    ("ENCODEURL", "INNKODURL"),
     ("EOMONTH", "MÅNEDSSLUTT"),
     ("ERF", "FEILF"),
     ("ERF.PRECISE", "FEILF.PRESIS"),
@@ -3656,6 +3687,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("F.DIST.RT", "F.FORDELING.H"),
     ("F.INV.RT", "F.INV.H"),
     ("FACT", "FAKULTET"),
+    ("FACTDOUBLE", "DOBBELFAKULTET"),
     ("FALSE", "USANN"),
     ("FDIST", "FFORDELING"),
     ("FIND", "FINN"),
@@ -3716,6 +3748,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("ISNA", "ERIT"),
     ("ISNONTEXT", "ERIKKETEKST"),
     ("ISNUMBER", "ERTALL"),
+    ("ISO.CEILING", "ISO.AVRUND.GJELDENDE.MULTIPLUM"),
     ("ISODD", "ERODDE"),
     ("ISOMITTED", "ISOMITTERT"),
     ("ISOWEEKNUM", "ISOUKENR"),
@@ -3746,6 +3779,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("MODE.SNGL", "MODUS.SNGL"),
     ("MONTH", "MÅNED"),
     ("MROUND", "MRUND"),
+    ("MULTINOMIAL", "MULTINOMINELL"),
     ("MUNIT", "MENHET"),
     ("NA", "IT"),
     ("NEGBINOMDIST", "NEGBINOM.FORDELING"),
@@ -3905,7 +3939,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("YIELDMAT", "AVKAST.FORFALL"),
 ];
 
-/// fi: 406 of 479 functions have a localised name.
+/// fi: 410 of 484 functions have a localised name.
 pub(super) const FI: &[(&str, &str)] = &[
     ("ABS", "ITSEISARVO"),
     ("ACCRINT", "KERTYNYT.KORKO"),
@@ -4022,6 +4056,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("DVARP", "TVARIANSSIP"),
     ("EDATE", "PÄIVÄ.KUUKAUSI"),
     ("EFFECT", "KORKO.EFEKT"),
+    ("ENCODEURL", "URLKOODAUS"),
     ("EOMONTH", "KUUKAUSI.LOPPU"),
     ("ERF", "VIRHEFUNKTIO"),
     ("ERF.PRECISE", "VIRHEFUNKTIO.TARKKA"),
@@ -4040,6 +4075,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("F.INV.RT", "F.KÄÄNT.OH"),
     ("F.TEST", "F.TESTI"),
     ("FACT", "KERTOMA"),
+    ("FACTDOUBLE", "KERTOMA.OSA"),
     ("FALSE", "EPÄTOSI"),
     ("FDIST", "FJAKAUMA"),
     ("FILTER", "SUODATA"),
@@ -4118,6 +4154,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ISLOGICAL", "ONTOTUUS"),
     ("ISNA", "ONPUUTTUU"),
     ("ISNUMBER", "ONLUKU"),
+    ("ISO.CEILING", "ISO.PYÖRISTÄ.KERR.YLÖS"),
     ("ISODD", "ONPARITON"),
     ("ISOWEEKNUM", "VIIKKO.ISO.NRO"),
     ("ISREF", "ONVIITT"),
@@ -4153,6 +4190,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("MODE.SNGL", "MOODI.YKSI"),
     ("MONTH", "KUUKAUSI"),
     ("MROUND", "PYÖRISTÄ.KERR"),
+    ("MULTINOMIAL", "MULTINOMI"),
     ("MUNIT", "YKSIKKÖMATRIISI"),
     ("NA", "PUUTTUU"),
     ("NEGBINOM.DIST", "BINOMI.JAKAUMA.NEG"),
@@ -4315,7 +4353,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ZTEST", "ZTESTI"),
 ];
 
-/// pl: 413 of 479 functions have a localised name.
+/// pl: 417 of 484 functions have a localised name.
 pub(super) const PL: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),
     ("ACCRINT", "NAL.ODS"),
@@ -4428,6 +4466,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("DVARP", "BD.WARIANCJA.POPUL"),
     ("EDATE", "NR.SER.DATY"),
     ("EFFECT", "EFEKTYWNA"),
+    ("ENCODEURL", "KODUJ.URL"),
     ("EOMONTH", "NR.SER.OST.DN.MIES"),
     ("ERF", "FUNKCJA.BŁ"),
     ("ERF.PRECISE", "FUNKCJA.BŁ.DOKŁ"),
@@ -4444,6 +4483,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("F.INV", "ROZKŁ.F.ODWR"),
     ("F.INV.RT", "ROZKŁ.F.ODWR.PS"),
     ("FACT", "SILNIA"),
+    ("FACTDOUBLE", "SILNIA.DWUKR"),
     ("FALSE", "FAŁSZ"),
     ("FDIST", "ROZKŁAD.F"),
     ("FILTER", "FILTRUJ"),
@@ -4525,6 +4565,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ISNA", "CZY.BRAK"),
     ("ISNONTEXT", "CZY.NIE.TEKST"),
     ("ISNUMBER", "CZY.LICZBA"),
+    ("ISO.CEILING", "ISO.ZAOKR.W.GÓRĘ"),
     ("ISODD", "CZY.NIEPARZYSTE"),
     ("ISOWEEKNUM", "ISO.NUM.TYG"),
     ("ISREF", "CZY.ADR"),
@@ -4562,6 +4603,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("MODE.SNGL", "WYST.NAJCZĘŚCIEJ.WART"),
     ("MONTH", "MIESIĄC"),
     ("MROUND", "ZAOKR.DO.WIELOKR"),
+    ("MULTINOMIAL", "WIELOMIAN"),
     ("MUNIT", "MACIERZ.JEDNOSTKOWA"),
     ("N", "L"),
     ("NA", "BRAK"),
@@ -4732,7 +4774,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ZTEST", "TEST.Z"),
 ];
 
-/// ru: 442 of 479 functions have a localised name.
+/// ru: 446 of 484 functions have a localised name.
 pub(super) const RU: &[(&str, &str)] = &[
     ("ACCRINT", "НАКОПДОХОД"),
     ("ACCRINTM", "НАКОПДОХОДПОГАШ"),
@@ -4846,6 +4888,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("DVARP", "БДДИСПП"),
     ("EDATE", "ДАТАМЕС"),
     ("EFFECT", "ЭФФЕКТ"),
+    ("ENCODEURL", "КОДИР.URL"),
     ("EOMONTH", "КОНМЕСЯЦА"),
     ("ERF", "ФОШ"),
     ("ERF.PRECISE", "ФОШ.ТОЧН"),
@@ -4863,6 +4906,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("F.INV.RT", "F.ОБР.ПХ"),
     ("F.TEST", "F.ТЕСТ"),
     ("FACT", "ФАКТР"),
+    ("FACTDOUBLE", "ДВФАКТР"),
     ("FALSE", "ЛОЖЬ"),
     ("FDIST", "FРАСП"),
     ("FILTER", "ФИЛЬТР"),
@@ -4950,6 +4994,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("ISNA", "ЕНД"),
     ("ISNONTEXT", "ЕНЕТЕКСТ"),
     ("ISNUMBER", "ЕЧИСЛО"),
+    ("ISO.CEILING", "ISO.ОКРВВЕРХ"),
     ("ISODD", "ЕНЕЧЁТ"),
     ("ISOWEEKNUM", "НОМНЕДЕЛИ.ISO"),
     ("ISPMT", "ПРОЦПЛАТ"),
@@ -4990,6 +5035,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("MODE.SNGL", "МОДА.ОДН"),
     ("MONTH", "МЕСЯЦ"),
     ("MROUND", "ОКРУГЛТ"),
+    ("MULTINOMIAL", "МУЛЬТИНОМ"),
     ("MUNIT", "МЕДИН"),
     ("N", "Ч"),
     ("NA", "НД"),
@@ -5178,7 +5224,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("ZTEST", "ZТЕСТ"),
 ];
 
-/// cs: 146 of 479 functions have a localised name.
+/// cs: 146 of 484 functions have a localised name.
 pub(super) const CS: &[(&str, &str)] = &[
     ("ACOS", "ARCCOS"),
     ("ACOSH", "ARCCOSH"),
@@ -5328,7 +5374,7 @@ pub(super) const CS: &[(&str, &str)] = &[
     ("YEAR", "ROK"),
 ];
 
-/// hu: 425 of 479 functions have a localised name.
+/// hu: 427 of 484 functions have a localised name.
 pub(super) const HU: &[(&str, &str)] = &[
     ("ACCRINT", "IDŐSZAKI.KAMAT"),
     ("ACCRINTM", "LEJÁRATI.KAMAT"),
@@ -5446,6 +5492,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("DVARP", "AB.VAR2"),
     ("EDATE", "KALK.DÁTUM"),
     ("EFFECT", "TÉNYLEGES"),
+    ("ENCODEURL", "URL.KÓDOL"),
     ("EOMONTH", "HÓNAP.UTOLSÓ.NAP"),
     ("ERF", "HIBAF"),
     ("ERF.PRECISE", "HIBAF.PONTOS"),
@@ -5544,6 +5591,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ISNA", "NINCS"),
     ("ISNONTEXT", "NEM.SZÖVEG"),
     ("ISNUMBER", "SZÁM"),
+    ("ISO.CEILING", "ISO.PLAFON"),
     ("ISOWEEKNUM", "ISO.HÉT.SZÁMA"),
     ("ISPMT", "LRÉSZLETKAMAT"),
     ("ISREF", "HIVATKOZÁS"),
@@ -5757,7 +5805,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ZTEST", "Z.PRÓBA"),
 ];
 
-/// tr: 409 of 479 functions have a localised name.
+/// tr: 413 of 484 functions have a localised name.
 pub(super) const TR: &[(&str, &str)] = &[
     ("ABS", "MUTLAK"),
     ("ACCRINT", "GERÇEKFAİZ"),
@@ -5867,6 +5915,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("DVARP", "VSEÇVARS"),
     ("EDATE", "SERİTARİH"),
     ("EFFECT", "ETKİN"),
+    ("ENCODEURL", "KODLAMAADRESİ"),
     ("EOMONTH", "SERİAY"),
     ("ERF", "HATAİŞLEV"),
     ("ERF.PRECISE", "HATAİŞLEV.DUYARLI"),
@@ -5883,6 +5932,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("F.INV", "F.TERS"),
     ("F.INV.RT", "F.TERS.SAĞK"),
     ("FACT", "ÇARPINIM"),
+    ("FACTDOUBLE", "ÇİFTFAKTÖR"),
     ("FALSE", "YANLIŞ"),
     ("FDIST", "FDAĞ"),
     ("FILTER", "FİLTRE"),
@@ -5963,6 +6013,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("ISNA", "EYOKSA"),
     ("ISNONTEXT", "EMETİNDEĞİLSE"),
     ("ISNUMBER", "ESAYIYSA"),
+    ("ISO.CEILING", "ISO.TAVAN"),
     ("ISODD", "TEKMİ"),
     ("ISOWEEKNUM", "ISOHAFTASAY"),
     ("ISREF", "EREFSE"),
@@ -6000,6 +6051,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("MODE.SNGL", "ENÇOK_OLAN.TEK"),
     ("MONTH", "AY"),
     ("MROUND", "KYUVARLA"),
+    ("MULTINOMIAL", "ÇOKTERİMLİ"),
     ("MUNIT", "BİRİMMATRİS"),
     ("N", "S"),
     ("NA", "YOKSAY"),

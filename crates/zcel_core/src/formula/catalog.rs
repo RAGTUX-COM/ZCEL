@@ -22,11 +22,12 @@ pub enum Category {
     Information,
     Engineering,
     Compatibility,
+    Web,
 }
 
 impl Category {
     /// Every category, in the order the docs list them.
-    pub const ALL: [Category; 11] = [
+    pub const ALL: [Category; 12] = [
         Category::Financial,
         Category::DateTime,
         Category::MathTrig,
@@ -38,6 +39,7 @@ impl Category {
         Category::Information,
         Category::Engineering,
         Category::Compatibility,
+        Category::Web,
     ];
 
     /// The category's name as Excel's dialog shows it.
@@ -54,6 +56,7 @@ impl Category {
             Category::Information => "Information",
             Category::Engineering => "Engineering",
             Category::Compatibility => "Compatibility",
+            Category::Web => "Web",
         }
     }
 }
@@ -890,6 +893,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The population variance of a field over the records that match the criteria.",
     ),
     f(
+        "ECMA.CEILING",
+        MathTrig,
+        "number, significance",
+        "Rounds a number away from zero to a multiple, as CEILING does.",
+    ),
+    f(
         "EDATE",
         DateTime,
         "start_date, months",
@@ -900,6 +909,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Financial,
         "nominal_rate, npery",
         "The effective annual interest rate for a nominal rate.",
+    ),
+    f(
+        "ENCODEURL",
+        Web,
+        "text",
+        "Text with the characters a URL cannot hold written as percent codes.",
     ),
     f(
         "EOMONTH",
@@ -999,6 +1014,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The two-tailed probability from an F-test on the variances of two data sets.",
     ),
     f("FACT", MathTrig, "number", "The factorial of a number."),
+    f(
+        "FACTDOUBLE",
+        MathTrig,
+        "number",
+        "The product of every second whole number from a number down.",
+    ),
     f("FALSE", Logical, "", "The logical value FALSE."),
     f(
         "FDIST",
@@ -1497,6 +1518,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "TRUE when the value is a number.",
     ),
     f(
+        "ISO.CEILING",
+        MathTrig,
+        "number, [significance]",
+        "Rounds a number up to a multiple, whatever its sign.",
+    ),
+    f(
         "ISODD",
         Information,
         "number",
@@ -1762,6 +1789,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         MathTrig,
         "number, multiple",
         "Rounds a number to the nearest multiple.",
+    ),
+    f(
+        "MULTINOMIAL",
+        MathTrig,
+        "number1, [number2], …",
+        "The factorial of a sum of numbers over the product of their factorials.",
     ),
     f(
         "MUNIT",

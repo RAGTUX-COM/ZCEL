@@ -24,7 +24,10 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "SINH" | "COSH" | "TANH" | "ASINH"
         | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH"
         | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "ISNONTEXT" | "FORMULATEXT" => (1, Some(1)),
-        "ATAN2" | "FREQUENCY" => (2, Some(2)),
+        "ATAN2" | "FREQUENCY" | "ECMA.CEILING" => (2, Some(2)),
+        "FACTDOUBLE" | "ENCODEURL" => (1, Some(1)),
+        "ISO.CEILING" => (1, Some(2)),
+        "MULTINOMIAL" => (1, None),
         "TEXTSPLIT" => (2, Some(6)),
         "VSTACK" | "HSTACK" => (1, None),
         "TAKE" | "DROP" => (2, Some(3)),
