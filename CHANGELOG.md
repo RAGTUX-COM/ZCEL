@@ -34,6 +34,7 @@ and their files can rely on.
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
     `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`, `ZCEL_RIBBON_TAB`,
+    `ZCEL_RIBBON_KEYTIPS`, `ZCEL_RIBBON_CONTEXTS`,
     `ZCEL_PIVOT_FILE`) may change at any time.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
@@ -75,6 +76,34 @@ ordinary code changes meet the optimised build before a tag.
   superscript or subscript, and gradient fills, linear at any angle or
   from a rectangle. A right-to-left or left-to-right reading order is
   kept in the file, not drawn.
+- The backstage view. File covers the window below the title bar with
+  Excel's navigation at the left and a page beside it: Home (a blank
+  workbook and the recent files), New, Open (the recent files, and
+  Browse for the system's dialog), Info (whether the sheet and the
+  workbook are protected, with the commands, and the file's size and
+  date), Save, Save As (a name, a type and a folder of this PC, or
+  Browse), Print, Export (PDF), Close and Options. Escape or the back
+  arrow returns to the workbook. The arrows move over the navigation,
+  Enter shows a page, and Tab goes into it.
+- The Print page: Excel's settings in a column (what prints,
+  orientation, paper, margins and scaling by name, Page Setup) beside
+  the pages as they will print, with the page buttons under them.
+  Ctrl+P opens it. It replaces the separate print preview.
+- File > Options, a dialog with a list of categories holding every
+  setting: how the ribbon is shown and the Office Theme (General),
+  calculation and the formula language (Formulas), AutoRecover (Save)
+  and the sheet's formulas, page breaks and gridlines (Advanced).
+- AutoRecover can be turned off and its interval set, in minutes, in
+  Options > Save (`autorecover` and `autorecover-minutes` in
+  `settings.txt`). It stays every minute until changed.
+- Task panes docked at the right of the grid, which narrows for them.
+  A pane has a title row with Close and is resized by its edge, with
+  the pointer or the arrow keys; several open panes share the dock
+  behind a rail of tabs; F6 reaches the pane and Escape returns to the
+  grid. PivotTable Fields opens there instead of over the grid.
+- Review > Show Comments: a pane listing the sheet's comment threads,
+  each with its cell, its comments, a box to reply in, Resolve or
+  Reopen and Delete.
 - The ribbon. Under the title bar the window has Excel's tabs (File,
   Home, Insert, Page Layout, Formulas, Data, Review and View, and the
   tabs of a table, PivotTable, chart, picture or sparkline while one is
@@ -102,6 +131,30 @@ ordinary code changes meet the optimised build before a tag.
   go to the ends, Enter or Space presses, Down opens a menu and Escape
   goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
   Alt+M, Alt+A, Alt+R, Alt+W) goes to that tab and Alt+F opens File.
+- KeyTips, as in Excel for Windows. Alt or F10 shows a badge on File,
+  on each tab and on Save, Undo and Redo in the title bar (1, 2, 3); a
+  tab's letter shows the badges of its commands, so Alt, H, 1 is Bold
+  and Alt, H, F, S goes to the Font Size box. Escape steps back, an
+  arrow key leaves the badges for the keyboard's own moves, a folded
+  group's keys open it, and a menu opened this way takes its
+  underlined letters. Alt, F opens the File view with a letter on
+  each of its items (Alt, F, A is Save As). It works while a cell is
+  being edited. Alt+E,
+  Alt+D, Alt+I, Alt+O and Alt+T still begin the key sequences of
+  Excel 2003's menus (Alt+E, S is Paste Special). Not on macOS.
+- Contextual tabs follow Excel's rules: a table, chart, PivotTable,
+  picture or sparkline just made, or a chart or picture
+  double-clicked, selects its tab; selecting one only offers the tab;
+  and when the selected contextual tab goes, Home is selected.
+- The ribbon's Font, Font Size and Number Format boxes can be typed
+  in; the Font box completes a font's name as it is typed.
+- Font Color, Fill Color and Borders apply what was last chosen from
+  their menus.
+- Table Design and Sparkline show a row of styles in the ribbon; a
+  press applies one.
+- When the window is too narrow for the ribbon's folded groups, they
+  scroll under an arrow at each end.
+- Icons for 25 ribbon commands that showed two letters.
   Screen readers get every tab, group and control with its role, name,
   state, shortcut and access keys.
 - Clear Validation is in Data > Data Validation's menu, Open Link and
@@ -150,6 +203,15 @@ ordinary code changes meet the optimised build before a tag.
   for each side and both diagonals; Fill has the palette, the pattern's
   colour and style, and a sample. What zcel does not have yet is shown
   disabled.
+- Format Cells writes Excel's own codes: the Symbol box lists Excel's
+  common currencies with their languages ($ English (United States),
+  the pound, the Chinese and Japanese yen, the two Euro forms, the euro
+  of France and Germany) and writes them as Excel does (`[$€-407]`),
+  with each one's negative numbers and accounting format; the Date and
+  Time lists are Excel's 18 and 9 types. A cell whose format came from
+  a file opens on the category, symbol and type Excel shows. The indent
+  goes up to 250, as in Excel.
+- Alt+Down and F4 open a dialog's combo box, as in Windows.
 - Menus are drawn as Fluent flyouts: each command with its icon, its
   shortcut at the right, a check mark when ticked, and a focus ring on
   the item the keyboard is on. A submenu opens at the edge of its menu
@@ -387,6 +449,31 @@ ordinary code changes meet the optimised build before a tag.
 - Number formats that are General with a prefix, such as
   `[DBNum1][$-411]General` (East Asian numerals) and `[$-412]General`,
   are saved; the cells became General.
+- The cells' context menu's Format submenu started with a separator
+  line.
+- A click outside a dialog, on the grid or the title bar, closed it;
+  dialogs are modal now, as Excel's are.
+- Enter presses the button a dialog draws as its default in every
+  dialog; in some it pressed none, or a different one.
+- OK in Format Cells with nothing changed rewrote a euro accounting
+  format without its trailing space; it now changes nothing and adds no
+  undo step. The Sample of an empty cell is empty, as in Excel, and a
+  merge the dialog cannot do is reported instead of dropped.
+- Number formats show as Excel shows them: the Phone Number format of
+  0 is `-`, a condition drops a number's sign only when it takes
+  negative numbers alone (`[<=100]0` of -5 is `-5`), a lone condition
+  that does not hold shows the number as General, the system's long
+  date (`[$-F800]`) and time show in the system's pattern, and language
+  tags written by name (`[$€-de-DE]`) are read.
+- A dialog could be dragged, or open, over zcel's title bar; it stays
+  below it now. In a low window a dialog scrolls, so its OK and Cancel
+  can be reached.
+- A screen reader's press on Save, Undo, Redo, a ribbon control or the
+  status bar ran while a dialog or a question was open; it waits now,
+  as a click does.
+- Ctrl+Z and Ctrl+Y typed in the find, link and note bars or a tab
+  being renamed undid or redid the sheet behind; they do nothing there
+  now.
 - A click in a pane right of a split selects the cell under the pointer;
   it selected one a few columns to the right.
 - Pressing just right of a column header's edge (or just below a row
@@ -610,6 +697,36 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- File opens the backstage view where it opened a menu. Office Theme,
+  Formula Language and Page Breaks, which that menu's Options submenu
+  held, are in File > Options; the search box still lists them, and
+  Exit. On macOS the File menu ends with Options in place of Office
+  Theme.
+- Print Preview is the backstage's Print page, not a view of its own;
+  its toolbar's choices are the page's settings.
+- F6 stops at a task pane, when one is shown, between the grid and the
+  status bar.
+- The dialogs are laid out as Excel's, with its labels, its order and
+  its access keys (Alt and the underlined letter), and are worked by the
+  keyboard throughout: Sort (levels in a list, with Add, Delete and Copy
+  Level, Move Up and Down, and Sort Options), Data Validation and Page
+  Setup (tab strips; Page Setup has spin boxes, combo boxes and the
+  Header and Footer dialogs), Paste Special (Excel's choices in two
+  columns), Name Manager with New Name and Edit Name, Row Height and
+  Column Width, Calculation Options (the limits are typed), Protect
+  Sheet, Protect Structure and Windows, Allow Users to Edit Ranges,
+  Create Table and Resize Table, Text Import, the sparkline dialogs and
+  Edit Chart. What Excel offers and zcel does not is shown disabled, as
+  Excel shows what is unavailable.
+- The table styles, the sparkline styles, the chart types and the chart
+  palettes are galleries the arrow keys move in and Space chooses from.
+- The conditional formatting rules are managed in a dialog laid out as
+  Excel's Conditional Formatting Rules Manager, in place of a panel at
+  the right: a list of the rules with Edit Rule, Delete Rule, Move Up
+  and Move Down for the selected one.
+- Sorting on a cell colour is chosen in the Sort dialog (Sort On, Cell
+  Color), and a level can be copied or moved.
+- Page Setup's first page number shows Auto when none is set.
 - The ribbon replaces the toolbar on every platform and the in-window
   menu bar on Windows and Linux; macOS keeps its menu bar. Every command
   of the menus is on a tab, in a control's menu, in the File menu, on a

@@ -134,6 +134,24 @@ impl GridState {
         }
     }
 
+    /// Whether the first value in `col` of `range`'s data rows is a number:
+    /// the Sort dialog then names the orders "Smallest to Largest" and
+    /// "Largest to Smallest", as Excel does, and "A to Z" otherwise.
+    pub fn sort_column_is_numeric(&self, range: CellRange, col: u32, header: bool) -> bool {
+        let first = range.start.row + u32::from(header);
+        let column = CellRange::new(
+            CellRef::new(first.min(range.end.row), col),
+            CellRef::new(range.end.row, col),
+        );
+        if header && range.rows() < 2 {
+            return false;
+        }
+        self.book
+            .values_in(self.sheet, column)
+            .min_by_key(|(at, _)| at.row)
+            .is_some_and(|(_, v)| matches!(v, zcel_core::CellValue::Number(_)))
+    }
+
     /// The fill colours used in `col` of `range`'s data rows, for sorting
     /// by colour.
     pub fn sort_colors(&self, range: CellRange, col: u32, header: bool) -> Vec<Color> {

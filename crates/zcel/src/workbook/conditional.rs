@@ -20,11 +20,14 @@ mod graded;
 
 use graded::{Graded, VALUES};
 
+use super::a11y_shell::Press;
+use super::controls::{self, Glyph};
+use super::dialog_field::{glyph_button, row};
 use super::document::Notice;
 use super::styling::{color, styled_text};
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
-use crate::workbook::tokens::{self, TokenStyle};
+use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, widgets};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -70,7 +73,18 @@ actions!(
 /// Height of the rule bar.
 const ROW_H: f32 = 32.;
 const FIELD_W: f32 = 160.;
-const PANEL_W: f32 = 620.;
+/// Excel's manager is 850 wide with its frame; its list 173 high with
+/// rows 30 high. Its columns are narrowed a little, as the box of Stop If
+/// True carries its words here.
+const PANEL_W: f32 = 850.;
+const PANEL_CONTEXT: &str = "RulesManager";
+const LIST_H: f32 = 173.;
+const RULE_H: f32 = 30.;
+const RULE_W: f32 = 240.;
+const FORMAT_W: f32 = 200.;
+const APPLIES_W: f32 = 240.;
+const RULE_BUTTON_W: f32 = 107.;
+const SHOW_W: f32 = 150.;
 const FIELD_CONTEXT: &str = "RuleField";
 
 /// The formats Excel offers for highlighting rules: name, fill, text
@@ -355,8 +369,11 @@ pub(super) struct ConditionalUi {
     custom_format: Option<StylePatch>,
     period: usize,
     stop_if_true: bool,
-    /// The rules panel is open.
+    /// The rules manager is open.
     panel: bool,
+    /// The rule selected in it.
+    selected: Option<usize>,
+    panel_focus: FocusHandle,
     /// The rule being edited in the bar, by index, rather than a new one.
     editing: Option<usize>,
     /// A scale, bar or icon set in the bar, in place of `pending`.
@@ -367,6 +384,11 @@ pub(super) struct ConditionalUi {
 }
 
 impl ConditionalUi {
+    /// Whether the rules manager is open over the grid.
+    pub(super) fn managing(&self) -> bool {
+        self.panel
+    }
+
     pub(super) fn new(cx: &App) -> Self {
         Self {
             pending: None,
@@ -379,6 +401,8 @@ impl ConditionalUi {
             period: 1,
             stop_if_true: false,
             panel: false,
+            selected: None,
+            panel_focus: cx.focus_handle(),
             editing: None,
             graded: None,
             values: Default::default(),
@@ -660,9 +684,12 @@ impl Workbook {
             this.clear_rules(false, cx);
         }))
         .on_action(cx.listener(|this, _: &ClearRulesOnSheet, _, cx| this.clear_rules(true, cx)))
-        .on_action(cx.listener(|this, _: &ManageRules, _, cx| {
+        .on_action(cx.listener(|this, _: &ManageRules, window, cx| {
             if this.state.commit() {
                 this.conditional.panel = true;
+                this.conditional.selected =
+                    (!this.state.conditional_rules().is_empty()).then_some(0);
+                window.focus(&this.conditional.panel_focus, cx);
             }
             cx.notify();
         }))
@@ -1095,206 +1122,182 @@ impl Workbook {
         }
     }
 
-    /// The rules of the sheet, highest priority first, with buttons to
-    /// reorder, stop, and delete them, over a backdrop that closes it.
-    pub(super) fn render_rules_panel(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+    fn close_rules_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.conditional.panel = false;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Excel's Conditional Formatting Rules Manager: the sheet's rules in
+    /// the order they apply, with the buttons that edit, delete and move
+    /// the selected one over the list, and OK, Close and Apply under it.
+    pub(super) fn render_rules_panel(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         if !self.conditional.panel {
             return None;
         }
-        let sheet = self.state.book.sheet_name(self.state.sheet()).to_owned();
         let rules = self.state.conditional_rules();
         let locale = self.state.formula_locale();
         let count = rules.len();
-        let small = |label: &'static str, enabled: bool| {
-            div()
-                .px_1()
-                .radius_medium()
-                .border_1()
-                .border_color(colors::stroke_control())
-                .type_body()
-                .child(label)
-                .when(!enabled, |d| d.text_color(colors::fg_disabled()))
-                .when(enabled, |d| {
-                    d.cursor_pointer().hover(|d| d.bg(colors::bg1_hover()))
-                })
-        };
-        let mut list = Vec::with_capacity(count);
+        let selected = self.conditional.selected.filter(|i| *i < count);
+        let cell = |width: f32| div().w(px(width)).flex_none().overflow_hidden();
+        // zcel lists the rules of the sheet shown, Excel's This Worksheet.
+        let show = row()
+            .child(widgets::disabled_label("&Show formatting rules for:"))
+            .child(widgets::disabled_combo(
+                "Show formatting rules for",
+                "This Worksheet",
+                SHOW_W,
+            ));
+        // The list is made first, so that the keys start in it; the
+        // buttons that act on its selection stand over it.
+        let header = div()
+            .flex()
+            .flex_none()
+            .px_1()
+            .h(px(controls::LIST_ROW_H + 3.))
+            .items_center()
+            .border_b_1()
+            .border_color(colors::stroke1())
+            .child(cell(RULE_W).child("Rule (applied in order shown)"))
+            .child(cell(FORMAT_W).child("Format"))
+            .child(cell(APPLIES_W).child("Applies to"))
+            .child("Stop If True");
+        let list = widgets::list_box("Rules", LIST_H);
+        let mut rows: Vec<Stateful<Div>> = Vec::with_capacity(count);
         for (i, rule) in rules.iter().enumerate() {
-            let stop = rule.stop_if_true;
-            let row = div()
-                .h(px(28.))
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .border_b_1()
-                .border_color(colors::grid_line())
-                .child(div().flex_1().overflow_hidden().whitespace_nowrap().child(
-                    SharedString::from(localized(&rule.rule, locale).to_string()),
-                ))
-                .child(
-                    div()
-                        .w(px(110.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_color(colors::fg3())
-                        .child(SharedString::from(rule.ranges_text())),
-                )
-                .child(Self::rule_swatch(rule))
-                .child(small("\u{25b2}", i > 0).when(i > 0, |d| {
-                    d.on_mouse_down(
+            let text = localized(&rule.rule, locale).to_string();
+            let name = format!("{text}, {}", rule.ranges_text());
+            let on = selected == Some(i);
+            let option = dialog::option(div(), i, name, on, on, cx, move |this, _, cx| {
+                this.conditional.selected = Some(i);
+                cx.notify();
+            });
+            // A rule that sets no format (a scale, a bar, icons) cannot
+            // stop the ones after it: Excel greys its box.
+            let stop = if rule.rule.has_format() {
+                dialog::checkbox("Stop If True", rule.stop_if_true, cx, move |this, _, cx| {
+                    this.apply(cx, |s| s.toggle_stop_if_true(i));
+                })
+            } else {
+                dialog::disabled_checkbox("Stop If True", false)
+            };
+            rows.push(
+                controls::list_row(option, on, false)
+                    .h(px(RULE_H))
+                    .cursor_pointer()
+                    .child(
+                        cell(RULE_W)
+                            .whitespace_nowrap()
+                            .child(SharedString::from(text)),
+                    )
+                    .child(cell(FORMAT_W).child(Self::rule_swatch(rule)))
+                    .child(
+                        cell(APPLIES_W)
+                            .whitespace_nowrap()
+                            .child(SharedString::from(rule.ranges_text())),
+                    )
+                    .child(div().id(("rule-stop", i)).child(stop))
+                    .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            this.update(cx, |s| s.move_conditional_rule(i, true));
-                        }),
-                    )
-                }))
-                .child(small("\u{25bc}", i + 1 < count).when(i + 1 < count, |d| {
-                    d.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.update(cx, |s| s.move_conditional_rule(i, false));
-                        }),
-                    )
-                }))
-                .child(
-                    small(
-                        if stop { "Stop \u{2713}" } else { "Stop" },
-                        rule.rule.has_format(),
-                    )
-                    .when(stop, |d| d.text_color(colors::brand_fg()))
-                    .when(rule.rule.has_format(), |d| {
-                        d.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.update(cx, |s| s.toggle_stop_if_true(i));
-                            }),
-                        )
-                    }),
-                )
-                .child(small("Edit", editable(&rule.rule, locale)).when(
-                    editable(&rule.rule, locale),
-                    |d| {
-                        d.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
+                            this.conditional.selected = Some(i);
+                            if event.click_count >= 2 {
+                                this.close_rules_manager(window, cx);
                                 this.edit_rule(i, window, cx);
-                            }),
-                        )
-                    },
-                ))
-                .child(small("Delete", true).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.update(cx, |s| s.remove_conditional_rule(i));
-                    }),
-                ));
-            list.push(row);
+                            }
+                            cx.notify();
+                        }),
+                    ),
+            );
         }
+        let list = list.child(header).children(rows);
+        let chosen = selected.map(|i| (i, editable(&rules[i].rule, locale)));
+        // zcel makes a new rule from the Conditional Formatting menu,
+        // and does not duplicate one.
+        let new = dialog::disabled_button("&New Rule\u{2026}");
+        let edit = match chosen {
+            Some((i, true)) => dialog::button("&Edit Rule\u{2026}", cx, move |this, window, cx| {
+                this.close_rules_manager(window, cx);
+                this.edit_rule(i, window, cx);
+            }),
+            _ => dialog::disabled_button("&Edit Rule\u{2026}"),
+        };
+        let delete = match chosen {
+            Some((i, _)) => dialog::button("&Delete Rule", cx, move |this, _, cx| {
+                this.apply(cx, |s| s.remove_conditional_rule(i));
+                let left = this.state.conditional_rules().len();
+                this.conditional.selected = (left > 0).then(|| i.min(left - 1));
+            }),
+            None => dialog::disabled_button("&Delete Rule"),
+        };
+        let duplicate = dialog::disabled_button("Dupli&cate Rule");
+        let mover = |up: bool| -> Option<Press> {
+            let (i, _) = chosen?;
+            let can = if up { i > 0 } else { i + 1 < count };
+            can.then(|| -> Press {
+                std::rc::Rc::new(
+                    move |this: &mut Workbook, _: &mut Window, cx: &mut Context<Workbook>| {
+                        this.apply(cx, |s| s.move_conditional_rule(i, up));
+                        this.conditional.selected = Some(if up { i - 1 } else { i + 1 });
+                    },
+                )
+            })
+        };
+        let bar = row()
+            .mt_1()
+            .gap(px(controls::BUTTON_GAP - 2.))
+            .children([new, edit, delete, duplicate].map(|b| b.min_w(px(RULE_BUTTON_W))))
+            .child(glyph_button("Move Up", Glyph::ChevronUp, cx, mover(true)))
+            .child(glyph_button(
+                "Move Down",
+                Glyph::ChevronDown,
+                cx,
+                mover(false),
+            ));
         let empty = (count == 0).then(|| {
             div()
                 .p_3()
                 .text_color(colors::fg3())
                 .child("This sheet has no conditional formatting rules.")
         });
-        let close = |this: &mut Self, cx: &mut Context<Self>| {
-            this.conditional.panel = false;
-            cx.notify();
-        };
-        let footer_button = |label: &'static str| {
-            div()
-                .px_3()
-                .py_0p5()
-                .radius_medium()
-                .border_1()
-                .border_color(colors::stroke_control())
-                .cursor_pointer()
-                .hover(|d| d.bg(colors::bg1_hover()))
-                .child(label)
-        };
-        let panel = div()
-            .absolute()
-            .top(px(self.bar_height() + 8.))
-            .right(px(16.))
-            .w(px(PANEL_W))
-            .flex()
-            .flex_col()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(colors::stroke_accessible())
-            .radius_medium()
-            .elevation(tokens::SHADOW16)
-            .type_body()
-            .text_color(colors::fg1())
-            .occlude()
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .flex()
-                    .justify_between()
-                    .bg(colors::bg4())
-                    .border_b_1()
-                    .border_color(colors::stroke1())
-                    .child(SharedString::from(format!(
-                        "Conditional formatting rules for {sheet} (first rule first)"
-                    ))),
-            )
-            .children(list)
-            .children(empty)
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(footer_button("Clear All").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.update(cx, |s| {
-                                s.clear_conditional_rules(true);
-                            });
-                        }),
-                    ))
-                    .child(footer_button("Close").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            close(this, cx);
-                        }),
-                    )),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
-            );
-        let backdrop = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    close(this, cx);
-                }),
-            );
+        // Each change is made as it is asked for, a step of Undo each:
+        // OK and Close both close, and nothing waits for Apply.
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::close_rules_manager),
+            dialog::button("Close", cx, Self::close_rules_manager),
+            dialog::disabled_button("&Apply"),
+        ]);
+        let panel = dialog::panel(
+            "Conditional Formatting Rules Manager",
+            PANEL_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .key_context(PANEL_CONTEXT)
+        .track_focus(&self.conditional.panel_focus)
+        .child(show.mt_1())
+        .child(bar)
+        .child(div().mt_1().child(list.children(empty)))
+        .child(buttons)
+        .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+            this.close_rules_manager(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+            this.close_rules_manager(window, cx);
+        }));
         Some(
             div()
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(backdrop)
+                .child(dialog::modal_backdrop(cx))
                 .child(panel),
         )
     }
@@ -1407,5 +1410,84 @@ mod tests {
             panic!();
         };
         assert_eq!(points[1].threshold, Threshold::percentile(50.));
+    }
+
+    #[gpui::test]
+    fn the_rules_manager_is_excels_dialog(cx: &mut gpui::TestAppContext) {
+        use gpui::accesskit::{Role, Toggled};
+
+        use crate::workbook::a11y_shell::{Access, seen};
+        use crate::workbook::key_bindings;
+
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) =
+            cx.add_window_view(|_, cx| Workbook::new(zcel_core::Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.add_rule(Rule::Duplicates { unique: false }, preset(0), false, cx);
+            wb.add_rule(scale(&[1, 2, 3]), StylePatch::default(), false, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.state.conditional_rules().len()),
+            2
+        );
+        vcx.dispatch_action(ManageRules);
+        vcx.run_until_parked();
+        let of = |role: Role, name: &str| -> Access {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        assert!(
+            seen::last_frame().iter().any(
+                |a| a.role == Role::Dialog && a.label == "Conditional Formatting Rules Manager"
+            )
+        );
+        of(Role::ListBox, "Rules");
+        assert!(of(Role::ComboBox, "Show formatting rules for").disabled);
+        for name in ["New Rule\u{2026}", "Duplicate Rule", "Apply", "Move Up"] {
+            assert!(of(Role::Button, name).disabled, "{name}");
+        }
+        assert_eq!(
+            of(Role::Button, "Delete Rule").shortcut.as_deref(),
+            Some("Alt+D")
+        );
+        of(Role::Button, "OK");
+        of(Role::Button, "Close");
+        // The first rule is selected; Move Down puts it second, and the
+        // selection goes with it, so Move Up wakes.
+        let first = wb.read_with(vcx, |wb, _| wb.state.conditional_rules()[0].rule.clone());
+        wb.update(vcx, |wb, cx| {
+            assert_eq!(wb.conditional.selected, Some(0));
+            wb.apply(cx, |s| s.move_conditional_rule(0, false));
+            wb.conditional.selected = Some(1);
+        });
+        vcx.run_until_parked();
+        assert!(!of(Role::Button, "Move Up").disabled);
+        assert!(of(Role::Button, "Move Down").disabled);
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.state.conditional_rules()[1].rule.clone()),
+            first
+        );
+        // Stop If True is a box in each row a format rule has.
+        assert!(seen::last_frame().iter().any(|a| a.role == Role::CheckBox
+            && a.label == "Stop If True"
+            && !a.disabled
+            && a.toggled == Some(Toggled::False)));
+        // Alt+D deletes the selected rule; Escape closes.
+        vcx.simulate_keystrokes("alt-d");
+        vcx.run_until_parked();
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.state.conditional_rules().len()),
+            1
+        );
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(!wb.read_with(vcx, |wb, _| wb.conditional.managing()));
     }
 }

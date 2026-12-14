@@ -134,6 +134,30 @@ impl Condition {
         Some(Self { op, value })
     }
 
+    /// Whether every number the condition takes is negative, so that the
+    /// section shows them without their sign, as Excel's `[<0]` does;
+    /// `[<=100]` takes positive numbers too and keeps the sign.
+    fn negative_only(self) -> bool {
+        match self.op {
+            Cmp::Lt => self.value <= 0.,
+            Cmp::Le | Cmp::Eq => self.value < 0.,
+            Cmp::Gt | Cmp::Ge | Cmp::Ne => false,
+        }
+    }
+
+    /// The numbers the condition does not take.
+    fn negated(self) -> Self {
+        let op = match self.op {
+            Cmp::Lt => Cmp::Ge,
+            Cmp::Le => Cmp::Gt,
+            Cmp::Gt => Cmp::Le,
+            Cmp::Ge => Cmp::Lt,
+            Cmp::Eq => Cmp::Ne,
+            Cmp::Ne => Cmp::Eq,
+        };
+        Self { op, ..self }
+    }
+
     fn matches(self, n: f64) -> bool {
         match self.op {
             Cmp::Lt => n < self.value,
@@ -838,7 +862,18 @@ impl NumberFormat {
                 color: None,
             };
         };
-        let mut rendered = if section.is_general() || section.is_text() {
+        // A lone section with a condition that does not hold for the
+        // number shows it as General, as Excel does (`[<=100]0` of
+        // 45000.25 is 45000.25).
+        let unconditioned = self.0.sections.iter().filter(|s| !s.is_text()).count() == 1
+            && section.condition.is_some_and(|c| !c.matches(n));
+        let mut rendered = if unconditioned {
+            Rendered {
+                text: format_general(n),
+                fill: None,
+                color: None,
+            }
+        } else if section.is_general() || section.is_text() {
             let text = format_general(if signed { value } else { value.abs() });
             with_literals(section, &text)
         } else if section.is_date() {
@@ -861,33 +896,52 @@ impl NumberFormat {
 
     /// The section a number shows with, the value it shows (negatives are
     /// shown without their sign by the negative section and by sections
-    /// with conditions) and whether the sign still applies. `None` when
-    /// no section takes the number, which Excel shows as `####`.
+    /// whose condition takes negative numbers only) and whether the sign
+    /// still applies. `None` when no section takes the number, which Excel
+    /// shows as `####`.
     fn choose(&self, n: f64) -> Option<(&Section, f64, bool)> {
         let numeric: Vec<&Section> = self.0.sections.iter().filter(|s| !s.is_text()).collect();
         if numeric.is_empty() {
             return self.0.sections.first().map(|s| (s, n, true));
         }
+        fn matched(section: &Section, c: Condition, n: f64) -> (&Section, f64, bool) {
+            match c.negative_only() {
+                true => (section, n.abs(), false),
+                false => (section, n, true),
+            }
+        }
         if numeric.len() == 1 {
-            // One section takes every number; its condition, when it
-            // holds, only drops the sign.
+            // One section takes every number its condition holds for; the
+            // others show as General (see `render`).
             let section = numeric[0];
             return Some(match section.condition {
-                Some(c) if c.matches(n) => (section, n.abs(), false),
+                Some(c) if c.matches(n) => matched(section, c, n),
                 _ => (section, n, true),
             });
         }
         if numeric.iter().any(|s| s.condition.is_some()) {
             for (i, section) in numeric.iter().enumerate() {
                 match section.condition {
-                    Some(c) if c.matches(n) => return Some((section, n.abs(), false)),
+                    Some(c) if c.matches(n) => return Some(matched(section, c, n)),
                     Some(_) => {}
                     // A section without a condition takes what the others
-                    // left: in a list of three, the second is for negatives.
+                    // left: the first takes no negative number, and in a
+                    // list of three the second is for negatives.
+                    None if i == 0 && n < 0. => {}
                     None if numeric.len() >= 3 && i == 1 => {
                         if n < 0. {
                             return Some((section, n.abs(), false));
                         }
+                    }
+                    // The second of two takes what the first's condition
+                    // leaves, without the sign when that is negative
+                    // numbers alone: `[>=0]0;0` of -5 is 5.
+                    None if i == 1 => {
+                        let rest = numeric[0].condition.map(Condition::negated);
+                        return Some(match rest {
+                            Some(c) if c.negative_only() => (section, n.abs(), false),
+                            _ => (section, n, true),
+                        });
                     }
                     None => return Some((section, n, true)),
                 }
@@ -1020,7 +1074,7 @@ fn parse_section(code: &str) -> Section {
                         if !symbol.is_empty() {
                             tokens.push(Token::Literal(symbol.to_owned()));
                         }
-                        if let Ok(lcid) = u32::from_str_radix(locale, 16) {
+                        if let Some(lcid) = locale_id(locale) {
                             section.locale = Some(lcid & 0xFFFF);
                         }
                     }
@@ -1134,8 +1188,118 @@ fn parse_section(code: &str) -> Section {
         tokens.splice(slash + 1..k, std::iter::once(Token::Literal(digits)));
     }
     resolve_minutes(tokens);
+    // The system's long date and time, `[$-F800]` and `[$-F400]`, show in
+    // the system's own pattern whatever the code's: Excel's
+    // `[$-F800]mmm` is a whole long date. zcel's system is English
+    // (United States).
+    let system = match section.locale {
+        Some(SYSTEM_LONG_DATE) if section.is_date() => Some("dddd, mmmm d, yyyy"),
+        Some(SYSTEM_LONG_TIME) if section.is_date() => Some("h:mm:ss AM/PM"),
+        _ => None,
+    };
+    if let Some(pattern) = system {
+        section.tokens = parse_section(pattern).tokens;
+        section.locale = None;
+    }
     section
 }
+
+/// `code` in one spelling of the several that show alike, so that two
+/// codes can be compared: language tags by their ids as Excel stores
+/// them (`[$€-de-DE]` is `[$€-407]`), and a backslash before a character
+/// that means nothing in a code dropped, as a file writes
+/// `#,##0.00\ [$€-407]` for `#,##0.00 [$€-407]`.
+pub fn canonical(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len());
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '"' => {
+                let end = chars[i + 1..]
+                    .iter()
+                    .position(|c| *c == '"')
+                    .map_or(chars.len(), |p| i + 2 + p);
+                out.extend(&chars[i..end]);
+                i = end;
+            }
+            '\\' if chars
+                .get(i + 1)
+                .is_some_and(|c| " -/():$+".contains(*c) || !c.is_ascii()) =>
+            {
+                out.push(chars[i + 1]);
+                i += 2;
+            }
+            '\\' | '_' | '*' => {
+                // The character after is taken as it is.
+                out.extend(&chars[i..(i + 2).min(chars.len())]);
+                i += 2;
+            }
+            '[' if chars.get(i + 1) == Some(&'$') => {
+                let end = chars[i..]
+                    .iter()
+                    .position(|c| *c == ']')
+                    .map_or(chars.len(), |p| i + p);
+                let inner: String = chars[i + 2..end].iter().collect();
+                match inner
+                    .split_once('-')
+                    .and_then(|(s, tag)| Some((s, locale_id(tag)?)))
+                {
+                    Some((symbol, lcid)) => out.push_str(&format!("[${symbol}-{lcid:X}]")),
+                    None => out.push_str(&format!("[${inner}]")),
+                }
+                i = end + 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The language tags of the system's long date and time.
+const SYSTEM_LONG_DATE: u32 = 0xF800;
+const SYSTEM_LONG_TIME: u32 = 0xF400;
+
+/// The language of a `[$€-407]` tag: hex digits, as Excel stores it, or
+/// the name its Format Cells shows (`de-DE`, `x-sysdate`), for those zcel
+/// knows.
+fn locale_id(tag: &str) -> Option<u32> {
+    if let Ok(lcid) = u32::from_str_radix(tag, 16) {
+        return Some(lcid);
+    }
+    LOCALE_NAMES
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(tag))
+        .map(|(_, lcid)| *lcid)
+}
+
+/// Language names and their ids, as Excel turns one into the other.
+const LOCALE_NAMES: [(&str, u32); 21] = [
+    ("x-euro1", 0x1),
+    ("x-euro2", 0x2),
+    ("x-sysdate", SYSTEM_LONG_DATE),
+    ("x-systime", SYSTEM_LONG_TIME),
+    ("en-US", 0x409),
+    ("en-GB", 0x809),
+    ("de-DE", 0x407),
+    ("de-AT", 0xC07),
+    ("de-CH", 0x807),
+    ("fr-FR", 0x40C),
+    ("it-IT", 0x410),
+    ("es-ES", 0xC0A),
+    ("nl-NL", 0x413),
+    ("pt-BR", 0x416),
+    ("pt-PT", 0x816),
+    ("ru-RU", 0x419),
+    ("ja-JP", 0x411),
+    ("zh-CN", 0x804),
+    ("sv-SE", 0x41D),
+    ("pl-PL", 0x415),
+    ("ko-KR", 0x412),
+];
 
 /// `m`/`mm` mean minutes right after hours or right before seconds.
 fn resolve_minutes(tokens: &mut [Token]) {
@@ -1541,7 +1705,13 @@ fn format_number(section: &Section, value: f64) -> Rendered {
         .any(|t| matches!(t, Token::Literal(_) | Token::Fill(_)));
     let mut per_place: Vec<String> = Vec::new();
     if interleaved {
-        let digits: Vec<char> = int_part.chars().collect();
+        // A zero is no digit to `#` and `?` placeholders: `###-####` of 0
+        // is `-`.
+        let digits: Vec<char> = if int_part == "0" && !int_digits.contains(&'0') {
+            Vec::new()
+        } else {
+            int_part.chars().collect()
+        };
         let n = int_digits.len();
         for (k, p) in int_digits.iter().enumerate() {
             let from_right = n - 1 - k;
@@ -2370,6 +2540,86 @@ mod tests {
             Some(Color::rgb(0x008000))
         );
         assert_eq!(NumberFormat::new("0.00").color_for(1.), None);
+    }
+
+    /// The codes Excel's Format Cells writes, as Excel 365 for Windows
+    /// shows numbers in them (its `Range.Text`, read over COM): the
+    /// language tags as Excel stores them and as its dialog names them,
+    /// the system's long date and time, and the phone number's condition.
+    #[test]
+    fn canonical_codes_spell_tags_by_id_and_drop_needless_backslashes() {
+        assert_eq!(canonical("#,##0.00\\ [$€-de-DE]"), "#,##0.00 [$€-407]");
+        assert_eq!(canonical("[$-en-US]d\\-mmm\\-yy;@"), "[$-409]d-mmm-yy;@");
+        assert_eq!(canonical("[$-x-sysdate]dddd"), "[$-F800]dddd");
+        assert_eq!(canonical("[$€-x-euro2] 0"), "[$€-2] 0");
+        assert_eq!(canonical("[$-40c]0"), "[$-40C]0");
+        // What a backslash, a quote, `_` or `*` takes stays as it is.
+        assert_eq!(canonical(r#"0\0"\ "_\*\"#), r#"0\0"\ "_\*\"#);
+        assert_eq!(canonical("[$₿] 0"), "[$₿] 0");
+    }
+
+    #[test]
+    fn the_codes_of_excels_format_cells_show_as_in_excel() {
+        let cases = [
+            ("#,##0.00 [$\u{20ac}-407]", 1234.5, "1,234.50 \u{20ac}"),
+            ("#,##0.00 [$\u{20ac}-de-DE]", -1234.5, "-1,234.50 \u{20ac}"),
+            ("[$\u{20ac}-2] #,##0.00", 1234.5, "\u{20ac} 1,234.50"),
+            ("[$\u{20ac}-x-euro2] #,##0.00", 1234.5, "\u{20ac} 1,234.50"),
+            (
+                "[$\u{a3}-809]#,##0.00;-[$\u{a3}-809]#,##0.00",
+                -1234.5,
+                "-\u{a3}1,234.50",
+            ),
+            (
+                "[$\u{a5}-804]#,##0.00;[$\u{a5}-804]-#,##0.00",
+                -1234.5,
+                "\u{a5}-1,234.50",
+            ),
+            ("[$-409]d-mmm-yy;@", 45000.5625, "15-Mar-23"),
+            ("[$-en-US]mmmm d, yyyy;@", 45000.5625, "March 15, 2023"),
+            (
+                "[$-F800]dddd, mmmm dd, yyyy",
+                44930.25,
+                "Wednesday, January 4, 2023",
+            ),
+            ("[$-F800]mmm", 0., "Saturday, January 0, 1900"),
+            (
+                "[$-x-sysdate]dddd, mmmm dd, yyyy",
+                0.,
+                "Saturday, January 0, 1900",
+            ),
+            ("[$-F400]h:mm", 0.25, "6:00:00 AM"),
+            ("[$-x-systime]h:mm:ss AM/PM", 45000.5625, "1:30:00 PM"),
+            ("[<=9999999]###-####;(###) ###-####", 5551234., "555-1234"),
+            (
+                "[<=9999999]###-####;(###) ###-####",
+                2065551234.,
+                "(206) 555-1234",
+            ),
+            ("[<=9999999]###-####;(###) ###-####", -1234.5, "--1235"),
+            ("[<=9999999]###-####;(###) ###-####", 0., "-"),
+            ("###-####", 45000.25, "4-5000"),
+            ("0.E+00", 1234.5, "1.E+03"),
+            // A condition drops the sign only where it takes negative
+            // numbers alone; a lone condition that does not hold shows
+            // the number as General.
+            ("[<0]0;0", -5., "5"),
+            ("[<=100]0;0", -5., "-5"),
+            ("[>100]0;0", -5., "-5"),
+            ("[>=0]0;0", -5., "5"),
+            ("[<-10]0;[<0]0;0", -50., "50"),
+            ("0;[<-10]0;0", -5., "-5"),
+            ("0;[<-10]0;0", -50., "50"),
+            ("[<=100]0", 45000.25, "45000.25"),
+            ("[<0]\"neg \"0;[>0]\"pos \"0;\"zero\"", -5., "neg 5"),
+        ];
+        for (code, n, shown) in cases {
+            assert_eq!(
+                NumberFormat::new(code).format_in(n, DateSystem::default()),
+                shown,
+                "{code} of {n}"
+            );
+        }
     }
 
     /// Month and day names in the language a `[$-LCID]` tag asks for, and

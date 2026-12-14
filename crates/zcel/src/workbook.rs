@@ -81,6 +81,8 @@ enum Drag {
     /// Dragging the grip between the sheet tabs and the horizontal
     /// scroll bar.
     TabSplit,
+    /// Dragging the edge of the task pane docked at the right.
+    Dock,
     /// Holding a scroll bar's arrow button down, or its lane: scrolling
     /// `by` lines along `axis` again and again. For the lane, `lane` is
     /// where it starts and how long it is, and where the pointer is in
@@ -241,15 +243,18 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod backstage;
 mod breaks;
 mod calc;
 mod charts;
 mod chrome;
 mod clipboard;
 mod command_search;
+mod comments_pane;
 mod conditional;
 mod controls;
 mod dialog;
+mod dialog_field;
 mod dialog_keys;
 mod document;
 mod drawings;
@@ -269,6 +274,7 @@ mod motion;
 mod name_box;
 mod names;
 mod notes;
+mod options;
 mod panes;
 mod pivot_dialogs;
 mod pivots;
@@ -299,6 +305,7 @@ mod system;
 mod system_menu;
 mod tables;
 mod tabs;
+mod task_pane;
 mod text_import;
 mod text_input;
 mod theme;
@@ -596,6 +603,11 @@ pub struct Workbook {
     calc_ui: calc::CalcUi,
     /// Page Setup, the print preview and printing.
     print_ui: print::PrintUi,
+    /// The backstage view File opens, and the Options dialog.
+    backstage: backstage::BackstageUi,
+    options: options::OptionsUi,
+    /// The task panes docked at the right of the grid.
+    task_panes: task_pane::DockUi,
     /// View > Page Breaks, and the breaks it shows (see `breaks.rs`).
     page_breaks: breaks::PageBreaks,
     /// The other windows on this book, when there are any (see
@@ -737,13 +749,16 @@ impl Workbook {
             pivots: pivots::PivotUi::new(cx),
             calc_ui: calc::CalcUi::new(cx),
             print_ui: print::PrintUi::new(cx),
+            backstage: backstage::BackstageUi::new(cx),
+            options: options::OptionsUi::new(cx),
+            task_panes: task_pane::DockUi::new(cx),
             page_breaks: Default::default(),
             siblings: None,
             synced: (0, 0, 0, false),
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
-            ribbon: ribbon_view::RibbonUi::new(),
+            ribbon: ribbon_view::RibbonUi::new(cx),
             menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
@@ -794,6 +809,9 @@ impl Workbook {
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
+            || self.backstage_open()
+            || self.options.dialog.is_some()
+            || self.conditional.managing()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -1210,6 +1228,9 @@ impl Workbook {
             return;
         }
         if self.drag_tab_split(event, window, cx) {
+            return;
+        }
+        if self.drag_dock(event, window, cx) {
             return;
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx) {
@@ -1836,10 +1857,12 @@ impl Workbook {
         // The row headers are as wide as the last row on screen needs,
         // which the cell area's height decides, and take their width off
         // the cells'.
-        let grid_w = f32::from(viewport.width) - self.state.header_width() - SCROLL_BAR;
+        // The sheet has the window's width less the task pane's.
+        let sheet_w = self.sheet_width(window);
+        let grid_w = sheet_w - self.state.header_width() - SCROLL_BAR;
         self.state.set_viewport(grid_h, grid_w);
         self.state.fit_row_header();
-        let grid_w = f32::from(viewport.width) - self.state.header_width() - SCROLL_BAR;
+        let grid_w = sheet_w - self.state.header_width() - SCROLL_BAR;
         self.state.set_viewport(grid_h, grid_w);
         // Rows whose text wraps take the height that text needs.
         let formulas = self.state.show_formulas();
@@ -2693,7 +2716,8 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
-        dialog::begin_frame(&self.dialog_keys);
+        dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
+        self.sync_dock(window);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -3046,6 +3070,9 @@ impl Render for Workbook {
         let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
         let root = self.print_actions(root, cx);
+        let root = self.backstage_actions(root, cx);
+        let root = self.options_actions(root, cx);
+        let root = self.task_pane_actions(root, cx);
         self.print_start_up(window, cx);
         let root = self.table_actions(root, cx);
         let root = self.protection_actions(root, cx);
@@ -3055,7 +3082,7 @@ impl Render for Workbook {
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
         let rule_bar = self.render_rule_bar(window, cx);
-        let rules_panel = self.render_rules_panel(cx);
+        let rules_panel = dialog::scope(|| self.render_rules_panel(window, cx));
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let filter_presets = self.render_filter_presets(cx);
@@ -3067,8 +3094,19 @@ impl Render for Workbook {
         let name_manager = dialog::scope(|| self.render_name_manager(window, cx));
         let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
         let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
+        // PivotTable Fields is a pane of the dock; its other dialogs
+        // float.
+        let (pivot_pane, pivot_fields) = if self.pivot_fields_docked() {
+            (pivot_fields, None)
+        } else {
+            (None, pivot_fields)
+        };
+        let task_pane = dialog::scope(|| self.render_task_pane(window, cx));
+        let dock = pivot_pane
+            .map(IntoElement::into_any_element)
+            .or(task_pane.map(IntoElement::into_any_element));
         let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
-        let preview = self.render_preview(window, cx);
+        let backstage = dialog::scope(|| self.render_backstage(window, cx));
         let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
         let table_popups = dialog::scope(|| self.render_table_popups(window, cx));
         let chart_dialog = dialog::scope(|| self.render_chart_dialog(window, cx));
@@ -3081,9 +3119,11 @@ impl Render for Workbook {
         let text_import = dialog::scope(|| self.render_text_import(window, cx));
         let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
         let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
+        let options_dialog = dialog::scope(|| self.render_options(window, cx));
         let menu_bar = self.render_menu_bar(cx);
         let ribbon = self.render_ribbon(window, cx);
         let ribbon_popups = self.render_ribbon_popups(window, cx);
+        let key_tips = self.render_key_tips(window, cx);
         let popup_menu = self.render_menu(window, cx);
         let title_bar = self.render_title_bar(window, cx);
         let system_bar_search = self.system_bar_search(window, cx);
@@ -3104,8 +3144,7 @@ impl Render for Workbook {
             .children(link_bar)
             .children(note_bar)
             .children(rule_bar)
-            .child(grid)
-            .child(tabs)
+            .child(task_pane::beside(grid, tabs, dock))
             .child(self.render_status_bar(cx))
             // Over the bars, and under what pops up and the dialogs.
             .children(system_bar_search)
@@ -3136,7 +3175,7 @@ impl Render for Workbook {
                 pivot_fields.map(|o| motion::enter(o, "motion: pivot_fields", motion::DIALOG)),
             )
             .children(calc_dialog.map(|o| motion::enter(o, "motion: calc_dialog", motion::DIALOG)))
-            .children(preview)
+            .children(backstage)
             .children(page_setup.map(|o| motion::enter(o, "motion: page_setup", motion::DIALOG)))
             .children(
                 table_popups.map(|o| motion::enter(o, "motion: table_popups", motion::DIALOG)),
@@ -3161,7 +3200,11 @@ impl Render for Workbook {
                 edit_ranges_dialog
                     .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
             )
+            .children(
+                options_dialog.map(|o| motion::enter(o, "motion: options_dialog", motion::DIALOG)),
+            )
             .children(ribbon_popups)
+            .children(key_tips)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
             .children(window_edges)
@@ -3367,7 +3410,10 @@ pub fn menus() -> Vec<gpui::Menu> {
             ]
             .into_iter()
             .chain(print::menu_items())
-            .chain([MenuItem::separator(), settings::office_theme_menu()])
+            .chain([
+                MenuItem::separator(),
+                MenuItem::action("Options…", options::OpenOptions),
+            ])
             .collect(),
         },
         Menu {
@@ -3479,6 +3525,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 }),
             ]
             .into_iter()
+            .chain([MenuItem::separator()])
             .chain(styling::menu_items())
             .chain(merges::menu_items())
             .chain(conditional::menu_items())

@@ -189,7 +189,6 @@ pub const SPARKLINE: Tab = Tab {
                     "Sparkline Style",
                     "E",
                     Kind::Gallery {
-                        items: no_items,
                         columns: &[6, 5, 4, 3, 2, 1],
                         item: 312. / 7.,
                     },

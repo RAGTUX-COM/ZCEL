@@ -1,5 +1,6 @@
 //! Preferences kept between runs, in `settings.txt` in the configuration
-//! directory: one `key = value` per line. There are three:
+//! directory: one `key = value` per line. The Options dialog
+//! (`options.rs`) shows them all. There are four:
 //!
 //! - the language formulas are shown and typed in (Formulas > Formula
 //!   Language), `formula-language = de-DE`, or `auto` to follow the
@@ -11,7 +12,11 @@
 //!   `ZCEL_APPEARANCE=light|dark|system|contrast` overrides it at startup
 //!   the same way, `contrast` drawing Windows' Night sky contrast theme;
 //! - how much of the ribbon stays in the window (Ribbon Display
-//!   Options), `ribbon = always`, `tabs-only` or `full-screen`.
+//!   Options), `ribbon = always`, `tabs-only` or `full-screen`;
+//! - AutoRecover (Options > Save), `autorecover = on` or `off` and
+//!   `autorecover-minutes = 1` to `120`: how often unsaved changes are
+//!   written to the recovery copy. `ZCEL_AUTOSAVE_SECS` in the
+//!   environment overrides both, in seconds.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -196,7 +201,7 @@ fn resolve_choice(
 
 /// The formula language in force as a choice, `None` when it follows the
 /// system; see [`resolve_choice`] for the precedence.
-fn formula_choice_in_force() -> Option<FormulaLocale> {
+pub(super) fn formula_choice_in_force() -> Option<FormulaLocale> {
     let session = *SESSION_CHOICE.lock().unwrap_or_else(|e| e.into_inner());
     resolve_choice(session, env_formula_locale(), chosen_formula_locale())
 }
@@ -336,6 +341,81 @@ pub fn office_theme_menu() -> MenuItem {
     })
 }
 
+const AUTORECOVER: &str = "autorecover";
+const AUTORECOVER_MINUTES: &str = "autorecover-minutes";
+
+/// Whether unsaved changes are written to a recovery copy, and how
+/// often. Every minute unless the settings say otherwise, as zcel did
+/// before it was a setting (Excel's own default is 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoRecover {
+    pub on: bool,
+    pub minutes: u32,
+}
+
+impl Default for AutoRecover {
+    fn default() -> Self {
+        Self {
+            on: true,
+            minutes: 1,
+        }
+    }
+}
+
+fn autorecover_in(settings: Vec<(String, String)>) -> AutoRecover {
+    let mut found = AutoRecover::default();
+    for (key, value) in settings {
+        match key.as_str() {
+            AUTORECOVER => match value.to_ascii_lowercase().as_str() {
+                "on" => found.on = true,
+                "off" => found.on = false,
+                _ => {}
+            },
+            AUTORECOVER_MINUTES => {
+                if let Some(minutes) = value.parse().ok().filter(|m| (1..=120).contains(m)) {
+                    found.minutes = minutes;
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// AutoRecover as the settings have it. Tests have the default,
+/// whatever the settings of the machine say.
+pub fn autorecover() -> AutoRecover {
+    if cfg!(test) {
+        return AutoRecover::default();
+    }
+    autorecover_in(read_settings(settings_file()))
+}
+
+/// Keeps AutoRecover as chosen in Options; the windows open take it up
+/// at their next turn.
+pub fn set_autorecover(to: AutoRecover) {
+    if cfg!(not(test)) {
+        let file = settings_file();
+        write_setting(file.clone(), AUTORECOVER, if to.on { "on" } else { "off" });
+        write_setting(file, AUTORECOVER_MINUTES, &to.minutes.to_string());
+    }
+}
+
+/// How long to wait between recovery copies, and whether to write one
+/// then: the environment's seconds if it gives any, else the setting.
+pub(super) fn resolve_autosave(
+    env: Option<u64>,
+    setting: AutoRecover,
+) -> (std::time::Duration, bool) {
+    match env {
+        Some(seconds) => (std::time::Duration::from_secs(seconds), true),
+        None => (
+            std::time::Duration::from_secs(u64::from(setting.minutes) * 60),
+            setting.on,
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,5 +544,57 @@ other = x
             Some(DeDe)
         );
         assert_eq!(resolve_choice(Some(None), Some(FrFr), Some(DeDe)), None);
+    }
+
+    #[test]
+    fn autorecover_round_trips_and_defaults_to_every_minute() {
+        let dir = std::env::temp_dir().join(format!("zcel-autorecover-{}", std::process::id()));
+        let file = || Some(dir.join("settings.txt"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            autorecover_in(read_settings(file())),
+            AutoRecover {
+                on: true,
+                minutes: 1
+            }
+        );
+        write_setting(file(), AUTORECOVER, "off");
+        write_setting(file(), AUTORECOVER_MINUTES, "10");
+        assert_eq!(
+            autorecover_in(read_settings(file())),
+            AutoRecover {
+                on: false,
+                minutes: 10
+            }
+        );
+        // Minutes out of Excel's bounds and other words are not settings.
+        write_setting(file(), AUTORECOVER_MINUTES, "0");
+        write_setting(file(), AUTORECOVER, "maybe");
+        assert_eq!(
+            autorecover_in(read_settings(file())),
+            AutoRecover::default()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_environments_seconds_beat_the_autorecover_setting() {
+        use std::time::Duration;
+        let off = AutoRecover {
+            on: false,
+            minutes: 10,
+        };
+        assert_eq!(
+            resolve_autosave(None, off),
+            (Duration::from_secs(600), false)
+        );
+        assert_eq!(
+            resolve_autosave(Some(5), off),
+            (Duration::from_secs(5), true)
+        );
+        assert_eq!(
+            resolve_autosave(None, AutoRecover::default()),
+            (Duration::from_secs(60), true)
+        );
     }
 }

@@ -11,14 +11,19 @@ use gpui::{
 };
 use zcel_core::TextBuffer;
 
-use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use super::dialog_field::{column, error_line, row};
+use super::text_input::TextTarget;
+use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
 use crate::state::{EditRange, NewPassword};
-use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [AllowEditRanges]);
 
-const DIALOG_W: f32 = 460.;
+/// Excel's dialog is 382 wide with its frame and its list 267 by 90;
+/// New Range is 353 wide.
+const DIALOG_W: f32 = 382.;
+const LIST_W: f32 = 267.;
+const LIST_H: f32 = 90.;
+const FORM_W: f32 = 353.;
 const DIALOG_CONTEXT: &str = "EditRangesDialog";
 
 /// A text field of the range form.
@@ -268,77 +273,25 @@ impl Workbook {
         }
     }
 
+    #[track_caller]
     fn range_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let form = self
             .edit_ranges
             .dialog
             .as_ref()
             .and_then(|d| d.form.as_ref());
-        let active =
-            form.is_some_and(|f| f.field == field) && self.edit_ranges.focus.is_focused(window);
-        let content = if active {
-            self.text_view(
-                Surface::Field(TextTarget::EditRanges(field)),
-                LINE_H,
-                window,
-                cx,
-            )
-        } else {
-            let text = form.map_or(String::new(), |f| f.buffer_ref(field).text().to_owned());
-            div()
-                .whitespace_nowrap()
-                .child(SharedString::from(if field.secret() {
-                    "\u{2022}".repeat(text.chars().count())
-                } else {
-                    text
-                }))
-        };
-        let el = div()
-            .flex_1()
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(if active {
-                colors::stroke_focus()
-            } else {
-                colors::stroke_control()
-            })
-            .cursor_text()
-            .child(content)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.edit_ranges.focus, cx);
-                    let same = this.edit_ranges.form().is_some_and(|f| f.field == field);
-                    if same {
-                        this.text_mouse_down(
-                            Surface::Field(TextTarget::EditRanges(field)),
-                            event,
-                            window,
-                            cx,
-                        );
-                    } else if let Some(f) = this.edit_ranges.form() {
-                        f.field = field;
-                        cx.notify();
-                    }
-                }),
-            );
-        dialog::field(
-            el,
+        self.dialog_field(
+            TextTarget::EditRanges(field),
             match field {
                 Field::Title => "Title",
                 Field::Cells => "Refers to cells",
                 Field::Password => "Range password",
-                Field::Confirm => "Confirm password",
+                Field::Confirm => "Reenter password to proceed",
             },
-            &form.map_or(String::new(), |f| f.buffer_ref(field).text().to_owned()),
+            form.map_or("", |f| f.buffer_ref(field).text()),
+            form.is_some_and(|f| f.field == field),
             field.secret(),
-            active,
+            window,
             cx,
             move |this, _, cx| {
                 if let Some(f) = this.edit_ranges.form() {
@@ -349,64 +302,240 @@ impl Workbook {
         )
     }
 
+    /// The list of ranges, with Excel's two columns.
     fn render_range_list(
         &self,
         ranges: &[EditRange],
         selected: Option<usize>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let cell = |w: f32, text: SharedString| {
+        let cell = |text: SharedString| {
             div()
-                .w(px(w))
+                .w(px(LIST_W / 2. - 4.))
+                .flex_none()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .child(text)
         };
         let header = div()
             .flex()
+            .flex_none()
             .px_1()
-            .semibold()
-            .child(cell(130., "Title".into()))
-            .child(cell(200., "Refers to cells".into()))
-            .child(cell(100., "Password".into()));
-        let rows = ranges.iter().enumerate().map(|(i, r)| {
-            let name = format!("{}, {}, {}", r.title, r.refers_to, r.access.label());
-            let on = selected == Some(i);
-            dialog::option(div(), i, name, on, on, cx, move |this, _, cx| {
-                this.edit_ranges_dialog(cx, |d| d.selected = Some(i));
-            })
-            .flex()
-            .px_1()
-            .h(px(LINE_H + 2.))
+            .h(px(controls::LIST_ROW_H + 3.))
             .items_center()
-            .cursor_pointer()
-            .when(selected == Some(i), |d| {
-                d.bg(colors::bg1_selected()).text_color(colors::brand_fg())
-            })
-            .hover(|d| d.bg(colors::bg1_hover()))
-            .child(cell(130., r.title.clone().into()))
-            .child(cell(200., r.refers_to.clone().into()))
-            .child(cell(100., r.access.label().into()))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
+            .border_b_1()
+            .border_color(colors::stroke1())
+            .child(cell("Title".into()))
+            .child(cell("Refers to cells".into()));
+        let list = widgets::list_box("Ranges", LIST_H)
+            .w(px(LIST_W))
+            .flex_none();
+        let rows: Vec<Stateful<Div>> = ranges
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let name = format!("{}, {}, {}", r.title, r.refers_to, r.access.label());
+                let on = selected == Some(i);
+                let row = dialog::option(div(), i, name, on, on, cx, move |this, _, cx| {
                     this.edit_ranges_dialog(cx, |d| d.selected = Some(i));
-                    if event.click_count == 2 {
-                        this.open_range_form(Some(i), cx);
+                });
+                controls::list_row(row, on, false)
+                    .cursor_pointer()
+                    .child(cell(r.title.clone().into()))
+                    .child(cell(r.refers_to.clone().into()))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.edit_ranges_dialog(cx, |d| d.selected = Some(i));
+                            if event.click_count == 2 {
+                                this.open_range_form(Some(i), cx);
+                            }
+                        }),
+                    )
+            })
+            .collect();
+        list.child(header).children(rows)
+    }
+
+    /// New Range or Modify Range: Excel's three fields one under
+    /// another, and zcel's own for typing the password again, which
+    /// Excel asks in a dialog after OK.
+    fn render_range_form(
+        &self,
+        form: &RangeForm,
+        error: Option<&str>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let title = if form.index.is_some() {
+            "Modify Range"
+        } else {
+            "New Range"
+        };
+        let mut body = column()
+            .mt_1()
+            .gap_1()
+            .child(dialog::label("&Title:"))
+            .child(self.range_field(Field::Title, window, cx))
+            .child(dialog::label("&Refers to cells:"))
+            .child(self.range_field(Field::Cells, window, cx));
+        if form.index.is_some() {
+            let on = form.change_password;
+            body = body.child(div().flex().child(dialog::checkbox(
+                "&Change the range's password",
+                on,
+                cx,
+                |this, _, cx| {
+                    if let Some(f) = this.edit_ranges.form() {
+                        f.change_password = !f.change_password;
+                        cx.notify();
+                    }
+                },
+            )));
+        }
+        if form.index.is_none() || form.change_password {
+            body = body
+                .child(dialog::label("Range &password:"))
+                .child(self.range_field(Field::Password, window, cx))
+                .child(dialog::label("Reenter password to proceed."))
+                .child(self.range_field(Field::Confirm, window, cx));
+        }
+        // zcel's ranges open by password, not by who the user is.
+        let buttons = div()
+            .flex()
+            .items_end()
+            .justify_between()
+            .child(dialog::disabled_button("P&ermissions\u{2026}"))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, |this, _, cx| this.confirm_range_form(cx)),
+                dialog::button("Cancel", cx, |this, _, cx| {
+                    this.edit_ranges_dialog(cx, |d| {
+                        d.form = None;
+                        d.error = None;
+                    });
+                }),
+            ]));
+        dialog::panel(title, FORM_W, self.bar_height() + 24., window, cx)
+            .child(body)
+            .children(error_line(error))
+            .child(buttons)
+    }
+
+    /// Allow Users to Edit Ranges itself: the list with New, Modify and
+    /// Delete beside it, and Protect Sheet, OK, Cancel and Apply under.
+    fn render_ranges(
+        &self,
+        d: &EditRangesDialog,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let ranges = self.state.edit_ranges();
+        let protected = self.state.sheet_protection().is_some();
+        let unlocked: Vec<&str> = ranges
+            .iter()
+            .filter(|r| r.access == crate::state::RangeAccess::Unlocked)
+            .map(|r| r.title.as_str())
+            .collect();
+        let label = dialog::label("&Ranges unlocked by a password when sheet is protected:");
+        let list = self.render_range_list(&ranges, d.selected, cx);
+        let new = dialog::button("&New\u{2026}", cx, |this, _, cx| {
+            if this.state.sheet_protection().is_some() {
+                this.edit_ranges_dialog(cx, |d| {
+                    d.error = Some(crate::state::EDIT_RANGES_PROTECTED.into());
+                });
+            } else {
+                this.open_range_form(None, cx);
+            }
+        });
+        // Without a range selected Excel greys Modify and Delete.
+        let (modify, delete) = if d.selected.is_some_and(|i| i < ranges.len()) {
+            (
+                dialog::button("&Modify\u{2026}", cx, |this, _, cx| {
+                    let selected = this.edit_ranges.dialog.as_ref().and_then(|d| d.selected);
+                    if this.state.sheet_protection().is_some() {
+                        this.edit_ranges_dialog(cx, |d| {
+                            d.error = Some(crate::state::EDIT_RANGES_PROTECTED.into());
+                        });
+                    } else if selected.is_some() {
+                        this.open_range_form(selected, cx);
                     }
                 }),
+                dialog::button("&Delete", cx, |this, _, cx| {
+                    this.delete_selected_range(cx);
+                }),
             )
-        });
-        dialog::list("Ranges")
-            .mt_1()
-            .flex()
-            .flex_col()
-            .border_1()
-            .border_color(colors::stroke1())
-            .min_h(px(5. * (LINE_H + 2.)))
-            .child(header)
-            .children(rows)
+        } else {
+            (
+                dialog::disabled_button("&Modify\u{2026}"),
+                dialog::disabled_button("&Delete"),
+            )
+        };
+        let beside = column()
+            .gap(px(controls::BUTTON_GAP - 3.))
+            .children([new, modify, delete].map(|b| b.min_w(px(controls::BUTTON_W))));
+        // What zcel says of the sheet's state, which Excel does not.
+        let state = if !protected {
+            "Ranges with no password can be edited by anyone once the sheet is protected."
+                .to_owned()
+        } else if unlocked.is_empty() {
+            "The sheet is protected and no range's password has been given.".to_owned()
+        } else {
+            format!(
+                "The sheet is protected; unlocked by their password: {}.",
+                unlocked.join(", ")
+            )
+        };
+        let foot = dialog::buttons([
+            dialog::button("Pr&otect Sheet\u{2026}", cx, |this, window, cx| {
+                this.close_edit_ranges(window, cx);
+                this.protect_sheet_dialog(window, cx);
+            }),
+            dialog::default_button("OK", cx, Self::close_edit_ranges),
+            dialog::button("Cancel", cx, Self::cancel_edit_ranges),
+            // Each change is made as it is asked for; nothing waits.
+            dialog::disabled_button("&Apply"),
+        ]);
+        dialog::panel(
+            "Allow Users to Edit Ranges",
+            DIALOG_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .child(
+            column()
+                .mt_1()
+                .gap_1()
+                .child(label)
+                .child(
+                    row()
+                        .items_start()
+                        .justify_between()
+                        .child(list)
+                        .child(beside),
+                )
+                .child(widgets::disabled_label(
+                    "Specify who may edit the range without a password:",
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .child(dialog::disabled_button("&Permissions\u{2026}")),
+                )
+                .child(div().mt_1().h(px(1.)).bg(colors::stroke2()))
+                .child(div().flex().child(dialog::disabled_checkbox(
+                    "Pa&ste permissions information into a new workbook",
+                    false,
+                )))
+                .child(
+                    div()
+                        .text_color(colors::fg3())
+                        .child(SharedString::from(state)),
+                ),
+        )
+        .children(error_line(d.error.as_deref()))
+        .child(foot)
     }
 
     pub(super) fn render_edit_ranges_dialog(
@@ -415,151 +544,14 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let d = self.edit_ranges.dialog.as_ref()?;
-        let ranges = self.state.edit_ranges();
-        let protected = self.state.sheet_protection().is_some();
-        let title = match &d.form {
-            Some(form) if form.index.is_some() => "Modify Range",
-            Some(_) => "New Range",
-            None => "Allow Users to Edit Ranges",
+        let panel = match &d.form {
+            Some(form) => self.render_range_form(form, d.error.as_deref(), window, cx),
+            None => self.render_ranges(d, window, cx),
         };
-        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.edit_ranges.focus);
-        if let Some(form) = &d.form {
-            let row = |label: &'static str, field: Stateful<Div>| {
-                div()
-                    .mt_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().w(px(120.)).child(label))
-                    .child(field)
-            };
-            panel = panel
-                .child(row("Title:", self.range_field(Field::Title, window, cx)))
-                .child(row(
-                    "Refers to cells:",
-                    self.range_field(Field::Cells, window, cx),
-                ));
-            if form.index.is_some() {
-                let on = form.change_password;
-                panel = panel.child(div().mt_2().child(dialog::checkbox(
-                    "Change the range's password",
-                    on,
-                    cx,
-                    |this, _, cx| {
-                        if let Some(f) = this.edit_ranges.form() {
-                            f.change_password = !f.change_password;
-                            cx.notify();
-                        }
-                    },
-                )));
-            }
-            if form.index.is_none() || form.change_password {
-                panel = panel
-                    .child(row(
-                        "Range password:",
-                        self.range_field(Field::Password, window, cx),
-                    ))
-                    .child(row(
-                        "Type it again:",
-                        self.range_field(Field::Confirm, window, cx),
-                    ));
-            }
-            panel = panel
-                .children(d.error.clone().map(|e| {
-                    div()
-                        .mt_1()
-                        .text_color(colors::danger_fg())
-                        .child(SharedString::from(e))
-                }))
-                .child(dialog::buttons([
-                    dialog::default_button("OK", cx, |this, _, cx| this.confirm_range_form(cx)),
-                    dialog::button("Cancel", cx, |this, _, cx| {
-                        this.edit_ranges_dialog(cx, |d| {
-                            d.form = None;
-                            d.error = None;
-                        });
-                    }),
-                ]));
-        } else {
-            let unlocked: Vec<&str> = ranges
-                .iter()
-                .filter(|r| r.access == crate::state::RangeAccess::Unlocked)
-                .map(|r| r.title.as_str())
-                .collect();
-            panel = panel
-                .child(
-                    div()
-                        .mt_2()
-                        .child("Ranges unlocked by a password when the sheet is protected:"),
-                )
-                .child(self.render_range_list(&ranges, d.selected, cx))
-                .child(
-                    div()
-                        .mt_1()
-                        .text_color(colors::fg3())
-                        .child(SharedString::from(if !protected {
-                            "Ranges with no password can be edited by anyone once the sheet is \
-                         protected."
-                                .to_owned()
-                        } else if unlocked.is_empty() {
-                            "The sheet is protected and no range's password has been given."
-                                .to_owned()
-                        } else {
-                            format!(
-                                "The sheet is protected; unlocked by their password: {}.",
-                                unlocked.join(", ")
-                            )
-                        })),
-                )
-                .children(d.error.clone().map(|e| {
-                    div()
-                        .mt_1()
-                        .text_color(colors::danger_fg())
-                        .child(SharedString::from(e))
-                }))
-                .child(
-                    div()
-                        .mt_3()
-                        .flex()
-                        .justify_between()
-                        .child(div().flex().gap_2().children([
-                            dialog::button("New…", cx, |this, _, cx| {
-                                if this.state.sheet_protection().is_some() {
-                                    this.edit_ranges_dialog(cx, |d| {
-                                        d.error = Some(crate::state::EDIT_RANGES_PROTECTED.into());
-                                    });
-                                } else {
-                                    this.open_range_form(None, cx);
-                                }
-                            }),
-                            dialog::button("Modify…", cx, |this, _, cx| {
-                                let selected =
-                                    this.edit_ranges.dialog.as_ref().and_then(|d| d.selected);
-                                if this.state.sheet_protection().is_some() {
-                                    this.edit_ranges_dialog(cx, |d| {
-                                        d.error = Some(crate::state::EDIT_RANGES_PROTECTED.into());
-                                    });
-                                } else if selected.is_some() {
-                                    this.open_range_form(selected, cx);
-                                }
-                            }),
-                            dialog::button("Delete", cx, |this, _, cx| {
-                                this.delete_selected_range(cx);
-                            }),
-                        ]))
-                        .child(div().flex().gap_2().children([
-                            dialog::button("Protect Sheet…", cx, |this, window, cx| {
-                                this.close_edit_ranges(window, cx);
-                                this.protect_sheet_dialog(window, cx);
-                            }),
-                            dialog::default_button("OK", cx, Self::close_edit_ranges),
-                        ])),
-                );
-        }
         let field = d.form.as_ref().map_or(Field::Title, |f| f.field);
         let panel = panel
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.edit_ranges.focus)
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                 this.confirm_edit_ranges(window, cx);
             }))
@@ -572,8 +564,94 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_edit_ranges))
+                .child(dialog::modal_backdrop(cx))
                 .child(self.text_keys(panel, TextTarget::EditRanges(field), cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use gpui::accesskit::Role;
+    use zcel_core::Book;
+
+    use super::*;
+    use crate::workbook::a11y_shell::{Access, seen};
+    use crate::workbook::key_bindings;
+
+    fn of(role: Role, name: &str) -> Access {
+        seen::last_frame()
+            .into_iter()
+            .find(|a| a.role == role && a.label == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    #[gpui::test]
+    fn the_ranges_dialog_and_new_range_are_laid_out_as_excels(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(AllowEditRanges);
+        vcx.run_until_parked();
+        of(Role::ListBox, "Ranges");
+        assert_eq!(
+            of(Role::Button, "New\u{2026}").shortcut.as_deref(),
+            Some("Alt+N")
+        );
+        // No range yet: Modify and Delete wait, with what zcel has not.
+        for name in ["Modify\u{2026}", "Delete", "Permissions\u{2026}", "Apply"] {
+            assert!(of(Role::Button, name).disabled, "{name}");
+        }
+        assert!(
+            of(
+                Role::CheckBox,
+                "Paste permissions information into a new workbook"
+            )
+            .disabled
+        );
+        assert_eq!(
+            of(Role::Button, "Protect Sheet\u{2026}")
+                .shortcut
+                .as_deref(),
+            Some("Alt+O")
+        );
+        of(Role::Button, "Cancel");
+        // Alt+N opens New Range on its title.
+        vcx.simulate_keystrokes("alt-n");
+        vcx.run_until_parked();
+        assert!(
+            seen::last_frame()
+                .iter()
+                .any(|a| a.role == Role::Dialog && a.label == "New Range")
+        );
+        let title = of(Role::TextInput, "Title");
+        assert!(title.current);
+        assert_eq!(title.shortcut.as_deref(), Some("Alt+T"));
+        assert_eq!(
+            of(Role::TextInput, "Refers to cells").shortcut.as_deref(),
+            Some("Alt+R")
+        );
+        assert_eq!(
+            of(Role::PasswordInput, "Range password")
+                .shortcut
+                .as_deref(),
+            Some("Alt+P")
+        );
+        assert!(of(Role::Button, "Permissions\u{2026}").disabled);
+        // OK keeps the range; it is listed, and Modify and Delete wake.
+        wb.update(vcx, |wb, cx| wb.confirm_range_form(cx));
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.state.edit_ranges().len()), 1);
+        vcx.simulate_keystrokes("alt-r");
+        vcx.run_until_parked();
+        assert!(!of(Role::Button, "Modify\u{2026}").disabled);
+        assert_eq!(
+            of(Role::Button, "Delete").shortcut.as_deref(),
+            Some("Alt+D")
+        );
     }
 }

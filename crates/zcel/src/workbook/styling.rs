@@ -373,10 +373,10 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     bindings
 }
 
-/// The styling part of the Format menu.
+/// The styling part of the Format menu, which is also the cells' context
+/// menu's Format submenu: it starts with an item, not a separator.
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
-        MenuItem::separator(),
         MenuItem::action("Bold", ToggleBold),
         MenuItem::action("Italic", ToggleItalic),
         MenuItem::action("Underline", ToggleUnderline),
@@ -461,6 +461,26 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 
 fn size_label(points: f32) -> String {
     format!("{points}")
+}
+
+/// The colour `action` gives the text or the fill, if it is one of the
+/// colour commands that gives one (not Automatic, not No Fill): the
+/// ribbon's colour buttons show the colour last chosen.
+pub(super) fn applied_color(action: &dyn gpui::Action) -> Option<Color> {
+    let named = |a: &dyn gpui::Action| action.name() == a.name();
+    [
+        (&FontColorRed as &dyn gpui::Action, RED),
+        (&FontColorGreen, GREEN),
+        (&FontColorBlue, BLUE),
+        (&FontColorPurple, PURPLE),
+        (&FillYellow, FILL_YELLOW),
+        (&FillGreen, FILL_GREEN),
+        (&FillBlue, FILL_BLUE),
+        (&FillOrange, FILL_ORANGE),
+        (&FillGray, FILL_GRAY),
+    ]
+    .into_iter()
+    .find_map(|(a, colour)| named(a).then_some(colour))
 }
 
 pub(super) fn color(c: Color) -> Rgba {
@@ -935,6 +955,13 @@ mod tests {
         };
         assert_eq!(ground_color(&style), Some(Color::rgb(0x101010)));
         assert_eq!(ground_color(&CellStyle::default()), None);
+    }
+
+    #[test]
+    fn the_format_submenu_starts_and_ends_with_an_item() {
+        let items = menu_items();
+        assert!(matches!(items.first(), Some(MenuItem::Action { name, .. }) if name == "Bold"));
+        assert!(!matches!(items.last(), Some(MenuItem::Separator)));
     }
 
     #[test]

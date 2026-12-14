@@ -2,17 +2,14 @@
 //! Sparkline Groups, Edit Group Location & Data and Edit Single
 //! Sparkline's Data (a dialog of their own), and the style gallery.
 
-use gpui::{
-    Action, Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, actions,
-    div, prelude::*, px,
-};
+use gpui::{Action, Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px};
 use zcel_core::{SPARKLINE_STYLES, SparklineColors, SparklineKind, TextBuffer};
 
+use super::dialog_field::{column, error_line, heading, row};
 use super::document::Notice;
-use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use super::text_input::TextTarget;
+use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
 use crate::state::SparklinePoint;
-use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -42,10 +39,14 @@ pub struct ToggleSparklinePoint {
     pub point: SparklinePoint,
 }
 
-const DIALOG_W: f32 = 380.;
-const GALLERY_W: f32 = 330.;
+/// Excel's widths with the frame: Edit Sparklines 320, Edit Sparkline
+/// Data 234.
+const DIALOG_W: f32 = 320.;
+const SINGLE_W: f32 = 234.;
+const GALLERY_W: f32 = 400.;
+/// The styles stand six to a row.
+const STYLE_COLUMNS: usize = 6;
 const DIALOG_CONTEXT: &str = "SparklineDialog";
-const LABEL_W: f32 = 90.;
 /// A gallery tile, in pixels.
 const TILE: (f32, f32) = (44., 24.);
 /// The values each tile draws, picking out its first, last, high and
@@ -218,127 +219,76 @@ impl Workbook {
         cx.notify();
     }
 
+    #[track_caller]
     fn sparkline_edit_field(
         &self,
         field: usize,
+        name: &'static str,
+        d: &EditDialog,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let Some(d) = self.sparkline_ui.edit.as_ref() else {
-            return div().id("field");
-        };
-        let active = d.current == field && self.sparkline_ui.focus.is_focused(window);
-        let content = if active {
-            self.text_view(Surface::Field(TextTarget::Sparkline), LINE_H, window, cx)
-        } else {
-            div()
-                .whitespace_nowrap()
-                .child(SharedString::from(d.text(field).to_owned()))
-        };
-        let el = div()
-            .flex_1()
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(if active {
-                colors::stroke_focus()
-            } else {
-                colors::stroke_control()
-            })
-            .cursor_text()
-            .child(content)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.sparkline_ui.focus, cx);
-                    let moved = this
-                        .sparkline_ui
-                        .edit
-                        .as_ref()
-                        .is_some_and(|d| d.current != field);
-                    this.sparkline_edit_mut(cx, |d| d.focus_field(field));
-                    if !moved {
-                        this.text_mouse_down(
-                            Surface::Field(TextTarget::Sparkline),
-                            event,
-                            window,
-                            cx,
-                        );
-                    }
-                }),
-            );
-        dialog::field(
-            el,
-            if field == 0 {
-                "Data Range"
-            } else {
-                "Location Range"
-            },
+        self.dialog_field(
+            TextTarget::Sparkline,
+            name,
             d.text(field),
+            d.current == field,
             false,
-            active,
+            window,
             cx,
             move |this, _, cx| this.sparkline_edit_mut(cx, |d| d.focus_field(field)),
         )
     }
 
-    /// The Edit Sparklines dialog, over a backdrop.
+    /// Excel's Edit Sparklines (a group's data and cells, each under its
+    /// heading) or Edit Sparkline Data (one sparkline's data, under its
+    /// label), over a backdrop.
     pub(super) fn render_sparkline_edit(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let d = self.sparkline_ui.edit.as_ref()?;
-        let row = |label: &'static str, field: usize, cx: &mut Context<Self>| {
-            div()
-                .mt_1()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(LABEL_W)).flex_none().child(label))
-                .child(self.sparkline_edit_field(field, window, cx))
-        };
         // Made in the order they are drawn, which is the order Tab takes
         // them in.
-        let data = row("Data Range", 0, cx);
-        let location = (!d.single).then(|| row("Location Range", 1, cx));
-        let buttons = dialog::buttons([
-            dialog::default_button("OK", cx, Self::confirm_sparkline_edit),
-            dialog::button("Cancel", cx, Self::close_sparkline_edit),
-        ]);
-        let title = if d.single {
-            "Edit Sparkline Data"
+        let (title, width, body) = if d.single {
+            let label = dialog::label("Select a source &data range for the sparkline");
+            let name = "Select a source data range for the sparkline";
+            let field = self.sparkline_edit_field(0, name, d, window, cx);
+            (
+                "Edit Sparkline Data",
+                SINGLE_W,
+                column().mt_1().gap_1().child(label).child(field),
+            )
         } else {
-            "Edit Sparklines"
+            let data_label = dialog::label("&Data Range");
+            let data = self
+                .sparkline_edit_field(0, "Data Range", d, window, cx)
+                .flex_1();
+            let location_label = dialog::label("&Location Range");
+            let location = self
+                .sparkline_edit_field(1, "Location Range", d, window, cx)
+                .flex_1();
+            (
+                "Edit Sparklines",
+                DIALOG_W,
+                column()
+                    .gap_1()
+                    .child(heading("Choose the data that you want"))
+                    .child(row().pl_2().child(data_label).child(data))
+                    .child(heading("Choose where you want the sparklines to be placed").mt_2())
+                    .child(row().pl_2().child(location_label).child(location)),
+            )
         };
-        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
+        let panel = dialog::panel(title, width, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sparkline_ui.focus)
-            .child(dialog::section("Choose the data that you want"))
-            .child(data);
-        if let Some(location) = location {
-            panel = panel
-                .child(dialog::section(
-                    "Choose where you want the sparklines to be placed",
-                ))
-                .child(location)
-                .child(div().mt_1().text_color(colors::fg3()).child(
-                    "One row or column of cells; the data needs a row, or else a column, for each.",
-                ));
-        }
-        let panel = panel
-            .children(d.error.clone().map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::danger_fg())
-                    .child(SharedString::from(e))
-            }))
-            .child(buttons)
+            .child(body)
+            .children(error_line(d.error.as_deref()))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::confirm_sparkline_edit),
+                dialog::button("Cancel", cx, Self::close_sparkline_edit),
+            ]))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                 this.confirm_sparkline_edit(window, cx);
             }))
@@ -351,7 +301,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_sparkline_edit))
+                .child(dialog::modal_backdrop(cx))
                 .child(self.text_keys(panel, TextTarget::Sparkline, cx)),
         )
     }
@@ -370,6 +320,43 @@ impl Workbook {
         cx.notify();
     }
 
+    /// The bars the style gallery draws for style `index`, and whether
+    /// the selected sparklines have that style: for the ribbon's gallery.
+    pub(super) fn sparkline_style_bars(&self, index: usize) -> Option<(Div, bool)> {
+        let style = SPARKLINE_STYLES.get(index)?;
+        let theme = self.state.book.theme_colors();
+        let colors_of = style.apply(SparklineColors::default(), &theme);
+        let chosen = self.state.selected_sparkline_group().is_some_and(|g| {
+            SparklineColors {
+                axis: colors_of.axis,
+                ..g.colors
+            } == colors_of
+        });
+        let fills = [
+            colors_of.first,
+            colors_of.series,
+            colors_of.low,
+            colors_of.high,
+            colors_of.last,
+        ];
+        let bars = div()
+            .w(px(TILE.0))
+            .h(px(TILE.1))
+            .px(px(3.))
+            .py_0p5()
+            .flex()
+            .items_end()
+            .gap_0p5()
+            .bg(colors::cell_bg())
+            .children(PREVIEW.iter().zip(fills).map(|(v, fill)| {
+                div()
+                    .flex_1()
+                    .h(px((TILE.1 - 4.) * v))
+                    .bg(gpui::rgb(fill.to_rgb()))
+            }));
+        Some((bars, chosen))
+    }
+
     /// Excel's sparkline style gallery: six rows of six, each tile a few
     /// columns in the style's colours in this book's theme. Picking one
     /// gives it to the selected sparklines' groups.
@@ -381,7 +368,7 @@ impl Workbook {
         let hovered = self.sparkline_ui.styles?;
         let theme = self.state.book.theme_colors();
         let current = self.state.selected_sparkline_group().map(|g| g.colors);
-        let tile = |i: usize, cx: &mut Context<Self>| -> Div {
+        let picture = |i: usize| -> (bool, Div) {
             let colors_of = SPARKLINE_STYLES[i].apply(SparklineColors::default(), &theme);
             let chosen = current.is_some_and(|c| {
                 SparklineColors {
@@ -411,42 +398,45 @@ impl Workbook {
                         .h(px((TILE.1 - 4.) * v))
                         .bg(gpui::rgb(fill.to_rgb()))
                 }));
-            div()
-                .p_0p5()
-                .radius_medium()
-                .border_2()
-                .border_color(if chosen {
-                    colors::stroke_focus()
-                } else {
-                    colors::bg1()
-                })
-                .cursor_pointer()
-                .hover(|d| d.bg(colors::bg1_hover()))
-                .child(div().border_1().border_color(colors::stroke1()).child(bars))
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                    if this.sparkline_ui.styles != Some(Some(i)) {
-                        this.sparkline_ui.styles = Some(Some(i));
-                        cx.notify();
-                    }
-                }))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.apply(cx, |s| {
-                            s.set_sparkline_style(i);
-                        });
-                        this.close_sparkline_edit(window, cx);
-                    }),
-                )
+            (
+                chosen,
+                div().border_1().border_color(colors::stroke1()).child(bars),
+            )
         };
-        let rows = (0..6).map(|r| {
-            div()
-                .flex()
-                .gap_1()
-                .children((0..6).map(|c| tile(r * 6 + c, cx)))
-        });
-        let rows: Vec<Div> = rows.collect();
+        let pictures: Vec<(bool, Div)> = (0..STYLE_COLUMNS * 6).map(picture).collect();
+        // One gallery the arrows go about in, six to a row as Excel's.
+        let gallery = div()
+            .id("sparkline-styles")
+            .mt_2()
+            .w(px(STYLE_COLUMNS as f32 * (TILE.0 + 14.) + 8.))
+            .child(widgets::gallery("Sparkline styles", || {
+                pictures
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (chosen, picture))| {
+                        widgets::gallery_cell(
+                            SPARKLINE_STYLES[i].name,
+                            chosen,
+                            STYLE_COLUMNS,
+                            picture,
+                            cx,
+                            move |this, window, cx| {
+                                this.apply(cx, |s| {
+                                    s.set_sparkline_style(i);
+                                });
+                                this.close_sparkline_edit(window, cx);
+                            },
+                        )
+                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                            if this.sparkline_ui.styles != Some(Some(i)) {
+                                this.sparkline_ui.styles = Some(Some(i));
+                                cx.notify();
+                            }
+                        }))
+                        .into_any_element()
+                    })
+                    .collect()
+            }));
         let shown = hovered.map_or("Pick a style for the selected sparklines", |i| {
             SPARKLINE_STYLES[i].name
         });
@@ -459,7 +449,7 @@ impl Workbook {
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.sparkline_ui.focus)
-        .child(div().mt_2().flex().flex_col().gap_1().children(rows))
+        .child(gallery)
         .child(
             div()
                 .mt_2()
@@ -471,7 +461,11 @@ impl Workbook {
                         .text_color(colors::fg3())
                         .child(SharedString::from(shown)),
                 )
-                .child(dialog::button("Close", cx, Self::close_sparkline_edit)),
+                .child(dialog::default_button(
+                    "Close",
+                    cx,
+                    Self::close_sparkline_edit,
+                )),
         )
         .on_action(cx.listener(|this, _: &Cancel, window, cx| {
             this.close_sparkline_edit(window, cx);
@@ -482,7 +476,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_sparkline_edit))
+                .child(dialog::modal_backdrop(cx))
                 .child(panel),
         )
     }
@@ -555,5 +549,109 @@ mod tests {
             kind: SparklineKind::WinLoss,
         });
         assert!(vcx.update(|_, cx| wb.read(cx).notice.is_some()));
+    }
+
+    #[gpui::test]
+    fn the_sparkline_dialogs_are_on_the_shared_controls_with_excels_words(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::accesskit::Role;
+        use zcel_core::{Book, CellRef};
+
+        use crate::workbook::a11y_shell::{Access, seen};
+        use crate::workbook::key_bindings;
+        use crate::workbook::sparkline_dialog::SparklineOptions;
+
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        let at = |s: &str| s.parse::<CellRef>().unwrap();
+        wb.update(vcx, |wb, _| {
+            wb.state.select(at("B2"), false);
+            wb.state.select(at("D3"), true);
+            wb.state.insert_sparklines(SparklineKind::Line).unwrap();
+            wb.state.select(at("E2"), false);
+        });
+        let of = |role: Role, name: &str| -> Access {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        // Edit Sparklines: Excel's two ranges with their keys.
+        vcx.dispatch_action(EditSparklineData);
+        vcx.run_until_parked();
+        let data = of(Role::TextInput, "Data Range");
+        assert!(data.current);
+        assert_eq!(data.shortcut.as_deref(), Some("Alt+D"));
+        assert_eq!(
+            of(Role::TextInput, "Location Range").shortcut.as_deref(),
+            Some("Alt+L")
+        );
+        vcx.simulate_keystrokes("escape");
+        vcx.dispatch_action(EditSingleSparklineData);
+        vcx.run_until_parked();
+        assert_eq!(
+            of(
+                Role::TextInput,
+                "Select a source data range for the sparkline"
+            )
+            .shortcut
+            .as_deref(),
+            Some("Alt+D")
+        );
+        vcx.simulate_keystrokes("escape");
+
+        // The styles are one gallery: Space takes the one the arrows
+        // reached.
+        vcx.dispatch_action(SparklineStyles);
+        vcx.run_until_parked();
+        of(Role::ListBox, "Sparkline styles");
+        let before = wb.read_with(vcx, |wb, _| wb.state.selected_sparkline_group().unwrap());
+        vcx.simulate_keystrokes("tab right down space");
+        vcx.run_until_parked();
+        let after = wb.read_with(vcx, |wb, _| {
+            assert!(wb.sparkline_ui.styles.is_none());
+            wb.state.selected_sparkline_group().unwrap()
+        });
+        assert_ne!(before.colors, after.colors);
+
+        // The options: combo boxes for the axis' ends, the colour set
+        // and the weight; the custom value's field comes with its choice.
+        vcx.dispatch_action(SparklineOptions);
+        vcx.run_until_parked();
+        let minimum = of(Role::ComboBox, "Minimum");
+        assert_eq!(
+            minimum.value.as_deref(),
+            Some("Automatic for Each Sparkline")
+        );
+        assert_eq!(minimum.shortcut.as_deref(), Some("Alt+N"));
+        assert_eq!(
+            of(Role::ComboBox, "Color of").value.as_deref(),
+            Some("Sparkline Color")
+        );
+        of(Role::ComboBox, "Weight");
+        of(Role::ListBox, "Colors");
+        of(Role::CheckBox, "High Point");
+        assert_eq!(
+            of(Role::RadioButton, "Gaps").shortcut.as_deref(),
+            Some("Alt+G")
+        );
+        vcx.simulate_keystrokes("alt-n down down");
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Minimum").value.as_deref(),
+            Some("Custom Value")
+        );
+        of(Role::TextInput, "Minimum value");
+        // A column has no markers, weight or line over gaps.
+        vcx.simulate_keystrokes("alt-o");
+        vcx.run_until_parked();
+        assert!(of(Role::CheckBox, "Markers").disabled);
+        assert!(of(Role::ComboBox, "Weight").disabled);
+        assert!(of(Role::RadioButton, "Connect data points with line").disabled);
     }
 }

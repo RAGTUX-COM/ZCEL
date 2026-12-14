@@ -6,6 +6,7 @@ use gpui::SharedString;
 use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 
 use super::model::{Context, ControlState};
+use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
 
 /// The facts of a frame.
@@ -31,6 +32,9 @@ pub struct Facts {
     pub number_format: &'static str,
     /// The contextual tabs' contexts the selection brings.
     pub contexts: Vec<Context>,
+    /// How many tables, charts and the like there are, by which the
+    /// ribbon tells one just made (`tabs.rs`).
+    pub objects: Objects,
     /// A picture, a chart or another drawing is selected.
     pub drawing: bool,
     /// The table the active cell is in.
@@ -52,6 +56,8 @@ pub struct Facts {
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
+    /// The Comments pane is open in the dock.
+    pub comments_open: bool,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -203,6 +209,24 @@ impl Facts {
             }
         }
 
+        let (mut charts, mut pictures) = (0, 0);
+        for d in state.drawings() {
+            match d.kind {
+                DrawingKind::Chart(_) => charts += 1,
+                DrawingKind::Picture(_) => pictures += 1,
+                DrawingKind::Other(_) => {}
+            }
+        }
+        let objects = Objects {
+            tables: state.book.tables().len(),
+            pivots: state.book.pivot_tables().len(),
+            charts,
+            pictures,
+            sparklines: state
+                .book
+                .sparklines(state.sheet())
+                .map_or(0, |s| s.groups().len()),
+        };
         let frozen = state.frozen();
         Self {
             editing: state.editor().is_some(),
@@ -217,6 +241,7 @@ impl Facts {
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
             contexts,
+            objects,
             drawing: drawing.is_some(),
             table,
             pivot_design: PIVOT_DESIGNS
@@ -232,6 +257,7 @@ impl Facts {
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
             field_list_open: false,
+            comments_open: false,
             modal: false,
         }
     }
@@ -410,6 +436,11 @@ pub fn pivot(f: &Facts) -> ControlState {
 
 pub fn field_list(f: &Facts) -> ControlState {
     pivot(f).toggled(f.field_list_open)
+}
+
+/// Review > Show Comments: on while the Comments pane is open.
+pub fn show_comments(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.comments_open)
 }
 
 /// A command on the selected chart.

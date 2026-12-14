@@ -13,7 +13,7 @@ use gpui::MenuItem;
 use super::facts::{self as st, Facts};
 use super::model::{
     Cell::Field, Cell::Gap, Cell::Icon as Ico, Cell::Labeled as Lab, Cell::Text, Context, Control,
-    ControlState, GalleryItem, Group, Icon, Kind, MenuFn, Part::Gallery, Part::Large, Part::Rows,
+    ControlState, Group, Icon, Kind, MenuFn, Part::Gallery, Part::Large, Part::Rows,
     Part::Separator, Part::Stack, Run, Tab, Template,
 };
 use super::steps;
@@ -140,12 +140,6 @@ impl Control {
 
 /// The menu of a dropdown zcel has nothing for yet.
 fn no_menu(_: &Facts) -> Vec<MenuItem> {
-    Vec::new()
-}
-
-/// The previews of a gallery the ribbon does not fill yet: its button
-/// opens the gallery zcel has, or it is missing.
-fn no_items(_: &Facts) -> Vec<GalleryItem> {
     Vec::new()
 }
 
