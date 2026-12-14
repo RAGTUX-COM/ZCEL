@@ -6,6 +6,15 @@
 //!   first sheet again after each group command, insertion, deletion,
 //!   hiding and sort, done by Excel, from
 //!   `tools/oracle/windows/make-outline.ps1`.
+//! - `data-table-src.xlsx` and `data-table-manual.xlsx`: data tables of
+//!   one and two variables, and a book calculated automatically except
+//!   for data tables, from `tools/oracle/windows/make-data-table.ps1`.
+//!   (`data-table-ops.xlsx`, Excel's edits around those tables, is
+//!   compared in the app's `state/data_tables.rs`, where the commands
+//!   are.)
+//! - `advanced-filter.xlsx`: a list filtered in place by Excel's Advanced
+//!   Filter, one filtered and cleared, and an AutoFilter, from
+//!   `tools/oracle/windows/make-advanced-filter.ps1`.
 //!
 //! The last test is ignored: it writes files for Excel to open into
 //! `ZCEL_ORACLE_DIR/zcel`, which `open-check.ps1` then checks (see
@@ -449,6 +458,268 @@ fn groups_change_as_excel_changes_them() {
     );
 }
 
+/// The data tables a saved sheet declares, each as the cell it is on and
+/// its attributes without Excel's "calculate always" mark.
+fn saved_data_tables(path: &Path, sheet: &str) -> Vec<String> {
+    let xml = sheet_part(path, sheet);
+    let mut out = Vec::new();
+    let mut rest = xml.as_str();
+    while let Some(found) = rest.find("<f t=\"dataTable\"") {
+        let cell = rest[..found].rfind("<c r=\"").unwrap();
+        let name = &rest[cell + 6..];
+        let name = &name[..name.find('"').unwrap()];
+        let end = found + rest[found..].find('>').unwrap();
+        let f = rest[found..=end].replace(" ca=\"1\"", "");
+        out.push(format!("{name} {f}"));
+        rest = &rest[end..];
+    }
+    out
+}
+
+#[test]
+fn data_tables_survive_a_load_and_save() {
+    let source = fixtures().join("data-table-src.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.sheet_by_name("Src").unwrap();
+    let input = |cell: &str| Some(zcel_core::DataTableInput::at(at(cell)));
+    let table = |a: &str, b: &str, row_input, col_input| zcel_core::DataTable {
+        range: CellRange::new(at(a), at(b)),
+        row_input,
+        col_input,
+    };
+    let tables = [
+        table("B5", "B8", None, input("A1")),
+        table("E5", "H5", input("A1"), None),
+        table("B12", "E15", input("A1"), input("B1")),
+    ];
+    assert_eq!(book.data_tables(sheet), tables);
+    // The results are the values Excel computed, and nothing else.
+    let shown = |book: &Book, sheet, cell: &str| book.display(sheet, at(cell)).unwrap_or_default();
+    for (cell, value) in [("B5", "2"), ("B8", "8"), ("H5", "41"), ("E15", "1600")] {
+        assert_eq!(shown(&book, sheet, cell), value, "{cell}");
+        assert!(!book.is_formula(sheet, at(cell)), "{cell}");
+    }
+    assert!(book.is_formula(sheet, at("B4")));
+    assert_eq!(book.calc_settings(), zcel_core::CalcSettings::default());
+
+    let excel = saved_data_tables(&source, "Src");
+    assert_eq!(
+        excel,
+        [
+            r#"B5 <f t="dataTable" ref="B5:B8" dt2D="0" dtr="0" r1="A1"/>"#,
+            r#"E5 <f t="dataTable" ref="E5:H5" dt2D="0" dtr="1" r1="A1"/>"#,
+            r#"B12 <f t="dataTable" ref="B12:E15" dt2D="1" dtr="1" r1="A1" r2="B1"/>"#,
+        ]
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let merged = save_into(&book, &source, dir.path(), "merged.xlsx");
+    let fresh = dir.path().join("fresh.xlsx");
+    zcel_io::save(&book, sheet, &fresh).unwrap();
+    for path in [&merged, &fresh] {
+        assert_eq!(saved_data_tables(path, "Src"), excel);
+        let again = zcel_io::load(path).unwrap().book;
+        let sheet = again.sheet_by_name("Src").unwrap();
+        assert_eq!(again.data_tables(sheet), tables);
+        assert_eq!(shown(&again, sheet, "E15"), "1600");
+        assert_eq!(shown(&again, sheet, "B5"), "2");
+    }
+
+    // Moved by inserted rows and left without a deleted input cell, the
+    // tables are written where they are.
+    let mut moved = book.clone();
+    moved
+        .edit_lines(sheet, LineEdit::insert(Axis::Rows, 1, 2))
+        .unwrap();
+    moved
+        .edit_lines(sheet, LineEdit::delete(Axis::Cols, 9, 1))
+        .unwrap();
+    moved.delete_data_table_inputs(sheet, CellRange::single(at("B1")));
+    let out = save_into(&moved, &source, dir.path(), "moved.xlsx");
+    assert_eq!(
+        saved_data_tables(&out, "Src"),
+        [
+            r#"B7 <f t="dataTable" ref="B7:B10" dt2D="0" dtr="0" r1="A1"/>"#,
+            r#"E7 <f t="dataTable" ref="E7:H7" dt2D="0" dtr="1" r1="A1"/>"#,
+            r#"B14 <f t="dataTable" ref="B14:E17" dt2D="1" dtr="1" del2="1" r1="A1" r2="B1"/>"#,
+        ]
+    );
+    let again = zcel_io::load(&out).unwrap().book;
+    assert_eq!(
+        again.data_tables(again.sheet_by_name("Src").unwrap()),
+        moved.data_tables(sheet)
+    );
+}
+
+#[test]
+fn automatic_except_for_data_tables_survives_a_load_and_save() {
+    let source = fixtures().join("data-table-manual.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let settings = book.calc_settings();
+    assert!(settings.automatic && settings.tables_on_request);
+    let mode = |path: &Path| {
+        let workbook = zip_part(path, "xl/workbook.xml").unwrap();
+        tags(&workbook, "calcPr")
+            .first()
+            .and_then(|t| attributes(t).remove("calcMode"))
+    };
+    assert_eq!(mode(&source).as_deref(), Some("autoNoTable"));
+    let dir = tempfile::tempdir().unwrap();
+    let merged = save_into(&book, &source, dir.path(), "merged.xlsx");
+    let fresh = dir.path().join("fresh.xlsx");
+    zcel_io::save(&book, book.first_sheet(), &fresh).unwrap();
+    for path in [&merged, &fresh] {
+        assert_eq!(mode(path).as_deref(), Some("autoNoTable"));
+        assert_eq!(zcel_io::load(path).unwrap().book.calc_settings(), settings);
+    }
+    // Manual calculation is still manual, and automatic says nothing.
+    let mut manual = book.clone();
+    manual.set_calc_settings(zcel_core::CalcSettings {
+        automatic: false,
+        ..settings
+    });
+    let out = save_into(&manual, &source, dir.path(), "manual.xlsx");
+    assert_eq!(mode(&out).as_deref(), Some("manual"));
+    let mut automatic = book.clone();
+    automatic.set_calc_settings(zcel_core::CalcSettings::default());
+    let out = save_into(&automatic, &source, dir.path(), "automatic.xlsx");
+    assert_eq!(mode(&out), None);
+}
+
+/// The filter databases a saved workbook names: each as the index of its
+/// sheet and the range, in order of sheet.
+fn filter_databases(path: &Path) -> Vec<String> {
+    let workbook = zip_part(path, "xl/workbook.xml").unwrap();
+    let mut out = Vec::new();
+    let mut rest = workbook.as_str();
+    while let Some(found) = rest.find("<definedName ") {
+        let end = found + rest[found..].find('>').unwrap();
+        let a = attributes(&rest[found..=end]);
+        let text = &rest[end + 1..];
+        let text = &text[..text.find('<').unwrap()];
+        if a["name"] == "_xlnm._FilterDatabase" {
+            out.push(format!("{} {text}", a["localSheetId"]));
+        }
+        rest = &rest[end..];
+    }
+    out.sort();
+    out
+}
+
+/// Whether a saved sheet says a filter hides rows of it, and the rows
+/// it hides, counted from 1.
+fn saved_filter_mode(path: &Path, sheet: &str) -> (bool, Vec<u32>) {
+    let xml = sheet_part(path, sheet);
+    let on = |a: &HashMap<String, String>, key: &str| a.get(key).is_some_and(|v| v == "1");
+    let mode = tags(&xml, "sheetPr")
+        .first()
+        .is_some_and(|t| on(&attributes(t), "filterMode"));
+    let hidden = tags(&xml, "row")
+        .into_iter()
+        .map(attributes)
+        .filter(|a| on(a, "hidden"))
+        .map(|a| a["r"].parse().unwrap())
+        .collect();
+    (mode, hidden)
+}
+
+#[test]
+fn an_advanced_filter_survives_a_load_and_save() {
+    let source = fixtures().join("advanced-filter.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = |book: &Book, name: &str| book.sheet_by_name(name).unwrap();
+    let list = CellRange::new(at("A1"), at("B9"));
+    let filtered = sheet(&book, "Filtered");
+    assert_eq!(
+        book.advanced_filter(filtered),
+        Some(zcel_core::AdvancedFilter {
+            range: list,
+            active: true
+        })
+    );
+    assert_eq!(book.hidden_rows(filtered).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert_eq!(
+        book.advanced_filter(sheet(&book, "Cleared 2")),
+        Some(zcel_core::AdvancedFilter {
+            range: list,
+            active: false
+        })
+    );
+    // An AutoFilter's range is its own.
+    assert_eq!(book.advanced_filter(sheet(&book, "Auto")), None);
+    assert!(book.auto_filter(sheet(&book, "Auto")).is_some());
+
+    let excel = filter_databases(&source);
+    assert_eq!(
+        excel,
+        [
+            "0 Filtered!$A$1:$B$9",
+            "1 'Cleared 2'!$A$1:$B$9",
+            "2 Auto!$A$1:$B$9"
+        ]
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let merged = save_into(&book, &source, dir.path(), "merged.xlsx");
+    let fresh = dir.path().join("fresh.xlsx");
+    zcel_io::save(&book, filtered, &fresh).unwrap();
+    for path in [&merged, &fresh] {
+        assert_eq!(filter_databases(path), excel);
+        for name in ["Filtered", "Cleared 2", "Auto"] {
+            assert_eq!(
+                saved_filter_mode(path, name),
+                saved_filter_mode(&source, name),
+                "{name}"
+            );
+        }
+        let again = zcel_io::load(path).unwrap().book;
+        for name in ["Filtered", "Cleared 2", "Auto"] {
+            assert_eq!(
+                again.advanced_filter(sheet(&again, name)),
+                book.advanced_filter(sheet(&book, name)),
+                "{name}"
+            );
+        }
+    }
+    // The criteria Excel named stay in the file they came in.
+    assert!(
+        zip_part(&merged, "xl/workbook.xml")
+            .unwrap()
+            .contains("Filtered!$D$1:$D$2")
+    );
+
+    // The list follows inserted rows and columns.
+    let mut moved = book.clone();
+    moved
+        .edit_lines(filtered, LineEdit::insert(Axis::Rows, 0, 2))
+        .unwrap();
+    moved
+        .edit_lines(filtered, LineEdit::insert(Axis::Cols, 1, 1))
+        .unwrap();
+    let out = save_into(&moved, &source, dir.path(), "moved.xlsx");
+    assert_eq!(filter_databases(&out)[0], "0 Filtered!$A$3:$C$11");
+    assert_eq!(
+        saved_filter_mode(&out, "Filtered"),
+        (true, vec![4, 5, 6, 7])
+    );
+
+    // Cleared, as Excel's Clear leaves it: every row shows, the sheet is
+    // no longer in filter mode, and the list is still named.
+    let mut cleared = book.clone();
+    cleared.clear_advanced_filter(filtered).unwrap();
+    let out = save_into(&cleared, &source, dir.path(), "cleared.xlsx");
+    assert_eq!(filter_databases(&out), excel);
+    assert_eq!(saved_filter_mode(&out, "Filtered"), (false, vec![]));
+    assert_eq!(
+        saved_filter_mode(&out, "Filtered"),
+        saved_filter_mode(&source, "Cleared 2")
+    );
+
+    // An AutoFilter put on the sheet takes the list's place.
+    let mut auto = book.clone();
+    auto.add_auto_filter(filtered, CellRange::new(at("A1"), at("A9")));
+    let out = save_into(&auto, &source, dir.path(), "auto.xlsx");
+    assert_eq!(filter_databases(&out)[0], "0 Filtered!$A$1:$A$9");
+}
+
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
     let out = dir.join("zcel");
@@ -506,4 +777,66 @@ fn write_files_for_excel() {
     book.hide_detail(second, Axis::Rows, 0).unwrap();
     book.hide_detail(second, Axis::Cols, 0).unwrap();
     zcel_io::save(&book, sheet, &out.join("outline-new.xlsx")).unwrap();
+
+    // Excel's data tables saved into Excel's file and as a new one (for
+    // `check-data-table.ps1` too), moved by inserted rows, left without
+    // an input cell, and in a book that leaves them for a request.
+    let source = fixtures().join("data-table-src.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.sheet_by_name("Src").unwrap();
+    save_into(&book, &source, &out, "data-table-merged.xlsx");
+    zcel_io::save(&book, sheet, &out.join("data-table-fresh.xlsx")).unwrap();
+    let mut moved = book.clone();
+    moved
+        .edit_lines(sheet, LineEdit::insert(Axis::Rows, 8, 2))
+        .unwrap();
+    moved
+        .edit_lines(sheet, LineEdit::insert(Axis::Cols, 9, 1))
+        .unwrap();
+    save_into(&moved, &source, &out, "data-table-moved.xlsx");
+    let mut lost = book.clone();
+    lost.edit_lines(sheet, LineEdit::delete(Axis::Rows, 0, 1))
+        .unwrap();
+    save_into(&lost, &source, &out, "data-table-lost-input.xlsx");
+    let manual = fixtures().join("data-table-manual.xlsx");
+    let book = zcel_io::load(&manual).unwrap().book;
+    save_into(&book, &manual, &out, "data-table-manual.xlsx");
+
+    // A table made here, over text and an empty first cell.
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (cell, input) in [("A1", "1"), ("B2", "=A1&\"x\""), ("A3", "1"), ("A4", "2")] {
+        book.set_input(sheet, at(cell), input).unwrap();
+    }
+    book.set_input(sheet, at("B4"), "2x").unwrap();
+    book.set_input(sheet, at("E3"), "text").unwrap();
+    book.set_data_tables(
+        sheet,
+        vec![
+            zcel_core::DataTable {
+                range: CellRange::new(at("B3"), at("B4")),
+                row_input: None,
+                col_input: Some(zcel_core::DataTableInput::at(at("A1"))),
+            },
+            zcel_core::DataTable {
+                range: CellRange::new(at("E3"), at("E4")),
+                row_input: None,
+                col_input: Some(zcel_core::DataTableInput::at(at("A1"))),
+            },
+        ],
+    );
+    zcel_io::save(&book, sheet, &out.join("data-table-new.xlsx")).unwrap();
+
+    // Excel's advanced filter saved into Excel's file and as a new one
+    // (for `make-advanced-filter.ps1 -Check` too), and moved.
+    let source = fixtures().join("advanced-filter.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.sheet_by_name("Filtered").unwrap();
+    save_into(&book, &source, &out, "advanced-filter-merged.xlsx");
+    zcel_io::save(&book, sheet, &out.join("advanced-filter-fresh.xlsx")).unwrap();
+    let mut moved = book.clone();
+    moved
+        .edit_lines(sheet, LineEdit::insert(Axis::Cols, 0, 1))
+        .unwrap();
+    save_into(&moved, &source, &out, "advanced-filter-moved.xlsx");
 }

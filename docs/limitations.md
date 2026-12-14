@@ -53,6 +53,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Outline, Subtotal, the outline's automatic styles (`applyStyles`) and
   the "show outline symbols" setting are not modelled; the last two are
   kept from the file.
+- **Data tables** (Data > What-If Analysis > Data Table) are kept
+  through a save and not computed: a table's results show the values
+  the file had until Excel recalculates them, and do not follow a change
+  to the cells they depend on. As in Excel, a table's results change
+  only all at once: typing into one, clearing, pasting over or sorting
+  some of them, and inserting or deleting rows, columns or cells through
+  a table are refused ("Can't change part of a data table."), writing
+  over all the results ends the table, and a cut moves a table only
+  together with the row above it and the column to its left. Differences
+  from Excel: zcel refuses to cut a table or one of its input cells to
+  another sheet; there is no Data Table dialog, so a table cannot be made
+  or its input cells changed; and "Automatic except for data tables" is
+  kept through a save but cannot be chosen.
+- **Advanced filters** (Data > Advanced) are kept, not run: a list
+  Excel filtered in place comes back filtered, with the rows hidden, and
+  Excel can clear it. zcel has no command that clears or reruns it yet;
+  select across the hidden rows and choose Unhide. The criteria and
+  copy-to ranges Excel remembers (`_xlnm.Criteria`, `_xlnm.Extract`)
+  stay only when saving into the file they came from and do not follow
+  inserted or deleted rows.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or

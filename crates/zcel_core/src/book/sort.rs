@@ -62,6 +62,8 @@ pub enum SortError {
     /// Merged cells in the range are not all the same size.
     MergedCells,
     NoSuchSheet,
+    /// The range holds results of a data table, which do not move.
+    DataTable,
 }
 
 impl SortError {
@@ -71,6 +73,7 @@ impl SortError {
             Self::KeyOutsideRange => "The sort column is outside the range being sorted",
             Self::MergedCells => "To sort, all the merged cells need to be the same size",
             Self::NoSuchSheet => "That sheet no longer exists",
+            Self::DataTable => crate::DataTableError::PartOfDataTable.message(),
         }
     }
 }
@@ -227,6 +230,14 @@ impl Book {
         }
         let grid = self.grid(sheet).ok_or(SortError::NoSuchSheet)?;
         self.check_sort_merges(sheet, range)?;
+        // A data table's results stay where its values and formulas are.
+        if grid
+            .data_tables
+            .iter()
+            .any(|t| t.range.intersection(&range).is_some())
+        {
+            return Err(SortError::DataTable);
+        }
         let outlined = grid.outline.has_rows_in(range.start.row..=range.end.row);
         let rows: Vec<u32> = (range.start.row..=range.end.row)
             .filter(|r| !grid.hidden_rows.contains(r) || grid.outline.row_level(*r) > 0)

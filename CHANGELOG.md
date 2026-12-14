@@ -67,6 +67,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Data tables are kept. A What-If data table used to come back from a
+  save as plain numbers; it is now read and written back, with its
+  input cells following inserted and moved cells, and Excel
+  recalculates it as before. zcel shows the values the file had and, as
+  Excel does, refuses changes to part of a table ("Can't change part of
+  a data table."). The "automatic except for data tables" calculation
+  mode is kept too.
+- An advanced filter is kept. A list filtered in place by Excel's
+  Advanced Filter came back with its rows hidden and no way to clear the
+  filter in Excel; the filtered list and the sheet's filter mode are now
+  written back.
 - Row and column groups are kept. A workbook's groups (Data > Group in
   Excel) used to lose their levels and collapsed marks on a save; they
   are now read, moved with inserted, deleted and sorted rows and

@@ -507,6 +507,8 @@ pub(crate) struct SheetRead {
     pub rows: Vec<RowRecord>,
     /// The style of each cell that names one.
     pub styles: Vec<(CellRef, usize)>,
+    /// The data tables declared on cells (`<f t="dataTable">`).
+    pub data_tables: Vec<zcel_core::DataTable>,
 }
 
 /// A shared formula's master: its text and the top left of its range,
@@ -599,6 +601,7 @@ fn read_data<R: BufRead, E>(
                 if record.value.is_some() || record.formula.is_some() || record.array.is_some() {
                     visit(&record)?;
                 }
+                out.data_tables.append(&mut cell.data_tables);
             }
             _ => {}
         }
@@ -652,6 +655,8 @@ enum Read {
 #[derive(Default)]
 struct CellReader {
     masters: HashMap<usize, Master>,
+    /// The data tables met so far.
+    data_tables: Vec<zcel_core::DataTable>,
     value: String,
     buf: Vec<u8>,
     inner: Vec<u8>,
@@ -823,6 +828,19 @@ impl CellReader {
             Some("array") => {
                 *array = range.as_deref().and_then(array_range);
                 Some(text)
+            }
+            // A data table's results are values; the table is the sheet's.
+            Some("dataTable") => {
+                let attributes: Vec<(String, String)> = f
+                    .attributes()
+                    .with_checks(false)
+                    .flatten()
+                    .map(|a| (a.key.as_ref().to_owned(), a.value.into_owned()))
+                    .collect();
+                self.data_tables.extend(crate::data_tables::from_attributes(
+                    attributes.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                ));
+                None
             }
             _ => Some(text),
         }

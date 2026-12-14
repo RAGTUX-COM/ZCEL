@@ -44,6 +44,10 @@ pub struct SheetLayout {
     /// The groups of rows and of columns: each grouped line's level, the
     /// lines marked collapsed, and whether summary lines come before
     /// their groups (`<outlinePr summaryBelow="0">`, `summaryRight="0"`).
+    /// The sheet's data tables.
+    pub data_tables: Vec<zcel_core::DataTable>,
+    /// Rows are hidden by a filter (`<sheetPr filterMode="1">`).
+    pub filter_mode: bool,
     pub row_levels: Vec<(u32, u8)>,
     pub collapsed_rows: Vec<u32>,
     pub summary_above: bool,
@@ -109,6 +113,7 @@ pub(crate) fn read_layout(
             for &(at, style) in &read.styles {
                 layout.add_cell(at, style, &styles, &looks);
             }
+            layout.data_tables = read.data_tables;
         }
         layout.tab_color = layout
             .tab_color_attrs
@@ -399,6 +404,11 @@ fn sheet_layout(
                     }
                 }
                 "tabColor" => layout.tab_color_attrs = Some(attributes(&e)),
+                "sheetPr" => {
+                    layout.filter_mode = attributes(&e)
+                        .get("filterMode")
+                        .is_some_and(|v| v == "1" || v == "true");
+                }
                 "outlinePr" => {
                     let attrs = attributes(&e);
                     let off = |key: &str| {

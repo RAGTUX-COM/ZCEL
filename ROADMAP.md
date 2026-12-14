@@ -5013,17 +5013,60 @@ found") come back from zcel's save with nothing dropped, and
   Until 0.4-J draws them they draw as now (centred, general, plain).
   Done when a book of each, made by Excel, round-trips byte for byte in
   `styles.xml`'s cell formats.
-- **S** Data tables kept: the `t="dataTable"` formula and its inputs
+- **S** ~~Data tables kept: the `t="dataTable"` formula and its inputs
   (`r1`, `r2`, `dt2D`, `dtr`) on the block, and `calcMode="autoNoTable"`,
   written back; the block shows its cached values until 0.4-A computes
   it. Done when Excel's data-table sheet round-trips and Excel recomputes
-  the table after opening zcel's save.
+  the table after opening zcel's save.~~
+  Done 2026-12-14: each sheet holds its data tables (the results' range
+  and the row and column input cells, with Excel's deleted marks;
+  `zcel_core/src/book/data_tables.rs`), read in `zcel_io`'s `cells.rs`
+  and written onto the first result by its `data_tables.rs`; the results
+  are cells holding the file's values. `CalcSettings::tables_on_request`
+  is `autoNoTable`. A table is kept whole as Excel keeps it: rows and
+  columns are not inserted into one or partly deleted
+  (`LinesError::DataTable`), its results are not sorted
+  (`SortError::DataTable`), written over or cleared in part, a cut or a
+  shift of cells takes it whole with the row above and the column to the
+  left or is refused, and input cells are followed or marked deleted;
+  writing over all the results ends the table. The grid enforces the
+  cell rules where every step passes (`GridState::push_change`,
+  `state/data_tables.rs`), each change one undo step, and shows
+  `{=TABLE(A1,B1)}` in the formula bar. Held by
+  `data_tables_change_as_excel_changes_them` there (102 cases Excel ran
+  over COM, `tools/oracle/windows/make-data-table.ps1`; one listed as
+  differing, where Excel saved a table a row short),
+  `data_tables_survive_a_load_and_save` and
+  `automatic_except_for_data_tables_survives_a_load_and_save` in
+  `zcel_io/tests/structure.rs`, and the unit tests of both modules.
+  Excel opens zcel's saves without repair, shows the TABLE formulas and
+  recalculates the results when a value beside a table changes
+  (`tools/oracle/windows/check-data-table.ps1`). Decided: a table or an
+  input cell is not cut to another sheet (refused; what Excel does there
+  was not probed). Left: computing the tables (0.4-A), the Data Table
+  dialog, and the Calculation Options item for "automatic except for
+  data tables" (the setting is kept and written, nothing sets it).
 - **S** Cell checkboxes kept: the `xfComplement` extension of a cell
   format and the feature property bag it points into. Done when Excel's
   checkbox cells come back as checkboxes.
-- **S** An advanced filter's state kept: `_xlnm._FilterDatabase` and the
+- **S** ~~An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
-  when Excel can Clear the filter in zcel's save of its filtered sheet.
+  when Excel can Clear the filter in zcel's save of its filtered sheet.~~
+  Done 2026-12-14: a sheet without an AutoFilter keeps the list Excel
+  named `_xlnm._FilterDatabase` and whether the sheet is in filter mode
+  (`zcel_core/src/book/advanced_filter.rs`, `Book::advanced_filter`),
+  the list moving with inserted and deleted rows and columns; both are
+  written back (`package::with_advanced_filters`), also for a list that
+  was filtered and cleared. `Book::clear_advanced_filter` shows the rows
+  as Excel's Clear does, with undo. Held by
+  `an_advanced_filter_survives_a_load_and_save` in
+  `zcel_io/tests/structure.rs` over a file Excel made
+  (`tools/oracle/windows/make-advanced-filter.ps1`), whose `-Check` has
+  Excel open zcel's saves and clear the filter (`ShowAllData`), which it
+  does. Left: no command runs Clear on an advanced filter yet (0.4-C's
+  Clear), and the criteria and extract ranges (`_xlnm.Criteria`,
+  `_xlnm.Extract`) are carried as the file's text only: they stay when
+  saving into the file they came from but do not follow inserted rows.
 - **S** `[DBNum1]` to `[DBNum4]` and other bracketed codes kept in
   number formats, drawn as now until 0.4-J; it is `format.rs`, so it
   goes to the number-format lane. Done when every number format of

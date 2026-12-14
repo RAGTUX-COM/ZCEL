@@ -585,6 +585,7 @@ impl GridState {
                     first.sparklines = first.sparklines.or(step.sparklines);
                     first.drawings = first.drawings.or(step.drawings);
                     first.size = first.size.or(step.size);
+                    first.data_tables = first.data_tables.or(step.data_tables);
                     first
                 }
             });
@@ -697,12 +698,23 @@ impl GridState {
                 i64::from(cols * tile_cols) - 1,
             ),
         );
+        let sheet = self.sheet;
+        // A cut moves a data table whole, with the values and formulas
+        // beside it, and not onto another's results.
+        let cut_from = clip.sheet.filter(|_| clip.cut && special.what.inputs());
+        if let Some(from) = cut_from
+            && let Err(e) = self
+                .book
+                .check_data_table_move(from, clip.source, sheet, dest.start)
+        {
+            self.refuse(e.message());
+            return Ok(None);
+        }
         let merges = if special.what.merges() {
             self.pasted_merges(&clip, dest, (tile_rows, tile_cols))?
         } else {
             None
         };
-        let sheet = self.sheet;
         let mut origins = Vec::new();
         for tile_row in 0..tile_rows {
             for tile_col in 0..tile_cols {
@@ -763,7 +775,17 @@ impl GridState {
             self.paste_formats(&clip, &origins, dest, special);
         }
         let refusals = self.refusal_count();
+        if cut_from == Some(sheet) {
+            let before = super::data_tables::DataTablesStep::capture(&self.book, sheet);
+            if self.book.move_data_tables(sheet, clip.source, dest.start) {
+                self.moving_data_tables = Some(before);
+            }
+        }
         self.apply_inputs_with(edits, layers);
+        // No step was pushed to carry the tables' move: it is put back.
+        if let Some(before) = self.moving_data_tables.take() {
+            before.restore(&mut self.book);
+        }
         let landed = special.what.inputs() && self.refusal_count() == refusals;
         if !rich.is_empty() && self.refusal_count() == refusals {
             let mut inverse = self.book.apply_inputs(&rich);

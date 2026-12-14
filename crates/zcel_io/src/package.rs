@@ -2322,6 +2322,96 @@ fn fresh_part(part: &str, taken: &HashSet<String>) -> String {
         .expect("some number is free")
 }
 
+// ---- Advanced filters --------------------------------------------------
+
+/// The hidden name Excel keeps a sheet's filtered list under.
+pub(crate) const FILTER_DATABASE: &str = "_xlnm._FilterDatabase";
+
+/// The range a name such as `Sheet1!$A$1:$B$6` refers to.
+pub(crate) fn name_range(formula: &str) -> Option<zcel_core::CellRange> {
+    let cells = formula.rsplit('!').next()?.replace('$', "");
+    let (a, b) = cells.split_once(':').unwrap_or((&cells, &cells));
+    Some(zcel_core::CellRange::new(a.parse().ok()?, b.parse().ok()?))
+}
+
+/// A sheet's advanced filter, for [`with_advanced_filters`].
+pub(crate) struct AdvancedFilterEntry {
+    /// Where the sheet is among the book's sheets.
+    pub index: usize,
+    /// The sheet's name as a formula writes it.
+    pub sheet: String,
+    pub filter: zcel_core::AdvancedFilter,
+}
+
+/// The generated package with each sheet's advanced filter: the list as
+/// the sheet's hidden `_xlnm._FilterDatabase`, and `filterMode` on the
+/// sheet while the filter hides rows, without which Excel offers no way
+/// to clear it.
+pub(crate) fn with_advanced_filters(
+    generated: &[u8],
+    filters: &[AdvancedFilterEntry],
+) -> Result<Vec<u8>, Error> {
+    if filters.is_empty() {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let entries = sheet_entries(&workbook, &rels);
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut names: Vec<String> = workbook
+        .child("definedNames")
+        .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
+        .unwrap_or_default();
+    for entry in filters {
+        let range = entry.filter.range;
+        let cell =
+            |at: zcel_core::CellRef| format!("${}${}", zcel_core::column_name(at.col), at.row + 1);
+        names.push(format!(
+            r#"<definedName name="{FILTER_DATABASE}" localSheetId="{}" hidden="1">{}!{}:{}</definedName>"#,
+            entry.index,
+            // In text, as Excel writes it: quotes stay as they are.
+            entry
+                .sheet
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+            cell(range.start),
+            cell(range.end),
+        ));
+        let Some(sheet) = entries.get(entry.index).filter(|_| entry.filter.active) else {
+            continue;
+        };
+        let doc = parse_part(&mut zip, &sheet.part)?;
+        let pr = match doc.child("sheetPr").and_then(|c| split_element(&c.xml)) {
+            Some((mut tag, inner)) => {
+                tag.set("filterMode", "1");
+                tag.to_xml(inner)
+            }
+            None => r#"<sheetPr filterMode="1"/>"#.to_owned(),
+        };
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert("sheetPr", vec![pr]);
+        let body = merge_children(&doc.children, &replace, WORKSHEET_ORDER);
+        let xml = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+        replaced.insert(sheet.part.clone(), xml.into_bytes());
+    }
+    let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    replace.insert(
+        "definedNames",
+        vec![format!("<definedNames>{}</definedNames>", names.concat())],
+    );
+    let body = merge_children(&workbook.children, &replace, WORKBOOK_ORDER);
+    let xml = format!(
+        "{}{}",
+        workbook.prolog,
+        workbook.root.to_xml(&body.concat())
+    );
+    replaced.insert(WORKBOOK.to_owned(), xml.into_bytes());
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
 // ---- Defined names -----------------------------------------------------
 
 /// What the writer cannot put on a `<definedName>`: whether it is hidden
@@ -2395,10 +2485,10 @@ const CALC_ATTRIBUTES: [&str; 4] = ["calcMode", "iterate", "iterateCount", "iter
 /// matches the defaults.
 fn set_calc_attributes(tag: &mut Tag, settings: zcel_core::CalcSettings) {
     let defaults = zcel_core::CalcSettings::default();
-    if settings.automatic {
-        tag.remove("calcMode");
-    } else {
-        tag.set("calcMode", "manual");
+    match (settings.automatic, settings.tables_on_request) {
+        (false, _) => tag.set("calcMode", "manual"),
+        (true, true) => tag.set("calcMode", "autoNoTable"),
+        (true, false) => tag.remove("calcMode"),
     }
     if settings.iterative {
         tag.set("iterate", "1");
