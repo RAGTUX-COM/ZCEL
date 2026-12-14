@@ -690,7 +690,7 @@ fn the_table_styles_gallery_shows_styles_and_a_press_applies_one(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn contextual_tabs_come_with_the_selection_and_go_back_to_the_tab_before(cx: &mut TestAppContext) {
+fn contextual_tabs_come_with_the_selection_and_leave_home_selected(cx: &mut TestAppContext) {
     use zcel_core::{CellRange, CellRef};
     let (wb, vcx) = open(cx, 2400.);
     let selected = |vcx: &mut VisualTestContext| {
@@ -713,18 +713,14 @@ fn contextual_tabs_come_with_the_selection_and_go_back_to_the_tab_before(cx: &mu
     });
     assert_eq!(selected(vcx), "Table Design");
     assert_eq!(find(Role::Tab, "Table Design").selected, Some(true));
-    // Out of the table the tab goes, and Data, selected before, is back.
+    // Out of the table the tab goes, and Home is selected, as in Excel,
+    // though Data was selected before.
     go(&wb, vcx, 10);
-    assert_eq!(selected(vcx), "Data");
+    assert_eq!(selected(vcx), "Home");
     assert!(try_find(Role::Tab, "Table Design").is_none());
-    // Back in the table, Table Design is selected again; but once a tab
-    // was chosen meanwhile, the table only offers it.
+    // Back in the table, the tab is only offered.
     go(&wb, vcx, 1);
-    assert_eq!(selected(vcx), "Table Design");
-    go(&wb, vcx, 10);
-    press(&wb, vcx, Item::Tab("view"), Half::Main);
-    go(&wb, vcx, 1);
-    assert_eq!(selected(vcx), "View");
+    assert_eq!(selected(vcx), "Home");
     assert_eq!(find(Role::Tab, "Table Design").selected, Some(false));
 }
 

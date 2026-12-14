@@ -1425,6 +1425,36 @@ impl Workbook {
         Some(true)
     }
 
+    /// The selected chart or picture was double-clicked: the first of
+    /// its contextual tabs is selected (`ribbon/tabs.rs`).
+    pub(super) fn ribbon_opened_drawing(&mut self, cx: &mut Context<Self>) {
+        let context = match self.state.selected_drawing().map(|d| &d.kind) {
+            Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
+            Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
+            _ => return,
+        };
+        self.ribbon.tabs.activate(context);
+        cx.notify();
+    }
+
+    /// Opens what File opens, under the File tab at `at`: for now a menu
+    /// of the file commands. The backstage (F2) replaces this function
+    /// and `file_is_open`; the File tab, its KeyTip and Alt+F only call
+    /// them.
+    pub(super) fn open_file(
+        &mut self,
+        at: (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ribbon_menu(FILE_MENU, file_menu(), at, window, cx);
+    }
+
+    /// Whether what File opens is open.
+    pub(super) fn file_is_open(&self) -> bool {
+        self.menu_from(FILE_MENU)
+    }
+
     /// Opens `items` under the rectangle of what was pressed, as its menu.
     fn ribbon_menu(
         &mut self,
@@ -1456,13 +1486,7 @@ impl Workbook {
         match item {
             Item::File => {
                 let x = frame.strip.first().map_or(TABS_X, |s| s.1);
-                self.ribbon_menu(
-                    FILE_MENU,
-                    file_menu(),
-                    (ox + x, oy + TAB_STRIP_H),
-                    window,
-                    cx,
-                );
+                self.open_file((ox + x, oy + TAB_STRIP_H), window, cx);
             }
             Item::Tab(id) => {
                 let keys = self.ribbon.keys;
@@ -2408,7 +2432,7 @@ impl Workbook {
                     (tab.label, selected, access)
                 }
                 _ => {
-                    let open = self.menu_from(FILE_MENU);
+                    let open = self.file_is_open();
                     let access = Access::new(Role::Button, "File Tab")
                         .popup(HasPopup::Menu)
                         .expanded(open)
@@ -2419,7 +2443,7 @@ impl Workbook {
             let press = presser(item, Half::Main);
             let el = access.current(current).apply(div().id(("ribbon-tab", i)));
             let el = match item {
-                Item::File => on_expand(el, self.menu_from(FILE_MENU), cx, press.clone()),
+                Item::File => on_expand(el, self.file_is_open(), cx, press.clone()),
                 _ => on_press(el, cx, press.clone()),
             };
             el.absolute()

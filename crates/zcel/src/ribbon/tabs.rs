@@ -1,16 +1,18 @@
 //! Which tab of the ribbon is selected, and how the contextual tabs
-//! come and go with the selection. The rules are Excel's, read from
-//! Excel 365 for Windows (`docs/design-ribbon.md`, "Contextual tabs, as
-//! built"):
+//! come and go with the selection. The rules are Excel's, tried in
+//! Excel 365 for Windows with the mouse and through COM
+//! (`docs/design-ribbon.md`, "Contextual tabs, as built"):
 //!
 //! - A contextual tab that appears with the selection is offered, not
 //!   selected: the selected tab stays.
-//! - Something just made (a table, a chart, a PivotTable, a picture, a
-//!   sparkline) selects the first tab of its context.
-//! - When the selected tab's context goes, the tab that was selected
-//!   before a contextual one was chosen is selected again.
-//! - When that context comes back and no tab was chosen meanwhile, the
-//!   contextual tab is selected again.
+//! - Something just made through the ribbon (a table, a chart, a
+//!   PivotTable, a sparkline) selects the first tab of its context, and
+//!   so does a double click on a chart or a picture.
+//! - When the selected tab's context goes, Home is selected, whichever
+//!   tab was selected before the contextual one.
+//! - Coming back to the selection only offers the tab again.
+//! - The selected contextual tab stays while its context stays, though
+//!   other contexts come or go.
 
 use super::content;
 use super::model::Context;
@@ -62,14 +64,13 @@ fn first_tab(context: Context) -> Option<&'static str> {
         .map(|t| t.id)
 }
 
-/// The selected tab and what is remembered of the ones before it.
+/// The tab Excel goes to when the selected contextual tab goes.
+const FALLBACK: &str = "home";
+
+/// The selected tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tabs {
     selected: &'static str,
-    /// The main tab to go back to when the selected contextual tab goes.
-    before: &'static str,
-    /// The contextual tab that was selected when its context went.
-    left: Option<&'static str>,
     /// What the workbook held at the last frame.
     objects: Option<Objects>,
 }
@@ -78,8 +79,6 @@ impl Tabs {
     pub fn new(selected: &'static str) -> Self {
         Self {
             selected,
-            before: "home",
-            left: None,
             objects: None,
         }
     }
@@ -91,12 +90,6 @@ impl Tabs {
 
     /// The user chose the tab `id`.
     pub fn select(&mut self, id: &'static str) {
-        if context_of(id).is_none() {
-            self.before = id;
-        } else if context_of(self.selected).is_none() {
-            self.before = self.selected;
-        }
-        self.left = None;
         self.selected = id;
     }
 
@@ -104,7 +97,7 @@ impl Tabs {
     /// click: the first tab of the context is selected.
     pub fn activate(&mut self, context: Context) {
         if let Some(id) = first_tab(context) {
-            self.select(id);
+            self.selected = id;
         }
     }
 
@@ -122,20 +115,8 @@ impl Tabs {
                 return;
             }
         }
-        match context_of(self.selected) {
-            Some(context) if !contexts.contains(&context) => {
-                self.left = Some(self.selected);
-                self.selected = self.before;
-            }
-            Some(_) => {}
-            None => {
-                if let Some(left) = self.left
-                    && context_of(left).is_some_and(|c| contexts.contains(&c))
-                {
-                    self.selected = left;
-                    self.left = None;
-                }
-            }
+        if context_of(self.selected).is_some_and(|c| !contexts.contains(&c)) {
+            self.selected = FALLBACK;
         }
     }
 }
@@ -165,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn when_the_context_goes_the_tab_selected_before_comes_back() {
+    fn when_the_context_goes_home_is_selected_whatever_came_before() {
         let mut tabs = Tabs::new("home");
         tabs.sync(&[], ONE_TABLE);
         tabs.select("data");
@@ -174,34 +155,44 @@ mod tests {
         tabs.sync(&[Context::Table], ONE_TABLE);
         assert_eq!(tabs.selected(), "table_design");
         tabs.sync(&[], ONE_TABLE);
-        assert_eq!(tabs.selected(), "data");
-        // From one contextual tab to another of the same selection, the
-        // tab to go back to is still the main one.
-        tabs.sync(&[Context::PivotTable], ONE_TABLE);
-        tabs.select("pivot_analyze");
-        tabs.select("pivot_design");
-        tabs.sync(&[], ONE_TABLE);
-        assert_eq!(tabs.selected(), "data");
+        assert_eq!(tabs.selected(), "home");
+        // Back in the table the tab is only offered.
+        tabs.sync(&[Context::Table], ONE_TABLE);
+        assert_eq!(tabs.selected(), "home");
     }
 
     #[test]
-    fn the_contextual_tab_is_selected_again_when_its_context_comes_back() {
+    fn a_main_tab_chosen_in_a_context_stays_through_leaving_and_coming_back() {
         let mut tabs = Tabs::new("home");
         tabs.sync(&[Context::Table], ONE_TABLE);
         tabs.select("table_design");
-        tabs.sync(&[], ONE_TABLE);
-        assert_eq!(tabs.selected(), "home");
-        tabs.sync(&[Context::Table], ONE_TABLE);
-        assert_eq!(tabs.selected(), "table_design");
-        // Not once another tab was chosen in between.
-        tabs.sync(&[], ONE_TABLE);
         tabs.select("insert");
+        tabs.sync(&[], ONE_TABLE);
+        assert_eq!(tabs.selected(), "insert");
         tabs.sync(&[Context::Table], ONE_TABLE);
         assert_eq!(tabs.selected(), "insert");
     }
 
     #[test]
-    fn another_context_takes_the_selected_contextual_tab_back_to_the_main_one() {
+    fn the_contextual_tab_stays_while_its_context_stays() {
+        let mut tabs = Tabs::new("home");
+        tabs.sync(&[Context::Table], ONE_TABLE);
+        tabs.select("table_design");
+        // A sparkline's cell inside the table: both are offered.
+        tabs.sync(&[Context::Table, Context::Sparkline], ONE_TABLE);
+        assert_eq!(tabs.selected(), "table_design");
+        // The sparkline alone: Home.
+        tabs.sync(&[Context::Sparkline], ONE_TABLE);
+        assert_eq!(tabs.selected(), "home");
+        // From one PivotTable to another, PivotTable Design stays.
+        tabs.sync(&[Context::PivotTable], ONE_TABLE);
+        tabs.select("pivot_design");
+        tabs.sync(&[Context::PivotTable], ONE_TABLE);
+        assert_eq!(tabs.selected(), "pivot_design");
+    }
+
+    #[test]
+    fn another_context_takes_the_selected_contextual_tab_to_home() {
         let mut tabs = Tabs::new("home");
         let both = Objects {
             charts: 1,
@@ -210,6 +201,8 @@ mod tests {
         tabs.sync(&[Context::Table], both);
         tabs.select("table_design");
         tabs.sync(&[Context::Chart], both);
+        assert_eq!(tabs.selected(), "home");
+        tabs.sync(&[Context::Table], both);
         assert_eq!(tabs.selected(), "home");
     }
 
@@ -220,9 +213,8 @@ mod tests {
         tabs.select("insert");
         tabs.sync(&[Context::Table], ONE_TABLE);
         assert_eq!(tabs.selected(), "table_design");
-        // Gone from the table, Insert is back.
         tabs.sync(&[], ONE_TABLE);
-        assert_eq!(tabs.selected(), "insert");
+        assert_eq!(tabs.selected(), "home");
         let pivot = Objects {
             pivots: 1,
             ..ONE_TABLE
@@ -251,6 +243,6 @@ mod tests {
         tabs.activate(Context::Picture);
         assert_eq!(tabs.selected(), "picture_format");
         tabs.sync(&[], NONE);
-        assert_eq!(tabs.selected(), "view");
+        assert_eq!(tabs.selected(), "home");
     }
 }

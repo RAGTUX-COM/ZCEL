@@ -1279,6 +1279,42 @@ its icon.
 | Sparkline | Type | Win/Loss | draw our own |
 | Sparkline | Group | Axis | draw our own |
 
+#### Stand-ins until those are made (2026-12-14)
+
+A control with no icon showed the first two letters of its name in a
+small row ("Vi", "Sy", "Re"). Twenty-five of them now show one Fluent
+icon each, near the idea, fetched at the same pinned commit with
+`tools/icons/fetch.sh`; the table above still says what each should
+become. None is drawn from Excel's.
+
+| Control | Fluent icon now |
+| --- | --- |
+| View: View Side by Side | `layout_column_two` |
+| View: Synchronous Scrolling | `arrow_sync` |
+| View: Reset Window Position | `arrow_reset` |
+| View: Arrange All | `window_multiple` |
+| Data: Advanced | `filter_add` |
+| Data: Consolidate | `table_cells_merge` |
+| Data and Table Design: Properties | `document_settings` |
+| Data and Table Design: Remove Duplicates | `table_dismiss` |
+| Data: Text to Columns | `split_vertical` |
+| Formulas: Error Checking | `error_circle` |
+| Formulas: Evaluate Formula | `math_formula` |
+| Formulas: Watch Window | `glasses` |
+| Insert: Insert Combo Chart | `chart_multiple` |
+| Insert: Object | `document_add` |
+| Insert and PivotTable Analyze: PivotChart | `data_histogram` |
+| Insert: Recommended Charts | `data_trending` |
+| Insert and PivotTable Analyze: Recommended PivotTables | `table_lightning` |
+| Insert: Signature Line | `signature` |
+| PivotTable Analyze: +/- Buttons | `add_subtract_circle` |
+| PivotTable Analyze: Change Data Source | `database_arrow_right` |
+| PivotTable Analyze: Field Headers | `table_freeze_row` |
+| PivotTable Analyze: Relationships | `flowchart` |
+| PivotTable Analyze: Show Details | `list` |
+| Table Design and PivotTable Analyze: Insert Slicer | `table_settings` |
+| Chart Design: Quick Layout | `layout_row_two` |
+
 ## The mapping table
 
 Every control of Excel's ribbon on the tabs zcel shows, in Excel's order,
