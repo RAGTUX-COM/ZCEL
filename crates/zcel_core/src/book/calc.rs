@@ -20,6 +20,10 @@ pub struct CalcSettings {
     /// Recalculate on every change; otherwise only on request, with the
     /// cell just entered computed on its own.
     pub automatic: bool,
+    /// With `automatic`, leave data tables for a request: Excel's
+    /// "Automatic except for data tables". Kept through a save; nothing
+    /// computes a data table yet.
+    pub tables_on_request: bool,
     /// Resolve circular references by going round them, up to
     /// `max_iterations` times or until no value changes by more than
     /// `max_change`. Otherwise the cells on a cycle show 0 and are listed
@@ -33,6 +37,7 @@ impl Default for CalcSettings {
     fn default() -> Self {
         Self {
             automatic: true,
+            tables_on_request: false,
             iterative: false,
             max_iterations: 100,
             max_change: 0.001,
