@@ -813,14 +813,18 @@ impl Workbook {
     }
 
     /// The keyboard opened the menu that is open (a KeyTip of the
-    /// ribbon did): its first item is highlighted and its access letters
+    /// ribbon did): its first item that can run is highlighted and its access letters
     /// are underlined, as after Alt.
     pub(super) fn show_menu_cues(&mut self) {
         if let Some(open) = &mut self.menu.open {
             self.menu.cues = true;
             self.menu.by_keys = true;
             if open.selected.is_none() {
-                open.selected = step(open.level(), None, 1, &mut |_| true);
+                // Not one that is always greyed, as a heading is.
+                let mut enabled = |item: &OwnedMenuItem| {
+                    !matches!(item, OwnedMenuItem::Action { disabled: true, .. })
+                };
+                open.selected = step(open.level(), None, 1, &mut enabled);
             }
         }
     }

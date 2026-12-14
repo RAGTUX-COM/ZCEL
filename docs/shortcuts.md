@@ -32,6 +32,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | End | <kbd>End</kbd> |
 | Select end | <kbd>Shift</kbd>+<kbd>End</kbd> |
 | Context menu | <kbd>Shift</kbd>+<kbd>F10</kbd> |
+| Error menu | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F10</kbd> |
 | Word left | <kbd>Alt</kbd>+<kbd>←</kbd> |
 | Word right | <kbd>Alt</kbd>+<kbd>→</kbd> |
 | Select word left | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> |

@@ -8,7 +8,7 @@ use zcel_core::{
     SheetId, StylePatch,
 };
 
-use super::{Change, FormatLayers, FormatStep, GridState, StyleStep};
+use super::{Change, FormatLayers, FormatStep, GridState};
 
 /// The marked cells of the parts of the sheet last drawn, kept until
 /// the book, the sheet or the rules change.
@@ -90,13 +90,36 @@ impl GridState {
         self.error_from(from, back)
     }
 
-    /// Ignore Error: the rule no longer marks the cell, as one undoable
+    /// The rule that marks the active cell with a green corner.
+    pub fn active_error(&self) -> Option<ErrorCheck> {
+        self.book
+            .error_check(self.sheet, self.active, &self.error_options)
+    }
+
+    /// The selected cells `check` marks: what the menu beside the active
+    /// cell acts on.
+    pub fn selected_errors(&self, check: ErrorCheck) -> Vec<CellRef> {
+        self.book
+            .marked_errors(self.sheet, self.selection(), &self.error_options)
+            .into_iter()
+            .filter(|(_, marked)| *marked == check)
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    /// Ignore Error: the rule no longer marks the cells, as one undoable
     /// step.
-    pub fn ignore_error(&mut self, at: CellRef, check: ErrorCheck) {
+    pub fn ignore_errors(&mut self, cells: &[CellRef], check: ErrorCheck) {
+        if cells.is_empty() {
+            return;
+        }
         let view = self.view();
-        let before = self
-            .book
-            .ignore_error(self.sheet, CellRange::single(at), check);
+        let mut ignored = self.book.ignored_errors(self.sheet).to_vec();
+        ignored.extend(runs(cells).into_iter().map(|range| IgnoredError {
+            range,
+            checks: vec![check],
+        }));
+        let before = self.book.set_ignored_errors(self.sheet, ignored);
         self.record_ignored(before, view);
     }
 
@@ -129,16 +152,11 @@ impl GridState {
                 .into_iter()
                 .collect(),
             ErrorCheck::TextDate => [19, 20]
-                .into_iter()
-                .filter_map(|century| {
-                    let text = self.book.text_date_in(self.sheet, at, century)?;
-                    let year = text.get(text.len().checked_sub(2)?..)?.to_owned();
-                    Some((
-                        ErrorFix::Century(century),
-                        format!("Convert {year} to {century}{year}"),
-                    ))
+                .map(|century| {
+                    let words = format!("Convert XX to {century}XX");
+                    (ErrorFix::Century(century), words)
                 })
-                .collect(),
+                .to_vec(),
             ErrorCheck::InconsistentFormula => self
                 .book
                 .formula_of_neighbours(self.sheet, at)
@@ -153,57 +171,79 @@ impl GridState {
         }
     }
 
-    /// Puts the cell right, as one undoable step.
-    pub fn fix_error(&mut self, at: CellRef, fix: ErrorFix) {
+    /// Puts the cells right, as one undoable step.
+    pub fn fix_errors(&mut self, cells: &[CellRef], fix: ErrorFix) {
         let (sheet, view) = (self.sheet, self.view());
         let mut step = Change::at(view);
-        match fix {
-            ErrorFix::ConvertToNumber => {
-                let Some(number) = self.book.number_of_text(sheet, at) else {
-                    return;
-                };
-                // A cell formatted as Text would take it as text again
-                // when next typed into.
-                let text = self
-                    .book
-                    .format_at(sheet, at)
-                    .is_some_and(NumberFormat::is_text);
-                if text {
-                    let before = FormatLayers::capture(&self.book, sheet);
-                    step.formats = Some(FormatStep::Layers(before));
-                    self.book
-                        .set_format(sheet, CellRange::single(at), NumberFormat::general());
+        let input = |at: CellRef| {
+            let input = match fix {
+                ErrorFix::ConvertToNumber => CellInput::Number {
+                    value: self.book.number_of_text(sheet, at)?,
+                    format: None,
+                },
+                ErrorFix::Century(century) => {
+                    CellInput::Typed(self.book.text_date_in(sheet, at, century)?)
                 }
-                step.edits = self.book.set_number(sheet, at, number);
-            }
-            ErrorFix::Century(century) => {
-                let Some(text) = self.book.text_date_in(sheet, at, century) else {
-                    return;
-                };
-                step.edits = self
-                    .book
-                    .apply_inputs(&[(sheet, at, CellInput::Typed(text))]);
-            }
-            ErrorFix::CopyFormula => {
-                let Some((formula, _)) = self.book.formula_of_neighbours(sheet, at) else {
-                    return;
-                };
-                step.edits = self
-                    .book
-                    .apply_inputs(&[(sheet, at, CellInput::Typed(formula))]);
-            }
-            ErrorFix::Lock => {
-                let patch = StylePatch {
-                    unlocked: Some(false),
-                    ..StylePatch::default()
-                };
-                let edit = self.book.set_style(sheet, CellRange::single(at), patch);
-                step.formats = Some(FormatStep::Style(StyleStep::Undo(edit)));
-            }
+                ErrorFix::CopyFormula => {
+                    CellInput::Typed(self.book.formula_of_neighbours(sheet, at)?.0)
+                }
+                ErrorFix::Lock => return None,
+            };
+            Some((sheet, at, input))
+        };
+        let inputs: Vec<(SheetId, CellRef, CellInput)> =
+            cells.iter().filter_map(|at| input(*at)).collect();
+        // A cell formatted as Text would take a number typed into it as
+        // text again: it becomes General.
+        let text: Vec<CellRef> = inputs
+            .iter()
+            .map(|(_, at, _)| *at)
+            .filter(|at| {
+                fix == ErrorFix::ConvertToNumber
+                    && self
+                        .book
+                        .format_at(sheet, *at)
+                        .is_some_and(NumberFormat::is_text)
+            })
+            .collect();
+        let locked = match fix {
+            ErrorFix::Lock => runs(cells),
+            _ => Vec::new(),
+        };
+        if inputs.is_empty() && locked.is_empty() {
+            return;
         }
+        if !text.is_empty() || !locked.is_empty() {
+            step.formats = Some(FormatStep::Layers(FormatLayers::capture(&self.book, sheet)));
+        }
+        for range in runs(&text) {
+            self.book.set_format(sheet, range, NumberFormat::general());
+        }
+        for range in locked {
+            let patch = StylePatch {
+                unlocked: Some(false),
+                ..StylePatch::default()
+            };
+            self.book.set_style(sheet, range, patch);
+        }
+        step.edits = self.book.apply_inputs(&inputs);
         self.revision += 1;
         self.push_change(step);
     }
+}
+
+/// The cells as ranges one column wide, those under one another together.
+fn runs(cells: &[CellRef]) -> Vec<CellRange> {
+    let mut cells = cells.to_vec();
+    cells.sort_unstable_by_key(|at| (at.col, at.row));
+    let mut runs: Vec<CellRange> = Vec::new();
+    for at in cells {
+        match runs.last_mut() {
+            Some(run) if run.end.col == at.col && run.end.row + 1 == at.row => run.end = at,
+            _ => runs.push(CellRange::single(at)),
+        }
+    }
+    runs
 }
 
 #[cfg(test)]
@@ -234,7 +274,7 @@ mod tests {
     fn ignoring_takes_the_corner_away_and_undo_puts_it_back() {
         let mut s = with(&[("F1", "'7"), ("F3", "=1/0")]);
         assert_eq!(marked(&s), ["F1", "F3"]);
-        s.ignore_error(at("F1"), ErrorCheck::NumberAsText);
+        s.ignore_errors(&[at("F1")], ErrorCheck::NumberAsText);
         assert_eq!(marked(&s), ["F3"]);
         s.undo();
         assert_eq!(marked(&s), ["F1", "F3"]);
@@ -262,7 +302,7 @@ mod tests {
         s.set_number_format(NumberFormat::new("@"));
         let (fix, words) = s.error_fixes(at("F1"), ErrorCheck::NumberAsText)[0].clone();
         assert_eq!(words, "Convert to Number");
-        s.fix_error(at("F1"), fix);
+        s.fix_errors(&[at("F1")], fix);
         assert_eq!(s.display(at("F2")).as_deref(), Some("1200"));
         assert!(!marked(&s).contains(&"F1".to_owned()));
         s.undo();
@@ -289,18 +329,52 @@ mod tests {
         };
         assert_eq!(
             words(&s, "F1", ErrorCheck::TextDate),
-            ["Convert 25 to 1925", "Convert 25 to 2025"]
+            ["Convert XX to 19XX", "Convert XX to 20XX"]
         );
         assert_eq!(
             words(&s, "H2", ErrorCheck::InconsistentFormula),
             ["Copy Formula from Above"]
         );
-        s.fix_error(at("H2"), ErrorFix::CopyFormula);
+        s.fix_errors(&[at("H2")], ErrorFix::CopyFormula);
         assert_eq!(s.input(at("H2")).as_deref(), Some("=G2*2"));
-        s.fix_error(at("F1"), ErrorFix::Century(20));
+        s.fix_errors(&[at("F1")], ErrorFix::Century(20));
         assert!(marked(&s).is_empty());
         s.undo();
         s.undo();
         assert_eq!(s.input(at("H2")).as_deref(), Some("=G2*3"));
+    }
+
+    #[test]
+    fn a_selection_is_put_right_or_ignored_at_once() {
+        let mut s = with(&[
+            ("F1", "'1"),
+            ("F2", "'2"),
+            ("F3", "words"),
+            ("F4", "'4"),
+            ("G1", "=1/0"),
+            ("G4", "=SUM(F1:F4)"),
+        ]);
+        s.select(at("F1"), false);
+        s.select(at("G4"), true);
+        assert_eq!(s.active_error(), Some(ErrorCheck::NumberAsText));
+        let cells = s.selected_errors(ErrorCheck::NumberAsText);
+        assert_eq!(cells, [at("F1"), at("F2"), at("F4")]);
+        s.ignore_errors(&cells, ErrorCheck::NumberAsText);
+        assert_eq!(marked(&s), ["G1"]);
+        let ranges: Vec<String> = s
+            .book
+            .ignored_errors(s.sheet())
+            .iter()
+            .map(|i| i.range.to_string())
+            .collect();
+        assert_eq!(ranges, ["F1:F2", "F4"]);
+        s.undo();
+        assert_eq!(marked(&s), ["F1", "G1", "F2", "F4"]);
+        s.fix_errors(&cells, ErrorFix::ConvertToNumber);
+        assert_eq!(s.display(at("G4")).as_deref(), Some("7"));
+        s.undo();
+        assert_eq!(s.display(at("G4")).as_deref(), Some("0"));
+        s.redo();
+        assert_eq!(s.display(at("G4")).as_deref(), Some("7"));
     }
 }

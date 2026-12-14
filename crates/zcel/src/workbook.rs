@@ -2271,6 +2271,7 @@ impl Workbook {
                     .children(self.note_marks((grid_w, grid_h)))
                     .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
+                    .children(self.error_button((grid_w, grid_h), cx))
                     .children(self.table_handles((grid_w, grid_h), cx))
                     .children(fill_handle),
             )
@@ -3506,6 +3507,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend([
         KeyBinding::new("shift-end", SelectEnd, ctx),
         KeyBinding::new("shift-f10", ContextMenu, ctx),
+        KeyBinding::new("alt-shift-f10", error_checking::ErrorMenu, ctx),
         KeyBinding::new("alt-left", WordLeft, ctx),
         KeyBinding::new("alt-right", WordRight, ctx),
         // Where text is typed; on the grid they are Excel's Ungroup and

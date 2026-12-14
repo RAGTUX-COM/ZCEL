@@ -1,20 +1,40 @@
 //! Formulas > Error Checking: the dialog that goes from one marked cell
-//! of the sheet to the next, and the green corners of marked cells. The
-//! grid finds and fixes them (`state/error_checks.rs`).
+//! of the sheet to the next, the green corners of marked cells, and the
+//! button beside the active cell when it is marked, whose menu acts on
+//! the selection. The grid finds and fixes them
+//! (`state/error_checks.rs`).
 
-use gpui::{Context, Div, MenuItem, SharedString, Stateful, Window, actions, div, prelude::*, px};
+use gpui::accesskit::{HasPopup, Role};
+use gpui::{
+    Action, Context, Div, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
+    actions, div, prelude::*, px,
+};
 use zcel_core::{CellError, CellRange, CellRef, CellValue, ErrorCheck, MAX_COLS};
 
+use super::a11y_shell::{Access, Press, on_expand};
 use super::document::Notice;
+use super::evaluate::EvaluateFormula;
 use super::forms::Form;
 use super::tokens::TokenStyle;
+use super::tracing::TracePrecedents;
 use super::{Cancel, Confirm, Workbook, dialog, sheet_look};
-use crate::state::{GridState, TraceDirection};
+use crate::state::{ErrorFix, GridState, TraceDirection};
 
-actions!(zcel, [ErrorChecking]);
+actions!(zcel, [ErrorChecking, ErrorOptions, ErrorMenu, IgnoreErrors]);
+
+/// Puts right the selected cells with the active cell's error.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct FixErrors {
+    pub fix: ErrorFix,
+}
 
 const DIALOG_W: f32 = 440.;
 const BUTTONS_W: f32 = 170.;
+
+/// The button beside a marked cell at 100 %, and its room off the cell.
+const BUTTON: f32 = 20.;
+const BUTTON_GAP: f32 = 3.;
 
 const DONE: &str = "The error check is complete for the entire sheet.";
 
@@ -150,6 +170,125 @@ impl Workbook {
                 }
             }
         }))
+        .on_action(cx.listener(|this, _: &ErrorOptions, window, cx| {
+            this.open_options_on("Formulas", window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ErrorMenu, _, cx| {
+            this.error_menu_by_key(cx);
+        }))
+        .on_action(cx.listener(|this, fix: &FixErrors, _, cx| {
+            let fix = fix.fix;
+            this.on_selected_errors(cx, |s, cells, _| s.fix_errors(cells, fix));
+        }))
+        .on_action(cx.listener(|this, _: &IgnoreErrors, _, cx| {
+            this.on_selected_errors(cx, GridState::ignore_errors);
+        }))
+    }
+
+    /// The menu under the active cell, its first item lit.
+    fn error_menu_by_key(&mut self, cx: &mut Context<Self>) {
+        if self.is_modal() || self.state.editor().is_some() || self.state.active_error().is_none() {
+            return;
+        }
+        if let Some((left, bottom)) = self.below_active_cell() {
+            self.open_error_menu(gpui::point(px(left), px(bottom)), cx);
+            self.show_menu_cues();
+        }
+    }
+
+    /// Acts on the selected cells with the active cell's error.
+    fn on_selected_errors(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut GridState, &[CellRef], ErrorCheck),
+    ) {
+        if self.is_modal() {
+            return;
+        }
+        self.apply(cx, |s| {
+            if let Some(check) = s.active_error() {
+                let cells = s.selected_errors(check);
+                f(s, &cells, check);
+            }
+        });
+    }
+
+    /// The menu of the active cell's error at `position`; none when the
+    /// cell is not marked.
+    fn open_error_menu(&mut self, position: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let (at, sheet) = (self.state.active(), self.state.sheet());
+        let Some(check) = self.state.active_error() else {
+            return;
+        };
+        let (heading, _) = described(check, self.state.book.get(sheet, at));
+        let mut items = vec![super::ribbon_actions::missing_item(heading)];
+        for (fix, words) in self.state.error_fixes(at, check) {
+            items.push(MenuItem::action(words, FixErrors { fix }));
+        }
+        if check == ErrorCheck::EmptyCellReference {
+            items.push(MenuItem::action("Trace Empty Cell", TracePrecedents));
+        }
+        if check == ErrorCheck::EvaluatesToError && !self.state.formula_hidden(at) {
+            items.push(MenuItem::action(
+                "Show Calculation Steps\u{2026}",
+                EvaluateFormula,
+            ));
+        }
+        items.push(MenuItem::action("Ignore Error", IgnoreErrors));
+        items.push(MenuItem::action("Edit in Formula Bar", super::EditCell));
+        items.push(MenuItem::separator());
+        items.push(MenuItem::action(
+            "Error Checking Options\u{2026}",
+            ErrorOptions,
+        ));
+        self.open_menu(items, position, cx);
+    }
+
+    /// The button beside the active cell while it is marked: at its left,
+    /// or at its right where there is no room.
+    pub(super) fn error_button(&self, (w, h): (f32, f32), cx: &mut Context<Self>) -> Option<Div> {
+        let active = self.state.active();
+        if self.state.editor().is_some() || !self.cell_on_screen(active) {
+            return None;
+        }
+        self.state.active_error()?;
+        let (x, y) = (self.col_x(active.col), self.row_y(active.row));
+        if x > w || y > h {
+            return None;
+        }
+        let side = BUTTON * self.state.zoom();
+        let left = match x - side - BUTTON_GAP {
+            left if left >= 0. => left,
+            // Past the arrow of a list, which is there as well.
+            _ if self.state.has_list_dropdown() => {
+                x + self.state.col_width(active.col) + side + BUTTON_GAP
+            }
+            _ => x + self.state.col_width(active.col) + BUTTON_GAP,
+        };
+        let top = y + (self.state.row_height(active.row) - side) / 2.;
+        let button = Access::new(Role::Button, "Error Checking Options")
+            .popup(HasPopup::Menu)
+            .expanded(false)
+            .apply(div().id("error-button"))
+            .cursor_pointer()
+            .child(sheet_look::error_button(side));
+        // A screen reader opens it as the key does.
+        let open: Press = std::rc::Rc::new(|this, _, cx| this.error_menu_by_key(cx));
+        let button = on_expand(button, false, cx, open).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_error_menu(event.position, cx);
+            }),
+        );
+        Some(
+            div()
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .occlude()
+                .child(button),
+        )
     }
 
     /// Selects the cell of an error and brings it into view.
@@ -237,7 +376,7 @@ impl Workbook {
         let mut buttons: Vec<Stateful<Div>> = Vec::new();
         for (fix, words) in self.state.error_fixes(at, check) {
             buttons.push(dialog::button(words, cx, move |this, window, cx| {
-                this.answer_error(window, cx, |s, at, _| s.fix_error(at, fix));
+                this.answer_error(window, cx, |s, at, _| s.fix_errors(&[at], fix));
             }));
         }
         if check == ErrorCheck::EmptyCellReference {
@@ -256,7 +395,7 @@ impl Workbook {
             ));
         }
         buttons.push(dialog::button("&Ignore Error", cx, |this, window, cx| {
-            this.answer_error(window, cx, GridState::ignore_error);
+            this.answer_error(window, cx, |s, at, check| s.ignore_errors(&[at], check));
         }));
         buttons.push(dialog::button(
             "Edit in &Formula Bar",
@@ -371,6 +510,7 @@ mod tests {
     use zcel_core::Book;
 
     use super::*;
+    use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
 
     #[gpui::test]
@@ -429,5 +569,52 @@ mod tests {
         wb.read_with(vcx, |wb, _| {
             assert!(matches!(wb.forms.dialog, Some(Form::Evaluate(_))));
         });
+    }
+
+    #[gpui::test]
+    fn the_menu_beside_the_cell_acts_on_the_selection(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (cell, input) in [("A1", "'1"), ("A2", "'2"), ("C2", "=SUM(A1:A2)")] {
+            book.set_input(sheet, cell.parse().unwrap(), input).unwrap();
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        let total = |vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                wb.state.display("C2".parse().unwrap()).unwrap_or_default()
+            })
+        };
+        let button = || {
+            seen::last_frame()
+                .iter()
+                .any(|n| n.role == Role::Button && n.label == "Error Checking Options")
+        };
+        vcx.simulate_keystrokes("shift-down");
+        vcx.run_until_parked();
+        assert!(button());
+        vcx.simulate_keystrokes("alt-shift-f10");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.menu_open()));
+        // The heading is passed over: the first item is the fix.
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(total(vcx), "3");
+        assert!(!button());
+        // Where nothing is marked the key opens nothing.
+        vcx.simulate_keystrokes("alt-shift-f10");
+        vcx.run_until_parked();
+        assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+        vcx.simulate_keystrokes("ctrl-z");
+        vcx.run_until_parked();
+        assert_eq!(total(vcx), "0");
+        vcx.dispatch_action(IgnoreErrors);
+        vcx.run_until_parked();
+        assert!(!button());
+        assert!(wb.read_with(vcx, |wb, _| wb.error_marks((800., 600.)).is_empty()));
     }
 }

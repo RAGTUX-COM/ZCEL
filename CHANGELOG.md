@@ -83,6 +83,8 @@ ordinary code changes meet the optimised build before a tag.
   Above, Lock Cell, Ignore Error and others), and the rules under
   Options > Formulas. Ignored errors are read from and written to xlsx
   files.
+- The button beside a marked cell (Alt+Shift+F10), whose menu puts
+  right or ignores every selected cell with the same error at once.
 - Precision as displayed (engine): with the setting on, numbers are
   stored as their cells' number formats show them, on entry and on
   calculation, to the same value Excel stores. The option is not
@@ -653,6 +655,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A menu opened by its KeyTip lit a first item that was greyed; it
+  lights the first that can run.
 - Running zcel's tests no longer fills the recent files of the person
   running them, or reads their settings and recovery copies.
 - What you type into a cell is read as Excel reads it: fractions
