@@ -13,8 +13,8 @@ use gpui::{
 };
 use zcel_core::{
     Border, BorderStyle, CellRange, CellStyle, CellValue, Color, Diagonal, FillPattern, FontFamily,
-    FontSize, HAlign, NumberFormat, Rotation, SheetId, Side, StylePatch, TextBuffer, Underline,
-    VAlign, VertAlign, canonical_format,
+    FontSize, HAlign, NumberFormat, ReadingOrder, Rotation, Script, SheetId, Side, StylePatch,
+    TextBuffer, Underline, VAlign, VertAlign, canonical_format,
 };
 
 use super::text_input::{Surface, TextTarget};
@@ -945,6 +945,7 @@ impl FormatDialog {
             && !s.strikethrough
             && s.underline == Underline::None
             && s.font_color.is_none()
+            && s.script == Script::None
     }
 
     /// The style attributes that changed, as a patch.
@@ -972,6 +973,8 @@ impl FormatDialog {
             formula_hidden,
             indent,
             rotation,
+            script,
+            reading_order,
         );
         if from.fill != to.fill
             || from.fill_pattern != to.fill_pattern
@@ -1661,6 +1664,19 @@ impl Workbook {
             }
             _ => dialog::disabled_checkbox("&Merge cells", false),
         };
+        let direction_at = DIRECTIONS
+            .iter()
+            .position(|(_, o)| *o == style.reading_order);
+        let direction_label = dialog::label("&Text direction:");
+        let direction = Self::fc_combo(
+            "Text direction",
+            &DIRECTIONS.map(|(name, _)| name),
+            direction_at,
+            &[],
+            DIRECTION_W,
+            cx,
+            |d, i| d.style.reading_order = DIRECTIONS[i].1,
+        );
         let degrees_label = dialog::label("&Degrees");
         let degrees = self.fc_spin(Field::Degrees, "Degrees", d, window, cx);
         let stacked = style.rotation == Rotation::Stacked;
@@ -1706,16 +1722,7 @@ impl Workbook {
                     .child(merge),
             )
             .child(heading("Right-to-left"))
-            .child(
-                stack()
-                    .ml_2p5()
-                    .child(widgets::disabled_label("&Text direction:"))
-                    .child(widgets::disabled_combo(
-                        "Text direction",
-                        "Context",
-                        DIRECTION_W,
-                    )),
-            );
+            .child(stack().ml_2p5().child(direction_label).child(direction));
         let orientation = framed(
             "Orientation",
             stack()
@@ -1805,9 +1812,23 @@ impl Workbook {
                     v
                 };
             }),
-            // A whole cell is not raised or lowered: its characters are,
-            // while the cell is edited.
-            _ => dialog::disabled_checkbox(label, false),
+            // A whole cell is raised or lowered as its characters are;
+            // the two boxes are one choice, as in Excel.
+            Purpose::Selection => {
+                let to = match v {
+                    VertAlign::Superscript => Script::Superscript,
+                    _ => Script::Subscript,
+                };
+                Self::fc_check(label, d.style.script == to, cx, move |d| {
+                    d.style.script = if d.style.script == to {
+                        Script::None
+                    } else {
+                        to
+                    };
+                })
+            }
+            // A conditional format neither raises nor lowers, as Excel's.
+            Purpose::Conditional => dialog::disabled_checkbox(label, false),
         };
         let superscript = script("Sup&erscript", VertAlign::Superscript);
         let subscript = script("Su&bscript", VertAlign::Subscript);
@@ -1822,7 +1843,7 @@ impl Workbook {
                 "Underline",
                 &UNDERLINES.map(|(name, _)| name),
                 underline_at,
-                &[3, 4],
+                &[],
                 FONT_W,
                 cx,
                 |d, i| {
@@ -1851,6 +1872,7 @@ impl Workbook {
             s.strikethrough = false;
             s.underline = Underline::None;
             s.font_color = None;
+            s.script = Script::None;
         });
         let hex = self.fc_hex(d, window, cx);
         let preview = div()
@@ -2356,9 +2378,9 @@ const H_ALIGNS: [(&str, Option<HAlign>); 8] = [
     ("Left (Indent)", Some(HAlign::Left)),
     ("Center", Some(HAlign::Center)),
     ("Right (Indent)", Some(HAlign::Right)),
-    ("Fill", None),
+    ("Fill", Some(HAlign::Fill)),
     ("Justify", Some(HAlign::Justify)),
-    ("Center Across Selection", None),
+    ("Center Across Selection", Some(HAlign::CenterAcross)),
     ("Distributed (Indent)", Some(HAlign::Distributed)),
 ];
 const V_ALIGNS: [(&str, Option<VAlign>); 5] = [
@@ -2372,8 +2394,14 @@ const UNDERLINES: [(&str, Option<Underline>); 5] = [
     ("None", Some(Underline::None)),
     ("Single", Some(Underline::Single)),
     ("Double", Some(Underline::Double)),
-    ("Single Accounting", None),
-    ("Double Accounting", None),
+    ("Single Accounting", Some(Underline::SingleAccounting)),
+    ("Double Accounting", Some(Underline::DoubleAccounting)),
+];
+/// The Alignment page's text directions, as Excel names them.
+const DIRECTIONS: [(&str, ReadingOrder); 3] = [
+    ("Context", ReadingOrder::Context),
+    ("Left-to-Right", ReadingOrder::LeftToRight),
+    ("Right-to-Left", ReadingOrder::RightToLeft),
 ];
 const FONT_STYLES: [&str; 4] = ["Regular", "Italic", "Bold", "Bold Italic"];
 
@@ -2996,9 +3024,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_alignment_page_has_excels_controls_and_what_zcel_lacks_disabled(
-        cx: &mut TestAppContext,
-    ) {
+    fn the_alignment_page_has_excels_controls_in_excels_order(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
         turn(&wb, vcx, Tab::Alignment);
         let horizontal = of(Role::ComboBox, "Horizontal");
@@ -3008,11 +3034,13 @@ mod tests {
             of(Role::ComboBox, "Vertical").value.as_deref(),
             Some("Bottom")
         );
-        assert!(of(Role::ComboBox, "Text direction").disabled);
+        let direction = of(Role::ComboBox, "Text direction");
+        assert_eq!(direction.value.as_deref(), Some("Context"));
+        assert_eq!(direction.shortcut.as_deref(), Some("Alt+T"));
         assert!(of(Role::CheckBox, "Justify distributed").disabled);
         // Tab's order is Excel's.
         let mut round = Vec::new();
-        for _ in 0..9 {
+        for _ in 0..10 {
             vcx.simulate_keystrokes("tab");
             round.push(current());
         }
@@ -3025,36 +3053,45 @@ mod tests {
                 "Wrap text",
                 "Shrink to fit",
                 "Merge cells",
+                "Text direction",
                 "Degrees",
                 "Vertical Text",
                 "OK"
             ]
         );
-        // Alt+H goes to the box; Down steps to Left, and over Fill, which
-        // zcel has not, from Right to Justify.
+        // Alt+H goes to the box; Down steps through Excel's eight, Fill
+        // and Center Across Selection among them.
         vcx.simulate_keystrokes("alt-h down");
         assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Left);
         vcx.simulate_keystrokes("down down down");
+        assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Fill);
+        vcx.simulate_keystrokes("down");
         assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Justify);
         let listed = || {
             seen::last_frame()
                 .iter()
                 .any(|a| a.role == Role::ListBoxOption && a.label == "Fill")
         };
-        // Its list opens with Space, Alt+Down or F4, and shows Fill
-        // disabled; Alt+Down and F4 in the open list choose the lit item.
+        // Its list opens with Space, Alt+Down or F4; Alt+Down and F4 in
+        // the open list choose the lit item.
         for key in ["space", "alt-down", "f4"] {
             vcx.simulate_keystrokes(key);
-            assert!(of(Role::ListBoxOption, "Fill").disabled, "{key}");
+            assert!(!of(Role::ListBoxOption, "Fill").disabled, "{key}");
             vcx.simulate_keystrokes("escape");
             assert!(!listed(), "{key}");
             assert!(dialog(&wb, vcx, |_| true));
         }
         vcx.simulate_keystrokes("f4 up alt-down");
         assert!(!listed());
-        assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Right);
-        vcx.simulate_keystrokes("f4 down f4");
-        assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Justify);
+        assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Fill);
+        vcx.simulate_keystrokes("f4 down down f4");
+        assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::CenterAcross);
+        // The text direction is Excel's three.
+        vcx.simulate_keystrokes("alt-t down down");
+        assert_eq!(
+            dialog(&wb, vcx, |d| d.style.reading_order),
+            ReadingOrder::RightToLeft
+        );
         // Alt+W ticks Wrap text; the spin boxes step.
         vcx.simulate_keystrokes("alt-w");
         assert!(dialog(&wb, vcx, |d| d.style.wrap));
@@ -3087,10 +3124,24 @@ mod tests {
         for list in ["Font", "Font style", "Size"] {
             of(Role::ListBox, list);
         }
-        assert!(of(Role::CheckBox, "Superscript").disabled);
         assert_eq!(
             of(Role::CheckBox, "Normal font").toggled,
             Some(Toggled::True)
+        );
+        // A whole cell is raised or lowered, one or the other.
+        vcx.simulate_keystrokes("alt-e");
+        assert_eq!(dialog(&wb, vcx, |d| d.style.script), Script::Superscript);
+        vcx.simulate_keystrokes("alt-b");
+        assert_eq!(dialog(&wb, vcx, |d| d.style.script), Script::Subscript);
+        assert_eq!(
+            of(Role::CheckBox, "Superscript").toggled,
+            Some(Toggled::False)
+        );
+        // The accounting underlines are the last two of the box.
+        vcx.simulate_keystrokes("alt-u down down down down");
+        assert_eq!(
+            dialog(&wb, vcx, |d| d.style.underline),
+            Underline::DoubleAccounting
         );
         // The style list: Down from Regular is Italic, then Bold.
         vcx.simulate_keystrokes("alt-o down down");
@@ -3214,6 +3265,62 @@ mod tests {
             let style = wb.state.style_at(wb.state.active());
             assert_eq!(style.fill_background.map(|c| c.to_rgb()), Some(0xFF0000));
         });
+    }
+
+    #[gpui::test]
+    fn ok_writes_the_formats_the_model_holds_and_keeps_the_style_and_checkbox(
+        cx: &mut TestAppContext,
+    ) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_keystrokes("escape");
+        let a1: zcel_core::CellRef = "A1".parse().unwrap();
+        let good = zcel_core::StyleName::named("Good");
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.set_style(StylePatch {
+                    named_style: Some(Some(good)),
+                    checkbox: Some(true),
+                    ..StylePatch::default()
+                });
+            });
+        });
+        vcx.dispatch_action(FormatCells);
+        vcx.run_until_parked();
+        wb.update(vcx, |wb, cx| {
+            wb.edit_format_cells(cx, |d| {
+                d.style.h_align = HAlign::CenterAcross;
+                d.style.underline = Underline::SingleAccounting;
+                d.style.script = Script::Subscript;
+                d.style.reading_order = ReadingOrder::RightToLeft;
+            });
+        });
+        dialog(&wb, vcx, |d| {
+            let p = d.patch();
+            assert_eq!((p.named_style, p.checkbox), (None, None));
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let style = wb.read_with(vcx, |wb, _| wb.state.style_at(a1));
+        assert_eq!(
+            (
+                style.h_align,
+                style.underline,
+                style.script,
+                style.reading_order
+            ),
+            (
+                HAlign::CenterAcross,
+                Underline::SingleAccounting,
+                Script::Subscript,
+                ReadingOrder::RightToLeft
+            )
+        );
+        assert_eq!((style.named_style, style.checkbox), (Some(good), true));
+        // One step undoes it all.
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.undo()));
+        let style = wb.read_with(vcx, |wb, _| wb.state.style_at(a1));
+        assert_eq!(style.h_align, HAlign::General);
+        assert_eq!(style.named_style, Some(good));
     }
 
     #[gpui::test]
