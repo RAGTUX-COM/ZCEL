@@ -79,10 +79,8 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     assert_eq!(all(Role::Pane)[0].label, "Ribbon");
     assert_eq!(find(Role::TabList, "Ribbon Tabs").role, Role::TabList);
     let file = find(Role::Button, "File Tab");
-    assert_eq!(
-        (file.popup, file.expanded),
-        (Some(HasPopup::Menu), Some(false))
-    );
+    // File opens a view, not a menu.
+    assert_eq!((file.popup, file.expanded), (None, Some(false)));
 
     let tabs: Vec<_> = all(Role::Tab)
         .into_iter()
@@ -132,6 +130,11 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     vcx.dispatch_action(crate::workbook::ribbon_actions::ToggleBold);
     assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
     assert_eq!(find(Role::Button, "Increase Decimal").toggled, None);
+    // A toggle zcel lacks still reads as one, off.
+    assert_eq!(
+        find(Role::Button, "Format Painter").toggled,
+        Some(Toggled::False)
+    );
 
     // A command zcel lacks is there, disabled, and says why.
     let painter = find(Role::Button, "Format Painter");
@@ -171,13 +174,14 @@ fn a_press_runs_the_command_or_opens_the_menu(cx: &mut TestAppContext) {
     press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
     assert!(bold(&wb, vcx));
 
-    // A combo box opens its list, and reads as expanded while it is open.
-    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    // A combo box's arrow opens its list, and it reads as expanded
+    // while the list is open.
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Arrow);
     assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.font")));
     assert_eq!(find(Role::ComboBox, "Font").expanded, Some(true));
     assert_eq!(find(Role::ComboBox, "Font Size").expanded, Some(false));
     // Pressed again it closes.
-    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Arrow);
     assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
 
     // A split button's arrow opens its menu; its main half runs.
@@ -448,6 +452,473 @@ fn alt_and_a_tabs_keytip_goes_to_that_tab(cx: &mut TestAppContext) {
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
 }
 
+#[gpui::test]
+fn the_colour_buttons_apply_the_colour_last_chosen_from_their_menus(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let fill = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            wb.state.style_at(wb.state.active()).shown_fill()
+        })
+    };
+    let button = Item::Control("home.font.fill_color");
+    press(&wb, vcx, button, Half::Main);
+    let yellow = fill(&wb, vcx);
+    assert!(yellow.is_some());
+    // Blue from the menu, by its access letter: the cell is blue, and
+    // the button gives blue from now on.
+    press(&wb, vcx, button, Half::Arrow);
+    wb.update(vcx, |wb, _| wb.show_menu_cues());
+    vcx.simulate_keystrokes("b");
+    let blue = fill(&wb, vcx);
+    assert!(blue.is_some() && blue != yellow);
+    vcx.simulate_keystrokes("down");
+    assert_eq!(fill(&wb, vcx), None);
+    press(&wb, vcx, button, Half::Main);
+    assert_eq!(fill(&wb, vcx), blue);
+    // No Fill clears the cell and leaves the button blue.
+    press(&wb, vcx, button, Half::Arrow);
+    vcx.simulate_keystrokes("n");
+    assert_eq!(fill(&wb, vcx), None);
+    press(&wb, vcx, button, Half::Main);
+    assert_eq!(fill(&wb, vcx), blue);
+}
+
+#[gpui::test]
+fn the_font_size_and_number_format_boxes_are_typed_in(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let style = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.state.style_at(wb.state.active()))
+    };
+    // A press on the Size box selects its text; what is typed replaces
+    // it, and Enter applies it and gives the grid the keyboard.
+    press(&wb, vcx, Item::Control("home.font.font_size"), Half::Main);
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+    assert_eq!(
+        wb.read_with(vcx, |wb, _| wb
+            .ribbon_text()
+            .map(|t| t.selected_text().to_owned())),
+        Some("11".to_owned())
+    );
+    vcx.simulate_input("10.5");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("10.5")
+    );
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    assert!(vcx.update(|window, cx| wb.read(cx).focus.is_focused(window)));
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("10.5")
+    );
+    vcx.simulate_keystrokes("ctrl-z");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("11")
+    );
+    // A size Excel refuses changes nothing; Escape drops what was typed.
+    press(&wb, vcx, Item::Control("home.font.font_size"), Half::Main);
+    vcx.simulate_input("500");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("11")
+    );
+    press(&wb, vcx, Item::Control("home.font.font_size"), Half::Main);
+    vcx.simulate_input("20");
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("11")
+    );
+    assert!(wb.read_with(vcx, |wb, _| wb.ribbon_text().is_none()));
+    assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
+
+    // The Font box takes a name, in the list's spelling if it is there.
+    vcx.simulate_keystrokes("alt-h f f");
+    assert!(wb.read_with(vcx, |wb, _| wb.ribbon_text().is_some()));
+    vcx.simulate_input("Some Font");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        style(&wb, vcx).font_family,
+        Some(FontFamily::named("Some Font"))
+    );
+    // The Number Format box takes a format's name or a format code.
+    press(
+        &wb,
+        vcx,
+        Item::Control("home.number.number_format"),
+        Half::Main,
+    );
+    vcx.simulate_input("percent");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        find(Role::ComboBox, "Number Format").value.as_deref(),
+        Some("Percent")
+    );
+    press(
+        &wb,
+        vcx,
+        Item::Control("home.number.number_format"),
+        Half::Main,
+    );
+    vcx.simulate_input("0.000");
+    vcx.simulate_keystrokes("enter");
+    let code = wb.read_with(vcx, |wb, _| {
+        wb.state
+            .format_at(wb.state.active())
+            .map(|f| f.code().to_owned())
+    });
+    assert_eq!(code.as_deref(), Some("0.000"));
+    // Down in a box opens its list.
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    vcx.simulate_keystrokes("down");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.font")));
+}
+
+#[gpui::test]
+fn the_font_box_completes_a_name_as_it_is_typed(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    let fonts = ["Arial", "Arial Narrow", "Calibri", "Cambria"].map(String::from);
+    wb.update(vcx, |wb, _| wb.ribbon.fonts = fonts.to_vec());
+    let shown = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            let text = wb.ribbon_text().unwrap();
+            (text.text().to_owned(), text.selected_text().to_owned())
+        })
+    };
+    vcx.simulate_input("c");
+    assert_eq!(shown(&wb, vcx), ("Calibri".to_owned(), "alibri".to_owned()));
+    vcx.simulate_input("a");
+    vcx.simulate_input("m");
+    assert_eq!(shown(&wb, vcx), ("Cambria".to_owned(), "bria".to_owned()));
+    // Backspace takes the completion away and does not bring it back.
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(shown(&wb, vcx), ("Cam".to_owned(), String::new()));
+    vcx.simulate_input("b");
+    vcx.simulate_keystrokes("enter");
+    let family = wb.read_with(vcx, |wb, _| {
+        wb.state.style_at(wb.state.active()).font_family
+    });
+    assert_eq!(family, Some(FontFamily::named("Cambria")));
+}
+
+#[gpui::test]
+fn a_band_too_narrow_for_its_folded_groups_scrolls_under_two_arrows(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 300.);
+    let scrolled = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.update_in(vcx, |wb, window, cx| {
+            let frame = wb.ribbon_frame(window, cx);
+            (frame.scroll, frame.overflow())
+        })
+    };
+    let (at, overflow) = scrolled(&wb, vcx);
+    assert!(at == 0. && overflow > 0., "{overflow}");
+    // At the start only the arrow to the right is there.
+    assert!(try_find(Role::Button, "Scroll Left").is_none());
+    assert!(try_find(Role::Button, "Scroll Right").is_some());
+    // The keyboard brings what it goes to into view: End is the last
+    // group, and then both arrows are there or only the left one.
+    vcx.simulate_keystrokes("f10 down end left");
+    let (at, _) = scrolled(&wb, vcx);
+    assert!(at > 0., "{at}");
+    assert!(try_find(Role::Button, "Scroll Left").is_some());
+    vcx.simulate_keystrokes("escape");
+    // A wide window has none, and nothing stays scrolled.
+    vcx.simulate_resize(size(px(1900.), px(800.)));
+    vcx.run_until_parked();
+    assert_eq!(scrolled(&wb, vcx), (0., 0.));
+    assert!(try_find(Role::Button, "Scroll Right").is_none());
+
+    assert_eq!(reveal(0., 300., 50., 200., 16.), 166.);
+    assert_eq!(reveal(166., 100., 50., 200., 16.), 84.);
+    assert_eq!(reveal(84., 150., 50., 200., 16.), 84.);
+    assert!(scroll_step(200.) < 200.);
+}
+
+#[gpui::test]
+fn the_table_styles_gallery_shows_styles_and_a_press_applies_one(cx: &mut TestAppContext) {
+    use zcel_core::{CellRange, CellRef};
+    let (wb, vcx) = open(cx, 2400.);
+    wb.update(vcx, |wb, cx| {
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+        wb.state.insert_table(range, true).unwrap();
+        wb.state.select(CellRef::new(1, 1), false);
+        cx.notify();
+    });
+    press(&wb, vcx, Item::Tab("table_design"), Half::Main);
+    let gallery = find(Role::ListBox, "Quick Styles");
+    assert!(!gallery.disabled);
+    let styles: Vec<Access> = all(Role::ListBoxOption)
+        .into_iter()
+        .filter(|a| a.label.starts_with("TableStyle"))
+        .collect();
+    assert!(styles.len() >= 3, "{}", styles.len());
+    assert_eq!(styles[0].place, Some((1, styles.len())));
+    let style = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            let table = wb.state.active_table().unwrap();
+            table.style.as_ref().map(|s| s.name.clone())
+        })
+    };
+    // The second style shown is not the table's; pressing it makes it so.
+    let wanted = styles
+        .iter()
+        .find(|a| a.selected != Some(true))
+        .unwrap()
+        .label
+        .to_string();
+    assert_ne!(style(&wb, vcx).as_deref(), Some(wanted.as_str()));
+    let previews = wb.read_with(vcx, |wb, _| wb.gallery_previews(TABLE_STYLES, 7));
+    let pick = previews
+        .into_iter()
+        .find(|p| p.name == wanted)
+        .unwrap()
+        .pick;
+    wb.update_in(vcx, |wb, window, cx| pick(wb, window, cx));
+    vcx.run_until_parked();
+    assert_eq!(style(&wb, vcx).as_deref(), Some(wanted.as_str()));
+    assert_eq!(find(Role::ListBoxOption, &wanted).selected, Some(true));
+    // More opens the whole gallery.
+    assert_eq!(
+        find(Role::Button, "Quick Styles").popup,
+        Some(HasPopup::Dialog)
+    );
+}
+
+#[gpui::test]
+fn contextual_tabs_come_with_the_selection_and_leave_home_selected(cx: &mut TestAppContext) {
+    use zcel_core::{CellRange, CellRef};
+    let (wb, vcx) = open(cx, 2400.);
+    let selected = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        all(Role::TabPanel)[0].label.to_string()
+    };
+    let go = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext, row: u32| {
+        wb.update(vcx, |wb, cx| {
+            wb.state.select(CellRef::new(row, 0), false);
+            cx.notify();
+        });
+    };
+    press(&wb, vcx, Item::Tab("data"), Half::Main);
+    assert!(try_find(Role::Tab, "Table Design").is_none());
+    // A table just made selects Table Design.
+    wb.update(vcx, |wb, cx| {
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+        wb.state.insert_table(range, true).unwrap();
+        cx.notify();
+    });
+    assert_eq!(selected(vcx), "Table Design");
+    assert_eq!(find(Role::Tab, "Table Design").selected, Some(true));
+    // Out of the table the tab goes, and Home is selected, as in Excel,
+    // though Data was selected before.
+    go(&wb, vcx, 10);
+    assert_eq!(selected(vcx), "Home");
+    assert!(try_find(Role::Tab, "Table Design").is_none());
+    // Back in the table, the tab is only offered.
+    go(&wb, vcx, 1);
+    assert_eq!(selected(vcx), "Home");
+    assert_eq!(find(Role::Tab, "Table Design").selected, Some(false));
+}
+
+/// The keys of the KeyTip badges drawn.
+fn badges(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Vec<&'static str> {
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.key_tip_badges(window, cx)
+            .into_iter()
+            .map(|(keys, _, _)| keys)
+            .collect()
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    assert!(badges(&wb, vcx).is_empty());
+    vcx.simulate_keystrokes("f10");
+    // File, the tabs, and the Quick Access buttons where zcel draws the
+    // title bar.
+    let shown = badges(&wb, vcx);
+    for keys in ["F", "H", "N", "P", "M", "A", "R", "W"] {
+        assert!(shown.contains(&keys), "{keys} of {shown:?}");
+    }
+    assert!(!shown.contains(&"V"), "no command's badge yet");
+
+    // H selects Home (it is selected already) and shows its commands'.
+    vcx.simulate_keystrokes("n");
+    assert_eq!(all(Role::TabPanel)[0].label, "Insert");
+    vcx.simulate_keystrokes("escape h");
+    assert_eq!(all(Role::TabPanel)[0].label, "Home");
+    let shown = badges(&wb, vcx);
+    for keys in ["V", "X", "1", "FP", "FF", "FS", "FN", "ZR"] {
+        assert!(shown.contains(&keys), "{keys} of {shown:?}");
+    }
+    assert!(!shown.contains(&"F"), "the tabs' badges are gone");
+    // A command zcel lacks has its badge, dimmed.
+    let painter = wb.update_in(vcx, |wb, window, cx| {
+        wb.key_tip_badges(window, cx)
+            .into_iter()
+            .find(|(keys, _, _)| *keys == "FP")
+    });
+    assert_eq!(
+        painter,
+        Some(("FP", Item::Control("home.clipboard.format_painter"), false))
+    );
+
+    // F narrows to the KeyTips that begin with it; Escape brings the
+    // rest back, then the tabs', then gives the grid the keyboard.
+    vcx.simulate_keystrokes("f");
+    let shown = badges(&wb, vcx);
+    assert!(shown.iter().all(|keys| keys.starts_with('F')), "{shown:?}");
+    assert!(shown.len() > 3);
+    // The keys of a disabled command do nothing.
+    vcx.simulate_keystrokes("p");
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    vcx.simulate_keystrokes("f escape");
+    assert!(badges(&wb, vcx).contains(&"V"));
+    vcx.simulate_keystrokes("escape");
+    assert!(badges(&wb, vcx).contains(&"F"));
+    vcx.simulate_keystrokes("escape");
+    assert!(badges(&wb, vcx).is_empty());
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+
+    // Alt, H, 1 makes the cell bold and gives the grid the keyboard; a
+    // key typed meanwhile never reaches the cell.
+    vcx.simulate_keystrokes("f10 h q 1");
+    assert!(bold(&wb, vcx));
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
+    // Alt and H together is Alt and then H.
+    vcx.simulate_keystrokes("alt-h 1");
+    assert!(!bold(&wb, vcx));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn an_arrow_puts_the_keytips_away_and_moves_along_the_ribbon(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    // Ctrl with an arrow goes from group to group.
+    vcx.simulate_keystrokes("f10 down ctrl-right");
+    assert!(find(Role::ComboBox, "Font").current);
+    vcx.simulate_keystrokes("ctrl-right ctrl-left ctrl-left");
+    assert!(find(Role::Button, "Paste").current);
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    vcx.simulate_keystrokes("f10 right");
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(find(Role::Tab, "Insert").current);
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    // From the commands' badges too.
+    vcx.simulate_keystrokes("escape alt-h down");
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(find(Role::Button, "Paste").current);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn a_keytip_opens_a_menu_with_its_access_keys_or_a_folded_group(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    // A split button's KeyTip opens its menu, and a letter chooses there.
+    vcx.simulate_keystrokes("alt-h h");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.fill_color")));
+    assert!(badges(&wb, vcx).is_empty());
+    // Escape closes the menu and shows the commands' badges again, the
+    // keyboard on the button; then the tabs', then the grid.
+    vcx.simulate_keystrokes("escape");
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    assert!(badges(&wb, vcx).contains(&"FF"));
+    vcx.simulate_keystrokes("escape");
+    assert!(badges(&wb, vcx).contains(&"N"));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    // Alt, F opens the backstage view with a badge on each item of
+    // its navigation; an item's letter shows its page.
+    use crate::workbook::backstage::Item as Nav;
+    let file_tips = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.ribbon.file_tips)
+    };
+    let page = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.backstage.page)
+    };
+    vcx.simulate_keystrokes("f10 f");
+    assert_eq!(page(&wb, vcx), Some(Nav::Home));
+    assert!(file_tips(&wb, vcx));
+    let places = wb.read_with(vcx, |wb, _| wb.backstage_nav_places(800.));
+    assert_eq!(places.len(), Nav::NAV.len());
+    assert!(places.windows(2).all(|w| w[0].1.1 < w[1].1.1));
+    vcx.simulate_keystrokes("i");
+    assert_eq!(page(&wb, vcx), Some(Nav::Info));
+    assert!(!file_tips(&wb, vcx));
+    // Alt shows them again; Escape puts them away, then closes the view.
+    vcx.simulate_keystrokes("f10");
+    assert!(file_tips(&wb, vcx));
+    vcx.simulate_keystrokes("escape");
+    assert!(!file_tips(&wb, vcx));
+    assert_eq!(page(&wb, vcx), Some(Nav::Info));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), None);
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+
+    // A folded group's KeyTip opens it and shows its commands' KeyTips.
+    vcx.simulate_resize(size(px(520.), px(800.)));
+    vcx.run_until_parked();
+    assert_eq!(stage(&wb, vcx, "home.clipboard"), Stage::Folded);
+    vcx.simulate_keystrokes("alt-h");
+    let shown = badges(&wb, vcx);
+    assert!(shown.contains(&"ZL") && !shown.contains(&"X"), "{shown:?}");
+    vcx.simulate_keystrokes("z l");
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(true));
+    let shown = badges(&wb, vcx);
+    assert!(shown.contains(&"X") && shown.contains(&"V"), "{shown:?}");
+    assert!(!shown.contains(&"ZL"));
+    // Escape closes the group and shows the tab's KeyTips again.
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(false));
+    assert!(badges(&wb, vcx).contains(&"ZL"));
+    vcx.simulate_keystrokes("z l x");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid, "Cut ran");
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(false));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn alt_and_a_digit_presses_a_quick_access_button(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.simulate_keystrokes("f10");
+    if !badges(&wb, vcx).contains(&"2") {
+        // The system draws this window's title bar: no buttons to number.
+        return;
+    }
+    vcx.simulate_keystrokes("escape ctrl-b");
+    assert!(bold(&wb, vcx));
+    vcx.simulate_keystrokes("alt-2");
+    assert!(!bold(&wb, vcx), "Undo");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    vcx.simulate_keystrokes("f10 3");
+    assert!(bold(&wb, vcx), "Redo");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn alt_e_s_still_opens_paste_special_as_excel_2003s_menus_did(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.simulate_keystrokes("alt-o");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    vcx.simulate_keystrokes("e");
+    assert!(wb.read_with(vcx, |wb, _| wb.format_cells.dialog.is_some()));
+    vcx.simulate_keystrokes("escape");
+    // A key no sequence has drops it, and is not typed into the cell.
+    vcx.simulate_keystrokes("alt-o q");
+    assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
+    vcx.simulate_keystrokes("e");
+    assert!(wb.read_with(vcx, |wb, _| wb.format_cells.dialog.is_none()));
+}
+
 /// The names of the actions `items` run, submenus included.
 fn names(items: &[MenuItem], path: &str, out: &mut Vec<(String, String)>) {
     for item in items {
@@ -586,4 +1057,42 @@ fn the_search_box_is_given_the_ribbons_commands_by_tab_and_group(cx: &mut TestAp
     assert!(all.len() > 200, "{}", all.len());
     // A contextual tab's commands come with the selection only.
     assert!(menus.iter().all(|m| !m.name.starts_with("Table Design")));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn keytips_work_while_a_cell_is_edited_and_leave_the_entry_going(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 2400.);
+    vcx.simulate_input("x");
+    vcx.run_until_parked();
+    let editing = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.state.editor().is_some())
+    };
+    assert!(editing(&wb, vcx));
+    // As in Excel, the badges show; those of what an entry rules out
+    // are dimmed.
+    vcx.simulate_keystrokes("f10 h");
+    let shown = wb.update_in(vcx, |wb, window, cx| wb.key_tip_badges(window, cx));
+    let enabled = |keys: &str| shown.iter().find(|b| b.0 == keys).map(|b| b.2);
+    assert_eq!(enabled("1"), Some(true));
+    assert_eq!(enabled("FF"), Some(true));
+    assert_eq!(enabled("W"), Some(false), "Wrap Text");
+    // Alt, H, 1 makes what is typed next bold, and the entry goes on.
+    vcx.simulate_keystrokes("1");
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(editing(&wb, vcx));
+    assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
+    vcx.simulate_input("y");
+    vcx.run_until_parked();
+    assert_eq!(
+        wb.read_with(vcx, |wb, _| wb
+            .state
+            .editor()
+            .map(|e| e.buffer.text().to_string())),
+        Some("xy".to_string())
+    );
+    // A tab can be changed meanwhile.
+    vcx.simulate_keystrokes("f10 n escape escape");
+    assert_eq!(all(Role::TabPanel)[0].label, "Insert");
+    assert!(editing(&wb, vcx));
 }

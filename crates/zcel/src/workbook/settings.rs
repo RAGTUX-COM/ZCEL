@@ -52,11 +52,21 @@ fn settings_file() -> Option<PathBuf> {
     config_dir().map(|d| d.join("settings.txt"))
 }
 
-/// The settings in `file` as (key, value) pairs, in file order.
+/// The settings in `file` as (key, value) pairs, in file order. A file
+/// edited by hand may start with a byte order mark or hold bytes that
+/// are no UTF-8 (a comment saved in the system's code page): the settings
+/// around them still count.
 fn read_settings(file: Option<PathBuf>) -> Vec<(String, String)> {
-    file.and_then(|f| std::fs::read_to_string(f).ok())
-        .map(|text| parse_settings(&text))
+    file.and_then(|f| std::fs::read(f).ok())
+        .map(|bytes| parse_settings(&decode(&bytes)))
         .unwrap_or_default()
+}
+
+/// The text of a line or a file of settings, without a byte order mark
+/// and with any byte that is no UTF-8 replaced.
+fn decode(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// The settings in `text` as (key, value) pairs, in order, skipping `#`
@@ -73,47 +83,70 @@ fn parse_settings(text: &str) -> Vec<(String, String)> {
 /// one, which is the one that counts) is replaced in place, or a line is
 /// appended when none does. Every other line, comments and blank lines
 /// included, is kept verbatim along with its line ending.
+#[cfg(test)]
 fn with_setting(text: &str, key: &str, value: &str) -> String {
-    let sets_key = |line: &str| {
+    String::from_utf8_lossy(&with_setting_in(text.as_bytes(), key, value)).into_owned()
+}
+
+/// [`with_setting`] on the bytes of a file: the lines kept are kept byte
+/// for byte, whatever their encoding.
+fn with_setting_in(bytes: &[u8], key: &str, value: &str) -> Vec<u8> {
+    let sets_key = |line: &[u8]| {
+        let line = decode(line);
         !line.trim_start().starts_with('#')
             && line.split_once('=').is_some_and(|(k, _)| k.trim() == key)
     };
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let lines: Vec<&[u8]> = bytes.split_inclusive(|b| *b == b'\n').collect();
     let new_line = format!("{key} = {value}");
     match lines.iter().rposition(|l| sets_key(l)) {
-        Some(i) => lines
-            .iter()
-            .enumerate()
-            .map(|(j, line)| {
+        Some(i) => {
+            let mut out = Vec::with_capacity(bytes.len() + new_line.len());
+            for (j, line) in lines.iter().enumerate() {
                 if j != i {
-                    return (*line).to_owned();
+                    out.extend_from_slice(line);
+                    continue;
                 }
-                let body = line.trim_end_matches(['\r', '\n']);
-                format!("{new_line}{}", &line[body.len()..])
-            })
-            .collect(),
-        None => {
-            let mut out = text.to_owned();
-            if !out.is_empty() && !out.ends_with('\n') {
-                out.push('\n');
+                let body = line
+                    .iter()
+                    .rposition(|b| !matches!(b, b'\r' | b'\n'))
+                    .map_or(0, |end| end + 1);
+                // A mark at the start of the file stays there.
+                if j == 0 && line.starts_with(b"\xEF\xBB\xBF") {
+                    out.extend_from_slice(b"\xEF\xBB\xBF");
+                }
+                out.extend_from_slice(new_line.as_bytes());
+                out.extend_from_slice(&line[body..]);
             }
-            out.push_str(&new_line);
-            out.push('\n');
+            out
+        }
+        None => {
+            let mut out = bytes.to_vec();
+            if !out.is_empty() && !out.ends_with(b"\n") {
+                out.push(b'\n');
+            }
+            out.extend_from_slice(new_line.as_bytes());
+            out.push(b'\n');
             out
         }
     }
 }
 
 /// Sets `key` to `value` in `file`, keeping the other lines as they are.
+/// A file that is there but cannot be read is left alone: writing would
+/// lose the settings in it.
 fn write_setting(file: Option<PathBuf>, key: &str, value: &str) {
     let Some(file) = file else {
         return;
     };
-    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let bytes = match std::fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(_) => return,
+    };
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(file, with_setting(&text, key, value));
+    let _ = std::fs::write(file, with_setting_in(&bytes, key, value));
 }
 
 /// How much of the ribbon the settings keep in the window: `ribbon =
@@ -596,5 +629,66 @@ other = x
             resolve_autosave(None, AutoRecover::default()),
             (Duration::from_secs(60), true)
         );
+    }
+
+    #[test]
+    fn a_hand_edited_file_keeps_its_other_settings() {
+        // A comment saved in the system's code page is no UTF-8, and
+        // Notepad may start the file with a byte order mark.
+        let text: &[u8] =
+            b"\xEF\xBB\xBFribbon = tabs-only\r\n# caf\xE9\r\nautorecover = off\r\nautorecover-minutes = 7\r\n";
+        let read = parse_settings(&decode(text));
+        assert_eq!(ribbon_mode_in(read.clone()), Mode::TabsOnly);
+        assert_eq!(
+            autorecover_in(read),
+            AutoRecover {
+                on: false,
+                minutes: 7
+            }
+        );
+        // Setting one replaces its line and keeps every other byte.
+        let out = with_setting_in(text, AUTORECOVER, "on");
+        assert_eq!(
+            out,
+            b"\xEF\xBB\xBFribbon = tabs-only\r\n# caf\xE9\r\nautorecover = on\r\nautorecover-minutes = 7\r\n"
+        );
+        // The first line's key is found past the mark, not set twice.
+        let out = with_setting_in(text, RIBBON, "always");
+        assert!(out.starts_with(b"\xEF\xBB\xBFribbon = always\r\n# caf\xE9"));
+        assert_eq!(
+            parse_settings(&decode(&out))
+                .iter()
+                .filter(|(k, _)| k == RIBBON)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_file_is_kept_or_left_alone_when_a_setting_is_written() {
+        let dir = std::env::temp_dir().join(format!("zcel-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A folder where the file would be: reading it fails, and so
+        // must writing over it.
+        let file = dir.join("settings.txt");
+        std::fs::create_dir_all(&file).unwrap();
+        write_setting(Some(file.clone()), AUTORECOVER, "off");
+        assert!(file.is_dir());
+        // One that is no UTF-8 is read and kept.
+        let latin = dir.join("latin.txt");
+        std::fs::write(&latin, b"# caf\xE9\nribbon = tabs-only\n").unwrap();
+        write_setting(Some(latin.clone()), AUTORECOVER, "off");
+        assert_eq!(
+            std::fs::read(&latin).unwrap(),
+            b"# caf\xE9\nribbon = tabs-only\nautorecover = off\n"
+        );
+        // A file that is not there yet is made.
+        let other = dir.join("other.txt");
+        write_setting(Some(other.clone()), AUTORECOVER, "off");
+        assert_eq!(
+            std::fs::read_to_string(&other).unwrap(),
+            "autorecover = off\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

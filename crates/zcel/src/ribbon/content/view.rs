@@ -116,7 +116,7 @@ pub const VIEW: Tab = Tab {
                     "view.window.arrange_all",
                     "Arrange All",
                     "A",
-                    Icon::None,
+                    fluent("window_multiple"),
                     Run::Missing,
                 )
                 .missing(),
@@ -173,7 +173,7 @@ pub const VIEW: Tab = Tab {
                     "view.window.view_side_by_side",
                     "View Side by Side",
                     "B",
-                    Icon::None,
+                    fluent("layout_column_two"),
                     Run::Missing,
                 )
                 .missing(),
@@ -181,7 +181,7 @@ pub const VIEW: Tab = Tab {
                     "view.window.synchronous_scrolling",
                     "Synchronous Scrolling",
                     "VS",
-                    Icon::None,
+                    fluent("arrow_sync"),
                     Run::Missing,
                 )
                 .missing(),
@@ -189,7 +189,7 @@ pub const VIEW: Tab = Tab {
                     "view.window.reset_window_position",
                     "Reset Window Position",
                     "T",
-                    Icon::None,
+                    fluent("arrow_reset"),
                     Run::Missing,
                 )
                 .missing(),

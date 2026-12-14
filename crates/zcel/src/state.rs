@@ -20,6 +20,7 @@ mod find;
 pub use find::Replaced;
 
 mod data;
+mod data_tables;
 
 use data::DataStep;
 pub use data::FilterKind;
@@ -138,6 +139,8 @@ struct Change {
     sparklines: Option<SparklineStep>,
     /// Pivot tables, to put back.
     pivots: Option<PivotStep>,
+    /// Data tables, to put back.
+    data_tables: Option<data_tables::DataTablesStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
     /// put back.
     size: Option<SizeStep>,
@@ -163,6 +166,7 @@ impl Change {
             drawings: None,
             sparklines: None,
             pivots: None,
+            data_tables: None,
             size: None,
             sheet: None,
             view,
@@ -472,6 +476,9 @@ pub struct GridState {
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
     refusals: u64,
+    /// The data tables as they were before a cut moved them, for the
+    /// step the cut is about to push.
+    moving_data_tables: Option<data_tables::DataTablesStep>,
     /// An editable range whose password the window should ask for, and
     /// what to do once it is given (see `protection.rs`).
     unlock_asked: Option<String>,
@@ -555,6 +562,7 @@ impl GridState {
             table_looks: Default::default(),
             refusal: None,
             refusals: 0,
+            moving_data_tables: None,
             unlock_asked: None,
             unlock_then: None,
         };
@@ -957,7 +965,11 @@ impl GridState {
 
     /// Records a step, keeping the last [`MAX_UNDO`]; a new step makes the
     /// undone ones unreachable.
-    fn push_change(&mut self, change: Change) {
+    fn push_change(&mut self, mut change: Change) {
+        // A cut that moved data tables: undoing its step puts them back.
+        if let Some(step) = self.moving_data_tables.take() {
+            change.data_tables.get_or_insert(step);
+        }
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
         if let Some(reason) = self.protection_refusal(&change) {
@@ -983,6 +995,12 @@ impl GridState {
         {
             let _ = self.revert(change);
             self.refuse("You can\u{2019}t change this part of a PivotTable");
+            return;
+        }
+        // A data table's results change all at once or not at all.
+        if let Err(e) = self.keep_data_tables_whole(&mut change) {
+            let _ = self.revert(change);
+            self.refuse(e.message());
             return;
         }
         self.undo.push(change);
@@ -1025,6 +1043,9 @@ impl GridState {
             let formula = self.input(block.start).unwrap_or_default();
             let formula = self.formula_locale.localize_input(&formula);
             return Cow::Owned(format!("{{{formula}}}"));
+        }
+        if let Some(table) = self.book.data_table_at(self.sheet, self.active) {
+            return Cow::Owned(data_tables::formula_text(table));
         }
         let input = self.input(self.active).unwrap_or_default();
         match self.formula_locale.localize_input(&input) {
@@ -2435,6 +2456,15 @@ impl GridState {
             self.error = Some("You can't change part of an array".into());
             return false;
         }
+        // Nor does one result of a data table.
+        if self.breaks_data_table(&text)
+            && let Some(editor) = &mut self.editor
+        {
+            editor.kind = EditKind::Edit;
+            editor.point = None;
+            self.error = Some(zcel_core::DataTableError::PartOfDataTable.message().into());
+            return false;
+        }
         // A pivot table's cells are its own to fill, but for an item's
         // label, which takes a name typed over it.
         let changes = self.input(self.active).unwrap_or_default() != text;
@@ -2773,6 +2803,7 @@ impl GridState {
         let drawings = change.drawings.map(|step| step.restore(&mut self.book));
         let sparklines = change.sparklines.map(|step| step.restore(&mut self.book));
         let pivots = change.pivots.map(|step| step.restore(&mut self.book));
+        let data_tables = change.data_tables.map(|step| step.restore(&mut self.book));
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
@@ -2804,6 +2835,7 @@ impl GridState {
             drawings,
             sparklines,
             pivots,
+            data_tables,
             size,
             sheet: sheet_step,
             view,

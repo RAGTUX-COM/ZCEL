@@ -47,6 +47,8 @@ try {
     $env:ZCEL_ORACLE_DIR = $Out
     cargo test --locked -q -p zcel_io --test excel_oracle -- --ignored write_files_for_excel
     if ($LASTEXITCODE) { throw 'write_files_for_excel failed' }
+    cargo test --locked -q -p zcel_io --test structure -- --ignored write_files_for_excel
+    if ($LASTEXITCODE) { throw 'write_files_for_excel (structure) failed' }
     cargo test --locked -q -p zcel --bin zcel -- --ignored write_table_files_for_excel
     if ($LASTEXITCODE) { throw 'write_table_files_for_excel failed' }
     cargo test --locked -q -p zcel --bin zcel -- --ignored write_insert_cells_files_for_excel

@@ -157,9 +157,9 @@ fn data_tables_match_excel() {
                     "manual" => (false, false),
                     other => panic!("mode {other}"),
                 };
-                book.set_data_tables_on_request(on_request);
                 book.set_calc_settings(CalcSettings {
                     automatic,
+                    tables_on_request: on_request,
                     ..book.calc_settings()
                 });
             }

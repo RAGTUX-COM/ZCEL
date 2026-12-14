@@ -117,6 +117,10 @@ pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before an
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
+pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
+pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel
+pwsh tools/oracle/windows/check-data-table.ps1 saved.xlsx  # are zcel's saved data tables still tables, and recalculated?
+pwsh tools/oracle/windows/make-advanced-filter.ps1 [-Check saved.xlsx]  # an advanced filter; can Excel clear it in zcel's save?
 pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
 pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Delete Cells, insert-cells-*.xlsx
@@ -125,6 +129,7 @@ pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups
 pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc]  # pivot filters on several items, Show Values As, groups, calculated fields
 pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
+pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-formats.xlsx: named styles, rarer formats, gradients, [DBNum], checkboxes
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing

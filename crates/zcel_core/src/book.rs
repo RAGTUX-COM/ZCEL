@@ -24,10 +24,12 @@ mod tables;
 mod trace;
 pub use styles::StyleEdit;
 
+mod advanced_filter;
 mod calc;
 mod cells;
 mod conditional;
 mod copies;
+mod data_table_calc;
 mod data_tables;
 mod deps;
 use deps::{FastMap, FastSet};
@@ -44,6 +46,7 @@ mod load;
 mod merges;
 mod names;
 mod notes;
+mod outline;
 mod pivot_calc;
 mod pivot_formats;
 mod pivot_groups;
@@ -62,9 +65,11 @@ mod spill;
 mod validation;
 mod views;
 
+pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
-pub use data_tables::{DataTable, DataTableEdit, DataTableError};
+pub use data_table_calc::{DataTableEdit, MakeDataTableError};
+pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
@@ -82,6 +87,7 @@ pub use notes::{
     BoxCorner, CommentMeta, Mention, NO_PROVIDER, Note, NoteBox, NoteSnapshot, Person, Reply,
     comment_time_now, comment_time_shown, new_comment_id,
 };
+pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
@@ -321,6 +327,8 @@ struct Grid {
     /// `protection.rs`).
     protection: Option<protection::SheetProtection>,
     protected_ranges: Vec<protection::ProtectedRange>,
+    data_tables: Vec<data_tables::DataTable>,
+    advanced_filter: Option<advanced_filter::AdvancedFilter>,
     /// Number formats applied to ranges, later layers on top.
     formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
@@ -348,6 +356,8 @@ struct Grid {
     hidden_rows: BTreeSet<u32>,
     /// Columns that take no space on screen.
     hidden_cols: BTreeSet<u32>,
+    /// The groups of rows and of columns (see `outline.rs`).
+    outline: outline::Outline,
     filter: Option<AutoFilter>,
     frozen: Frozen,
     /// The sheet draws no gridlines (`showGridLines="0"`).
@@ -359,9 +369,6 @@ struct Grid {
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.
     merges: Indexed<CellRange>,
-    /// Data tables, whose result cells never overlap (see
-    /// `data_tables.rs`).
-    data_tables: Vec<DataTable>,
     /// Hyperlinks and the cells each covers, which never overlap.
     links: Indexed<(CellRange, Hyperlink)>,
     /// Notes, by the cell they sit on.
@@ -512,6 +519,7 @@ struct Layout {
     row_heights: BTreeMap<u32, RowHeight>,
     hidden_rows: BTreeSet<u32>,
     hidden_cols: BTreeSet<u32>,
+    outline: outline::Outline,
     filter: Option<AutoFilter>,
     frozen: Frozen,
     merges: Indexed<CellRange>,
@@ -520,7 +528,8 @@ struct Layout {
     conditional: Indexed<ConditionalRule>,
     page: Option<Box<crate::print::PageSetup>>,
     protected_ranges: Vec<protection::ProtectedRange>,
-    data_tables: Vec<DataTable>,
+    data_tables: Vec<data_tables::DataTable>,
+    advanced_filter: Option<advanced_filter::AdvancedFilter>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -1542,7 +1551,9 @@ impl Book {
         let grid = self.grid(sheet)?;
         let applied = grid.formats.last_at(at).map(|(_, f)| f);
         match applied.or_else(|| grid.cell_formats.get(&at)) {
-            Some(f) if f.is_general() => None,
+            // General itself: a format that only shows as General (see
+            // `NumberFormat::is_plain_general`) is the cell's format.
+            Some(f) if f.is_plain_general() => None,
             Some(f) => Some(f),
             None => grid.cells.get(&at)?.implicit.as_ref(),
         }
@@ -1797,6 +1808,7 @@ impl Book {
             return Err(LinesError::OutOfRange);
         }
         let grid = self.grid(sheet).ok_or(LinesError::NoSuchSheet)?;
+        data_tables::check_lines(grid, &edit)?;
         if edit.insert {
             let room = edit.axis.size() - edit.count;
             let last = match edit.axis {
@@ -1806,9 +1818,6 @@ impl Book {
             if last.is_some_and(|line| line >= room) {
                 return Err(LinesError::WouldPushOff(edit.axis));
             }
-        }
-        if !self.check_lines_in_data_tables(sheet, &edit) {
-            return Err(LinesError::PartOfDataTable);
         }
         let layout = Layout {
             formats: grid.formats.clone(),
@@ -1821,6 +1830,7 @@ impl Book {
             row_heights: grid.row_heights.clone(),
             hidden_rows: grid.hidden_rows.clone(),
             hidden_cols: grid.hidden_cols.clone(),
+            outline: grid.outline.clone(),
             filter: grid.filter.clone(),
             frozen: grid.frozen,
             merges: grid.merges.clone(),
@@ -1830,6 +1840,7 @@ impl Book {
             page: grid.page.clone(),
             protected_ranges: grid.protected_ranges.clone(),
             data_tables: grid.data_tables.clone(),
+            advanced_filter: grid.advanced_filter,
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -1842,7 +1853,6 @@ impl Book {
         self.edit_lines_in_sparklines(sheet, &edit);
         let pivots = self.pivot_snapshot();
         self.edit_lines_in_pivots(sheet, &edit);
-        self.edit_lines_in_data_tables(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         touched.extend(self.name_table_headers(sheet, headers));
         // Formulas that moved, or read names that moved, follow the names.
@@ -1897,6 +1907,7 @@ impl Book {
             grid.row_heights = layout.row_heights;
             grid.hidden_rows = layout.hidden_rows;
             grid.hidden_cols = layout.hidden_cols;
+            grid.outline = layout.outline;
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
             grid.merges = layout.merges;
@@ -1906,6 +1917,7 @@ impl Book {
             grid.page = layout.page;
             grid.protected_ranges = layout.protected_ranges;
             grid.data_tables = layout.data_tables;
+            grid.advanced_filter = layout.advanced_filter;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2002,6 +2014,9 @@ impl Book {
                 }
             }
             hidden::shift_lines(grid, &edit);
+            outline::shift_lines(grid, &edit);
+            data_tables::shift_lines(grid, &edit);
+            advanced_filter::shift_lines(grid, &edit);
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);
             merges::shift_lines(grid, &edit);

@@ -20,6 +20,10 @@ pub struct CalcSettings {
     /// Recalculate on every change; otherwise only on request, with the
     /// cell just entered computed on its own.
     pub automatic: bool,
+    /// With `automatic`, leave data tables for a request: Excel's
+    /// "Automatic except for data tables", which are computed by
+    /// [`Book::calculate_now`] and the like.
+    pub tables_on_request: bool,
     /// Resolve circular references by going round them, up to
     /// `max_iterations` times or until no value changes by more than
     /// `max_change`. Otherwise the cells on a cycle show 0 and are listed
@@ -33,6 +37,7 @@ impl Default for CalcSettings {
     fn default() -> Self {
         Self {
             automatic: true,
+            tables_on_request: false,
             iterative: false,
             max_iterations: 100,
             max_change: 0.001,
@@ -164,7 +169,8 @@ impl Book {
     pub fn set_calc_settings(&mut self, settings: CalcSettings) {
         let before = self.settings;
         self.settings = settings;
-        if settings.automatic && !before.automatic {
+        let tables_waited = before.tables_on_request && !settings.tables_on_request;
+        if settings.automatic && (!before.automatic || tables_waited) {
             self.calculate_now();
         }
         let iteration_changed = settings.iterative != before.iterative
@@ -352,7 +358,7 @@ impl Book {
                             }
                         }
                     } else if self.is_data_table_anchor(cell) {
-                        if self.calc.tables_on_request && !self.calc.tables_now {
+                        if self.settings.tables_on_request && !self.calc.tables_now {
                             self.calc.pending.insert(cell);
                         } else {
                             self.compute_data_table(cell);
@@ -389,7 +395,7 @@ impl Book {
                 // results) is worked out once from what is there.
                 for &cell in &cycle {
                     if self.is_data_table_anchor(cell)
-                        && (!self.calc.tables_on_request || self.calc.tables_now)
+                        && (!self.settings.tables_on_request || self.calc.tables_now)
                     {
                         self.compute_data_table(cell);
                     }
@@ -658,11 +664,8 @@ pub(super) struct Calc {
     arrays: HashSet<Addr>,
     /// Where array results spill.
     pub spills: Spills,
-    /// Data tables are left out of automatic calculation: Excel's
-    /// "Automatic except for data tables".
-    pub tables_on_request: bool,
     /// A calculation somebody asked for is running, which computes data
-    /// tables whatever `tables_on_request` says.
+    /// tables whatever the settings' `tables_on_request` says.
     pub tables_now: bool,
 }
 

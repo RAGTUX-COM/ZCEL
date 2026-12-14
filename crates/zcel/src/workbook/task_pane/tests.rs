@@ -345,3 +345,87 @@ fn a_reply_typed_in_a_card_is_one_undo_step(cx: &mut TestAppContext) {
         Role::Label
     );
 }
+
+#[gpui::test]
+fn a_pane_that_loses_the_keyboard_gives_up_its_ring_in_that_frame(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    comment(&wb, vcx);
+    vcx.dispatch_action(ShowComments);
+    vcx.run_until_parked();
+    assert!(find(Role::Button, "New Comment").current);
+    // A click on a cell or a sheet tab gives the grid the keyboard. The
+    // frame drawn next has one current part, the grid's cell: a ring
+    // left on the pane as well would have two claim the screen reader's
+    // focus, which GPUI's debug builds stop on.
+    wb.update_in(vcx, |wb, window, cx| {
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(!in_pane(&wb, vcx));
+    assert!(seen::last_frame().iter().all(|a| !a.current));
+}
+
+#[gpui::test]
+fn a_screen_reader_moving_to_a_pane_control_gives_the_pane_the_keyboard(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    comment(&wb, vcx);
+    vcx.dispatch_action(ShowComments);
+    vcx.run_until_parked();
+    // The keyboard goes back to the grid, the pane still open.
+    wb.update_in(vcx, |wb, window, cx| {
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(!in_pane(&wb, vcx));
+    // UI Automation's SetFocus on a button of the pane (Narrator's
+    // cursor, or a tool that sets the focus before it invokes) puts the
+    // ring there; the keyboard follows it into the pane rather than
+    // staying in the grid, where both would claim the screen reader's
+    // focus.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.focus_stop_by_id(&ElementId::from("comments-new"), window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(in_pane(&wb, vcx));
+    assert!(find(Role::Button, "New Comment").current);
+    let currents = seen::last_frame().iter().filter(|a| a.current).count();
+    assert_eq!(currents, 1);
+}
+
+#[gpui::test]
+fn a_click_on_the_grid_leaves_the_keys_with_pivottable_fields(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    wb.update_in(vcx, |wb, window, cx| {
+        let rows = [["Region", "Amount"], ["North", "10"], ["South", "5"]];
+        let state = &mut wb.state;
+        for (r, line) in rows.iter().enumerate() {
+            for (c, text) in line.iter().enumerate() {
+                state.select(CellRef::new(r as u32, c as u32), false);
+                state.type_text(text);
+                state.commit();
+            }
+        }
+        state.select(CellRef::new(1, 0), false);
+        state.insert_pivot_table().unwrap();
+        wb.open_pivot_fields(window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(wb.read_with(vcx, |wb, _| wb.pivot_fields_docked()));
+    assert!(in_pane(&wb, vcx));
+    // A press on the grid gives it the focus (its cells refuse the
+    // selection while the fields are arranged).
+    wb.update_in(vcx, |wb, window, cx| {
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // The keys stay with the fields: Escape cancels them.
+    assert!(in_pane(&wb, vcx));
+    vcx.simulate_keystrokes("escape");
+    assert!(!wb.read_with(vcx, |wb, _| wb.pivot_fields_docked()));
+}

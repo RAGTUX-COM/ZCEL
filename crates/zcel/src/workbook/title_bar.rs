@@ -389,6 +389,53 @@ impl Workbook {
         layout(width, lead, trail, has_icon, title_w)
     }
 
+    /// The Quick Access buttons, left to right, each with its left edge,
+    /// top and side in the window and whether it can be pressed: the
+    /// ribbon's KeyTips number them from 1, as Excel's do. None where the
+    /// system draws the title bar.
+    pub(super) fn quick_access(
+        &self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Vec<(Control, (f32, f32, f32), bool)> {
+        if self.title_bar.chrome == Chrome::System {
+            return Vec::new();
+        }
+        let lay = self.title_layout(window, cx);
+        let top = (self.title_bar_height() + EDGE_H - QUICK_BUTTON) / 2.;
+        [Control::Save, Control::Undo, Control::Redo]
+            .into_iter()
+            .enumerate()
+            .map(|(i, control)| {
+                let x = lay.quick + i as f32 * (QUICK_BUTTON + QUICK_GAP);
+                (
+                    control,
+                    (x, top, QUICK_BUTTON),
+                    self.control_enabled(control),
+                )
+            })
+            .collect()
+    }
+
+    /// Presses a Quick Access button, as a click on it does.
+    pub(super) fn press_quick(
+        &mut self,
+        control: Control,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.control_enabled(control) {
+            return;
+        }
+        window.focus(&self.focus, cx);
+        match control {
+            Control::Save => window.dispatch_action(Box::new(Save), cx),
+            Control::Undo => window.dispatch_action(Box::new(Undo), cx),
+            Control::Redo => window.dispatch_action(Box::new(Redo), cx),
+            _ => {}
+        }
+    }
+
     /// One of the Quick Access buttons: `action` is what it runs, as its
     /// menu item and its shortcut do.
     fn quick_button(
@@ -409,8 +456,14 @@ impl Workbook {
             window.focus(&this.focus, cx);
             window.dispatch_action(Box::new(action.clone()), cx);
         });
+        // The ribbon's KeyTips number the buttons from 1 (`quick_access`).
+        let key = match control {
+            Control::Save => "Alt, 1",
+            Control::Undo => "Alt, 2",
+            _ => "Alt, 3",
+        };
         let button = BarButton::new(
-            Access::new(Role::Button, name),
+            Access::new(Role::Button, name).access_key(Some(key)),
             (QUICK_BUTTON, QUICK_BUTTON),
         )
         .enabled(enabled)

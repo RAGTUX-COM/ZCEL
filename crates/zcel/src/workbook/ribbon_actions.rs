@@ -16,6 +16,7 @@ pub use super::charts::{
     EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
     InsertScatterChart,
 };
+pub use super::clipboard::PasteSpecialDialog;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,
@@ -26,6 +27,7 @@ pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
+pub use super::options::OpenOptions;
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
 };

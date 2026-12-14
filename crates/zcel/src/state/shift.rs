@@ -86,6 +86,9 @@ impl GridState {
             tables,
             ..
         } = plan;
+        self.book
+            .check_data_table_shift(sheet, (!insert).then_some(band), block)
+            .map_err(|e| e.message())?;
         let undo_len = self.undo_len();
         let kept = (self.anchor, self.extent, self.active, self.tab_origin);
         // Everything the plan replaces, as it was, in the first step: undo
@@ -115,13 +118,18 @@ impl GridState {
                 .collect();
             self.book.set_merges(sheet, staying);
         }
+        let data_tables = (!self.book.data_tables(sheet).is_empty())
+            .then(|| super::data_tables::DataTablesStep::capture(&self.book, sheet));
         self.push_change(Change {
             formats: Some(FormatStep::Layers(layers)),
             validation: Some(rules),
             data: Some(DataStep::Tables(Box::new(before))),
+            data_tables,
             ..Change::at(view)
         });
         if !insert {
+            // A data table reading a deleted cell is left without it.
+            self.book.delete_data_table_inputs(sheet, band);
             // The deleted cells go with their notes and sparklines.
             let edits = self
                 .book

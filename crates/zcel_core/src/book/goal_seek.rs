@@ -344,7 +344,7 @@ impl Book {
         };
         let mut scratch = self.clone();
         scratch.settings.automatic = true;
-        scratch.calc.tables_on_request = false;
+        scratch.settings.tables_on_request = false;
         let mut f = |x: f64| {
             scratch.store_number(changing, x);
             scratch.recalculate(&[changing]);

@@ -34,6 +34,7 @@ and their files can rely on.
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
     `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`, `ZCEL_RIBBON_TAB`,
+    `ZCEL_RIBBON_KEYTIPS`, `ZCEL_RIBBON_CONTEXTS`,
     `ZCEL_PIVOT_FILE`) may change at any time.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
@@ -84,6 +85,31 @@ ordinary code changes meet the optimised build before a tag.
   refuses: changing part of it, an input cell inside it, lines
   inserted through it. Checked against twelve workbooks built by
   Excel. No command makes one yet.
+- Data tables are kept. A What-If data table used to come back from a
+  save as plain numbers; it is now read and written back, with its
+  input cells following inserted and moved cells, and Excel
+  recalculates it as before. As Excel does, zcel refuses changes to part of a table ("Can't change part of
+  a data table."). The "automatic except for data tables" calculation
+  mode is kept too.
+- An advanced filter is kept. A list filtered in place by Excel's
+  Advanced Filter came back with its rows hidden and no way to clear the
+  filter in Excel; the filtered list and the sheet's filter mode are now
+  written back.
+- Row and column groups are kept. A workbook's groups (Data > Group in
+  Excel) used to lose their levels and collapsed marks on a save; they
+  are now read, moved with inserted, deleted and sorted rows and
+  columns as Excel moves them, and written back, with summary rows
+  above or below. The engine can group, ungroup, show and hide detail,
+  show levels and clear the outline; the outline bar and the Group
+  commands come later.
+- The grid draws five cell formats it showed plain: Center Across
+  Selection (text centred over the cell and the empty cells after it
+  that have the alignment), Fill alignment (the text repeated across
+  the cell), single and double accounting underlines (lower than a
+  plain underline, and across the whole cell under text), cells in
+  superscript or subscript, and gradient fills, linear at any angle or
+  from a rectangle. A right-to-left or left-to-right reading order is
+  kept in the file, not drawn.
 - The backstage view. File covers the window below the title bar with
   Excel's navigation at the left and a page beside it: Home (a blank
   workbook and the recent files), New, Open (the recent files, and
@@ -139,6 +165,30 @@ ordinary code changes meet the optimised build before a tag.
   go to the ends, Enter or Space presses, Down opens a menu and Escape
   goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
   Alt+M, Alt+A, Alt+R, Alt+W) goes to that tab and Alt+F opens File.
+- KeyTips, as in Excel for Windows. Alt or F10 shows a badge on File,
+  on each tab and on Save, Undo and Redo in the title bar (1, 2, 3); a
+  tab's letter shows the badges of its commands, so Alt, H, 1 is Bold
+  and Alt, H, F, S goes to the Font Size box. Escape steps back, an
+  arrow key leaves the badges for the keyboard's own moves, a folded
+  group's keys open it, and a menu opened this way takes its
+  underlined letters. Alt, F opens the File view with a letter on
+  each of its items (Alt, F, A is Save As). It works while a cell is
+  being edited. Alt+E,
+  Alt+D, Alt+I, Alt+O and Alt+T still begin the key sequences of
+  Excel 2003's menus (Alt+E, S is Paste Special). Not on macOS.
+- Contextual tabs follow Excel's rules: a table, chart, PivotTable,
+  picture or sparkline just made, or a chart or picture
+  double-clicked, selects its tab; selecting one only offers the tab;
+  and when the selected contextual tab goes, Home is selected.
+- The ribbon's Font, Font Size and Number Format boxes can be typed
+  in; the Font box completes a font's name as it is typed.
+- Font Color, Fill Color and Borders apply what was last chosen from
+  their menus.
+- Table Design and Sparkline show a row of styles in the ribbon; a
+  press applies one.
+- When the window is too narrow for the ribbon's folded groups, they
+  scroll under an arrow at each end.
+- Icons for 25 ribbon commands that showed two letters.
   Screen readers get every tab, group and control with its role, name,
   state, shortcut and access keys.
 - Clear Validation is in Data > Data Validation's menu, Open Link and
@@ -420,6 +470,46 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A `settings.txt` edited by hand keeps its settings: a byte that is no
+  UTF-8 (a comment saved in the system's code page) made zcel read the
+  file as empty, and the next setting chosen wrote it again with that
+  one line; a byte order mark hid the first setting and made it twice.
+- Turning AutoRecover off writes no further recovery copy; one more was
+  written at the end of the interval already running.
+- A file of the backstage's recent list that a window has open brings
+  that window forward rather than opening a second copy of the file.
+- Save As from a macro-enabled workbook to a type without macros asks
+  before it leaves them behind, as Excel does. Save on the Save As page
+  waits while the workbook is being read or saved, and its messages are
+  read by a screen reader.
+- F12 is Save As.
+- The keyboard stays where the screen shows it: with the backstage view
+  after a button of the title bar, with PivotTable Fields after a click
+  on the grid behind it, and in a task pane a screen reader moves into.
+  Back and Escape wait while Page Setup, opened from the Print page, is
+  over the view. Debug builds stopped on some of these ("active
+  descendant claimed by multiple nodes").
+- A run of characters with an accounting underline keeps it as the
+  run's own underline: it was read as a plain single or double one with
+  the file's kind held aside, so taking the underline off, or changing
+  it, did not last through a save.
+- A named cell style with a number format of its own keeps that format
+  when the workbook is saved into its file, whichever numbers the file
+  and the save give their formats (found by the format's code where the
+  styles are carried over, not repaired afterwards).
+- A cell keeps its named style (Good, Heading 1, one of your own)
+  through a load and save, with the formatting changed over it; it was
+  saved in the Normal style with the look as direct formatting, so
+  Excel's Cell Styles no longer showed or changed it.
+- Center Across Selection, Fill alignment, reading order, accounting
+  underlines, superscript and subscript on a whole cell and gradient
+  fills are saved as they were; a save made them Center, General, no
+  order, plain underlines, level text and no fill.
+- A cell that is a checkbox in Excel (Insert > Checkbox) is still one
+  after a save; it became a plain TRUE or FALSE.
+- Number formats that are General with a prefix, such as
+  `[DBNum1][$-411]General` (East Asian numerals) and `[$-412]General`,
+  are saved; the cells became General.
 - The cells' context menu's Format submenu started with a separator
   line.
 - A click outside a dialog, on the grid or the title bar, closed it;

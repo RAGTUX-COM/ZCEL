@@ -30,9 +30,66 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
   dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
   refused.
+- **Named cell styles.** A cell keeps its style (Good, Heading 1, one of
+  your own) through a load and save, with what was changed over it, but
+  only into a file that has the style: a styled cell pasted into another
+  workbook, or saved into a new file with no original behind it, keeps
+  its look and is written in the Normal style. No command lists, applies
+  or edits styles. A style's tint is kept to a millionth.
+- **Cell checkboxes.** A cell made a checkbox by Insert > Checkbox in
+  Excel stays one through a save, but shows TRUE or FALSE, not a box,
+  and no command makes one. Any `xfComplement` of a cell format is read
+  as a checkbox, the only kind Excel writes.
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
+- **Row and column groups** (Data > Group) are kept through a save:
+  each row's and column's level, the collapsed marks, the hidden lines
+  and the side the summary lines are on. They move with inserted and
+  deleted rows and columns, a sort moves each outermost group with its
+  summary row as Excel's does, and a copied sheet takes them along. The
+  engine has Group, Ungroup, Show Detail, Hide Detail, Clear Outline and
+  the level buttons' effect, each checked against Excel, but the window
+  has no outline bar and no Group commands yet, so a collapsed group is
+  opened by selecting across it and choosing Unhide. Hiding or showing
+  rows by hand in the window does not update the collapsed marks (Excel
+  marks a group collapsed when its last row is hidden), which changes
+  only which of plus and minus Excel shows. zcel's marks differ from
+  Excel's in three cases: a sort moves a mark with its row, where Excel
+  leaves it on the row number; after a row is inserted into a collapsed
+  group, Excel marks some of the hidden groups inside it and zcel does
+  not; and Excel leaves one column unmarked after showing level 1 and
+  then level 2. The levels and hidden lines agree in all of them. Auto
+  Outline, Subtotal, the outline's automatic styles (`applyStyles`) and
+  the "show outline symbols" setting are not modelled; the last two are
+  kept from the file.
+- **Data tables** (Data > What-If Analysis > Data Table) are kept
+  through a save and computed: a table's results show the values the
+  file had until something they depend on changes or a calculation is
+  asked for, and follow such changes from then on. A table that reads
+  another table's results is computed after it; Excel computes tables
+  in an order of its own and can show the other table's earlier values
+  until the next recalculation. Excel recomputes every data table at
+  every recalculation; zcel recomputes one when something it reads has
+  changed, which shows only with volatile functions inside a table. A
+  table whose input cell was deleted keeps the results it had. As in
+  Excel, a table's results change
+  only all at once: typing into one, clearing, pasting over or sorting
+  some of them, and inserting or deleting rows, columns or cells through
+  a table are refused ("Can't change part of a data table."), writing
+  over all the results ends the table, and a cut moves a table only
+  together with the row above it and the column to its left. Differences
+  from Excel: zcel refuses to cut a table or one of its input cells to
+  another sheet; there is no Data Table dialog, so a table cannot be made
+  or its input cells changed; and "Automatic except for data tables" is
+  kept through a save but cannot be chosen.
+- **Advanced filters** (Data > Advanced) are kept, not run: a list
+  Excel filtered in place comes back filtered, with the rows hidden, and
+  Excel can clear it. zcel has no command that clears or reruns it yet;
+  select across the hidden rows and choose Unhide. The criteria and
+  copy-to ranges Excel remembers (`_xlnm.Criteria`, `_xlnm.Extract`)
+  stay only when saving into the file they came from and do not follow
+  inserted or deleted rows.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -115,18 +172,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a solution that zcel can run out of tries before. The texts of
   Excel's Goal Seek messages are written from memory, not read from
   Excel.
-- **Data tables** are computed by the engine but no command makes one
-  yet, and a file's tables are not handed to the engine until the
-  reader does it, so they still show their saved values. A table that
-  reads another table's results is computed after it; Excel computes
-  tables in an order of its own and can show the other table's earlier
-  values until the next recalculation. Excel recomputes every data
-  table at every recalculation; zcel recomputes one when something it
-  reads has changed, which shows only with volatile functions inside a
-  table. Deleting the lines of an input cell removes the table and
-  keeps its values, where Excel keeps a table with a `#REF!` input.
-  Cutting, sorting, filling and inserting cells are not yet refused
-  over part of a table.
 - **Functions.** See [functions.md](functions.md) for the supported list.
 - **GROUPBY and PIVOTBY.** Checked against 84 formulas computed by Excel
   365 (header rows, labels, totals, empty cells, several column fields,
@@ -230,7 +275,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   taller than Excel's.
 - **Text drawing.** Rotated text is kept but drawn level. Justified and
   distributed text is not spread to both edges. A double underline is drawn
-  as one thick line. Show Formulas does not widen columns.
+  as one thick line. Show Formulas does not widen columns. A reading
+  order (right-to-left or left-to-right) is kept but not drawn: text
+  runs as its characters say. An accounting underline is drawn low and
+  across the cell only under one line of plain text or a number; under
+  wrapped, shrunk or merged text, text in runs and text that runs over
+  the next cell it is a plain underline, and it does not make its row
+  taller as Excel's does. Fill alignment repeats the text in the same
+  cells and shows it once in the others. Center Across Selection does
+  not centre wrapped or shrunk text over its cells. A superscript or
+  subscript cell shows a number too wide for it whole, not as `###`. A
+  gradient fill from a rectangle, or at a slant, is painted in bands a
+  pixel wide, at most 128 of them.
 - **Table headers.** Header text is not kept clear of the filter buttons,
   so right-aligned or long headers run under them.
 - **Formatting gaps.** No menu sets pattern fills or diagonal borders, and
@@ -360,7 +416,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   three properties, not Excel's Check for Issues, Version History or
   the editable properties. The arrows move over the navigation and
   Enter shows a page, where Excel shows it as the ring arrives. The
-  view starts under the title bar, which keeps its search box.
+  view starts under the title bar, which keeps its search box. A file
+  the recent list names is not opened twice, but one opened through
+  Browse, the command line or Explorer is, when a window has it open
+  already. In a small window the Save As form does not scroll
+  sideways and the navigation does not scroll, so part of them can be
+  out of reach.
 - **Printing from the backstage.** The Print page leaves copies, the
   choice of printer, a range of pages, two-sided printing and
   collation to the system's print dialog and shows them disabled. Its
@@ -383,27 +444,49 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Chart). A pane cannot be undocked, moved to the left or closed from
   a Task Pane Options menu, which is not there; its least width and
   the sheet's are zcel's own numbers.
-- **The ribbon.** File opens the backstage view. There are no KeyTips: Alt with a
-  letter goes to the tab with that letter, and from there the arrows
-  and Tab reach the commands, but Alt, H, 1 does not run Bold. The
-  contextual tabs appear with the selection and go with it, falling
-  back to Home; Excel's rules for which tab comes back, and its switch
-  to the new tab after a table or chart is inserted, are not built.
-  The Font, Font Size and Number Format boxes open their lists and
-  take no typing. Galleries (Cell Styles, the table, PivotTable, chart
-  and sparkline styles) are a button that opens the dialog or menu
-  zcel has, without previews in the ribbon. Font Color and Fill Color
-  apply one fixed colour from the button (red, yellow) where Excel
-  applies the last one chosen. A command without an icon of its own
-  shows its label alone, or its first two letters where Excel shows
-  only an icon. When the window is too narrow even for every group
-  folded, the groups are cut off at the right; Excel shows scroll
-  arrows. Full-screen mode hides the ribbon and makes the window full
-  screen; the status bar and formula bar stay, and the three dots
-  Excel shows at the top are a thin line (F6, F10 or Alt shows the
-  ribbon). Hide Quick Access Toolbar is not in Ribbon Display Options,
-  zcel having no such toolbar. Not checked: Narrator, NVDA and Orca on
-  the ribbon, and the ribbon on macOS and Linux.
+- **The ribbon.** KeyTips: the title bar's badges
+  are those of Save, Undo and Redo (1, 2, 3; Excel numbers AutoSave
+  first and has badges on the search box and the file name too);
+  Ribbon Display Options has its badge (Z R) among a tab's commands,
+  where its button is. A menu opened by a KeyTip underlines its own
+  access letters where Excel puts further badges on the items, so the
+  keys after Alt, H, B are not Excel's. Of the Excel 2003 menu
+  sequences zcel takes those of commands it has (Alt+E, S; Alt+D, S;
+  Alt+D, F, F; Alt+I, R; Alt+O, E; Alt+T, O and their like); Alt+V, Z
+  is not among them, zcel having no Zoom dialog. While a cell is edited zcel leaves
+  Cut, Copy, Paste and the font commands enabled; Excel also leaves
+  Format, AutoSum, Clear, Find & Select, Sheet Options and, in a
+  formula, the function library. There are no KeyTips on macOS. The
+  badge is the one of Excel's light theme in both themes. Contextual
+  tabs: a picture inserted selects Picture Format, which was not
+  tried in Excel. The Font box takes any name typed, installed or
+  not, and completes the first font that begins so; what Excel does
+  with a name it does not know was not tried. Table Design's and Sparkline's galleries show
+  one row of styles and no scroll buttons; Cell Styles and the chart
+  styles are a button that opens what zcel has, without previews. The
+  colours Font Color, Fill Color and Borders repeat are each window's
+  (in Excel all its windows share them) and are not kept between
+  runs. The Font Size box takes whole and half sizes and refuses
+  others in silence; Excel takes 10.2 and says "Font size must be
+  between 1 and 409 points." The Number Format box applies a format
+  code typed into it, which Excel's did not when tried. With the
+  keyboard on the band, Left, Right and Tab go along the controls in
+  the model's order, Up goes to the tab and Down opens a menu or
+  list; in Excel the four arrows move by rows and columns, Down and
+  Up step a combo box through its list, and Alt+Down opens. Twenty-five commands show a Fluent
+  icon standing in for one still to be drawn, and a command zcel
+  lacks may show its label alone. When the window is too narrow even
+  for every group folded, the band scrolls under an arrow at each
+  end; the arrows were not compared with Excel's. Full-screen mode
+  hides the ribbon and makes the window full screen; the status bar
+  and formula bar stay, and the three dots Excel shows at the top are
+  a thin line (F6, F10 or Alt shows the ribbon). Hide Quick Access
+  Toolbar is not in Ribbon Display Options. To a screen reader a
+  split button is a group holding its two halves and a gallery a
+  list; access keys and shortcuts do not reach UI Automation (an
+  accesskit limit); the styles a gallery shows in the band are not
+  keyboard stops. Not checked: Narrator, NVDA and Orca on the ribbon,
+  and the ribbon on macOS and Linux.
 - **Menus.** The in-window menu bar is drawn only when `ZCEL_MENU_BAR`
   is set. Its keyboard handling (Alt, F10, access letters, arrows) is
   tested on its state, not by keys pressed in a window.
@@ -663,6 +746,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - Rich text prints as one run. There is no complex-script shaping or
   right-to-left text. CFF-outline fonts are passed over for TrueType ones.
 - Rotated text is level in the print preview, though turned in the PDF.
+- Center Across Selection prints centred in its own cell, Fill alignment
+  prints the text once, accounting underlines print as plain ones, a
+  superscript or subscript cell prints level at full size, and a
+  gradient fill is not printed.
 - Dates in headers and footers print as `yyyy-mm-dd`.
 - Columns print at Windows Excel's widths, so page breaks can differ
   somewhat from Excel for Mac.

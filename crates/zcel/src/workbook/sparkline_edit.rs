@@ -320,6 +320,43 @@ impl Workbook {
         cx.notify();
     }
 
+    /// The bars the style gallery draws for style `index`, and whether
+    /// the selected sparklines have that style: for the ribbon's gallery.
+    pub(super) fn sparkline_style_bars(&self, index: usize) -> Option<(Div, bool)> {
+        let style = SPARKLINE_STYLES.get(index)?;
+        let theme = self.state.book.theme_colors();
+        let colors_of = style.apply(SparklineColors::default(), &theme);
+        let chosen = self.state.selected_sparkline_group().is_some_and(|g| {
+            SparklineColors {
+                axis: colors_of.axis,
+                ..g.colors
+            } == colors_of
+        });
+        let fills = [
+            colors_of.first,
+            colors_of.series,
+            colors_of.low,
+            colors_of.high,
+            colors_of.last,
+        ];
+        let bars = div()
+            .w(px(TILE.0))
+            .h(px(TILE.1))
+            .px(px(3.))
+            .py_0p5()
+            .flex()
+            .items_end()
+            .gap_0p5()
+            .bg(colors::cell_bg())
+            .children(PREVIEW.iter().zip(fills).map(|(v, fill)| {
+                div()
+                    .flex_1()
+                    .h(px((TILE.1 - 4.) * v))
+                    .bg(gpui::rgb(fill.to_rgb()))
+            }));
+        Some((bars, chosen))
+    }
+
     /// Excel's sparkline style gallery: six rows of six, each tile a few
     /// columns in the style's colours in this book's theme. Picking one
     /// gives it to the selected sparklines' groups.
