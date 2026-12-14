@@ -18,6 +18,7 @@ use super::{
     Cancel, Confirm, DeleteSheet, Drag, InsertSheet, LINE_H, RenameSheet, TabNext, TabPrev,
     Workbook, colors, text_width,
 };
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [DuplicateSheet, HideSheet, UnhideSheets]);
 
@@ -219,7 +220,9 @@ impl Workbook {
             let tab = self.render_tab(*sheet, (i, sheets.len()), *sheet == current, window, cx);
             // The drop mark before this tab (or after the last).
             let marked = drag_target == Some(i);
-            tabs.push(tab.when(marked, |d| d.border_l_2().border_color(colors::accent())));
+            tabs.push(tab.when(marked, |d| {
+                d.border_l_2().border_color(colors::brand_stroke())
+            }));
         }
         let end_marked = drag_target == Some(sheets.len());
 
@@ -244,13 +247,13 @@ impl Workbook {
                 .items_center()
                 .justify_center()
                 .text_color(if enabled {
-                    colors::text()
+                    colors::fg2()
                 } else {
-                    colors::muted()
+                    colors::fg_disabled()
                 })
                 .when(enabled, |d| {
                     d.cursor_pointer()
-                        .hover(|d| d.bg(colors::header_active_bg()))
+                        .hover(|d| d.bg(colors::bg1_hover()))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -273,9 +276,9 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_center()
-            .text_color(colors::muted())
+            .text_color(colors::fg2())
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.bg(colors::bg1_hover()))
             .child("+")
             .on_mouse_down(
                 MouseButton::Left,
@@ -289,9 +292,10 @@ impl Workbook {
             .apply(div().id("sheet-tabs"))
             .h(px(TAB_BAR_H))
             .flex()
-            .bg(colors::header_bg())
+            .bg(colors::bg4())
             .border_t_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke2())
+            .type_sheet()
             .overflow_hidden()
             .when(overflow, |d| {
                 d.child(arrow("\u{2039}", "Scroll Tabs Left", first > 0, -1, cx))
@@ -307,8 +311,8 @@ impl Workbook {
             .child(
                 div()
                     .h_full()
-                    .w(px(2.))
-                    .when(end_marked, |d| d.bg(colors::accent())),
+                    .w(px(tokens::STROKE_THICK))
+                    .when(end_marked, |d| d.bg(colors::brand_stroke())),
             )
             .child(add)
             // Dragging past the tabs drops the sheet at the end.
@@ -362,13 +366,13 @@ impl Workbook {
             .flex_none()
             .items_center()
             .border_r_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
+            // The active tab has the sheet's colour in both themes.
             .when(active, |d| {
-                d.bg(colors::surface())
-                    .text_color(colors::accent())
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                d.bg(colors::cell_bg())
+                    .text_color(colors::sheet_tab_active_text())
+                    .type_sheet_selected()
             })
-            .when(!active, |d| d.text_color(colors::muted()))
             .relative()
             .when_some(
                 self.state.book.tab_color(sheet).map(super::styling::color),
@@ -403,7 +407,7 @@ impl Workbook {
         }
 
         tab.cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .when(!active, |d| d.hover(|d| d.bg(colors::bg1_hover())))
             .child(name)
             .on_mouse_down(
                 MouseButton::Right,

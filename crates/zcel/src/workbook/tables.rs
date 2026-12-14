@@ -17,6 +17,7 @@ use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, styling};
 use crate::state::{GridState, TableOption};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -455,7 +456,7 @@ impl Workbook {
                 .size(px(TABLE_HANDLE))
                 .border_r_2()
                 .border_b_2()
-                .border_color(colors::accent())
+                .border_color(colors::grid_selection())
                 .cursor(CursorStyle::ResizeUpLeftDownRight)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -492,12 +493,12 @@ impl Workbook {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .radius_medium()
                 .border_1()
-                .border_color(colors::header_border())
-                .bg(colors::header_bg())
-                .text_xs()
-                .text_color(colors::muted())
+                .border_color(colors::stroke_control())
+                .bg(colors::bg4())
+                .type_body()
+                .text_color(colors::fg3())
                 .cursor_pointer()
                 .child("\u{25be}")
                 .on_mouse_down(
@@ -549,12 +550,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -572,6 +573,9 @@ impl Workbook {
             &d.map(|d| d.text.text().to_owned()).unwrap_or_default(),
             false,
             active,
+            cx,
+            // The dialog's one field.
+            |_, _, _| {},
         )
     }
 
@@ -610,6 +614,8 @@ impl Workbook {
             DialogKind::Resize => ("Resize Table", "Select the new data range for your table:"),
             DialogKind::Rename => ("Rename Table", "Table name:"),
         };
+        // Made first, as it is drawn first and Tab starts from it.
+        let field = self.table_field(label, window, cx);
         let headers = (d.kind == DialogKind::Create).then(|| {
             div().mt_2().child(dialog::checkbox(
                 "My table has headers",
@@ -624,7 +630,7 @@ impl Workbook {
             ))
         });
         let hint = (d.kind == DialogKind::Resize).then(|| {
-            div().mt_1().text_color(colors::muted()).child(
+            div().mt_1().text_color(colors::fg3()).child(
                 "The headers must stay in the same row, and the new range must overlap the table.",
             )
         });
@@ -632,23 +638,18 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_table_popups),
             dialog::button("OK", cx, Self::confirm_table_dialog),
         ]);
-        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.tables.focus)
             .child(dialog::title(title))
             .child(div().mt_2().child(label))
-            .child(
-                div()
-                    .mt_1()
-                    .flex()
-                    .child(self.table_field(label, window, cx)),
-            )
+            .child(div().mt_1().flex().child(field))
             .children(headers)
             .children(hint)
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)
@@ -712,26 +713,26 @@ impl Workbook {
                             .w(px(SWATCH_CELL.0))
                             .h(px(SWATCH_CELL.1))
                             .bg(fill.map_or(colors::cell_bg(), styling::color))
-                            .when(line, |d| d.border_b_1().border_color(colors::muted()))
+                            .when(line, |d| d.border_b_1().border_color(colors::fg3()))
                     }))
                 }));
             let empty = name.is_empty();
             let hover_name = name.clone();
             div()
                 .p(px(3.))
-                .rounded_sm()
+                .radius_medium()
                 .border_2()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::surface()
+                    colors::bg1()
                 })
                 .cursor_pointer()
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(
                     div()
                         .border_1()
-                        .border_color(colors::header_border())
+                        .border_color(colors::stroke1())
                         .when(empty, |d| {
                             d.w(px(SWATCH_CELL.0 * SWATCH_COLS as f32))
                                 .h(px(SWATCH_CELL.1 * SWATCH_ROWS as f32))
@@ -756,10 +757,16 @@ impl Workbook {
                     }),
                 )
         };
-        let mut panel = dialog::panel("Table Style", GALLERY_W, self.bar_height() + 24., window)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.tables.focus)
-            .child(dialog::title("Table Style"));
+        let mut panel = dialog::panel(
+            "Table Style",
+            GALLERY_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.tables.focus)
+        .child(dialog::title("Table Style"));
         for (group, names) in groups {
             panel = panel.child(dialog::section(group));
             let mut rows: Vec<Div> = Vec::new();
@@ -793,7 +800,7 @@ impl Workbook {
                         .items_center()
                         .child(
                             div()
-                                .text_color(colors::muted())
+                                .text_color(colors::fg3())
                                 .child(SharedString::from(shown)),
                         )
                         .child(dialog::button("Close", cx, Self::close_table_popups)),

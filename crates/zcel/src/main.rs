@@ -38,6 +38,7 @@ fn main() {
     });
     app.run(move |cx: &mut App| {
         cx.bind_keys(workbook::key_bindings());
+        workbook::draw_prompts(cx);
         cx.set_menus(workbook::menus());
         // A launch to open documents (a double-click in Finder, `open -a
         // zcel.app book.xlsx`) delivers them before this runs, with no

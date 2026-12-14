@@ -5,7 +5,7 @@
 //! among the field's names, which are those Excel writes (`groupItems`).
 
 use super::Book;
-use super::pivots::PivotField;
+use super::pivots::{PivotField, PivotTable};
 use crate::format::{date_serial, serial_to_datetime};
 use crate::{CellRef, CellValue, format_general};
 
@@ -415,8 +415,12 @@ impl Book {
             .fields
             .get(field)
             .ok_or_else(|| "There is no such field".to_owned())?;
-        if target.formula.is_some() || !target.database {
+        if !matches!(grouping, Grouping::Items(_)) && (target.formula.is_some() || !target.database)
+        {
             return Err("Only a field of the data can be grouped".to_owned());
+        }
+        if !matches!(grouping, Grouping::Items(_)) && pivot.hand_parent(field).is_some() {
+            return Err("Ungroup the field\u{2019}s items first".to_owned());
         }
         let numbers: Vec<f64> = values
             .iter()
@@ -489,81 +493,11 @@ impl Book {
                 place_instead(&mut pivot.cols, field, &made);
             }
             Grouping::Items(picked) => {
-                if picked.is_empty() {
-                    return Err("Select the items to group".to_owned());
-                }
-                // The field's values as its cache lists them, or, for a
-                // table not yet refreshed, as the data has them.
-                let mut base_items = if target.cache_items.is_empty() {
-                    target.items.clone()
-                } else {
-                    target.cache_items.clone()
-                };
-                for value in &values {
-                    let text = super::pivots::item_text(Some(value));
-                    if target.cache_items.is_empty() && !base_items.contains(&text) {
-                        base_items.push(text);
-                    }
-                }
-                let group_name = (1..)
-                    .map(|n| format!("Group{n}"))
-                    .find(|g| !base_items.iter().any(|i| i.eq_ignore_ascii_case(g)))
-                    .unwrap_or_default();
-                // The groups' names A to Z: the group, and each item left
-                // out under its own name.
-                let mut names: Vec<String> = base_items
-                    .iter()
-                    .filter(|i| !picked.contains(i))
-                    .cloned()
-                    .chain(std::iter::once(group_name.clone()))
-                    .collect();
-                names.sort_by_key(|n| n.to_lowercase());
-                let of: Vec<usize> = base_items
-                    .iter()
-                    .map(|i| {
-                        let shown = if picked.contains(i) { &group_name } else { i };
-                        names.iter().position(|n| n == shown).unwrap_or(0)
-                    })
-                    .collect();
-                let fresh = (2..)
-                    .map(|n| format!("{name}{n}"))
-                    .find(|n| !pivot.fields.iter().any(|f| f.name.eq_ignore_ascii_case(n)))
-                    .unwrap_or_default();
-                // In the order the field shows its items, each group where
-                // its first item is.
-                let mut order: Vec<String> = Vec::new();
-                let shown = if pivot.fields[field].items.is_empty() {
-                    &base_items
-                } else {
-                    &pivot.fields[field].items
-                };
-                for item in shown {
-                    if let Some(i) = base_items.iter().position(|b| b == item)
-                        && let Some(n) = of.get(i).and_then(|g| names.get(*g))
-                        && !order.contains(n)
-                    {
-                        order.push(n.clone());
-                    }
-                }
-                let at = pivot.fields.len();
-                // The groups name the values by where the cache lists them.
-                pivot.fields[field].cache_items.clone_from(&base_items);
-                pivot.fields.push(PivotField {
-                    name: fresh,
-                    items: order,
-                    cache_items: names,
-                    group: Some(FieldGroup {
-                        base: field,
-                        by: GroupBy::Items(of),
-                    }),
-                    database: false,
-                    ..PivotField::default()
-                });
-                for axis in [&mut pivot.rows, &mut pivot.cols] {
-                    if let Some(p) = axis.iter().position(|f| *f == field) {
-                        axis.insert(p, at);
-                    }
-                }
+                let picks: Vec<(usize, String)> =
+                    picked.iter().map(|item| (field, item.clone())).collect();
+                return self
+                    .group_pivot_items(index, &picks)
+                    .map_err(|_| "Select two or more items to group".to_owned());
             }
         }
         self.arrange_pivot(index, |p| *p = pivot);
@@ -601,44 +535,52 @@ impl Book {
                         .is_some_and(|g| g.base == group.base)
             })
             .collect();
-        for axis in [&mut pivot.rows, &mut pivot.cols] {
-            if let Some(p) = axis.iter().position(|f| gone.contains(f)) {
-                axis.retain(|f| !gone.contains(f));
-                if !axis.contains(&group.base) {
-                    axis.insert(p.min(axis.len()), group.base);
-                }
-            }
-        }
-        pivot.filters.retain(|(f, _)| !gone.contains(f));
-        pivot.data.retain(|d| !gone.contains(&d.field));
-        // Later fields move down into the places of those gone.
-        let moved = |f: usize| f - gone.iter().filter(|g| **g < f).count();
-        for f in pivot.rows.iter_mut().chain(pivot.cols.iter_mut()) {
-            *f = moved(*f);
-        }
-        for (f, _) in &mut pivot.filters {
-            *f = moved(*f);
-        }
-        for d in &mut pivot.data {
-            d.field = moved(d.field);
-            if gone.contains(&d.base_field) {
-                d.base_field = group.base;
-            }
-            d.base_field = moved(d.base_field);
-        }
-        for f in &mut pivot.fields {
-            if let Some(g) = &mut f.group {
-                g.base = moved(g.base);
-            }
-        }
-        let mut i = 0;
-        pivot.fields.retain(|_| {
-            i += 1;
-            !gone.contains(&(i - 1))
-        });
+        remove_group_fields(&mut pivot, &gone, group.base);
         self.arrange_pivot(index, |p| *p = pivot);
         Ok(())
     }
+}
+
+/// Takes the fields `gone`, which group the values of field `base`, out
+/// of `pivot`: off the rows, columns, filters and values, `base` taking
+/// their place on an axis it is not on, and the later fields moving
+/// down into their places.
+pub(super) fn remove_group_fields(pivot: &mut PivotTable, gone: &[usize], base: usize) {
+    for axis in [&mut pivot.rows, &mut pivot.cols] {
+        if let Some(p) = axis.iter().position(|f| gone.contains(f)) {
+            axis.retain(|f| !gone.contains(f));
+            if !axis.contains(&base) {
+                axis.insert(p.min(axis.len()), base);
+            }
+        }
+    }
+    pivot.filters.retain(|(f, _)| !gone.contains(f));
+    pivot.data.retain(|d| !gone.contains(&d.field));
+    // Later fields move down into the places of those gone.
+    let moved = |f: usize| f - gone.iter().filter(|g| **g < f).count();
+    for f in pivot.rows.iter_mut().chain(pivot.cols.iter_mut()) {
+        *f = moved(*f);
+    }
+    for (f, _) in &mut pivot.filters {
+        *f = moved(*f);
+    }
+    for d in &mut pivot.data {
+        d.field = moved(d.field);
+        if gone.contains(&d.base_field) {
+            d.base_field = base;
+        }
+        d.base_field = moved(d.base_field);
+    }
+    for f in &mut pivot.fields {
+        if let Some(g) = &mut f.group {
+            g.base = moved(g.base);
+        }
+    }
+    let mut i = 0;
+    pivot.fields.retain(|_| {
+        i += 1;
+        !gone.contains(&(i - 1))
+    });
 }
 
 /// `axis` with `made` in the place of `field`, if it is there.

@@ -9,8 +9,8 @@
 //! are drawn, moved and resized as drawings (`drawings.rs`).
 
 use gpui::{
-    Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
-    Window, actions, div, prelude::*, px, rgb,
+    Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, ScrollHandle,
+    SharedString, Stateful, Window, actions, div, prelude::*, px, rgb,
 };
 use zcel_core::chart::{
     AxisField, AxisPart, Chart, ChartType, LegendPos, SeriesPart, Source, palette,
@@ -19,7 +19,8 @@ use zcel_core::{CellRange, DrawingId, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -137,6 +138,8 @@ pub(super) struct ChartDialog {
     buffer: TextBuffer,
     error: Option<String>,
     pick: Option<Pick>,
+    /// Where the dialog's body is scrolled to.
+    scroll: ScrollHandle,
 }
 
 /// `chart` (of a new kind) drawn as `look`, the same chart as its style
@@ -210,6 +213,7 @@ impl ChartDialog {
             buffer,
             error: None,
             pick: None,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -280,19 +284,6 @@ impl ChartDialog {
         self.current = index;
         self.buffer = TextBuffer::new(self.fields[index].1.clone());
         self.buffer.select_all();
-    }
-
-    /// Moves to the next field shown (`back`: the one before).
-    fn tab(&mut self, back: bool) {
-        let n = self.fields.len();
-        let mut at = self.current;
-        for _ in 0..n {
-            at = if back { (at + n - 1) % n } else { (at + 1) % n };
-            if self.shows(self.fields[at].0) {
-                self.focus_field(at);
-                return;
-            }
-        }
     }
 
     fn field_index(&self, field: Field) -> Option<usize> {
@@ -821,7 +812,15 @@ impl Workbook {
         } else {
             d.fields[index].1.clone()
         };
-        let el = dialog::field(div(), &d.label(index), &text, false, active);
+        let el = dialog::field(
+            div(),
+            &d.label(index),
+            &text,
+            false,
+            active,
+            cx,
+            move |this, _, cx| this.chart_dialog_mut(cx, |d| d.focus_field(index)),
+        );
         let content = if active {
             self.text_view(Surface::Field(TextTarget::Chart), LINE_H, window, cx)
         } else {
@@ -834,12 +833,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -862,8 +861,15 @@ impl Workbook {
     }
 
     /// A range field with the button that picks its range on the grid.
-    fn chart_range_field(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn chart_range_field(
+        &self,
+        index: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // An id of its own: every range has a Pick button, made alike.
         div()
+            .id(("chart-range", index))
             .flex_1()
             .flex()
             .gap_1()
@@ -918,19 +924,19 @@ impl Workbook {
             div()
                 .size(px(SWATCH))
                 .flex_none()
-                .rounded_sm()
+                .radius_medium()
                 .border_1()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::header_border()
+                    colors::stroke_control()
                 })
                 .bg(rgb(shown))
                 .when(color.is_none(), |d| {
                     d.flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors::on_accent())
+                        .text_color(colors::fg_on_brand())
                         .child("A")
                 })
                 .cursor_pointer()
@@ -952,18 +958,23 @@ impl Workbook {
 
     /// Excel's Chart Styles gallery for the chart's kind, as Excel names
     /// them (Style 1 for the first); the chart's own is marked.
-    fn chart_styles(&self, d: &ChartDialog, styles: &[u32], cx: &mut Context<Self>) -> Div {
-        div()
-            .mt_1()
-            .flex()
-            .flex_wrap()
-            .gap_1()
-            .children(styles.iter().enumerate().map(|(n, &id)| {
+    fn chart_styles(
+        &self,
+        d: &ChartDialog,
+        styles: &[u32],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let styles: Vec<_> = styles
+            .iter()
+            .enumerate()
+            .map(|(n, &id)| {
                 let name = SharedString::from(format!("Style {}", n + 1));
                 dialog::choice(name, d.chart.style == Some(id), cx, move |this, _, cx| {
                     this.chart_dialog_in_book(cx, |d, book, sheet| d.set_style(id, book, sheet));
                 })
-            }))
+            })
+            .collect();
+        dialog::group("Style", styles).mt_1().flex_wrap()
     }
 
     /// Change Colors' palettes, each a strip of its first colours; the
@@ -975,13 +986,13 @@ impl Workbook {
                 .id(("palette", id as usize))
                 .flex()
                 .flex_none()
-                .p(px(2.))
+                .p_0p5()
                 .border_1()
-                .rounded_sm()
+                .radius_medium()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::header_border()
+                    colors::stroke_control()
                 })
                 .children((0..PALETTE_SWATCHES).map(|i| {
                     let tone = palette::tone(id, i, i, PALETTE_SWATCHES);
@@ -1000,7 +1011,7 @@ impl Workbook {
                 )
         };
         let row = |ids: &[u32], cx: &mut Context<Self>| {
-            let mut row = div().flex().flex_wrap().gap(px(4.)).items_center();
+            let mut row = div().flex().flex_wrap().gap_1().items_center();
             for &id in ids {
                 row = row.child(strip(id, cx));
             }
@@ -1014,7 +1025,7 @@ impl Workbook {
             .child(
                 div()
                     .mt_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(palette::name(d.chart.palette))),
             )
     }
@@ -1057,16 +1068,17 @@ impl Workbook {
             let labels = self.chart_point_labels(&d.chart, n);
             let count = labels.len() as u32;
             let picked = d.point(index).min(count.saturating_sub(1));
-            let mut choices = div().flex().flex_wrap().gap_1();
+            let mut choices = Vec::new();
             for (p, label) in labels.into_iter().enumerate() {
                 let p = p as u32;
-                choices = choices.child(dialog::choice(
+                choices.push(dialog::choice(
                     label,
                     p == picked,
                     cx,
                     move |this, _, cx| this.chart_dialog_mut(cx, |d| d.pick_point(index, p)),
                 ));
             }
+            let choices = dialog::group(if pie { "Slice" } else { "Point" }, choices).flex_wrap();
             if count > 0 {
                 rows.push(Self::labelled(if pie { "Slice" } else { "Point" }, choices));
                 rows.push(Self::labelled(
@@ -1078,21 +1090,24 @@ impl Workbook {
         if d.chart.series_is_lined(n) {
             let s = d.chart.all_series().nth(n);
             let width = s.and_then(|s| s.line_width);
-            let mut widths = div().flex().flex_wrap().gap_1().child(dialog::choice(
+            let mut widths = vec![dialog::choice(
                 "Auto",
                 width.is_none(),
                 cx,
                 move |this, _, cx| this.chart_dialog_mut(cx, |d| d.set_width(index, None)),
-            ));
+            )];
             for w in LINE_WIDTHS {
-                widths = widths.child(dialog::choice(
+                widths.push(dialog::choice(
                     format!("{w} pt"),
                     width == Some(w),
                     cx,
                     move |this, _, cx| this.chart_dialog_mut(cx, |d| d.set_width(index, Some(w))),
                 ));
             }
-            rows.push(Self::labelled("Line", widths));
+            rows.push(Self::labelled(
+                "Line",
+                dialog::group("Line", widths).flex_wrap(),
+            ));
             let marked = d.chart.series_markers(n);
             rows.push(Self::labelled(
                 "",
@@ -1125,7 +1140,7 @@ impl Workbook {
             axes = axes.child(
                 div()
                     .mt_2()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(name)),
             );
             let at = |f: AxisField| d.field_index(Field::Axis(axis, f)).unwrap_or(0);
@@ -1162,7 +1177,7 @@ impl Workbook {
         axes.child(
             div()
                 .mt_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child("Leave a bound, the unit or the format empty for automatic; type = and a cell for a title read from it."),
         )
     }
@@ -1173,12 +1188,12 @@ impl Workbook {
     fn render_chart_picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.charts.dialog.as_ref()?;
         let pick = d.pick.as_ref()?;
-        let panel = dialog::panel("Choose Cells", PICKER_W, self.bar_height() + 8., window)
+        let panel = dialog::panel("Choose Cells", PICKER_W, self.bar_height() + 8., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.charts.focus)
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!(
                         "Drag over the cells for {}, then press Enter",
                         d.label(pick.field)
@@ -1219,130 +1234,144 @@ impl Workbook {
         if d.picking() {
             return self.render_chart_picker(window, cx);
         }
-        let kind = d.chart.chart_type();
-        let kinds = div()
-            .mt_1()
-            .flex()
-            .flex_wrap()
-            .gap_1()
-            .children(ChartType::ALL.map(|k| {
-                dialog::choice(k.name(), kind == Some(k), cx, move |this, _, cx| {
-                    this.chart_dialog_in_book(cx, |d, book, sheet| {
-                        d.set_type(k);
-                        d.adapt_kind(book, sheet);
-                    });
-                })
-            }));
-        let legends: [(&str, Option<LegendPos>); 5] = [
-            ("None", None),
-            ("Right", Some(LegendPos::Right)),
-            ("Bottom", Some(LegendPos::Bottom)),
-            ("Top", Some(LegendPos::Top)),
-            ("Left", Some(LegendPos::Left)),
-        ];
-        let legend = div()
-            .mt_1()
-            .flex()
-            .gap_1()
-            .children(legends.map(|(label, pos)| {
-                dialog::choice(label, d.chart.legend == pos, cx, move |this, _, cx| {
-                    this.chart_dialog_mut(cx, |d| d.set_legend(pos));
-                })
-            }));
-        let scatter = kind == Some(ChartType::Scatter);
-        let mut series = div().flex().flex_col();
-        // The series in the chart's order.
-        for (n, s) in d.chart.all_series().enumerate() {
-            let index = s.index;
-            series = series.child(
-                div()
-                    .mt_2()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_color(colors::muted())
-                            .child(SharedString::from(format!("Series {}", n + 1))),
-                    )
-                    .child(dialog::button("Remove", cx, move |this, _, cx| {
-                        let mut result = Ok(());
-                        this.chart_dialog_mut(cx, |d| result = d.remove_series(index));
-                        if let (Err(e), Some(d)) = (result, this.charts.dialog.as_mut()) {
-                            d.error = Some(e);
-                        }
-                    })),
-            );
-            for part in [SeriesPart::Name, SeriesPart::Categories, SeriesPart::Values] {
-                let Some(at) = d.field_index(Field::Series(index, part)) else {
-                    continue;
-                };
-                let label = match part {
-                    SeriesPart::Name => "Name",
-                    SeriesPart::Categories if scatter => "X values",
-                    SeriesPart::Categories => "Categories",
-                    SeriesPart::Values if scatter => "Y values",
-                    SeriesPart::Values => "Values",
-                };
-                series = series.child(Self::labelled(
-                    label,
-                    self.chart_range_field(at, window, cx),
-                ));
-            }
-            series = series.children(self.chart_series_look(d, index, cx));
-        }
-        series = series.child(div().mt_2().flex().child(dialog::button(
-            "Add Series",
-            cx,
-            |this, _, cx| {
-                this.chart_dialog_mut(cx, ChartDialog::add_series);
-            },
-        )));
         let top = self.bar_height() + 24.;
         let room = (f32::from(window.viewport_size().height) - top - 140.).max(160.);
-        let mut body = div()
-            .id("chart-body")
-            .max_h(px(room))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .child(dialog::section("Type"))
-            .child(kinds)
-            .children(d.warning().map(|w| {
-                div()
-                    .mt_1()
-                    .text_color(colors::error())
-                    .child(SharedString::from(w))
-            }))
-            .child(dialog::section("Title"))
-            .child(Self::labelled("Title", self.chart_field(0, window, cx)))
-            .child(
-                div()
-                    .mt_1()
-                    .text_color(colors::muted())
-                    .child("Leave empty for none, or type = and a cell to read it from."),
+        // The body scrolls; a control Tab reaches below or above what shows
+        // is scrolled into view.
+        let body = dialog::scrolled(&d.scroll, || {
+            let kind = d.chart.chart_type();
+            // The controls are made in the order they are drawn, which is the
+            // order Tab takes them in.
+            let kinds = dialog::group(
+                "Type",
+                ChartType::ALL.map(|k| {
+                    dialog::choice(k.name(), kind == Some(k), cx, move |this, _, cx| {
+                        this.chart_dialog_in_book(cx, |d, book, sheet| {
+                            d.set_type(k);
+                            d.adapt_kind(book, sheet);
+                        });
+                    })
+                }),
             )
-            .child(dialog::section("Legend"))
-            .child(legend)
-            .child(dialog::section("Colours"))
-            .child(self.chart_palettes(d, cx));
-        let styles = d.chart.styles();
-        if !styles.is_empty() {
+            .mt_1()
+            .flex_wrap();
+            let mut body = div()
+                .id("chart-body")
+                .max_h(px(room))
+                .overflow_y_scroll()
+                .track_scroll(&d.scroll)
+                .flex()
+                .flex_col()
+                .child(dialog::section("Type"))
+                .child(kinds)
+                .children(d.warning().map(|w| {
+                    div()
+                        .mt_1()
+                        .text_color(colors::danger_fg())
+                        .child(SharedString::from(w))
+                }))
+                .child(dialog::section("Title"))
+                .child(Self::labelled("Title", self.chart_field(0, window, cx)))
+                .child(
+                    div()
+                        .mt_1()
+                        .text_color(colors::fg3())
+                        .child("Leave empty for none, or type = and a cell to read it from."),
+                );
+            let legends: [(&str, Option<LegendPos>); 5] = [
+                ("None", None),
+                ("Right", Some(LegendPos::Right)),
+                ("Bottom", Some(LegendPos::Bottom)),
+                ("Top", Some(LegendPos::Top)),
+                ("Left", Some(LegendPos::Left)),
+            ];
+            let legend = dialog::group(
+                "Legend",
+                legends.map(|(label, pos)| {
+                    dialog::choice(label, d.chart.legend == pos, cx, move |this, _, cx| {
+                        this.chart_dialog_mut(cx, |d| d.set_legend(pos));
+                    })
+                }),
+            )
+            .mt_1();
             body = body
-                .child(dialog::section("Style"))
-                .child(self.chart_styles(d, styles, cx));
-        }
-        body = body.child(dialog::section("Series")).child(series);
-        if d.chart.has_axes() {
-            body = body
-                .child(dialog::section("Axes"))
-                .child(self.chart_axes(d, window, cx));
-        }
+                .child(dialog::section("Legend"))
+                .child(legend)
+                .child(dialog::section("Colours"))
+                .child(self.chart_palettes(d, cx));
+            let styles = d.chart.styles();
+            if !styles.is_empty() {
+                body = body
+                    .child(dialog::section("Style"))
+                    .child(self.chart_styles(d, styles, cx));
+            }
+            let scatter = kind == Some(ChartType::Scatter);
+            let mut series = div().flex().flex_col();
+            // The series in the chart's order, each under an id of its own so
+            // that their controls, made alike, are told apart.
+            for (n, s) in d.chart.all_series().enumerate() {
+                let index = s.index;
+                let mut one = div()
+                    .id(("chart-series", index as usize))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .mt_2()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_color(colors::fg3())
+                                    .child(SharedString::from(format!("Series {}", n + 1))),
+                            )
+                            .child(dialog::button("Remove", cx, move |this, _, cx| {
+                                let mut result = Ok(());
+                                this.chart_dialog_mut(cx, |d| result = d.remove_series(index));
+                                if let (Err(e), Some(d)) = (result, this.charts.dialog.as_mut()) {
+                                    d.error = Some(e);
+                                }
+                            })),
+                    );
+                for part in [SeriesPart::Name, SeriesPart::Categories, SeriesPart::Values] {
+                    let Some(at) = d.field_index(Field::Series(index, part)) else {
+                        continue;
+                    };
+                    let label = match part {
+                        SeriesPart::Name => "Name",
+                        SeriesPart::Categories if scatter => "X values",
+                        SeriesPart::Categories => "Categories",
+                        SeriesPart::Values if scatter => "Y values",
+                        SeriesPart::Values => "Values",
+                    };
+                    one = one.child(Self::labelled(
+                        label,
+                        self.chart_range_field(at, window, cx),
+                    ));
+                }
+                series = series.child(one.children(self.chart_series_look(d, index, cx)));
+            }
+            series = series.child(div().mt_2().flex().child(dialog::button(
+                "Add Series",
+                cx,
+                |this, _, cx| {
+                    this.chart_dialog_mut(cx, ChartDialog::add_series);
+                },
+            )));
+            body = body.child(dialog::section("Series")).child(series);
+            if d.chart.has_axes() {
+                body = body
+                    .child(dialog::section("Axes"))
+                    .child(self.chart_axes(d, window, cx));
+            }
+            body
+        });
         let buttons = div().mt_3().flex().justify_end().gap_2().children([
             dialog::button("Cancel", cx, Self::close_chart_dialog),
             dialog::button("OK", cx, Self::confirm_chart_dialog),
         ]);
-        let panel = dialog::panel("Edit Chart", DIALOG_W, top, window)
+        let panel = dialog::panel("Edit Chart", DIALOG_W, top, window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.charts.focus)
             .child(dialog::title("Edit Chart"))
@@ -1350,7 +1379,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)
@@ -1359,12 +1388,6 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_chart_dialog(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.chart_dialog_mut(cx, |d| d.tab(false));
-            }))
-            .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                this.chart_dialog_mut(cx, |d| d.tab(true));
             }));
         Some(
             div()
@@ -1415,6 +1438,46 @@ mod tests {
     fn type_in(d: &mut ChartDialog, field: Field, text: &str) {
         d.focus_field(at(d, field));
         d.buffer = TextBuffer::new(text.to_owned());
+    }
+
+    #[gpui::test]
+    fn the_keys_scroll_the_body_to_the_control_they_reach(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        // A short window, so the dialog's body scrolls.
+        vcx.simulate_resize(gpui::size(px(900.), px(480.)));
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| s.insert_chart(ChartType::Column).unwrap());
+        });
+        vcx.dispatch_action(EditChart);
+        vcx.run_until_parked();
+        let scrolled = |vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let scroll = &wb.charts.dialog.as_ref().unwrap().scroll;
+                (scroll.offset().y, scroll.max_offset().y)
+            })
+        };
+        let (top, most) = scrolled(vcx);
+        assert_eq!(top, px(0.));
+        assert!(most > px(0.), "the body scrolls");
+        // From the title, Shift+Tab goes to the chart's type, then past OK
+        // and Cancel to the body's last control, at its foot: the body
+        // scrolls the least that shows it, near its end (a line of help
+        // may follow it).
+        vcx.simulate_keystrokes("shift-tab shift-tab shift-tab shift-tab");
+        vcx.run_until_parked();
+        let (y, _) = scrolled(vcx);
+        assert!(y >= -most && y < -most + px(40.), "{y:?} of {most:?}");
+        // Round by Cancel and OK to the type near the top: back up, the
+        // least that shows it (its heading may stay above).
+        vcx.simulate_keystrokes("tab tab tab");
+        vcx.run_until_parked();
+        let (y, _) = scrolled(vcx);
+        assert!(y <= px(0.) && y > px(-40.), "{y:?}");
     }
 
     #[test]
@@ -1562,14 +1625,10 @@ mod tests {
             d.result(&book, sheet).unwrap_err(),
             "Value axis: Type a number, or leave it empty for automatic"
         );
-        // Tab passes over what is not shown: from the category title to
-        // its format.
-        d.focus_field(at(&d, field(AxisPart::Category, AxisField::Title)));
-        d.tab(false);
-        assert_eq!(
-            d.fields[d.current].0,
-            field(AxisPart::Category, AxisField::Format)
-        );
+        // What is not shown is not drawn, so Tab passes over it: a
+        // category axis has a title and a format but no bounds.
+        assert!(!d.shows(field(AxisPart::Category, AxisField::Min)));
+        assert!(d.shows(field(AxisPart::Category, AxisField::Format)));
         // A scatter chart's x axis has bounds; a pie has no axes.
         d.set_type(ChartType::Scatter);
         assert!(d.shows(field(AxisPart::Category, AxisField::Min)));

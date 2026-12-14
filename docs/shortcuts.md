@@ -168,6 +168,8 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | --- | --- |
 | Refresh | <kbd>Alt</kbd>+<kbd>F5</kbd> |
 | Refresh All | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F5</kbd> |
+| Group | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd> |
+| Ungroup | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> |
 
 ## On macOS
 

@@ -21,6 +21,7 @@ use super::document::Notice;
 use super::theme::colors;
 use super::{Drag, Workbook};
 use crate::state::{GridState, Handle, Rect};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -394,7 +395,7 @@ impl Workbook {
                             .absolute()
                             .inset_0()
                             .border_1()
-                            .border_color(colors::accent()),
+                            .border_color(colors::grid_selection()),
                     )
                     .children(Handle::ALL.map(|handle| {
                         let at = |pull: i8, len: f32| match pull {
@@ -410,7 +411,7 @@ impl Workbook {
                             .h(px(HANDLE))
                             .bg(colors::cell_bg())
                             .border_1()
-                            .border_color(colors::accent())
+                            .border_color(colors::grid_selection())
                             .occlude()
                             .cursor(match (handle.dx, handle.dy) {
                                 (0, _) => CursorStyle::ResizeUpDown,
@@ -764,11 +765,11 @@ fn placeholder(drawing: &Drawing) -> Div {
         .overflow_hidden()
         .border_1()
         .border_dashed()
-        .border_color(colors::muted())
+        .border_color(colors::fg3())
         .flex()
         .items_center()
         .justify_center()
-        .text_xs()
-        .text_color(colors::muted())
+        .type_body()
+        .text_color(colors::fg3())
         .child(label)
 }

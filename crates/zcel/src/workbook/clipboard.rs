@@ -210,9 +210,9 @@ impl Workbook {
             .flex_col()
             .gap_1()
             .child(dialog::section("Paste"))
-            .child(div().flex().flex_wrap().gap_1().children(whats))
+            .child(dialog::group("Paste", whats).flex_wrap())
             .child(dialog::section("Operation"))
-            .child(div().flex().flex_wrap().gap_1().children(ops))
+            .child(dialog::group("Operation", ops).flex_wrap())
             .child(
                 div()
                     .mt_2()
@@ -238,18 +238,24 @@ impl Workbook {
             .gap_2()
             .child(dialog::button("Cancel", cx, Self::close_paste_special))
             .child(dialog::button("OK", cx, Self::apply_paste_special));
-        let panel = dialog::panel("Paste Special", DIALOG_W, self.bar_height() + 24., window)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.paste_special.focus)
-            .child(dialog::title("Paste Special"))
-            .child(body)
-            .child(buttons)
-            .on_action(
-                cx.listener(|this, _: &Confirm, window, cx| this.apply_paste_special(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &Cancel, window, cx| this.close_paste_special(window, cx)),
-            );
+        let panel = dialog::panel(
+            "Paste Special",
+            DIALOG_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.paste_special.focus)
+        .child(dialog::title("Paste Special"))
+        .child(body)
+        .child(buttons)
+        .on_action(
+            cx.listener(|this, _: &Confirm, window, cx| this.apply_paste_special(window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &Cancel, window, cx| this.close_paste_special(window, cx)),
+        );
         Some(
             div()
                 .absolute()

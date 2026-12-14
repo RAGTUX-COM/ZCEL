@@ -120,22 +120,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   conditional formatting, data validation (list items too) and Find and
   Replace translate formulas. Function names are
   localised for German, French, Spanish, Italian, Dutch, Portuguese,
-  Swedish, Danish, Norwegian, Finnish, Polish, Russian, Czech and
-  Hungarian (Japanese, Chinese and Korean keep the English names, as
-  Excel does), and error values too, in formulas and in what cells
-  show. Czech has only the 115
-  names Microsoft's reference gave before its site stopped answering, so
-  common functions such as VLOOKUP may still be English there. Argument names in hints,
-  structured-reference specifiers (`#Headers`), `#SPILL!`, `#CALC!` and
-  `#GETTING_DATA` in the first six languages (and where Microsoft gives
-  them in English or not clearly), and TRUE/FALSE in cells stay
-  English; error values and TRUE/FALSE typed as plain constants,
-  copied as text or printed are English too. Plain numbers typed into cells
-  still need a decimal point. None of this has been checked against a
-  localised Excel: the names come from LibreOffice's translations and the
-  headings of Microsoft's function reference, the error values from
-  Microsoft's ERROR.TYPE article and its articles on each error, and a
-  name or separator may differ from what Excel accepts in that language.
+  Swedish, Danish, Norwegian, Finnish, Polish, Russian, Czech,
+  Hungarian and Turkish (Japanese, Chinese and Korean keep the English
+  names, as Excel does), and error values too, in formulas and in what
+  cells show. The names of German, French, Spanish, Italian, Dutch and
+  Portuguese are LibreOffice's, not checked against Microsoft's
+  reference, and those of Swedish, Danish, Norwegian and Finnish only in
+  part (`tools/formula_names/disagreements.tsv` says how far each was).
+  Argument names in hints, structured-reference specifiers
+  (`#Headers`), `#CALC!` where Microsoft gives it in English or not
+  clearly, and TRUE/FALSE in cells stay English; error values and
+  TRUE/FALSE typed as plain constants, copied as text or printed are
+  English too. Plain numbers typed into cells still need a decimal
+  point. Array constants split columns by `;` and rows by `\` in
+  Turkish, as two of Microsoft's Turkish articles write them; Microsoft's
+  articles in Russian, Italian and Norwegian show other separators than
+  zcel uses there (`{1;2:3;4}`, `{1\2.3\4}`), which were left as they
+  were. None of this has been checked against a localised Excel: the
+  names come from LibreOffice's translations and the headings of
+  Microsoft's function reference, the error values from Microsoft's
+  ERROR.TYPE article and its articles on each error, and a name or
+  separator may differ from what Excel accepts in that language.
   `tools/oracle/windows/formula-local.ps1` makes the comparison on a
   machine with a localised Excel.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
@@ -249,8 +254,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
   access letters, arrows) is tested on its state, not by keys pressed in
   a window.
-- **Waiting on GPUI.** There is no accessibility tree, so screen readers
-  cannot read the grid. Pinch to zoom, file-type filters in the Open
+- **Dialogs and the keyboard.** Tab goes through a dialog's controls in
+  the order they are drawn, which is not always Excel's (Cancel can come
+  before OK). A dialog opens with the focus on its first text field, or
+  on no control when it has none, where Excel starts on the first
+  control; there are no access keys (Alt and a letter) in dialogs. The
+  colour and style swatches and the style galleries are reached with
+  the mouse only. The Find, Link, Note and rule bars keep their own
+  keys. Questions such as the save prompt are drawn in the window on
+  Windows and Linux, so they cannot be moved out of it.
+- **Screen readers.** The window, its menus, dialogs and the cells on
+  screen are read through the platform's accessibility interface,
+  checked by program on Windows only; nobody has listened with Narrator
+  or VoiceOver yet. The window itself is announced as a "region"
+  (waiting on GPUI and AccessKit), keyboard shortcuts are not told, and
+  a text field's caret and selection are not.
+- **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
 
 ## Charts, drawings and pivot tables
@@ -328,13 +347,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the PivotTable Fields dialog,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; 76 tables Excel for Windows made are compared
+  and calculated items; 88 tables Excel for Windows made are compared
   cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. The dialog offers a field's first 40
   items. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
-  Grouping items by hand groups the items ticked in the dialog, not the
-  cells selected, and a field grouped so cannot be grouped again on top.
+  Group (Alt+Shift+Right) groups the items whose labels are selected,
+  as Excel's Group Selection does, but zcel selects one range at a time,
+  so items that are not next to each other are ticked in the Grouping
+  dialog instead, which Group opens on a single label (where Excel says
+  "Cannot group that selection."). A name typed over a label that
+  another item of the field has is refused; Excel moves that item there.
+  Two or more labels of a field that is already grouped by dates or in
+  ranges are not grouped by hand on top of it, nor those of a field with
+  calculated items, which Excel groups (each calculated item a group of
+  its own). Where items are grouped by hand three fields deep and the
+  labels selected would split a group of a field between the labels'
+  field and the topmost, Excel groups them in that field between and
+  zcel says "Cannot group that selection."
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming

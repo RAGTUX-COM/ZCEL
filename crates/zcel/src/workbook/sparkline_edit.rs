@@ -10,8 +10,9 @@ use zcel_core::{SPARKLINE_STYLES, SparklineColors, SparklineKind, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
 use crate::state::SparklinePoint;
+use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -241,12 +242,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -281,6 +282,8 @@ impl Workbook {
             d.text(field),
             false,
             active,
+            cx,
+            move |this, _, cx| this.sparkline_edit_mut(cx, |d| d.focus_field(field)),
         )
     }
 
@@ -300,6 +303,10 @@ impl Workbook {
                 .child(div().w(px(LABEL_W)).flex_none().child(label))
                 .child(self.sparkline_edit_field(field, window, cx))
         };
+        // Made in the order they are drawn, which is the order Tab takes
+        // them in.
+        let data = row("Data Range", 0, cx);
+        let location = (!d.single).then(|| row("Location Range", 1, cx));
         let buttons = div().mt_3().flex().justify_end().gap_2().children([
             dialog::button("Cancel", cx, Self::close_sparkline_edit),
             dialog::button("OK", cx, Self::confirm_sparkline_edit),
@@ -309,19 +316,19 @@ impl Workbook {
         } else {
             "Edit Sparklines"
         };
-        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sparkline_ui.focus)
             .child(dialog::title(title))
             .child(dialog::section("Choose the data that you want"))
-            .child(row("Data Range", 0, cx));
-        if !d.single {
+            .child(data);
+        if let Some(location) = location {
             panel = panel
                 .child(dialog::section(
                     "Choose where you want the sparklines to be placed",
                 ))
-                .child(row("Location Range", 1, cx))
-                .child(div().mt_1().text_color(colors::muted()).child(
+                .child(location)
+                .child(div().mt_1().text_color(colors::fg3()).child(
                     "One row or column of cells; the data needs a row, or else a column, for each.",
                 ));
         }
@@ -329,7 +336,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)
@@ -338,12 +345,6 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_sparkline_edit(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.sparkline_edit_mut(cx, |d| d.focus_field(1 - d.current));
-            }))
-            .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                this.sparkline_edit_mut(cx, |d| d.focus_field(1 - d.current));
             }));
         Some(
             div()
@@ -400,11 +401,11 @@ impl Workbook {
                 .w(px(TILE.0))
                 .h(px(TILE.1))
                 .px(px(3.))
-                .py(px(2.))
+                .py_0p5()
                 .flex()
                 .items_end()
-                .gap(px(2.))
-                .bg(gpui::rgb(0xFFFFFF))
+                .gap_0p5()
+                .bg(colors::cell_bg())
                 .children(PREVIEW.iter().zip(fills).map(|(v, fill)| {
                     div()
                         .flex_1()
@@ -412,22 +413,17 @@ impl Workbook {
                         .bg(gpui::rgb(fill.to_rgb()))
                 }));
             div()
-                .p(px(2.))
-                .rounded_sm()
+                .p_0p5()
+                .radius_medium()
                 .border_2()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::surface()
+                    colors::bg1()
                 })
                 .cursor_pointer()
-                .hover(|d| d.bg(colors::header_active_bg()))
-                .child(
-                    div()
-                        .border_1()
-                        .border_color(colors::header_border())
-                        .child(bars),
-                )
+                .hover(|d| d.bg(colors::bg1_hover()))
+                .child(div().border_1().border_color(colors::stroke1()).child(bars))
                 .on_mouse_move(cx.listener(move |this, _, _, cx| {
                     if this.sparkline_ui.styles != Some(Some(i)) {
                         this.sparkline_ui.styles = Some(Some(i));
@@ -460,6 +456,7 @@ impl Workbook {
             GALLERY_W,
             self.bar_height() + 24.,
             window,
+            cx,
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.sparkline_ui.focus)
@@ -473,7 +470,7 @@ impl Workbook {
                 .items_center()
                 .child(
                     div()
-                        .text_color(colors::muted())
+                        .text_color(colors::fg3())
                         .child(SharedString::from(shown)),
                 )
                 .child(dialog::button("Close", cx, Self::close_sparkline_edit)),

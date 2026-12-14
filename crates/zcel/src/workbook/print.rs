@@ -24,9 +24,8 @@ use zcel_core::{SheetId, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{
-    CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, primary,
-};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, primary};
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(
     zcel,
@@ -54,7 +53,7 @@ pub struct PageSetupOn {
 
 const DIALOG_W: f32 = 600.;
 const DIALOG_CONTEXT: &str = "PageSetup";
-const FIELD_H: f32 = 24.;
+const FIELD_H: f32 = tokens::CONTROL_H;
 /// The papers offered first; the sheet's own joins them when it is
 /// another.
 const OFFERED_PAPERS: [u32; 9] = [1, 5, 3, 7, 8, 9, 11, 12, 13];
@@ -328,18 +327,6 @@ impl PageSetupDialog {
 
     fn text(&self, field: Field) -> &str {
         self.texts[field.index()].text().trim()
-    }
-
-    /// Moves to the next (or previous) field of the tab.
-    fn step_field(&mut self, forward: bool) {
-        let fields = self.tab.fields();
-        let at = fields.iter().position(|f| *f == self.field).unwrap_or(0);
-        let next = if forward {
-            (at + 1) % fields.len()
-        } else {
-            (at + fields.len() - 1) % fields.len()
-        };
-        self.field = fields[next];
     }
 
     /// The setup with the fields read into it, or why one cannot be.
@@ -779,7 +766,7 @@ impl Workbook {
                 div()
                     .w(px(130.))
                     .flex_none()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(label),
             )
     }
@@ -808,12 +795,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -840,7 +827,15 @@ impl Workbook {
                 }),
             );
         let text = d.texts[field.index()].text();
-        let el = dialog::field(el, field.label(), text, false, active);
+        let el = dialog::field(
+            el,
+            field.label(),
+            text,
+            false,
+            active,
+            cx,
+            move |this, _, cx| this.edit_page_setup(cx, |d| d.field = field),
+        );
         match width {
             Some(w) => el.w(px(w)).flex_none(),
             None => el.flex_1(),
@@ -849,22 +844,50 @@ impl Workbook {
 
     fn page_tab(&self, d: &PageSetupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
         let s = &d.setup;
-        let orientation = div().flex().gap_1().children([
-            Self::ps_choice(
-                "Portrait",
-                Orientation::Portrait,
-                s.orientation,
-                cx,
-                |s, v| s.orientation = v,
-            ),
-            Self::ps_choice(
-                "Landscape",
-                Orientation::Landscape,
-                s.orientation,
-                cx,
-                |s, v| s.orientation = v,
-            ),
-        ]);
+        let orientation = dialog::group(
+            "Orientation",
+            [
+                Self::ps_choice(
+                    "Portrait",
+                    Orientation::Portrait,
+                    s.orientation,
+                    cx,
+                    |s, v| s.orientation = v,
+                ),
+                Self::ps_choice(
+                    "Landscape",
+                    Orientation::Landscape,
+                    s.orientation,
+                    cx,
+                    |s, v| s.orientation = v,
+                ),
+            ],
+        );
+        // The controls are made in the order they are drawn, which is the
+        // order Tab takes them in.
+        let mut adjust_to = Self::ps_choice("Adjust to", false, s.fit_to_page, cx, |s, v| {
+            s.fit_to_page = v
+        });
+        let scale = self.ps_field(Field::Scale, Some(56.), d, window, cx);
+        let mut fit_to =
+            Self::ps_choice("Fit to", true, s.fit_to_page, cx, |s, v| s.fit_to_page = v);
+        dialog::join([&mut adjust_to, &mut fit_to]);
+        let adjust = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(adjust_to)
+            .child(scale)
+            .child("% normal size");
+        let fit = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(fit_to)
+            .child(self.ps_field(Field::FitWide, Some(48.), d, window, cx))
+            .child("page(s) wide by")
+            .child(self.ps_field(Field::FitTall, Some(48.), d, window, cx))
+            .child("tall");
         let mut papers: Vec<u32> = OFFERED_PAPERS.to_vec();
         if !papers.contains(&s.paper) {
             papers.push(s.paper);
@@ -877,34 +900,6 @@ impl Workbook {
                 Self::ps_choice(label, code, s.paper, cx, |s, v| s.paper = v)
             })
             .collect();
-        let adjust = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(Self::ps_choice(
-                "Adjust to",
-                false,
-                s.fit_to_page,
-                cx,
-                |s, v| s.fit_to_page = v,
-            ))
-            .child(self.ps_field(Field::Scale, Some(56.), d, window, cx))
-            .child("% normal size");
-        let fit = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(Self::ps_choice(
-                "Fit to",
-                true,
-                s.fit_to_page,
-                cx,
-                |s, v| s.fit_to_page = v,
-            ))
-            .child(self.ps_field(Field::FitWide, Some(48.), d, window, cx))
-            .child("page(s) wide by")
-            .child(self.ps_field(Field::FitTall, Some(48.), d, window, cx))
-            .child("tall");
         div()
             .flex()
             .flex_col()
@@ -913,15 +908,15 @@ impl Workbook {
             .child(dialog::section("Scaling"))
             .child(adjust)
             .child(fit)
-            .child(div().text_color(colors::muted()).child(
+            .child(div().text_color(colors::fg3()).child(
                 "Fit to: 0 for as many pages as it takes. Manual page breaks count only that way.",
             ))
             .child(dialog::section("Paper"))
-            .child(div().flex().flex_wrap().gap_1().children(paper_choices))
+            .child(dialog::group("Paper", paper_choices).flex_wrap())
             .child(
                 Self::ps_row("First page number")
                     .child(self.ps_field(Field::FirstPage, Some(64.), d, window, cx))
-                    .child(div().text_color(colors::muted()).child("blank for 1")),
+                    .child(div().text_color(colors::fg3()).child("blank for 1")),
             )
     }
 
@@ -941,7 +936,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().text_color(colors::muted()).child("In inches."))
+            .child(div().text_color(colors::fg3()).child("In inches."))
             .child(pair(
                 ("Top", Field::MarginTop),
                 ("Bottom", Field::MarginBottom),
@@ -987,26 +982,10 @@ impl Workbook {
                     .collect::<Vec<_>>(),
             )
         };
-        let codes: Vec<Stateful<Div>> = [
-            ("Page", "&P"),
-            ("Pages", "&N"),
-            ("Date", "&D"),
-            ("Time", "&T"),
-            ("File", "&F"),
-            ("Sheet", "&A"),
-        ]
-        .into_iter()
-        .map(|(label, code)| {
-            dialog::button(label, cx, move |this, window, cx| {
-                window.focus(&this.print_ui.focus, cx);
-                this.edit_page_setup(cx, |d| d.buffer().insert(code));
-            })
-        })
-        .collect();
         let labels = || {
             div().flex().gap_2().children(
                 ["Left", "Center", "Right"]
-                    .map(|l| div().flex_1().text_color(colors::muted()).child(l)),
+                    .map(|l| div().flex_1().text_color(colors::fg3()).child(l)),
             )
         };
         // Which pages the fields edit, when the first or even pages have
@@ -1026,14 +1005,6 @@ impl Workbook {
         if h.different_odd_even {
             pages.push(("Even pages", HfPages::Even));
         }
-        let page_choices: Vec<Stateful<Div>> = pages
-            .into_iter()
-            .map(|(label, p)| {
-                dialog::choice(label, d.hf_pages == p, cx, move |this, _, cx| {
-                    this.edit_page_setup(cx, |d| d.edit_hf(p));
-                })
-            })
-            .collect();
         let differences = div()
             .flex()
             .gap_4()
@@ -1064,30 +1035,67 @@ impl Workbook {
                     });
                 },
             ));
+        // Made in the order they are drawn, which is the order Tab takes
+        // them in.
+        let page_choices: Vec<Stateful<Div>> = pages
+            .into_iter()
+            .map(|(label, p)| {
+                dialog::choice(label, d.hf_pages == p, cx, move |this, _, cx| {
+                    this.edit_page_setup(cx, |d| d.edit_hf(p));
+                })
+            })
+            .collect();
+        let page_choices = dialog::group("Pages edited", page_choices);
+        let header = three(
+            [Field::HeaderLeft, Field::HeaderCenter, Field::HeaderRight],
+            self,
+            cx,
+        );
+        let footer = three(
+            [Field::FooterLeft, Field::FooterCenter, Field::FooterRight],
+            self,
+            cx,
+        );
+        let codes: Vec<Stateful<Div>> = [
+            ("Page", "&P"),
+            ("Pages", "&N"),
+            ("Date", "&D"),
+            ("Time", "&T"),
+            ("File", "&F"),
+            ("Sheet", "&A"),
+        ]
+        .into_iter()
+        .map(|(label, code)| {
+            dialog::button(label, cx, move |this, window, cx| {
+                window.focus(&this.print_ui.focus, cx);
+                this.edit_page_setup(cx, |d| d.buffer().insert(code));
+            })
+        })
+        .collect();
         div()
             .flex()
             .flex_col()
             .gap_1()
             .child(differences)
-            .child(div().flex().gap_1().children(page_choices))
+            .child(page_choices)
             .child(dialog::section("Header"))
             .child(labels())
-            .child(three([Field::HeaderLeft, Field::HeaderCenter, Field::HeaderRight], self, cx))
+            .child(header)
             .child(dialog::section("Footer"))
             .child(labels())
-            .child(three([Field::FooterLeft, Field::FooterCenter, Field::FooterRight], self, cx))
+            .child(footer)
             .child(
                 div()
                     .mt_2()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(div().text_color(colors::muted()).child("Insert"))
+                    .child(div().text_color(colors::fg3()).child("Insert"))
                     .children(codes),
             )
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child("&P is the page number, &N the number of pages, &A the sheet's name; &B and &I switch bold and italic."),
             )
             .child(
@@ -1112,32 +1120,7 @@ impl Workbook {
 
     fn sheet_tab(&self, d: &PageSetupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
         let s = &d.setup;
-        let order = div().flex().gap_1().children([
-            Self::ps_choice(
-                "Down, then over",
-                PageOrder::DownThenOver,
-                s.page_order,
-                cx,
-                |s, v| s.page_order = v,
-            ),
-            Self::ps_choice(
-                "Over, then down",
-                PageOrder::OverThenDown,
-                s.page_order,
-                cx,
-                |s, v| s.page_order = v,
-            ),
-        ]);
-        let errors = div().flex().gap_1().children(
-            [
-                ("displayed", PrintErrors::Displayed),
-                ("<blank>", PrintErrors::Blank),
-                ("--", PrintErrors::Dash),
-                ("#N/A", PrintErrors::NotAvailable),
-            ]
-            .map(|(label, v)| Self::ps_choice(label, v, s.errors, cx, |s, v| s.errors = v)),
-        );
-        div()
+        let page = div()
             .flex()
             .flex_col()
             .gap_1()
@@ -1188,8 +1171,38 @@ impl Workbook {
                     .child(Self::ps_check("Draft quality", s.draft, cx, |s| {
                         s.draft ^= true
                     })),
-            )
-            .child(Self::ps_row("Cell errors as").child(errors))
+            );
+        // Made after the controls above them, as Tab takes them.
+        let errors = dialog::group(
+            "Cell errors as",
+            [
+                ("displayed", PrintErrors::Displayed),
+                ("<blank>", PrintErrors::Blank),
+                ("--", PrintErrors::Dash),
+                ("#N/A", PrintErrors::NotAvailable),
+            ]
+            .map(|(label, v)| Self::ps_choice(label, v, s.errors, cx, |s, v| s.errors = v)),
+        );
+        let order = dialog::group(
+            "Page order",
+            [
+                Self::ps_choice(
+                    "Down, then over",
+                    PageOrder::DownThenOver,
+                    s.page_order,
+                    cx,
+                    |s, v| s.page_order = v,
+                ),
+                Self::ps_choice(
+                    "Over, then down",
+                    PageOrder::OverThenDown,
+                    s.page_order,
+                    cx,
+                    |s, v| s.page_order = v,
+                ),
+            ],
+        );
+        page.child(Self::ps_row("Cell errors as").child(errors))
             .child(Self::ps_row("Page order").child(order))
     }
 
@@ -1242,21 +1255,21 @@ impl Workbook {
             .child(dialog::button("OK", cx, Self::apply_page_setup));
         let title = format!("Page Setup \u{2013} {}", d.sheet_name);
         let panel = self.text_keys(
-            dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window)
+            dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window, cx)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.print_ui.focus)
                 .child(
                     div()
-                        .text_sm()
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .type_body()
+                        .semibold()
                         .child(SharedString::from(title)),
                 )
-                .child(div().mt_2().flex().gap_1().children(tabs))
+                .child(dialog::group("Pages", tabs).mt_2())
                 .child(div().mt_3().min_h(px(250.)).child(body))
                 .children(d.error.clone().map(|e| {
                     div()
                         .mt_1()
-                        .text_color(colors::error())
+                        .text_color(colors::danger_fg())
                         .child(SharedString::from(e))
                 }))
                 .child(buttons)
@@ -1265,12 +1278,6 @@ impl Workbook {
                 }))
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                     this.close_page_setup(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                    this.edit_page_setup(cx, |d| d.step_field(true));
-                }))
-                .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                    this.edit_page_setup(cx, |d| d.step_field(false));
                 })),
             TextTarget::PageSetup,
             cx,
@@ -1413,18 +1420,6 @@ mod tests {
         assert_eq!(h.first_header, "&CCover");
         assert_eq!(h.even_footer, "&R&P");
         assert!(h.even_header.is_empty());
-    }
-
-    #[test]
-    fn tab_steps_through_the_tabs_fields() {
-        let mut d = dialog(PageSetup::default());
-        d.tab = Tab::Margins;
-        d.field = Field::MarginTop;
-        d.step_field(true);
-        assert_eq!(d.field, Field::MarginBottom);
-        d.step_field(false);
-        d.step_field(false);
-        assert_eq!(d.field, Field::MarginFooter);
     }
 
     #[gpui::test]

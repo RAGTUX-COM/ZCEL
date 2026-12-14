@@ -62,6 +62,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Pivot table items are grouped by hand from the labels selected, as
+  Excel's Group Selection groups them: Group in the PivotTable menu and
+  the cell menu, or Alt+Shift+Right, puts the items selected into
+  "Group1" in a new field above theirs ("City2"), more groups into the
+  same field ("Group2"), and groups into a field above that ("City3");
+  on one label of a field of dates or numbers it opens the Grouping
+  dialog (starting at, ending at, by). Ungroup, or Alt+Shift+Left, takes
+  the groups selected apart, and the field goes with its last group. A
+  name typed over an item's label is what the table shows for it from
+  then on (a group "Group1" as "Coast"). Each is one undo step, and all
+  of it is saved as Excel saves it; Excel opens the files without repair
+  and shows the same tables.
 - A screen reader can read the grid: the cells on screen are exposed as
   a grid of cells, each giving its address, what it shows, its formula
   and whether it is selected, and the focus follows the active cell.
@@ -81,6 +93,17 @@ ordinary code changes meet the optimised build before a tag.
   tab list with the current sheet selected. Buttons, menu items and tabs
   can be pressed by the reader. Checked through UI Automation on
   Windows.
+- The keyboard reaches every control of a dialog. Tab and Shift+Tab go
+  through its fields, radio buttons, checkboxes, lists and buttons in
+  the order they are drawn, a set of radio buttons or a list counting
+  once; the arrow keys move the choice within a set and the selection
+  in a list; Space presses the focused button, ticks a checkbox or
+  chooses a radio button; Enter presses a focused button and otherwise
+  the dialog's default; Escape cancels. Tab into a text field selects
+  its text, as in Excel, so typing replaces it, and a control Tab
+  reaches in a body that scrolls (Edit Chart's) is scrolled into view.
+  The focused control shows a ring, and a screen reader is told it has
+  the focus. Before, Tab moved only between text fields.
 - Pivot tables: a filter can let several items through (Select multiple
   items in the PivotTable Fields dialog), shown as "(Multiple Items)".
   Value Field Settings shows a value field as any of Excel's fifteen "Show
@@ -149,6 +172,20 @@ ordinary code changes meet the optimised build before a tag.
   language, `#SPILL!`, `#CALC!` and `#GETTING_DATA` among them where
   those give them. Cells now show error values in the formula language
   in every language that has them (`#NV` in German), as Excel does.
+- Formulas in Turkish: Formulas > Formula Language lists Turkish, and a
+  Turkish system picks it. Function names (`EĞER`, `DÜŞEYARA`,
+  `BAĞ_DEĞ_SAY`), `DOĞRU`/`YANLIŞ`, error values (`#DEĞER!`, `#YOK`,
+  `#TAŞMA!`), decimal commas, `;` between arguments, and array constants
+  with `;` between columns and `\` between rows, as Microsoft's Turkish
+  reference writes them. Names typed with either Turkish i are taken:
+  `indis` is `İNDİS`, in typing and in completion.
+- `#SPILL!` and `#GETTING_DATA` are written in German, French, Spanish,
+  Italian, Dutch and Portuguese as Microsoft's reference in each language
+  gives them (`#ÜBERLAUF!`, `#PROPAGATION!`, `#DESBORDAMIENTO!`, …), and
+  `#CALC!` in Dutch; Brazilian Portuguese has its own `#DESPEJAR!`.
+- Czech function names come from all of Microsoft's Czech function
+  reference, not only the part read before: 146 functions have a Czech
+  name instead of 115 (`ZLEVA`, `NEBO`, `SOUČIN`, …).
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.
@@ -223,6 +260,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The toolbar's Font box shows the workbook's font by name ("Calibri")
+  for a cell with no font of its own, where it said "Default".
+- A screen reader can open a submenu (Format > Row, Edit > Chart): the
+  row said it could expand and then did not answer.
+- PivotTable Value Field Settings lists "Count Numbers" under that name;
+  it was a second "Count". With a screen reader attached, the two, and
+  the Pick buttons of Edit Chart, were told apart by nothing.
 - Opening a file keeps the formula language in force: the formula bar
   showed the file's formulas in English until the language was picked
   again.
@@ -406,6 +450,27 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The window has a new look, drawn from the Fluent design tokens of
+  `docs/design.md`. The accent is Excel's green in place of the blue:
+  the selection's border and the fill handle are `#217346`, selected
+  cells are shaded grey over their own fills instead of tinted blue, and
+  ticked boxes are green. The bars, headers and sheet-tab bar take
+  Fluent's neutral greys, the toolbar is a lighter surface above them,
+  and menus, dropdowns and dialogs have Fluent's borders, corner radii
+  and shadows. Interface text is Segoe UI at 12 px on Windows (the
+  system's interface font on macOS; Selawik, Inter, Noto Sans, Cantarell
+  or DejaVu Sans on Linux, whichever is installed first), with the
+  status bar at 11 px and sheet tabs at 14 px. In the dark appearance
+  the sheet and the active sheet tab stay white with black text, as in
+  Excel's Black theme, where the cells used to darken with the window.
+  The sizes of rows, columns, bars and cell text are as they were.
+- On Windows and Linux zcel asks its questions (save before closing,
+  reload a changed file, the alert for invalid data and the rest) in a
+  box of its own inside the window instead of the system's. A screen
+  reader finds its buttons as buttons, and it takes the keyboard as it
+  appears: Tab, Shift+Tab and the arrows move between the buttons, Space
+  and Enter press the focused one, Escape answers Cancel. macOS keeps
+  its own alert.
 - The status bar's statistics picker shows its ticks in a column of
   their own, as checked menu items.
 - Find and Replace read and write formulas in the formula language, as

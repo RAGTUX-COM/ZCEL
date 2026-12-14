@@ -14,7 +14,8 @@ use zcel_core::{
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, format_cells};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog, format_cells};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [SparklineOptions]);
 
@@ -45,8 +46,6 @@ pub(super) enum Field {
 }
 
 impl Field {
-    const ALL: [Self; 3] = [Self::Min, Self::Max, Self::Dates];
-
     fn index(self) -> usize {
         self as usize
     }
@@ -336,12 +335,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -376,6 +375,8 @@ impl Workbook {
             d.text(field),
             false,
             active,
+            cx,
+            move |this, _, cx| this.sparkline_dialog_mut(cx, |d| d.focus_field(field)),
         )
     }
 
@@ -417,14 +418,21 @@ impl Workbook {
             ("Same for all", BoundKind::Group),
             ("Custom", BoundKind::Custom),
         ];
+        // A set under its own name: the two ends' choices are made alike.
+        let choices = dialog::group(
+            if field == Field::Min {
+                "Minimum"
+            } else {
+                "Maximum"
+            },
+            options.map(|(label, kind)| dialog::choice(label, chosen == kind, cx, pick(kind))),
+        );
         div()
             .flex_1()
             .flex()
             .items_center()
             .gap_1()
-            .children(
-                options.map(|(label, kind)| dialog::choice(label, chosen == kind, cx, pick(kind))),
-            )
+            .child(choices)
             .when(chosen == BoundKind::Custom, |row| {
                 row.child(self.sparkline_field(field, window, cx))
             })
@@ -433,12 +441,9 @@ impl Workbook {
     /// The colours: which one is set, and the palette that sets it.
     fn sparkline_colors(&self, d: &SparklineDialog, cx: &mut Context<Self>) -> Div {
         let mut group = d.group.clone();
-        let slots = div()
-            .mt_1()
-            .flex()
-            .flex_wrap()
-            .gap_1()
-            .children(Slot::ALL.map(|slot| {
+        let slots = dialog::group(
+            "Colour of",
+            Slot::ALL.map(|slot| {
                 let color = slot.of(&mut group).to_rgb();
                 dialog::choice(slot.label(), d.slot == slot, cx, move |this, _, cx| {
                     this.sparkline_dialog_mut(cx, |d| d.slot = slot);
@@ -451,20 +456,23 @@ impl Workbook {
                         .size(px(10.))
                         .bg(gpui::rgb(color))
                         .border_1()
-                        .border_color(colors::header_border()),
+                        .border_color(colors::stroke1()),
                 )
-            }));
+            }),
+        )
+        .mt_1()
+        .flex_wrap();
         let current = *d.slot.of(&mut group);
         let swatch = |color: Color, cx: &mut Context<Self>| {
             div()
                 .size(px(SWATCH))
-                .rounded_sm()
+                .radius_medium()
                 .bg(gpui::rgb(color.to_rgb()))
                 .border_2()
                 .border_color(if color == current {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::header_border()
+                    colors::stroke_control()
                 })
                 .cursor_pointer()
                 .on_mouse_down(
@@ -499,7 +507,10 @@ impl Workbook {
         let d = self.sparkline_ui.dialog.as_ref()?;
         let g = &d.group;
         let line = g.kind == SparklineKind::Line;
-        let kinds = div().mt_1().flex().gap_1().children(
+        // The controls are made in the order they are drawn, which is the
+        // order Tab takes them in.
+        let kinds = dialog::group(
+            "Type",
             [
                 ("Line", SparklineKind::Line),
                 ("Column", SparklineKind::Column),
@@ -510,7 +521,8 @@ impl Workbook {
                     this.sparkline_dialog_mut(cx, |d| d.group.kind = kind);
                 })
             }),
-        );
+        )
+        .mt_1();
         type Flag = fn(&mut SparklineGroup) -> &mut bool;
         let flags: [(&str, bool, Flag); 6] = [
             ("High point", g.high, |g| &mut g.high),
@@ -540,30 +552,24 @@ impl Workbook {
                         })
                     }),
             );
+        let colours = self.sparkline_colors(d, cx);
         let weight = g.line_weight.unwrap_or(DEFAULT_WEIGHT);
-        let weights = div().flex().gap_1().children(WEIGHTS.map(|(w, label)| {
-            dialog::choice(label, weight == w, cx, move |this, _, cx| {
-                this.sparkline_dialog_mut(cx, |d| {
-                    // The default is left out of the file, as Excel does.
-                    d.group.line_weight = (w != DEFAULT_WEIGHT).then_some(w);
-                });
-            })
-        }));
-        let empties = div().flex().gap_1().children(
-            [
-                ("Gaps", EmptyAs::Gap),
-                ("Zero", EmptyAs::Zero),
-                ("Connect with line", EmptyAs::Span),
-            ]
-            .into_iter()
-            // Only a line can run over a gap.
-            .filter(|(_, e)| line || *e != EmptyAs::Span)
-            .map(|(label, empty)| {
-                dialog::choice(label, g.empty_as == empty, cx, move |this, _, cx| {
-                    this.sparkline_dialog_mut(cx, |d| d.group.empty_as = empty);
-                })
-            }),
-        );
+        let weights = line.then(|| {
+            dialog::group(
+                "Line weight",
+                WEIGHTS.map(|(w, label)| {
+                    dialog::choice(label, weight == w, cx, move |this, _, cx| {
+                        this.sparkline_dialog_mut(cx, |d| {
+                            // The default is left out of the file, as Excel
+                            // does.
+                            d.group.line_weight = (w != DEFAULT_WEIGHT).then_some(w);
+                        });
+                    })
+                }),
+            )
+        });
+        let minimum = self.sparkline_bound(d, Field::Min, window, cx);
+        let maximum = self.sparkline_bound(d, Field::Max, window, cx);
         let toggles = div()
             .mt_1()
             .flex()
@@ -582,6 +588,23 @@ impl Workbook {
                 cx,
                 |this, _, cx| this.sparkline_dialog_mut(cx, |d| d.group.right_to_left ^= true),
             ));
+        let dates = self.sparkline_field(Field::Dates, window, cx);
+        let empties = dialog::group(
+            "Empty cells",
+            [
+                ("Gaps", EmptyAs::Gap),
+                ("Zero", EmptyAs::Zero),
+                ("Connect with line", EmptyAs::Span),
+            ]
+            .into_iter()
+            // Only a line can run over a gap.
+            .filter(|(_, e)| line || *e != EmptyAs::Span)
+            .map(|(label, empty)| {
+                dialog::choice(label, g.empty_as == empty, cx, move |this, _, cx| {
+                    this.sparkline_dialog_mut(cx, |d| d.group.empty_as = empty);
+                })
+            }),
+        );
         let hidden = dialog::checkbox(
             "Show data in hidden rows and columns",
             g.show_hidden,
@@ -597,6 +620,7 @@ impl Workbook {
             DIALOG_W,
             self.bar_height() + 24.,
             window,
+            cx,
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.sparkline_ui.focus)
@@ -606,29 +630,18 @@ impl Workbook {
         .child(dialog::section("Show"))
         .child(points)
         .child(dialog::section("Colours"))
-        .child(self.sparkline_colors(d, cx))
-        .when(line, |p| {
-            p.child(Self::sparkline_row("Line weight", weights))
-        })
+        .child(colours)
+        .children(weights.map(|w| Self::sparkline_row("Line weight", w)))
         .child(dialog::section("Vertical axis"))
-        .child(Self::sparkline_row(
-            "Minimum",
-            self.sparkline_bound(d, Field::Min, window, cx),
-        ))
-        .child(Self::sparkline_row(
-            "Maximum",
-            self.sparkline_bound(d, Field::Max, window, cx),
-        ))
+        .child(Self::sparkline_row("Minimum", minimum))
+        .child(Self::sparkline_row("Maximum", maximum))
         .child(toggles)
         .child(dialog::section("Dates"))
-        .child(Self::sparkline_row(
-            "Date range",
-            self.sparkline_field(Field::Dates, window, cx),
-        ))
+        .child(Self::sparkline_row("Date range", dates))
         .child(
             div()
                 .mt_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child("Cells holding a date for each value; leave empty to space points evenly."),
         )
         .child(dialog::section("Empty and hidden cells"))
@@ -637,7 +650,7 @@ impl Workbook {
         .children(d.error.clone().map(|e| {
             div()
                 .mt_1()
-                .text_color(colors::error())
+                .text_color(colors::danger_fg())
                 .child(SharedString::from(e))
         }))
         .child(buttons)
@@ -646,12 +659,6 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &Cancel, window, cx| {
             this.close_sparkline_dialog(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-            this.sparkline_dialog_mut(cx, |d| d.focus_field(d.next_field(true)));
-        }))
-        .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-            this.sparkline_dialog_mut(cx, |d| d.focus_field(d.next_field(false)));
         }));
         Some(
             div()
@@ -684,27 +691,7 @@ pub(super) fn theme_palette(theme: &[u32]) -> Vec<[Color; 10]> {
         .collect()
 }
 
-impl SparklineDialog {
-    /// The field Tab (or Shift+Tab, going back) moves to: the fields
-    /// shown, the custom bounds only when picked.
-    fn next_field(&self, forward: bool) -> Field {
-        let shown: Vec<Field> = Field::ALL
-            .into_iter()
-            .filter(|f| match f {
-                Field::Min => self.min == BoundKind::Custom,
-                Field::Max => self.max == BoundKind::Custom,
-                Field::Dates => true,
-            })
-            .collect();
-        let at = shown.iter().position(|f| *f == self.current).unwrap_or(0);
-        let n = shown.len();
-        shown[if forward {
-            (at + 1) % n
-        } else {
-            (at + n - 1) % n
-        }]
-    }
-}
+impl SparklineDialog {}
 
 #[cfg(test)]
 mod tests {
@@ -761,13 +748,6 @@ mod tests {
         assert!(d.result().unwrap_err().contains("not be more"));
         d.max = BoundKind::Individual;
         assert_eq!(d.result().unwrap().max, AxisBound::Individual);
-
-        // Tab passes over the bounds not typed.
-        assert_eq!(d.next_field(true), Field::Dates);
-        d.focus_field(Field::Dates);
-        assert_eq!(d.next_field(true), Field::Min);
-        d.min = BoundKind::Group;
-        assert_eq!(d.next_field(true), Field::Dates);
     }
 
     #[test]

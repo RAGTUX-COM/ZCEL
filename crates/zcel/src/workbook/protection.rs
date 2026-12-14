@@ -12,7 +12,7 @@ use zcel_core::{SheetProtection, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
 
 actions!(
     zcel,
@@ -272,12 +272,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -299,6 +299,8 @@ impl Workbook {
             "",
             true,
             active,
+            cx,
+            move |this, _, cx| this.edit_protection(cx, |d| d.second = second),
         )
     }
 
@@ -324,7 +326,7 @@ impl Workbook {
                 .child(div().w(px(130.)).child(label))
                 .child(field)
         };
-        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.protection.focus)
             .child(dialog::title(title))
@@ -371,7 +373,7 @@ impl Workbook {
             panel = panel.child(
                 div()
                     .mt_2()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child("Sheets can't be added, deleted, renamed, moved, hidden or shown."),
             );
         }
@@ -379,7 +381,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(div().mt_3().flex().justify_end().gap_2().children([
@@ -391,12 +393,6 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_protection(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.edit_protection(cx, |d| d.second = d.kind.confirms() && !d.second);
-            }))
-            .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                this.edit_protection(cx, |d| d.second = d.kind.confirms() && !d.second);
             }));
         Some(
             div()

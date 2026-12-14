@@ -20,6 +20,7 @@ use super::{
     Workbook, colors, conditional, edit_ranges, filter, find, links, rich, styling,
 };
 use crate::state::GridState;
+use crate::workbook::tokens;
 
 /// A piece of text the user can type into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -546,7 +547,9 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         let target = surface.target();
-        let focused = self.focus_of(target).is_focused(window);
+        // A dialog whose focus is on a button or a box shows no caret.
+        let focused = self.focus_of(target).is_focused(window)
+            && !(matches!(surface, Surface::Field(_)) && self.dialog_keys.on_control());
         let (text, cursor, selection) = match self.text_of(target) {
             Some(b) => (b.text().to_owned(), Some(b.cursor()), b.selection()),
             None => (self.surface_text(surface).unwrap_or_default(), None, None),
@@ -557,6 +560,9 @@ impl Workbook {
             Surface::Field(_) => Vec::new(),
         };
         let runs = self.drawn_runs(surface);
+        // An entry in the cell is on the sheet, which keeps its own
+        // colours in both themes.
+        let on_sheet = surface == Surface::Cell;
         let marked = self.marked.clone().filter(|m| {
             focused
                 && m.end <= text.len()
@@ -592,7 +598,7 @@ impl Workbook {
             for pair in cuts.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
                 if cursor == Some(a) {
-                    row = row.child(caret(line_h));
+                    row = row.child(caret(line_h, on_sheet));
                 }
                 let selected = selection
                     .as_ref()
@@ -608,7 +614,13 @@ impl Workbook {
                     None => div(),
                 };
                 let span = span
-                    .when(selected, |d| d.bg(colors::text_selection()))
+                    .when(selected, |d| {
+                        d.bg(if on_sheet {
+                            colors::cell_text_selection()
+                        } else {
+                            colors::text_selection()
+                        })
+                    })
                     .when(composing, |d| d.text_decoration_1())
                     .when_some(color, |d, c| d.text_color(c))
                     .child(SharedString::from(
@@ -624,7 +636,7 @@ impl Workbook {
                 row = row.child(span);
             }
             if cursor == Some(end) {
-                row = row.child(caret(line_h));
+                row = row.child(caret(line_h, on_sheet));
             }
             lines = lines.child(row);
             start = end + 1;
@@ -693,7 +705,8 @@ impl Workbook {
         )
     }
 
-    /// The editing keys of a text field that holds `target`.
+    /// The editing keys of a text field that holds `target`. They wait
+    /// while a dialog's focus is on a control that is not a text field.
     pub(super) fn text_keys<E: InteractiveElement>(
         &self,
         el: E,
@@ -704,7 +717,9 @@ impl Workbook {
             ($el:expr, { $($action:ty => $f:expr),* $(,)? }) => {
                 $el$(.on_action(cx.listener(move |this, _: &$action, _, cx| {
                     let f: fn(&mut TextBuffer) = $f;
-                    this.edit_text_of(target, cx, f);
+                    if !this.dialog_keys.on_control() {
+                        this.edit_text_of(target, cx, f);
+                    }
                 })))*
             };
         }
@@ -731,12 +746,19 @@ impl Workbook {
             SelectAll => TextBuffer::select_all,
         });
         el.on_action(cx.listener(move |this, _: &Copy, _, cx| {
-            this.copy_field_text(target, false, cx);
+            if !this.dialog_keys.on_control() {
+                this.copy_field_text(target, false, cx);
+            }
         }))
         .on_action(cx.listener(move |this, _: &Cut, _, cx| {
-            this.copy_field_text(target, true, cx);
+            if !this.dialog_keys.on_control() {
+                this.copy_field_text(target, true, cx);
+            }
         }))
         .on_action(cx.listener(move |this, _: &Paste, _, cx| {
+            if this.dialog_keys.on_control() {
+                return;
+            }
             let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
                 return;
             };
@@ -801,12 +823,16 @@ fn shape(window: &Window, layout: &TextLayout, line: &str) -> gpui::ShapedLine {
 }
 
 /// The caret: a thin bar as tall as a line of text.
-fn caret(line_h: f32) -> Div {
+fn caret(line_h: f32, on_sheet: bool) -> Div {
     div()
         .flex_none()
-        .w(px(1.))
+        .w(px(tokens::STROKE_THIN))
         .h(px(line_h - 4.))
-        .bg(colors::text())
+        .bg(if on_sheet {
+            colors::cell_text()
+        } else {
+            colors::fg1()
+        })
 }
 
 impl EntityInputHandler for Workbook {
@@ -866,6 +892,14 @@ impl EntityInputHandler for Workbook {
         let Some(target) = self.focused_text(window) else {
             return;
         };
+        // In a dialog with the focus on a button, a box or a choice,
+        // Space presses it and nothing is typed.
+        if target != TextTarget::Cell && self.dialog_keys.on_control() {
+            if text == " " {
+                self.dialog_space(window, cx);
+            }
+            return;
+        }
         let marked = self.marked.take();
         let range = match (range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
@@ -886,6 +920,9 @@ impl EntityInputHandler for Workbook {
         let Some(target) = self.focused_text(window) else {
             return;
         };
+        if target != TextTarget::Cell && self.dialog_keys.on_control() {
+            return;
+        }
         let marked = self.marked.take();
         let range = match (range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
