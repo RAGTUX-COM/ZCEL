@@ -19,9 +19,7 @@ use zcel_core::{
 use super::dialog;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{
-    CONTEXT, Cancel, Confirm, HEADER_H, HEADER_W, LINE_H, MoveDown, MoveUp, Workbook, colors,
-};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Workbook, colors};
 use crate::state::{AlertChoice, GridState};
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -482,8 +480,14 @@ impl Workbook {
                 div()
                     .flex()
                     .gap_2()
-                    .child(Self::dv_button("Cancel", cx, Self::close_validation))
-                    .child(Self::dv_button("OK", cx, Self::apply_validation)),
+                    .child(
+                        dialog::default_button("OK", cx, Self::apply_validation)
+                            .min_w(px(super::controls::BUTTON_W)),
+                    )
+                    .child(
+                        Self::dv_button("Cancel", cx, Self::close_validation)
+                            .min_w(px(super::controls::BUTTON_W)),
+                    ),
             );
 
         let panel = self.text_keys(
@@ -496,7 +500,6 @@ impl Workbook {
             )
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.validation.dialog_focus)
-            .child(div().type_body().semibold().child("Data Validation"))
             .child(body)
             .child(buttons)
             .on_mouse_down(
@@ -749,11 +752,11 @@ impl Workbook {
         }
         let menu = self.validation.list.as_ref()?;
         let at = menu.at;
-        let left = HEADER_W + self.col_x(at.col);
+        let left = self.state.header_width() + self.col_x(at.col);
         let top = self.bar_height()
             + self.find.height()
             + self.conditional.height()
-            + HEADER_H
+            + self.state.header_height()
             + self.row_y(at.row + 1);
         let width = self.state.col_width(at.col).max(LIST_MIN_W);
         let list = uniform_list(

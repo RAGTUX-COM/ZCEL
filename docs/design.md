@@ -1166,17 +1166,41 @@ Each is made here and can be reversed by whoever disagrees.
 10. The sheet stays white in the dark theme, as in Excel (2.3).
 11. Menus stay inside the window (6.5).
 12. The default column is 64 logical pixels at every scale (9).
-13. The dark danger red is Fluent's lightened to `#DE6D77`, the least
+13. The grid's arithmetic is Excel's at 100% (measured through COM on a
+    175% screen and reduced; `crates/zcel/src/state/metrics.rs` holds
+    the rules and the tables): a row of a font is
+    `max(em, ascent) + descent + 1` pixels, with the em, the Windows
+    ascent and the descent each rounded to whole pixels; a column of
+    `n` stored characters is `trunc((256 n + trunc(128 / digit)) / 256
+    x digit)` pixels; the padding of a column is `2 x ceil(digit / 4)
+    + 1`; a height from a file is cut down to whole pixels unless it is
+    within an eighth of the next one; the row headers are three digits
+    wide, or as many as the last row on screen has, plus a column's
+    padding. Zoom and the screen's scale multiply the result.
+14. Cell text is padded 2 px from the cell's left edge and 2 px from
+    the gridline on its right, with no padding above or below: a line
+    is as tall as the row Excel gives its font and stands on the cell's
+    bottom edge.
+15. The fill handle is 7 device pixels with its white edge counted in
+    (6 of green), so that it is centred on the 2-pixel border; it takes
+    a press within a square of 9 logical pixels around the corner.
+16. New books stay Calibri 11 in the model; Aptos Narrow is drawn when
+    a file names it and it is installed.
+17. Dashed outlines (copy, pointing, fill target) lie where the
+    selection's border does, over a line of the sheet's colour.
+18. Until the sheet-tab bar holds it, the horizontal scroll bar lies
+    under the cells (3.9).
+19. The dark danger red is Fluent's lightened to `#DE6D77`, the least
     that reads at 4.5 to 1 on the dark `bg1`; there is no Excel value
     to follow (2.3). F4.
-14. File > Office Theme names its choices as Excel's Office Theme does:
+20. File > Office Theme names its choices as Excel's Office Theme does:
     Use system setting, White and Black; `settings.txt` keeps them as
     `system`, `light` and `dark` (1, 2.3). F4.
-15. In a contrast theme, a hovered or selected item is Highlight mixed
+21. In a contrast theme, a hovered or selected item is Highlight mixed
     into Window as far as WindowText reads on it, not Highlight with
     HighlightText, until the views switch text colour on hover (7.1).
     F4.
-16. Reduced motion on Windows is read from `UserPreferencesMask` in the
+22. Reduced motion on Windows is read from `UserPreferencesMask` in the
     registry, because `SystemParametersInfo` needs `unsafe` (2.7). A
     contrast theme turned on while zcel runs is noticed when the window
     is activated, for want of a safe registry watch (7.1). F4.

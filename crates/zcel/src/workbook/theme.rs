@@ -629,8 +629,11 @@ pub mod colors {
         thread_mark,
     );
 
-    /// The fill of a selected range drawn over cells of the colour
-    /// `under`, as one opaque colour: over white it is `#C7C7C7`.
+    /// What the fill of a selected range shows as over cells of the
+    /// colour `under`: over white it is `#C7C7C7`. The grid paints the
+    /// fill itself, translucent, over each cell; this is the check of
+    /// its colour against Excel's.
+    #[cfg(test)]
     pub fn selected_over(under: Rgba) -> Rgba {
         let top = grid_selection_fill();
         let a = top.a;
@@ -644,6 +647,7 @@ pub mod colors {
 
     /// A selected cell: the selection's fill over the cell's own fill,
     /// or over the sheet's colour when it has none.
+    #[cfg(test)]
     pub fn selected(fill: Option<Rgba>) -> Rgba {
         selected_over(fill.unwrap_or_else(cell_bg))
     }

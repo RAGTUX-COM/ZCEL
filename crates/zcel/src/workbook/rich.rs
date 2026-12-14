@@ -448,7 +448,8 @@ mod tests {
         assert_eq!(heights, [40., 20., 40.], "an empty line is the cell's");
     }
 
-    /// Measures lines as the grid draws them, at 100%.
+    /// Measures lines as the grid's rule for them gives them on a screen
+    /// at 150%, in that screen's pixels, of which two are a point.
     struct GridLines;
 
     impl Measure for GridLines {
@@ -457,14 +458,16 @@ mod tests {
         }
 
         fn line(&self, style: &CellStyle) -> f32 {
-            styling::line_px(style)
+            use crate::state::metrics::{FontMetrics, row_px};
+            let points = style.font_size.map_or(11., zcel_core::FontSize::points);
+            row_px(FontMetrics::CALIBRI, points, 2.)
         }
     }
 
     /// Excel fitted the rows of `rich-runs.xlsx` to runs of other sizes,
     /// raised and lowered, on a screen at 150%, where a plain row is 14.5
-    /// points. Each one-line row of zcel's is as many times its plain row
-    /// (20 pixels) as Excel's, to within 4%.
+    /// points. Each one-line row of zcel's, by the same rule on such a
+    /// screen, is as tall as Excel's to within 4%.
     #[test]
     fn one_line_rows_grow_with_their_runs_as_excels_do() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -474,12 +477,12 @@ mod tests {
         for row in [1, 2, 3, 4, 5, 11, 12] {
             let at = CellRef::new(row, 0);
             // "only 16" is one run, which Excel keeps as the cell's font.
-            let excel = book.row_height(sheet, row).unwrap().points / 14.5;
+            let excel = book.row_height(sheet, row).unwrap().points;
             let style = book.style_at(sheet, at);
             let zcel = match book.rich_text(sheet, at) {
                 Some(rich) => rich_height(rich, &style, None, &mut GridLines),
                 None => GridLines.line(&style),
-            } / 20.;
+            } / 2.;
             assert!(
                 (zcel / excel - 1.).abs() < 0.04,
                 "row {}: zcel {zcel:.3}, Excel {excel:.3}",

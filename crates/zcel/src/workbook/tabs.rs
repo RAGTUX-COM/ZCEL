@@ -64,7 +64,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 }
 
 /// The tab colour submenu.
-fn color_menu() -> MenuItem {
+pub(super) fn color_menu() -> MenuItem {
     let mut items = vec![MenuItem::action("No Color", SetTabColor { color: None })];
     items.extend(TAB_COLORS.iter().map(|(name, rgb)| {
         MenuItem::action(

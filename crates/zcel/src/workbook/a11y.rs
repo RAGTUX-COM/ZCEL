@@ -30,7 +30,7 @@ use gpui::accesskit::{Action, Node, NodeId, Rect, Role};
 use gpui::{A11ySubtreeBuilder, AnyElement, Context, IntoElement, Styled, Window, canvas};
 use zcel_core::{CellRange, CellRef, MAX_COLS, MAX_ROWS, PaneId, column_name};
 
-use super::{HEADER_H, HEADER_W, Workbook};
+use super::Workbook;
 use crate::state::GridState;
 
 /// Left, top, right, bottom in the window, in logical pixels.
@@ -247,6 +247,7 @@ pub(super) fn grid_nodes(
 ) -> GridNodes {
     let selection = state.selection();
     let active = state.merge_anchor(state.active());
+    let (header_w, header_h) = (state.header_width(), state.header_height());
     let x = |col: u32| left + state.col_offset(col);
     let y = |row: u32| top + state.row_offset(row);
     let mut nodes = GridNodes {
@@ -255,7 +256,7 @@ pub(super) fn grid_nodes(
             .map(|&col| {
                 (
                     col,
-                    (x(col), top - HEADER_H, x(col) + state.col_width(col), top),
+                    (x(col), top - header_h, x(col) + state.col_width(col), top),
                 )
             })
             .collect(),
@@ -322,7 +323,7 @@ pub(super) fn grid_nodes(
         }
         nodes.rows.push(RowNode {
             row,
-            header: (left - HEADER_W, y(row), left, y(row) + height),
+            header: (left - header_w, y(row), left, y(row) + height),
             cells,
         });
     }
@@ -337,8 +338,8 @@ impl Workbook {
             return GridNodes::default();
         }
         let pane = self.state.pane_bounds(self.state.entered_pane());
-        let top = self.grid_top() + pane.top + HEADER_H;
-        let left = pane.left + HEADER_W;
+        let top = self.grid_top() + pane.top + self.state.header_height();
+        let left = pane.left + self.state.header_width();
         grid_nodes(&self.state, rows, cols, (left, top), window.scale_factor())
     }
 
@@ -416,7 +417,7 @@ mod tests {
     fn tree_of(s: &GridState, rows: u32, cols: u32) -> (GridNodes, Tree) {
         let rows: Vec<u32> = (0..rows).collect();
         let cols: Vec<u32> = (0..cols).collect();
-        let nodes = grid_nodes(s, &rows, &cols, (HEADER_W, HEADER_H), 1.);
+        let nodes = grid_nodes(s, &rows, &cols, (s.header_width(), s.header_height()), 1.);
         let tree = nodes.tree(id);
         (nodes, tree)
     }
@@ -507,15 +508,11 @@ mod tests {
         let (_, tree) = tree_of(&s, 2, 3);
         let b = node(&tree, Key::Row(1)).bounds().unwrap();
         let w = f64::from(s.default_col_width());
-        let (h, hw) = (f64::from(DEFAULT_ROW_H), f64::from(HEADER_W));
+        let (h, hw) = (f64::from(DEFAULT_ROW_H), f64::from(s.header_width()));
+        let header_h = f64::from(s.header_height());
         assert_eq!(
             (b.x0, b.y0, b.x1, b.y1),
-            (
-                0.,
-                f64::from(HEADER_H) + h,
-                hw + 3. * w,
-                f64::from(HEADER_H) + 2. * h
-            )
+            (0., header_h + h, hw + 3. * w, header_h + 2. * h)
         );
     }
 
@@ -562,7 +559,13 @@ mod tests {
         assert_eq!(s.merge_cells(crate::state::MergeKind::Merge), Ok(0));
         // Rows 2 and 3 on screen only.
         let rows = [1, 2];
-        let nodes = grid_nodes(&s, &rows, &[0, 1], (HEADER_W, HEADER_H), 1.);
+        let nodes = grid_nodes(
+            &s,
+            &rows,
+            &[0, 1],
+            (s.header_width(), s.header_height()),
+            1.,
+        );
         let tree = nodes.tree(id);
         assert!(
             node(&tree, Key::Row(1))

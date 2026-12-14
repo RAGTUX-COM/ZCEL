@@ -629,7 +629,7 @@ impl Workbook {
                                 d.error = None;
                             });
                         }))
-                        .child(dialog::button("Save", cx, |this, _, cx| {
+                        .child(dialog::default_button("Save", cx, |this, _, cx| {
                             this.save_name_form(cx)
                         })),
                 )
@@ -645,7 +645,6 @@ impl Workbook {
             )
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.names.focus)
-            .child(dialog::title("Name Manager"))
             .child(div().mt_2().child(list))
             .child(buttons)
             .children(form)

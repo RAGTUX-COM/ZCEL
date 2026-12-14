@@ -78,6 +78,10 @@ docs:
     ZCEL_UPDATE_DOCS=1 cargo test --locked -p zcel_core --test function_docs
     ZCEL_UPDATE_DOCS=1 cargo test --locked -p zcel --bin zcel shortcuts_page_is_up_to_date
 
+# Rewrite the table of embedded icons in crates/zcel/src/icons.rs from assets/icons/ (a test fails when they differ)
+icons:
+    tools/icons/table.sh
+
 # Everything CI checks: formatting, lints, docs, build and tests
 ci: lint doc-check build test
 

@@ -133,7 +133,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{CELL_CHROME, DEFAULT_COL_CHARS, DEFAULT_ROW_H, STORED_PADDING_CHARS};
+    use super::super::DEFAULT_ROW_H;
     use super::*;
     use zcel_core::{Axis, Book, Direction, MAX_COLS, MAX_ROWS};
 
@@ -144,7 +144,7 @@ mod tests {
     /// Ten rows by five 96px columns.
     fn state() -> GridState {
         let mut s = GridState::new(Book::new());
-        s.set_digit_width((96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS));
+        s.set_digit_width(11.);
         s.set_viewport(10. * DEFAULT_ROW_H, 5. * 96.);
         s
     }
@@ -206,13 +206,13 @@ mod tests {
         s.book.set_row_hidden(sheet, 1, true); // row 2, frozen
         s.book.set_row_hidden(sheet, 5, true); // row 6, scrolling
         assert_eq!(s.frozen_rows_shown(), 2);
-        assert_eq!(s.frozen_height(), 48.);
+        assert_eq!(s.frozen_height(), 40.);
         assert_eq!(s.visible_rows(), 8, "the hidden frozen row frees a line");
         assert_eq!(s.row_offset(0), 0.);
-        assert_eq!(s.row_offset(2), 24., "row 3 sits under row 1");
-        assert_eq!(s.row_offset(3), 48., "scrolling starts below");
-        assert_eq!(s.row_offset(6), 96., "row 7 is just past row 5");
-        assert_eq!(s.row_bottom(5), 96., "a hidden row has no height");
+        assert_eq!(s.row_offset(2), 20., "row 3 sits under row 1");
+        assert_eq!(s.row_offset(3), 40., "scrolling starts below");
+        assert_eq!(s.row_offset(6), 80., "row 7 is just past row 5");
+        assert_eq!(s.row_bottom(5), 80., "a hidden row has no height");
 
         // Eight visible scrolling rows from row 4 end at row 12 (6 hidden).
         s.select(at("A12"), false);

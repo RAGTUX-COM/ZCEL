@@ -1,0 +1,177 @@
+//! What the ribbon's content (`crate::ribbon::content`) takes from the
+//! workbook's modules, which are private to it: their actions, and the
+//! menus they already build for the menu bar, so that a dropdown of the
+//! ribbon and a submenu of the bar keep one definition.
+
+use gpui::{Menu, MenuItem};
+
+use super::{
+    FormatCurrency, FormatDate, FormatGeneral, FormatNumber, FormatPercent, FormatScientific,
+    FormatTime,
+};
+use crate::state::PivotDesign;
+
+pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
+pub use super::charts::{
+    EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
+    InsertScatterChart,
+};
+pub use super::drawings::{
+    BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
+    WinLossSparklines,
+};
+pub use super::edit_ranges::AllowEditRanges;
+pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
+pub use super::links::{InsertHyperlink, RemoveHyperlink};
+pub use super::merges::MergeAndCenter;
+pub use super::names::NameManager;
+pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
+pub use super::pivot_dialogs::{
+    PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
+};
+pub use super::pivots::{
+    InsertPivotTable, PivotFieldSettings, PivotFields, RefreshAllPivots, RefreshPivot,
+};
+pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
+pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
+pub use super::sizes::{ColumnWidthDialog, RowHeightDialog};
+pub use super::sort::SortDialog;
+pub use super::sparkline_dialog::SparklineOptions;
+pub use super::sparkline_edit::{
+    ClearSparklineGroups, EditSingleSparklineData, EditSparklineData, GroupSparklines,
+    SetSparklineKind, SparklineStyles, ToggleSparklinePoint, UngroupSparklines,
+};
+pub use super::split::{RemoveSplit, SplitPanes};
+pub use super::status::ZoomActual;
+pub use super::styling::{
+    AlignCenter, AlignLeft, AlignRight, ClearFormatting, DecreaseFontSize, FillYellow,
+    FontColorRed, IncreaseFontSize, ToggleBold, ToggleItalic, ToggleUnderline, ToggleWrap,
+};
+pub use super::tables::{
+    ConvertToRange, InsertTable, RenameTable, ResizeTable, TableStyles, ToggleBandedColumns,
+    ToggleBandedRows, ToggleFilterButtons, ToggleFirstColumn, ToggleHeaderRow, ToggleLastColumn,
+    ToggleTotalRow,
+};
+pub use super::tabs::{HideSheet, UnhideSheets};
+pub use super::validation::{CircleInvalidData, ClearValidationCircles, ValidateData};
+pub use super::windows::NewWindowOnBook;
+
+/// The items of the submenu called `name` among `items`.
+fn submenu(items: Vec<MenuItem>, name: &str) -> Vec<MenuItem> {
+    items
+        .into_iter()
+        .find_map(|item| match item {
+            MenuItem::Submenu(Menu { name: n, items, .. }) if n == name => Some(items),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// `items` without the separators the menu bar's menus begin with.
+fn plain(items: Vec<MenuItem>) -> Vec<MenuItem> {
+    items
+        .into_iter()
+        .filter(|item| !matches!(item, MenuItem::Separator))
+        .collect()
+}
+
+/// An item for a command zcel lacks: listed where Excel lists it,
+/// disabled.
+pub fn missing_item(name: &'static str) -> MenuItem {
+    MenuItem::Action {
+        name: name.into(),
+        action: Box::new(gpui::NoAction),
+        os_action: None,
+        checked: false,
+        disabled: true,
+    }
+}
+
+pub fn font_menu() -> Vec<MenuItem> {
+    submenu(super::styling::menu_items(), "Font")
+}
+
+pub fn font_size_menu() -> Vec<MenuItem> {
+    submenu(super::styling::menu_items(), "Font Size")
+}
+
+pub fn font_color_menu() -> Vec<MenuItem> {
+    submenu(super::styling::menu_items(), "Font Color")
+}
+
+pub fn fill_color_menu() -> Vec<MenuItem> {
+    submenu(super::styling::menu_items(), "Fill Color")
+}
+
+pub fn borders_menu() -> Vec<MenuItem> {
+    submenu(super::styling::menu_items(), "Borders")
+}
+
+pub fn merge_menu() -> Vec<MenuItem> {
+    plain(super::merges::menu_items())
+}
+
+pub fn paste_menu() -> Vec<MenuItem> {
+    plain(super::clipboard::menu_items())
+}
+
+pub fn conditional_menu() -> Vec<MenuItem> {
+    submenu(super::conditional::menu_items(), "Conditional Formatting")
+}
+
+pub fn print_area_menu() -> Vec<MenuItem> {
+    submenu(super::print::menu_items(), "Print Area")
+}
+
+pub fn page_breaks_menu() -> Vec<MenuItem> {
+    submenu(super::print::menu_items(), "Page Breaks")
+}
+
+pub fn window_menu() -> Vec<MenuItem> {
+    super::windows::window_menu().items
+}
+
+/// The Tab Color submenu of a sheet tab's menu.
+pub fn tab_color_item() -> MenuItem {
+    super::tabs::color_menu()
+}
+
+/// The number formats the Number Format box lists. (The toolbar has the
+/// same list until the ribbon takes its place.)
+pub fn number_format_menu() -> Vec<MenuItem> {
+    vec![
+        MenuItem::action("General", FormatGeneral),
+        MenuItem::action("Number", FormatNumber),
+        MenuItem::action("Currency", FormatCurrency),
+        MenuItem::action("Percent", FormatPercent),
+        MenuItem::action("Scientific", FormatScientific),
+        MenuItem::action("Date", FormatDate),
+        MenuItem::action("Time", FormatTime),
+        MenuItem::separator(),
+        MenuItem::action("More Number Formats\u{2026}", FormatCells),
+    ]
+}
+
+/// The layout commands of the PivotTable Design menu called `menu`
+/// ("Report Layout", "Subtotals", "Grand Totals"), those `keep` lets
+/// through, each ticked where it is among the choices `on` that hold.
+pub fn pivot_design_menu(
+    menu: &str,
+    on: &[PivotDesign],
+    keep: fn(&PivotDesign) -> bool,
+) -> Vec<MenuItem> {
+    super::pivots::design_menus()
+        .into_iter()
+        .filter(|(name, _)| *name == menu)
+        .flat_map(|(_, commands)| commands)
+        .filter(|(_, design)| keep(design))
+        .map(|(label, design)| {
+            let name = if on.contains(&design) {
+                format!("\u{2713} {label}")
+            } else {
+                format!("    {label}")
+            };
+            MenuItem::action(name, super::pivots::DesignPivot { design })
+        })
+        .collect()
+}

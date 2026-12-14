@@ -21,14 +21,19 @@ rows; generate.py does not read them, and locale.rs has them by hand.
     python3 tools/formula_names/microsoft.py [--offline] [--errors] <cache> sv-se da-dk ...
 
 Pages are fetched one at a time, a few seconds apart, and kept in <cache>
-so a run can be resumed. Once the site refuses a request (403 or 429) no
-more are made: only pages already in <cache> are read, and the file says
-how many articles were not. `--offline` reads <cache> alone. `--errors`
-reads only the error value articles and replaces only the error values
-in an existing <lang>.tsv, keeping its function names. Headings
-that are not one plain upper-case name (two names, a name with a space,
-an English heading where the article was not translated) are left out;
-only names that differ from the English one are written.
+so a run can be resumed. When the site refuses a request (403 or 429)
+the script waits, a minute and then longer, and asks again; once it has
+waited five times in vain no more are made: only pages already in
+<cache> are read, and the file says how many articles were not.
+`--offline` reads <cache> alone. `--errors` reads only the error value
+articles and replaces only the error values in an existing <lang>.tsv,
+keeping its function names.
+
+Headings that are not one plain upper-case name (two names, a name with
+a space, an English heading where the article was not translated) are
+left out. A translated heading that gives the English name
+("SUM-funktionen") is written as `SUM<tab>SUM`: that language keeps the
+English name, and generate.py takes it over a LibreOffice translation.
 """
 
 import html
@@ -66,6 +71,8 @@ ENGLISH_ERRORS = set(ERRORS) | set(ERROR_TYPE) | {
     "#BLOCKED!", "#BUSY!", "#CONNECT!", "#EXTERNAL!", "#FIELD!", "#UNKNOWN!",
 }
 DELAY = 3.0
+# Seconds to wait before asking again after a refusal.
+BACKOFF = [60, 120, 300, 600, 900]
 
 
 class Missing(Exception):
@@ -87,18 +94,26 @@ def fetch(url, cache):
         return text or None
     if OFFLINE:
         raise Missing(url)
-    time.sleep(DELAY)
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "zcel-formula-names"})
-        text = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        if e.code in (403, 429):
-            print(f"{url}: HTTP {e.code}, fetching no more", file=sys.stderr)
-            OFFLINE = True
-            raise Missing(url)
-        if e.code != 404:
-            raise
-        text = ""
+    # The site refuses requests for a while after a burst: wait longer
+    # each time, and give up after the last wait.
+    for wait in [DELAY, *BACKOFF]:
+        time.sleep(wait)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "zcel-formula-names"})
+            text = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 429):
+                print(f"{url}: HTTP {e.code}", file=sys.stderr)
+                continue
+            if e.code != 404:
+                raise
+            text = ""
+            break
+    else:
+        print(f"{url}: still refused, fetching no more", file=sys.stderr)
+        OFFLINE = True
+        raise Missing(url)
     open(path, "w", encoding="utf-8").write(text)
     return text or None
 
@@ -119,17 +134,22 @@ def zcel_functions():
 
 
 def name_in(page, english):
-    """The function name an article's heading gives when it differs from
-    `english`: the one upper-case word in it, beside the word for
-    "function"."""
+    """The function name an article's heading gives: the one upper-case
+    word in it, beside the word for "function". `english` itself only when
+    the heading is translated ("SUM-funktionen", not "SUM function"), so
+    that the language keeps the English name; `None` when it is not."""
     title = heading(page)
     if not title:
         return None
     words = [w.strip(",") for w in re.split(r"[\s()\-–]+", title)]
     names = [w for w in words if w and w == w.upper() and any(c.isalpha() for c in w)]
-    if len(names) != 1 or not re.fullmatch(r"[^\W\d_][\w.]*", names[0]) or "_" in names[0]:
+    # Turkish names may have `_` in them (BAĞ_DEĞ_SAY for COUNT).
+    if len(names) != 1 or not re.fullmatch(r"[^\W\d_][\w.]*", names[0]):
         return None
-    return None if names[0] == english else names[0]
+    if names[0] != english:
+        return names[0]
+    others = [w.lower() for w in words if w and w != english]
+    return english if others and others != ["function"] else None
 
 
 def error_in(page, error):
@@ -227,8 +247,9 @@ def main():
                 rows.append((english, local))
         total = len(slugs) + 1 + len(ERRORS)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(f"# Names in Microsoft's {lang} Excel function reference that differ from\n")
-            f.write("# the English ones, written by tools/formula_names/microsoft.py.\n")
+            f.write(f"# Names in Microsoft's {lang} Excel function reference, where they differ\n")
+            f.write("# from the English ones or a translated heading keeps the English one,\n")
+            f.write("# written by tools/formula_names/microsoft.py.\n")
             if missing:
                 f.write(f"# Incomplete: {missing} of {total} articles were not read (the site\n")
                 f.write("# refused further requests), so their names are not here.\n")
@@ -244,7 +265,11 @@ def keep_errors_of(path, errors, missing):
     old = dict(line.split("\t", 1) for line in lines if line.startswith("#") and "\t" in line)
     new = {**old, **errors} if missing else dict(errors)
     head = [line for line in lines if not line.startswith("#") or "\t" not in line]
-    comments = [line for line in head if line.startswith("#")]
+    comments = [line for line in head if line.startswith("#")] or [
+        f"# Error values in Microsoft's {os.path.basename(path)[:-4]} Excel reference that differ from",
+        "# the English ones, written by tools/formula_names/microsoft.py --errors;",
+        "# its function articles were not read.",
+    ]
     names = [line for line in head if not line.startswith("#")]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         for line in comments + [f"{e}\t{l}" for e, l in sorted(new.items())] + names:

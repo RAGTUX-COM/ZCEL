@@ -611,9 +611,9 @@ impl Workbook {
             cx,
             |this, _, cx| this.sparkline_dialog_mut(cx, |d| d.group.show_hidden ^= true),
         );
-        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::confirm_sparkline_dialog),
             dialog::button("Cancel", cx, Self::close_sparkline_dialog),
-            dialog::button("OK", cx, Self::confirm_sparkline_dialog),
         ]);
         let panel = dialog::panel(
             "Sparkline Options",
@@ -624,7 +624,6 @@ impl Workbook {
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.sparkline_ui.focus)
-        .child(dialog::title("Sparkline Options"))
         .child(dialog::section("Type"))
         .child(kinds)
         .child(dialog::section("Show"))

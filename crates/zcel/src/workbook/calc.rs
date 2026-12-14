@@ -190,14 +190,13 @@ impl Workbook {
                     .child("Maximum change")
                     .child(dialog::group("Maximum change", change_choices)),
             );
-        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::apply_calc_dialog),
             dialog::button("Cancel", cx, Self::close_calc_dialog),
-            dialog::button("OK", cx, Self::apply_calc_dialog),
         ]);
         let panel = dialog::panel("Calculation Options", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.calc_ui.focus)
-            .child(dialog::title("Calculation Options"))
             .child(dialog::section("Workbook calculation"))
             .child(mode)
             .child(
