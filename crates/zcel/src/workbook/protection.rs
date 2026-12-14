@@ -4,7 +4,10 @@
 //! to unprotect either. What protection refuses is said in the status
 //! bar (see `GridState::take_refusal`).
 
-use gpui::{Context, Div, FocusHandle, MenuItem, Stateful, Window, actions, div, prelude::*, px};
+use gpui::{
+    Context, Div, FocusHandle, MenuItem, ScrollHandle, Stateful, Window, actions, div, prelude::*,
+    px,
+};
 use zcel_core::{SheetProtection, TextBuffer};
 
 use super::dialog_field::{column, error_line};
@@ -56,6 +59,8 @@ pub(super) struct ProtectionDialog {
     second: bool,
     options: SheetProtection,
     error: Option<String>,
+    /// Where the box of allowances is scrolled to.
+    scroll: ScrollHandle,
 }
 
 pub(super) struct ProtectionUi {
@@ -188,6 +193,7 @@ impl Workbook {
             second: false,
             options: SheetProtection::default(),
             error: None,
+            scroll: ScrollHandle::new(),
         });
         window.focus(&self.protection.focus, cx);
         cx.notify();
@@ -321,17 +327,25 @@ impl Workbook {
         }
         if d.kind == Kind::ProtectSheet {
             let options = d.options.clone();
-            let boxes = ALLOWANCES.iter().map(|(label, field)| {
-                let mut copy = options.clone();
-                let on = *field(&mut copy);
-                let field = *field;
-                dialog::checkbox(*label, on, cx, move |this, _, cx| {
-                    this.edit_protection(cx, |d| {
-                        let flag = field(&mut d.options);
-                        *flag = !*flag;
-                    });
-                })
-            });
+            // The box scrolls: a checkbox the keys reach below what shows
+            // is scrolled into view.
+            let make = || -> Vec<gpui::Stateful<Div>> {
+                ALLOWANCES
+                    .iter()
+                    .map(|(label, field)| {
+                        let mut copy = options.clone();
+                        let on = *field(&mut copy);
+                        let field = *field;
+                        dialog::checkbox(*label, on, cx, move |this, _, cx| {
+                            this.edit_protection(cx, |d| {
+                                let flag = field(&mut d.options);
+                                *flag = !*flag;
+                            });
+                        })
+                    })
+                    .collect()
+            };
+            let boxes = dialog::scrolled(&d.scroll, make);
             // Protecting is what the dialog does, and zcel keeps no
             // scenarios: Excel's first and last boxes are shown, fixed.
             body = body
@@ -349,6 +363,7 @@ impl Workbook {
                         .flex_col()
                         .items_start()
                         .overflow_y_scroll()
+                        .track_scroll(&d.scroll)
                         .bg(colors::bg1())
                         .border_1()
                         .border_color(colors::stroke_control())
@@ -467,5 +482,43 @@ mod tests {
         let structure = of(Role::CheckBox, "Structure");
         assert!(structure.disabled && structure.toggled == Some(Toggled::True));
         assert!(of(Role::CheckBox, "Windows").disabled);
+    }
+    #[gpui::test]
+    fn the_keys_scroll_the_allowances_to_the_box_they_reach(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(ProtectSheet);
+        vcx.run_until_parked();
+        let scrolled = |vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let scroll = &wb.protection.dialog.as_ref().unwrap().scroll;
+                (scroll.offset().y, scroll.max_offset().y)
+            })
+        };
+        let (top, most) = scrolled(vcx);
+        assert_eq!(top, gpui::px(0.));
+        assert!(most > gpui::px(0.), "the box scrolls");
+        // Scrolled to its foot, as the wheel leaves it, the list comes
+        // back up for the first box when Tab reaches it from the two
+        // password fields.
+        wb.update(vcx, |wb, cx| {
+            let scroll = &wb.protection.dialog.as_ref().unwrap().scroll;
+            scroll.set_offset(gpui::point(gpui::px(0.), -most));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(scrolled(vcx).0, -most);
+        vcx.simulate_keystrokes("tab tab");
+        vcx.run_until_parked();
+        let first = seen::last_frame().into_iter().find(|a| a.current).unwrap();
+        assert_eq!(first.label.as_ref(), "Select locked cells");
+        // The least that shows the box whole: the list's own edge may
+        // stay above it.
+        let (y, _) = scrolled(vcx);
+        assert!(y > -most && y > gpui::px(-4.), "{y:?} of {most:?}");
     }
 }
