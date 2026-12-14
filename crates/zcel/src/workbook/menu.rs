@@ -1076,6 +1076,25 @@ impl Workbook {
                             .current(deepest && lit == Some(i))
                             .apply(div().id(("menu-item", i)));
                         place += 1;
+                        // A screen reader's Expand opens the submenu as the
+                        // pointer over the row does, and its Collapse closes it.
+                        let depth_here = path.len();
+                        let toggle: Press = Rc::new(move |this, _, cx| {
+                            if let Some(menu) = &mut this.menu.open {
+                                let was_open = menu.open_subs.get(depth_here) == Some(&i);
+                                menu.open_subs.truncate(depth_here);
+                                if !was_open {
+                                    menu.open_subs.push(i);
+                                }
+                                menu.selected = None;
+                                cx.notify();
+                            }
+                        });
+                        let el = if enabled {
+                            on_expand(el, open, cx, toggle)
+                        } else {
+                            el
+                        };
                         el.h(px(ITEM_H))
                             .px_3()
                             .flex()

@@ -496,6 +496,9 @@ impl Workbook {
             buffer.text(),
             false,
             false,
+            cx,
+            // A bar's fields have GPUI's focus themselves.
+            |_, _, _| {},
         );
         self.text_field(el, TextTarget::Find(field), cx)
     }

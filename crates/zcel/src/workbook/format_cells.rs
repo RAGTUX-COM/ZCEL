@@ -14,9 +14,7 @@ use zcel_core::{
 };
 
 use super::text_input::{Surface, TextTarget};
-use super::{
-    CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, primary,
-};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, primary};
 use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [FormatCells]);
@@ -203,14 +201,6 @@ impl FormatDialog {
                 .map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())),
         );
         self.field = Field::Code;
-    }
-
-    /// Tab and Shift+Tab: into the page's field, as each page draws one at
-    /// most, and never to a field another page draws.
-    fn tab_field(&mut self) {
-        if let Some(field) = self.tab.field() {
-            self.field = field;
-        }
     }
 
     /// Whether the current field is drawn on the page, so takes what is
@@ -609,6 +599,8 @@ impl Workbook {
             buffer.text(),
             false,
             active,
+            cx,
+            move |this, _, cx| this.edit_format_cells(cx, |d| d.field = field),
         )
     }
 
@@ -655,9 +647,6 @@ impl Workbook {
         for rgb in STANDARD {
             standard = standard.child(swatch(rgb, cx));
         }
-        let none = dialog::choice(none_label, current.is_none(), cx, |this, _, cx| {
-            this.edit_format_cells(cx, |d| d.set_tab_color(None));
-        });
         div()
             .flex()
             .flex_col()
@@ -670,7 +659,14 @@ impl Workbook {
                     .child(dialog::button("Apply", cx, |this, _, cx| {
                         this.edit_format_cells(cx, FormatDialog::apply_hex);
                     }))
-                    .child(none),
+                    .child(dialog::choice(
+                        none_label,
+                        current.is_none(),
+                        cx,
+                        |this, _, cx| {
+                            this.edit_format_cells(cx, |d| d.set_tab_color(None));
+                        },
+                    )),
             )
     }
 
@@ -703,7 +699,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().flex().flex_wrap().gap_1().children(categories))
+            .child(dialog::group("Category", categories).flex_wrap())
             .child(Self::fc_row("Format code").child(self.fc_field(Field::Code, d, window, cx)))
             .child(
                 Self::fc_row("Sample").child(
@@ -738,8 +734,8 @@ impl Workbook {
             .flex()
             .flex_col()
             .gap_2()
-            .child(Self::fc_row("Horizontal").child(div().flex().flex_wrap().gap_1().children(h)))
-            .child(Self::fc_row("Vertical").child(div().flex().gap_1().children(v)))
+            .child(Self::fc_row("Horizontal").child(dialog::group("Horizontal", h).flex_wrap()))
+            .child(Self::fc_row("Vertical").child(dialog::group("Vertical", v)))
             .child(
                 Self::fc_row("Indent")
                     .child(dialog::button("\u{2212}", cx, |this, _, cx| {
@@ -789,6 +785,23 @@ impl Workbook {
                 })
             })
             .collect();
+        // Made in the order they are drawn, which is the order Tab takes
+        // them in.
+        let style = div()
+            .flex()
+            .gap_3()
+            .child(Self::fc_check("Bold", d.style.bold, cx, |d| {
+                d.style.bold ^= true
+            }))
+            .child(Self::fc_check("Italic", d.style.italic, cx, |d| {
+                d.style.italic ^= true
+            }))
+            .child(Self::fc_check(
+                "Strikethrough",
+                d.style.strikethrough,
+                cx,
+                |d| d.style.strikethrough ^= true,
+            ));
         let underline = [
             ("None", Underline::None),
             ("Single", Underline::Single),
@@ -799,33 +812,10 @@ impl Workbook {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                Self::fc_row("Font")
-                    .child(div().flex().flex_wrap().gap_1().children(family_choices)),
-            )
-            .child(
-                Self::fc_row("Size").child(div().flex().flex_wrap().gap_1().children(size_choices)),
-            )
-            .child(
-                Self::fc_row("Style").child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .child(Self::fc_check("Bold", d.style.bold, cx, |d| {
-                            d.style.bold ^= true
-                        }))
-                        .child(Self::fc_check("Italic", d.style.italic, cx, |d| {
-                            d.style.italic ^= true
-                        }))
-                        .child(Self::fc_check(
-                            "Strikethrough",
-                            d.style.strikethrough,
-                            cx,
-                            |d| d.style.strikethrough ^= true,
-                        )),
-                ),
-            )
-            .child(Self::fc_row("Underline").child(div().flex().gap_1().children(underline)))
+            .child(Self::fc_row("Font").child(dialog::group("Font", family_choices).flex_wrap()))
+            .child(Self::fc_row("Size").child(dialog::group("Size", size_choices).flex_wrap()))
+            .child(Self::fc_row("Style").child(style))
+            .child(Self::fc_row("Underline").child(dialog::group("Underline", underline)))
             .child(Self::fc_row("Color").child(self.fc_palette(d, "Automatic", window, cx)))
             .when(d.purpose == Purpose::Characters, |tab| {
                 let mut script = |label: &'static str, v: VertAlign| {
@@ -918,7 +908,7 @@ impl Workbook {
                     .child(div().flex().gap_1().children(sides))
                     .child(presets),
             )
-            .child(Self::fc_row("Line").child(div().flex().flex_wrap().gap_1().children(styles)))
+            .child(Self::fc_row("Line").child(dialog::group("Line", styles).flex_wrap()))
             .child(Self::fc_row("Color").child(self.fc_palette(d, "Automatic", window, cx)))
     }
 
@@ -1007,11 +997,11 @@ impl Workbook {
             Purpose::Conditional => "Format for the Rule",
         };
         let panel = self.text_keys(
-            dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+            dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.format_cells.focus)
                 .child(dialog::title(title))
-                .child(div().mt_2().flex().gap_1().children(tabs))
+                .child(dialog::group("Pages", tabs).mt_2())
                 .child(div().mt_3().min_h(px(260.)).child(body))
                 .children(d.error.clone().map(|e| {
                     div()
@@ -1021,11 +1011,13 @@ impl Workbook {
                 }))
                 .child(buttons)
                 .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                    let on_hex = this
-                        .format_cells
-                        .dialog
-                        .as_ref()
-                        .is_some_and(|d| d.field == Field::Hex);
+                    // Enter in the hex field applies the colour typed.
+                    let on_hex = !this.dialog_keys.on_control()
+                        && this
+                            .format_cells
+                            .dialog
+                            .as_ref()
+                            .is_some_and(|d| d.field == Field::Hex);
                     if on_hex {
                         this.edit_format_cells(cx, FormatDialog::apply_hex);
                     } else {
@@ -1034,13 +1026,7 @@ impl Workbook {
                 }))
                 .on_action(
                     cx.listener(|this, _: &Cancel, window, cx| this.close_format_cells(window, cx)),
-                )
-                .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                    this.edit_format_cells(cx, FormatDialog::tab_field);
-                }))
-                .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                    this.edit_format_cells(cx, FormatDialog::tab_field);
-                })),
+                ),
             TextTarget::FormatCells,
             cx,
         );
@@ -1092,13 +1078,19 @@ mod tests {
     }
 
     #[gpui::test]
-    fn tab_on_the_number_page_keeps_the_format_code_and_what_is_typed_goes_there(
+    fn tab_leaves_the_format_code_for_the_buttons_and_typing_waits_until_it_is_back(
         cx: &mut TestAppContext,
     ) {
         let (wb, vcx) = open(cx);
-        vcx.simulate_keystrokes("tab");
         assert!(find("Format code").unwrap().current);
+        // Tab goes on to the buttons under the page, never to the hex of
+        // another page; what is typed there goes nowhere.
+        vcx.simulate_keystrokes("tab");
+        assert!(find("Cancel").unwrap().current);
+        assert!(!find("Format code").unwrap().current);
         assert!(find("Hex").is_none());
+        vcx.simulate_input("9");
+        assert_eq!(dialog(&wb, vcx, |d| d.code.text().to_owned()), "");
         vcx.simulate_keystrokes("shift-tab");
         assert!(find("Format code").unwrap().current);
         vcx.simulate_input("0.0");
@@ -1109,6 +1101,15 @@ mod tests {
             )),
             ("0.0".to_owned(), String::new())
         );
+        // Shift+Tab from the field: the categories, at the first as the
+        // code typed is none of them, and Right moves the choice, which
+        // sets the code; then the pages, at the one shown.
+        vcx.simulate_keystrokes("shift-tab");
+        assert!(find("General").unwrap().current);
+        vcx.simulate_keystrokes("right");
+        assert_eq!(dialog(&wb, vcx, |d| d.code.text().to_owned()), "#,##0.00");
+        vcx.simulate_keystrokes("shift-tab");
+        assert!(find("Number").unwrap().current);
     }
 
     #[gpui::test]
@@ -1129,17 +1130,47 @@ mod tests {
             )),
             (String::new(), String::new())
         );
-        // Tab enters the hex, which then takes what is typed.
+        // Tab goes to the pages, at the one shown, then enters the hex,
+        // which takes what is typed.
+        vcx.simulate_keystrokes("tab");
+        assert!(find("Fill").unwrap().current);
         vcx.simulate_keystrokes("tab");
         assert!(find("Hex").unwrap().current);
         vcx.simulate_input("FF0000");
         assert_eq!(dialog(&wb, vcx, |d| d.hex.text().to_owned()), "FF0000");
-        // Back on Number the format code is current again and Tab stays there.
+        // Enter in the hex applies the colour; on Apply it presses Apply,
+        // and neither closes the dialog.
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(
+            dialog(&wb, vcx, |d| d.tab_color().map(|c| c.to_rgb())),
+            Some(0xFF0000)
+        );
+        vcx.simulate_keystrokes("tab");
+        assert!(find("Apply").unwrap().current);
+        // Back on Number the format code is current again.
         wb.update(vcx, |wb, cx| {
             wb.edit_format_cells(cx, |d| d.show(Tab::Number))
         });
-        vcx.simulate_keystrokes("tab");
+        vcx.run_until_parked();
         assert!(find("Format code").unwrap().current);
         assert_eq!(dialog(&wb, vcx, |d| d.field), Field::Code);
+    }
+
+    #[gpui::test]
+    fn the_arrows_turn_the_pages_from_the_page_strip(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // Shift+Tab twice from the format code: the categories, the pages.
+        vcx.simulate_keystrokes("shift-tab shift-tab");
+        assert!(find("Number").unwrap().current);
+        vcx.simulate_keystrokes("right");
+        assert_eq!(dialog(&wb, vcx, |d| d.tab), Tab::Alignment);
+        assert!(find("Alignment").unwrap().current);
+        vcx.simulate_keystrokes("left left");
+        assert_eq!(dialog(&wb, vcx, |d| d.tab), Tab::Protection);
+        // Tab from the strip goes into the page: its first box.
+        vcx.simulate_keystrokes("tab");
+        assert!(find("Locked").unwrap().current);
+        vcx.simulate_keystrokes("space");
+        assert!(dialog(&wb, vcx, |d| d.style.unlocked));
     }
 }

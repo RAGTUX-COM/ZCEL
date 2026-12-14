@@ -546,7 +546,9 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         let target = surface.target();
-        let focused = self.focus_of(target).is_focused(window);
+        // A dialog whose focus is on a button or a box shows no caret.
+        let focused = self.focus_of(target).is_focused(window)
+            && !(matches!(surface, Surface::Field(_)) && self.dialog_keys.on_control());
         let (text, cursor, selection) = match self.text_of(target) {
             Some(b) => (b.text().to_owned(), Some(b.cursor()), b.selection()),
             None => (self.surface_text(surface).unwrap_or_default(), None, None),
@@ -693,7 +695,8 @@ impl Workbook {
         )
     }
 
-    /// The editing keys of a text field that holds `target`.
+    /// The editing keys of a text field that holds `target`. They wait
+    /// while a dialog's focus is on a control that is not a text field.
     pub(super) fn text_keys<E: InteractiveElement>(
         &self,
         el: E,
@@ -704,7 +707,9 @@ impl Workbook {
             ($el:expr, { $($action:ty => $f:expr),* $(,)? }) => {
                 $el$(.on_action(cx.listener(move |this, _: &$action, _, cx| {
                     let f: fn(&mut TextBuffer) = $f;
-                    this.edit_text_of(target, cx, f);
+                    if !this.dialog_keys.on_control() {
+                        this.edit_text_of(target, cx, f);
+                    }
                 })))*
             };
         }
@@ -731,12 +736,19 @@ impl Workbook {
             SelectAll => TextBuffer::select_all,
         });
         el.on_action(cx.listener(move |this, _: &Copy, _, cx| {
-            this.copy_field_text(target, false, cx);
+            if !this.dialog_keys.on_control() {
+                this.copy_field_text(target, false, cx);
+            }
         }))
         .on_action(cx.listener(move |this, _: &Cut, _, cx| {
-            this.copy_field_text(target, true, cx);
+            if !this.dialog_keys.on_control() {
+                this.copy_field_text(target, true, cx);
+            }
         }))
         .on_action(cx.listener(move |this, _: &Paste, _, cx| {
+            if this.dialog_keys.on_control() {
+                return;
+            }
             let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
                 return;
             };
@@ -866,6 +878,14 @@ impl EntityInputHandler for Workbook {
         let Some(target) = self.focused_text(window) else {
             return;
         };
+        // In a dialog with the focus on a button, a box or a choice,
+        // Space presses it and nothing is typed.
+        if target != TextTarget::Cell && self.dialog_keys.on_control() {
+            if text == " " {
+                self.dialog_space(window, cx);
+            }
+            return;
+        }
         let marked = self.marked.take();
         let range = match (range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
@@ -886,6 +906,9 @@ impl EntityInputHandler for Workbook {
         let Some(target) = self.focused_text(window) else {
             return;
         };
+        if target != TextTarget::Cell && self.dialog_keys.on_control() {
+            return;
+        }
         let marked = self.marked.take();
         let range = match (range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),

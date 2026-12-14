@@ -156,7 +156,7 @@ impl Workbook {
                 .items_center()
                 .gap_2()
                 .child(div().w(px(130.)).flex_none().child(label))
-                .child(div().flex().flex_wrap().gap_1().children(choices))
+                .child(dialog::group(label, choices).flex_wrap())
         };
         let marked = |name: &str, detected: bool| -> SharedString {
             if detected {
@@ -256,7 +256,7 @@ impl Workbook {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let panel = dialog::panel("Text Import", DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Text Import", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.text_files.focus)
             .child(dialog::title("Text Import"))

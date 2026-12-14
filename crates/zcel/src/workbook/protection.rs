@@ -12,7 +12,7 @@ use zcel_core::{SheetProtection, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
 
 actions!(
     zcel,
@@ -299,6 +299,8 @@ impl Workbook {
             "",
             true,
             active,
+            cx,
+            move |this, _, cx| this.edit_protection(cx, |d| d.second = second),
         )
     }
 
@@ -324,7 +326,7 @@ impl Workbook {
                 .child(div().w(px(130.)).child(label))
                 .child(field)
         };
-        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.protection.focus)
             .child(dialog::title(title))
@@ -391,12 +393,6 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_protection(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.edit_protection(cx, |d| d.second = d.kind.confirms() && !d.second);
-            }))
-            .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                this.edit_protection(cx, |d| d.second = d.kind.confirms() && !d.second);
             }));
         Some(
             div()

@@ -12,7 +12,7 @@ use gpui::{
 use zcel_core::TextBuffer;
 
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
 use crate::state::{EditRange, NewPassword};
 use crate::workbook::tokens::TokenStyle;
 
@@ -67,15 +67,6 @@ impl RangeForm {
             Field::Password => &self.password,
             Field::Confirm => &self.confirm,
         }
-    }
-
-    /// The fields Tab goes through.
-    fn fields(&self) -> Vec<Field> {
-        let mut fields = vec![Field::Title, Field::Cells];
-        if self.index.is_none() || self.change_password {
-            fields.extend([Field::Password, Field::Confirm]);
-        }
-        fields
     }
 }
 
@@ -155,6 +146,7 @@ impl Workbook {
 
     /// Opens the form for a new range (`index` `None`) or to modify one.
     fn open_range_form(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        self.dialog_keys.enter_field();
         let ranges = self.state.edit_ranges();
         let (title, cells) = match index.and_then(|i| ranges.get(i)) {
             Some(r) => (r.title.clone(), r.refers_to.clone()),
@@ -276,20 +268,6 @@ impl Workbook {
         }
     }
 
-    fn step_range_field(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if let Some(form) = self.edit_ranges.form() {
-            let fields = form.fields();
-            let i = fields.iter().position(|f| *f == form.field).unwrap_or(0);
-            let n = fields.len();
-            form.field = fields[if forward {
-                (i + 1) % n
-            } else {
-                (i + n - 1) % n
-            }];
-            cx.notify();
-        }
-    }
-
     fn range_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let form = self
             .edit_ranges
@@ -361,6 +339,13 @@ impl Workbook {
             &form.map_or(String::new(), |f| f.buffer_ref(field).text().to_owned()),
             field.secret(),
             active,
+            cx,
+            move |this, _, cx| {
+                if let Some(f) = this.edit_ranges.form() {
+                    f.field = field;
+                    cx.notify();
+                }
+            },
         )
     }
 
@@ -387,29 +372,31 @@ impl Workbook {
         let rows = ranges.iter().enumerate().map(|(i, r)| {
             let name = format!("{}, {}, {}", r.title, r.refers_to, r.access.label());
             let on = selected == Some(i);
-            dialog::option(div(), i, name, on, on)
-                .flex()
-                .px_1()
-                .h(px(LINE_H + 2.))
-                .items_center()
-                .cursor_pointer()
-                .when(selected == Some(i), |d| {
-                    d.bg(colors::bg1_selected()).text_color(colors::brand_fg())
-                })
-                .hover(|d| d.bg(colors::bg1_hover()))
-                .child(cell(130., r.title.clone().into()))
-                .child(cell(200., r.refers_to.clone().into()))
-                .child(cell(100., r.access.label().into()))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.edit_ranges_dialog(cx, |d| d.selected = Some(i));
-                        if event.click_count == 2 {
-                            this.open_range_form(Some(i), cx);
-                        }
-                    }),
-                )
+            dialog::option(div(), i, name, on, on, cx, move |this, _, cx| {
+                this.edit_ranges_dialog(cx, |d| d.selected = Some(i));
+            })
+            .flex()
+            .px_1()
+            .h(px(LINE_H + 2.))
+            .items_center()
+            .cursor_pointer()
+            .when(selected == Some(i), |d| {
+                d.bg(colors::bg1_selected()).text_color(colors::brand_fg())
+            })
+            .hover(|d| d.bg(colors::bg1_hover()))
+            .child(cell(130., r.title.clone().into()))
+            .child(cell(200., r.refers_to.clone().into()))
+            .child(cell(100., r.access.label().into()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.edit_ranges_dialog(cx, |d| d.selected = Some(i));
+                    if event.click_count == 2 {
+                        this.open_range_form(Some(i), cx);
+                    }
+                }),
+            )
         });
         dialog::list("Ranges")
             .mt_1()
@@ -435,6 +422,7 @@ impl Workbook {
             DIALOG_W,
             self.bar_height() + 24.,
             window,
+            cx,
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.edit_ranges.focus);
@@ -584,12 +572,6 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.cancel_edit_ranges(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.step_range_field(true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                this.step_range_field(false, cx);
             }));
         Some(
             div()

@@ -225,9 +225,13 @@ impl Workbook {
                 style.font_family = None;
             }
         }
+        // A cell with no font of its own is in the workbook's, which the
+        // box names as Excel's does.
         let family = style
             .font_family
-            .map_or_else(|| "Default".to_owned(), |f| f.name().to_owned());
+            .unwrap_or(self.state.book.default_font().family)
+            .name()
+            .to_owned();
         let size = self.state.book.default_font().points_of(style.font_size);
         let size = format!("{size}");
         let format = format_label(self.state.format_at(active));

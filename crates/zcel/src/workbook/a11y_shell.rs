@@ -614,6 +614,9 @@ mod tests {
             (font.role, font.popup),
             (Role::ComboBox, Some(HasPopup::Menu))
         );
+        // A cell in the workbook's own font reads its name, not "Default".
+        assert_eq!(font.value.as_deref(), Some("Calibri"));
+        assert_eq!(find("Font Size").value.as_deref(), Some("11"));
         vcx.dispatch_action(ToggleBold);
         assert_eq!(find("Bold").toggled, Some(Toggled::True));
 

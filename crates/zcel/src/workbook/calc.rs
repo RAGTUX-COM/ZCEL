@@ -115,14 +115,17 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let d = self.calc_ui.dialog?;
-        let mode = div().flex().gap_1().children([
-            dialog::choice("Automatic", d.automatic, cx, |this, _, cx| {
-                this.edit_calc_dialog(cx, |d| d.automatic = true);
-            }),
-            dialog::choice("Manual", !d.automatic, cx, |this, _, cx| {
-                this.edit_calc_dialog(cx, |d| d.automatic = false);
-            }),
-        ]);
+        let mode = dialog::group(
+            "Workbook calculation",
+            [
+                dialog::choice("Automatic", d.automatic, cx, |this, _, cx| {
+                    this.edit_calc_dialog(cx, |d| d.automatic = true);
+                }),
+                dialog::choice("Manual", !d.automatic, cx, |this, _, cx| {
+                    this.edit_calc_dialog(cx, |d| d.automatic = false);
+                }),
+            ],
+        );
         let iterative = dialog::checkbox(
             "Enable iterative calculation",
             d.iterative,
@@ -177,7 +180,7 @@ impl Workbook {
                     .items_center()
                     .gap_2()
                     .child("Maximum iterations")
-                    .child(div().flex().gap_1().children(iteration_choices)),
+                    .child(dialog::group("Maximum iterations", iteration_choices)),
             )
             .child(
                 div()
@@ -185,13 +188,13 @@ impl Workbook {
                     .items_center()
                     .gap_2()
                     .child("Maximum change")
-                    .child(div().flex().gap_1().children(change_choices)),
+                    .child(dialog::group("Maximum change", change_choices)),
             );
         let buttons = div().mt_3().flex().justify_end().gap_2().children([
             dialog::button("Cancel", cx, Self::close_calc_dialog),
             dialog::button("OK", cx, Self::apply_calc_dialog),
         ]);
-        let panel = dialog::panel("Calculation Options", DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Calculation Options", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.calc_ui.focus)
             .child(dialog::title("Calculation Options"))

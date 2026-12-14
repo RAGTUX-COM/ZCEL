@@ -20,8 +20,7 @@ use super::dialog;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{
-    CONTEXT, Cancel, Confirm, HEADER_H, HEADER_W, LINE_H, MoveDown, MoveUp, TabNext, TabPrev,
-    Workbook, colors,
+    CONTEXT, Cancel, Confirm, HEADER_H, HEADER_W, LINE_H, MoveDown, MoveUp, Workbook, colors,
 };
 use crate::state::{AlertChoice, GridState};
 use crate::workbook::tokens::{self, TokenStyle};
@@ -170,18 +169,6 @@ impl Dialog {
             Field::InputTitle | Field::ErrorTitle => ("Title", "title"),
             Field::InputMessage | Field::ErrorMessage => ("Message", "message"),
         }
-    }
-
-    /// Moves to the next (or previous) field, wrapping around.
-    fn step_field(&mut self, forward: bool) {
-        let fields = self.fields();
-        let here = fields.iter().position(|f| *f == self.field).unwrap_or(0);
-        let n = fields.len();
-        self.field = fields[if forward {
-            (here + 1) % n
-        } else {
-            (here + n - 1) % n
-        }];
     }
 
     fn set_kind(&mut self, kind: ValidationKind) {
@@ -416,12 +403,11 @@ impl Workbook {
             .flex_col()
             .gap_1()
             .child(section("Settings"))
-            .child(Self::dv_row("Allow").child(div().flex().flex_wrap().gap_1().children(kinds)));
+            .child(Self::dv_row("Allow").child(dialog::group("Allow", kinds).flex_wrap()));
         if kind.uses_operator() {
             let ops = ValidationOp::ALL
                 .map(|op| Self::dv_choice(op.label(), op == dialog.op, cx, move |d| d.set_op(op)));
-            body = body
-                .child(Self::dv_row("Data").child(div().flex().flex_wrap().gap_1().children(ops)));
+            body = body.child(Self::dv_row("Data").child(dialog::group("Data", ops).flex_wrap()));
         }
         for field in [Field::First, Field::Second] {
             if dialog.fields().contains(&field) {
@@ -463,7 +449,7 @@ impl Workbook {
         let styles = ErrorStyle::ALL
             .map(|s| Self::dv_choice(s.label(), s == dialog.style, cx, move |d| d.style = s));
         body = body
-            .child(Self::dv_row("Style").child(div().flex().gap_1().children(styles)))
+            .child(Self::dv_row("Style").child(dialog::group("Style", styles)))
             .child(self.dv_field_row(dialog, Field::ErrorTitle, focused, window, cx))
             .child(self.dv_field_row(dialog, Field::ErrorMessage, focused, window, cx))
             .children(dialog.error.clone().map(|e| {
@@ -501,32 +487,32 @@ impl Workbook {
             );
 
         let panel = self.text_keys(
-            dialog::panel("Data Validation", DIALOG_W, self.bar_height() + 24., window)
-                .key_context(DIALOG_CONTEXT)
-                .track_focus(&self.validation.dialog_focus)
-                .child(div().type_body().semibold().child("Data Validation"))
-                .child(body)
-                .child(buttons)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        window.focus(&this.validation.dialog_focus, cx);
-                        cx.notify();
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                    this.edit_validation_dialog(cx, |d| d.step_field(true))
-                }))
-                .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                    this.edit_validation_dialog(cx, |d| d.step_field(false))
-                }))
-                .on_action(
-                    cx.listener(|this, _: &Confirm, window, cx| this.apply_validation(window, cx)),
-                )
-                .on_action(
-                    cx.listener(|this, _: &Cancel, window, cx| this.close_validation(window, cx)),
-                ),
+            dialog::panel(
+                "Data Validation",
+                DIALOG_W,
+                self.bar_height() + 24.,
+                window,
+                cx,
+            )
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.validation.dialog_focus)
+            .child(div().type_body().semibold().child("Data Validation"))
+            .child(body)
+            .child(buttons)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.validation.dialog_focus, cx);
+                    cx.notify();
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &Confirm, window, cx| this.apply_validation(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &Cancel, window, cx| this.close_validation(window, cx)),
+            ),
             TextTarget::Validation,
             cx,
         );
@@ -613,7 +599,15 @@ impl Workbook {
             Field::ErrorMessage => "Error message",
             _ => label,
         };
-        let input = dialog::field(input, name, buffer.text(), false, active);
+        let input = dialog::field(
+            input,
+            name,
+            buffer.text(),
+            false,
+            active,
+            cx,
+            move |this, _, cx| this.edit_validation_dialog(cx, |d| d.field = field),
+        );
         Self::dv_row(label).child(input)
     }
 

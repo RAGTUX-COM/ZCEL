@@ -214,6 +214,7 @@ mod charts;
 mod clipboard;
 mod conditional;
 mod dialog;
+mod dialog_keys;
 mod document;
 mod drawings;
 mod edit_ranges;
@@ -234,6 +235,7 @@ mod pivots;
 mod plain;
 mod preview;
 mod print;
+mod prompt;
 mod protection;
 mod recent;
 mod recovery;
@@ -266,9 +268,23 @@ use tokens::TokenStyle;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
+pub use prompt::install as draw_prompts;
 pub use recovery::restore_all;
 
 pub const CONTEXT: &str = "Workbook";
+
+/// What the workbook's key context also says while the grid itself (or a
+/// menu over it) has the keyboard, with no entry open and no dialog: the
+/// keys of commands on cells (Excel's Group, Alt+Shift+Right) that
+/// elsewhere move a caret are bound to it.
+pub const GRID: &str = "grid";
+
+/// The grid has the keyboard (see [`GRID`]).
+pub const GRID_CONTEXT: &str = "Workbook && grid";
+
+/// Text is typed, in a cell, a field or a dialog: anything but
+/// [`GRID_CONTEXT`].
+pub const TEXT_CONTEXT: &str = "Workbook && !grid";
 
 /// The key most commands are bound with: Cmd on macOS, Ctrl elsewhere.
 /// Ctrl is not bound on macOS, where Ctrl+arrows belong to Mission
@@ -539,6 +555,8 @@ pub struct Workbook {
     text_files: text_import::TextFiles,
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
+    /// The keyboard's place among the controls of the open dialog.
+    dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
     edit_ranges: edit_ranges::EditRangesUi,
     /// The window title last set, to avoid resetting it every frame.
@@ -640,6 +658,7 @@ impl Workbook {
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
+            dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
     }
@@ -2362,6 +2381,7 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
+        dialog::begin_frame(&self.dialog_keys);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -2389,9 +2409,20 @@ impl Render for Workbook {
             self.state.scroll_by(1, 0);
             window.request_animation_frame();
         }
+        // The grid has the keyboard, or a menu opened over it, which runs
+        // a shortcut pressed (and names the keys of its commands).
+        let mut context = gpui::KeyContext::default();
+        context.add(CONTEXT);
+        let menus = self.menu.focus.as_ref();
+        if (self.focus.is_focused(window) || menus.is_some_and(|f| f.is_focused(window)))
+            && self.state.editor().is_none()
+            && !self.is_modal()
+        {
+            context.add(GRID);
+        }
         let root = div()
             .relative()
-            .key_context(CONTEXT)
+            .key_context(context)
             .track_focus(&self.focus)
             .size_full()
             .flex()
@@ -2697,30 +2728,32 @@ impl Render for Workbook {
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let filter_presets = self.render_filter_presets(cx);
-        let validation_popups = self.render_validation_popups(window, cx);
+        let validation_popups = dialog::scope(|| self.render_validation_popups(window, cx));
         let formula_popups = self.render_formula_popups(cx);
-        let paste_special = self.render_paste_special(window, cx);
-        let format_cells = self.render_format_cells(window, cx);
+        let paste_special = dialog::scope(|| self.render_paste_special(window, cx));
+        let format_cells = dialog::scope(|| self.render_format_cells(window, cx));
         let name_dropdown = self.render_name_dropdown(cx);
-        let name_manager = self.render_name_manager(window, cx);
-        let sort_dialog = self.render_sort_dialog(window, cx);
-        let pivot_fields = self.render_pivot_fields(window, cx);
-        let calc_dialog = self.render_calc_dialog(window, cx);
+        let name_manager = dialog::scope(|| self.render_name_manager(window, cx));
+        let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
+        let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
+        let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
         let preview = self.render_preview(window, cx);
-        let page_setup = self.render_page_setup(window, cx);
-        let table_popups = self.render_table_popups(window, cx);
-        let chart_dialog = self.render_chart_dialog(window, cx);
-        let sparkline_dialog = self.render_sparkline_dialog(window, cx);
-        let sparkline_edit = self
-            .render_sparkline_edit(window, cx)
-            .or_else(|| self.render_sparkline_styles(window, cx));
-        let protection_dialog = self.render_protection_dialog(window, cx);
-        let text_import = self.render_text_import(window, cx);
-        let size_dialog = self.render_size_dialog(window, cx);
-        let edit_ranges_dialog = self.render_edit_ranges_dialog(window, cx);
+        let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
+        let table_popups = dialog::scope(|| self.render_table_popups(window, cx));
+        let chart_dialog = dialog::scope(|| self.render_chart_dialog(window, cx));
+        let sparkline_dialog = dialog::scope(|| self.render_sparkline_dialog(window, cx));
+        let sparkline_edit = dialog::scope(|| {
+            self.render_sparkline_edit(window, cx)
+                .or_else(|| self.render_sparkline_styles(window, cx))
+        });
+        let protection_dialog = dialog::scope(|| self.render_protection_dialog(window, cx));
+        let text_import = dialog::scope(|| self.render_text_import(window, cx));
+        let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
+        let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
+        self.end_dialog_frame(window, cx);
         root
             // The focus is here while the grid has the keyboard; with an id
             // and a role it is in the accessibility tree, so the grid can
@@ -2796,8 +2829,10 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("shift-f10", ContextMenu, ctx),
         KeyBinding::new("alt-left", WordLeft, ctx),
         KeyBinding::new("alt-right", WordRight, ctx),
-        KeyBinding::new("alt-shift-left", SelectWordLeft, ctx),
-        KeyBinding::new("alt-shift-right", SelectWordRight, ctx),
+        // Where text is typed; on the grid they are Excel's Ungroup and
+        // Group (`pivots::key_bindings`).
+        KeyBinding::new("alt-shift-left", SelectWordLeft, Some(TEXT_CONTEXT)),
+        KeyBinding::new("alt-shift-right", SelectWordRight, Some(TEXT_CONTEXT)),
         KeyBinding::new("alt-enter", NewLine, ctx),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
@@ -3106,14 +3141,26 @@ mod tests {
 
     /// The action the workbook's keymap runs for `keys`.
     fn bound_to(keys: &'static str) -> Option<&'static str> {
+        bound_in(keys, &[super::CONTEXT]).first().copied()
+    }
+
+    /// The actions the workbook's keymap tries for `keys`, first first,
+    /// with the focus in `contexts` (outermost first).
+    fn bound_in(keys: &'static str, contexts: &[&str]) -> Vec<&'static str> {
         let keymap = gpui::Keymap::new(super::key_bindings());
-        let context = [gpui::KeyContext::parse(super::CONTEXT).unwrap()];
+        let contexts: Vec<_> = contexts
+            .iter()
+            .map(|c| gpui::KeyContext::parse(c).unwrap())
+            .collect();
         let input: Vec<_> = keys
             .split(' ')
             .map(|k| gpui::Keystroke::parse(k).unwrap())
             .collect();
-        let (matched, _) = keymap.bindings_for_input(&input, &context);
-        matched.first().map(|b| b.action().name())
+        let (matched, _) = keymap.bindings_for_input(&input, &contexts);
+        matched
+            .iter()
+            .map(|b| b.action().name().rsplit("::").next().unwrap())
+            .collect()
     }
 
     #[test]
@@ -3128,12 +3175,34 @@ mod tests {
                 .map(|k| k.unparse(gpui::OperatingSystem::Windows))
                 .collect();
             let action = binding.action().name();
+            // Alt+Shift+Left and Right are Excel's Ungroup and Group on the
+            // grid, and select by word where text is typed: contexts
+            // apart (`alt_shift_arrows_group_on_the_grid_alone`).
+            if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
+                continue;
+            }
             if let Some(earlier) = seen.insert(keys.clone(), action) {
                 assert_eq!(
                     earlier, action,
                     "{keys:?} is bound to both {earlier} and {action}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn alt_shift_arrows_group_on_the_grid_alone() {
+        // Excel's Group and Ungroup where the grid has the keyboard, and
+        // nothing else; selecting by word in a cell's entry or a field
+        // (the Name Box), and nothing else.
+        let grid = format!("{} {}", super::CONTEXT, super::GRID);
+        for (keys, pivot, word) in [
+            ("alt-shift-right", "PivotGroup", "SelectWordRight"),
+            ("alt-shift-left", "PivotUngroup", "SelectWordLeft"),
+        ] {
+            assert_eq!(bound_in(keys, &[&grid]), [pivot]);
+            assert_eq!(bound_in(keys, &[super::CONTEXT]), [word]);
+            assert_eq!(bound_in(keys, &[super::CONTEXT, "NameBox"]), [word]);
         }
     }
 

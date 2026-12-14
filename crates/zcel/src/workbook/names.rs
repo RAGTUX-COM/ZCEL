@@ -12,7 +12,7 @@ use zcel_core::{SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::text_input::{Surface, TextTarget};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog};
 use crate::state::NameInfo;
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -124,6 +124,7 @@ impl Workbook {
     /// Opens the form for a new name (defined as the selection) or for
     /// the selected name.
     fn start_name_form(&mut self, edit: bool, cx: &mut Context<Self>) {
+        self.dialog_keys.enter_field();
         let locale = self.state.formula_locale();
         let definition = locale
             .localize(&self.state.selection_definition())
@@ -424,6 +425,14 @@ impl Workbook {
             buffer.text(),
             false,
             active,
+            cx,
+            move |this, _, cx| {
+                this.edit_name_dialog(cx, |d| {
+                    if let Some(f) = &mut d.form {
+                        f.field = field;
+                    }
+                });
+            },
         )
     }
 
@@ -453,48 +462,54 @@ impl Workbook {
                 let formula = format!("={}", locale.localize(&n.formula));
                 let name = format!("{}, {formula}, {}", n.name, n.scope_label);
                 let selected = d.selected == Some(i);
-                dialog::option(div(), i, name, selected, selected && d.form.is_none())
-                    .flex()
-                    .px_2()
-                    .h(px(ROW_H))
-                    .items_center()
-                    .cursor_pointer()
-                    .when(d.selected == Some(i), |el| el.bg(colors::bg1_selected()))
-                    .hover(|el| el.bg(colors::bg1_hover()))
-                    .child(
-                        div()
-                            .w(px(160.))
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .child(SharedString::from(n.name.clone())),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_color(colors::fg3())
-                            .child(SharedString::from(formula)),
-                    )
-                    .child(
-                        div()
-                            .w(px(100.))
-                            .child(SharedString::from(n.scope_label.clone())),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            window.focus(&this.names.focus, cx);
-                            this.edit_name_dialog(cx, |d| {
-                                d.selected = Some(i);
-                                d.error = None;
-                            });
-                            if event.click_count >= 2 {
-                                this.start_name_form(true, cx);
-                            }
-                        }),
-                    )
+                let current = selected && d.form.is_none();
+                dialog::option(div(), i, name, selected, current, cx, move |this, _, cx| {
+                    this.edit_name_dialog(cx, |d| {
+                        d.selected = Some(i);
+                        d.error = None;
+                    });
+                })
+                .flex()
+                .px_2()
+                .h(px(ROW_H))
+                .items_center()
+                .cursor_pointer()
+                .when(d.selected == Some(i), |el| el.bg(colors::bg1_selected()))
+                .hover(|el| el.bg(colors::bg1_hover()))
+                .child(
+                    div()
+                        .w(px(160.))
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(SharedString::from(n.name.clone())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_color(colors::fg3())
+                        .child(SharedString::from(formula)),
+                )
+                .child(
+                    div()
+                        .w(px(100.))
+                        .child(SharedString::from(n.scope_label.clone())),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        window.focus(&this.names.focus, cx);
+                        this.edit_name_dialog(cx, |d| {
+                            d.selected = Some(i);
+                            d.error = None;
+                        });
+                        if event.click_count >= 2 {
+                            this.start_name_form(true, cx);
+                        }
+                    }),
+                )
             })
             .collect();
         let list = dialog::list("Names")
@@ -539,6 +554,10 @@ impl Workbook {
         ));
 
         let form = d.form.as_ref().map(|form| {
+            // Made in the order they are drawn, which is the order Tab
+            // takes them in.
+            let name = self.nm_field(Field::Name, form, window, cx);
+            let refers_to = self.nm_field(Field::RefersTo, form, window, cx);
             let scopes: Vec<Stateful<Div>> = std::iter::once(("Workbook".to_owned(), None))
                 .chain(
                     self.state
@@ -576,7 +595,7 @@ impl Workbook {
                         .items_center()
                         .gap_2()
                         .child(div().w(px(80.)).text_color(colors::fg3()).child("Name"))
-                        .child(self.nm_field(Field::Name, form, window, cx)),
+                        .child(name),
                 )
                 .child(
                     div()
@@ -589,7 +608,7 @@ impl Workbook {
                                 .text_color(colors::fg3())
                                 .child("Refers to"),
                         )
-                        .child(self.nm_field(Field::RefersTo, form, window, cx)),
+                        .child(refers_to),
                 )
                 .child(
                     div()
@@ -597,7 +616,7 @@ impl Workbook {
                         .items_center()
                         .gap_2()
                         .child(div().w(px(80.)).text_color(colors::fg3()).child("Scope"))
-                        .child(div().flex().flex_wrap().gap_1().children(scopes)),
+                        .child(dialog::group("Scope", scopes).flex_wrap()),
                 )
                 .child(
                     div()
@@ -617,55 +636,41 @@ impl Workbook {
         });
 
         let panel = self.text_keys(
-            dialog::panel("Name Manager", DIALOG_W, self.bar_height() + 24., window)
-                .key_context(DIALOG_CONTEXT)
-                .track_focus(&self.names.focus)
-                .child(dialog::title("Name Manager"))
-                .child(div().mt_2().child(list))
-                .child(buttons)
-                .children(form)
-                .children(d.error.clone().map(|e| {
-                    div()
-                        .mt_1()
-                        .text_color(colors::danger_fg())
-                        .child(SharedString::from(e))
-                }))
-                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                    let in_form = this.names.dialog.as_ref().is_some_and(|d| d.form.is_some());
-                    if in_form {
-                        this.save_name_form(cx);
-                    } else {
-                        this.close_name_manager(window, cx);
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                    let in_form = this.names.dialog.as_ref().is_some_and(|d| d.form.is_some());
-                    if in_form {
-                        this.edit_name_dialog(cx, |d| d.form = None);
-                    } else {
-                        this.close_name_manager(window, cx);
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                    this.edit_name_dialog(cx, |d| {
-                        if let Some(f) = &mut d.form {
-                            f.field = match f.field {
-                                Field::Name => Field::RefersTo,
-                                Field::RefersTo => Field::Name,
-                            };
-                        }
-                    });
-                }))
-                .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                    this.edit_name_dialog(cx, |d| {
-                        if let Some(f) = &mut d.form {
-                            f.field = match f.field {
-                                Field::Name => Field::RefersTo,
-                                Field::RefersTo => Field::Name,
-                            };
-                        }
-                    });
-                })),
+            dialog::panel(
+                "Name Manager",
+                DIALOG_W,
+                self.bar_height() + 24.,
+                window,
+                cx,
+            )
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.names.focus)
+            .child(dialog::title("Name Manager"))
+            .child(div().mt_2().child(list))
+            .child(buttons)
+            .children(form)
+            .children(d.error.clone().map(|e| {
+                div()
+                    .mt_1()
+                    .text_color(colors::danger_fg())
+                    .child(SharedString::from(e))
+            }))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                let in_form = this.names.dialog.as_ref().is_some_and(|d| d.form.is_some());
+                if in_form {
+                    this.save_name_form(cx);
+                } else {
+                    this.close_name_manager(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                let in_form = this.names.dialog.as_ref().is_some_and(|d| d.form.is_some());
+                if in_form {
+                    this.edit_name_dialog(cx, |d| d.form = None);
+                } else {
+                    this.close_name_manager(window, cx);
+                }
+            })),
             TextTarget::Names,
             cx,
         );
