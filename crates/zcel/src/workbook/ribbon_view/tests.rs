@@ -1213,6 +1213,16 @@ fn draw_everything(cx: &mut TestAppContext) {
         find(Role::Dialog, title);
         vcx.simulate_keystrokes("escape");
     }
+    // The Cell Styles gallery, and Format Cells over the Style dialog.
+    vcx.simulate_keystrokes("escape");
+    vcx.dispatch_action(super::super::ribbon_actions::CellStyles);
+    vcx.run_until_parked();
+    find(Role::ListBox, "Themed Cell Styles");
+    vcx.simulate_keystrokes("alt-n alt-o");
+    vcx.run_until_parked();
+    find(Role::Dialog, "Style");
+    find(Role::Dialog, "Format Cells");
+    vcx.simulate_keystrokes("escape escape");
     // The Colors dialog's other page, which a colour off the honeycomb
     // opens it on.
     wb.update_in(vcx, |wb, window, cx| {

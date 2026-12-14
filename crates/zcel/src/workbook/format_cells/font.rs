@@ -398,7 +398,7 @@ impl Workbook {
             }),
             // A whole cell is raised or lowered as its characters are;
             // the two boxes are one choice, as in Excel.
-            Purpose::Selection => {
+            Purpose::Selection | Purpose::Style => {
                 let to = match v {
                     VertAlign::Superscript => Script::Superscript,
                     _ => Script::Subscript,

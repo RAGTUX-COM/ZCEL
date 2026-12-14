@@ -12,6 +12,7 @@ use super::{
 use crate::state::PivotDesign;
 
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
+pub use super::cell_styles::CellStyles;
 pub use super::charts::{
     EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
     InsertScatterChart,

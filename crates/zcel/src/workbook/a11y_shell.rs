@@ -366,6 +366,21 @@ pub(super) mod seen {
     pub fn last_frame() -> Vec<Access> {
         SEEN.with(|s| s.borrow().clone())
     }
+
+    /// The last frame without the cell styles the ribbon previews, which
+    /// are drawn just before the button of their gallery: the options of
+    /// lists that are open.
+    pub fn last_frame_but_previews() -> Vec<Access> {
+        let mut frame = last_frame();
+        let gallery = |a: &Access| a.role == super::Role::Button && a.label == "Cell Styles";
+        if let Some(end) = frame.iter().position(gallery) {
+            let before = frame[..end].iter().rev();
+            let option = |a: &&Access| a.role == super::Role::ListBoxOption;
+            let previews = before.take_while(option).count();
+            frame.drain(end - previews..end);
+        }
+        frame
+    }
 }
 
 #[cfg(test)]

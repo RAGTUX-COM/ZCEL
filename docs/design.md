@@ -1504,6 +1504,14 @@ Decisions taken while building, for whoever would take them otherwise:
   compared line by line, as the selection's lines by place, so a line its
   cells do not agree on stays as each has it. OK is one undo step,
   whatever pages it touched.
+- Cell Styles is a panel like Table Style, not a list hung from the
+  ribbon: six styles to a row, each 100 by 22 in its own look, in
+  Excel's groups and order, with New Cell Style and Merge Styles under
+  them. A style the cell follows is not stored apart from the cell's
+  look: each of the six parts that equals the style's is the style's
+  (`book/cell_styles.rs`). The Style dialog stays open under Format
+  Cells, and ticks a part that was changed there. Excel's message for a
+  name that is taken is in the dialog's error line, not a box.
 - The focus ring of a menu is on the item the keyboard chose; an item
   the pointer is over is lit without a ring, and moving the pointer
   takes the ring away.

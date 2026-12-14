@@ -22,7 +22,7 @@ use gpui::{
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::controls::{self, Button, Glyph};
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, MoveDown, TabNext, Workbook, colors, menu, settings};
+use super::{Cancel, Confirm, MoveDown, TabNext, Workbook, cell_styles, colors, menu, settings};
 use crate::icons;
 use crate::ribbon::content;
 use crate::ribbon::display::{Display, Mode};
@@ -111,6 +111,7 @@ const MISSING: &str = "Not available in zcel yet";
 const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
+const CELL_STYLES: &str = "home.styles.cell_styles";
 const SPARKLINE_STYLES_BOX: &str = "sparkline.style.sparkline_style";
 /// The boxes that can be typed in.
 const FONT_BOX: &str = "home.font.font";
@@ -551,6 +552,13 @@ struct GalleryPreview {
     selected: bool,
     picture: Div,
     pick: Press,
+    /// The cell style shown, whose menu a right-click opens.
+    style: Option<zcel_core::StyleName>,
+}
+
+/// How many rows of previews the gallery `id` shows in the ribbon.
+fn gallery_rows(id: &str) -> usize {
+    if id == CELL_STYLES { 2 } else { 1 }
 }
 
 /// The file an icon is drawn from, in a box `size` wide.
@@ -2016,9 +2024,29 @@ impl Workbook {
                                     let _ = s.set_table_style(&style);
                                 });
                             }),
+                            style: None,
                         }
                     })
                     .collect()
+            }
+            CELL_STYLES => {
+                let (styles, current) = self.cell_style_list();
+                let at = styles.iter().position(|(_, s)| s.name == current);
+                let preview = |i: usize| {
+                    let style = &styles[i].1;
+                    let name = style.name;
+                    GalleryPreview {
+                        name: name.name().into(),
+                        selected: name == current,
+                        picture: cell_styles::picture(name.name(), &style.look, cell_styles::CELL),
+                        pick: Rc::new(move |this, window, cx| {
+                            this.ribbon_ran(cx);
+                            this.pick_cell_style(name, window, cx);
+                        }),
+                        style: Some(name),
+                    }
+                };
+                row(at, styles.len()).map(preview).collect()
             }
             SPARKLINE_STYLES_BOX => {
                 let count = zcel_core::SPARKLINE_STYLES.len();
@@ -2038,6 +2066,7 @@ impl Workbook {
                                     s.set_sparkline_style(i);
                                 });
                             }),
+                            style: None,
                         })
                     })
                     .collect()
@@ -2279,7 +2308,8 @@ impl Workbook {
             .get(usize::from(nth))
             .or(columns.last())
             .map_or(1, |n| usize::from(*n));
-        let previews = self.gallery_previews(control.id, shown);
+        let rows = gallery_rows(control.id);
+        let previews = self.gallery_previews(control.id, shown * rows);
         if previews.is_empty() {
             return None;
         }
@@ -2307,12 +2337,21 @@ impl Workbook {
                 )
                 .w(px(item_w - 2.))
                 .mx(px(1.))
-                .h_full()
+                .h(gpui::relative(1. / rows as f32))
                 .flex()
                 .items_center()
                 .justify_center()
                 .overflow_hidden()
                 .when(!enabled, |d| d.opacity(0.5))
+                .when_some(preview.style, |d, name| {
+                    d.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_style_menu(name, event.position, cx);
+                        }),
+                    )
+                })
                 .child(preview.picture)
             })
             .collect();
@@ -2343,7 +2382,15 @@ impl Workbook {
                 .radius_medium()
                 .border_1()
                 .border_color(colors::stroke1())
-                .children(cells)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .flex_none()
+                        .w(px(item_w * shown as f32))
+                        .h_full()
+                        .children(cells),
+                )
                 .child(rest)
                 .into_any_element(),
         )

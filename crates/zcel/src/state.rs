@@ -17,6 +17,7 @@ use zcel_core::{
 
 mod find;
 
+pub use cell_styles::NORMAL;
 pub use find::Replaced;
 
 mod data;
@@ -70,6 +71,7 @@ use pivots::PivotStep;
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
+mod cell_styles;
 mod clipboard;
 mod formula_aids;
 mod print;
@@ -183,6 +185,8 @@ enum FormatStep {
     Style(StyleStep),
     /// The number formats of any sheets, to put back.
     Numbers(Vec<zcel_core::SheetFormats>),
+    /// The book's named styles, and the sheets a change of them touched.
+    Names(zcel_core::StylesSnapshot),
     /// The steps of a command made of several, the first to be reversed
     /// first.
     Several(Vec<FormatStep>),
@@ -205,7 +209,7 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) => true,
+            Self::Numbers(_) | Self::Names(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -233,6 +237,7 @@ impl FormatStep {
                 Self::Style(StyleStep::Undo(book.set_style(sheet, range, patch)))
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
+            Self::Names(was) => Self::Names(book.swap_named_styles(was)),
             Self::Several(steps) => {
                 let restored = steps.into_iter().map(|s| s.restore(book, sheet));
                 let mut back: Vec<Self> = restored.collect();

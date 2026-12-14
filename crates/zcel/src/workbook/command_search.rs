@@ -664,7 +664,7 @@ mod tests {
     }
 
     fn options() -> Vec<Access> {
-        seen::last_frame()
+        seen::last_frame_but_previews()
             .into_iter()
             .filter(|a| a.role == Role::ListBoxOption)
             .collect()

@@ -760,7 +760,7 @@ mod tests {
         let (wb, vcx) = open(cx, false);
         vcx.simulate_input("pear");
         keys(vcx, "alt-i");
-        let frame = seen::last_frame();
+        let frame = seen::last_frame_but_previews();
         let rows: Vec<&str> = frame
             .iter()
             .filter(|a| a.role == Role::ListBoxOption)

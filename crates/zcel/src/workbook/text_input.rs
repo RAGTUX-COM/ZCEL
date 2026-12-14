@@ -74,6 +74,8 @@ pub(super) enum TextTarget {
     Options,
     /// The Colors dialog's current box.
     MoreColors,
+    /// The name in the Style dialog.
+    CellStyle,
     /// The reply box of a card of the Comments pane.
     CommentReply,
 }
@@ -192,6 +194,7 @@ impl Workbook {
             TextTarget::Backstage,
             TextTarget::Options,
             TextTarget::MoreColors,
+            TextTarget::CellStyle,
             TextTarget::CommentReply,
         ]
         .into_iter()
@@ -227,6 +230,7 @@ impl Workbook {
             TextTarget::Backstage => &self.backstage.focus,
             TextTarget::Options => &self.options.focus,
             TextTarget::MoreColors => &self.more_colors.focus,
+            TextTarget::CellStyle => &self.cell_styles.focus,
             TextTarget::CommentReply => &self.task_panes.focus,
         }
     }
@@ -268,6 +272,7 @@ impl Workbook {
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
             TextTarget::Backstage => self.backstage.buffer_ref(),
             TextTarget::MoreColors => self.more_colors.buffer_ref(),
+            TextTarget::CellStyle => self.cell_styles.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
         }
@@ -305,6 +310,11 @@ impl Workbook {
             TextTarget::Note => f(&mut self.notes.text),
             TextTarget::Validation => {
                 if let Some(b) = self.validation.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
+                }
+            }
+            TextTarget::CellStyle => {
+                if let Some(b) = self.cell_styles.buffer() {
                     f(b);
                 }
             }

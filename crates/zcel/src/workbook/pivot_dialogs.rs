@@ -1273,7 +1273,7 @@ mod tests {
         of(Role::ListBox, "Base field");
         of(Role::ListBox, "Base item");
         assert!(
-            !seen::last_frame()
+            !seen::last_frame_but_previews()
                 .iter()
                 .any(|a| a.role == Role::ListBoxOption),
             "no base to choose for No Calculation"

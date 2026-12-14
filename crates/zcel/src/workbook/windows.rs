@@ -77,6 +77,14 @@ impl Workbook {
             .map_or_else(String::new, |i| format!(":{}", i + 1))
     }
 
+    /// Whether `other` is another window on this book.
+    pub(super) fn shares_book_with(&self, other: &Self) -> bool {
+        match (&self.siblings, &other.siblings) {
+            (Some(ours), Some(theirs)) => Rc::ptr_eq(ours, theirs),
+            _ => false,
+        }
+    }
+
     /// Whether this is the first open window on its book, which alone
     /// watches the file for changes made elsewhere.
     pub(super) fn leads_siblings(&self) -> bool {

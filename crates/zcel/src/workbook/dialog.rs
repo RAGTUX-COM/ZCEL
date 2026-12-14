@@ -1753,7 +1753,7 @@ mod tests {
         vcx.run_until_parked();
         // The place of the row the last frame drew selected.
         let selected = || {
-            seen::last_frame()
+            seen::last_frame_but_previews()
                 .into_iter()
                 .filter(|a| a.role == Role::ListBoxOption)
                 .position(|a| a.selected == Some(true))

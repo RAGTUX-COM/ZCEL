@@ -129,6 +129,9 @@ pub(super) enum Purpose {
     Selection,
     /// Hand the attributes set back as a conditional format's style.
     Conditional,
+    /// Hand the look made back to the Style dialog, which waits under
+    /// this one.
+    Style,
     /// Format the characters selected in the text being edited: the Font
     /// tab only, with super- and subscript, as Excel's dialog while a
     /// cell is edited.
@@ -416,6 +419,13 @@ impl FormatCellsUi {
             focus: cx.focus_handle(),
         }
     }
+
+    #[cfg(test)]
+    pub(super) fn set_style_for_tests(&mut self, f: impl FnOnce(&mut CellStyle)) {
+        if let Some(d) = &mut self.dialog {
+            f(&mut d.style);
+        }
+    }
 }
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
@@ -544,9 +554,29 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Opens the dialog on a cell style that looks like `look`, for the
+    /// Style dialog; OK hands the look made to
+    /// [`Workbook::format_cell_style_done`].
+    pub(super) fn open_format_for_style(
+        &mut self,
+        look: CellStyle,
+        code: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut d = self.format_dialog(look, code, cx);
+        d.purpose = Purpose::Style;
+        self.format_cells.dialog = Some(d);
+        window.focus(&self.format_cells.focus, cx);
+        cx.notify();
+    }
+
     fn close_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.format_cells.dialog = None;
+        let closed = self.format_cells.dialog.take();
         window.focus(&self.focus, cx);
+        if closed.is_some_and(|d| d.purpose == Purpose::Style) {
+            self.format_cell_style_done(None, window, cx);
+        }
         cx.notify();
     }
 
@@ -595,6 +625,14 @@ impl Workbook {
         } else {
             None
         };
+        if d.purpose == Purpose::Style {
+            lines.put_in(&mut patch);
+            let mut look = d.original;
+            patch.apply(&mut look);
+            let format = format.unwrap_or_else(|| NumberFormat::new(d.original_code));
+            self.format_cell_style_done(Some((look, format)), window, cx);
+            return;
+        }
         let merge = (d.merged != d.original_merged).then_some(d.merged);
         self.close_format_cells(window, cx);
         let mut merged = Ok(0);
@@ -881,7 +919,7 @@ impl Workbook {
         }
         let d = self.format_cells.dialog.as_ref()?;
         let shown: &[Tab] = match d.purpose {
-            Purpose::Selection => &Tab::ALL,
+            Purpose::Selection | Purpose::Style => &Tab::ALL,
             Purpose::Conditional => &[Tab::Font, Tab::Border, Tab::Fill],
             Purpose::Characters => &[Tab::Font],
         };
@@ -912,7 +950,7 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_format_cells),
         ]);
         let title = match d.purpose {
-            Purpose::Selection | Purpose::Characters => "Format Cells",
+            Purpose::Selection | Purpose::Characters | Purpose::Style => "Format Cells",
             Purpose::Conditional => "Format for the Rule",
         };
         let error = d.error.clone();

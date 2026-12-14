@@ -247,6 +247,7 @@ mod backstage;
 mod border_lines;
 mod breaks;
 mod calc;
+mod cell_styles;
 mod charts;
 mod chrome;
 mod clipboard;
@@ -602,6 +603,8 @@ pub struct Workbook {
     /// The Format Cells dialog.
     format_cells: format_cells::FormatCellsUi,
     more_colors: more_colors::MoreColorsUi,
+    /// The Cell Styles gallery and the Style and Merge Styles dialogs.
+    cell_styles: cell_styles::CellStylesUi,
     /// The Name Manager and the name box's dropdown.
     names: names::NamesUi,
     /// The Sort dialog.
@@ -755,6 +758,7 @@ impl Workbook {
             paste_special: clipboard::PasteSpecialUi::new(cx),
             format_cells: format_cells::FormatCellsUi::new(cx),
             more_colors: more_colors::MoreColorsUi::new(cx),
+            cell_styles: cell_styles::CellStylesUi::new(cx),
             names: names::NamesUi::new(cx),
             sort_ui: sort::SortUi::new(cx),
             pivots: pivots::PivotUi::new(cx),
@@ -820,6 +824,7 @@ impl Workbook {
             || self.paste_special.dialog.is_some()
             || self.format_cells.dialog.is_some()
             || self.more_colors.is_open()
+            || self.cell_styles.is_modal()
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
             || self.pivots.field_dialog.is_some()
@@ -3212,6 +3217,7 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.table_actions(root, cx);
+        let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.go_to_actions(root, cx);
@@ -3275,6 +3281,10 @@ impl Workbook {
         let over = &mut l.over;
         entering(over, "motion: paste_special", DIALOG, || {
             dialog::scope(|| self.render_paste_special(window, cx))
+        });
+        // Under Format Cells, which the Style dialog opens.
+        entering(over, "motion: cell_styles", DIALOG, || {
+            dialog::scope(|| self.render_cell_styles(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))

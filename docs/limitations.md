@@ -30,12 +30,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
   dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
   refused.
-- **Named cell styles.** A cell keeps its style (Good, Heading 1, one of
-  your own) through a load and save, with what was changed over it, but
-  only into a file that has the style: a styled cell pasted into another
-  workbook, or saved into a new file with no original behind it, keeps
-  its look and is written in the Normal style. No command lists, applies
-  or edits styles. A style's tint is kept to a millionth.
+- **Named cell styles.** Home > Cell Styles gives, makes, changes,
+  duplicates, deletes and merges styles as Excel does, with these
+  differences. The Normal style (the book's default font) cannot be
+  changed. Pointing at a style does not show it on the cells first. A
+  built-in style that is deleted is gone until the book is closed; a
+  saved file does not say so, and the style is offered again. Undoing a
+  paste from another workbook leaves the style it brought in the book. A
+  style's tint is kept to a millionth.
 - **Cell checkboxes.** A cell made a checkbox by Insert > Checkbox in
   Excel stays one through a save, but shows TRUE or FALSE, not a box,
   and no command makes one. Any `xfComplement` of a cell format is read
@@ -310,8 +312,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Table headers.** Header text is not kept clear of the filter buttons,
   so right-aligned or long headers run under them.
 - **Formatting gaps.** Pattern fills are painted in one colour, the
-  pattern's blended into the fill's, on screen and on paper. There is no UI to apply named
-  cell styles or to edit custom fill-series lists. The Row Height and
+  pattern's blended into the fill's, on screen and on paper. There is no UI to edit custom
+  fill-series lists. The Row Height and
   Column Width dialogs work in the 96 dpi pixels of the book's font
   whatever the screen: Excel rounds to its screen's pixels, so on a
   scaled screen it reads 18.8 points where zcel wrote 18.5, and stores
@@ -485,8 +487,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tried in Excel. The Font box takes any name typed, installed or
   not, and completes the first font that begins so; what Excel does
   with a name it does not know was not tried. Table Design's and Sparkline's galleries show
-  one row of styles and no scroll buttons; Cell Styles and the chart
-  styles are a button that opens what zcel has, without previews. The
+  one row of styles and Cell Styles two, without scroll buttons; the
+  chart styles are a button without previews. The
   colours Font Color, Fill Color and Borders repeat are each window's
   (in Excel all its windows share them) and are not kept between
   runs. The Font Size box takes whole and half sizes and refuses

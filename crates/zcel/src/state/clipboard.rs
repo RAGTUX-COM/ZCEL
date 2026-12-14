@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use zcel_core::formula::{move_references, shift_references};
 use zcel_core::{
     CellInput, CellRange, CellRef, CellStyle, CellValue, Hyperlink, KeptFormula, MAX_COLS,
-    MAX_ROWS, MergeError, Note, NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule,
-    delimited,
+    MAX_ROWS, MergeError, NamedStyle, Note, NumberFormat, SheetId, SparklineGroup, StylePatch,
+    ValidationRule, delimited,
 };
 
 use super::drawings::DrawingStep;
@@ -37,6 +37,8 @@ pub struct Clip {
     pub(super) values: Vec<(CellRef, String)>,
     /// Cells with a style of their own, and that style.
     pub(super) styles: Vec<(CellRef, CellStyle)>,
+    /// The named styles those cells are in, for a book without them.
+    pub(super) named: Vec<NamedStyle>,
     /// Cells with a number format of their own, and that format.
     pub(super) formats: Vec<(CellRef, NumberFormat)>,
     /// The source columns' widths, as set.
@@ -97,6 +99,7 @@ impl Clip {
             values: cells.clone(),
             cells,
             styles: Vec::new(),
+            named: Vec::new(),
             formats: Vec::new(),
             col_widths: Vec::new(),
             merges: Vec::new(),
@@ -150,6 +153,7 @@ impl Clip {
             cells: flip_all(&self.cells),
             values: flip_all(&self.values),
             styles: self.styles.iter().map(|(at, s)| (flip(*at), *s)).collect(),
+            named: self.named.clone(),
             formats: self
                 .formats
                 .iter()
@@ -442,6 +446,12 @@ impl GridState {
                 }
             }
         }
+        let mut named: Vec<NamedStyle> = Vec::new();
+        for name in styles.iter().filter_map(|(_, s)| s.named_style) {
+            if !named.iter().any(|n| n.name == name) {
+                named.extend(book.named_style(name.name()));
+            }
+        }
         let col_widths = (source.start.col..=last_col)
             .map(|col| (col, book.col_width(sheet, col)))
             .collect();
@@ -461,6 +471,7 @@ impl GridState {
             cells,
             values,
             styles,
+            named,
             formats,
             col_widths,
             merges,
@@ -982,6 +993,12 @@ impl GridState {
     ) {
         let sheet = self.sheet;
         if special.what.styles() {
+            // Cells of another book bring their styles with them. Where
+            // this one has a style of the name, it stays as it is and the
+            // cells keep the look they had, as in Excel.
+            for style in clip.named.iter().filter(|_| clip.sheet.is_none()) {
+                self.book.add_named_style(style);
+            }
             self.book.set_style(sheet, dest, StylePatch::clear());
         }
         if special.what.number_formats() {
@@ -1525,6 +1542,35 @@ mod tests {
         assert_eq!(links(&s), ["B9:C9->bc9", "C2->c2", "C7->a"]);
         s.shift_cells(false, Axis::Cols).unwrap();
         assert_eq!(links(&s), ["B7->a", "B9:C9->bc9", "C2->c2"]);
+    }
+
+    #[test]
+    fn cells_bring_their_styles_to_another_book() {
+        use zcel_core::{Book, Color};
+        let mut from = GridState::new(Book::new());
+        let look = CellStyle {
+            fill: Some(Color::rgb(0x112233)),
+            ..CellStyle::default()
+        };
+        let mine = NamedStyle::new("Mine", look, NumberFormat::general());
+        from.change_cell_style(None, mine.clone());
+        from.apply_cell_style(Some(&mine));
+        from.copy(false);
+        let clip = from.clip().unwrap().clone().foreign();
+        let mut to = GridState::new(Book::new());
+        let special = PasteSpecial::default();
+        to.try_paste_from(Some(clip.clone()), None, &special)
+            .unwrap();
+        assert_eq!(to.active_cell_style(), Some(mine.name));
+        assert_eq!(to.book.named_style("mine"), Some(mine.clone()));
+        // A style of that name is left, and the cells keep their look.
+        let other = NamedStyle::new("Mine", CellStyle::default(), NumberFormat::general());
+        let mut to = GridState::new(Book::new());
+        to.change_cell_style(None, other.clone());
+        to.try_paste_from(Some(clip), None, &special).unwrap();
+        assert_eq!(to.book.named_style("Mine"), Some(other));
+        let is = to.book.style_at(to.sheet(), to.active());
+        assert_eq!(is.fill, look.fill);
     }
 
     #[test]
