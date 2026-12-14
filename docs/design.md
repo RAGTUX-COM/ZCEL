@@ -908,9 +908,7 @@ moved or undocked, and its size has the edge). The edge takes the
 pointer over 5 px and, with the keyboard's ring on it, the Left and
 Right keys in steps of 16; a pane is no narrower than 200 and leaves
 the sheet 240 where the window has it (zcel's numbers; Excel's were not
-measured). PivotTable Fields holds the choices its dialog held (a row
-of places for each field, then OK and Cancel), not Excel's field list
-and four areas. Comments has New, the count and a card for each thread
+measured). PivotTable Fields is laid out as above. Comments has New, the count and a card for each thread
 with the cell, Resolve or Reopen, Delete, the comments and a Reply box;
 the author's picture, Edit and the filter are not there. Format Chart
 Area is the frame alone.
@@ -1712,12 +1710,13 @@ Each is made here and can be reversed by whoever disagrees.
     in `settings.txt`), with zcel's every minute as the default rather
     than Excel's 10, so that nobody's recovery copies get rarer by an
     update. `ZCEL_AUTOSAVE_SECS` still overrides it. F2.
-38. A task pane is not modal, but PivotTable Fields still is: its
-    choices are applied by OK, as its dialog applied them, and the grid
-    waits meanwhile. It was docked with the smallest change to
-    `pivots.rs`, which is being rewritten elsewhere; a live field list
-    is that work's. While it waits, the rail's other tabs are disabled,
-    so that the grid is never held by a pane out of view. F2.
+38. A task pane is not modal. PivotTable Fields was at first (its
+    choices applied by OK, the grid waiting); since 2026-12-14 it is
+    Excel's live pane, an ordinary one to `keyboard.rs`. It comes and
+    goes with the selection, unless closed, which lasts until Field List
+    opens it again. A report filter's items are chosen at its cell, and
+    the pivot dialogs, at most one open, share one text field's state
+    (`FieldDialogs`). F2, 0.4-I.
 39. F6 stops at the task pane straight after the grid (25): grid, task
     pane, status bar, title bar, ribbon. In a pane Tab and the arrows
     move among its controls as in a dialog, the title row's Close and

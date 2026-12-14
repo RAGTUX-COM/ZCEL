@@ -742,6 +742,15 @@ impl PivotTable {
     }
 
     /// The fields on the rows, in order.
+    /// Whether the table has no field on it at all, as it is made before
+    /// the first is added: Excel draws a frame around its room.
+    pub fn has_no_fields(&self) -> bool {
+        self.rows.is_empty()
+            && self.cols.is_empty()
+            && self.data.is_empty()
+            && self.filters.is_empty()
+    }
+
     fn row_fields(&self) -> impl Iterator<Item = &PivotField> {
         self.rows.iter().filter_map(|f| self.fields.get(*f))
     }
@@ -773,7 +782,7 @@ impl PivotTable {
 
     /// Whether the labels of `dim` are in the compact form. The values
     /// follow the table's `compactData` and `outlineData`.
-    fn dim_is_compact(&self, dim: PivotDim) -> bool {
+    pub(super) fn dim_is_compact(&self, dim: PivotDim) -> bool {
         match dim {
             PivotDim::Field(f) => self.fields.get(f).is_some_and(PivotField::is_compact),
             PivotDim::Values => self.compact_data && self.outline_data,
@@ -898,6 +907,32 @@ impl PivotTable {
             }
         }
         None
+    }
+
+    /// The cells above the table that show what each of its filters lets
+    /// through, each with its field.
+    pub fn filter_cells(&self) -> Vec<(CellRef, usize)> {
+        let (start, rows) = (self.range.start, self.page_rows);
+        // As last laid out: a filter not yet worked out has no cell.
+        if rows as usize != self.filters.len() || start.row < rows + 1 {
+            return Vec::new();
+        }
+        self.filters
+            .iter()
+            .enumerate()
+            .map(|(k, (field, _))| {
+                let row = start.row - rows - 1 + k as u32;
+                (CellRef::new(row, start.col + 1), *field)
+            })
+            .collect()
+    }
+
+    /// Whether the filter on `field` keeps any item out.
+    pub fn filters_out(&self, field: usize) -> bool {
+        self.filters
+            .iter()
+            .any(|(f, item)| *f == field && item.is_some())
+            || self.fields.get(field).is_some_and(|f| !f.hidden.is_empty())
     }
 
     /// This table with the layout of `other`: its form, subtotals,
@@ -1331,6 +1366,10 @@ impl std::fmt::Display for PivotError {
     }
 }
 
+/// The room a table with no fields on it keeps, as Excel's does.
+const EMPTY_ROWS: u64 = 18;
+const EMPTY_COLS: u64 = 3;
+
 /// What refreshing a table puts on the sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotOutput {
@@ -1398,7 +1437,7 @@ pub(super) fn item_text(value: Option<&CellValue>) -> String {
 
 /// The order Excel first sorts a field's items in: numbers up, then text
 /// A to Z (case aside), then the blank.
-fn item_order(a: &str, b: &str) -> std::cmp::Ordering {
+pub(super) fn item_order(a: &str, b: &str) -> std::cmp::Ordering {
     let rank = |text: &str| match item_value(text) {
         _ if text == "(blank)" => (2, 0.0),
         CellValue::Number(n) => (0, n),
@@ -1447,7 +1486,17 @@ impl Book {
     /// The sheet and cells a pivot table's records are read from, the
     /// header row first.
     pub(super) fn pivot_source(&self, pivot: &PivotTable) -> Option<(SheetId, CellRange)> {
-        if let Some(name) = &pivot.source.name {
+        self.pivot_source_cells(&pivot.source, pivot.sheet)
+    }
+
+    /// The sheet and cells `source` names, for a pivot table on `on`: a
+    /// table's or a defined name's, or the range it gives.
+    pub fn pivot_source_cells(
+        &self,
+        source: &PivotSource,
+        on: SheetId,
+    ) -> Option<(SheetId, CellRange)> {
+        if let Some(name) = &source.name {
             if let Some(table) = self
                 .tables
                 .iter()
@@ -1455,13 +1504,13 @@ impl Book {
             {
                 return Some((table.sheet, table.range));
             }
-            return self.name_target(pivot.sheet, name);
+            return self.name_target(on, name);
         }
-        let sheet = match &pivot.source.sheet {
+        let sheet = match &source.sheet {
             Some(name) => self.sheet_by_name(name)?,
-            None => pivot.sheet,
+            None => on,
         };
-        Some((sheet, pivot.source.range?))
+        Some((sheet, source.range?))
     }
 
     /// What a pivot table shows, worked out from its source as it is now.
@@ -1469,12 +1518,6 @@ impl Book {
         let pivot = self.pivots.get(index).ok_or(PivotError::NoSuchTable)?;
         if let Some(why) = pivot.unsupported {
             return Err(PivotError::Unsupported(why));
-        }
-        if pivot.data.is_empty() {
-            return Err(PivotError::Unsupported("it has no value fields"));
-        }
-        if pivot.rows.is_empty() {
-            return Err(PivotError::Unsupported("it has no row fields"));
         }
         let (source_sheet, source) = self.pivot_source(pivot).ok_or(PivotError::NoSource)?;
         // Each field's column in the source, by its header.
@@ -1925,6 +1968,8 @@ impl Book {
             let (r, rd) = split(&row_dims, r);
             let (c, cd) = split(&col_dims, c);
             let data = data.or(rd).or(cd).unwrap_or(0);
+            // A table with no value fields has labels and no summaries.
+            pivot.data.get(data)?;
             let value = summed(&r, &c, data);
             let field = &pivot.data[data];
             if field.show_as == ShowAs::Normal {
@@ -2010,7 +2055,9 @@ impl Book {
             // Nothing across the top but perhaps the value fields, side
             // by side, each headed with its name.
             header_rows = 1;
-            if col_dims.is_empty() {
+            if pivot.data.is_empty() {
+                // No value fields: the labels alone, as Excel shows them.
+            } else if col_dims.is_empty() {
                 let heading = values_row
                     .is_none()
                     .then(|| CellValue::Text(names[0].clone()));
@@ -2108,17 +2155,41 @@ impl Book {
                 .collect(),
             cols,
         };
-        let label_cols = form.cols.last().map_or(1, |c| c + 1);
+        // With nothing down the side Excel shows one line of summaries
+        // (none without value fields) and no grand total under it. The
+        // line is labelled with the value field's name where there are
+        // columns and the one value field heads none of them.
+        let lone = row_dims.is_empty();
+        let lone_label = lone && !pivot.cols.is_empty() && pivot.data.len() == 1;
+        let label_cols = if lone {
+            u32::from(lone_label)
+        } else {
+            form.cols.last().map_or(1, |c| c + 1)
+        };
         let mut lines: Vec<BodyLine> = Vec::new();
-        lay_lines(
-            &row_keys,
-            0,
-            &form,
-            &mut BTreeMap::new(),
-            &BTreeMap::new(),
-            &mut lines,
-        );
-        if pivot.col_grand_totals {
+        if !lone {
+            lay_lines(
+                &row_keys,
+                0,
+                &form,
+                &mut BTreeMap::new(),
+                &BTreeMap::new(),
+                &mut lines,
+            );
+        } else if !pivot.data.is_empty() {
+            let mut labels = BTreeMap::new();
+            if lone_label {
+                labels.insert(0, CellValue::Text(names[0].clone()));
+            }
+            lines.push(BodyLine {
+                key: Vec::new(),
+                kind: PivotLine::Item { level: 0 },
+                labels,
+                values: true,
+                data: None,
+            });
+        }
+        if pivot.col_grand_totals && !pivot.rows.is_empty() {
             for (data, text) in totals(values_row.is_some(), "", true) {
                 lines.push(BodyLine {
                     key: Vec::new(),
@@ -2137,8 +2208,23 @@ impl Book {
         if page_rows > 0 {
             origin.row = origin.row.max(page_rows + 1);
         }
-        let height = header_rows as u64 + lines.len() as u64;
-        let width = u64::from(label_cols) + columns.len() as u64;
+        // A table with no fields on it yet keeps the room Excel keeps for
+        // one, three columns by eighteen rows; with filters alone, the
+        // one cell under them.
+        let bare = label_cols == 0 && columns.is_empty();
+        let header_rows = if bare && page_rows > 0 {
+            0
+        } else {
+            header_rows
+        };
+        let (height, width) = match (bare, page_rows) {
+            (true, 0) => (EMPTY_ROWS, EMPTY_COLS),
+            (true, _) => (1, 1),
+            _ => (
+                header_rows as u64 + lines.len() as u64,
+                u64::from(label_cols) + columns.len() as u64,
+            ),
+        };
         if u64::from(origin.row) + height > u64::from(MAX_ROWS)
             || u64::from(origin.col) + width.max(2) > u64::from(MAX_COLS)
         {
@@ -2188,7 +2274,7 @@ impl Book {
             // "Row Labels" heads the first column of a table whose form
             // is the compact one (`compact`), whatever the form of the
             // fields in it; other columns go by their first level's name.
-            let head = if form.cols[level] == 0 && pivot.compact {
+            let head = if form.cols[level] == 0 && pivot.compact && !pivot.rows.is_empty() {
                 text(pivot.row_header_caption.as_deref().unwrap_or("Row Labels"))
             } else {
                 text(&pivot.dim_name(*dim))
@@ -2197,7 +2283,7 @@ impl Book {
             label_heads.insert(form.cols[level], head);
         }
         if !pivot.cols.is_empty() {
-            if values_row.is_none() && values_col.is_none() {
+            if values_row.is_none() && values_col.is_none() && !lone && !names.is_empty() {
                 cells.push((at(0, 0), text(&names[0])));
             }
             if pivot.compact {
@@ -2222,11 +2308,12 @@ impl Book {
         // The body: each line's labels, and its summaries where it has
         // them. Where a value field has a number format, the summaries
         // show in their own field's, column by column.
-        let formatted = pivot.value_formats_shown
-            || pivot
-                .data
-                .iter()
-                .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
+        let formatted = !pivot.data.is_empty()
+            && (pivot.value_formats_shown
+                || pivot
+                    .data
+                    .iter()
+                    .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some())));
         let mut value_fields: BTreeMap<(u32, u32), usize> = BTreeMap::new();
         for (l, line) in lines.iter().enumerate() {
             let row = header_rows + l as u32;
@@ -2466,6 +2553,7 @@ impl Book {
         }
         pivot.refreshed = true;
         self.lay_pivot_formats(index, old);
+        self.frame_empty_pivot(index);
         Ok(before)
     }
 
@@ -2503,6 +2591,9 @@ impl Book {
             // goes with them.
             let (sheet, range, after) = (pivot.sheet, pivot.range, pivot.formats.clone());
             self.clear_dropped_formats(sheet, range, &before.formats, &after);
+            if before.has_no_fields() && !self.pivots[index].has_no_fields() {
+                self.unframe(before.sheet, before.range);
+            }
         }
     }
 
@@ -2515,7 +2606,11 @@ impl Book {
     /// Takes a pivot table out of the book, leaving its cells as plain
     /// cells.
     pub fn remove_pivot_table(&mut self, index: usize) -> Option<PivotTable> {
-        (index < self.pivots.len()).then(|| self.pivots.remove(index))
+        let pivot = (index < self.pivots.len()).then(|| self.pivots.remove(index))?;
+        if pivot.has_no_fields() {
+            self.unframe(pivot.sheet, pivot.range);
+        }
+        Some(pivot)
     }
 
     /// A name no pivot table has: "PivotTable1", "PivotTable2"...

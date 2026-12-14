@@ -4845,13 +4845,15 @@ colour, radius or font size of its own.
   letter as its access key before the ribbon's KeyTips do; F5 opens Go
   To and the name box takes Excel's Alt+F3; Go To refuses what is no
   reference and never defines a name; the AutoFilter flyout shows Sort
-  by Color and Sheet View disabled and has no resize grip. Left: the
-  other PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: Create
-  PivotTable, Field Settings, PivotTable Options, Grouping, Insert
-  Calculated Field and Item, still sets of choices in rows, to be laid
-  out against Excel's as measured; Excel's ribbon opens Value Field
-  Settings from Field Settings on a value cell, zcel's opens Field
-  Settings); a ribbon control for Insert Chart (the Insert tab's Charts
+  by Color and Sheet View disabled and has no resize grip. The
+  other PivotTable dialogs were done the same day (`pivot_settings.rs`,
+  `pivot_dialogs.rs`, `pivot_filter.rs`): PivotTable from table or
+  range, opened on one cell or away from any data too, Field Settings,
+  PivotTable Options, Grouping, Insert Calculated Field and Item, and
+  Value Field Settings' Custom Name and Number Format, each measured in
+  Excel 365 and operated in the debug build, light and dark; a book made
+  through them opens in Excel with the same table. Left:
+  a ribbon control for Insert Chart (the Insert tab's Charts
   launcher and Recommended Charts, and Change Chart Type, which is the
   same dialog in Excel); the Recommended Charts tab and the subtypes
   zcel does not draw; Go To Special; print preview (`preview.rs`), whose
@@ -4873,9 +4875,9 @@ colour, radius or font size of its own.
   debug switch `ZCEL_TASK_PANE=formatchartarea`: the options of Edit
   Chart move in when `charts.rs` is rebuilt (call
   `Workbook::open_task_pane(PaneId::FormatChart, ..)` and fill the
-  body in `render_task_pane`). PivotTable Fields keeps its radio
-  choices and OK and Cancel, and the grid waits while it is open;
-  Excel's live field list with four areas is not built. Comments has
+  body in `render_task_pane`). PivotTable Fields
+  became Excel's live pane on the same day (`pivot_fields.rs`, 0.4-I).
+  Comments has
   no Edit, no mentions in a reply, no filter and lists the sheet shown
   only. A pane cannot be undocked or moved to the left, and there is
   no Task Pane Options menu. Resizing by the pointer was not tried by
@@ -6235,12 +6237,32 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
 - **M** PivotTable styles and options: the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
   table's name, and the PivotTable Options dialog. Done when each
-  setting is written as Excel writes it.
+  setting is written as Excel writes it. The Options dialog is there
+  (2026-12-14) with the name and the grand totals. Left: its other
+  settings, and the styles.
 - **M** Move, Clear and Select PivotTable, and Change Data Source (a
   cache of its own where the cache is shared, as Excel does). Done when
   each gives Excel's result.
+- **M** ~~The PivotTable Fields pane as Excel's: a field list with check
+  boxes and a search box, four areas with a chip for each field, changes
+  made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields
+  are ticked, dragged from the list, between the areas, within one and
+  off the pane; each chip has Excel's menu; Values is a chip of its own
+  with two or more value fields; Defer Layout Update holds changes until
+  Update. Each change is one undo step, the grid stays usable, and the
+  pane shows while the selection is in a table or on a report filter of
+  it. An empty table has Excel's frame. Operated over UI Automation,
+  light and dark; the tables of the same steps in Excel 365 are equal
+  cell for cell (fields down the rows; a field and two value fields
+  across). Decisions: a report filter's items are chosen from the button
+  beside its cell, as in Excel, not in the pane; Create PivotTable makes
+  an empty table. Left: the date field under its groups and collapsed
+  groups, and Expand All, Collapse All and Group Related Tables.
 - **S** Field and value settings in full: subtotal functions, layout and
-  print, number formats, the PivotField Name box, Group Field.
+  print, number formats, the PivotField Name box, Group Field. Layout, a
+  field's caption, a value field's name and its number format were done
+  2026-12-14. Left: subtotal functions, page breaks, new items in a
+  manual filter, the PivotField Name box, Group Field.
 - **S** GETPIVOTDATA written by clicking a value while typing a formula,
   with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.
 - **M** Timelines: drawn, filtering by years, quarters, months or days.

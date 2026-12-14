@@ -687,7 +687,7 @@ impl Workbook {
                     .map(|p| p.range.start);
                 if let Some(at) = at {
                     self.apply(cx, |s| s.select(at, false));
-                    self.open_pivot_fields(window, cx);
+                    self.show_field_list(cx);
                 }
             } else {
                 self.open_task_pane(pane, window, cx);

@@ -395,37 +395,3 @@ fn a_screen_reader_moving_to_a_pane_control_gives_the_pane_the_keyboard(cx: &mut
     let currents = seen::last_frame().iter().filter(|a| a.current).count();
     assert_eq!(currents, 1);
 }
-
-#[gpui::test]
-fn a_click_on_the_grid_leaves_the_keys_with_pivottable_fields(cx: &mut TestAppContext) {
-    let (wb, vcx) = open(cx);
-    wb.update_in(vcx, |wb, window, cx| {
-        let rows = [["Region", "Amount"], ["North", "10"], ["South", "5"]];
-        let state = &mut wb.state;
-        for (r, line) in rows.iter().enumerate() {
-            for (c, text) in line.iter().enumerate() {
-                state.select(CellRef::new(r as u32, c as u32), false);
-                state.type_text(text);
-                state.commit();
-            }
-        }
-        state.select(CellRef::new(1, 0), false);
-        state.insert_pivot_table().unwrap();
-        wb.open_pivot_fields(window, cx);
-    });
-    vcx.run_until_parked();
-    assert!(wb.read_with(vcx, |wb, _| wb.pivot_fields_docked()));
-    assert!(in_pane(&wb, vcx));
-    // A press on the grid gives it the focus (its cells refuse the
-    // selection while the fields are arranged).
-    wb.update_in(vcx, |wb, window, cx| {
-        let focus = wb.focus.clone();
-        window.focus(&focus, cx);
-        cx.notify();
-    });
-    vcx.run_until_parked();
-    // The keys stay with the fields: Escape cancels them.
-    assert!(in_pane(&wb, vcx));
-    vcx.simulate_keystrokes("escape");
-    assert!(!wb.read_with(vcx, |wb, _| wb.pivot_fields_docked()));
-}

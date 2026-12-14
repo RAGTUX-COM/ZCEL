@@ -85,13 +85,7 @@ fn check(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, what: &str) {
                 matches!(owner, Part::Backstage | Part::Menu | Part::Search),
                 "{what}: {owner:?} under the backstage view"
             ),
-            Some(_) => assert!(
-                !matches!(
-                    owner,
-                    Part::Grid | Part::Entry | Part::MenuBar | Part::Shell
-                ),
-                "{what}: {owner:?} behind PivotTable Fields"
-            ),
+            Some(other) => panic!("{what}: {other:?} is modal"),
             None => assert!(
                 !matches!(owner, Part::Question | Part::Backstage),
                 "{what}: {owner:?} with nothing modal open"
@@ -218,7 +212,12 @@ fn open_part(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, which: usize) -
                 if !wb.is_modal() {
                     wb.state.select(CellRef::new(1, 0), false);
                     if wb.state.insert_pivot_table().is_ok() {
-                        wb.open_pivot_fields(window, cx);
+                        wb.show_field_list(cx);
+                        // Half the time with the keyboard in it.
+                        if wb.state.book.sheet_count() % 2 == 0 {
+                            wb.task_panes.dock.show(PaneId::PivotFields);
+                            wb.focus_task_pane(window, cx);
+                        }
                     }
                 }
             });
@@ -380,12 +379,13 @@ fn the_long_run(cx: &mut TestAppContext) {
     run(cx, seed, steps);
 }
 
-/// The sequence reported to crash and not reproduced since: the Comments
-/// pane open, then PivotTable Fields docked beside it, which disables the
-/// Comments tab of the rail; the tab clicked, invoked and given the focus
-/// by a screen reader.
+/// The sequence reported to crash while PivotTable Fields was a dialog in
+/// the dock: the Comments pane open, then PivotTable Fields beside it, and
+/// the Comments tab of the rail clicked, invoked and given the focus by a
+/// screen reader. Both are ordinary panes now: the tab shows Comments, and
+/// the grid is used while either shows.
 #[gpui::test]
-fn the_disabled_tab_of_the_rail_under_pivottable_fields(cx: &mut TestAppContext) {
+fn the_tabs_of_the_rail_with_pivottable_fields(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx);
     open_part(&wb, vcx, 1);
     vcx.run_until_parked();
@@ -397,24 +397,38 @@ fn the_disabled_tab_of_the_rail_under_pivottable_fields(cx: &mut TestAppContext)
     vcx.run_until_parked();
     open_part(&wb, vcx, 2);
     vcx.run_until_parked();
-    assert!(wb.read_with(vcx, |wb, _| wb.pivot_fields_docked()));
+    assert!(wb.read_with(vcx, |wb, _| wb.fields_pane_shown()));
     check(&wb, vcx, "PivotTable Fields beside Comments");
+    // Nothing is held: the grid has the keyboard and takes a click.
+    let held = wb.update_in(vcx, |wb, window, _| {
+        (
+            wb.is_modal(),
+            wb.modal_part(window),
+            wb.keyboard_owner(window),
+        )
+    });
+    assert_eq!(held, (false, None, Part::Grid));
     let tab = seen::last_frame()
         .into_iter()
-        .find(|a| a.label == "Comments" && a.disabled);
-    assert!(tab.is_some(), "the rail's Comments tab, disabled");
+        .find(|a| a.label == "Comments" && a.role == gpui::accesskit::Role::Tab)
+        .expect("the rail's Comments tab");
+    assert!(!tab.disabled);
     click(vcx, 1265., 236., MouseButton::Left);
     vcx.run_until_parked();
     check(&wb, vcx, "a click on the rail");
-    let presses: Vec<_> = seen::presses()
-        .into_iter()
-        .filter(|(label, _)| label == "Comments")
-        .collect();
-    for (_, press) in presses {
-        wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
-        vcx.run_until_parked();
-        check(&wb, vcx, "Invoke on the Comments tab");
+    for tab in ["PivotTable Fields", "Comments", "PivotTable Fields"] {
+        let presses: Vec<_> = seen::presses()
+            .into_iter()
+            .filter(|(label, _)| label == tab)
+            .collect();
+        assert!(!presses.is_empty(), "the rail's tab {tab}");
+        for (_, press) in presses {
+            wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+            vcx.run_until_parked();
+            check(&wb, vcx, &format!("Invoke on the tab {tab}"));
+        }
     }
+    assert!(wb.read_with(vcx, |wb, _| wb.fields_pane_shown()));
     let ids = wb.read_with(vcx, |wb, _| wb.stop_ids());
     for id in ids {
         wb.update_in(vcx, |wb, window, cx| {
@@ -424,6 +438,22 @@ fn the_disabled_tab_of_the_rail_under_pivottable_fields(cx: &mut TestAppContext)
         vcx.run_until_parked();
         check(&wb, vcx, &format!("SetFocus on {id:?}"));
     }
-    // Still arranging the table, with the keys.
-    assert!(wb.read_with(vcx, |wb, _| wb.pivot_fields_docked()));
+    // The pane goes with the selection while it has the keyboard: the
+    // grid has it then.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.task_panes.dock.show(PaneId::PivotFields);
+        wb.focus_task_pane(window, cx);
+    });
+    vcx.run_until_parked();
+    wb.update_in(vcx, |wb, _, cx| {
+        assert!(wb.state.active_pivot().is_some());
+        wb.state.select(CellRef::new(30, 8), false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    check(&wb, vcx, "the pane gone from under the keyboard");
+    assert_eq!(
+        wb.update_in(vcx, |wb, window, _| wb.keyboard_owner(window)),
+        Part::Grid
+    );
 }

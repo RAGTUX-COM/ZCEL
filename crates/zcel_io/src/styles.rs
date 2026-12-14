@@ -626,7 +626,12 @@ fn looks(sheet: &Sheet, palette: &Palette, xfs: &[Xf], cells: bool) -> Vec<CellS
                 let line = |line: RawLine| {
                     line.map(|(style, color)| Border {
                         style,
-                        color: color.and_then(resolve),
+                        color: match color {
+                            // The window's background: the lines within
+                            // the frame of an empty PivotTable.
+                            Some(RawColor::Indexed(65)) => Some(Color::rgb(0xFFFFFF)),
+                            color => color.and_then(resolve),
+                        },
                     })
                 };
                 for side in Side::ALL {

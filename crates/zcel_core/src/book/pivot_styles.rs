@@ -7,7 +7,7 @@
 use super::Book;
 use super::pivots::{PivotLine, PivotTable};
 use super::table_styles::{Region, TableElement as E, TableStyleDef, lay, settle_text};
-use crate::{CellRef, SheetId, StylePatch};
+use crate::{CellRef, HAlign, SheetId, StylePatch};
 
 impl Book {
     /// What the style of the pivot table around `at` does to that cell.
@@ -31,6 +31,10 @@ impl Book {
 
 /// The look `style` gives the cell `at` of `pivot`.
 pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -> StylePatch {
+    // One with no field in it yet is only framed: the style waits.
+    if pivot.rows.is_empty() && pivot.cols.is_empty() && pivot.data.is_empty() {
+        return StylePatch::default();
+    }
     let r = pivot.range;
     let whole = Region {
         top: r.start.row,
@@ -188,6 +192,19 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
             }
             _ => 0,
         });
+        // Excel sets the labels of the compact form left, numbers and
+        // years among them; those of the other forms by what they are.
+        let level = match line {
+            Some(PivotLine::Item { level } | PivotLine::Subtotal { level }) => usize::from(*level),
+            _ => 0,
+        };
+        if pivot
+            .row_dims()
+            .get(level)
+            .is_some_and(|dim| pivot.dim_is_compact(*dim))
+        {
+            out.h_align = Some(HAlign::Left);
+        }
     }
     out
 }
@@ -198,6 +215,11 @@ pub fn under_pivot_look(style: &mut crate::CellStyle, look: &StylePatch) {
     super::table_styles::under_table_look(style, look);
     if let Some(indent) = look.indent {
         style.indent = indent;
+    }
+    if let Some(align) = look.h_align
+        && style.h_align == HAlign::General
+    {
+        style.h_align = align;
     }
 }
 
@@ -286,6 +308,7 @@ mod tests {
         let mut book = Book::new();
         let mut p = pivot(&book);
         p.style.name = None;
+        p.fields = vec![crate::PivotField::default(); 3];
         book.add_pivot_table(p);
         let plain = StylePatch::default();
         assert_eq!(book.pivot_look(book.first_sheet(), at("B4")), Some(plain));
@@ -305,5 +328,17 @@ mod tests {
                 .indent,
             Some(1)
         );
+        // In the compact form a label is set left, a year too; in the
+        // others, and over an alignment of the cell's own, it is not.
+        assert_eq!(own.h_align, HAlign::Left);
+        let mut centred = crate::CellStyle {
+            h_align: HAlign::Center,
+            ..crate::CellStyle::default()
+        };
+        under_pivot_look(&mut centred, &look);
+        assert_eq!(centred.h_align, HAlign::Center);
+        book.arrange_pivot(0, |p| p.set_layout(crate::PivotLayout::Tabular));
+        let tabular = book.pivot_look(book.first_sheet(), at("A5")).unwrap();
+        assert_eq!(tabular.h_align, None);
     }
 }

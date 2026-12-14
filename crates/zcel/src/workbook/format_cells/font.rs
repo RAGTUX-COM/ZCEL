@@ -412,7 +412,8 @@ impl Workbook {
                 })
             }
             // A conditional format neither raises nor lowers, as Excel's.
-            Purpose::Conditional => dialog::disabled_checkbox(label, false),
+            // A PivotTable's value field has no Font page.
+            Purpose::Conditional | Purpose::PivotValue => dialog::disabled_checkbox(label, false),
         }
     }
 

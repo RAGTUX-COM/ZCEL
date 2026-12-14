@@ -242,7 +242,7 @@ fn fit(width: f32, window: f32, rail: f32) -> f32 {
 pub(super) struct DockUi {
     pub(super) dock: Dock,
     /// The focus of a pane that has no other (Comments, Format Chart
-    /// Area); PivotTable Fields keeps the one its dialog had.
+    /// Area); PivotTable Fields has its own, with its search box.
     pub(super) focus: FocusHandle,
     /// A pane had the keyboard when the window was last drawn.
     pub(super) had_keyboard: bool,
@@ -343,14 +343,6 @@ impl Workbook {
         self.task_panes.dock.is_open(pane)
     }
 
-    /// Whether PivotTable Fields is in the dock: while the fields are
-    /// being arranged and none of its other dialogs is open over them.
-    pub(super) fn pivot_fields_docked(&self) -> bool {
-        self.pivots.dialog.is_some()
-            && self.pivots.field_dialog.is_none()
-            && !self.pivots.fields.is_open()
-    }
-
     /// Whether a pane is shown, for F6 to stop at.
     pub(super) fn has_task_pane(&self) -> bool {
         self.task_panes.dock.shown().is_some()
@@ -359,7 +351,7 @@ impl Workbook {
     /// The focus handle the pane shown takes the keyboard by.
     pub(super) fn task_pane_focus(&self) -> &FocusHandle {
         match self.task_panes.dock.shown() {
-            Some(PaneId::PivotFields) => &self.pivots.focus,
+            Some(PaneId::PivotFields) => &self.pivots.pane.focus,
             _ => &self.task_panes.focus,
         }
     }
@@ -369,8 +361,8 @@ impl Workbook {
         self.has_task_pane() && self.task_pane_focus().is_focused(window)
     }
 
-    /// Opens `pane` in the dock and gives it the keyboard. A pane that
-    /// is a dialog's (PivotTable Fields) opens with its own command;
+    /// Opens `pane` in the dock and gives it the keyboard. PivotTable
+    /// Fields opens by itself, with the selection (`pivot_fields.rs`);
     /// this one is for the others.
     pub(super) fn open_task_pane(
         &mut self,
@@ -393,8 +385,8 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         if pane == PaneId::PivotFields {
-            // Its Close is the Cancel its dialog had.
-            self.close_pivot_fields(window, cx);
+            // It stays closed until Field List shows it again.
+            self.field_list_closed();
         }
         self.task_panes.dock.close(pane);
         if pane == PaneId::Comments {
@@ -431,33 +423,27 @@ impl Workbook {
         cx.notify();
     }
 
-    /// Chooses a tab of the rail. While PivotTable Fields waits for its
-    /// OK or Cancel the others wait too: the grid would be held by a
-    /// pane that is not in view.
+    /// Chooses a tab of the rail.
     pub(super) fn show_task_pane(
         &mut self,
         pane: PaneId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.pivot_fields_docked() {
-            return;
-        }
         self.task_panes.dock.show(pane);
         self.focus_task_pane(window, cx);
     }
 
     /// Brings the dock in step with what opens and closes by itself,
     /// before the frame is laid out: PivotTable Fields is in the dock
-    /// while its fields are being arranged. Where the keyboard goes is
-    /// `keyboard.rs`'s.
-    pub(super) fn dock_pivot_fields(&mut self) {
-        let fields = self.pivot_fields_docked();
-        let dock = &mut self.task_panes.dock;
-        if fields && dock.shown() != Some(PaneId::PivotFields) {
-            dock.open(PaneId::PivotFields);
-        } else if !fields && dock.is_open(PaneId::PivotFields) {
-            dock.close(PaneId::PivotFields);
+    /// while the active cell is in a pivot table. Where the keyboard goes
+    /// is `keyboard.rs`'s, but a pane that went from under it, or that
+    /// PivotTable Fields came over, leaves it to the grid.
+    pub(super) fn sync_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let had = self.task_pane_has_keyboard(window);
+        self.sync_fields_pane();
+        if had && !self.task_pane_has_keyboard(window) {
+            window.focus(&self.focus, cx);
         }
     }
 
@@ -526,7 +512,6 @@ impl Workbook {
             )
             .child(close);
         // The rail: a tab for each pane open, the one shown chosen.
-        let waits = self.pivot_fields_docked();
         let panes: Vec<PaneId> = dock.panes().to_vec();
         let rail = (rail_w > 0.).then(|| {
             let count = panes.len();
@@ -537,13 +522,8 @@ impl Workbook {
                     let chosen = other == pane;
                     let access = Access::new(Role::Tab, other.title())
                         .selected(chosen)
-                        .place(i, count)
-                        .disabled(waits && !chosen);
-                    let color = if waits && !chosen {
-                        colors::fg_disabled()
-                    } else {
-                        colors::fg2()
-                    };
+                        .place(i, count);
+                    let color = colors::fg2();
                     button(
                         ("task-pane-tab", i),
                         access,
@@ -634,17 +614,16 @@ impl Workbook {
             })
     }
 
-    /// The pane shown, when it is one this file draws whole: Format
-    /// Chart Area, whose frame is here for the chart's options to move
-    /// into. Comments is in `comments_pane.rs`, PivotTable Fields in
-    /// `pivots.rs`.
+    /// The pane shown. This file draws Format Chart Area whole, whose
+    /// frame is here for the chart's options to move into. Comments is
+    /// in `comments_pane.rs`, PivotTable Fields in `pivot_fields.rs`.
     pub(super) fn render_task_pane(
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         match self.task_panes.dock.shown()? {
-            PaneId::PivotFields => None,
+            PaneId::PivotFields => Some(self.render_fields_pane(window, cx)),
             PaneId::Comments => Some(self.render_comments_pane(window, cx)),
             PaneId::FormatChart => {
                 let focus = self.task_panes.focus.clone();

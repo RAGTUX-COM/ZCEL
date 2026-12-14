@@ -19,8 +19,7 @@
 //!
 //! So [`Workbook::settle_focus`] runs first in every frame. It brings
 //! GPUI's focus in step with what is open: a modal surface (the question
-//! box, a dialog, the backstage view, PivotTable Fields arranging a
-//! table) keeps the keyboard while it is open, a pane whose ring a
+//! box, a dialog, the backstage view) keeps the keyboard while it is open, a pane whose ring a
 //! screen reader moved takes it, a pane that lost it gives its ring up;
 //! then it names the one [`Part`] that owns the keyboard. Each part is
 //! drawn inside [`drawing`], and every claim to the screen reader's
@@ -169,8 +168,7 @@ pub(super) struct Keeper {
 
 impl Workbook {
     /// The modal part open, which the keyboard does not leave: the
-    /// question box, a dialog, the backstage view, PivotTable Fields
-    /// while it arranges a table.
+    /// question box, a dialog, the backstage view.
     pub(super) fn modal_part(&self, window: &Window) -> Option<Part> {
         if window.has_active_prompt() {
             Some(Part::Question)
@@ -178,8 +176,6 @@ impl Workbook {
             Some(Part::Dialog)
         } else if self.backstage_open() {
             Some(Part::Backstage)
-        } else if self.pivot_fields_docked() {
-            Some(Part::TaskPane)
         } else {
             None
         }
@@ -224,14 +220,14 @@ impl Workbook {
     /// The one authority on the keyboard, run once at the start of each
     /// frame before anything is drawn: settles what the frame before left
     /// moving (a search box clicked away from, a menu opened or closed,
-    /// PivotTable Fields docking), brings GPUI's focus into the modal
+    /// PivotTable Fields coming and going), brings GPUI's focus into the modal
     /// part open when a click, a title-bar button or a screen reader has
     /// taken it behind, follows or drops a pane's ring, and returns the
     /// part that owns the keyboard, for [`begin_frame`].
     pub(super) fn settle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Part {
         self.settle_search(window, cx);
         self.sync_menu_focus(window, cx);
-        self.dock_pivot_fields();
+        self.sync_dock(window, cx);
         let root = self.focus.is_focused(window) || window.focused(cx).is_none();
         match self.modal_part(window) {
             // GPUI gives the question box the keyboard and takes it back.
@@ -268,17 +264,8 @@ impl Workbook {
                     window.focus(&self.backstage.focus.clone(), cx);
                 }
             }
-            // PivotTable Fields arranging a table is a dialog: a click on
-            // the grid behind it changes nothing there, and must not
-            // leave the keys (Escape among them) with the grid.
-            // A dialog closed over it may leave the focus on its handle.
-            Some(_) => {
-                if root || self.part_focused(window) == Part::Dialog {
-                    let focus = self.task_pane_focus().clone();
-                    window.focus(&focus, cx);
-                }
-            }
-            None => self.follow_pane_ring(window, cx),
+            // No other part is modal.
+            Some(_) | None => self.follow_pane_ring(window, cx),
         }
         self.task_panes.had_keyboard = self.task_pane_has_keyboard(window);
         // The dialog's focus is kept under the question box too: a dialog
@@ -304,6 +291,7 @@ impl Workbook {
         if self.task_panes.had_keyboard {
             self.dialog_keys.enter_field();
             self.task_panes.reply_at = None;
+            self.pivots.pane.left();
         } else if self.has_task_pane() && self.dialog_keys.on_control() {
             let focus = self.task_pane_focus().clone();
             window.focus(&focus, cx);

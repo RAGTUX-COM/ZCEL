@@ -380,3 +380,255 @@ fn a_refresh_matches_the_file_excel_saved() {
         assert_eq!(shown(&book, index), excel, "table {index}");
     }
 }
+
+/// A table of eight lines of sales at H3 of a new book, laid out with
+/// `change`, saved and read again: its definition as written, and the
+/// table as read and refreshed.
+fn bare(change: impl FnOnce(&mut PivotTable)) -> (String, Book) {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let rows = [
+        ["Region", "Product", "Qty", "Amount"],
+        ["North", "Apples", "3", "10"],
+        ["North", "Pears", "7", "20"],
+        ["South", "Apples", "1", "5"],
+        ["South", "Figs", "4", "8"],
+        ["East", "Pears", "2", "12"],
+        ["East", "Apples", "5", "30"],
+        ["North", "Figs", "6", "7"],
+    ];
+    for (r, line) in rows.iter().enumerate() {
+        for (c, text) in line.iter().enumerate() {
+            book.set_input(s, CellRef::new(r as u32, c as u32), text)
+                .unwrap();
+        }
+    }
+    let mut made = PivotTable::new("PT1", s, at("H3"));
+    made.source.range = Some(zcel_core::CellRange::new(at("A1"), at("D8")));
+    made.source.sheet = Some("Sheet1".to_owned());
+    made.fields = rows[0]
+        .map(|name| PivotField {
+            name: name.to_owned(),
+            subtotal: true,
+            ..PivotField::default()
+        })
+        .to_vec();
+    change(&mut made);
+    let index = book.add_pivot_table(made);
+    book.refresh_pivot(index).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bare.xlsx");
+    zcel_io::save(&book, s, &path).unwrap();
+    let table = part(&path, "xl/pivotTables/pivotTable1.xml").unwrap();
+    let mut read = zcel_io::load(&path).unwrap().book;
+    let before = shown(&read, 0);
+    let (made, back) = (&book.pivot_tables()[0], &read.pivot_tables()[0]);
+    assert_eq!(back.range, made.range);
+    assert_eq!(
+        (&back.rows, &back.cols, &back.filters, &back.data),
+        (&made.rows, &made.cols, &made.filters, &made.data)
+    );
+    assert_eq!(
+        (back.header_rows, back.label_cols, back.data_on_rows),
+        (made.header_rows, made.label_cols, made.data_on_rows)
+    );
+    assert_eq!(back.unsupported, None);
+    read.refresh_pivot(0).unwrap();
+    assert_eq!(shown(&read, 0), before, "a refresh changes nothing");
+    (table, read)
+}
+
+/// The `location` of a written definition, and whether it has row items,
+/// column items and value fields.
+fn written(table: &str) -> (String, bool, bool, bool) {
+    let from = table.find("<location ").unwrap();
+    let to = from + table[from..].find("/>").unwrap();
+    (
+        table[from + 10..to].to_owned(),
+        table.contains("<rowItems"),
+        table.contains("<colItems"),
+        table.contains("<dataFields"),
+    )
+}
+
+fn sum(field: usize, name: &str) -> DataField {
+    DataField {
+        field,
+        name: name.to_owned(),
+        function: Aggregate::Sum,
+        ..Default::default()
+    }
+}
+
+// What Excel 16.0.20625 wrote for each of these layouts of the same data.
+#[test]
+fn tables_without_rows_values_or_any_field_are_written_as_excel_writes_them() {
+    let (table, read) = bare(|_| {});
+    assert_eq!(
+        written(&table),
+        (
+            r#"ref="H3:J20" firstHeaderRow="1" firstDataRow="1" firstDataCol="0""#.to_owned(),
+            false,
+            false,
+            false
+        )
+    );
+    assert!(read.pivot_tables()[0].rows.is_empty());
+
+    let (table, _) = bare(|p| p.filters = vec![(0, None)]);
+    assert_eq!(
+        written(&table),
+        (
+            r#"ref="H3" firstHeaderRow="0" firstDataRow="0" firstDataCol="0" rowPageCount="1" colPageCount="1""#
+                .to_owned(),
+            false,
+            false,
+            false
+        )
+    );
+
+    let (table, read) = bare(|p| p.data = vec![sum(2, "Sum of Qty")]);
+    assert_eq!(
+        written(&table),
+        (
+            r#"ref="H3:H4" firstHeaderRow="1" firstDataRow="1" firstDataCol="0""#.to_owned(),
+            true,
+            true,
+            true
+        )
+    );
+    assert!(table.contains(r#"<rowItems count="1"><i/></rowItems>"#));
+    assert!(table.contains(r#"<colItems count="1"><i/></colItems>"#));
+    assert_eq!(shown(&read, 0), ["Sum of Qty", "28"]);
+
+    let (table, read) = bare(|p| {
+        p.data = vec![sum(2, "Sum of Qty"), sum(3, "Sum of Amount")];
+        p.data_on_rows = true;
+    });
+    assert_eq!(
+        written(&table).0,
+        r#"ref="H3:I5" firstHeaderRow="1" firstDataRow="1" firstDataCol="1""#
+    );
+    assert!(table.contains(r#"<rowFields count="1"><field x="-2"/></rowFields>"#));
+    assert!(table.contains(r#"<rowItems count="2"><i><x/></i><i i="1"><x v="1"/></i></rowItems>"#));
+    assert_eq!(
+        shown(&read, 0),
+        ["Values", "", "Sum of Qty", "28", "Sum of Amount", "92"]
+    );
+
+    let (table, _) = bare(|p| p.cols = vec![0]);
+    assert_eq!(
+        written(&table),
+        (
+            r#"ref="H3:K4" firstHeaderRow="1" firstDataRow="2" firstDataCol="0""#.to_owned(),
+            true,
+            true,
+            false
+        )
+    );
+    assert!(table.contains(r#"<rowItems count="1"><i/></rowItems>"#));
+
+    let (table, read) = bare(|p| {
+        p.cols = vec![0];
+        p.data = vec![sum(2, "Sum of Qty")];
+    });
+    assert_eq!(
+        written(&table).0,
+        r#"ref="H3:L5" firstHeaderRow="1" firstDataRow="2" firstDataCol="1""#
+    );
+    assert!(table.contains(r#"<rowItems count="1"><i/></rowItems>"#));
+    assert_eq!(shown(&read, 0)[10..], ["Sum of Qty", "16", "5", "7", "28"]);
+
+    let (table, _) = bare(|p| {
+        p.cols = vec![0];
+        p.data = vec![sum(2, "Sum of Qty"), sum(3, "Sum of Amount")];
+    });
+    assert_eq!(
+        written(&table).0,
+        r#"ref="H3:O6" firstHeaderRow="1" firstDataRow="3" firstDataCol="0""#
+    );
+
+    let (table, read) = bare(|p| p.rows = vec![0]);
+    assert_eq!(
+        written(&table),
+        (
+            r#"ref="H3:H7" firstHeaderRow="1" firstDataRow="1" firstDataCol="1""#.to_owned(),
+            true,
+            true,
+            false
+        )
+    );
+    assert!(table.contains(r#"<colItems count="1"><i/></colItems>"#));
+    assert_eq!(
+        shown(&read, 0),
+        ["Row Labels", "North", "South", "East", "Grand Total"]
+    );
+
+    let (table, _) = bare(|p| {
+        p.rows = vec![0];
+        p.cols = vec![1];
+    });
+    assert_eq!(
+        written(&table).0,
+        r#"ref="H3:L8" firstHeaderRow="1" firstDataRow="2" firstDataCol="1""#
+    );
+}
+
+/// What the pivot dialogs change in a table a file has: its name, a
+/// field's caption, a value field's name, function and number format,
+/// and which items a report filter lets through.
+#[test]
+fn what_the_pivot_dialogs_set_is_saved_in_the_tables_definition() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    book.arrange_pivot(0, |p| {
+        p.name = "Takings".to_owned();
+        p.row_grand_totals = false;
+        p.rows = vec![1];
+        p.filters = vec![(0, Some("North".to_owned()))];
+        p.fields[1].caption = Some("Fruit & nuts".to_owned());
+        p.data[0].name = "Mean".to_owned();
+        p.data[0].function = Aggregate::Average;
+        p.data[0].num_fmt = Some(zcel_core::PivotNumFmt {
+            id: 164,
+            code: Some("0.000".to_owned()),
+        });
+    });
+    book.refresh_pivot(0).unwrap();
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    let again = zcel_io::load(&out).unwrap().book;
+    let (ours, read) = (&book.pivot_tables()[0], &again.pivot_tables()[0]);
+    assert_eq!(read.name, "Takings");
+    assert!(!read.row_grand_totals && read.col_grand_totals);
+    assert_eq!(read.filters, ours.filters);
+    assert_eq!(read.filter_cells(), ours.filter_cells());
+    assert_eq!(read.fields[1].shown_name(), "Fruit & nuts");
+    assert_eq!(read.fields[1].name, "Product");
+    let value = &read.data[0];
+    assert_eq!(
+        (value.name.as_str(), value.function),
+        ("Mean", Aggregate::Average)
+    );
+    let code = value.num_fmt.as_ref().and_then(|f| f.code.as_deref());
+    assert_eq!(code, Some("0.000"));
+    assert_eq!(shown(&again, 0), shown(&book, 0));
+
+    // Given back its own name, the caption goes; several items let
+    // through are the rest hidden.
+    let mut book = again;
+    book.arrange_pivot(0, |p| {
+        p.fields[1].caption = None;
+        p.filters = vec![(0, None)];
+        p.fields[0].hidden = vec!["North".to_owned()];
+    });
+    book.refresh_pivot(0).unwrap();
+    zcel_io::save(&book, sheet, &out).unwrap();
+    let last = zcel_io::load(&out).unwrap().book;
+    let read = &last.pivot_tables()[0];
+    assert_eq!(read.fields[1].shown_name(), "Product");
+    assert!(read.filters_out(0));
+    assert_eq!(shown(&last, 0), shown(&book, 0));
+}

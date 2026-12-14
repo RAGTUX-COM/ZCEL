@@ -307,8 +307,8 @@ pub(super) fn guarded(press: Press) -> Press {
 impl Workbook {
     /// Whether a press of a control made in `part` waits: while a part
     /// above it is open (a dialog over the backstage view or a pane, any
-    /// of them over the bars and the grid), while a file is read (as
-    /// PivotTable Fields holds the bars and the grid), and any while the
+    /// of them over the bars and the grid), while a file is read (which
+    /// holds the bars and the grid), and any while the
     /// question box asks.
     pub(super) fn press_waits(&self, part: Option<Part>, window: &Window) -> bool {
         let reading = self.loading.is_some().then_some(Part::TaskPane);

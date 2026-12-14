@@ -868,6 +868,12 @@ impl Workbook {
         true
     }
 
+    /// What the control with the keyboard's focus is, if one has it.
+    pub(super) fn focused_stop_kind(&self) -> Option<Kind> {
+        let (dialog, at) = self.dialog_keys.focused()?;
+        Some(self.dialog_keys.dialogs.get(dialog)?.get(at)?.kind)
+    }
+
     /// Space typed while the focus is on a control that is not a text
     /// field: presses it, as Excel does.
     pub(super) fn dialog_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2061,8 +2067,8 @@ mod tests {
     #[gpui::test]
     fn every_dialog_draws_one_default_button_and_enter_presses_it(cx: &mut TestAppContext) {
         use crate::workbook::{
-            calc, charts, clipboard, conditional, edit_ranges, format_cells, pivots, print,
-            protection, sizes, sparkline_dialog, sparkline_edit, tables, validation,
+            calc, charts, clipboard, conditional, edit_ranges, format_cells, pivot_dialogs, pivots,
+            print, protection, sizes, sparkline_dialog, sparkline_edit, tables, validation,
         };
         /// A step towards a dialog: an action, keys pressed in the
         /// dialog open (for a dialog of a dialog), a change to the grid,
@@ -2192,8 +2198,58 @@ mod tests {
                 ],
             ),
             ("Resize Table", vec![Act(Box::new(tables::ResizeTable))]),
-            // Last: it puts its table on a sheet of its own.
-            ("PivotTable", vec![Act(Box::new(pivots::InsertPivotTable))]),
+            (
+                "PivotTable from table or range",
+                vec![Act(Box::new(pivots::InsertPivotTable))],
+            ),
+            // Last: they are on a table on a sheet of its own.
+            (
+                "Value Field Settings",
+                vec![
+                    Act(Box::new(pivots::InsertPivotTable)),
+                    Press("enter"),
+                    Grid(|s| {
+                        let index = s.active_pivot().unwrap();
+                        s.arrange_pivot(index, |p| {
+                            p.rows = vec![0, 1];
+                            p.data = vec![zcel_core::DataField {
+                                field: 2,
+                                name: "Sum of Cost".to_owned(),
+                                ..Default::default()
+                            }];
+                        })
+                        .unwrap();
+                    }),
+                    Act(Box::new(pivot_dialogs::PivotValueSettings)),
+                ],
+            ),
+            (
+                "Number Format",
+                vec![
+                    Act(Box::new(pivot_dialogs::PivotValueSettings)),
+                    Press("alt-n"),
+                ],
+            ),
+            (
+                "Field Settings",
+                vec![Act(Box::new(pivots::PivotFieldSettings))],
+            ),
+            (
+                "PivotTable Options",
+                vec![Act(Box::new(pivots::PivotOptions))],
+            ),
+            (
+                "Insert Calculated Field",
+                vec![Act(Box::new(pivot_dialogs::PivotCalculatedField))],
+            ),
+            (
+                "Insert Calculated Item",
+                vec![
+                    Grid(|s| s.select("A4".parse().unwrap(), false)),
+                    Act(Box::new(pivot_dialogs::PivotCalculatedItem)),
+                ],
+            ),
+            ("Grouping", vec![Act(Box::new(pivot_dialogs::PivotGroup))]),
         ];
         let count = dialogs.len();
         let mut opened = Vec::new();

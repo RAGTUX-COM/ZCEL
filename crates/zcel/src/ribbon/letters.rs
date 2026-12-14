@@ -203,7 +203,24 @@ const LETTERS: &[(&str, &[(&str, char)])] = &[
             ("Selection Pane", 'p'),
         ],
     ),
+    // The menu of a field in an area of the PivotTable Fields pane. Its
+    // other items (Move to Report Filter and the like) have none there.
+    (
+        CHIP_MENU,
+        &[
+            ("Move Up", 'u'),
+            ("Move Down", 'd'),
+            ("Move to Beginning", 'g'),
+            ("Move to End", 'e'),
+            ("Field Settings", 'n'),
+            ("Value Field Settings", 'n'),
+        ],
+    ),
 ];
+
+/// The owner of the menu of a field of the PivotTable Fields pane, which
+/// is not a control of the ribbon.
+pub const CHIP_MENU: &str = "pivot-fields-chip";
 
 /// The letter Excel gives `item` in the menu of the control `owner`, if
 /// it was read.
@@ -226,7 +243,7 @@ mod tests {
     #[test]
     fn every_control_named_is_one_of_the_ribbons() {
         for (id, _) in LETTERS {
-            assert!(content::control(id).is_some(), "{id}");
+            assert!(*id == CHIP_MENU || content::control(id).is_some(), "{id}");
         }
     }
 

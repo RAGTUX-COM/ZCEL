@@ -82,6 +82,8 @@ pub(super) enum TextTarget {
     CellStyle,
     /// The reply box of a card of the Comments pane.
     CommentReply,
+    /// The search box of the PivotTable Fields pane.
+    PivotSearch,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -202,6 +204,7 @@ impl Workbook {
             TextTarget::MoreColors,
             TextTarget::CellStyle,
             TextTarget::CommentReply,
+            TextTarget::PivotSearch,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -240,6 +243,7 @@ impl Workbook {
             TextTarget::MoreColors => &self.more_colors.focus,
             TextTarget::CellStyle => &self.cell_styles.focus,
             TextTarget::CommentReply => &self.task_panes.focus,
+            TextTarget::PivotSearch => &self.pivots.pane.focus,
         }
     }
 
@@ -285,6 +289,7 @@ impl Workbook {
             TextTarget::CellStyle => self.cell_styles.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
+            TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
         }
     }
 
@@ -423,6 +428,11 @@ impl Workbook {
             }
             TextTarget::CommentReply => {
                 if let Some(b) = self.reply_buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::PivotSearch => {
+                if let Some(b) = self.pivots.pane.buffer() {
                     f(b);
                 }
             }

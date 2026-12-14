@@ -1,5 +1,5 @@
 //! The PivotTable Analyze and Design tabs, shown while the active cell
-//! is in a PivotTable. Left out of Analyze: PivotTable, Filter, Actions
+//! is in a PivotTable. Left out of Analyze: Filter, Actions
 //! and Tools (zcel has none of their commands) and OLAP Tools; of
 //! Design: PivotTable Style Options and PivotTable Styles.
 
@@ -13,6 +13,48 @@ pub const PIVOT_ANALYZE: Tab = Tab {
     context: Some(Context::PivotTable),
     steps: steps::PIVOT_ANALYZE,
     groups: &[
+        Group {
+            id: "pivot_analyze.pivottable",
+            label: "PivotTable",
+            keytip: "ZP",
+            icon: zcel("pivot_table"),
+            controls: &[
+                new(
+                    "pivot_analyze.pivottable.pivottable_name",
+                    "PivotTable Name",
+                    "N",
+                    Kind::TextField { width: 98. },
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                split(
+                    "pivot_analyze.pivottable.options",
+                    "Options",
+                    "T",
+                    fluent("settings"),
+                    act!(ra::PivotOptions),
+                    |_| {
+                        vec![
+                            MenuItem::action("Options", ra::PivotOptions),
+                            ra::missing_item("Show Report Filter Pages..."),
+                            ra::missing_item("Generate GetPivotData"),
+                        ]
+                    },
+                )
+                .with(st::pivot)
+                .says("Name the PivotTable and choose its grand totals."),
+            ],
+            launcher: None,
+            templates: &[Template(&[Stack(
+                3,
+                &[
+                    Text("PivotTable Name:"),
+                    Field("pivottable_name", 0),
+                    Lab("options"),
+                ],
+            )])],
+        },
         Group {
             id: "pivot_analyze.active_field",
             label: "Active Field",

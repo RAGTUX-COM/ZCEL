@@ -232,7 +232,22 @@ ordinary code changes meet the optimised build before a tag.
   A pane has a title row with Close and is resized by its edge, with
   the pointer or the arrow keys; several open panes share the dock
   behind a rail of tabs; F6 reaches the pane and Escape returns to the
-  grid. PivotTable Fields opens there instead of over the grid.
+  grid.
+- PivotTable Fields is a pane beside the grid, as in Excel: tick a field
+  to add it, or drag it to Filters, Columns, Rows or Values, between
+  them, into another order or off the pane. A search box finds fields,
+  each field in an area has a menu, and Defer Layout Update keeps
+  changes until Update. Each change is made at once and is one step to
+  undo. The pane shows while the selection is in a PivotTable.
+- Insert > PivotTable asks for the table or range and where the
+  PivotTable goes, and makes an empty one to fill from the pane. It
+  opens wherever the selection is.
+- A PivotTable's report filter has a button beside it that lists its
+  items, with a search box and Select Multiple Items (Alt+Down).
+- PivotTable Options (PivotTable Analyze > Options): the table's name
+  and its grand totals.
+- A PivotTable's fields and value fields can be renamed (Custom Name),
+  and a value field given a number format, in their settings.
 - Review > Show Comments: a pane listing the sheet's comment threads,
   each with its cell, its comments, a box to reply in, Resolve or
   Reopen and Delete.
@@ -614,6 +629,11 @@ ordinary code changes meet the optimised build before a tag.
   the Insert Chart dialog, and Chart Design's Change Chart Type opens it
   as Change Chart Type, changing the selected chart. Field Settings on a
   PivotTable's value opens Value Field Settings.
+- Field Settings, Value Field Settings, Grouping, Insert Calculated Field
+  and Insert Calculated Item are laid out as Excel's, with its access
+  keys.
+- A PivotTable with no fields yet is framed and not shaded, and the
+  labels of one in compact form are set left, numbers and dates too.
 - The Home tab's menus opened by a KeyTip use Excel's letters (Alt, H,
   E, A is Clear All).
 - During a cell entry, Clear, Find & Select, Format and Switch Windows

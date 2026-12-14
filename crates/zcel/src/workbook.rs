@@ -292,6 +292,9 @@ mod outline;
 mod outline_bar;
 mod panes;
 mod pivot_dialogs;
+mod pivot_fields;
+mod pivot_filter;
+mod pivot_settings;
 mod pivots;
 mod plain;
 mod preview;
@@ -836,14 +839,11 @@ impl Workbook {
 
     /// Whether a dialog is open over the grid, which then waits.
     fn is_modal(&self) -> bool {
-        self.loading.is_some()
-            || self.backstage_open()
-            || self.pivot_dialog_open()
-            || self.modal_dialog_open()
+        self.loading.is_some() || self.backstage_open() || self.modal_dialog_open()
     }
 
     /// Whether a dialog that floats over the window is open: the modal
-    /// ones but the backstage view and PivotTable Fields in the dock.
+    /// ones but the backstage view.
     /// `keyboard.rs` keeps the keyboard in it.
     fn modal_dialog_open(&self) -> bool {
         self.validation.is_modal()
@@ -853,8 +853,7 @@ impl Workbook {
             || self.cell_styles.is_modal()
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
-            || self.pivots.field_dialog.is_some()
-            || self.pivots.fields.is_open()
+            || self.pivot_dialog_open()
             || self.calc_ui.dialog.is_some()
             // The Print page of the backstage view shows the preview too.
             || (self.print_ui.is_modal()
@@ -2125,7 +2124,8 @@ impl Workbook {
                     .children(cells)
                     .children(spills)
                     .children(self.border_lines(row, &cols))
-                    .children(self.filter_buttons(row, &cols, cx)),
+                    .children(self.filter_buttons(row, &cols, cx))
+                    .children(self.pivot_filter_buttons(row, &cols, cx)),
             );
         }
 
@@ -3063,7 +3063,8 @@ impl Workbook {
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
-        Self::on_pivot_field_actions(root, cx)
+        let root = Self::on_pivot_field_actions(root, cx);
+        Self::on_pivot_pane_actions(root, cx)
     }
 
     fn command_handlers(root: Div, cx: &mut Context<Self>) -> Div {
@@ -3344,9 +3345,15 @@ impl Workbook {
     /// The dialogs, the backstage view and the dock's pane.
     fn render_dialogs(&mut self, l: &mut Layers, window: &mut Window, cx: &mut Context<Self>) {
         use motion::{DIALOG, FLYOUT};
+        // Made before the dialogs, which open over it.
+        l.dock = layer(|| dialog::scope_as(Part::TaskPane, || self.render_task_pane(window, cx)));
         let over = &mut l.over;
         entering(over, "motion: paste_special", DIALOG, || {
             dialog::scope(|| self.render_paste_special(window, cx))
+        });
+        // Before Format Cells, which its Number Format opens over it.
+        entering(over, "motion: pivot_dialogs", DIALOG, || {
+            dialog::scope(|| self.render_pivot_dialogs(window, cx))
         });
         // Under Format Cells, which the Style dialog opens.
         entering(over, "motion: cell_styles", DIALOG, || {
@@ -3364,25 +3371,6 @@ impl Workbook {
         entering(over, "motion: sort_dialog", DIALOG, || {
             dialog::scope(|| self.render_sort_dialog(window, cx))
         });
-        let pivot_part = if self.pivot_fields_docked() {
-            Part::TaskPane
-        } else {
-            Part::Dialog
-        };
-        let pivot_fields =
-            layer(|| dialog::scope_as(pivot_part, || self.render_pivot_fields(window, cx)));
-        // PivotTable Fields is a pane of the dock; its other dialogs
-        // float.
-        let (pivot_pane, pivot_fields) = if self.pivot_fields_docked() {
-            (pivot_fields, None)
-        } else {
-            (None, pivot_fields)
-        };
-        let task_pane =
-            layer(|| dialog::scope_as(Part::TaskPane, || self.render_task_pane(window, cx)));
-        l.dock = pivot_pane.or(task_pane);
-        let over = &mut l.over;
-        entering(over, "motion: pivot_fields", DIALOG, || pivot_fields);
         entering(over, "motion: calc_dialog", DIALOG, || {
             dialog::scope(|| self.render_calc_dialog(window, cx))
         });
