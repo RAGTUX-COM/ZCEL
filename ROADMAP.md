@@ -4525,16 +4525,23 @@ within a pixel at 100%, in light and dark.
   pane F6 reaches after the title bar, the search box lists the
   ribbon's commands by tab and group, and with the system's title bar
   it sits at the right end of the tabs; looked at in the contrast
-  theme (Night sky), where the card has an outline. Left: R6 (the contextual tabs' rules; they appear and go, no
-  more), R7 (KeyTips; Alt with a tab's letter goes to the tab until
-  then), R9 (Narrator and Orca), icons for the commands zcel lacks,
-  typing in the Font, Size and Number Format boxes, gallery previews in
-  the ribbon, the last-chosen colour on Font Color and Fill Color, the
-  ribbon's own sizes for the split button's arrow, the combo box's
-  arrow and the check box (the shared controls' are used), hover and
-  pressed states compared with Excel by eye, the contextual tabs, 100%
-  scale, macOS and Linux looked at, and the File tab, which is F2's
-  backstage.
+  theme (Night sky), where the card has an outline. In part
+  2026-12-14, the leftovers: the Font, Font Size and Number Format
+  boxes are typed in, the Font box completing a font's name as Excel
+  does (`ribbon/typing.rs`); Font Color, Fill Color and Borders repeat
+  what was last chosen from their menus; Table Design's and
+  Sparkline's galleries show the row of styles in use, drawn as their
+  dialogs draw them; the split button's arrow, the combo box's arrow
+  and the check box have Excel's ribbon sizes through a size parameter
+  on the shared controls; 25 controls that showed two letters show a
+  Fluent icon; File's opening is one function (`open_file`) for the
+  backstage to replace. Tests in `ribbon_view/tests.rs` and
+  `ribbon/typing.rs`. Left: previews for Cell Styles and the chart
+  styles (zcel has no gallery of those to draw from), composed or
+  drawn icons in place of the 25 stand-ins and for the commands zcel
+  lacks, the last colours kept between runs, hover and pressed states
+  compared with Excel by eye, 100% scale, macOS and Linux looked at,
+  and the File tab, which is F2's backstage.
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
@@ -4554,13 +4561,56 @@ within a pixel at 100%, in light and dark.
   tab; a tab then shows its commands over the grid) and Full-screen
   mode, kept in the settings (`crates/zcel/src/ribbon/display.rs`). In
   a real window at 175% Home's Clipboard folds between 641 and 645 px
-  of window, within about 6 px of where the fold's tests put it. Left: the scroll arrows when even the folded groups do not
-  fit; Full-screen mode looked at on a real window; Excel's three dots
-  at the top in that mode (a thin line stands for them).
-- **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
-  and the rest appear with the selection.
-- **M** KeyTips: Alt shows the access keys of tabs and then of commands,
-  as `menu.rs` does for menus now.
+  of window, within about 6 px of where the fold's tests put it. In
+  part 2026-12-14: when even the folded groups do not fit, the band
+  scrolls under an arrow at each end that has more, and the keyboard
+  brings the part it is on into view
+  (`a_band_too_narrow_for_its_folded_groups_scrolls_under_two_arrows`).
+  Left: the arrows beside Excel's (theirs were not measured);
+  Full-screen mode looked at on a real window; Excel's three dots at
+  the top in that mode (a thin line stands for them).
+- **M** ~~Contextual tabs: Table Design, PivotTable Analyze, Chart Design
+  and the rest appear with the selection.~~ Done 2026-12-14: the rules
+  are Excel's, tried in Excel with the mouse and through COM
+  (`docs/design-ribbon.md`, "Contextual tabs, as built") and held in
+  `crates/zcel/src/ribbon/tabs.rs`, free of the window. A tab that
+  comes with the selection is offered and the selected tab stays; a
+  table, chart, PivotTable, picture or sparkline just made selects the
+  first tab of its context, and so does a double click on a chart or a
+  picture; when the selected contextual tab goes, Home is selected
+  (not the tab before it: Excel goes to Home from Data too), and
+  coming back only offers the tab; it stays while its context stays. A
+  contextual tab's name is in the brand colour. Tests: `ribbon::tabs`
+  (eight) and
+  `contextual_tabs_come_with_the_selection_and_leave_home_selected`.
+  Left: inserting a picture through Excel's file dialog was not tried,
+  so Picture Format after it is assumed; Excel's Shape Format tab
+  (zcel has no shapes).
+- **M** ~~KeyTips: Alt shows the access keys of tabs and then of commands,
+  as `menu.rs` does for menus now.~~ Done 2026-12-14: Alt or F10 shows
+  badges on File, the tabs and the title bar's Save, Undo and Redo (1,
+  2, 3); a tab's letter shows its commands' badges; a KeyTip of two
+  keys narrows on the first; Escape steps back a level; an arrow or
+  Tab leaves for the keyboard's own moves; a folded group's keys open
+  it with its commands' badges; a menu's keys open it with its access
+  letters underlined, and Escape there shows the badges again; Alt+H
+  held is Alt then H; Alt+E, D, I, O and T begin the Excel 2003 menus'
+  sequences under Excel's "Office access key" box (Alt+E, S is Paste
+  Special). It works while a cell is edited and leaves the entry
+  going. All of it was tried in Excel first, and the badge is Excel's,
+  measured from its badge windows: a square grey box, its keys white,
+  on three lines across the band (`docs/design-ribbon.md`, "KeyTips,
+  as built"). The state machine is `crates/zcel/src/ribbon/keytips.rs`,
+  free of the window. Looked at in a debug build at 175% on each of
+  the 14 tabs in light and on Home in dark, and driven with real Alt
+  presses (Alt, N; Alt+H, 1; Alt, H, F, F and a font's name).
+  Tests: `ribbon::keytips` and seven in `ribbon_view/tests.rs`. Left:
+  Excel's badges on the items of a menu opened by a KeyTip (zcel
+  underlines the menus' own letters, which are not Excel's keys);
+  the title bar's other badges (the search box, the file name);
+  Excel's dark-theme badge was not looked at; most of what Excel
+  leaves enabled during an entry beyond the clipboard and the fonts;
+  accesskit does not pass the access keys to UI Automation.
 - **S** ~~The formula bar, name box, sheet tabs and status bar restyled
   from tokens; the zoom slider and the view buttons at the right of the
   status bar.~~ Done 2026-12-14: the formula bar is a 38 px band of
@@ -4589,8 +4639,25 @@ within a pixel at 100%, in light and dark.
   Accessibility item and resize grip; a comparison beside Excel to the
   pixel (the sizes are the measured ones, the result was looked at, not
   laid over a capture).
-- **M** Accessibility of all of it through the tree 0.2-E built: roles,
-  names and states for tabs, groups and each kind of button.
+- **M** ~~Accessibility of all of it through the tree 0.2-E built: roles,
+  names and states for tabs, groups and each kind of button.~~ Done
+  2026-12-14: every tab of a debug build was walked over UI Automation
+  by script and compared with the same walk of Excel's ribbon
+  (`tools/excel_ribbon/walk_zcel.ps1`, `compare.py`): 266 controls on
+  the 14 tabs have Excel's kind and name, and each difference by
+  control type is listed with its reason in `docs/design-ribbon.md`,
+  "Keyboard and screen readers, as built". Changed from the walk: a
+  toggle zcel lacks reads as a toggle, off; a gallery's opener has the
+  gallery's name. Every part is reached by keyboard: tabs, controls,
+  both halves of a split button, the typed boxes, launchers, the
+  folded group's popup, the band over the grid when only the tabs
+  show, Ribbon Display Options and File; the grid has the keyboard
+  again after a command. Left: listening with Narrator, NVDA and Orca;
+  the styles a gallery shows in the band are not keyboard stops (the
+  whole gallery opens instead); the parts are not keyboard focusable
+  in UI Automation, the window keeping one focus and naming the
+  current part; Excel's groups around a split button and a gallery
+  have no accesskit role.
 
 ### F2. Menus, dialogs and panes
 

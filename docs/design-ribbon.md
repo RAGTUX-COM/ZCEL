@@ -1939,6 +1939,57 @@ so on in UI Automation; zcel's are plain tabs of the tab list.
 `ZCEL_RIBBON_CONTEXTS=table,pivot,chart,picture,sparkline` shows
 contextual tabs without a selection, for pictures and the walk below.
 
+### KeyTips, as built
+
+`ribbon/keytips.rs` is the state machine, free of GPUI: `KeyTips` is a
+level (`Tabs`, `Commands`, `Popup(group)`) and the keys typed of a
+KeyTip of several; `key` takes a key and the list of tips shown and
+answers `Handled`, `Press(target)`, `Back(level)`, `Closed` or
+`Navigate`. `ribbon_view.rs` builds the list each time from the frame
+(`key_tips`), draws the badges in a layer over the window
+(`render_key_tips`) and carries out the answer (`key_tip_key`). Keys
+arrive through `menu.rs`'s `intercept_keystrokes`, so no text field or
+cell sees a key the badges take. KeyTips are not offered on macOS,
+which has no Alt convention for them.
+
+What was tried in Excel 365 (16.0.20625, light theme, at 175%) and what
+zcel does:
+
+| | Excel | zcel |
+| --- | --- | --- |
+| Alt alone, F10 | Badges on File, the tabs and the title bar's buttons (AutoSave 1, Save 2, Undo 3, Redo 4, the file name B, Search Q, the account, Comments, Share, Ribbon Display Options ZR) | Badges on File, the tabs and the Quick Access buttons zcel has: Save 1, Undo 2, Redo 3 |
+| F6 to the ribbon | The keyboard on the selected tab, the same badges shown | The same |
+| A tab's letter | The tab is selected, the first badges go and the commands' show (47 on Home) | The same; ZR is among the commands' badges, the button being in the band |
+| A KeyTip of two keys | The first key narrows the badges to those that begin with it | The same |
+| A dimmed badge's keys | Nothing | Nothing |
+| Escape | Commands' badges, then the tabs' with the keyboard on the tab, then the grid | The same |
+| An arrow key or Tab | The badges go and the key moves along the ribbon | The same |
+| A menu's KeyTip (Alt, H, B) | The menu opens with its first item current and badges on its items; Escape closes it and shows the commands' badges again | The menu opens and its items' access letters are underlined and choose (`menu.rs`); Escape as in Excel (`tip_menu`). zcel's letters are the menus' own, not Excel's badges |
+| A folded group's KeyTip | The group opens with its commands' badges | The same (`Level::Popup`) |
+| Alt with a tab's letter held (Alt+W) | As Alt then the letter | The same |
+| Alt+E, Alt+D, Alt+I, Alt+O, Alt+T, Alt+V | A box at the top, "Office access key: ALT, E," and a line asking for the rest of the old menu's keys; no badges; the keys then run the Excel 2003 command | The same box for E, D, I, O and T, and the sequences of `keytips::LEGACY`. Tried in Excel: E S, E A A, D S, D F F, I R, O E; T O (Options) and V Z (Zoom) open dialogs zcel lacks and are left out |
+| While a cell is edited | Alt shows the badges; Alt, H, 1 turns Bold on and the entry goes on; a tab can be changed | The same |
+| What an entry leaves enabled | Text: Cut, Copy, the font controls, Font Color, the Font launcher, Format, AutoSum, Clear, Find & Select; Insert's Symbol; Sheet Options' check boxes; Formulas' AutoSum and Use in Formula; a few of Review and View. A formula: no font controls but Font Color, and Formulas' function library | Cut, Copy, Paste and, for text, the font controls and the Font launcher. The rest is disabled until its command is known to be safe in an entry |
+
+The badge is Excel's, measured from its own badge windows: a square box
+of `#525252` without border, 19 px high, as wide as its keys and 4.5 px
+each side but at least 15, keys in white 12 px Segoe UI, `#D4D4D4` on a
+command that cannot be chosen. Excel's badges do not stand on their
+controls' rows but on three lines across the band: one centred on the
+controls' upper edge, one on the band's middle, one centred 1.7 px
+under their lower edge. Controls in three rows take the three lines and
+those in two rows the first and last. A large control's badge is
+centred under it on the last line; a small control's begins 12 px into
+the control, a combo box's at the middle of the box; a launcher's hangs
+centred under the launcher; a tab's is centred and begins 4 px above
+the tab's lower edge; a title bar button's begins at the button's
+middle (`badge_place`, `rows_span`). Looked at in a debug build at 175%
+on each of the 14 tabs in light, and on Home and the tabs' level in
+dark.
+
+`ZCEL_RIBBON_KEYTIPS=tabs` or `commands` starts with the badges shown,
+for pictures.
+
 ### Keyboard and screen readers, as built
 
 Every tab of a debug build was walked over UI Automation by script
@@ -2089,10 +2140,14 @@ widths are what zcel compares against at 100% too, within rounding.
   and so on in UI Automation; the content stores "VG", "PG", "VH" and
   "PH", taking the Y for a container's key. Not tried in Excel.
 - The launchers of Page Setup and Scale to Fit have the same KeyTip in
-  Excel (S P). The content keeps both; R7 decides which one the key
-  runs (the first, as the content's test notes).
+  Excel (S P). The content keeps both, and the keys run the first.
 - Inserting a picture through Excel's file dialog was not tried, so
   that Excel then selects Picture Format is assumed.
+- Excel's badges in its dark theme were not looked at (the Office
+  theme of the machine was left alone); zcel draws the light theme's
+  grey box in both.
+- Of the old menus' sequences, only those the KeyTips section names
+  were tried in Excel.
 - The accesskit Windows adapter in use (0.34) does not pass a node's
   access key or keyboard shortcut to UI Automation; that it does not was
   read from its source, not tried.

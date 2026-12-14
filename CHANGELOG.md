@@ -34,6 +34,7 @@ and their files can rely on.
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
     `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`, `ZCEL_RIBBON_TAB`,
+    `ZCEL_RIBBON_KEYTIPS`, `ZCEL_RIBBON_CONTEXTS`,
     `ZCEL_PIVOT_FILE`) may change at any time.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
@@ -94,6 +95,28 @@ ordinary code changes meet the optimised build before a tag.
   go to the ends, Enter or Space presses, Down opens a menu and Escape
   goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
   Alt+M, Alt+A, Alt+R, Alt+W) goes to that tab and Alt+F opens File.
+- KeyTips, as in Excel for Windows. Alt or F10 shows a badge on File,
+  on each tab and on Save, Undo and Redo in the title bar (1, 2, 3); a
+  tab's letter shows the badges of its commands, so Alt, H, 1 is Bold
+  and Alt, H, F, S goes to the Font Size box. Escape steps back, an
+  arrow key leaves the badges for the keyboard's own moves, a folded
+  group's keys open it, and a menu opened this way takes its
+  underlined letters. It works while a cell is being edited. Alt+E,
+  Alt+D, Alt+I, Alt+O and Alt+T still begin the key sequences of
+  Excel 2003's menus (Alt+E, S is Paste Special). Not on macOS.
+- Contextual tabs follow Excel's rules: a table, chart, PivotTable,
+  picture or sparkline just made, or a chart or picture
+  double-clicked, selects its tab; selecting one only offers the tab;
+  and when the selected contextual tab goes, Home is selected.
+- The ribbon's Font, Font Size and Number Format boxes can be typed
+  in; the Font box completes a font's name as it is typed.
+- Font Color, Fill Color and Borders apply what was last chosen from
+  their menus.
+- Table Design and Sparkline show a row of styles in the ribbon; a
+  press applies one.
+- When the window is too narrow for the ribbon's folded groups, they
+  scroll under an arrow at each end.
+- Icons for 25 ribbon commands that showed two letters.
   Screen readers get every tab, group and control with its role, name,
   state, shortcut and access keys.
 - Clear Validation is in Data > Data Validation's menu, Open Link and
