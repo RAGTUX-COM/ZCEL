@@ -130,29 +130,38 @@ struct Spill {
     width: f32,
     /// The width of the text itself, in pixels.
     text_width: f32,
+    /// The cells the text is placed in as its alignment says: how far
+    /// they start from `from` and how wide they are, in pixels. The cell
+    /// itself, or for Center Across Selection the cells it is centred
+    /// over.
+    home: (f32, f32),
 }
 
-/// The columns long text in column `at` of a run of columns `widths`
-/// wide runs over, as an inclusive range of indexes, given the width it
-/// `needs` and which columns are `free` to be covered. Left-aligned text
-/// runs right, right-aligned text runs left, and centred text stays
-/// centred on its cell and runs both ways by the same amount, so a
-/// blocked side clips it there, as in Excel. The range is `at..=at` when
-/// the text fits or no neighbour is free.
+/// The columns long text in the columns `home` of a run of columns
+/// `widths` wide runs over, as an inclusive range of indexes, given the
+/// width it `needs` and which columns are `free` to be covered. Its home
+/// is its own column (`at..=at`), or the columns Center Across Selection
+/// centres it over. Left-aligned text runs right, right-aligned text
+/// runs left, and centred text stays centred on its home and runs both
+/// ways by the same amount, so a blocked side clips it there, as in
+/// Excel. The range is the home when the text fits or no neighbour is
+/// free.
 fn spill_span(
-    at: usize,
+    home: (usize, usize),
     widths: &[f32],
     needed: f32,
     align: HAlign,
     free: impl Fn(usize) -> bool,
 ) -> (usize, usize) {
-    let (mut start, mut end) = (at, at);
+    let (mut start, mut end) = home;
     let (mut left, mut right) = (0., 0.);
-    let short = needed - widths[at];
+    let short = needed - widths[start..=end].iter().sum::<f32>();
     let (wants_left, wants_right) = match align {
-        HAlign::General | HAlign::Left | HAlign::Justify => (0., short),
+        // (Text with the Fill alignment does not run on at all; see
+        // `styling::spills`.)
+        HAlign::General | HAlign::Left | HAlign::Justify | HAlign::Fill => (0., short),
         HAlign::Right => (short, 0.),
-        HAlign::Center | HAlign::Distributed => (short / 2., short / 2.),
+        HAlign::Center | HAlign::Distributed | HAlign::CenterAcross => (short / 2., short / 2.),
     };
     while left < wants_left && start > 0 && free(start - 1) {
         start -= 1;
@@ -163,6 +172,18 @@ fn spill_span(
         right += widths[end];
     }
     (start, end)
+}
+
+/// The last of the columns a cell at index `at` with the Center Across
+/// Selection alignment is centred over: the cell and the cells after it
+/// that `follow` (empty ones with the same alignment), as in Excel, where
+/// `ab` in the first of three such cells sits in the middle of the three.
+fn across_end(at: usize, len: usize, follow: impl Fn(usize) -> bool) -> usize {
+    let mut end = at;
+    while end + 1 < len && follow(end + 1) {
+        end += 1;
+    }
+    end
 }
 
 /// A row or column, as named by its header.
@@ -737,7 +758,7 @@ impl Workbook {
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
-            ribbon: ribbon_view::RibbonUi::new(),
+            ribbon: ribbon_view::RibbonUi::new(cx),
             menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
@@ -1267,7 +1288,7 @@ impl Workbook {
                 {
                     let width = style.wraps().then_some(col_width);
                     let m = &mut rich::WindowMeasure(window);
-                    return Some(rich::rich_height(runs, &style, width, m));
+                    return Some(rich::rich_height(&runs, &style, width, m));
                 }
                 GridState::content_height(value, &style, |text, width| {
                     let width = width.unwrap_or(col_width);
@@ -1697,10 +1718,10 @@ impl Workbook {
                 } - crate::state::CELL_CHROME;
                 cell.child(
                     styling::wrapped_block(&style, value)
-                        .child(rich::rich_block(rich, &style, width, window)),
+                        .child(rich::rich_block(&rich, &style, width, window)),
                 )
             } else {
-                cell.child(rich::rich_line(rich, &style))
+                cell.child(rich::rich_line(&rich, &style))
             };
         }
         let text = SharedString::from(text);
@@ -1729,6 +1750,29 @@ impl Workbook {
         }
     }
 
+    /// What a cell drawn over its neighbours shows, its home `home_width`
+    /// pixels wide: a number as its format and that room say.
+    fn spilled_text(
+        &self,
+        cell: CellRef,
+        value: &CellValue,
+        style: &CellStyle,
+        home_width: f32,
+        window: &Window,
+    ) -> String {
+        match value {
+            CellValue::Number(n) => fit_number(
+                *n,
+                self.state.format_at(cell),
+                self.state.book.date_system(),
+                style,
+                home_width - crate::state::CELL_CHROME,
+                window,
+            ),
+            other => self.state.value_text(other),
+        }
+    }
+
     /// How each visible cell of `row` draws: long text spills across the
     /// empty cells beside it (the way its alignment points), which then
     /// hide their gridlines. A cell spilled over from the left is taken,
@@ -1741,26 +1785,44 @@ impl Workbook {
         for (i, &col) in cols.iter().enumerate() {
             let cell = CellRef::new(row, col);
             let shown = self.shown_value(cell);
-            let Some(CellValue::Text(text)) = shown.as_deref() else {
+            let Some(value) = shown.as_deref() else {
                 continue;
             };
             let style = self.state.style_at(cell);
+            let across = style.h_align == HAlign::CenterAcross;
+            // Text runs over its neighbours; Center Across Selection
+            // centres whatever the cell holds.
+            if !across && !matches!(value, CellValue::Text(_)) {
+                continue;
+            }
             let merged = |at: CellRef| self.state.merge_at(at).is_some();
             if editing == Some(cell) || !styling::spills(&style) || merged(cell) {
                 continue;
             }
-            let text_width = styling::styled_text_width(window, text, &style);
-            let needed = text_width + crate::state::CELL_CHROME + styling::indent_px(&style);
             let free = |j: usize| {
                 let at = CellRef::new(row, cols[j]);
                 !taken[j] && !self.state.is_occupied(at) && editing != Some(at) && !merged(at)
             };
-            let (start, end) = spill_span(i, &widths, needed, style.h_align, free);
+            let last = if across {
+                across_end(i, cols.len(), |j| {
+                    free(j)
+                        && self.state.style_at(CellRef::new(row, cols[j])).h_align
+                            == HAlign::CenterAcross
+                })
+            } else {
+                i
+            };
+            let home_width: f32 = widths[i..=last].iter().sum();
+            let text = self.spilled_text(cell, value, &style, home_width, window);
+            let text_width = styling::styled_text_width(window, &text, &style);
+            let needed = text_width + crate::state::CELL_CHROME + styling::indent_px(&style);
+            let (start, end) = spill_span((i, last), &widths, needed, style.h_align, free);
             if start < i || end > i {
                 layout[i].spill = Some(Spill {
                     from: cols[start],
                     width: widths[start..=end].iter().sum(),
                     text_width,
+                    home: (widths[start..i].iter().sum(), home_width),
                 });
                 for covered in &mut layout[start..end] {
                     covered.covered = true;
@@ -1908,12 +1970,11 @@ impl Workbook {
                 .filter_map(|(col, l)| Some((col, l.spill?)))
                 .map(|(col, spill)| {
                     let cell = CellRef::new(row, col);
+                    let style = self.shown_style(cell);
                     let text_of = self
                         .shown_value(cell)
-                        .map(|value| self.state.value_text(&value));
-                    let style = self.shown_style(cell);
-                    let x = self.state.col_offset(col) - self.state.col_offset(spill.from)
-                        + styling::text_x(&style, self.state.col_width(col), spill.text_width);
+                        .map(|value| self.spilled_text(cell, &value, &style, spill.home.1, window));
+                    let x = spill.home.0 + styling::text_x(&style, spill.home.1, spill.text_width);
                     let text = div()
                         .absolute()
                         .top_0()
@@ -1925,7 +1986,7 @@ impl Workbook {
                         .flex()
                         .whitespace_nowrap();
                     let text = match self.shown_rich(cell) {
-                        Some(rich) => text.child(rich::rich_line(rich, &style)),
+                        Some(rich) => text.child(rich::rich_line(&rich, &style)),
                         None => text.child(SharedString::from(text_of.unwrap_or_default())),
                     };
                     div()
@@ -2659,7 +2720,7 @@ impl Render for Workbook {
         // backstage that has lost the keyboard gives its ring up first.
         self.sync_backstage(window, cx);
         self.sync_dock(window, cx);
-        dialog::begin_frame(&self.dialog_keys);
+        dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -3065,6 +3126,7 @@ impl Render for Workbook {
         let menu_bar = self.render_menu_bar(cx);
         let ribbon = self.render_ribbon(window, cx);
         let ribbon_popups = self.render_ribbon_popups(window, cx);
+        let key_tips = self.render_key_tips(window, cx);
         let popup_menu = self.render_menu(window, cx);
         let title_bar = self.render_title_bar(window, cx);
         let system_bar_search = self.system_bar_search(window, cx);
@@ -3145,6 +3207,7 @@ impl Render for Workbook {
                 options_dialog.map(|o| motion::enter(o, "motion: options_dialog", motion::DIALOG)),
             )
             .children(ribbon_popups)
+            .children(key_tips)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
             .children(window_edges)
@@ -3467,6 +3530,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 }),
             ]
             .into_iter()
+            .chain([MenuItem::separator()])
             .chain(styling::menu_items())
             .chain(merges::menu_items())
             .chain(conditional::menu_items())
@@ -3496,7 +3560,7 @@ pub fn menus() -> Vec<gpui::Menu> {
 
 #[cfg(test)]
 mod tests {
-    use super::spill_span;
+    use super::{across_end, spill_span};
     use zcel_core::HAlign;
 
     #[test]
@@ -3583,10 +3647,28 @@ mod tests {
     const WIDTHS: [f32; 5] = [50., 50., 50., 50., 50.];
 
     #[test]
+    fn center_across_selection_centres_over_the_empty_cells_that_follow() {
+        // The cell and the two after it are its home; the fourth holds
+        // something, or is aligned otherwise.
+        assert_eq!(across_end(1, 5, |j| j < 4), 3);
+        assert_eq!(across_end(1, 5, |_| false), 1);
+        assert_eq!(across_end(3, 5, |_| true), 4, "to the last column shown");
+        // Short text stays in its home; long text runs out of both sides
+        // of it equally, as centred text does out of a cell.
+        let across = HAlign::CenterAcross;
+        assert_eq!(spill_span((1, 2), &WIDTHS, 60., across, |_| true), (1, 2));
+        assert_eq!(spill_span((1, 2), &WIDTHS, 160., across, |_| true), (0, 3));
+        assert_eq!(
+            spill_span((1, 2), &WIDTHS, 160., across, |j| j != 0),
+            (1, 3)
+        );
+    }
+
+    #[test]
     fn left_text_spills_right_as_far_as_it_needs() {
-        let span = spill_span(1, &WIDTHS, 120., HAlign::Left, |_| true);
+        let span = spill_span((1, 1), &WIDTHS, 120., HAlign::Left, |_| true);
         assert_eq!(span, (1, 3));
-        let span = spill_span(1, &WIDTHS, 120., HAlign::General, |_| true);
+        let span = spill_span((1, 1), &WIDTHS, 120., HAlign::General, |_| true);
         assert_eq!(span, (1, 3));
     }
 
@@ -3604,7 +3686,7 @@ mod tests {
     #[test]
     fn right_text_spills_left() {
         assert_eq!(
-            spill_span(3, &WIDTHS, 120., HAlign::Right, |_| true),
+            spill_span((3, 3), &WIDTHS, 120., HAlign::Right, |_| true),
             (1, 3)
         );
     }
@@ -3613,12 +3695,12 @@ mod tests {
     fn centred_text_spills_both_ways_by_the_same_amount() {
         // 70 pixels short: 35 each way, one column on each side.
         assert_eq!(
-            spill_span(2, &WIDTHS, 120., HAlign::Center, |_| true),
+            spill_span((2, 2), &WIDTHS, 120., HAlign::Center, |_| true),
             (1, 3)
         );
         // 210 short: 105 each way, which takes all of the run.
         assert_eq!(
-            spill_span(2, &WIDTHS, 260., HAlign::Center, |_| true),
+            spill_span((2, 2), &WIDTHS, 260., HAlign::Center, |_| true),
             (0, 4)
         );
     }
@@ -3626,27 +3708,39 @@ mod tests {
     #[test]
     fn occupied_cells_stop_a_spill_on_their_side_only() {
         let free = |j: usize| j != 1;
-        assert_eq!(spill_span(2, &WIDTHS, 260., HAlign::Center, free), (2, 4));
-        assert_eq!(spill_span(2, &WIDTHS, 120., HAlign::Right, free), (2, 2));
-        assert_eq!(spill_span(2, &WIDTHS, 120., HAlign::Left, free), (2, 4));
+        assert_eq!(
+            spill_span((2, 2), &WIDTHS, 260., HAlign::Center, free),
+            (2, 4)
+        );
+        assert_eq!(
+            spill_span((2, 2), &WIDTHS, 120., HAlign::Right, free),
+            (2, 2)
+        );
+        assert_eq!(
+            spill_span((2, 2), &WIDTHS, 120., HAlign::Left, free),
+            (2, 4)
+        );
     }
 
     #[test]
     fn text_that_fits_stays_in_its_cell() {
         for align in [HAlign::Left, HAlign::Center, HAlign::Right] {
-            assert_eq!(spill_span(2, &WIDTHS, 40., align, |_| true), (2, 2));
+            assert_eq!(spill_span((2, 2), &WIDTHS, 40., align, |_| true), (2, 2));
         }
     }
 
     #[test]
     fn spills_stop_at_the_edges_of_the_run() {
         assert_eq!(
-            spill_span(0, &WIDTHS, 999., HAlign::Right, |_| true),
+            spill_span((0, 0), &WIDTHS, 999., HAlign::Right, |_| true),
             (0, 0)
         );
-        assert_eq!(spill_span(4, &WIDTHS, 999., HAlign::Left, |_| true), (4, 4));
         assert_eq!(
-            spill_span(0, &WIDTHS, 999., HAlign::Center, |_| true),
+            spill_span((4, 4), &WIDTHS, 999., HAlign::Left, |_| true),
+            (4, 4)
+        );
+        assert_eq!(
+            spill_span((0, 0), &WIDTHS, 999., HAlign::Center, |_| true),
             (0, 4)
         );
     }

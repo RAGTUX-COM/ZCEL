@@ -362,6 +362,10 @@ impl Workbook {
                         window.on_a11y_action(id, action, move |_, window, cx| {
                             workbook
                                 .update(cx, |this, cx| {
+                                    // The grid waits behind a dialog.
+                                    if this.press_waits(false, window) {
+                                        return;
+                                    }
                                     window.focus(&this.focus, cx);
                                     if let Some(pane) = pane {
                                         this.state.activate_pane(pane);

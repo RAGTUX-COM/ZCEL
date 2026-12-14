@@ -34,6 +34,7 @@ and their files can rely on.
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
     `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`, `ZCEL_RIBBON_TAB`,
+    `ZCEL_RIBBON_KEYTIPS`, `ZCEL_RIBBON_CONTEXTS`,
     `ZCEL_PIVOT_FILE`) may change at any time.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
@@ -67,6 +68,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The grid draws five cell formats it showed plain: Center Across
+  Selection (text centred over the cell and the empty cells after it
+  that have the alignment), Fill alignment (the text repeated across
+  the cell), single and double accounting underlines (lower than a
+  plain underline, and across the whole cell under text), cells in
+  superscript or subscript, and gradient fills, linear at any angle or
+  from a rectangle. A right-to-left or left-to-right reading order is
+  kept in the file, not drawn.
 - The backstage view. File covers the window below the title bar with
   Excel's navigation at the left and a page beside it: Home (a blank
   workbook and the recent files), New, Open (the recent files, and
@@ -122,6 +131,30 @@ ordinary code changes meet the optimised build before a tag.
   go to the ends, Enter or Space presses, Down opens a menu and Escape
   goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
   Alt+M, Alt+A, Alt+R, Alt+W) goes to that tab and Alt+F opens File.
+- KeyTips, as in Excel for Windows. Alt or F10 shows a badge on File,
+  on each tab and on Save, Undo and Redo in the title bar (1, 2, 3); a
+  tab's letter shows the badges of its commands, so Alt, H, 1 is Bold
+  and Alt, H, F, S goes to the Font Size box. Escape steps back, an
+  arrow key leaves the badges for the keyboard's own moves, a folded
+  group's keys open it, and a menu opened this way takes its
+  underlined letters. Alt, F opens the File view with a letter on
+  each of its items (Alt, F, A is Save As). It works while a cell is
+  being edited. Alt+E,
+  Alt+D, Alt+I, Alt+O and Alt+T still begin the key sequences of
+  Excel 2003's menus (Alt+E, S is Paste Special). Not on macOS.
+- Contextual tabs follow Excel's rules: a table, chart, PivotTable,
+  picture or sparkline just made, or a chart or picture
+  double-clicked, selects its tab; selecting one only offers the tab;
+  and when the selected contextual tab goes, Home is selected.
+- The ribbon's Font, Font Size and Number Format boxes can be typed
+  in; the Font box completes a font's name as it is typed.
+- Font Color, Fill Color and Borders apply what was last chosen from
+  their menus.
+- Table Design and Sparkline show a row of styles in the ribbon; a
+  press applies one.
+- When the window is too narrow for the ribbon's folded groups, they
+  scroll under an arrow at each end.
+- Icons for 25 ribbon commands that showed two letters.
   Screen readers get every tab, group and control with its role, name,
   state, shortcut and access keys.
 - Clear Validation is in Data > Data Validation's menu, Open Link and
@@ -170,6 +203,15 @@ ordinary code changes meet the optimised build before a tag.
   for each side and both diagonals; Fill has the palette, the pattern's
   colour and style, and a sample. What zcel does not have yet is shown
   disabled.
+- Format Cells writes Excel's own codes: the Symbol box lists Excel's
+  common currencies with their languages ($ English (United States),
+  the pound, the Chinese and Japanese yen, the two Euro forms, the euro
+  of France and Germany) and writes them as Excel does (`[$€-407]`),
+  with each one's negative numbers and accounting format; the Date and
+  Time lists are Excel's 18 and 9 types. A cell whose format came from
+  a file opens on the category, symbol and type Excel shows. The indent
+  goes up to 250, as in Excel.
+- Alt+Down and F4 open a dialog's combo box, as in Windows.
 - Menus are drawn as Fluent flyouts: each command with its icon, its
   shortcut at the right, a check mark when ticked, and a focus ring on
   the item the keyboard is on. A submenu opens at the edge of its menu
@@ -413,6 +455,44 @@ ordinary code changes meet the optimised build before a tag.
   Back and Escape wait while Page Setup, opened from the Print page, is
   over the view. Debug builds stopped on some of these ("active
   descendant claimed by multiple nodes").
+- A cell keeps its named style (Good, Heading 1, one of your own)
+  through a load and save, with the formatting changed over it; it was
+  saved in the Normal style with the look as direct formatting, so
+  Excel's Cell Styles no longer showed or changed it.
+- Center Across Selection, Fill alignment, reading order, accounting
+  underlines, superscript and subscript on a whole cell and gradient
+  fills are saved as they were; a save made them Center, General, no
+  order, plain underlines, level text and no fill.
+- A cell that is a checkbox in Excel (Insert > Checkbox) is still one
+  after a save; it became a plain TRUE or FALSE.
+- Number formats that are General with a prefix, such as
+  `[DBNum1][$-411]General` (East Asian numerals) and `[$-412]General`,
+  are saved; the cells became General.
+- The cells' context menu's Format submenu started with a separator
+  line.
+- A click outside a dialog, on the grid or the title bar, closed it;
+  dialogs are modal now, as Excel's are.
+- Enter presses the button a dialog draws as its default in every
+  dialog; in some it pressed none, or a different one.
+- OK in Format Cells with nothing changed rewrote a euro accounting
+  format without its trailing space; it now changes nothing and adds no
+  undo step. The Sample of an empty cell is empty, as in Excel, and a
+  merge the dialog cannot do is reported instead of dropped.
+- Number formats show as Excel shows them: the Phone Number format of
+  0 is `-`, a condition drops a number's sign only when it takes
+  negative numbers alone (`[<=100]0` of -5 is `-5`), a lone condition
+  that does not hold shows the number as General, the system's long
+  date (`[$-F800]`) and time show in the system's pattern, and language
+  tags written by name (`[$€-de-DE]`) are read.
+- A dialog could be dragged, or open, over zcel's title bar; it stays
+  below it now. In a low window a dialog scrolls, so its OK and Cancel
+  can be reached.
+- A screen reader's press on Save, Undo, Redo, a ribbon control or the
+  status bar ran while a dialog or a question was open; it waits now,
+  as a click does.
+- Ctrl+Z and Ctrl+Y typed in the find, link and note bars or a tab
+  being renamed undid or redid the sheet behind; they do nothing there
+  now.
 - A click in a pane right of a split selects the cell under the pointer;
   it selected one a few columns to the right.
 - Pressing just right of a column header's edge (or just below a row

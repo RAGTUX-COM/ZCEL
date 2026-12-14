@@ -3016,6 +3016,47 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   `the_keys_scroll_the_body_to_the_control_they_reach`. The removed
   test of Page Setup's Tab order is covered: the Margins page makes its
   fields in the order it drew them, and a page not shown makes none.
+  Review 2026-12-14 (F2, branch `f2/controls-review`, of `f2/controls`):
+  Format Cells now writes the codes Excel 365's dialog writes, read back
+  over COM from a cell Excel formatted: language-tagged symbols in
+  Excel's stored form (`[$€-407]`, `[$£-809]`, `[$¥-804]`, `[$€-2] `,
+  `[$€-1]`), with each symbol's negatives and accounting code, and
+  Excel's 18 Date and 9 Time types with `[$-409]…;@`, `[$-F800]` and
+  `[$-F400]`. `zcel_core::canonical_format` spells a code one way (tags
+  by id, needless backslashes dropped) so a file's code or a dialog's
+  `[$€-de-DE]` opens on its category; built-in date and time codes open
+  on the type that shows alike. The formatter was compared with Excel's
+  `Range.Text` for 140 codes at six values and 18 conditional and
+  system codes at eight: what differed is fixed (the Phone Number
+  format's zero and sign, the sign under a condition, a lone condition
+  that does not hold, the system long date and time). Still different:
+  a format's text section is not applied to text, and the system date
+  and time are always English (United States). Not checked against
+  Excel: which category Excel opens for quoted-literal codes
+  (`"€"#,##0.00`, which zcel wrote before and now opens as Custom) and
+  for the Scientific code with no decimals (zcel writes `0E+00`; one
+  dump of Excel's showed `0.E+00`). Decisions someone might reverse: the
+  Symbol list has ten of Excel's some 300 symbols; access keys stay
+  underlined in dialogs (as with Windows' "Underline access keys" on)
+  rather than only after Alt; the Font page is not virtualised: with
+  `ZCEL_FRAME_STATS=1` and Format Cells open, building the dialog took
+  0.09 ms on the Number page and 0.78 ms on the Font page (about 600
+  fonts) in the optimised build, 0.25 ms and 2.0 ms in the debug build,
+  and the frames were some 4 ms (optimised) and 5 to 8 ms (debug)
+  further apart on the Font page; the AutoFilter list is already a
+  `uniform_list`, the function list shows eight at a time, and the Name
+  Manager draws every name. Dialogs are modal (`dialog::modal_backdrop`;
+  lists and galleries still close on a click outside), the default
+  button is `Kind::Default` made only by `default_button` (a test opens
+  24 dialogs and sub-dialogs, those rebuilt in `f2/dialogs` included), Alt+Down and F4 open a combo box, the indent goes to 250,
+  a dialog stays below the title bar and scrolls in a low window, a
+  screen reader's press outside an open dialog or during a question
+  waits (`a11y_shell::guarded`), Undo and Redo typed in a field no
+  longer undo the sheet, and a submenu near the right edge opens on its
+  menu's left. Left: the mini toolbar's order was not read from Excel;
+  a menu item that can be ticked reads as a plain item while unticked
+  (GPUI's menu items carry `checked` only); whether Tab to OK in a dialog scrolled in a low
+  window scrolls it into view was not checked.
   Left: listening. Ten minutes with Narrator on Windows (Ctrl+Win+Enter
   starts it), then the same with VoiceOver on a Mac (Cmd+F5), noting any
   step that is silent or wrong:
@@ -4527,16 +4568,22 @@ within a pixel at 100%, in light and dark.
   pane F6 reaches after the title bar, the search box lists the
   ribbon's commands by tab and group, and with the system's title bar
   it sits at the right end of the tabs; looked at in the contrast
-  theme (Night sky), where the card has an outline. Left: R6 (the contextual tabs' rules; they appear and go, no
-  more), R7 (KeyTips; Alt with a tab's letter goes to the tab until
-  then), R9 (Narrator and Orca), icons for the commands zcel lacks,
-  typing in the Font, Size and Number Format boxes, gallery previews in
-  the ribbon, the last-chosen colour on Font Color and Fill Color, the
-  ribbon's own sizes for the split button's arrow, the combo box's
-  arrow and the check box (the shared controls' are used), hover and
-  pressed states compared with Excel by eye, the contextual tabs, 100%
-  scale, macOS and Linux looked at, and the File tab, which is F2's
-  backstage.
+  theme (Night sky), where the card has an outline. In part
+  2026-12-14, the leftovers: the Font, Font Size and Number Format
+  boxes are typed in, the Font box completing a font's name as Excel
+  does (`ribbon/typing.rs`); Font Color, Fill Color and Borders repeat
+  what was last chosen from their menus; Table Design's and
+  Sparkline's galleries show the row of styles in use, drawn as their
+  dialogs draw them; the split button's arrow, the combo box's arrow
+  and the check box have Excel's ribbon sizes through a size parameter
+  on the shared controls; 25 controls that showed two letters show a
+  Fluent icon. Tests in `ribbon_view/tests.rs` and
+  `ribbon/typing.rs`. Left: previews for Cell Styles and the chart
+  styles (zcel has no gallery of those to draw from), composed or
+  drawn icons in place of the 25 stand-ins and for the commands zcel
+  lacks, the last colours kept between runs, hover and pressed states
+  compared with Excel by eye, 100% scale, macOS and Linux looked at,
+  and the File tab, which is F2's backstage.
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
@@ -4556,13 +4603,57 @@ within a pixel at 100%, in light and dark.
   tab; a tab then shows its commands over the grid) and Full-screen
   mode, kept in the settings (`crates/zcel/src/ribbon/display.rs`). In
   a real window at 175% Home's Clipboard folds between 641 and 645 px
-  of window, within about 6 px of where the fold's tests put it. Left: the scroll arrows when even the folded groups do not
-  fit; Full-screen mode looked at on a real window; Excel's three dots
-  at the top in that mode (a thin line stands for them).
-- **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
-  and the rest appear with the selection.
-- **M** KeyTips: Alt shows the access keys of tabs and then of commands,
-  as `menu.rs` does for menus now.
+  of window, within about 6 px of where the fold's tests put it. In
+  part 2026-12-14: when even the folded groups do not fit, the band
+  scrolls under an arrow at each end that has more, and the keyboard
+  brings the part it is on into view
+  (`a_band_too_narrow_for_its_folded_groups_scrolls_under_two_arrows`).
+  Left: the arrows beside Excel's (theirs were not measured);
+  Full-screen mode looked at on a real window; Excel's three dots at
+  the top in that mode (a thin line stands for them).
+- **M** ~~Contextual tabs: Table Design, PivotTable Analyze, Chart Design
+  and the rest appear with the selection.~~ Done 2026-12-14: the rules
+  are Excel's, tried in Excel with the mouse and through COM
+  (`docs/design-ribbon.md`, "Contextual tabs, as built") and held in
+  `crates/zcel/src/ribbon/tabs.rs`, free of the window. A tab that
+  comes with the selection is offered and the selected tab stays; a
+  table, chart, PivotTable, picture or sparkline just made selects the
+  first tab of its context, and so does a double click on a chart or a
+  picture; when the selected contextual tab goes, Home is selected
+  (not the tab before it: Excel goes to Home from Data too), and
+  coming back only offers the tab; it stays while its context stays. A
+  contextual tab's name is in the brand colour. Tests: `ribbon::tabs`
+  (eight) and
+  `contextual_tabs_come_with_the_selection_and_leave_home_selected`.
+  Left: inserting a picture through Excel's file dialog was not tried,
+  so Picture Format after it is assumed; Excel's Shape Format tab
+  (zcel has no shapes).
+- **M** ~~KeyTips: Alt shows the access keys of tabs and then of commands,
+  as `menu.rs` does for menus now.~~ Done 2026-12-14: Alt or F10 shows
+  badges on File, the tabs and the title bar's Save, Undo and Redo (1,
+  2, 3); a tab's letter shows its commands' badges; a KeyTip of two
+  keys narrows on the first; Escape steps back a level; an arrow or
+  Tab leaves for the keyboard's own moves; a folded group's keys open
+  it with its commands' badges; a menu's keys open it with its access
+  letters underlined, and Escape there shows the badges again; Alt+H
+  held is Alt then H; Alt+E, D, I, O and T begin the Excel 2003 menus'
+  sequences under Excel's "Office access key" box (Alt+E, S is Paste
+  Special). Alt, F opens the backstage view with Excel's letters on
+  its navigation. It works while a cell is edited and leaves the entry
+  going. All of it was tried in Excel first, and the badge is Excel's,
+  measured from its badge windows: a square grey box, its keys white,
+  on three lines across the band (`docs/design-ribbon.md`, "KeyTips,
+  as built"). The state machine is `crates/zcel/src/ribbon/keytips.rs`,
+  free of the window. Looked at in a debug build at 175% on each of
+  the 14 tabs in light and on Home in dark, and driven with real Alt
+  presses (Alt, N; Alt+H, 1; Alt, H, F, F and a font's name).
+  Tests: `ribbon::keytips` and seven in `ribbon_view/tests.rs`. Left:
+  Excel's badges on the items of a menu opened by a KeyTip (zcel
+  underlines the menus' own letters, which are not Excel's keys);
+  the title bar's other badges (the search box, the file name);
+  Excel's dark-theme badge was not looked at; most of what Excel
+  leaves enabled during an entry beyond the clipboard and the fonts;
+  accesskit does not pass the access keys to UI Automation.
 - **S** ~~The formula bar, name box, sheet tabs and status bar restyled
   from tokens; the zoom slider and the view buttons at the right of the
   status bar.~~ Done 2026-12-14: the formula bar is a 38 px band of
@@ -4591,8 +4682,25 @@ within a pixel at 100%, in light and dark.
   Accessibility item and resize grip; a comparison beside Excel to the
   pixel (the sizes are the measured ones, the result was looked at, not
   laid over a capture).
-- **M** Accessibility of all of it through the tree 0.2-E built: roles,
-  names and states for tabs, groups and each kind of button.
+- **M** ~~Accessibility of all of it through the tree 0.2-E built: roles,
+  names and states for tabs, groups and each kind of button.~~ Done
+  2026-12-14: every tab of a debug build was walked over UI Automation
+  by script and compared with the same walk of Excel's ribbon
+  (`tools/excel_ribbon/walk_zcel.ps1`, `compare.py`): 266 controls on
+  the 14 tabs have Excel's kind and name, and each difference by
+  control type is listed with its reason in `docs/design-ribbon.md`,
+  "Keyboard and screen readers, as built". Changed from the walk: a
+  toggle zcel lacks reads as a toggle, off; a gallery's opener has the
+  gallery's name. Every part is reached by keyboard: tabs, controls,
+  both halves of a split button, the typed boxes, launchers, the
+  folded group's popup, the band over the grid when only the tabs
+  show, Ribbon Display Options and File; the grid has the keyboard
+  again after a command. Left: listening with Narrator, NVDA and Orca;
+  the styles a gallery shows in the band are not keyboard stops (the
+  whole gallery opens instead); the parts are not keyboard focusable
+  in UI Automation, the window keeping one focus and naming the
+  current part; Excel's groups around a split button and a gallery
+  have no accesskit role.
 
 ### F2. Menus, dialogs and panes
 
@@ -5065,33 +5173,116 @@ found") come back from zcel's save with nothing dropped, and
   grouped sheets (rows, columns, nested, collapsed, summary rows above)
   round-trip, and after inserting and deleting lines inside and beside
   a group zcel writes the levels Excel writes.
-- **M** Each cell's named style kept: `xfId` and the style records
+- **M** ~~Each cell's named style kept: `xfId` and the style records
   (`cellStyleXfs`, `cellStyles`) carried with each cell format, through
   copying, filling and Format Cells (which keeps the style and overrides
   it, as Excel does). Done when cells in Good, Heading 1 and a custom
-  style come back in their styles, and Excel's Styles list shows them so.
-- **M** Cell formats the model lacks: Center Across Selection and Fill
+  style come back in their styles, and Excel's Styles list shows them so.~~
+  Done 2026-12-14: `CellStyle::named_style` is the style's name
+  (`StyleName`, interned so the style stays `Copy`; `None` is Normal),
+  so copying, filling, sorting and Format Cells carry it like any other
+  field, and a patch that does not name a style keeps it. The reader
+  (`zcel_io/src/styles.rs`) takes `cellStyleXfs`, `cellStyles` and each
+  format's `xfId`. `rust_xlsxwriter` cannot write an `xfId`, so the
+  writer marks a styled format's font with a charset and family that
+  number the style, and `styles::Marks::apply`, run on the finished
+  package after the merge with the original file, takes the marks out,
+  sets `xfId`, derives the `apply*` flags by comparing the cell's look
+  with its style's, and points the cell at the style's own font, fill,
+  border and number format records where they are the same: Excel lets
+  a cell follow a later change of its style only then (checked in Excel
+  over COM: turning Good's font red reddens the cell saved by zcel, and
+  not the one whose font was changed over the style, as in Excel's own
+  file). Held by `cells_come_back_in_their_named_styles`,
+  `formatting_a_styled_cell_keeps_its_style_and_overrides_it`,
+  `a_book_written_from_scratch_keeps_the_looks_of_styled_cells` and
+  `a_gradient_in_a_named_style_is_written_with_both` in
+  `zcel_io/tests/cell_formats.rs` and the unit tests of `styles.rs`;
+  `open-check.ps1` opens the saves cleanly. Left: a styled cell written
+  without the file its style is in (pasted into another book, or a save
+  from scratch) keeps its look in Normal; nothing lists or applies
+  styles until 0.4-J; Excel's reading of the styles was checked through
+  `Range.Style` over COM, not in the gallery by eye. Decision, to
+  reverse in `package.rs` if its owner agrees: the merge of named
+  styles keeps a style's `numFmtId` as the original numbered it, which
+  can then name another format of the new file; `styles.rs` repairs it
+  afterwards by the format's code (`with_style_formats`), where the
+  merge itself should map the id.
+- **M** ~~Cell formats the model lacks: Center Across Selection and Fill
   alignment, right-to-left and left-to-right reading order, single and
   double accounting underlines, superscript and subscript cells, and
   gradient fills, in `CellStyle` and through the reader and writer.
   Until 0.4-J draws them they draw as now (centred, general, plain).
   Done when a book of each, made by Excel, round-trips byte for byte in
-  `styles.xml`'s cell formats.
+  `styles.xml`'s cell formats.~~ Done 2026-12-14, with the drawing:
+  `HAlign::CenterAcross` and `Fill`, `ReadingOrder`,
+  `Underline::SingleAccounting` and `DoubleAccounting`, `Script` and
+  `CellStyle::gradient` (`GradientFill`, an interned `Gradient`: linear
+  at a degree or from a rectangle, with its stops) in
+  `zcel_core/src/style.rs`, read and written in `zcel_io/src/styles.rs`
+  (the gradient through a mark, as the named style is, the writer
+  having no gradient). The grid draws them as Excel does, measured from
+  Excel's own pictures of cells at 175%: text centred over the cell and
+  the empty Center Across cells after it, running out of both sides
+  when longer (`across_end`, `spill_span` in `workbook.rs`); Fill
+  alignment repeating text and numbers as many whole times as fit and
+  cutting longer text at the cell (`styling::fill_repeats`, `spills`);
+  accounting underlines 0.27 of the font below the baseline, across the
+  cell under text and under the digits of a number
+  (`styling::accounting_lines`, painted in `plain.rs`); a superscript or
+  subscript cell as one run of rich text (`rich.rs`, `shown_rich`); and
+  gradients, in merged cells too, as Excel places their colours
+  (`Gradient::position`: a linear one runs across the cell's unit
+  square, one from a rectangle from its inner rectangle to the edges;
+  `styling::paint_gradient`). Held by
+  `the_formats_the_model_lacked_survive_a_load_and_save` in
+  `zcel_io/tests/cell_formats.rs`, `gradient_tests` in `style.rs`, and
+  the tests of `styling.rs`, `rich.rs` and `workbook.rs` named for each
+  look. Left: the test compares each value after a load, save and load,
+  and Excel's reading of the save over COM, not `styles.xml` byte for
+  byte (zcel numbers its records anew); Format Cells does not offer
+  them yet (0.4-J; `docs/limitations.md` lists what the drawing leaves
+  out: reading order, the taller row of an accounting underline,
+  wrapped and merged cases, printing); runs of rich text still read an
+  accounting underline as a plain one (`zcel_io/src/cells.rs`).
 - **S** Data tables kept: the `t="dataTable"` formula and its inputs
   (`r1`, `r2`, `dt2D`, `dtr`) on the block, and `calcMode="autoNoTable"`,
   written back; the block shows its cached values until 0.4-A computes
   it. Done when Excel's data-table sheet round-trips and Excel recomputes
   the table after opening zcel's save.
-- **S** Cell checkboxes kept: the `xfComplement` extension of a cell
+- **S** ~~Cell checkboxes kept: the `xfComplement` extension of a cell
   format and the feature property bag it points into. Done when Excel's
-  checkbox cells come back as checkboxes.
+  checkbox cells come back as checkboxes.~~ Done 2026-12-14:
+  `CellStyle::checkbox`, read from any `xfComplement` of a cell format
+  (Excel writes no other kind) and written by `rust_xlsxwriter`'s
+  checkbox format; saved into a file that had no checkbox,
+  `styles::Marks::apply` adds the feature property bag part with its
+  relationship and content type. Held by
+  `cell_checkboxes_survive_a_load_and_save` and
+  `checkboxes_are_written_into_a_new_book_and_a_file_that_had_none`;
+  Excel reads the cells of the saves as checkboxes
+  (`Range.CellControl.Type`) and opens them cleanly. Left: the cell
+  shows TRUE or FALSE, not a box, until 0.4-G, and nothing inserts one.
 - **S** An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
   when Excel can Clear the filter in zcel's save of its filtered sheet.
-- **S** `[DBNum1]` to `[DBNum4]` and other bracketed codes kept in
+- **S** ~~`[DBNum1]` to `[DBNum4]` and other bracketed codes kept in
   number formats, drawn as now until 0.4-J; it is `format.rs`, so it
   goes to the number-format lane. Done when every number format of
-  Excel's built-in locale lists survives a save as written.
+  Excel's built-in locale lists survives a save as written.~~ Done
+  2026-12-14: the codes were parsed and written all along; what dropped
+  them was `Book::format_at`, which took any format whose first section
+  is General for no format, so `[DBNum1][$-411]General` and
+  `[$-412]General` were never handed to the writer. It now asks
+  `NumberFormat::is_plain_general` (the code `General` and nothing
+  else). `tools/oracle/windows/make-cell-formats.ps1` has Excel make
+  `cell-formats.xlsx` (sheet Numbers), and
+  `dbnum_and_locale_general_number_formats_survive` in
+  `zcel_io/tests/cell_formats.rs` holds the codes through a load and
+  save. Left: Excel 365 keeps `[DBNum1]` to `[DBNum3]` and drops
+  `[DBNum4]` when it is set through `NumberFormat`, so the fixture has
+  no `[DBNum4]`; the fixture holds five formats, not every format of the
+  locale lists; the numerals are drawn as Western digits until 0.4-J.
 - **L** Password to open: workbooks encrypted with Agile encryption (an
   OLE compound file holding the encrypted package, AES with SHA-512)
   open after asking for the password, and Save with a password writes

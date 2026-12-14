@@ -1,6 +1,8 @@
 //! How a cell looks besides its number format: font family, size,
 //! emphasis and colour, fill, alignment (including wrapping, indent,
-//! rotation and shrinking) and borders.
+//! rotation and shrinking) and borders; and what a file says of a cell's
+//! format besides its look: the named style it is in and whether it is a
+//! checkbox.
 
 use std::sync::{OnceLock, RwLock};
 
@@ -40,6 +42,311 @@ impl FontFamily {
 
     pub fn name(self) -> &'static str {
         families().read().expect("the font table is not poisoned")[usize::from(self.0)]
+    }
+}
+
+/// A named cell style, such as `Good`, `Heading 1` or one the user made,
+/// by its name. A cell in the Normal style names none. Names are interned
+/// as font families are; what a style looks like is in the file the book
+/// came from, and each cell in it carries that look as its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct StyleName(u16);
+
+fn style_names() -> &'static RwLock<Vec<&'static str>> {
+    static NAMES: OnceLock<RwLock<Vec<&'static str>>> = OnceLock::new();
+    NAMES.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+impl StyleName {
+    /// The style called `name`, as a file's `cellStyles` names it.
+    pub fn named(name: &str) -> Self {
+        let found = style_names()
+            .read()
+            .expect("the style table is not poisoned")
+            .iter()
+            .position(|n| *n == name);
+        if let Some(index) = found {
+            return Self(index as u16);
+        }
+        let mut table = style_names()
+            .write()
+            .expect("the style table is not poisoned");
+        // Another thread may have added it since the read.
+        let index = match table.iter().position(|n| *n == name) {
+            Some(index) => index,
+            None => {
+                table.push(Box::leak(name.to_owned().into_boxed_str()));
+                table.len() - 1
+            }
+        };
+        Self(u16::try_from(index).expect("fewer than 65 536 style names"))
+    }
+
+    pub fn name(self) -> &'static str {
+        style_names()
+            .read()
+            .expect("the style table is not poisoned")[usize::from(self.0)]
+    }
+}
+
+/// How a gradient runs across a cell.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GradientKind {
+    /// Along a line at this many degrees, clockwise from left to right
+    /// (90 runs from top to bottom), in a cell taken as square: at 45
+    /// degrees the colours run from corner to corner whatever the cell's
+    /// shape.
+    Linear { degree: f64 },
+    /// From an inner rectangle (the first stop) out to the cell's edges
+    /// (the last). The rectangle's sides are fractions of the cell's
+    /// width from its left edge and of its height from its top: all 0.5
+    /// is the centre, all 0 the top left corner.
+    Path {
+        left: f64,
+        right: f64,
+        top: f64,
+        bottom: f64,
+    },
+}
+
+/// A gradient: its direction and the colours along it, each at a
+/// position from 0 to 1, in rising order as files write them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gradient {
+    pub kind: GradientKind,
+    pub stops: Vec<(f64, Color)>,
+}
+
+/// A rectangle of a cell a gradient paints, in the units the cell was
+/// measured in from its top left corner: `from` at its left edge running
+/// to `to` at its right, or from its top to its bottom when `down`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GradientBand {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub from: Color,
+    pub to: Color,
+    pub down: bool,
+}
+
+impl Gradient {
+    /// The colour at `t` along the gradient, 0 to 1.
+    pub fn color_at(&self, t: f64) -> Color {
+        let Some(&(first_at, first)) = self.stops.first() else {
+            return Color::rgb(0xFFFFFF);
+        };
+        if t <= first_at {
+            return first;
+        }
+        for pair in self.stops.windows(2) {
+            let ((a_at, a), (b_at, b)) = (pair[0], pair[1]);
+            if t <= b_at {
+                let span = b_at - a_at;
+                let amount = if span > 0. { (t - a_at) / span } else { 1. };
+                return b.blend(a, amount as f32);
+            }
+        }
+        self.stops.last().map_or(first, |s| s.1)
+    }
+
+    /// How far along the gradient a point of the cell is, 0 to 1: `u` is
+    /// the fraction of the cell's width it is from the left edge and `v`
+    /// of its height from the top. Measured from Excel's drawing.
+    pub fn position(&self, u: f64, v: f64) -> f64 {
+        match self.kind {
+            GradientKind::Linear { degree } => {
+                let (sin, cos) = degree.to_radians().sin_cos();
+                let span = cos.abs() + sin.abs();
+                (((u - 0.5) * cos + (v - 0.5) * sin) / span + 0.5).clamp(0., 1.)
+            }
+            GradientKind::Path {
+                left,
+                right,
+                top,
+                bottom,
+            } => {
+                // How far outside the inner rectangle's span `at` is,
+                // as a fraction of the way to the cell's edge.
+                let outside = |at: f64, a: f64, b: f64| {
+                    let (low, high) = (a.min(b).clamp(0., 1.), a.max(b).clamp(0., 1.));
+                    if at < low {
+                        (low - at) / low
+                    } else if at > high {
+                        (at - high) / (1. - high)
+                    } else {
+                        0.
+                    }
+                };
+                outside(u, left, right)
+                    .max(outside(v, top, bottom))
+                    .clamp(0., 1.)
+            }
+        }
+    }
+
+    /// The rectangles to paint, in order, to draw the gradient over a cell
+    /// `width` by `height`. Gradients across or down the cell are exact;
+    /// slanted ones are painted in rows a unit high, and those from a
+    /// rectangle in frames a unit wide, fewer for a large cell.
+    pub fn bands(&self, width: f32, height: f32) -> Vec<GradientBand> {
+        /// The most rows or frames a cell is painted in.
+        const MOST: f32 = 128.;
+        if width <= 0. || height <= 0. || self.stops.is_empty() {
+            return Vec::new();
+        }
+        // A row of the cell from `y`, `tall` high, along which the
+        // position runs evenly from `t0` at the left to `t1` at the
+        // right: cut where a stop falls, each piece a plain run of colour.
+        let row = |out: &mut Vec<GradientBand>, y: f32, tall: f32, t0: f64, t1: f64| {
+            let mut cuts = vec![0., 1.];
+            if t1 != t0 {
+                for (at, _) in &self.stops {
+                    let u = (at - t0) / (t1 - t0);
+                    if u > 0. && u < 1. {
+                        cuts.push(u);
+                    }
+                }
+            }
+            cuts.sort_by(f64::total_cmp);
+            for pair in cuts.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                if b <= a {
+                    continue;
+                }
+                // Just inside each end, so a stop shared by two pieces
+                // gives each the colour on its own side.
+                let inside = (b - a) * 1e-6;
+                out.push(GradientBand {
+                    x: a as f32 * width,
+                    y,
+                    width: (b - a) as f32 * width,
+                    height: tall,
+                    from: self.color_at(t0 + (t1 - t0) * (a + inside)),
+                    to: self.color_at(t0 + (t1 - t0) * (b - inside)),
+                    down: false,
+                });
+            }
+        };
+        let mut out = Vec::new();
+        match self.kind {
+            GradientKind::Linear { degree } => {
+                let (sin, cos) = degree.to_radians().sin_cos();
+                if sin.abs() < 1e-9 {
+                    row(
+                        &mut out,
+                        0.,
+                        height,
+                        self.position(0., 0.5),
+                        self.position(1., 0.5),
+                    );
+                } else if cos.abs() < 1e-9 {
+                    // Down the cell: the same cuts, turned.
+                    let mut turned = Vec::new();
+                    row(
+                        &mut turned,
+                        0.,
+                        1.,
+                        self.position(0.5, 0.),
+                        self.position(0.5, 1.),
+                    );
+                    out.extend(turned.into_iter().map(|b| GradientBand {
+                        x: 0.,
+                        y: b.x / width * height,
+                        width,
+                        height: b.width / width * height,
+                        down: true,
+                        ..b
+                    }));
+                } else {
+                    let rows = height.ceil().clamp(1., MOST);
+                    let tall = height / rows;
+                    for i in 0..rows as u32 {
+                        let y = i as f32 * tall;
+                        let v = f64::from((y + tall / 2.) / height);
+                        row(
+                            &mut out,
+                            y,
+                            tall,
+                            self.position(0., v),
+                            self.position(1., v),
+                        );
+                    }
+                }
+            }
+            GradientKind::Path {
+                left,
+                right,
+                top,
+                bottom,
+            } => {
+                let (l, r) = (left.min(right).clamp(0., 1.), left.max(right).clamp(0., 1.));
+                let (t, b) = (top.min(bottom).clamp(0., 1.), top.max(bottom).clamp(0., 1.));
+                let (w, h) = (f64::from(width), f64::from(height));
+                let widest = (l * w).max((1. - r) * w).max(t * h).max((1. - b) * h);
+                let frames = (widest.ceil() as f32).clamp(1., MOST) as u32;
+                // From the cell's edges inwards, each frame over the last.
+                for i in (0..=frames).rev() {
+                    let at = f64::from(i) / f64::from(frames);
+                    let (x0, x1) = (l * (1. - at), r + (1. - r) * at);
+                    let (y0, y1) = (t * (1. - at), b + (1. - b) * at);
+                    let color = self.color_at(at);
+                    out.push(GradientBand {
+                        x: (x0 * w) as f32,
+                        y: (y0 * h) as f32,
+                        width: ((x1 - x0) * w) as f32,
+                        height: ((y1 - y0) * h) as f32,
+                        from: color,
+                        to: color,
+                        down: false,
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A cell's gradient fill. Gradients are interned as font families are, so
+/// a style stays small and copyable; a book sees a handful at most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GradientFill(u16);
+
+fn gradients() -> &'static RwLock<Vec<&'static Gradient>> {
+    static GRADIENTS: OnceLock<RwLock<Vec<&'static Gradient>>> = OnceLock::new();
+    GRADIENTS.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+impl GradientFill {
+    /// The fill that is `gradient`.
+    pub fn of(gradient: &Gradient) -> Self {
+        let found = gradients()
+            .read()
+            .expect("the gradient table is not poisoned")
+            .iter()
+            .position(|g| *g == gradient);
+        if let Some(index) = found {
+            return Self(index as u16);
+        }
+        let mut table = gradients()
+            .write()
+            .expect("the gradient table is not poisoned");
+        // Another thread may have added it since the read.
+        let index = match table.iter().position(|g| *g == gradient) {
+            Some(index) => index,
+            None => {
+                table.push(Box::leak(Box::new(gradient.clone())));
+                table.len() - 1
+            }
+        };
+        Self(u16::try_from(index).expect("fewer than 65 536 gradients"))
+    }
+
+    pub fn gradient(self) -> &'static Gradient {
+        gradients()
+            .read()
+            .expect("the gradient table is not poisoned")[usize::from(self.0)]
     }
 }
 
@@ -302,6 +609,30 @@ pub enum HAlign {
     Justify,
     /// Like [`HAlign::Justify`], with the last line spread too.
     Distributed,
+    /// Center Across Selection: the text is centred over this cell and
+    /// the empty cells after it in the row that have the same alignment.
+    CenterAcross,
+    /// The cell's text is repeated to fill the cell's width.
+    Fill,
+}
+
+/// Which way a cell's text reads: by its content (Excel's Context), or
+/// set one way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ReadingOrder {
+    #[default]
+    Context,
+    LeftToRight,
+    RightToLeft,
+}
+
+/// Whether a cell's text is raised or lowered and drawn smaller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Script {
+    #[default]
+    None,
+    Superscript,
+    Subscript,
 }
 
 /// Where text sits from top to bottom of a cell.
@@ -313,13 +644,29 @@ pub enum VAlign {
     Bottom,
 }
 
-/// How text is underlined.
+/// How text is underlined. The accounting underlines sit lower, clear of
+/// the letters' descenders, and run the width of the cell under text
+/// (under the figures alone for a number).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Underline {
     #[default]
     None,
     Single,
     Double,
+    SingleAccounting,
+    DoubleAccounting,
+}
+
+impl Underline {
+    /// Whether two lines are drawn.
+    pub fn is_double(self) -> bool {
+        matches!(self, Self::Double | Self::DoubleAccounting)
+    }
+
+    /// Whether this is one of the accounting underlines.
+    pub fn is_accounting(self) -> bool {
+        matches!(self, Self::SingleAccounting | Self::DoubleAccounting)
+    }
 }
 
 /// The pattern a cell's fill is drawn in: a solid colour, or a pattern of
@@ -551,8 +898,13 @@ pub struct CellStyle {
     pub fill_pattern: FillPattern,
     /// The colour behind a patterned fill; `None` is white.
     pub fill_background: Option<Color>,
+    /// A gradient fill, which a cell has instead of a colour or pattern.
+    pub gradient: Option<GradientFill>,
+    /// The whole cell's text raised or lowered.
+    pub script: Script,
     pub h_align: HAlign,
     pub v_align: VAlign,
+    pub reading_order: ReadingOrder,
     /// Long text wraps onto more lines inside the cell instead of running
     /// on over its neighbours.
     pub wrap: bool,
@@ -568,6 +920,12 @@ pub struct CellStyle {
     pub indent: u8,
     pub rotation: Rotation,
     pub borders: Borders,
+    /// The named style the cell is in; `None` is Normal. The look above
+    /// is the cell's own whatever the style, as files store it.
+    pub named_style: Option<StyleName>,
+    /// The cell is a checkbox (Insert > Checkbox): TRUE shows as a ticked
+    /// box and FALSE or nothing as an empty one.
+    pub checkbox: bool,
 }
 
 impl CellStyle {
@@ -611,8 +969,13 @@ pub struct StylePatch {
     pub fill: Option<Option<Color>>,
     pub fill_pattern: Option<FillPattern>,
     pub fill_background: Option<Option<Color>>,
+    /// A gradient replaces a fill colour and pattern, and a fill colour
+    /// a gradient.
+    pub gradient: Option<Option<GradientFill>>,
+    pub script: Option<Script>,
     pub h_align: Option<HAlign>,
     pub v_align: Option<VAlign>,
+    pub reading_order: Option<ReadingOrder>,
     pub wrap: Option<bool>,
     pub shrink: Option<bool>,
     pub unlocked: Option<bool>,
@@ -624,6 +987,8 @@ pub struct StylePatch {
     pub top: Option<Option<Border>>,
     pub bottom: Option<Option<Border>>,
     pub diagonal: Option<Option<Diagonal>>,
+    pub named_style: Option<Option<StyleName>>,
+    pub checkbox: Option<bool>,
 }
 
 impl StylePatch {
@@ -640,8 +1005,11 @@ impl StylePatch {
             fill: Some(style.fill),
             fill_pattern: Some(style.fill_pattern),
             fill_background: Some(style.fill_background),
+            gradient: Some(style.gradient),
+            script: Some(style.script),
             h_align: Some(style.h_align),
             v_align: Some(style.v_align),
+            reading_order: Some(style.reading_order),
             wrap: Some(style.wrap),
             shrink: Some(style.shrink),
             unlocked: Some(style.unlocked),
@@ -653,6 +1021,8 @@ impl StylePatch {
             top: Some(style.borders.top),
             bottom: Some(style.borders.bottom),
             diagonal: Some(style.borders.diagonal),
+            named_style: Some(style.named_style),
+            checkbox: Some(style.checkbox),
         }
     }
 
@@ -705,12 +1075,17 @@ impl StylePatch {
             style.fill = fill;
             style.fill_pattern = self.fill_pattern.unwrap_or_default();
             style.fill_background = self.fill_background.unwrap_or_default();
+            // A colour takes a gradient's place, unless the patch sets one.
+            style.gradient = None;
         } else {
             set(&mut style.fill_pattern, self.fill_pattern);
             set(&mut style.fill_background, self.fill_background);
         }
+        set(&mut style.gradient, self.gradient);
+        set(&mut style.script, self.script);
         set(&mut style.h_align, self.h_align);
         set(&mut style.v_align, self.v_align);
+        set(&mut style.reading_order, self.reading_order);
         set(&mut style.wrap, self.wrap);
         set(&mut style.shrink, self.shrink);
         set(&mut style.unlocked, self.unlocked);
@@ -722,6 +1097,8 @@ impl StylePatch {
         set(&mut style.borders.top, self.top);
         set(&mut style.borders.bottom, self.bottom);
         set(&mut style.borders.diagonal, self.diagonal);
+        set(&mut style.named_style, self.named_style);
+        set(&mut style.checkbox, self.checkbox);
     }
 
     /// Forgets the attributes `newer` sets, which hide this patch's.
@@ -741,8 +1118,11 @@ impl StylePatch {
         unset(&mut self.fill, &newer.fill);
         unset(&mut self.fill_pattern, &newer.fill_pattern);
         unset(&mut self.fill_background, &newer.fill_background);
+        unset(&mut self.gradient, &newer.gradient);
+        unset(&mut self.script, &newer.script);
         unset(&mut self.h_align, &newer.h_align);
         unset(&mut self.v_align, &newer.v_align);
+        unset(&mut self.reading_order, &newer.reading_order);
         unset(&mut self.wrap, &newer.wrap);
         unset(&mut self.shrink, &newer.shrink);
         unset(&mut self.unlocked, &newer.unlocked);
@@ -754,6 +1134,8 @@ impl StylePatch {
         unset(&mut self.top, &newer.top);
         unset(&mut self.bottom, &newer.bottom);
         unset(&mut self.diagonal, &newer.diagonal);
+        unset(&mut self.named_style, &newer.named_style);
+        unset(&mut self.checkbox, &newer.checkbox);
     }
 }
 
@@ -823,6 +1205,187 @@ mod fill_tests {
         style.h_align = HAlign::Right;
         style.wrap = true;
         assert!(style.wraps());
+    }
+}
+
+#[cfg(test)]
+mod gradient_tests {
+    use super::*;
+
+    fn grey(g: &Gradient, u: f64, v: f64) -> u32 {
+        g.color_at(g.position(u, v)).to_rgb() & 0xff
+    }
+
+    fn black_to_white(kind: GradientKind) -> Gradient {
+        Gradient {
+            kind,
+            stops: vec![(0., Color::BLACK), (1., Color::rgb(0xFFFFFF))],
+        }
+    }
+
+    /// The greys Excel 365 draws at points of a cell 529 by 140 pixels
+    /// filled from black to white, read from pictures of the cell.
+    #[test]
+    fn positions_are_where_excel_draws_them() {
+        let near = |got: u32, want: u32| got.abs_diff(want) <= 2;
+        let linear = |degree| black_to_white(GradientKind::Linear { degree });
+        for (degree, u, v, want) in [
+            (90., 0.5, 0.25, 64),
+            (90., 0.125, 0.75, 192),
+            (180., 0.25, 0.5, 191),
+            (270., 0.5, 0.25, 191),
+            (45., 0.125, 0.25, 48),
+            (45., 0.5, 0.25, 96),
+            (45., 0.875, 0.75, 208),
+            (30., 0.125, 0.25, 44),
+            (30., 0.5, 0.25, 105),
+            (30., 0.875, 0.75, 212),
+            (135., 0.125, 0.25, 143),
+            (135., 0.75, 0.5, 97),
+            (60., 0.25, 0.25, 64),
+            (60., 0.875, 0.5, 163),
+        ] {
+            let got = grey(&linear(degree), u, v);
+            assert!(near(got, want), "{degree} at {u},{v}: {got} for {want}");
+        }
+        let path = |left, right, top, bottom| {
+            black_to_white(GradientKind::Path {
+                left,
+                right,
+                top,
+                bottom,
+            })
+        };
+        for (sides, u, v, want) in [
+            ((0.5, 0.5, 0.5, 0.5), 0.5, 0.5, 0),
+            ((0.5, 0.5, 0.5, 0.5), 0.25, 0.5, 128),
+            ((0.5, 0.5, 0.5, 0.5), 0.125, 0.25, 191),
+            ((0., 0., 0., 0.), 0.125, 0.25, 64),
+            ((0., 0., 0., 0.), 0.5, 0.25, 128),
+            ((1., 1., 1., 1.), 0.75, 0.5, 128),
+            ((1., 1., 0., 0.), 0.75, 0.25, 64),
+            ((0.2, 0.8, 0.2, 0.8), 0.125, 0.25, 96),
+            ((0.2, 0.8, 0.2, 0.8), 0.5, 0.5, 0),
+        ] {
+            let got = grey(&path(sides.0, sides.1, sides.2, sides.3), u, v);
+            assert!(near(got, want), "{sides:?} at {u},{v}: {got} for {want}");
+        }
+    }
+
+    #[test]
+    fn stops_blend_between_their_positions() {
+        let g = Gradient {
+            kind: GradientKind::Linear { degree: 0. },
+            stops: vec![
+                (0., Color::rgb(0xFF0000)),
+                (0.5, Color::rgb(0xFFFFFF)),
+                (1., Color::rgb(0x0000FF)),
+            ],
+        };
+        assert_eq!(g.color_at(0.), Color::rgb(0xFF0000));
+        assert_eq!(g.color_at(0.25), Color::rgb(0xFF8080));
+        assert_eq!(g.color_at(0.5), Color::rgb(0xFFFFFF));
+        assert_eq!(g.color_at(0.75), Color::rgb(0x8080FF));
+        assert_eq!(g.color_at(2.), Color::rgb(0x0000FF));
+        // Across the cell, one band between each pair of stops.
+        let bands = g.bands(100., 20.);
+        assert_eq!(bands.len(), 2);
+        assert_eq!(
+            (bands[0].x, bands[0].width, bands[0].height, bands[0].down),
+            (0., 50., 20., false)
+        );
+        assert_eq!(bands[1].x, 50.);
+        assert_eq!(bands[0].from.to_rgb(), 0xFF0000);
+        assert_eq!(bands[1].to.to_rgb(), 0x0000FF);
+        // Down the cell the bands are turned; 270 degrees runs upwards.
+        let down = Gradient {
+            kind: GradientKind::Linear { degree: 270. },
+            ..g.clone()
+        };
+        let bands = down.bands(100., 20.);
+        assert_eq!(bands.len(), 2);
+        assert!(bands[0].down && bands[0].width == 100. && bands[0].height == 10.);
+        assert_eq!(bands[0].from.to_rgb(), 0x0000FF, "the last stop is on top");
+    }
+
+    #[test]
+    fn slanted_and_path_gradients_paint_in_rows_and_frames() {
+        let slanted = black_to_white(GradientKind::Linear { degree: 45. });
+        let bands = slanted.bands(64., 20.);
+        assert_eq!(bands.len(), 20, "a row to each unit of height");
+        assert!(bands.iter().all(|b| !b.down && b.width == 64.));
+        assert!(bands[0].from.to_rgb() < bands[19].from.to_rgb());
+        let centre = black_to_white(GradientKind::Path {
+            left: 0.5,
+            right: 0.5,
+            top: 0.5,
+            bottom: 0.5,
+        });
+        let frames = centre.bands(64., 20.);
+        assert_eq!(frames.len(), 33);
+        let (outer, inner) = (frames[0], frames[32]);
+        assert_eq!(
+            (outer.x, outer.y, outer.width, outer.height),
+            (0., 0., 64., 20.)
+        );
+        assert_eq!(outer.from.to_rgb(), 0xFFFFFF, "the last stop at the edges");
+        assert_eq!(inner.from.to_rgb(), 0x000000);
+        assert_eq!((inner.x, inner.y, inner.width), (32., 10., 0.));
+        assert!(
+            Gradient {
+                stops: Vec::new(),
+                ..centre
+            }
+            .bands(64., 20.)
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn gradients_and_style_names_are_interned() {
+        let g = black_to_white(GradientKind::Linear { degree: 90. });
+        let fill = GradientFill::of(&g);
+        assert_eq!(GradientFill::of(&g.clone()), fill);
+        assert_eq!(fill.gradient(), &g);
+        assert_ne!(
+            GradientFill::of(&black_to_white(GradientKind::Linear { degree: 45. })),
+            fill
+        );
+        let good = StyleName::named("Good");
+        assert_eq!(StyleName::named("Good"), good);
+        assert_eq!(good.name(), "Good");
+        assert_ne!(StyleName::named("good"), good, "names are exact");
+    }
+
+    #[test]
+    fn a_fill_colour_takes_a_gradients_place() {
+        let g = GradientFill::of(&black_to_white(GradientKind::Linear { degree: 0. }));
+        let mut style = CellStyle {
+            gradient: Some(g),
+            named_style: Some(StyleName::named("Good")),
+            checkbox: true,
+            script: Script::Superscript,
+            reading_order: ReadingOrder::RightToLeft,
+            ..CellStyle::default()
+        };
+        StylePatch {
+            fill: Some(Some(Color::rgb(0xFFFF00))),
+            ..StylePatch::default()
+        }
+        .apply(&mut style);
+        assert_eq!(style.gradient, None);
+        assert_eq!(style.named_style, Some(StyleName::named("Good")));
+        StylePatch {
+            gradient: Some(Some(g)),
+            ..StylePatch::default()
+        }
+        .apply(&mut style);
+        assert_eq!(style.gradient, Some(g));
+        // Clearing formats puts the cell back in Normal, as Excel does.
+        StylePatch::clear().apply(&mut style);
+        assert!(style.is_default());
+        assert!(Underline::DoubleAccounting.is_double() && Underline::Double.is_double());
+        assert!(Underline::SingleAccounting.is_accounting() && !Underline::Single.is_accounting());
     }
 }
 

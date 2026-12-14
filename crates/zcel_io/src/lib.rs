@@ -347,7 +347,7 @@ pub fn save_with(
                 .zip(&file_ids)
                 .map(|(&s, id)| merged && id.is_some() && !book.notes_changed(s))
                 .collect();
-            let generated = write_xlsx(book, &keep_notes, merged)?;
+            let (generated, marks) = write_xlsx(book, &keep_notes, merged)?;
             let package = match &original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
@@ -360,6 +360,8 @@ pub fn save_with(
                 None if format == Format::Xlsm => return Err(Error::NoMacros),
                 None => generated,
             };
+            // Named styles and gradient fills, which the writer cannot say.
+            let package = marks.apply(&package, original.as_deref())?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
             package::pivots::apply(package, book)?
         }
@@ -1291,7 +1293,11 @@ fn natural_row_points(size: zcel_core::FontSize) -> f32 {
 /// into the file a book came from merges this into that file.
 /// `keep_notes[i]` says the i-th sheet keeps the comment parts of the file
 /// saved into, so its notes and threads are not written.
-fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>, Error> {
+fn write_xlsx(
+    book: &Book,
+    keep_notes: &[bool],
+    themed: bool,
+) -> Result<(Vec<u8>, styles::Marks), Error> {
     let mut workbook = Workbook::new();
     // The book's default font is the format of cells with no style, and
     // what every other format's text is in unless it says otherwise.
@@ -1315,13 +1321,19 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
     // Colours named by theme, by the rgb the writer puts down for them, so
     // the package can name them by theme again.
     let mut themes: HashMap<u32, (u8, f64)> = HashMap::new();
+    // The formats in a named style or with a gradient fill, which the
+    // writer has no setting for; see `styles::Marks`. Shared by the cells'
+    // formats and the rows' and columns'.
+    let marks = std::cell::RefCell::new(styles::Marks::default());
     // The writer format for a cell's number format and style.
     let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
         let code = book.format_at(sheet, at).map(|f| f.code().to_owned());
         let style = book.style_at(sheet, at);
         formats
             .entry((code, style))
-            .or_insert_with_key(|(code, style)| styles::xlsx_format(code.as_deref(), style, &base))
+            .or_insert_with_key(|(code, style)| {
+                marks.borrow_mut().format(code.as_deref(), style, &base)
+            })
             .clone()
     };
     // Package entries of the sheets that show formulas, which the writer
@@ -1396,11 +1408,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
         }
         for (col, style) in book.col_styles(sheet) {
             themed_colors(&style, &mut themes);
-            worksheet.set_column_format(col as u16, &styles::xlsx_format(None, &style, &base))?;
+            let format = marks.borrow_mut().format(None, &style, &base);
+            worksheet.set_column_format(col as u16, &format)?;
         }
         for (row, style) in book.row_styles(sheet) {
             themed_colors(&style, &mut themes);
-            worksheet.set_row_format(row, &styles::xlsx_format(None, &style, &base))?;
+            let format = marks.borrow_mut().format(None, &style, &base);
+            worksheet.set_row_format(row, &format)?;
         }
         if let Some(color) = book
             .tab_color(sheet)
@@ -1588,7 +1602,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
-    patched(&bytes, |name, xml| {
+    let bytes = patched(&bytes, |name, xml| {
         // zcel draws a new book in the Office 2013 - 2022 theme, so that is
         // the theme it is written with, as Excel 365 writes it when given
         // that theme: the writer's own is Office 2007's. Saved into a file,
@@ -1623,7 +1637,8 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
             Some(width) => with_default_col_width(&xml, width),
             None => xml,
         })
-    })
+    })?;
+    Ok((bytes, marks.into_inner()))
 }
 
 /// A worksheet's XML with the default width of its columns on its

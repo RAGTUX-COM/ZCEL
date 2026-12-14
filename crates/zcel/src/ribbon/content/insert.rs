@@ -36,7 +36,7 @@ pub const INSERT: Tab = Tab {
                     "insert.tables.recommended_pivottables",
                     "Recommended PivotTables",
                     "SP",
-                    Icon::None,
+                    fluent("table_lightning"),
                     Run::Missing,
                 )
                 .missing(),
@@ -123,7 +123,7 @@ pub const INSERT: Tab = Tab {
                     "insert.charts.recommended_charts",
                     "Recommended Charts",
                     "R",
-                    Icon::None,
+                    fluent("data_trending"),
                     Run::Missing,
                 )
                 .missing(),
@@ -207,7 +207,7 @@ pub const INSERT: Tab = Tab {
                     "insert.charts.combo",
                     "Insert Combo Chart",
                     "SD",
-                    Icon::None,
+                    fluent("chart_multiple"),
                     no_menu,
                 )
                 .missing(),
@@ -215,7 +215,7 @@ pub const INSERT: Tab = Tab {
                     "insert.charts.pivotchart",
                     "PivotChart",
                     "SZ",
-                    Icon::None,
+                    fluent("data_histogram"),
                     Run::Missing,
                     no_menu,
                 )
@@ -360,7 +360,7 @@ pub const INSERT: Tab = Tab {
                     "insert.text.signature_line",
                     "Signature Line",
                     "G",
-                    Icon::None,
+                    fluent("signature"),
                     Run::Missing,
                     no_menu,
                 )
@@ -369,7 +369,7 @@ pub const INSERT: Tab = Tab {
                     "insert.text.object",
                     "Object...",
                     "J",
-                    Icon::None,
+                    fluent("document_add"),
                     Run::Missing,
                 )
                 .missing(),
