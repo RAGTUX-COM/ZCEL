@@ -146,7 +146,7 @@ impl Workbook {
         items: impl Fn() -> Vec<MenuItem> + 'static,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let bottom = self.menu_bar_height() + TOOLBAR_H;
+        let bottom = self.title_bar_height() + self.menu_bar_height() + TOOLBAR_H;
         let access = match value {
             Some(value) => Access::new(Role::ComboBox, name).value(value),
             None => Access::new(Role::Button, name),

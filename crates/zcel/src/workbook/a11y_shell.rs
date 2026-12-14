@@ -190,12 +190,17 @@ pub(super) enum RootFocus {
     Entry,
     /// The highlighted title of the menu bar, after Alt or F10.
     MenuBar,
+    /// A control of the title bar or of the status bar, after F6 (see
+    /// `shell_keys.rs`).
+    Shell,
 }
 
 impl Workbook {
     pub(super) fn root_focus(&self) -> RootFocus {
         if self.menu_bar_has_keyboard() {
             RootFocus::MenuBar
+        } else if self.shell_has_keyboard() {
+            RootFocus::Shell
         } else if self.state.editor().is_some() {
             RootFocus::Entry
         } else {

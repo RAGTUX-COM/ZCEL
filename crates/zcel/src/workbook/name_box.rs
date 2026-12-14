@@ -1,5 +1,5 @@
-//! The name box left of the formula bar. It shows the selection, or the
-//! name standing for it; typing a reference or a name and pressing Enter
+//! The name box, the first of the formula bar's three boxes. It shows the
+//! selection, or the name standing for it; typing a reference or a name and pressing Enter
 //! goes there, and typing a new name defines it for the selection.
 
 use gpui::accesskit::Role;
@@ -10,10 +10,10 @@ use zcel_core::TextBuffer;
 
 use super::a11y_shell::Access;
 use super::document::Notice;
+use super::formula_bar::{BOX_H, TEXT_PAD};
 use super::text_input::{Surface, TextTarget};
-use super::{
-    Cancel, Confirm, LINE_H, NAME_BOX_LEAD, NAME_BOX_W, TabNext, TabPrev, Workbook, colors,
-};
+use super::tokens::TokenStyle;
+use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
 
 const NAME_BOX_CONTEXT: &str = "NameBox";
 
@@ -73,22 +73,24 @@ impl Workbook {
         let field = Access::new(Role::TextInput, "Name Box")
             .value(text.clone())
             .apply(div().id("name-box"))
-            .w(px(NAME_BOX_LEAD + NAME_BOX_W))
-            .h_full()
-            .px_2()
+            .w(px(self.formula_bar.name_w))
+            .h(px(BOX_H))
+            .pl(px(TEXT_PAD))
             .flex()
+            .flex_none()
             .items_center()
             .overflow_hidden()
             .whitespace_nowrap()
-            .border_r_1()
+            .bg(colors::bg1())
+            .hairline(window)
             .border_color(colors::stroke1())
+            .radius_medium()
             .cursor_text();
 
         if self.name_box.is_none() {
             let text = SharedString::from(text);
             return field
                 .justify_between()
-                .pr_0()
                 .child(
                     div()
                         .flex_1()
@@ -111,8 +113,6 @@ impl Workbook {
         let field = field
             .key_context(NAME_BOX_CONTEXT)
             .track_focus(&self.name_box_focus)
-            .bg(colors::bg1())
-            .border_2()
             .border_color(colors::stroke_focus())
             .child(self.text_view(Surface::Field(TextTarget::NameBox), LINE_H, window, cx))
             .on_action(

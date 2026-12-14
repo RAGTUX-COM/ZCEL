@@ -1,15 +1,28 @@
-//! The status bar's right side: statistics of the selection, chosen from
-//! a picker, and the zoom control.
+//! The status bar (`docs/design.md`, 3.10): the mode and the notices at
+//! the left; at the right the statistics of the selection, chosen from a
+//! picker, the three view buttons and the zoom controls.
+//!
+//! zcel has the normal view only, so Normal is the current view and Page
+//! Layout and Page Break Preview are there, disabled. The zoom slider has
+//! 100% at its middle tick as Excel's has: its left half runs from the
+//! least zoom to 100%, its right half from 100% to the most
+//! ([`zoom_at`], [`slider_fraction`]).
 
+use std::rc::Rc;
+
+use gpui::accesskit::Role;
 use gpui::{
     Action, Context, Div, KeyBinding, MenuItem, MouseButton, MouseDownEvent, MouseMoveEvent,
-    SharedString, Window, actions, div, prelude::*, px,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::format_general;
 
-use super::{CONTEXT, Workbook, colors, primary};
+use super::a11y_shell::{Access, Press};
+use super::chrome::{BarButton, Look, icon};
+use super::shell_keys::Control;
+use super::tokens::{self, TokenStyle};
+use super::{CONTEXT, Workbook, colors, dialog, document, primary};
 use crate::state::{MAX_ZOOM, MIN_ZOOM};
-use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [ZoomIn, ZoomOut, ZoomActual]);
 
@@ -59,7 +72,62 @@ pub(super) fn default_stats() -> Vec<Stat> {
     vec![Stat::Average, Stat::Count, Stat::Sum]
 }
 
-const SLIDER_W: f32 = 96.;
+/// Height of the bar.
+pub(super) const STATUS_H: f32 = 22.;
+/// Where the mode's text starts, and the gap between the items after it.
+const MODE_LEFT: f32 = 11.;
+const ITEM_GAP: f32 = 12.;
+/// Height of the bar's controls, under the line along its top.
+const CONTROL_H: f32 = STATUS_H - tokens::STROKE_THIN;
+/// A view button, and its glyph.
+const VIEW_W: f32 = 40.;
+const VIEW_GLYPH: f32 = 14.;
+/// The gap between the view buttons and the zoom controls.
+const VIEW_GAP: f32 = 2.;
+/// A zoom button (minus, plus), and its glyph.
+const ZOOM_BUTTON_W: f32 = 18.;
+const ZOOM_GLYPH: f32 = 8.;
+/// The zoom slider: its width, its thumb, and the tick at its middle.
+const SLIDER_W: f32 = 100.;
+const THUMB_W: f32 = 5.;
+const THUMB_H: f32 = 11.;
+const TICK_H: f32 = 7.;
+/// Width of the zoom percentage.
+const PERCENT_W: f32 = 42.;
+/// The room at the right edge where Excel has the resize grip.
+const GRIP_W: f32 = 11.;
+/// How near 100% (as a part of the slider) a drag snaps to it.
+const SNAP: f32 = 0.04;
+
+/// The zoom at `fraction` of the slider: 100% at the middle, the least
+/// zoom at the left end and the most at the right, evenly in each half.
+/// Near the middle it is 100% exactly, so it is easy to come back to.
+pub(super) fn zoom_at(fraction: f32) -> f32 {
+    let f = fraction.clamp(0., 1.);
+    if (f - 0.5).abs() < SNAP {
+        1.
+    } else if f < 0.5 {
+        MIN_ZOOM + (1. - MIN_ZOOM) * f * 2.
+    } else {
+        1. + (MAX_ZOOM - 1.) * (f - 0.5) * 2.
+    }
+}
+
+/// Where along the slider the thumb is at `zoom`; the opposite of
+/// [`zoom_at`].
+pub(super) fn slider_fraction(zoom: f32) -> f32 {
+    let z = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+    if z < 1. {
+        (z - MIN_ZOOM) / (1. - MIN_ZOOM) / 2.
+    } else {
+        0.5 + (z - 1.) / (MAX_ZOOM - 1.) / 2.
+    }
+}
+
+/// The zoom as the bar shows it.
+fn percent(zoom: f32) -> String {
+    format!("{}%", (zoom * 100.).round())
+}
 
 /// How long a large selection stays the same before its statistics are
 /// worked out.
@@ -188,12 +256,14 @@ impl Workbook {
         self.open_menu(items, at, cx);
     }
 
-    /// The right side of the status bar: the statistics, then the zoom.
-    pub(super) fn render_status_right(&self, cx: &mut Context<Self>) -> Div {
+    /// The right side of the status bar: the statistics, the view
+    /// buttons, then the zoom.
+    fn render_status_right(&self, cx: &mut Context<Self>) -> Div {
         let stats = self.stat_texts();
         let stats_el = div()
             .flex()
-            .gap_3()
+            .gap(px(ITEM_GAP))
+            .mr(px(ITEM_GAP))
             .cursor_pointer()
             .children(stats.into_iter().map(SharedString::from))
             .when(self.stats_shown.is_empty(), |d| d.child("\u{2026}"))
@@ -211,42 +281,131 @@ impl Workbook {
                     this.open_stats_picker(event.position, cx);
                 }),
             );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .child(stats_el)
+            .child(self.view_button(Control::Normal, "Normal", "grid", true, cx))
+            .child(self.view_button(
+                Control::PageLayout,
+                "Page Layout",
+                "document_one_page",
+                false,
+                cx,
+            ))
+            .child(self.view_button(
+                Control::PageBreakPreview,
+                "Page Break Preview",
+                "document_page_break",
+                false,
+                cx,
+            ))
+            .child(div().w(px(VIEW_GAP)).flex_none())
+            .child(self.zoom_button(Control::ZoomOut, "Zoom Out", "subtract", -1, cx))
+            .child(self.render_zoom_slider(cx))
+            .child(self.zoom_button(Control::ZoomIn, "Zoom In", "add", 1, cx))
+            .child(self.render_zoom_level(cx))
+            .child(div().w(px(GRIP_W)).flex_none())
+    }
+
+    /// One of the three view buttons. zcel has the normal view, so the
+    /// other two are there, disabled.
+    fn view_button(
+        &self,
+        control: Control,
+        name: &'static str,
+        glyph: &'static str,
+        current: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let enabled = self.control_enabled(control);
+        // The normal view is the one shown: pressing its button keeps it.
+        let press: Press = Rc::new(|this, window, cx| window.focus(&this.focus, cx));
+        let button = BarButton::new(
+            Access::new(Role::Button, name).toggled(current),
+            (VIEW_W, CONTROL_H),
+        )
+        .enabled(enabled)
+        .ring(self.ring_on(control))
+        .look(Look::Status);
+        let color = if enabled {
+            colors::fg1()
+        } else {
+            colors::fg_disabled()
+        };
+        self.chrome_button(name, button, press, cx)
+            .when(current, |d| d.bg(colors::status_selected()))
+            .child(icon(glyph, VIEW_GLYPH, color))
+    }
+
+    /// Zoom Out or Zoom In, either side of the slider.
+    fn zoom_button(
+        &self,
+        control: Control,
+        name: &'static str,
+        glyph: &'static str,
+        steps: i32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let press: Press = Rc::new(move |this, _, cx| this.update(cx, |s| s.zoom_by(steps)));
+        let button = BarButton::new(Access::new(Role::Button, name), (ZOOM_BUTTON_W, CONTROL_H))
+            .ring(self.ring_on(control))
+            .look(Look::Status);
+        self.chrome_button(name, button, press, cx)
+            .child(icon(glyph, ZOOM_GLYPH, colors::fg1()))
+    }
+
+    /// The zoom slider: a slider named "Zoom" whose value is the zoom,
+    /// dragged or clicked, and moved by Up and Down while the keyboard's
+    /// ring is on it.
+    fn render_zoom_slider(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let zoom = self.state.zoom();
-        let fraction = ((zoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)).clamp(0., 1.);
+        let ring = self.ring_on(Control::ZoomSlider);
         let set_from_x = |this: &mut Self, x: f32, cx: &mut Context<Self>| {
             let Some(track) = this.zoom_track_left else {
                 return;
             };
-            let f = ((x - track) / SLIDER_W).clamp(0., 1.);
-            // Snap near 100% so it is easy to come back to.
-            let mut z = MIN_ZOOM + f * (MAX_ZOOM - MIN_ZOOM);
-            if (z - 1.).abs() < 0.08 {
-                z = 1.;
-            }
-            this.update(cx, |s| s.set_zoom(z));
+            // The thumb's middle follows the pointer.
+            let fraction = (x - track - THUMB_W / 2.) / (SLIDER_W - THUMB_W);
+            this.update(cx, |s| s.set_zoom(zoom_at(fraction)));
         };
         let entity = cx.entity();
-        let track = div()
+        let thumb_left = (slider_fraction(zoom) * (SLIDER_W - THUMB_W)).round();
+        let el = Access::new(Role::Slider, "Zoom")
+            .value(percent(zoom))
+            .current(ring)
+            .apply(div().id("zoom-slider"));
+        dialog::focus_ring(el, ring)
             .relative()
             .w(px(SLIDER_W))
-            .h(px(14.))
+            .h(px(CONTROL_H))
             .flex()
+            .flex_none()
             .items_center()
-            .cursor_pointer()
             .child(
                 div()
                     .w_full()
-                    .h(px(2.))
-                    .radius_circular()
+                    .h(px(tokens::STROKE_THIN))
+                    .bg(colors::slider()),
+            )
+            .child(
+                // The tick at 100%.
+                div()
+                    .absolute()
+                    .top(px((CONTROL_H - TICK_H) / 2.))
+                    .left(px((SLIDER_W - tokens::STROKE_THIN) / 2.))
+                    .w(px(tokens::STROKE_THIN))
+                    .h(px(TICK_H))
                     .bg(colors::slider()),
             )
             .child(
                 div()
                     .absolute()
-                    .top(px(2.))
-                    .left(px((fraction * (SLIDER_W - 10.)).max(0.)))
-                    .size(px(10.))
-                    .radius_circular()
+                    .top(px((CONTROL_H - THUMB_H) / 2.))
+                    .left(px(thumb_left))
+                    .w(px(THUMB_W))
+                    .h(px(THUMB_H))
                     .bg(colors::slider()),
             )
             .child(
@@ -274,43 +433,162 @@ impl Workbook {
                 if event.pressed_button == Some(MouseButton::Left) {
                     set_from_x(this, f32::from(event.position.x), cx);
                 }
-            }));
-        let button = |label: &'static str, steps: i32, cx: &mut Context<Self>| {
-            div()
-                .px_1()
-                .cursor_pointer()
-                .hover(|d| d.bg(colors::status_hover()))
-                .child(label)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.update(cx, |s| s.zoom_by(steps));
-                    }),
-                )
-        };
-        div().flex().items_center().gap_3().child(stats_el).child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(button("\u{2212}", -1, cx))
-                .child(track)
-                .child(button("+", 1, cx))
-                .child(
-                    div()
-                        .w(px(40.))
-                        .text_right()
-                        .cursor_pointer()
-                        .child(SharedString::from(format!("{}%", (zoom * 100.).round())))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.update(cx, |s| s.set_zoom(1.));
-                            }),
-                        ),
-                ),
+            }))
+    }
+
+    /// The zoom as a percentage: a button that goes back to 100%.
+    fn render_zoom_level(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let text = percent(self.state.zoom());
+        let press: Press = Rc::new(|this, _, cx| this.update(cx, |s| s.set_zoom(1.)));
+        let button = BarButton::new(
+            Access::new(Role::Button, "Zoom Level").value(text.clone()),
+            (PERCENT_W, CONTROL_H),
         )
+        .ring(self.ring_on(Control::ZoomLevel))
+        .look(Look::Status);
+        self.chrome_button("zoom-level", button, press, cx)
+            .child(SharedString::from(text))
+    }
+
+    /// The status bar: the mode and the notices at the left, the
+    /// statistics, the views and the zoom at the right.
+    pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        Access::new(Role::Status, "Status Bar")
+            .apply(div().id("status-bar"))
+            .h(px(STATUS_H))
+            .pl(px(MODE_LEFT))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .bg(colors::bg3())
+            .border_t_1()
+            .border_color(colors::status_top())
+            .type_caption()
+            .text_color(colors::fg1())
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .gap(px(ITEM_GAP))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(self.state.mode_label())
+                    .children(self.calculate_hint())
+                    .children(self.circular_hint().map(|h| {
+                        div()
+                            .text_color(colors::warning_fg())
+                            .child(SharedString::from(h))
+                    }))
+                    .children(self.kept_hint().map(SharedString::from))
+                    .children(self.link_hint().map(SharedString::from))
+                    .children(self.state.error().map(|e| {
+                        div()
+                            .text_color(colors::danger_fg())
+                            .child(SharedString::from(e.to_owned()))
+                    }))
+                    .children(self.notice.as_ref().map(|n| {
+                        div()
+                            .truncate()
+                            .text_color(match n.level {
+                                document::Level::Info => colors::fg3(),
+                                document::Level::Warning => colors::warning_fg(),
+                                document::Level::Error => colors::danger_fg(),
+                            })
+                            .child(SharedString::from(n.text.clone()))
+                    })),
+            )
+            .child(self.render_status_right(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use zcel_core::Book;
+
+    use super::*;
+    use crate::workbook::a11y_shell::seen;
+    use crate::workbook::key_bindings;
+
+    #[test]
+    fn the_bar_and_its_controls_are_the_measured_sizes() {
+        assert_eq!((STATUS_H, VIEW_W, CONTROL_H), (22., 40., 21.));
+        assert_eq!((ZOOM_BUTTON_W, SLIDER_W, PERCENT_W), (18., 100., 42.));
+        assert_eq!((THUMB_W, THUMB_H), (5., 11.));
+        // The view buttons end 191 from the right edge.
+        let after = VIEW_GAP + 2. * ZOOM_BUTTON_W + SLIDER_W + PERCENT_W + GRIP_W;
+        assert_eq!(after, 191.);
+    }
+
+    #[test]
+    fn the_slider_has_100_percent_at_its_middle() {
+        assert_eq!(zoom_at(0.), MIN_ZOOM);
+        assert_eq!(zoom_at(0.5), 1.);
+        assert_eq!(zoom_at(1.), MAX_ZOOM);
+        // Past the ends is the ends.
+        assert_eq!(zoom_at(-3.), MIN_ZOOM);
+        assert_eq!(zoom_at(7.), MAX_ZOOM);
+        // Evenly in each half.
+        assert!((zoom_at(0.25) - (MIN_ZOOM + 1.) / 2.).abs() < 1e-6);
+        assert!((zoom_at(0.75) - (1. + MAX_ZOOM) / 2.).abs() < 1e-6);
+        // Near the middle snaps to 100%.
+        assert_eq!(zoom_at(0.52), 1.);
+        assert_eq!(zoom_at(0.47), 1.);
+        assert!(zoom_at(0.6) > 1. && zoom_at(0.4) < 1.);
+    }
+
+    #[test]
+    fn the_thumb_sits_where_its_zoom_is() {
+        assert_eq!(slider_fraction(MIN_ZOOM), 0.);
+        assert_eq!(slider_fraction(1.), 0.5);
+        assert_eq!(slider_fraction(MAX_ZOOM), 1.);
+        assert_eq!(slider_fraction(0.01), 0.);
+        assert_eq!(slider_fraction(99.), 1.);
+        for zoom in [0.3, 0.5, 0.8, 1.5, 2., 3.7] {
+            let back = zoom_at(slider_fraction(zoom));
+            assert!((back - zoom).abs() < 1e-5, "{zoom} comes back as {back}");
+        }
+        assert_eq!(percent(1.), "100%");
+        assert_eq!(percent(0.25), "25%");
+    }
+
+    fn find(name: &str) -> Access {
+        seen::last_frame()
+            .into_iter()
+            .find(|a| a.label == name)
+            .unwrap_or_else(|| panic!("nothing named {name:?}"))
+    }
+
+    #[gpui::test]
+    fn the_views_and_the_zoom_read_as_what_they_are(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+
+        // Normal is the view shown; zcel has not the other two.
+        let normal = find("Normal");
+        assert_eq!(normal.role, Role::Button);
+        assert!(normal.toggled.is_some() && !normal.disabled);
+        for name in ["Page Layout", "Page Break Preview"] {
+            let view = find(name);
+            assert_eq!(view.role, Role::Button, "{name}");
+            assert!(view.disabled, "{name}");
+        }
+        for name in ["Zoom Out", "Zoom In", "Zoom Level"] {
+            let button = find(name);
+            assert_eq!(button.role, Role::Button, "{name}");
+            assert!(!button.disabled, "{name}");
+        }
+        let slider = find("Zoom");
+        assert_eq!(slider.role, Role::Slider);
+        assert_eq!(slider.value.as_deref(), Some("100%"));
+        assert_eq!(find("Zoom Level").value.as_deref(), Some("100%"));
+
+        // The slider says the zoom as it changes.
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.set_zoom(1.5)));
+        vcx.run_until_parked();
+        assert_eq!(find("Zoom").value.as_deref(), Some("150%"));
+        assert_eq!(find("Zoom Level").value.as_deref(), Some("150%"));
     }
 }

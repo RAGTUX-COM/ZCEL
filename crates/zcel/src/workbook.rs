@@ -211,7 +211,9 @@ mod a11y_shell;
 mod breaks;
 mod calc;
 mod charts;
+mod chrome;
 mod clipboard;
+mod command_search;
 mod conditional;
 mod controls;
 mod dialog;
@@ -223,6 +225,7 @@ mod filter;
 mod find;
 mod format_cells;
 mod formula_aids;
+mod formula_bar;
 mod frames;
 mod links;
 mod menu;
@@ -244,6 +247,7 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod rich;
 mod settings;
+mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
 mod sizes;
@@ -254,11 +258,14 @@ mod split;
 mod status;
 mod styling;
 mod system;
+#[cfg(target_os = "windows")]
+mod system_menu;
 mod tables;
 mod tabs;
 mod text_import;
 mod text_input;
 mod theme;
+mod title_bar;
 mod tokens;
 mod toolbar;
 mod validation;
@@ -313,12 +320,6 @@ pub fn leak(keys: String) -> &'static str {
     keys.leak()
 }
 
-/// Width of the name box beside the formula bar, past the row headers.
-const NAME_BOX_W: f32 = 96.;
-/// What the name box is wide beyond [`NAME_BOX_W`]: the width the row
-/// headers had when it stood over them. They now follow the digits of
-/// the rows on screen, and the box keeps its width.
-const NAME_BOX_LEAD: f32 = 52.;
 /// Padding between a cell's text and its left edge, and between the
 /// text and the gridline on its right: Excel's two pixels.
 const CELL_PAD: f32 = 2.;
@@ -362,10 +363,9 @@ pub(crate) const H_SCROLL_UNDER_CELLS: f32 = SCROLL_BAR;
 fn scroll_lane(track: (f32, f32)) -> (f32, f32) {
     (track.0 + SCROLL_BAR, (track.1 - 2. * SCROLL_BAR).max(0.))
 }
-const BAR_H: f32 = 32.;
 /// The most lines the formula bar grows to for a multi-line entry.
 const MAX_BAR_LINES: usize = 5;
-const STATUS_H: f32 = 24.;
+use status::STATUS_H;
 /// Rows per wheel "line", matching common spreadsheet defaults.
 const ROWS_PER_LINE: f32 = 3.;
 
@@ -603,6 +603,14 @@ pub struct Workbook {
     frame_stats: frames::FrameStats,
     /// Where the zoom slider's track starts, from the last frame.
     zoom_track_left: Option<f32>,
+    /// The title bar zcel draws (see `title_bar.rs`).
+    title_bar: title_bar::TitleBarUi,
+    /// The search box of the title bar (see `command_search.rs`).
+    search: command_search::SearchUi,
+    /// The keyboard among the bars, after F6 (see `shell_keys.rs`).
+    shell: shell_keys::ShellKeys,
+    /// The formula bar's name box width and height (see `formula_bar.rs`).
+    formula_bar: formula_bar::FormulaBarUi,
     /// The pictures drawn over the cells.
     drawings: drawings::DrawingUi,
 }
@@ -650,6 +658,10 @@ impl Workbook {
             stats_due: None,
             frame_stats: Default::default(),
             zoom_track_left: None,
+            title_bar: Default::default(),
+            search: command_search::SearchUi::new(cx),
+            shell: Default::default(),
+            formula_bar: Default::default(),
             drawings: drawings::DrawingUi::default(),
             renaming: None,
             rename_focus: cx.focus_handle(),
@@ -1253,16 +1265,6 @@ impl Workbook {
 
     // ---- Rendering -------------------------------------------------------
 
-    /// Lines the formula bar shows: those of the entry, or of the active
-    /// cell's input, up to a few.
-    fn bar_lines(&self) -> usize {
-        let lines = match self.state.editor() {
-            Some(e) => e.buffer.line_count(),
-            None => self.state.formula_text().split('\n').count(),
-        };
-        lines.clamp(1, MAX_BAR_LINES)
-    }
-
     /// Height of the in-window menu bar, where one is drawn.
     fn menu_bar_height(&self) -> f32 {
         if menu::wants_menu_bar() {
@@ -1270,11 +1272,6 @@ impl Workbook {
         } else {
             0.
         }
-    }
-
-    /// Height of the formula bar, which grows with a multi-line entry.
-    fn bar_height(&self) -> f32 {
-        BAR_H + (self.bar_lines() as f32 - 1.) * LINE_H
     }
 
     /// The row headers' width and the column headers' height, in pixels.
@@ -1285,111 +1282,12 @@ impl Workbook {
     /// Where the column headers start, from the top of the window: below
     /// the formula bar and whichever bars are open.
     fn grid_top(&self) -> f32 {
-        self.menu_bar_height()
-            + self.toolbar_height()
+        self.formula_bar_top()
             + self.bar_height()
             + self.find.height()
             + self.links.height()
             + self.notes.height()
             + self.conditional.height()
-    }
-
-    fn render_formula_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let editing = self.state.editor().is_some();
-        let content = self.text_view(Surface::FormulaBar, LINE_H, window, cx);
-        // Cancel and accept buttons while an entry is in progress.
-        let button = |glyph: &'static str,
-                      name: &'static str,
-                      cx: &mut Context<Self>,
-                      act: fn(&mut GridState)| {
-            let press: a11y_shell::Press = std::rc::Rc::new(move |this, window, cx| {
-                window.focus(&this.focus, cx);
-                this.update(cx, act);
-            });
-            let el = a11y_shell::Access::new(gpui::Role::Button, name).apply(div().id(name));
-            a11y_shell::on_press(el, cx, press)
-                .w(px(20.))
-                .h(px(20.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .radius_medium()
-                .text_color(colors::fg2())
-                .cursor_pointer()
-                .hover(|d| d.bg(colors::bg1_hover()))
-                .child(glyph)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        window.focus(&this.focus, cx);
-                        this.update(cx, act);
-                    }),
-                )
-        };
-        let buttons = div()
-            .w(px(48.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_1()
-            .when(editing, |d| {
-                d.child(button("\u{d7}", "Cancel", cx, GridState::cancel))
-                    .child(button("\u{2713}", "Enter", cx, |s| {
-                        s.commit();
-                    }))
-            });
-
-        div()
-            .h(px(self.bar_height()))
-            .flex()
-            .items_start()
-            .bg(colors::bg4())
-            .border_b_1()
-            .border_color(colors::stroke1())
-            .child(self.render_name_box(window, cx).h(px(BAR_H)))
-            .child(buttons.h(px(BAR_H)))
-            .child(
-                div()
-                    .w(px(24.))
-                    .h(px(BAR_H))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(colors::fg2())
-                    .italic()
-                    .child("fx"),
-            )
-            .child(
-                // The formula bar's text field: the active cell's input,
-                // or the entry being typed, which has the focus (see
-                // `a11y_shell.rs`).
-                a11y_shell::Access::new(gpui::Role::MultilineTextInput, "Formula Bar")
-                    .value(self.state.formula_text().into_owned())
-                    .description(self.state.active().to_string())
-                    .current(self.root_focus() == a11y_shell::RootFocus::Entry)
-                    .apply(div().id("formula-bar"))
-                    .flex_1()
-                    .h_full()
-                    .px_2()
-                    .py(px((BAR_H - LINE_H) / 2.))
-                    .overflow_hidden()
-                    .cursor_text()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            window.focus(&this.focus, cx);
-                            if this.state.editor().is_none() {
-                                this.edit_active(GridState::begin_edit, window, cx);
-                            }
-                            if this.state.editor().is_some() {
-                                this.text_mouse_down(Surface::FormulaBar, event, window, cx);
-                            }
-                        }),
-                    )
-                    .child(content),
-            )
     }
 
     /// A header of the grid, `width` by `height`: its label in the
@@ -1796,8 +1694,7 @@ impl Workbook {
         self.state.set_font_metrics(styling::book_font_metrics());
         let viewport = window.viewport_size();
         let grid_h = f32::from(viewport.height)
-            - self.menu_bar_height()
-            - self.toolbar_height()
+            - self.formula_bar_top()
             - self.bar_height()
             - STATUS_H
             - self.state.header_height()
@@ -2636,51 +2533,6 @@ impl Workbook {
         };
         self.open_menu(items, event.position, cx);
     }
-
-    fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .h(px(STATUS_H))
-            .px_3()
-            .flex()
-            .items_center()
-            .justify_between()
-            .bg(colors::bg3())
-            .border_t_1()
-            .border_color(colors::status_top())
-            .type_caption()
-            .text_color(colors::fg1())
-            .child(
-                div()
-                    .flex()
-                    .min_w_0()
-                    .gap_3()
-                    .child(self.state.mode_label())
-                    .children(self.calculate_hint())
-                    .children(self.circular_hint().map(|h| {
-                        div()
-                            .text_color(colors::warning_fg())
-                            .child(SharedString::from(h))
-                    }))
-                    .children(self.kept_hint().map(SharedString::from))
-                    .children(self.link_hint().map(SharedString::from))
-                    .children(self.state.error().map(|e| {
-                        div()
-                            .text_color(colors::danger_fg())
-                            .child(SharedString::from(e.to_owned()))
-                    }))
-                    .children(self.notice.as_ref().map(|n| {
-                        div()
-                            .truncate()
-                            .text_color(match n.level {
-                                document::Level::Info => colors::fg3(),
-                                document::Level::Warning => colors::warning_fg(),
-                                document::Level::Error => colors::danger_fg(),
-                            })
-                            .child(SharedString::from(n.text.clone()))
-                    })),
-            )
-            .child(self.render_status_right(cx))
-    }
 }
 
 macro_rules! handlers {
@@ -2714,7 +2566,12 @@ impl Render for Workbook {
             self.shown_edited = edited;
         }
         self.close_blurred_name_box(window);
+        self.settle_title_bar(window, cx);
+        self.settle_search(window, cx);
+        self.settle_shell();
+        self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
+        self.menu.bar_top = self.title_bar_height();
         self.sync_menu_focus(window, cx);
         self.ask_range_password(window, cx);
         self.refresh_stats(window, cx);
@@ -2750,6 +2607,7 @@ impl Render for Workbook {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.release_menu_bar(cx);
+                this.release_shell(cx);
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_dropped(paths, window, cx);
@@ -3035,6 +2893,9 @@ impl Render for Workbook {
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);
+        let root = self.search_actions(root, cx);
+        let root = self.shell_actions(root, cx);
+        let root = self.formula_bar_actions(root, cx);
         let root = self.link_actions(root, cx);
         let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
@@ -3077,6 +2938,9 @@ impl Render for Workbook {
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
+        let title_bar = self.render_title_bar(window, cx);
+        let title_overlays = self.title_bar_overlays(window, cx);
+        let grip_layer = self.name_box_grip_layer(cx);
         self.end_dialog_frame(window, cx);
         root
             // The focus is here while the grid has the keyboard; with an id
@@ -3084,6 +2948,7 @@ impl Render for Workbook {
             // hand the focus on to its active cell (see `a11y.rs`).
             .id("workbook")
             .role(gpui::Role::Group)
+            .children(title_bar)
             .children(menu_bar)
             .children(toolbar)
             .child(self.render_formula_bar(window, cx))
@@ -3148,6 +3013,8 @@ impl Render for Workbook {
             )
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
+            .children(title_overlays)
+            .children(grip_layer)
     }
 }
 
@@ -3280,6 +3147,9 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(format_cells::key_bindings());
     bindings.extend(names::key_bindings());
     bindings.extend(status::key_bindings());
+    bindings.extend(command_search::key_bindings());
+    bindings.extend(shell_keys::key_bindings());
+    bindings.extend(formula_bar::key_bindings());
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
