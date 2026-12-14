@@ -16,11 +16,12 @@
 #![allow(dead_code)]
 
 use gpui::{
-    AnyView, App, BoxShadow, Canvas, Context, Div, HighlightStyle, PathBuilder, Render, Rgba,
+    AnyView, BoxShadow, Canvas, Context, Div, HighlightStyle, PathBuilder, Render, Rgba,
     SharedString, Stateful, StyledText, UnderlineStyle, Window, canvas, div, point, prelude::*, px,
 };
 
 use super::colors;
+use crate::icons;
 use crate::workbook::tokens::{self, TokenStyle};
 
 /// The least width of a button in a dialog's button row, and the space
@@ -101,20 +102,12 @@ pub(super) fn glyph(glyph: Glyph, size: f32) -> Canvas<()> {
 }
 
 /// An icon of the Fluent set by its base name (`text_bold`), 16 pixels
-/// square in the text colour around it, when the program was built with
-/// the icon files (`assets/icons/fluent/`, served by the app's asset
-/// source); `None` when it has none by that name.
-pub(super) fn icon(base: &str, cx: &App) -> Option<gpui::Svg> {
-    [16, 20, 24]
-        .into_iter()
-        .map(|size| format!("icons/fluent/ic_fluent_{base}_{size}_regular.svg"))
-        .find(|path| matches!(cx.asset_source().load(path), Ok(Some(_))))
-        .map(|path| {
-            gpui::svg()
-                .path(SharedString::from(path))
-                .size(px(tokens::ICON))
-                .flex_none()
-        })
+/// square in the text colour around it (`crate::icons` has the files);
+/// `filled` asks for the variant a toggle shows while it is on. `None`
+/// when the set has none by that name.
+pub(super) fn icon(base: &str, filled: bool) -> Option<gpui::Svg> {
+    let path = icons::file(icons::Set::Fluent, base, tokens::ICON as u32, filled)?;
+    Some(gpui::svg().path(path).size(px(tokens::ICON)).flex_none())
 }
 
 /// A label as it is written, with `&` before its access key

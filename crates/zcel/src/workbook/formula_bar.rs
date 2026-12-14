@@ -1,4 +1,4 @@
-//! The formula bar (`docs/design.md`, 3.5): a band under the toolbar
+//! The formula bar (`docs/design.md`, 3.5): a band under the ribbon
 //! with three rounded boxes, the name box (`name_box.rs`), the Cancel,
 //! Enter and Insert Function buttons, and the formula field, which shows
 //! the active cell's input or the entry being typed. A grip between the
@@ -122,7 +122,7 @@ impl Workbook {
 
     /// Where the formula bar starts, from the top of the window.
     pub(super) fn formula_bar_top(&self) -> f32 {
-        self.title_bar_height() + self.menu_bar_height() + self.toolbar_height()
+        self.title_bar_height() + self.menu_bar_height() + self.ribbon_height()
     }
 
     /// One of the three buttons between the name box and the formula

@@ -20,10 +20,10 @@ use gpui::{
 use super::a11y_shell::{Access, Press, on_expand, on_press, widget_id};
 use super::controls;
 use super::dialog::{
-    Adjust, Extra, Pick, access_shortcut, combo_open, drop_access, field_name, focus_on_control,
-    focusable, join_radios, pending_access, pressed, revealed, stop_with,
+    Adjust, ComboList, Extra, Pick, access_shortcut, combo_open, drop_access, field_name,
+    focus_on_control, focusable, join_radios, pending_access, pressed, revealed, stop_with,
 };
-use super::dialog_keys::Kind;
+use super::dialog_keys::{Key, Kind};
 use super::{Workbook, colors};
 use crate::workbook::tokens;
 
@@ -74,44 +74,63 @@ pub(super) fn page() -> Div {
     controls::tab_page(div())
 }
 
-/// A combo box named `name` (a row's label, its colon dropped) that
-/// shows the `selected` one of `options` and drops them as a list;
-/// `pick` runs with the place of the option chosen. The arrows step
-/// through the options while it is closed, as in Excel's dialogs. It is
-/// `width` wide, and so is its list.
-#[track_caller]
-pub(super) fn combo(
-    name: &str,
-    options: &[SharedString],
+/// The closed part of a combo box, made and listed for the keyboard, and
+/// what its list needs when it is open.
+struct Combo {
+    el: Stateful<Div>,
+    /// The item lit in its list, while the list is open.
+    lit: Option<usize>,
+    pick: Pick,
+}
+
+/// What a combo box is besides its name: what it shows, as an element
+/// and as a screen reader's value, the option selected and its list.
+struct ComboParts {
+    id: ElementId,
+    name: SharedString,
+    shown: AnyElement,
+    value: SharedString,
     selected: Option<usize>,
+    list: ComboList,
     width: f32,
-    cx: &mut Context<Workbook>,
-    pick: impl Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>) + 'static,
-) -> Stateful<Div> {
-    let name = field_name(name);
-    let id = widget_id(std::panic::Location::caller(), name.clone());
-    let pick = Pick(Rc::new(pick));
-    let count = options.len();
+}
+
+/// Makes the closed part of a combo box: a stop of the keyboard whose
+/// press opens the list and whose arrows step through the options.
+fn combo_closed(parts: ComboParts, cx: &mut Context<Workbook>, pick: Pick) -> Combo {
+    let ComboParts {
+        id,
+        name,
+        shown,
+        value,
+        selected,
+        list,
+        width,
+    } = parts;
     let access = pending_access();
     // The press needs the id the stop is given, which is known after it.
     let stop_id: Rc<OnceCell<ElementId>> = Rc::new(OnceCell::new());
     let press: Press = {
-        let (stop_id, pick) = (stop_id.clone(), pick.clone());
+        let (stop_id, pick, list) = (stop_id.clone(), pick.clone(), list.clone());
         Rc::new(move |this, _, cx| {
             if let Some(id) = stop_id.get() {
-                this.toggle_combo(id, selected.unwrap_or(0), count, pick.clone(), cx);
+                this.toggle_combo(id, selected.unwrap_or(0), list.clone(), pick.clone(), cx);
             }
         })
     };
     let adjust: Adjust = {
         let pick = pick.clone();
         Rc::new(move |this, forward, window, cx| {
-            let to = match (selected, forward) {
-                (None, _) => 0,
-                (Some(i), true) => (i + 1).min(count.max(1) - 1),
-                (Some(i), false) => i.saturating_sub(1),
+            let plain = ComboList {
+                stride: 0,
+                ..list.clone()
             };
-            if Some(to) != selected && to < count {
+            let key = if forward { Key::Down } else { Key::Up };
+            let to = match selected {
+                None => 0,
+                Some(i) => plain.step(i, key),
+            };
+            if Some(to) != selected && to < plain.count && !plain.skip.contains(&to) {
                 (pick.0)(this, to, window, cx);
             }
         })
@@ -123,19 +142,15 @@ pub(super) fn combo(
     let (focused, key) = stop_with(&id, Kind::Combo, false, press.clone(), extra);
     stop_id.set(key.clone()).ok();
     let open = combo_open(&key);
-    let value = selected
-        .and_then(|i| options.get(i))
-        .cloned()
-        .unwrap_or_default();
-    let el = Access::new(Role::ComboBox, name.clone())
-        .value(value.clone())
+    let el = Access::new(Role::ComboBox, name)
+        .value(value)
         .popup(HasPopup::Listbox)
         .expanded(open.is_some())
         .shortcut(access_shortcut(access))
         .current(focused && open.is_none())
         .apply(div().id(id));
     let el = on_expand(focusable(el, &key, cx), open.is_some(), cx, press.clone());
-    let el = controls::combo_box(revealed(el, focused), value, focused, open.is_some(), false)
+    let el = controls::combo_box(revealed(el, focused), shown, focused, open.is_some(), false)
         .relative()
         .w(px(width))
         .flex_none()
@@ -147,39 +162,16 @@ pub(super) fn combo(
                 press(this, window, cx);
             }),
         );
-    let Some(lit) = open else {
-        return el;
-    };
-    let rows = options.iter().enumerate().map(|(i, text)| {
-        let row = Access::new(Role::ListBoxOption, text.clone())
-            .selected(selected == Some(i))
-            .current(i == lit)
-            .apply(div().id(i));
-        let choose: Press = {
-            let pick = pick.clone();
-            Rc::new(move |this, window, cx| {
-                this.close_combo(cx);
-                (pick.0)(this, i, window, cx);
-            })
-        };
-        controls::list_row(on_press(row, cx, choose.clone()), i == lit, false)
-            .h(px(tokens::CONTROL_H - 2.))
-            .child(text.clone())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    choose(this, window, cx);
-                }),
-            )
-    });
-    let list = Access::new(Role::ListBox, name).apply(div().id("list"));
-    let list = controls::dropdown_list(list)
-        .w(px(width))
-        .max_h(px(DROPDOWN_MAX_H))
-        .overflow_y_scroll()
-        .occlude()
-        .children(rows);
+    Combo {
+        el,
+        lit: open,
+        pick,
+    }
+}
+
+/// `el`, a combo box, with its open `list` under it, over everything
+/// else in the window.
+fn dropped(el: Stateful<Div>, list: Stateful<Div>) -> Stateful<Div> {
     el.child(
         div()
             .absolute()
@@ -189,11 +181,263 @@ pub(super) fn combo(
                 deferred(
                     anchored()
                         .snap_to_window_with_margin(px(tokens::SPACE_4))
-                        .child(list),
+                        .child(list.occlude()),
                 )
                 .with_priority(1),
             ),
     )
+}
+
+/// `row`, the `i`th item of an open combo box's list, chosen by a press
+/// or a screen reader's Click: the list closes and `pick` runs.
+fn chosen_by_press(
+    row: Stateful<Div>,
+    i: usize,
+    pick: &Pick,
+    cx: &mut Context<Workbook>,
+) -> Stateful<Div> {
+    let pick = pick.clone();
+    let choose: Press = Rc::new(move |this, window, cx| {
+        this.close_combo(cx);
+        (pick.0)(this, i, window, cx);
+    });
+    on_press(row, cx, choose.clone()).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            choose(this, window, cx);
+        }),
+    )
+}
+
+/// A combo box named `name` (a row's label, its colon dropped) that
+/// shows the `selected` one of `options` and drops them as a list;
+/// `pick` runs with the place of the option chosen. The arrows step
+/// through the options while it is closed, as in Excel's dialogs. The
+/// options at the places in `unavailable` are shown and cannot be chosen:
+/// what Excel offers there and zcel has not. It is `width` wide, and so
+/// is its list.
+#[track_caller]
+pub(super) fn combo(
+    name: &str,
+    options: &[SharedString],
+    selected: Option<usize>,
+    unavailable: &[usize],
+    width: f32,
+    cx: &mut Context<Workbook>,
+    pick: impl Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let name = field_name(name);
+    let id = widget_id(std::panic::Location::caller(), name.clone());
+    let value = selected
+        .and_then(|i| options.get(i))
+        .cloned()
+        .unwrap_or_default();
+    let parts = ComboParts {
+        id,
+        name: name.clone(),
+        shown: value.clone().into_any_element(),
+        value,
+        selected,
+        list: ComboList {
+            count: options.len(),
+            skip: Rc::from(unavailable),
+            stride: 0,
+        },
+        width,
+    };
+    let Combo { el, lit, pick } = combo_closed(parts, cx, Pick(Rc::new(pick)));
+    let Some(lit) = lit else {
+        return el;
+    };
+    let rows = options.iter().enumerate().map(|(i, text)| {
+        let off = unavailable.contains(&i);
+        let row = Access::new(Role::ListBoxOption, text.clone())
+            .selected(selected == Some(i))
+            .disabled(off)
+            .current(i == lit)
+            .apply(div().id(i));
+        let row = if off {
+            controls::list_row(row, false, false).text_color(colors::fg_disabled())
+        } else {
+            controls::list_row(chosen_by_press(row, i, &pick, cx), i == lit, false)
+        };
+        row.h(px(tokens::CONTROL_H - 2.)).child(text.clone())
+    });
+    let list = Access::new(Role::ListBox, name).apply(div().id("list"));
+    let list = controls::dropdown_list(list)
+        .w(px(width))
+        .max_h(px(DROPDOWN_MAX_H))
+        .overflow_y_scroll()
+        .children(rows);
+    dropped(el, list)
+}
+
+/// A colour of a [`color_combo`]: its name and the document's colour.
+pub(super) type Swatch = (SharedString, Rgba);
+
+/// A combo box named `name` that shows a colour and drops a palette: the
+/// item `automatic` (no colour of the cell's own: "Automatic", or "No
+/// Color") and under it `colors`, `columns` to a row. `selected` is the
+/// place of the current colour, 0 for `automatic` and from 1 on for
+/// `colors`; one that is not in the palette (`None`) is shown as `other`.
+/// `pick` runs with the place chosen.
+#[track_caller]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn color_combo(
+    name: &str,
+    automatic: &'static str,
+    colors: &[Swatch],
+    selected: Option<usize>,
+    other: Option<Swatch>,
+    columns: usize,
+    width: f32,
+    cx: &mut Context<Workbook>,
+    pick: impl Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let name = field_name(name);
+    let id = widget_id(std::panic::Location::caller(), name.clone());
+    let current = match selected {
+        Some(0) => None,
+        Some(i) => colors.get(i - 1).cloned(),
+        None => other,
+    };
+    let shown = match &current {
+        Some((_, color)) => div()
+            .w_full()
+            .h(px(tokens::SPACE_10))
+            .mr_1()
+            .border_1()
+            .border_color(colors::stroke1())
+            .bg(*color)
+            .into_any_element(),
+        None => automatic.into_any_element(),
+    };
+    let value = current.map_or(SharedString::new_static(automatic), |(name, _)| name);
+    let parts = ComboParts {
+        id,
+        name: name.clone(),
+        shown,
+        value,
+        selected,
+        list: ComboList {
+            count: colors.len() + 1,
+            skip: Rc::from([]),
+            stride: columns,
+        },
+        width,
+    };
+    let Combo { el, lit, pick } = combo_closed(parts, cx, Pick(Rc::new(pick)));
+    let Some(lit) = lit else {
+        return el;
+    };
+    let first = Access::new(Role::ListBoxOption, automatic)
+        .selected(selected == Some(0))
+        .current(lit == 0)
+        .apply(div().id(0usize));
+    let first = controls::list_row(chosen_by_press(first, 0, &pick, cx), lit == 0, false)
+        .h(px(tokens::CONTROL_H))
+        .child(automatic);
+    let cells = colors.iter().enumerate().map(|(i, (label, color))| {
+        let at = i + 1;
+        let cell = Access::new(Role::ListBoxOption, label.clone())
+            .selected(selected == Some(at))
+            .current(lit == at)
+            .apply(div().id(at));
+        let cell = chosen_by_press(cell, at, &pick, cx);
+        controls::tooltip(
+            controls::swatch(cell, Some(*color), selected == Some(at), lit == at),
+            label.clone(),
+        )
+    });
+    let grid_w = columns as f32 * (controls::SWATCH + controls::SWATCH_GAP) - controls::SWATCH_GAP;
+    let list = Access::new(Role::ListBox, name).apply(div().id("list"));
+    let list = controls::dropdown_list(list).child(first).child(
+        div()
+            .m_1()
+            .w(px(grid_w))
+            .flex()
+            .flex_wrap()
+            .gap(px(controls::SWATCH_GAP))
+            .children(cells),
+    );
+    dropped(el, list)
+}
+
+/// One of a set drawn as a picture, not a circle with a label: a line
+/// style among the line styles. It is a radio button named `name` to the
+/// keyboard and to a screen reader; the caller joins the set
+/// ([`super::dialog::join_radios`]).
+#[track_caller]
+pub(super) fn radio_cell(
+    name: impl Into<SharedString>,
+    chosen: bool,
+    content: impl IntoElement,
+    cx: &mut Context<Workbook>,
+    pick: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let name: SharedString = name.into();
+    let pick: Press = Rc::new(pick);
+    let id = widget_id(std::panic::Location::caller(), name.clone());
+    let kind = Kind::Radio {
+        chosen,
+        group: None,
+    };
+    let (focused, key) = stop_with(&id, kind, false, pick.clone(), Extra::default());
+    let el = Access::new(Role::RadioButton, name)
+        .toggled(chosen)
+        .current(focused)
+        .apply(div().id(id));
+    let el = revealed(pressed(el, &key, cx, pick), focused);
+    controls::gallery_cell(el, chosen, focused).child(content)
+}
+
+/// A button that stays down while what it stands for is on, drawn as a
+/// picture: a border of the Border page. `label` names it, with `&`
+/// before its access key; it is a checkbox to the keyboard and to a
+/// screen reader.
+#[track_caller]
+pub(super) fn toggle(
+    label: &str,
+    on: bool,
+    content: impl IntoElement,
+    cx: &mut Context<Workbook>,
+    press: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let (text, key) = controls::access_label(label);
+    let access = controls::access_key(&text, key);
+    let press: Press = Rc::new(press);
+    let id = widget_id(std::panic::Location::caller(), text.clone());
+    let extra = Extra {
+        access,
+        adjust: None,
+    };
+    let (focused, stop_id) = stop_with(&id, Kind::Check, false, press.clone(), extra);
+    let el = Access::new(Role::CheckBox, text.clone())
+        .toggled(on)
+        .shortcut(access_shortcut(access))
+        .current(focused)
+        .apply(div().id(id));
+    let el = revealed(pressed(el, &stop_id, cx, press), focused);
+    let look = controls::Button::Subtle { on };
+    controls::tooltip(controls::button(el, look, focused, false), text)
+        .border_color(colors::stroke_control())
+        .child(content)
+}
+
+/// A [`toggle`] that cannot be pressed now.
+#[track_caller]
+pub(super) fn disabled_toggle(label: &str, content: impl IntoElement) -> Stateful<Div> {
+    let (text, _) = controls::access_label(label);
+    drop_access();
+    let id = widget_id(std::panic::Location::caller(), text.clone());
+    let el = Access::new(Role::CheckBox, text)
+        .toggled(false)
+        .disabled(true)
+        .apply(div().id(id));
+    controls::button(el, controls::Button::Subtle { on: false }, false, true)
+        .border_color(colors::stroke1())
+        .child(content)
 }
 
 /// The most a combo box's list shows before it scrolls.

@@ -286,12 +286,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   watched appearing. The macOS and Linux title bars were written from
   GPUI's source and have not been run: on Linux the window has no
   shadow or rounded corners, and where the compositor keeps its own
-  title bar the search box sits at the right end of the menu bar.
+  title bar the search box sits at the right end of the ribbon's tabs,
+  and is left out when the tabs leave it no room or only the ribbon's
+  line shows (Full-screen mode).
   `ZCEL_SYSTEM_TITLE_BAR` in the environment gives the system's title
   bar back. There are no Undo and Redo history lists, no AutoSave
   switch and no account control.
 - **Search.** The search box finds commands by name, among those the
-  menus hold; it does not search the sheet (that is Find), the help or
+  ribbon's tabs shown, File's menu and Ribbon Display Options hold (a
+  contextual tab's only while it shows); it does not search the sheet (that is Find), the help or
   recent files, and it has no suggestions before something is typed.
 - **Views.** Page Layout and Page Break Preview are not built; their
   status bar buttons are shown disabled. Zoom goes from 25% to 400%
@@ -303,12 +306,33 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
   right-click on them do nothing.
 - **Panes by keyboard.** F6 goes round the grid, the status bar, the
-  title bar and the menu bar; the order was not checked against
-  Excel's, and the toolbar, the formula bar and the sheet tabs are not
-  stops. Split panes are not stops either.
-- **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
-  access letters, arrows) is tested on its state, not by keys pressed in
-  a window.
+  title bar and the ribbon; the order was not checked against
+  Excel's, and the formula bar and the sheet tabs are not stops. Split panes are not stops either.
+- **The ribbon.** File opens a menu (the old File menu with Options
+  and Exit), not Excel's backstage. There are no KeyTips: Alt with a
+  letter goes to the tab with that letter, and from there the arrows
+  and Tab reach the commands, but Alt, H, 1 does not run Bold. The
+  contextual tabs appear with the selection and go with it, falling
+  back to Home; Excel's rules for which tab comes back, and its switch
+  to the new tab after a table or chart is inserted, are not built.
+  The Font, Font Size and Number Format boxes open their lists and
+  take no typing. Galleries (Cell Styles, the table, PivotTable, chart
+  and sparkline styles) are a button that opens the dialog or menu
+  zcel has, without previews in the ribbon. Font Color and Fill Color
+  apply one fixed colour from the button (red, yellow) where Excel
+  applies the last one chosen. A command without an icon of its own
+  shows its label alone, or its first two letters where Excel shows
+  only an icon. When the window is too narrow even for every group
+  folded, the groups are cut off at the right; Excel shows scroll
+  arrows. Full-screen mode hides the ribbon and makes the window full
+  screen; the status bar and formula bar stay, and the three dots
+  Excel shows at the top are a thin line (F6, F10 or Alt shows the
+  ribbon). Hide Quick Access Toolbar is not in Ribbon Display Options,
+  zcel having no such toolbar. Not checked: Narrator, NVDA and Orca on
+  the ribbon, and the ribbon on macOS and Linux.
+- **Menus.** The in-window menu bar is drawn only when `ZCEL_MENU_BAR`
+  is set. Its keyboard handling (Alt, F10, access letters, arrows) is
+  tested on its state, not by keys pressed in a window.
 - **Dialogs and the keyboard.** Tab goes through a dialog's controls in
   the order they are drawn, which is not always Excel's (Cancel can come
   before OK). A dialog opens with the focus on its first text field, or
@@ -350,6 +374,31 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Reduced motion is read from Windows' Animation effects setting only;
   on macOS ("Reduce motion") and Linux it is not read, and
   `ZCEL_REDUCE_MOTION=1` turns animation off on every system.
+
+- Format Cells shows these of Excel's controls disabled, as zcel has
+  not what they set: Fill and Center Across Selection (horizontal),
+  Justify and Distributed (vertical), Justify distributed, Text
+  direction, Single and Double Accounting underlines, Superscript and
+  Subscript for a whole cell (they work on characters while a cell is
+  edited), the Inside preset and the Horizontal and Vertical inner
+  borders, Fill Effects, the Locale of dates and times, and Delete of a
+  custom format. The orientation has no dial: degrees are typed or
+  stepped. Where Excel opens More Colors the pages have a hex field.
+  The Font and Size lists have no box to type in, so a size outside the
+  list is set from the toolbar. The line style and colour of the Border
+  page apply to the lines drawn after they are chosen, as in Excel, and
+  the preview does not draw dashes or diagonals. Currency symbols are
+  none, $, the euro, the pound and the yen; dates and times in the Type
+  lists are the built-in ones without Excel's locale formats.
+- A dialog still closes on a click outside it, where Excel's stays.
+  Access keys are always underlined, not only while Alt is down. A
+  dragged dialog returns to its place the next time it opens.
+- The mini toolbar appears with the cell's context menu only, not after
+  a selection with the mouse, and closes with the menu once a tool is
+  used. Accounting Number Format, Comma Style and Format Painter are
+  shown on it disabled.
+- Dialogs other than Format Cells have the new frame, buttons and marks
+  but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
 
 ## Charts, drawings and pivot tables
 

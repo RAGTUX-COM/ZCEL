@@ -598,22 +598,33 @@ impl Workbook {
     /// What the title bar's work puts over the window: where zcel draws
     /// the window's frame itself (Linux, client-side decorations), the
     /// edges that resize it; and where the system keeps its title bar,
-    /// the search box at the right end of the menu bar.
+    /// the search box at the right end of the menu bar, or of the
+    /// ribbon's tab strip when no menu bar is drawn.
     pub(super) fn title_bar_overlays(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut over = Vec::new();
-        if self.title_bar.chrome == Chrome::System && menu::wants_menu_bar() {
+        // Without a menu bar it goes at the right end of the ribbon's tab
+        // strip, when the tabs leave it room.
+        let row = if self.title_bar.chrome != Chrome::System {
+            None
+        } else if menu::wants_menu_bar() {
+            Some((0., menu::MENU_BAR_H, f32::MAX))
+        } else {
+            self.ribbon_strip_room(window, cx)
+                .map(|(top, room)| (top, super::ribbon_view::TAB_STRIP_H, room))
+        };
+        if let Some((row_top, row_h, room)) = row {
             let width = f32::from(window.viewport_size().width);
             let box_w = SEARCH_W.min(width / 3.);
             let box_h = tokens::CONTROL_H;
-            if box_w >= SEARCH_MIN_W {
+            if box_w >= SEARCH_MIN_W && box_w + 2. * tokens::SPACE_8 <= room {
                 over.push(
                     div()
                         .absolute()
-                        .top(px(((menu::MENU_BAR_H - box_h) / 2.).max(0.)))
+                        .top(px(row_top + ((row_h - box_h) / 2.).max(0.)))
                         .right(px(tokens::SPACE_8))
                         .type_body()
                         .child(self.render_search_box((box_w, box_h), window, cx))
@@ -899,7 +910,8 @@ mod tests {
         assert!(find("Undo").disabled && find("Redo").disabled);
         wb.read_with(vcx, |wb, _| {
             assert_eq!(wb.title_bar_height(), 49.);
-            assert_eq!(wb.grid_top() - wb.bar_height(), 49. + 26. + 32.);
+            // Under the title bar, the ribbon's tabs and its band.
+            assert_eq!(wb.grid_top() - wb.bar_height(), 49. + 30. + 100.);
         });
 
         // An edit: the bar says so, and Undo can be pressed.

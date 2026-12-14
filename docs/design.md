@@ -1179,6 +1179,51 @@ Found, needing a change in a view rather than a token:
 - In a contrast theme the toolbar's buttons have no border of their
   own (7), and hovered items keep their text colour (7.1).
 
+### 8.3 Controls, flyouts and dialogs as built (F2)
+
+The looks of 3.11 to 3.13 are in three files of
+`crates/zcel/src/workbook/`. `controls.rs` draws each control once from
+tokens and knows nothing of dialogs: a caller hands it an element and the
+states it knows (focused, selected, disabled, open) and GPUI adds hover
+and pressed. `widgets.rs` makes the controls a dialog needs of them, each
+with its accessibility role, name and state and its stop for the
+keyboard. `flyout.rs` holds the menu's measured layout, the table from a
+command to its icon, and the mini toolbar; `menu.rs` keeps the menus'
+behaviour and draws through it. The dialog frame is `dialog::panel`, so a
+dialog has it by being a dialog.
+
+Decisions taken while building, for whoever would take them otherwise:
+
+- The default button is drawn in the brand colour and stands first, OK
+  before Cancel, in every dialog. Enter is still handled by each
+  dialog's own `Confirm`, so the drawn default and the one Enter presses
+  agree by convention, not by construction.
+- An access key is written as `&` in a label. A label before a control
+  (`dialog::label`) gives its key to the control made next; before a
+  list, a grid of swatches or a set of radio buttons the key goes to the
+  chosen one. Alt with the letter focuses the control and presses it
+  when it is a button, a checkbox or a lone radio button. The letters
+  are always underlined.
+- A dialog is dragged by its title row and stays whole inside the
+  window; where it was dragged to is forgotten when it closes.
+- A combo box steps through its options with the arrows while closed,
+  as Excel's dialogs do, and opens with Space, Alt+Down's stand-in, or a
+  click; Escape closes its list before it closes the dialog. Options
+  Excel has and zcel has not are listed disabled and stepped over.
+- List rows are 16 high, the line of the body type, where Excel's are
+  14: the text is 12 px, not 9 pt Segoe at Excel's 14.
+- Format Cells opens with the focus on its tab strip, as Excel's does,
+  and Tab goes through each page in Excel's order. Its colour buttons
+  are combo boxes that drop the palette; a hex field stands where Excel
+  opens More Colors, which zcel has not. The presets of the Border page
+  are text buttons, not pictures.
+- The focus ring of a menu is on the item the keyboard chose; an item
+  the pointer is over is lit without a ring, and moving the pointer
+  takes the ring away.
+- The mini toolbar is two rows in a bar 279 by 56, 15 px over the menu.
+  Its tools and their order are from memory of Excel's and want checking
+  against Excel.
+
 ## 9. Other scales
 
 Only 175% was measured. What follows is derived and marked so.

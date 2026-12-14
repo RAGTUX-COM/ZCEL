@@ -11,9 +11,6 @@ use super::{Change, GridState};
 
 /// A kind of point a sparkline group picks out: the check boxes of
 /// Excel's Sparkline tab, in its Show group.
-// Only the ribbon's check boxes name a point, and nothing draws the
-// ribbon yet (piece R5 of `docs/design-ribbon.md`).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SparklinePoint {
     High,

@@ -154,6 +154,9 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
         MenuItem::separator(),
     ];
     items.extend(design_items(Some(state)));
+    // Excel has no such command, so the ribbon has no place for it.
+    items.push(MenuItem::separator());
+    items.push(MenuItem::action("Convert to Values", RemovePivot));
     vec![
         MenuItem::separator(),
         MenuItem::submenu(Menu {
