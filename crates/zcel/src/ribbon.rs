@@ -6,5 +6,6 @@
 
 pub mod content;
 pub mod facts;
+pub mod fold;
 pub mod model;
 pub mod steps;

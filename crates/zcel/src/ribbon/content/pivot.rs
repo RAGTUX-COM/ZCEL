@@ -307,6 +307,7 @@ pub const PIVOT_DESIGN: Tab = Tab {
         templates: &[Template(&[
             Large("subtotals"),
             Large("grand_totals"),
+            Separator,
             Large("report_layout"),
             Large("blank_rows"),
         ])],
