@@ -32,6 +32,9 @@ pub struct SheetLayout {
     /// Someone set that height (`customHeight`); otherwise it is what
     /// the default font makes it, which Excel works out again on opening.
     pub custom_default_height: bool,
+    /// The width of the columns without one of their own
+    /// (`defaultColWidth` and `baseColWidth`).
+    pub default_col_width: zcel_core::DefaultColWidth,
     /// Number format codes of cells that have one other than General.
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
@@ -387,6 +390,16 @@ fn sheet_layout(
                         .and_then(|h| h.parse::<f32>().ok())
                         .filter(|h| *h > 0.);
                     layout.custom_default_height = col_flag(&attrs, "customHeight");
+                    layout.default_col_width = zcel_core::DefaultColWidth {
+                        base: attrs
+                            .get("baseColWidth")
+                            .and_then(|w| w.parse::<u32>().ok())
+                            .filter(|w| (1..=255).contains(w)),
+                        width: attrs
+                            .get("defaultColWidth")
+                            .and_then(|w| w.parse::<f32>().ok())
+                            .filter(|w| (0. ..=255.).contains(w)),
+                    };
                 }
                 "col" => {
                     let attrs = attributes(&e);
@@ -946,6 +959,26 @@ mod tests {
         assert_eq!(plain.default_row_height, Some(15.));
         assert!(!plain.custom_default_height);
         assert!(plain.row_heights.is_empty());
+        // The columns' default: Excel for Mac writes both, Excel for
+        // Windows neither unless someone set the Standard Width.
+        assert_eq!(
+            layout.default_col_width,
+            zcel_core::DefaultColWidth {
+                base: Some(10),
+                width: None
+            }
+        );
+        let both = sheet_layout(
+            r#"<worksheet><sheetFormatPr baseColWidth="10" defaultColWidth="8.83203125" defaultRowHeight="15"/><sheetData/></worksheet>"#
+                .as_bytes(),
+            &[],
+            &[],
+        );
+        assert_eq!(both.default_col_width.width, Some(8.832_031));
+        assert_eq!(
+            plain.default_col_width,
+            zcel_core::DefaultColWidth::default()
+        );
     }
 
     #[test]

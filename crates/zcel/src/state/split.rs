@@ -424,7 +424,15 @@ impl GridState {
             }
             match self.book.col_width(sheet, line) {
                 Some(chars) => (self.chars_to_pixels(chars), geo.width_px(chars)),
-                None => (self.default_col_width(), geo.default_col_px),
+                None => {
+                    let default = self.book.default_col_width(sheet);
+                    let excel = match (default.width, default.base) {
+                        (Some(width), _) => geo.width_px(width),
+                        (None, Some(base)) => super::metrics::base_col_px(base, geo.digit_px),
+                        (None, None) => geo.default_col_px,
+                    };
+                    (self.default_col_width(), excel)
+                }
             }
         }
     }

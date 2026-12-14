@@ -111,8 +111,10 @@ pub(super) enum Chrome {
 }
 
 impl Chrome {
-    fn of(window: &Window) -> Self {
-        if system_title_bar() {
+    /// Who draws the title bar of `window`; `system` when the system's
+    /// was asked for.
+    fn of(window: &Window, system: bool) -> Self {
+        if system {
             Self::System
         } else if cfg!(target_os = "macos") {
             Self::TrafficLights
@@ -127,8 +129,8 @@ impl Chrome {
     }
 
     /// The chrome a window starts with, before it is first drawn.
-    fn at_first() -> Self {
-        if system_title_bar() {
+    fn at_first(system: bool) -> Self {
+        if system {
             Self::System
         } else if cfg!(target_os = "macos") {
             Self::TrafficLights
@@ -266,6 +268,31 @@ pub(super) fn caption_buttons(
     (keep(left), keep(right))
 }
 
+/// What a press on a caption button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaptionAction {
+    Minimize,
+    /// Maximizes the window, or on Linux and macOS, where the platform's
+    /// zoom goes both ways, restores a maximized one.
+    Zoom,
+    /// Restores a maximized window on Windows, where GPUI's zoom only
+    /// maximizes (`system_menu.rs`).
+    Restore,
+    Close,
+}
+
+/// What a press on `button` does in a window that is `maximized` or not.
+pub(super) fn caption_action(button: WindowButton, maximized: bool) -> CaptionAction {
+    match button {
+        WindowButton::Minimize => CaptionAction::Minimize,
+        WindowButton::Maximize if maximized && cfg!(target_os = "windows") => {
+            CaptionAction::Restore
+        }
+        WindowButton::Maximize => CaptionAction::Zoom,
+        WindowButton::Close => CaptionAction::Close,
+    }
+}
+
 /// zcel's icon, as the title bar shows it.
 fn app_icon() -> Arc<Image> {
     static ICON: OnceLock<Arc<Image>> = OnceLock::new();
@@ -278,6 +305,9 @@ fn app_icon() -> Arc<Image> {
 
 /// The title bar's state.
 pub(super) struct TitleBarUi {
+    /// The system's title bar was asked for (`ZCEL_SYSTEM_TITLE_BAR`),
+    /// as the window opened.
+    system: bool,
     /// Who draws the bar, as of the last frame.
     chrome: Chrome,
     /// Redraws the bar when the window becomes the active one or stops
@@ -290,8 +320,10 @@ pub(super) struct TitleBarUi {
 
 impl Default for TitleBarUi {
     fn default() -> Self {
+        let system = system_title_bar();
         Self {
-            chrome: Chrome::at_first(),
+            system,
+            chrome: Chrome::at_first(system),
             activation: None,
             moving: false,
         }
@@ -308,7 +340,7 @@ impl Workbook {
     /// As the window is drawn: who draws its title bar now, and a watch
     /// on the window's activation, which the bar shows.
     pub(super) fn settle_title_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.title_bar.chrome = Chrome::of(window);
+        self.title_bar.chrome = Chrome::of(window, self.title_bar.system);
         if self.title_bar.activation.is_none() {
             self.title_bar.activation =
                 Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
@@ -458,10 +490,17 @@ impl Workbook {
             WindowButton::Maximize => ("Maximize", WindowControlArea::Max),
             WindowButton::Close => ("Close", WindowControlArea::Close),
         };
-        let press: Press = Rc::new(move |this, window, cx| match button {
-            WindowButton::Minimize => window.minimize_window(),
-            WindowButton::Maximize => window.zoom_window(),
-            WindowButton::Close => this.close_window(window, cx),
+        let press: Press = Rc::new(move |this, window, cx| {
+            let action = caption_action(button, window.is_maximized());
+            match action {
+                CaptionAction::Minimize => window.minimize_window(),
+                CaptionAction::Zoom => window.zoom_window(),
+                #[cfg(target_os = "windows")]
+                CaptionAction::Restore => super::system_menu::restore(window),
+                #[cfg(not(target_os = "windows"))]
+                CaptionAction::Restore => window.zoom_window(),
+                CaptionAction::Close => this.close_window(window, cx),
+            }
         });
         let close = button == WindowButton::Close;
         let el = Access::new(Role::Button, name).apply(div().id(name));
@@ -581,8 +620,8 @@ impl Workbook {
         #[cfg(target_os = "windows")]
         let drag = drag
             .window_control_area(WindowControlArea::Drag)
-            .on_mouse_up(MouseButton::Right, |_, _, _| {
-                super::system_menu::show_at_pointer();
+            .on_mouse_up(MouseButton::Right, |_, window, _| {
+                super::system_menu::show_at_pointer(window);
             });
         #[cfg(not(target_os = "windows"))]
         let drag = self.moves_window(drag, chrome, cx);
@@ -648,43 +687,42 @@ impl Workbook {
         })
     }
 
-    /// What the title bar's work puts over the window: where zcel draws
-    /// the window's frame itself (Linux, client-side decorations), the
-    /// edges that resize it; and where the system keeps its title bar,
-    /// the search box at the right end of the menu bar, or of the
-    /// ribbon's tab strip when no menu bar is drawn.
-    pub(super) fn title_bar_overlays(
+    /// Where the system keeps its title bar, the search box at the right
+    /// end of the menu bar, or of the ribbon's tab strip when no menu bar
+    /// is drawn. It lies over the bars and under the popups and dialogs,
+    /// which it must not reach through.
+    pub(super) fn system_bar_search(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut over = Vec::new();
+    ) -> Option<AnyElement> {
         // Without a menu bar it goes at the right end of the ribbon's tab
         // strip, when the tabs leave it room.
-        let row = if self.title_bar.chrome != Chrome::System {
+        let (row_top, row_h, room) = if self.title_bar.chrome != Chrome::System {
             None
         } else if menu::wants_menu_bar() {
             Some((0., menu::MENU_BAR_H, f32::MAX))
         } else {
             self.ribbon_strip_room(window, cx)
                 .map(|(top, room)| (top, super::ribbon_view::TAB_STRIP_H, room))
-        };
-        if let Some((row_top, row_h, room)) = row {
-            let width = f32::from(window.viewport_size().width);
-            let box_w = SEARCH_W.min(width / 3.);
-            let box_h = tokens::CONTROL_H;
-            if box_w >= SEARCH_MIN_W && box_w + 2. * tokens::SPACE_8 <= room {
-                over.push(
-                    div()
-                        .absolute()
-                        .top(px(row_top + ((row_h - box_h) / 2.).max(0.)))
-                        .right(px(tokens::SPACE_8))
-                        .type_body()
-                        .child(self.render_search_box((box_w, box_h), window, cx))
-                        .into_any_element(),
-                );
-            }
-        }
+        }?;
+        let width = f32::from(window.viewport_size().width);
+        let box_w = SEARCH_W.min(width / 3.);
+        let box_h = tokens::CONTROL_H;
+        (box_w >= SEARCH_MIN_W && box_w + 2. * tokens::SPACE_8 <= room).then(|| {
+            div()
+                .absolute()
+                .top(px(row_top + ((row_h - box_h) / 2.).max(0.)))
+                .right(px(tokens::SPACE_8))
+                .type_body()
+                .child(self.render_search_box((box_w, box_h), window, cx))
+                .into_any_element()
+        })
+    }
+
+    /// Where zcel draws the window's frame itself (Linux, client-side
+    /// decorations), the edges that resize it, over everything else.
+    pub(super) fn window_edges(&self, window: &Window) -> Option<AnyElement> {
         if let Decorations::Client { tiling } = window.window_decorations()
             && self.title_bar.chrome == Chrome::Own
             && cfg!(not(any(target_os = "windows", target_os = "macos")))
@@ -692,9 +730,10 @@ impl Workbook {
             && !window.is_maximized()
             && !window.is_fullscreen()
         {
-            over.push(resize_edges().into_any_element());
+            Some(resize_edges().into_any_element())
+        } else {
+            None
         }
-        over
     }
 }
 
@@ -909,6 +948,22 @@ mod tests {
     }
 
     #[test]
+    fn a_press_on_restore_restores_the_window() {
+        use WindowButton::{Close, Maximize, Minimize};
+        assert_eq!(caption_action(Maximize, false), CaptionAction::Zoom);
+        // GPUI's zoom only maximizes on Windows: Restore is asked of the
+        // window itself there.
+        let restore = if cfg!(target_os = "windows") {
+            CaptionAction::Restore
+        } else {
+            CaptionAction::Zoom
+        };
+        assert_eq!(caption_action(Maximize, true), restore);
+        assert_eq!(caption_action(Minimize, true), CaptionAction::Minimize);
+        assert_eq!(caption_action(Close, false), CaptionAction::Close);
+    }
+
+    #[test]
     fn a_press_near_the_edge_of_an_undecorated_window_resizes_it() {
         let edge = |x: f32, y: f32| resize_edge((x, y), (800., 600.), RESIZE_EDGE, RESIZE_CORNER);
         assert_eq!(edge(400., 1.), Some(ResizeEdge::Top));
@@ -979,5 +1034,69 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(find("Undo").disabled && !find("Redo").disabled);
+    }
+
+    #[gpui::test]
+    fn under_the_systems_title_bar_the_search_box_stays_under_a_dialog(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.title_bar.system = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.title_bar_height()), 0.);
+        // The box is at the right end of the ribbon's tab strip. The click
+        // is near its foot: in a test the dialog stays where its entrance
+        // starts, 20 pixels low, its backdrop too.
+        let at = vcx.update(|window, cx| {
+            let (top, _) = wb.read(cx).ribbon_strip_room(window, cx).expect("room");
+            let width = f32::from(window.viewport_size().width);
+            point(
+                px(width - tokens::SPACE_8 - SEARCH_W / 2.),
+                px(top + super::super::ribbon_view::TAB_STRIP_H - 6.),
+            )
+        });
+        let searching = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| wb.read(cx).search.focus.is_focused(window))
+        };
+        // The test window is drawn anew on an event, not on a change of
+        // state: a resize to its own size draws it.
+        let redraw = |vcx: &mut VisualTestContext| {
+            let size = vcx.update(|window, _| window.viewport_size());
+            vcx.simulate_resize(size);
+        };
+        redraw(vcx);
+        vcx.simulate_click(at, gpui::Modifiers::none());
+        assert!(searching(vcx), "a click on the box searches");
+        vcx.simulate_keystrokes("escape");
+        assert!(!searching(vcx));
+
+        // With a dialog open, the click does not reach the box.
+        vcx.dispatch_action(crate::workbook::format_cells::FormatCells);
+        assert!(wb.read_with(vcx, |wb, _| wb.is_modal()));
+        redraw(vcx);
+        vcx.simulate_click(at, gpui::Modifiers::none());
+        assert!(!searching(vcx), "the box was reached through the dialog");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn save_waits_while_a_cell_is_edited_as_in_excel(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        assert!(!find("Save").disabled);
+        vcx.simulate_input("5");
+        assert!(find("Save").disabled);
+        // A click on it leaves the entry as it is.
+        let save = point(
+            px(QUICK_LEFT + QUICK_BUTTON / 2.),
+            px(EDGE_H + TITLE_BAR_H / 2.),
+        );
+        vcx.simulate_click(save, gpui::Modifiers::none());
+        wb.read_with(vcx, |wb, _| {
+            let entry = wb.state.editor().map(|e| e.buffer.text().to_owned());
+            assert_eq!(entry.as_deref(), Some("5"));
+        });
+        vcx.simulate_keystrokes("enter");
+        assert!(!find("Save").disabled);
     }
 }

@@ -171,8 +171,10 @@ ordinary code changes meet the optimised build before a tag.
   the cell menu, or Alt+Shift+Right, puts the items selected into
   "Group1" in a new field above theirs ("City2"), more groups into the
   same field ("Group2"), and groups into a field above that ("City3");
-  on one label of a field of dates or numbers it opens the Grouping
-  dialog (starting at, ending at, by). Ungroup, or Alt+Shift+Left, takes
+  three fields deep, the group goes where Excel puts it. On one label of
+  a field of dates or numbers, or of one grouping them ("Jan"), it opens
+  the Grouping dialog (starting at, ending at, by) showing how they are
+  grouped. Ungroup, or Alt+Shift+Left, takes
   the groups selected apart, and the field goes with its last group. A
   name typed over an item's label is what the table shows for it from
   then on (a group "Group1" as "Coast"). Each is one undo step, and all
@@ -364,6 +366,36 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A click in a pane right of a split selects the cell under the pointer;
+  it selected one a few columns to the right.
+- Pressing just right of a column header's edge (or just below a row
+  header's) resizes the line before it without also selecting the next
+  one, and a column too narrow for its letters no longer shows them
+  spilling over its neighbours.
+- The row headers widen in time for a four-digit row number that comes
+  into view below hidden rows, and no longer widen a row early below
+  frozen rows.
+- The Comment bar's label reads "Comment" on one line.
+- A screen reader's Restore on the title bar restores a maximized
+  window on Windows; it did nothing.
+- Save on the title bar is greyed while a cell is being edited, as in
+  Excel; it saved the workbook without the entry being typed.
+- Ctrl+Z and Ctrl+Y in the search box or the name box no longer undo
+  or redo the last change to the sheet.
+- With the system's title bar (`ZCEL_SYSTEM_TITLE_BAR`, or Linux where
+  the compositor draws it), the search box can no longer be clicked
+  through an open dialog.
+- A workbook of hundreds of sheets no longer measures every sheet's tab
+  each time the window is drawn.
+- Two pivot tables reading the same data (one pivot cache) stay
+  together: a group made, dates or numbers grouped or ungrouped, or a
+  calculated field or item added in one is put in the other as well, as
+  Excel does, in the same undo step. Saved, such a file opened in Excel
+  only after repair, or not at all.
+- A pivot table's format on a field (a bold group label) stays on it
+  when fields before it are taken away, ungrouping dates for one; it
+  was dropped, or saved naming the wrong field so that Excel would not
+  open the file.
 - A pick from Formulas > Formula Language is marked in the menu of the
   window it was made in at once; it was marked only in the other
   windows until something rebuilt the menus.
@@ -600,7 +632,23 @@ ordinary code changes meet the optimised build before a tag.
   pixel on any screen, and what was copied is outlined in dashes.
 - Scroll bars are 17 pixels wide beside the cells, no longer over them,
   with a track, a rounded thumb and an arrow button at each end that
-  scrolls one row or column.
+  scrolls one row or column, and again and again while held, as in
+  Excel; holding the track pages until the thumb reaches the pointer.
+  The horizontal bar is in the sheet-tab bar, right of the tabs, as in
+  Excel, and the cells have its room back; a grip between the tabs and
+  the bar drags to give either more room. Panes side by side each have
+  their own bar there.
+- Filter buttons and the dropdown of a validation list are drawn as
+  Excel draws them, a light square with a grey arrow (a funnel when the
+  column is filtered), in the dark theme too, and a screen reader names
+  them as buttons. A note's mark is Excel's red corner triangle and a
+  comment's its purple flag; a note stays yellow with black text in the
+  dark theme. A spilled array has Excel's thin blue border with a soft
+  shadow, and the ranges of a formula being edited take Excel's seven
+  colours, tinted, with small squares on their corners.
+- A sheet whose file sets its own default column width (Excel for Mac
+  always does, Excel for Windows once Standard Width is set) shows its
+  columns at that width, and keeps it on save.
 - The window has a new look, drawn from the Fluent design tokens of
   `docs/design.md`. The accent is Excel's green in place of the blue:
   the selection's border and the fill handle are `#217346`, selected

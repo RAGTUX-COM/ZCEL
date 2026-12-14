@@ -1373,6 +1373,13 @@ pub struct PivotSnapshot(
     Vec<FormatUndo>,
 );
 
+impl PivotSnapshot {
+    /// The pivot tables as they were.
+    pub fn tables(&self) -> &[PivotTable] {
+        &self.0
+    }
+}
+
 /// A record that passed the filters: the items of its row fields, those
 /// of its column fields, and its row in the source.
 type Record = (Vec<String>, Vec<String>, u32);
@@ -2464,16 +2471,30 @@ impl Book {
 
     /// Changes a pivot table's layout: `change` is given the table to
     /// rearrange. The cells are not worked out again until a refresh.
+    /// Another table reading the same cache is given the cache's fields
+    /// as `change` left them, as Excel gives every table of the cache
+    /// (see [`Book::share_pivot_cache`]).
     pub fn arrange_pivot(&mut self, index: usize, change: impl FnOnce(&mut PivotTable)) {
+        let Some(pivot) = self.pivots.get_mut(index) else {
+            return;
+        };
+        let before = pivot.clone();
+        change(pivot);
+        self.settle_pivot(index, &before);
+        self.share_pivot_cache(index, &before);
+    }
+
+    /// Follows a change of pivot table `index` from `before`: its formats
+    /// follow its fields, it is marked to be written again, and what
+    /// formats taken off gave its cells goes.
+    pub(super) fn settle_pivot(&mut self, index: usize, before: &PivotTable) {
         if let Some(pivot) = self.pivots.get_mut(index) {
-            let before = pivot.clone();
-            change(pivot);
-            pivot.follow_formats(&before);
-            if *pivot != before {
+            pivot.follow_formats(before);
+            if *pivot != *before {
                 // A change of layout alone (the form, subtotals, grand
                 // totals) is written into the file's own definition; one
                 // of which fields go where makes a new one.
-                if pivot.with_layout_of(&before) != before {
+                if pivot.with_layout_of(before) != *before {
                     pivot.rearranged = true;
                 }
                 pivot.refreshed = true;
@@ -3596,6 +3617,105 @@ mod tests {
             });
         });
         (book, sheet, index)
+    }
+
+    #[test]
+    fn a_format_names_its_field_where_fields_taken_away_moved_it() {
+        use crate::book::pivot_formats::{PivotArea, PivotFormatKind, PivotReference};
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![0, 5], vec![]));
+        let by = Grouping::Dates {
+            units: vec![DateUnit::Months, DateUnit::Years],
+            start: None,
+            end: None,
+            days: 1.,
+        };
+        book.group_pivot_field(index, 5, &by).unwrap();
+        book.refresh_pivot(index).unwrap();
+        let picks = ["North", "South"].map(|r| (0, r.to_owned()));
+        book.group_pivot_items(index, &picks).unwrap();
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(book.pivot_tables()[index].fields[8].name, "Region2");
+        let format = PivotFormat {
+            kind: PivotFormatKind::Chart,
+            areas: vec![PivotArea {
+                field: Some(8),
+                label_only: true,
+                references: vec![PivotReference {
+                    dim: PivotDim::Field(8),
+                    items: vec!["Group1".to_owned()],
+                    subtotal: false,
+                }],
+                ..PivotArea::default()
+            }],
+            place: None,
+        };
+        book.arrange_pivot(index, |p| p.formats = vec![format]);
+        // The dates ungrouped take the two fields before Region2 away:
+        // the format names it where it is now.
+        book.ungroup_pivot_field(index, 6).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.fields[6].name, "Region2");
+        let area = &pivot.formats[0].areas[0];
+        assert_eq!(
+            (area.field, area.references[0].dim),
+            (Some(6), PivotDim::Field(6))
+        );
+        // Region2 taken apart takes the format with it.
+        book.ungroup_pivot_field(index, 6).unwrap();
+        assert!(book.pivot_tables()[index].formats.is_empty());
+    }
+
+    #[test]
+    fn a_label_of_grouped_dates_is_grouped_as_the_dates_are() {
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![5], vec![]));
+        let by = Grouping::Dates {
+            units: vec![DateUnit::Months, DateUnit::Years],
+            start: Some(crate::format::date_serial(2024, 3, 1)),
+            end: None,
+            days: 1.,
+        };
+        book.group_pivot_field(index, 5, &by).unwrap();
+        // "Jan" is a label of "Months (Date)": Excel's Grouping dialog
+        // opens on Date, showing how it is grouped.
+        assert_eq!(book.pivot_tables()[index].fields[6].name, "Months (Date)");
+        assert_eq!(book.pivot_grouped_field(index, 6), 5);
+        assert_eq!(book.pivot_grouped_field(index, 7), 5);
+        assert_eq!(book.pivot_grouped_field(index, 0), 0);
+        assert_eq!(book.pivot_field_grouping(index, 5), Some(by));
+        assert_eq!(book.pivot_field_grouping(index, 0), None);
+        // Grouped again, by quarters: the months and years make way.
+        let quarters = Grouping::Dates {
+            units: vec![DateUnit::Quarters],
+            start: None,
+            end: None,
+            days: 1.,
+        };
+        book.group_pivot_field(index, 5, &quarters).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.fields.len(), 7);
+        assert_eq!(pivot.fields[6].name, "Quarters (Date)");
+        assert_eq!(pivot.rows, [6]);
+        assert_eq!(book.pivot_field_grouping(index, 5), Some(quarters));
+        // Numbers grouped in place are their own field's, and grouped
+        // again in place.
+        book.arrange_pivot(index, |p| p.rows = vec![4]);
+        let tens = Grouping::Numbers {
+            start: Some(0.),
+            end: None,
+            by: 10.,
+        };
+        book.group_pivot_field(index, 4, &tens).unwrap();
+        assert_eq!(book.pivot_grouped_field(index, 4), 4);
+        let fives = Grouping::Numbers {
+            start: None,
+            end: Some(50.),
+            by: 5.,
+        };
+        book.group_pivot_field(index, 4, &fives).unwrap();
+        assert_eq!(book.pivot_field_grouping(index, 4), Some(fives));
+        book.refresh_pivot(index).unwrap();
     }
 
     #[test]

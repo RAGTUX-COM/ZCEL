@@ -1265,12 +1265,38 @@ impl GridState {
     /// screen, in any pane, as Excel widens them while the sheet scrolls
     /// down. Called once the cell area's height is known.
     pub fn fit_row_header(&mut self) {
-        let shown = self.rows_on_screen(self.viewport_height).len() as u32;
-        let first = self
-            .split()
-            .map_or(self.origin.row, |s| s.rows[0].max(s.rows[1]));
-        let last = first.max(self.origin.row).saturating_add(shown);
-        self.header_digits = metrics::header_digits(last.min(MAX_ROWS));
+        // The last row drawn, hidden rows skipped, below the frozen ones;
+        // with a split, the lower of the two bands' last rows.
+        let below = |from: u32, height: f32| self.last_row_from(from, height);
+        let last = match self.split() {
+            Some(s) if s.y > 0 => {
+                let top = self.pane_bounds(zcel_core::PaneId::TopLeft).height;
+                let bottom = self.pane_bounds(zcel_core::PaneId::BottomLeft).height;
+                below(s.rows[0], top).max(below(s.rows[1], bottom))
+            }
+            _ => below(
+                self.origin.row,
+                (self.viewport_height - self.frozen_height()).max(0.),
+            )
+            .max(self.frozen().rows.saturating_sub(1)),
+        };
+        self.header_digits = metrics::header_digits((last + 1).min(MAX_ROWS));
+    }
+
+    /// The last row drawn in `height` pixels from row `from` down, hidden
+    /// rows skipped, as [`GridState::rows_on_screen`] draws them.
+    fn last_row_from(&self, from: u32, height: f32) -> u32 {
+        let mut row = self.book.step_visible_rows(self.sheet, from, 0);
+        let mut filled = self.row_height(row);
+        while filled < height {
+            let next = self.book.step_visible_rows(self.sheet, row, 1);
+            if next == row {
+                break;
+            }
+            row = next;
+            filled += self.row_height(row);
+        }
+        row
     }
 
     /// How much larger than natural the cells are drawn: 1 is 100%.
@@ -1296,11 +1322,23 @@ impl GridState {
 
     /// Width of a column nobody has resized, in pixels: eight digits of
     /// the default font and their padding, rounded up to a multiple of
-    /// eight pixels, as Excel makes a new sheet's columns.
+    /// eight pixels, as Excel makes a new sheet's columns; or what the
+    /// sheet's file says instead (see [`zcel_core::DefaultColWidth`]).
     pub fn default_col_width(&self) -> f32 {
-        (metrics::default_col_px(self.digit_width) * self.zoom)
+        (self.default_col_px() * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
+    }
+
+    /// [`GridState::default_col_width`] at 100 %.
+    fn default_col_px(&self) -> f32 {
+        let digit = self.digit_width;
+        let default = self.book.default_col_width(self.sheet);
+        match (default.width, default.base) {
+            (Some(width), _) => metrics::stored_to_px(width, digit),
+            (None, Some(base)) => metrics::base_col_px(base, digit),
+            (None, None) => metrics::default_col_px(digit),
+        }
     }
 
     /// A column's width in pixels.
@@ -3771,6 +3809,50 @@ mod tests {
     }
 
     #[test]
+    fn a_sheets_default_column_width_is_the_one_its_file_gives() {
+        use zcel_core::DefaultColWidth;
+        let mut s = GridState::new(Book::new());
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        let sheet = s.sheet();
+        let set = |s: &mut GridState, base, width| {
+            s.book
+                .set_default_col_width(sheet, DefaultColWidth { base, width });
+        };
+        // Measured in Excel 365 at 175 % with a 13-pixel digit: a base
+        // of 10 digits is 144 pixels, 5 is 80 and 12 is 168, padded and
+        // rounded up to eight as the default eight are; a default width
+        // is a stored width, 12 is 156 pixels, and wins over the base.
+        let wide = |s: &mut GridState| {
+            s.set_digit_width(13.);
+            s.default_col_width()
+        };
+        set(&mut s, Some(10), None);
+        assert_eq!(wide(&mut s), 144.);
+        set(&mut s, Some(5), None);
+        assert_eq!(wide(&mut s), 80.);
+        set(&mut s, Some(12), None);
+        assert_eq!(wide(&mut s), 168.);
+        set(&mut s, None, Some(12.));
+        assert_eq!(wide(&mut s), 156.);
+        set(&mut s, Some(12), Some(9.));
+        assert_eq!(wide(&mut s), 117.);
+        set(&mut s, Some(10), Some(8.832_031));
+        assert_eq!(wide(&mut s), 115., "as Excel for Mac writes it");
+
+        // At 100 %: Excel for Mac's 8.83 is 62 pixels, its base of 10 is 80.
+        s.set_digit_width(7.);
+        assert_eq!(s.default_col_width(), 62.);
+        assert_eq!(s.col_width(3), 62.);
+        set(&mut s, Some(10), None);
+        assert_eq!(s.default_col_width(), 80.);
+        // Columns of the default width stay without one of their own.
+        s.set_col_width(1, 80.);
+        assert_eq!(s.book.col_width(sheet, 1), None);
+        set(&mut s, None, None);
+        assert_eq!(s.default_col_width(), 64.);
+    }
+
+    #[test]
     fn row_headers_widen_as_longer_row_numbers_scroll_into_view() {
         let mut s = GridState::new(Book::new());
         s.set_font_metrics(FontMetrics::CALIBRI);
@@ -3791,6 +3873,36 @@ mod tests {
         s.scroll_by(-i64::from(MAX_ROWS), 0);
         s.fit_row_header();
         assert_eq!(s.header_width(), 26.);
+    }
+
+    #[test]
+    fn row_headers_fit_the_last_row_drawn_past_hidden_and_frozen_rows() {
+        let mut s = GridState::new(Book::new());
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        let sheet = s.sheet();
+        s.set_viewport(10. * DEFAULT_ROW_H, 5. * 64.);
+        // Rows 991 to 995 hidden: from row 990 the screen shows rows 990
+        // and 996 to 1004, so the headers need four digits.
+        for row in 990..995 {
+            s.book.set_row_hidden(sheet, row, true);
+        }
+        s.scroll_by(989, 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 33.);
+        // Three frozen rows take three of the ten rows' room: from row
+        // 990 the scrolling ones end at 996, three digits.
+        for row in 990..995 {
+            s.book.set_row_hidden(sheet, row, false);
+        }
+        s.book
+            .set_frozen(sheet, zcel_core::Frozen { rows: 3, cols: 0 });
+        s.fit_row_header();
+        assert_eq!(s.origin().row, 989);
+        assert_eq!(s.header_width(), 26.);
+        // From row 994 they end at 1000.
+        s.scroll_by(4, 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 33.);
     }
 
     #[test]

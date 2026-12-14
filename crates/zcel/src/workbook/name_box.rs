@@ -13,7 +13,7 @@ use super::document::Notice;
 use super::formula_bar::{BOX_H, TEXT_PAD};
 use super::text_input::{Surface, TextTarget};
 use super::tokens::TokenStyle;
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
+use super::{Cancel, Confirm, LINE_H, Redo, TabNext, TabPrev, Undo, Workbook, colors};
 
 const NAME_BOX_CONTEXT: &str = "NameBox";
 
@@ -123,7 +123,9 @@ impl Workbook {
             )
             // Keep these from reaching the grid while typing here.
             .on_action(cx.listener(|_, _: &TabNext, _, _| {}))
-            .on_action(cx.listener(|_, _: &TabPrev, _, _| {}));
+            .on_action(cx.listener(|_, _: &TabPrev, _, _| {}))
+            .on_action(cx.listener(|_, _: &Undo, _, _| {}))
+            .on_action(cx.listener(|_, _: &Redo, _, _| {}));
         self.text_field(field, TextTarget::NameBox, cx)
     }
 }

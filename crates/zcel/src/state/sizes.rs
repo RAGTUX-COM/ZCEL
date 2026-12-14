@@ -134,7 +134,10 @@ impl GridState {
     /// The width a file would store for a column nobody has resized.
     fn default_col_stored(&self) -> f32 {
         let digit = self.digit_width;
-        metrics::px_to_stored(metrics::default_col_px(digit), digit)
+        match self.book.default_col_width(self.sheet).width {
+            Some(width) => width,
+            None => metrics::px_to_stored(self.default_col_px(), digit),
+        }
     }
 
     /// Sets the selected rows' height to what `text` says, in points, as
