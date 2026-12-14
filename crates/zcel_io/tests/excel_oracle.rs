@@ -16,7 +16,10 @@
 //!   (`pivot-group-*.xlsx`) and calculated fields and items
 //!   (`pivot-calc-*.xlsx`). From `make-pivot-hand-groups.ps1`: items
 //!   grouped by hand as Group Selection groups them, state by state
-//!   (`pivot-hand-*.xlsx`).
+//!   (`pivot-hand-*.xlsx`). From `make-pivot-shared-cache.ps1`: two
+//!   tables reading one cache, a field added to it or taken from it in
+//!   one (`pivot-shared-*.xlsx`), and a format naming a field after the
+//!   fields of grouped dates (`pivot-format-shifted.xlsx`).
 //! - `threads-src.xlsx`: threaded comments and notes written by Excel.
 //! - `header-picture.xlsx`: a picture in the header beside a note, each in
 //!   a VML drawing of its own.
@@ -224,7 +227,8 @@ fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
 /// columns and off the table (`make-pivot-fields.ps1`), and items grouped
 /// by hand, once, twice, again above, renamed and ungrouped, with dates
 /// and numbers grouped from a start typed in
-/// (`make-pivot-hand-groups.ps1`).
+/// (`make-pivot-hand-groups.ps1`), and both tables of each file where two
+/// read one cache that one of them changed (`make-pivot-shared-cache.ps1`).
 #[test]
 fn pivot_layouts_match_excel() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
@@ -238,55 +242,64 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 88);
+    assert_eq!(paths.len(), 102);
     let mut failed = Vec::new();
     for path in paths {
-        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let mut book = zcel_io::load(&path).unwrap().book;
-        let excel = shown(&book, 0);
-        let excel_range = book.pivot_tables()[0].range;
-        let excel_kinds = (
-            book.pivot_tables()[0].lines.clone(),
-            book.pivot_tables()[0].columns.clone(),
-        );
-        let pivot = &book.pivot_tables()[0];
-        let settings = format!(
-            "layout {:?}, subtotals {:?}",
-            pivot.layout(),
-            pivot.subtotals()
-        );
-        if let Err(e) = book.refresh_pivot(0) {
-            println!("{file}: zcel refused a refresh: {e:?} ({settings}); Excel {excel_range}");
-            for line in &excel {
-                println!("    excel: {}", line.join(" | "));
+        // Every table of the file (two read one cache in
+        // `pivot-shared-*.xlsx`), each refreshed once Excel's is read.
+        for index in 0..book.pivot_tables().len() {
+            let file = if index == 0 {
+                name.clone()
+            } else {
+                format!("{name} (table {})", index + 1)
+            };
+            let excel = shown(&book, index);
+            let excel_range = book.pivot_tables()[index].range;
+            let excel_kinds = (
+                book.pivot_tables()[index].lines.clone(),
+                book.pivot_tables()[index].columns.clone(),
+            );
+            let pivot = &book.pivot_tables()[index];
+            let settings = format!(
+                "layout {:?}, subtotals {:?}",
+                pivot.layout(),
+                pivot.subtotals()
+            );
+            if let Err(e) = book.refresh_pivot(index) {
+                println!("{file}: zcel refused a refresh: {e:?} ({settings}); Excel {excel_range}");
+                for line in &excel {
+                    println!("    excel: {}", line.join(" | "));
+                }
+                failed.push(file);
+                continue;
             }
-            failed.push(file);
-            continue;
-        }
-        let ours = shown(&book, 0);
-        let range = book.pivot_tables()[0].range;
-        let kinds = (
-            book.pivot_tables()[0].lines.clone(),
-            book.pivot_tables()[0].columns.clone(),
-        );
-        if kinds != excel_kinds {
-            println!("{file}: lines and columns differ: Excel {excel_kinds:?}, zcel {kinds:?}");
-            failed.push(file);
-            continue;
-        }
-        if ours == excel && range == excel_range {
-            println!("{file}: same ({} rows; {settings})", ours.len());
-            continue;
-        }
-        failed.push(file.clone());
-        println!("{file}: DIFFERENT ({settings}); Excel {excel_range}, zcel {range}");
-        for r in 0..excel.len().max(ours.len()) {
-            let e = excel.get(r).map(|v| v.join(" | ")).unwrap_or_default();
-            let z = ours.get(r).map(|v| v.join(" | ")).unwrap_or_default();
-            let mark = if e == z { " " } else { "*" };
-            println!("  {mark} excel: {e}");
-            if e != z {
-                println!("     zcel:  {z}");
+            let ours = shown(&book, index);
+            let range = book.pivot_tables()[index].range;
+            let kinds = (
+                book.pivot_tables()[index].lines.clone(),
+                book.pivot_tables()[index].columns.clone(),
+            );
+            if kinds != excel_kinds {
+                println!("{file}: lines and columns differ: Excel {excel_kinds:?}, zcel {kinds:?}");
+                failed.push(file);
+                continue;
+            }
+            if ours == excel && range == excel_range {
+                println!("{file}: same ({} rows; {settings})", ours.len());
+                continue;
+            }
+            failed.push(file.clone());
+            println!("{file}: DIFFERENT ({settings}); Excel {excel_range}, zcel {range}");
+            for r in 0..excel.len().max(ours.len()) {
+                let e = excel.get(r).map(|v| v.join(" | ")).unwrap_or_default();
+                let z = ours.get(r).map(|v| v.join(" | ")).unwrap_or_default();
+                let mark = if e == z { " " } else { "*" };
+                println!("  {mark} excel: {e}");
+                if e != z {
+                    println!("     zcel:  {z}");
+                }
             }
         }
     }
@@ -669,7 +682,9 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
 /// again in zcel from the labels Excel grouped, or made step by step on
 /// the table Excel left with none: one group, a second, a name typed over
 /// the first, a third; a group ungrouped; an item of a group grouped with
-/// one outside it; groups grouped again; across the top; an inner field.
+/// one outside it; groups grouped again; under three fields, cities and
+/// then labels of the middle field each a city on its own; across the
+/// top; an inner field.
 /// zcel's save says what Excel's does, the cache's `fieldGroup` (`par`,
 /// `discretePr`, `groupItems` in Excel's order) and the items' own names
 /// among it.
@@ -685,7 +700,8 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
         assert!(b.ungroup_pivot_items(0, &picks).unwrap());
     }
     let plain = || fixtures().join("pivot-hand-ungroup-all.xlsx");
-    let cases: [(&str, PathBuf, Arrange); 9] = [
+    let levels = || fixtures().join("pivot-hand-levels.xlsx");
+    let cases: [(&str, PathBuf, Arrange); 12] = [
         ("hand-one", plain(), |b| group(b, 1, &["Lyon", "Nice"])),
         ("hand-two", plain(), |b| {
             group(b, 1, &["Lyon", "Nice"]);
@@ -727,6 +743,16 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
                 group(b, 1, &["Oslo", "Kiel"]);
             },
         ),
+        ("hand-levels", plain(), |b| {
+            group(b, 1, &["Lyon", "Nice"]);
+            group(b, 5, &["Group1", "Kiel"]);
+        }),
+        ("hand-levels-apart", levels(), |b| {
+            group(b, 1, &["Lyon", "Oslo"]);
+        }),
+        ("hand-levels-singles", levels(), |b| {
+            group(b, 5, &["Kiel", "Oslo"]);
+        }),
     ];
     saved_as_excel_saves(&cases);
     // The last group ungrouped leaves the table Excel left.
@@ -748,6 +774,209 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
         shown(&again, 0),
         shown(&zcel_io::load(&plain()).unwrap().book, 0)
     );
+}
+
+/// A saved table definition: its name and the parts of it compared.
+type SavedTable = (String, Vec<Option<String>>);
+
+/// The table definitions (each by its name) and the cache of a saved
+/// file: each table's fields, rows, columns and values, and the cache's
+/// field names.
+fn shared_cache_parts(path: &Path) -> (Vec<SavedTable>, Vec<String>) {
+    let file = std::fs::File::open(path).unwrap();
+    let mut names: Vec<String> = zip::ZipArchive::new(file)
+        .unwrap()
+        .file_names()
+        .filter_map(|n| Some(n.ok()?.into_owned()))
+        .filter(|n| n.starts_with("xl/pivotTables/pivotTable"))
+        .collect();
+    names.sort();
+    let mut tables: Vec<(String, Vec<Option<String>>)> = names
+        .iter()
+        .map(|part| {
+            let xml = part_text(path, part);
+            let name = attribute_of(&xml, "pivotTableDefinition", "name").unwrap();
+            let count = attribute_of(&xml, "pivotFields", "count");
+            let fields = xml.matches("<pivotField ").count() + xml.matches("<pivotField>").count();
+            let mut parts = vec![count, Some(fields.to_string())];
+            parts.extend(
+                ["rowFields", "colFields", "pageFields", "dataFields"].map(|e| element_of(&xml, e)),
+            );
+            (name, parts)
+        })
+        .collect();
+    tables.sort();
+    let cache = part_text(path, "xl/pivotCache/pivotCacheDefinition1.xml");
+    let fields = cache
+        .split("<cacheField name=\"")
+        .skip(1)
+        .map(|f| f[..f.find('"').unwrap()].to_owned())
+        .collect();
+    (tables, fields)
+}
+
+/// Two tables reading one cache, as Excel makes them: a field added to
+/// the cache or taken from it in one (a group made by hand and taken
+/// apart, dates grouped, numbers grouped in place, a calculated field and
+/// a calculated item) is every table's in zcel's save as in Excel's, each
+/// definition listing a field for each of the cache's, the fields on its
+/// rows where Excel put them. Reopened, both tables show Excel's grids.
+#[test]
+fn a_shared_cache_is_changed_for_every_table_that_reads_it() {
+    use zcel_core::{DateUnit, Grouping};
+    type Change = fn(&mut Book);
+    let plain = fixtures().join("pivot-shared-plain.xlsx");
+    let cases: [(&str, PathBuf, Change); 6] = [
+        ("hand", plain.clone(), |b| {
+            let picks = [(1, "Lyon".to_owned()), (1, "Nice".to_owned())];
+            b.group_pivot_items(0, &picks).unwrap();
+        }),
+        (
+            "city2-ungrouped",
+            fixtures().join("pivot-shared-city2.xlsx"),
+            |b| {
+                assert!(
+                    b.ungroup_pivot_items(0, &[(5, "Group1".to_owned())])
+                        .unwrap()
+                );
+            },
+        ),
+        ("calc", plain.clone(), |b| {
+            let twice = b.add_calculated_field(0, "Twice", "=Amount*2").unwrap();
+            assert_eq!(twice, 5);
+        }),
+        ("calcitem", plain.clone(), |b| {
+            b.add_calculated_item(0, 1, "Both", "=Lyon+Nice").unwrap();
+        }),
+        (
+            "dates",
+            fixtures().join("pivot-shared-dates-plain.xlsx"),
+            |b| {
+                let by = Grouping::Dates {
+                    units: vec![DateUnit::Months, DateUnit::Years],
+                    start: None,
+                    end: None,
+                    days: 1.,
+                };
+                b.group_pivot_field(0, 4, &by).unwrap();
+            },
+        ),
+        (
+            "numbers",
+            fixtures().join("pivot-shared-numbers-plain.xlsx"),
+            |b| {
+                let by = Grouping::Numbers {
+                    start: Some(0.),
+                    end: None,
+                    by: 5.,
+                };
+                b.group_pivot_field(1, 3, &by).unwrap();
+            },
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let mut failed = Vec::new();
+    for (name, source, change) in cases {
+        let excel = fixtures().join(format!("pivot-shared-{name}.xlsx"));
+        let mut book = zcel_io::load(&source).unwrap().book;
+        // Sales first, then Other.
+        let tables: Vec<&str> = book
+            .pivot_tables()
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect();
+        assert_eq!(tables, ["Sales", "Other"], "{name}");
+        assert_eq!(book.pivots_sharing_cache(0), [1], "{name}");
+        change(&mut book);
+        for index in 0..2 {
+            book.refresh_pivot(index).unwrap();
+        }
+        let ours = dir.path().join(format!("{name}.xlsx"));
+        zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+        let (ours_tables, ours_cache) = shared_cache_parts(&ours);
+        let (excel_tables, excel_cache) = shared_cache_parts(&excel);
+        for (table, parts) in &ours_tables {
+            // A field for each of the cache's.
+            let count = ours_cache.len().to_string();
+            if parts[0].as_deref() != Some(&count) || parts[1].as_deref() != Some(&count) {
+                failed.push(format!("{name}: {table} lists {parts:?} of {count} fields"));
+            }
+        }
+        if ours_tables != excel_tables || ours_cache != excel_cache {
+            failed.push(format!(
+                "{name}:\n  zcel:  {ours_tables:?} {ours_cache:?}\n  excel: {excel_tables:?} {excel_cache:?}"
+            ));
+        }
+        let again = zcel_io::load(&ours).unwrap().book;
+        let excel_book = zcel_io::load(&excel).unwrap().book;
+        for index in 0..2 {
+            if shown(&again, index) != shown(&excel_book, index) {
+                failed.push(format!(
+                    "{name}: table {index}\n  zcel:  {:?}\n  excel: {:?}",
+                    shown(&again, index),
+                    shown(&excel_book, index)
+                ));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// Excel's table with a format on a group's label (Region2's Group1),
+/// which names its field by its index, after the fields of grouped dates
+/// (`pivot-format-shifted.xlsx`): the dates ungrouped in zcel move Region2
+/// down two places, and the saved format names it there; the group taken
+/// apart then takes the format with its field.
+#[test]
+fn a_format_names_its_field_where_fields_taken_away_moved_it() {
+    let source = fixtures().join("pivot-format-shifted.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let reference = |book: &Book| {
+        let pivot = &book.pivot_tables()[0];
+        pivot
+            .formats
+            .iter()
+            .flat_map(|f| &f.areas)
+            .flat_map(|a| &a.references)
+            .map(|r| (r.dim, r.items.clone()))
+            .collect::<Vec<_>>()
+    };
+    let group1 = vec!["Group1".to_owned()];
+    assert_eq!(book.pivot_tables()[0].fields[7].name, "Region2");
+    assert_eq!(
+        reference(&book),
+        [(zcel_core::PivotDim::Field(7), group1.clone())]
+    );
+    book.ungroup_pivot_field(0, 5).unwrap();
+    book.refresh_pivot(0).unwrap();
+    assert_eq!(book.pivot_tables()[0].fields[5].name, "Region2");
+    assert_eq!(
+        reference(&book),
+        [(zcel_core::PivotDim::Field(5), group1.clone())]
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let ours = dir.path().join("shifted.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+    let table = part_text(&ours, "xl/pivotTables/pivotTable1.xml");
+    let formats = element_of(&table, "formats").unwrap();
+    assert!(
+        formats.contains(r#"<reference field="5" count="1"><x v="1"/></reference>"#),
+        "{formats}"
+    );
+    assert_eq!(
+        attribute_of(&table, "pivotFields", "count").as_deref(),
+        Some("6")
+    );
+    let again = zcel_io::load(&ours).unwrap().book;
+    assert_eq!(reference(&again), [(zcel_core::PivotDim::Field(5), group1)]);
+    // The group taken apart takes Region2, and the format with it.
+    book.ungroup_pivot_items(0, &[(5, "Group1".to_owned())])
+        .unwrap();
+    book.refresh_pivot(0).unwrap();
+    assert!(book.pivot_tables()[0].formats.is_empty());
+    zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+    let table = part_text(&ours, "xl/pivotTables/pivotTable1.xml");
+    assert!(element_of(&table, "formats").is_none(), "{table}");
 }
 
 /// A table Excel saved, by name, the file to start from and what zcel
@@ -4115,8 +4344,9 @@ fn write_files_for_excel() {
         let two = fixtures().join("pivot-hand-two.xlsx");
         let again = fixtures().join("pivot-hand-again.xlsx");
         let cols = fixtures().join("pivot-hand-cols.xlsx");
+        let levels = fixtures().join("pivot-hand-levels.xlsx");
         type Change = fn(&mut Book);
-        let changes: [(&str, &Path, Change); 11] = [
+        let changes: [(&str, &Path, Change); 13] = [
             ("hand-one", &plain, |b| group(b, 0, 1, &["Lyon", "Nice"])),
             ("hand-two", &plain, |b| {
                 group(b, 0, 1, &["Lyon", "Nice"]);
@@ -4143,6 +4373,13 @@ fn write_files_for_excel() {
             ("hand-cols", &cols, |b| {
                 group(b, 0, 1, &["Kiel", "Lyon"]);
                 group(b, 0, 5, &["Group1", "Group2"]);
+            }),
+            // Three fields deep: a group of City2 under City3's groups.
+            ("hand-levels-apart", &levels, |b| {
+                group(b, 0, 1, &["Lyon", "Oslo"]);
+            }),
+            ("hand-levels-singles", &levels, |b| {
+                group(b, 0, 5, &["Kiel", "Oslo"]);
             }),
             // A table zcel made, its cache written whole.
             ("hand-made", &plain, |b| {
@@ -4254,6 +4491,84 @@ fn write_files_for_excel() {
             let mut book = zcel_io::load(from).unwrap().book;
             change(&mut book);
             book.refresh_pivot(0).unwrap();
+            write(&book, name, Some(from));
+        }
+    }
+
+    // Two tables reading one cache: a group made by hand, and taken apart
+    // where the other table shows its field; a calculated field and item;
+    // dates grouped and ungrouped; numbers grouped in the other table.
+    // And Excel's format naming a field after grouped dates, the dates
+    // ungrouped and then the group under it taken apart.
+    {
+        use zcel_core::{DateUnit, Grouping};
+        let plain = fixtures().join("pivot-shared-plain.xlsx");
+        let city2 = fixtures().join("pivot-shared-city2.xlsx");
+        let dates = fixtures().join("pivot-shared-dates-plain.xlsx");
+        let numbers = fixtures().join("pivot-shared-numbers-plain.xlsx");
+        let shifted = fixtures().join("pivot-format-shifted.xlsx");
+        type Change = fn(&mut Book);
+        let changes: [(&str, &Path, Change); 9] = [
+            ("shared-hand", &plain, |b| {
+                let picks = [(1, "Lyon".to_owned()), (1, "Nice".to_owned())];
+                b.group_pivot_items(0, &picks).unwrap();
+            }),
+            ("shared-city2-ungrouped", &city2, |b| {
+                assert!(
+                    b.ungroup_pivot_items(0, &[(5, "Group1".to_owned())])
+                        .unwrap()
+                );
+            }),
+            ("shared-calc", &plain, |b| {
+                b.add_calculated_field(0, "Twice", "=Amount*2").unwrap();
+            }),
+            ("shared-calcitem", &plain, |b| {
+                b.add_calculated_item(0, 1, "Both", "=Lyon+Nice").unwrap();
+            }),
+            ("shared-dates", &dates, |b| {
+                let by = Grouping::Dates {
+                    units: vec![DateUnit::Months, DateUnit::Years],
+                    start: None,
+                    end: None,
+                    days: 1.,
+                };
+                b.group_pivot_field(0, 4, &by).unwrap();
+            }),
+            ("shared-dates-ungrouped", &dates, |b| {
+                let by = Grouping::Dates {
+                    units: vec![DateUnit::Quarters],
+                    start: None,
+                    end: None,
+                    days: 1.,
+                };
+                b.group_pivot_field(1, 4, &by).unwrap();
+                b.ungroup_pivot_field(0, 5).unwrap();
+            }),
+            ("shared-numbers", &numbers, |b| {
+                let by = Grouping::Numbers {
+                    start: Some(0.),
+                    end: None,
+                    by: 5.,
+                };
+                b.group_pivot_field(1, 3, &by).unwrap();
+            }),
+            ("format-shifted", &shifted, |b| {
+                b.ungroup_pivot_field(0, 5).unwrap();
+            }),
+            ("format-shifted-gone", &shifted, |b| {
+                b.ungroup_pivot_field(0, 5).unwrap();
+                assert!(
+                    b.ungroup_pivot_items(0, &[(5, "Group1".to_owned())])
+                        .unwrap()
+                );
+            }),
+        ];
+        for (name, from, change) in changes {
+            let mut book = zcel_io::load(from).unwrap().book;
+            change(&mut book);
+            for index in 0..book.pivot_tables().len() {
+                book.refresh_pivot(index).unwrap();
+            }
             write(&book, name, Some(from));
         }
     }

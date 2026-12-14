@@ -433,6 +433,18 @@ impl Book {
         let most = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let name = target.name.clone();
         let mut pivot = pivot.clone();
+        // Grouped again by dates or in ranges: the grouping it has goes
+        // first, as Excel's Grouping dialog replaces it.
+        if !matches!(grouping, Grouping::Items(_))
+            && let Some(grouped) = (0..pivot.fields.len()).rev().find(|f| {
+                pivot.fields[*f].group.as_ref().is_some_and(|g| {
+                    g.base == field
+                        && matches!(g.by, GroupBy::Dates { .. } | GroupBy::Numbers { .. })
+                })
+            })
+        {
+            take_grouping(&mut pivot, grouped);
+        }
         match grouping {
             Grouping::Numbers { start, end, by } => {
                 if numbers.is_empty() || *by <= 0. {
@@ -508,37 +520,112 @@ impl Book {
     /// fields grouping dates or items go, the field they grouped taking
     /// their place; numbers grouped in place are their own values again.
     pub fn ungroup_pivot_field(&mut self, index: usize, field: usize) -> Result<(), String> {
-        let pivot = self
+        let mut pivot = self
             .pivots
             .get(index)
-            .ok_or_else(|| "There is no PivotTable here".to_owned())?;
-        let Some(group) = pivot.fields.get(field).and_then(|f| f.group.clone()) else {
+            .ok_or_else(|| "There is no PivotTable here".to_owned())?
+            .clone();
+        if !take_grouping(&mut pivot, field) {
             return Err("The field is not grouped".to_owned());
-        };
-        let mut pivot = pivot.clone();
-        if group.base == field {
-            let f = &mut pivot.fields[field];
-            f.group = None;
-            f.cache_items.clear();
-            f.items.clear();
-            f.hidden.clear();
-            self.arrange_pivot(index, |p| *p = pivot);
-            return Ok(());
         }
-        // Every field grouping the same values goes.
-        let gone: Vec<usize> = (0..pivot.fields.len())
-            .filter(|f| {
-                *f != group.base
-                    && pivot.fields[*f]
-                        .group
-                        .as_ref()
-                        .is_some_and(|g| g.base == group.base)
-            })
-            .collect();
-        remove_group_fields(&mut pivot, &gone, group.base);
         self.arrange_pivot(index, |p| *p = pivot);
         Ok(())
     }
+
+    /// The field Excel's Grouping dialog groups from a label of field
+    /// `field` of pivot table `index`: the dates or numbers a field
+    /// grouping them in ranges groups (a "Jan" of "Months (Date)" is
+    /// Date's), else `field` itself.
+    pub fn pivot_grouped_field(&self, index: usize, field: usize) -> usize {
+        self.pivots
+            .get(index)
+            .and_then(|p| p.fields.get(field)?.group.as_ref())
+            .filter(|g| matches!(g.by, GroupBy::Dates { .. } | GroupBy::Numbers { .. }))
+            .map_or(field, |g| g.base)
+    }
+
+    /// How field `field` of pivot table `index` is grouped by dates or in
+    /// ranges, as the Grouping dialog shows it to change: each unit its
+    /// dates are grouped by, and the start and end typed (`None` where
+    /// they are the data's own). `None` when it is not grouped so.
+    pub fn pivot_field_grouping(&self, index: usize, field: usize) -> Option<Grouping> {
+        let pivot = self.pivots.get(index)?;
+        let by: Vec<&GroupBy> = pivot
+            .fields
+            .iter()
+            .filter_map(|f| f.group.as_ref().filter(|g| g.base == field).map(|g| &g.by))
+            .collect();
+        let typed = |at: f64, auto: bool| (!auto).then_some(at);
+        match by.first()? {
+            GroupBy::Numbers {
+                start,
+                end,
+                interval,
+                auto_start,
+                auto_end,
+            } => Some(Grouping::Numbers {
+                start: typed(*start, *auto_start),
+                end: typed(*end, *auto_end),
+                by: *interval,
+            }),
+            GroupBy::Dates {
+                start,
+                end,
+                auto_start,
+                auto_end,
+                ..
+            } => {
+                let unit_of = |b: &&GroupBy| match b {
+                    GroupBy::Dates { unit, interval, .. } => Some((*unit, *interval)),
+                    _ => None,
+                };
+                let units: Vec<(DateUnit, f64)> = by.iter().filter_map(unit_of).collect();
+                Some(Grouping::Dates {
+                    units: DateUnit::ALL
+                        .into_iter()
+                        .filter(|u| units.iter().any(|(v, _)| v == u))
+                        .collect(),
+                    start: typed(*start, *auto_start),
+                    end: typed(*end, *auto_end),
+                    days: units
+                        .iter()
+                        .find(|(u, _)| *u == DateUnit::Days)
+                        .map_or(1., |(_, days)| *days),
+                })
+            }
+            GroupBy::Items(_) => None,
+        }
+    }
+}
+
+/// Takes the grouping of field `field` out of `pivot`: numbers grouped in
+/// place are their own values again; every field grouping the same values
+/// by dates or items goes, the field they grouped taking their place.
+/// `false` when the field is not grouped.
+fn take_grouping(pivot: &mut PivotTable, field: usize) -> bool {
+    let Some(group) = pivot.fields.get(field).and_then(|f| f.group.clone()) else {
+        return false;
+    };
+    if group.base == field {
+        let f = &mut pivot.fields[field];
+        f.group = None;
+        f.cache_items.clear();
+        f.items.clear();
+        f.hidden.clear();
+        return true;
+    }
+    // Every field grouping the same values goes.
+    let gone: Vec<usize> = (0..pivot.fields.len())
+        .filter(|f| {
+            *f != group.base
+                && pivot.fields[*f]
+                    .group
+                    .as_ref()
+                    .is_some_and(|g| g.base == group.base)
+        })
+        .collect();
+    remove_group_fields(pivot, &gone, group.base);
+    true
 }
 
 /// Takes the fields `gone`, which group the values of field `base`, out

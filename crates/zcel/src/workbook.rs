@@ -3037,7 +3037,8 @@ impl Render for Workbook {
         let ribbon_popups = self.render_ribbon_popups(window, cx);
         let popup_menu = self.render_menu(window, cx);
         let title_bar = self.render_title_bar(window, cx);
-        let title_overlays = self.title_bar_overlays(window, cx);
+        let system_bar_search = self.system_bar_search(window, cx);
+        let window_edges = self.window_edges(window);
         let grip_layer = self.name_box_grip_layer(cx);
         self.end_dialog_frame(window, cx);
         root
@@ -3057,6 +3058,8 @@ impl Render for Workbook {
             .child(grid)
             .child(tabs)
             .child(self.render_status_bar(cx))
+            // Over the bars, and under what pops up and the dialogs.
+            .children(system_bar_search)
             .children(filter_menu.map(|o| motion::enter(o, "motion: filter_menu", motion::FLYOUT)))
             .children(
                 filter_presets.map(|o| motion::enter(o, "motion: filter_presets", motion::FLYOUT)),
@@ -3115,7 +3118,7 @@ impl Render for Workbook {
             .children(ribbon_popups)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
-            .children(title_overlays)
+            .children(window_edges)
             .children(grip_layer)
     }
 }

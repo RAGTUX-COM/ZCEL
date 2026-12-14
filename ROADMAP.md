@@ -3981,9 +3981,7 @@ something zcel does (as opposed to a format that cannot hold it).
   Ctrl+click the dialog is the only way to group items that are not next
   to each other, and it makes the group Excel's Group Selection would;
   to be dropped for Excel's message once zcel selects several ranges); a name another item has is refused
-  where Excel moves that item to the cell; labels of two levels of one
-  field's groups are grouped at the topmost, as Excel grouped a group and
-  an item under another. Excel opens cleanly the eleven files
+  where Excel moves that item to the cell. Excel opens cleanly the eleven files
   `write_files_for_excel` writes of these (`pivot-hand-*.xlsx`: one
   group, two, renamed and a third, a group taken apart by another, groups
   grouped again, ungrouped under and above, across the top, and a table
@@ -3995,20 +3993,79 @@ something zcel does (as opposed to a format that cannot hold it).
   `a_group_ungrouped_gives_its_items_back_and_the_last_takes_the_field`,
   `a_label_says_which_item_it_is_and_takes_a_name_typed_over_it`,
   `groups_made_by_hand_are_saved_as_excel_saves_them`,
-  `pivot_layouts_match_excel` (88 tables now),
+  `pivot_layouts_match_excel` (102 files now, every table of each),
   `labels_selected_are_grouped_ungrouped_and_typed_over_a_step_each`.
   Left: Group and Ungroup were checked through the state and its tests,
   and their keys in a headless window, not pressed in the app. Review
-  2026-12-14, Excel probed over COM: under three fields grouped by hand
-  Excel puts a group in the field above the labels' and goes up a field
-  more while neither that one nor the next splits a group; where that
-  stops short of the topmost (Lyon and Oslo under City2's Group1 of Lyon
-  and Nice) Excel takes groups apart in the field between, which zcel
-  refuses as "Cannot group that selection."; a new group is not named
-  as an item it takes in ("Group2" over City2's Group1);
-  a field with calculated items Excel groups, zcel refuses
-  (`under_three_fields_items_are_grouped_as_excel_did_or_refused`,
-  `a_field_with_calculated_items_is_not_grouped`).
+  2026-12-14: a new group is not named as an item it takes in ("Group2"
+  over City2's Group1); a field with calculated items Excel groups, zcel
+  refuses (`a_field_with_calculated_items_is_not_grouped`).
+  Done 2026-12-14, the review's defects:
+  - Shared caches. Two tables on one cache, a field grouped in one, then
+    saved by Excel (`tools/oracle/windows/make-pivot-shared-cache.ps1`,
+    `pivot-shared-*.xlsx`): Excel keeps one cache and puts a field added
+    to it in every table that reads it, off the axes (a group made by
+    hand, grouped dates, a calculated field, its items listed; a
+    calculated item among the field's items); dates grouped go before
+    the dates where the other table shows them, the dates staying
+    (Years, Months, Date); numbers grouped in place are grouped in every
+    table; a field taken away goes from every table, the field it
+    grouped taking its place on an axis (Region, City2 becomes Region,
+    City). zcel does the same in every change of a table's fields
+    (`zcel_core/src/book/pivot_shared.rs`, from `arrange_pivot`), the
+    other tables refreshed with it in the same undo step; one that
+    cannot take the change leaves both as they were, with a message
+    naming it. Before, the save wrote the cache from one table and the
+    other listed fields the cache did not have, which Excel refuses to
+    open (checked with `open-check.ps1`; zcel's saves of the nine cases
+    open cleanly). Tests: `a_group_made_by_hand_is_every_table_of_the_cache_s`
+    and five more in `pivot_shared.rs`,
+    `a_group_reaches_every_table_of_the_cache_in_one_step`,
+    `a_shared_cache_is_changed_for_every_table_that_reads_it`.
+    Decision: Change Data Source on one table of a shared cache still
+    changes the cache's source (Excel gives that table a cache of its
+    own), and refreshing one table does not refresh the other; both
+    left as they were.
+  - Group on one label of a field grouping dates ("Jan") opened the
+    dialog ticking that field's items; as in Excel it opens the Grouping
+    dialog on the dates, showing their grouping, and grouping them again
+    replaces it (`a_label_of_grouped_dates_is_grouped_as_the_dates_are`,
+    `one_label_of_grouped_dates_opens_the_grouping_of_the_dates`,
+    `group_on_a_month_opens_the_grouping_of_the_dates`).
+  - Formats after a field taken away. A format names its field by
+    index; ungrouping dates or taking a group field away dropped a
+    format on a later field (in the model it was renumbered by none),
+    and the writer kept the file's old `field` attribute, so a table
+    with a format there saved naming a field past its end, which Excel
+    refuses to open (a hand-made file of it checked). Formats now follow
+    their fields and are written with the index they have
+    (`a_format_names_its_field_where_fields_taken_away_moved_it`, core
+    and against Excel's `pivot-format-shifted.xlsx`).
+  - Three fields deep. The review's probes selected labels through a
+    field's `DataRange`, which in the compact form is the whole column
+    of labels: an item on its own shows its name at every level, so
+    same-named labels of other fields went into the selection. Probed
+    again over COM with a field's own labels only, some 70 selections
+    under two and three fields (cities, labels of City2, of City3, and
+    of two fields at once, on five arrangements of groups), Excel's rule
+    is: the group goes into the field above the labels' (with labels of
+    several fields, the highest of them), a group there holding a label
+    picked coming apart, its other items back under their own names,
+    and the fields higher up keep grouping each value as they did (so
+    City3 may then group Kiel and not Oslo though City2 groups them
+    together); labels of the topmost field make a field above it;
+    labels each an item on its own (City2's Oslo over the city Oslo)
+    stand for those items, a field lower; items that are a group already
+    are left be. Excel says "Cannot group that selection." for labels of
+    several fields where the highest is an item on its own, or a lower
+    one's item at that level holds values not picked, or the items are a
+    group already; it never refused a selection of one field. zcel does
+    the same (`under_three_fields_items_are_grouped_in_the_field_above_theirs`,
+    and `pivot-hand-levels*.xlsx` in
+    `groups_made_by_hand_are_saved_as_excel_saves_them`; zcel's saves of
+    two of them open in Excel cleanly). The fixture
+    scripts now select a field's own labels; the twelve hand fixtures
+    made again so are the same.
 
 ### 0.3-C. Engine, platform, accessibility
 
@@ -4416,11 +4473,33 @@ within a pixel at 100%, in light and dark.
   bar beside the traffic lights) and Linux (client-side decorations
   with the desktop's button layout, resize strips at the edges, the
   system's title bar when the compositor keeps it) are written from the
-  GPUI source and were never run; a screen reader's press on Restore
-  does not restore on Windows, since GPUI's `zoom_window` only
-  maximizes; the Undo and Redo history dropdowns, AutoSave and the
-  account control are not built; the search box does not search the
-  sheet or the help; the F6 order was not checked against Excel.
+  GPUI source and were never run; the Undo and Redo history dropdowns,
+  AutoSave and the account control are not built; the search box does
+  not search the sheet or the help; the F6 order was not checked against
+  Excel. Reviewed 2026-12-14 (branch `f1/shell-review`), after the
+  ribbon and the controls were merged: a screen reader's press on
+  Restore now restores on Windows, by `SC_RESTORE` posted to the
+  window's own handle (`system_menu.rs`, which also posts the system
+  menu to that handle rather than to the window in front; test
+  `a_press_on_restore_restores_the_window`); Save is greyed while a cell
+  is edited, as Excel's is (seen over UI Automation; test
+  `save_waits_while_a_cell_is_edited_as_in_excel`); Ctrl+Z and Ctrl+Y in
+  the search box and the name box no longer undo the sheet (tests
+  `the_box_keeps_its_keys_from_the_grid`,
+  `the_name_box_takes_a_reference_and_enter_goes_there`); under the
+  system's title bar the search box no longer reaches through a dialog
+  (test `under_the_systems_title_bar_the_search_box_stays_under_a_dialog`);
+  the sheet tabs measure only the tabs on the bar (`tabs_shown`, tests
+  in `tabs`). Checked again in the debug build at 175% by window
+  messages and UI Automation: the hit test across the bar and its top
+  edge, double-click to maximize and back, Maximize and Restore by
+  click and by Invoke, Minimize, a maximized window's client area
+  exactly the monitor's work area from (0, 0), Close with and without
+  unsaved changes, a second window on the book and its Close, and the
+  title bar inert under the question box and under Format Cells. zcel
+  never kept a window's size and place between runs, so there was
+  nothing to restore there; it has no full-screen or tablet posture of
+  its own beyond the ribbon's Full-screen mode.
 - **L** The ribbon: File, Home, Insert, Page Layout, Formulas, Data,
   Review and View, with groups, large and small buttons, split buttons,
   galleries and dropdowns, each bound to the action the menu has now. It

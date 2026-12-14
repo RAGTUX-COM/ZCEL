@@ -169,15 +169,25 @@ impl PivotTable {
                 }
             }
         }
+        // Each field of before at its index now: fields taken away move
+        // the later ones down, and a format names a field by its index.
+        let moved = self.field_places(before);
+        let now_of = |f: usize| moved.get(f).copied().flatten();
         let placed = |p: &Self, f: usize| p.axis_of(f);
         let mut this = self.clone();
         this.formats.clear();
         self.formats.retain_mut(|format| {
             format.areas.iter_mut().all(|area| {
+                if let Some(f) = area.field {
+                    match now_of(f) {
+                        Some(now) => area.field = Some(now),
+                        None => return false,
+                    }
+                }
                 for reference in &mut area.references {
                     match reference.dim {
                         PivotDim::Field(f) => {
-                            if placed(&this, f).is_none() {
+                            if now_of(f).and_then(|now| placed(&this, now)).is_none() {
                                 return false;
                             }
                         }
@@ -202,7 +212,8 @@ impl PivotTable {
                         let PivotDim::Field(f) = reference.dim else {
                             continue;
                         };
-                        let (was, now) = (placed(before, f), placed(&this, f));
+                        let (was, now) =
+                            (placed(before, f), now_of(f).and_then(|n| placed(&this, n)));
                         let (Some((was, _)), Some((now, at))) = (was, now) else {
                             continue;
                         };
@@ -224,9 +235,33 @@ impl PivotTable {
                         }
                     }
                 }
+                for reference in &mut area.references {
+                    if let PivotDim::Field(f) = reference.dim
+                        && let Some(now) = now_of(f)
+                    {
+                        reference.dim = PivotDim::Field(now);
+                    }
+                }
                 true
             })
         });
+    }
+
+    /// Where each field of `before` is among this table's fields, by its
+    /// name (the second of a name where the second was): `None` for one
+    /// taken away.
+    pub(super) fn field_places(&self, before: &Self) -> Vec<Option<usize>> {
+        let mut taken = vec![false; self.fields.len()];
+        before
+            .fields
+            .iter()
+            .map(|f| {
+                let at = (0..self.fields.len())
+                    .find(|i| !taken[*i] && self.fields[*i].name == f.name)?;
+                taken[at] = true;
+                Some(at)
+            })
+            .collect()
     }
 
     /// The cells of the table an area selects, as laid out by zcel's last

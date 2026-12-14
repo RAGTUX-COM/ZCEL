@@ -320,9 +320,10 @@ impl Book {
     /// in a new field above it, named for it ("City2"), where every
     /// other item is under its own name. Items of a field so grouped go
     /// into a further group of the field above ("Group2"), any group
-    /// they were in coming apart first. Items of the topmost field,
-    /// groups among them, go into a group in a new field above that
-    /// ("City3"). Fewer than two items cannot be grouped.
+    /// they were in coming apart first, the fields higher up left as they
+    /// were. Items of the topmost field, groups among them, go into a
+    /// group in a new field above that ("City3"). Fewer than two items
+    /// cannot be grouped.
     pub fn group_pivot_items(
         &mut self,
         index: usize,
@@ -350,7 +351,6 @@ impl Book {
         {
             return Err(CANNOT_GROUP.to_owned());
         }
-        let top = hand.chain[hand.chain.len() - 1];
         let levels: Vec<Vec<String>> = hand
             .chain
             .iter()
@@ -361,42 +361,45 @@ impl Book {
         let picked_base: Vec<bool> = (0..hand.base_items.len())
             .map(|b| picks.iter().any(|(f, item)| level(*f)[b] == *item))
             .collect();
-        // The level whose items are put together: the topmost field's
-        // when one of its labels is picked, making a field above it;
-        // otherwise the items of the field under the topmost, which
-        // takes one more group.
-        let above = picks.iter().any(|(f, _)| *f == top);
-        // Excel puts the group in the field above the labels', and goes
-        // up a field more while neither that field nor the next splits a
-        // group (an item of it holds values picked and values not). Under
-        // three fields or more that can stop short of the topmost, where
-        // Excel takes groups apart in a field between, and fields above
-        // keep groups whose items it moved (Lyon and Oslo picked under
-        // City2's Group1 of Lyon and Nice, grouped with Kiel in City3):
-        // not done here (`docs/limitations.md`).
-        let splits = |k: usize| {
-            let at = &levels[k];
+        // Excel puts the group in the field above the labels' (with labels
+        // of several fields, the highest of them), any group of that field
+        // holding an item picked coming apart, and leaves the fields above
+        // it grouping each value as they did; labels of the topmost field
+        // make a field above it. Labels that are each an item on its own
+        // (holding only the item of its name under it) stand for those
+        // items, a field lower. With labels of several fields, one such of
+        // the highest, or a lower label whose item there holds values not
+        // picked, Excel cannot group. Probed over COM across some 70
+        // selections under two and three fields (`pivot-hand-levels*.xlsx`
+        // from `make-pivot-hand-groups.ps1` keep three of them).
+        let top_at = hand.chain.len() - 1;
+        let place = |f: usize| hand.chain.iter().position(|c| *c == f).unwrap_or(0);
+        let mut at = picks.iter().map(|(f, _)| place(*f)).max().unwrap_or(0);
+        let one_field = picks.iter().all(|(f, _)| place(*f) == at);
+        if at > 0 {
+            let alone = picks
+                .iter()
+                .filter(|(f, _)| place(*f) == at)
+                .map(|(f, item)| !hand.is_group(pivot, *f, hand.chain[at - 1], item))
+                .collect::<Vec<bool>>();
+            if one_field && alone.iter().all(|a| *a) {
+                at -= 1;
+            } else if !one_field && alone.iter().any(|a| *a) {
+                return Err(CANNOT_GROUP.to_owned());
+            }
+        }
+        let above = at == top_at;
+        let below = hand.chain[at];
+        let top = if above { below } else { hand.chain[at + 1] };
+        // Each item of `below` holds values all picked or none.
+        let split = {
+            let at = level(below);
             (0..at.len())
                 .any(|b| !picked_base[b] && (0..at.len()).any(|p| picked_base[p] && at[p] == at[b]))
         };
-        let top_at = hand.chain.len() - 1;
-        let from = picks
-            .iter()
-            .filter_map(|(f, _)| hand.chain.iter().position(|c| c == f))
-            .min()
-            .unwrap_or(0);
-        let mut into = from + 1;
-        while into < top_at && !splits(into) && !splits(into + 1) {
-            into += 1;
-        }
-        if !above && into < top_at {
+        if split {
             return Err(CANNOT_GROUP.to_owned());
         }
-        let below = if above {
-            top
-        } else {
-            hand.chain[hand.chain.len() - 2]
-        };
         let under = level(below).clone();
         let picked: Vec<String> = distinct_in(
             (0..under.len())
@@ -406,6 +409,22 @@ impl Book {
         );
         if picked.len() < 2 {
             return Err(CANNOT_GROUP.to_owned());
+        }
+        // Items that are a group already, and only they: Excel leaves the
+        // table be, or with labels of several fields cannot group.
+        if !above {
+            let over = level(top);
+            let same = (0..over.len()).find(|b| picked_base[*b]).is_some_and(|p| {
+                hand.is_group(pivot, top, below, &over[p])
+                    && (0..over.len()).all(|b| (over[b] == over[p]) == picked_base[b])
+            });
+            if same {
+                return if one_field {
+                    Ok(())
+                } else {
+                    Err(CANNOT_GROUP.to_owned())
+                };
+            }
         }
         let mut pivot = pivot.clone();
         // The groups name the values by where the cache lists them.
@@ -1004,39 +1023,37 @@ mod tests {
             )
         );
         // A group with an item beside it, and then items of the field
-        // under both: they go into the topmost field.
+        // under both: they go into a group of the field above theirs,
+        // City3 left grouping each city as it did (Excel's probe of the
+        // same).
         let (mut book, _, index) = self::book();
         book.group_pivot_items(index, &picks(1, &["Lyon", "Nice"]))
             .unwrap();
         book.group_pivot_items(index, &picks(3, &["Group1", "Kiel"]))
             .unwrap();
-        assert_eq!(
-            groups(&book, index, 4),
-            (
-                names(&["Oslo", "Riga", "Bern", "Group2"]),
-                vec![0, 3, 3, 3, 1, 2]
-            )
+        let city3 = (
+            names(&["Oslo", "Riga", "Bern", "Group2"]),
+            vec![0, 3, 3, 3, 1, 2],
         );
+        assert_eq!(groups(&book, index, 4), city3);
         book.group_pivot_items(index, &picks(1, &["Oslo", "Riga"]))
             .unwrap();
         assert_eq!(
             groups(&book, index, 3),
             (
-                names(&["Oslo", "Kiel", "Riga", "Bern", "Group1"]),
-                vec![0, 1, 4, 4, 2, 3]
+                names(&["Kiel", "Bern", "Group1", "Group2"]),
+                vec![3, 0, 2, 2, 3, 1]
             )
         );
-        assert_eq!(
-            groups(&book, index, 4),
-            (names(&["Bern", "Group2", "Group1"]), vec![2, 1, 1, 1, 2, 0])
-        );
+        assert_eq!(groups(&book, index, 4), city3);
     }
 
     #[test]
-    fn under_three_fields_items_are_grouped_as_excel_did_or_refused() {
+    fn under_three_fields_items_are_grouped_in_the_field_above_theirs() {
         // City2 with Group1 (Lyon, Nice), City3 with Group2 (Group1,
         // Kiel), as Excel 365 made them; what it did next with each
-        // selection, read back over COM.
+        // selection, read back from its files (`pivot-hand-levels*.xlsx`
+        // and probes like them).
         let (mut setup, _, index) = book();
         setup
             .group_pivot_items(index, &picks(1, &["Lyon", "Nice"]))
@@ -1044,20 +1061,39 @@ mod tests {
         setup
             .group_pivot_items(index, &picks(3, &["Group1", "Kiel"]))
             .unwrap();
-        // Lyon and Oslo: Excel takes Group1 apart and groups them in
-        // City2, Nice left in Group2; Kiel and Oslo: Excel groups them in
-        // City2, Kiel leaving Group2. Not done here.
-        for picked in [["Lyon", "Oslo"], ["Kiel", "Oslo"]] {
+        let city3 = groups(&setup, index, 4);
+        // Cities go into a group of City2, a group one of them was in
+        // coming apart; City3 groups each city as it did, Oslo on its own
+        // and Kiel in Group2 though they share a group of City2 now.
+        for (picked, city2) in [
+            (
+                &["Lyon", "Oslo"][..],
+                (
+                    names(&["Kiel", "Riga", "Bern", "Nice", "Group1"]),
+                    vec![4, 0, 4, 3, 1, 2],
+                ),
+            ),
+            (
+                &["Kiel", "Oslo"],
+                (
+                    names(&["Riga", "Bern", "Group1", "Group2"]),
+                    vec![3, 3, 2, 2, 0, 1],
+                ),
+            ),
+            (
+                &["Lyon", "Nice", "Kiel", "Oslo"],
+                (names(&["Riga", "Bern", "Group1"]), vec![2, 2, 2, 2, 0, 1]),
+            ),
+        ] {
             let mut book = setup.clone();
-            assert_eq!(
-                book.group_pivot_items(index, &picks(1, &picked)),
-                Err(CANNOT_GROUP.to_owned()),
-                "{picked:?}"
-            );
-            assert_eq!(book.pivot_tables(), setup.pivot_tables());
+            book.group_pivot_items(index, &picks(1, picked)).unwrap();
+            assert_eq!(groups(&book, index, 3), city2, "{picked:?}");
+            assert_eq!(groups(&book, index, 4), city3, "{picked:?}");
+            book.refresh_pivot(index).unwrap();
         }
-        // Group1 and Oslo: Group2 comes apart, Kiel on its own, and the
-        // new group is "Group2", not the name of Group1 it takes in.
+        // Group1 and Oslo of City2: Group2 comes apart, Kiel on its own,
+        // and the new group is "Group2", not the name of Group1 it takes
+        // in.
         let mut book = setup.clone();
         book.group_pivot_items(index, &picks(3, &["Group1", "Oslo"]))
             .unwrap();
@@ -1068,15 +1104,84 @@ mod tests {
                 vec![3, 2, 3, 3, 0, 1]
             )
         );
-        // Lyon, Nice, Kiel and Oslo, Group2 whole and Oslo: in City3.
+        // Labels each an item on its own stand for the items under them:
+        // Kiel and Oslo of City2 are grouped in City2, and Oslo, Riga and
+        // Bern of City3 in City3, not in a field above.
         let mut book = setup.clone();
-        book.group_pivot_items(index, &picks(1, &["Lyon", "Nice", "Kiel", "Oslo"]))
+        book.group_pivot_items(index, &picks(3, &["Kiel", "Oslo"]))
             .unwrap();
         assert_eq!(
-            groups(&book, index, 4),
-            (names(&["Riga", "Bern", "Group2"]), vec![2, 2, 2, 2, 0, 1])
+            groups(&book, index, 3),
+            (
+                names(&["Riga", "Bern", "Group1", "Group2"]),
+                vec![3, 3, 2, 2, 0, 1]
+            )
         );
-        book.refresh_pivot(index).unwrap();
+        let mut book = setup.clone();
+        book.group_pivot_items(index, &picks(4, &["Oslo", "Riga", "Bern"]))
+            .unwrap();
+        assert_eq!(book.pivot_tables()[index].fields.len(), 5);
+        assert_eq!(
+            groups(&book, index, 4),
+            (names(&["Group2", "Group1"]), vec![1, 0, 0, 0, 1, 1])
+        );
+        // Group2 and Oslo of City3 make City4.
+        let mut book = setup.clone();
+        book.group_pivot_items(index, &picks(4, &["Group2", "Oslo"]))
+            .unwrap();
+        assert_eq!(book.pivot_tables()[index].fields[5].name, "City4");
+        // Lyon and Nice of City, Group1 and Kiel of City2: a group already,
+        // the table left be.
+        for (field, picked) in [(1, ["Lyon", "Nice"]), (3, ["Group1", "Kiel"])] {
+            let mut book = setup.clone();
+            book.group_pivot_items(index, &picks(field, &picked))
+                .unwrap();
+            assert_eq!(book.pivot_tables(), setup.pivot_tables());
+        }
+        // Labels of several fields where the highest is an item on its
+        // own, or a lower one's item there holds others, or that are a
+        // group already: Excel cannot.
+        for picked in [
+            vec![(1, "Kiel".to_owned()), (3, "Oslo".to_owned())],
+            vec![(3, "Kiel".to_owned()), (4, "Oslo".to_owned())],
+            vec![(1, "Kiel".to_owned()), (3, "Group1".to_owned())],
+        ] {
+            let mut book = setup.clone();
+            assert_eq!(
+                book.group_pivot_items(index, &picked),
+                Err(CANNOT_GROUP.to_owned()),
+                "{picked:?}"
+            );
+            assert_eq!(book.pivot_tables(), setup.pivot_tables());
+        }
+        // Oslo of City and Group1 of City2 where Oslo is in a group of
+        // City2 with Bern: Excel cannot.
+        let (mut book, _, index) = self::book();
+        book.group_pivot_items(index, &picks(1, &["Lyon", "Nice"]))
+            .unwrap();
+        book.group_pivot_items(index, &picks(1, &["Oslo", "Bern"]))
+            .unwrap();
+        let before = book.pivot_tables().to_vec();
+        assert_eq!(
+            book.group_pivot_items(index, &[(1, "Oslo".to_owned()), (3, "Group1".to_owned())]),
+            Err(CANNOT_GROUP.to_owned())
+        );
+        assert_eq!(book.pivot_tables(), &before[..]);
+        // Under two fields too: Oslo and Bern of City2, each on its own,
+        // go into a group of City2 (Excel's probe of the same).
+        let (mut book, _, index) = self::book();
+        book.group_pivot_items(index, &picks(1, &["Lyon", "Nice"]))
+            .unwrap();
+        book.group_pivot_items(index, &picks(3, &["Oslo", "Bern"]))
+            .unwrap();
+        assert_eq!(book.pivot_tables()[index].fields.len(), 4);
+        assert_eq!(
+            groups(&book, index, 3),
+            (
+                names(&["Kiel", "Riga", "Group1", "Group2"]),
+                vec![3, 0, 2, 2, 1, 3]
+            )
+        );
     }
 
     #[test]

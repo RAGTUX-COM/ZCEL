@@ -176,6 +176,8 @@ fn area_xml(
 ) -> Option<String> {
     let (mut tag, _) = split_element(xml)?;
     if let Some(field) = area.field {
+        // Where the field is now: fields taken away move later ones down.
+        tag.set("field", field.to_string());
         match pivot.axis_of(field) {
             Some((axis, at)) => {
                 let name = match axis {
@@ -214,6 +216,7 @@ fn area_xml(
                     .map(|i| i.parse().ok())
                     .collect::<Option<_>>()?,
                 PivotDim::Field(f) => {
+                    t.set("field", f.to_string());
                     let list = items(f);
                     reference
                         .items

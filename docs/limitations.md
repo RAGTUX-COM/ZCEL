@@ -279,11 +279,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.
-- **Title bar.** zcel draws its own. On Windows a screen reader's press
-  on Restore does not restore the window (a click does; GPUI can only
-  maximize), and the snap layouts over Maximize rest on the hit test
-  Windows asks, which is answered, though the flyout itself was not
-  watched appearing. The macOS and Linux title bars were written from
+- **Title bar.** zcel draws its own. On Windows the snap layouts over
+  Maximize rest on the hit test Windows asks, which is answered, though
+  the flyout itself was not watched appearing. The window's top edge
+  resizes it within a few pixels of the top, across the caption buttons
+  too, but its top corners only at the window's very corner pixel (GPUI's
+  hit test); the side edges, outside the window, take their corners as
+  Windows does. A window opened with New Window opens where the first
+  one is, not cascaded below it. While a dialog or a question is open
+  the title bar does not drag the window or act on its buttons, as
+  Excel's does not; a click on it closes a dialog that closes on a click
+  outside it. The macOS and Linux title bars were written from
   GPUI's source and have not been run: on Linux the window has no
   shadow or rounded corners, and where the compositor keeps its own
   title bar the search box sits at the right end of the ribbon's tabs,
@@ -296,6 +302,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ribbon's tabs shown, File's menu and Ribbon Display Options hold (a
   contextual tab's only while it shows); it does not search the sheet (that is Find), the help or
   recent files, and it has no suggestions before something is typed.
+  Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
+  keep no history of their own, and the sheet's is not theirs.
 - **Views.** Page Layout and Page Break Preview are not built; their
   status bar buttons are shown disabled. Zoom goes from 25% to 400%
   (Excel: 10% to 400%). The status bar has no Accessibility item and no
@@ -475,8 +483,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the PivotTable Fields dialog,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; 88 tables Excel for Windows made are compared
-  cell for cell. The classic layout and external sources are shown and
+  and calculated items; the tables of 102 files Excel for Windows made
+  are compared cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. The dialog offers a field's first 40
   items. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
@@ -489,10 +497,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Two or more labels of a field that is already grouped by dates or in
   ranges are not grouped by hand on top of it, nor those of a field with
   calculated items, which Excel groups (each calculated item a group of
-  its own). Where items are grouped by hand three fields deep and the
-  labels selected would split a group of a field between the labels'
-  field and the topmost, Excel groups them in that field between and
-  zcel says "Cannot group that selection."
+  its own). Where two tables read one cache, a field added to it or
+  taken from it in one is put in the other as Excel does, but Change
+  Data Source on one changes the source of both (Excel gives that table
+  a cache of its own), and Refresh refreshes only the table it is on.
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming
@@ -542,10 +550,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   release builds are not Developer ID signed or notarised, so Gatekeeper
   warns when opening a downloaded copy. The icon is a placeholder.
 - **Windows.** The installer and `zcel.exe` are unsigned, so SmartScreen
-  warns on first run. Every file opens its own zcel process (no
-  single-instance hand-off), so the rich clipboard between those windows
-  carries text only. There is no arm64 build and no MSI for managed
-  deployment.
+  warns on first run. Files opened from Explorer go to the zcel already
+  running for the user, so their windows share one process; a zcel run as
+  administrator is a process of its own beside a normal one, as is one
+  started with `ZCEL_SINGLE_INSTANCE=0`, and the rich clipboard between
+  two processes carries text only. There is no arm64 build and no MSI for
+  managed deployment.
 - **Linux.** Builds are x86_64 only and need a glibc at least as new as
   Ubuntu 22.04's. zcel needs xkbcommon's X11 library and a Vulkan driver
   (`libxkbcommon-x11-0`, `libvulkan1`, `mesa-vulkan-drivers` on
