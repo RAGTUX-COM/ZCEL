@@ -221,6 +221,13 @@ impl Workbook {
             place(div(), at).child(button)
         });
         let levels: Vec<Div> = levels.collect();
+        let split_at = self.state.split().and_then(|split| {
+            let at = match axis {
+                Axis::Rows => split.y,
+                Axis::Cols => split.x,
+            };
+            (at > 0).then_some(header + at as f32)
+        });
         let mut clips = Vec::new();
         for (index, part) in self.outline_bands(axis).into_iter().enumerate() {
             let lines: Vec<u32> = part.lines.iter().map(|(line, _, _)| *line).collect();
@@ -276,7 +283,30 @@ impl Workbook {
             let shapes: Vec<AnyElement> = shapes.collect();
             clips.push(place(div(), clip).overflow_hidden().children(shapes));
         }
-        band.children(levels).children(clips)
+        band.children(levels)
+            .children(clips)
+            .children(self.frozen_line_over(axis, header, bar))
+            .children(split_at.map(|at| Self::split_bar(axis == Axis::Cols, at, cx)))
+    }
+
+    /// The line under the frozen rows, or right of the frozen columns,
+    /// across their outline bar, as Excel runs it.
+    fn frozen_line_over(&self, axis: Axis, header: f32, bar: OutlineBar) -> Option<Div> {
+        let s = &self.state;
+        let (count, end, view) = match axis {
+            Axis::Rows => (s.frozen().rows, s.frozen_height(), s.viewport_height()),
+            Axis::Cols => (s.frozen().cols, s.frozen_width(), s.viewport_width()),
+        };
+        if count == 0 || end >= view {
+            return None;
+        }
+        let at = px(header + end - bar.hairline);
+        let (thin, across) = (px(bar.hairline), px(bar.thickness()));
+        let line = div().absolute().bg(colors::grid_freeze_line());
+        Some(match axis {
+            Axis::Rows => line.left_0().top(at).w(across).h(thin),
+            Axis::Cols => line.top_0().left(at).h(across).w(thin),
+        })
     }
 
     /// `grid`, the sheet's grid or its panes, with the outline bars the

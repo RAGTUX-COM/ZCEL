@@ -18,7 +18,7 @@
 //! Excel lays a sheet out) and not an undo step.
 
 use zcel_core::print::Geometry;
-use zcel_core::{CellRef, MAX_COLS, MAX_ROWS, PaneId, PaneSplit, SheetId};
+use zcel_core::{Axis, CellRef, MAX_COLS, MAX_ROWS, PaneId, PaneSplit, SheetId};
 
 use super::{GridState, MIN_COL_WIDTH, MIN_ROW_H};
 
@@ -31,6 +31,11 @@ const SNAP: f32 = 12.;
 /// view's edge).
 const HEADING_X_TWIPS: f32 = 390.;
 const HEADING_Y_TWIPS: f32 = 300.;
+/// The outline bar's share of the same, in pixels at 96 to the inch: a
+/// square for each level and the margins. Excel wrote 77.7 for four
+/// levels and 58.9 for three on a screen at 175 %.
+const OUTLINE_LEVEL_PX: f32 = 19.;
+const OUTLINE_MARGINS_PX: f32 = 2.;
 
 /// Where a view is split, in whole pixels from the cell area's top-left
 /// corner, and where each band of panes is scrolled to. `x` is the width
@@ -336,6 +341,23 @@ impl GridState {
 
     // ---- Files ---------------------------------------------------------
 
+    /// How far the headings and the outline bar push the cells from the
+    /// view's edge, as a file counts it in a split's place: across (past
+    /// the rows' bar and headings) or down.
+    fn heading_twips(&self, sheet: SheetId, across: bool) -> f32 {
+        let (axis, heading) = if across {
+            (Axis::Rows, HEADING_X_TWIPS)
+        } else {
+            (Axis::Cols, HEADING_Y_TWIPS)
+        };
+        let depth = self.book.outline_depth(sheet, axis);
+        if depth == 0 || !self.book.show_outline_symbols(sheet) {
+            return heading;
+        }
+        let bar = f32::from(depth + 1) * OUTLINE_LEVEL_PX + OUTLINE_MARGINS_PX;
+        heading + bar * 0.75 * 20.
+    }
+
     /// A split as a file stores it for `sheet`: bars measured as Excel lays
     /// the sheet out, from the view's edge headings included, in twentieths
     /// of a point.
@@ -343,13 +365,13 @@ impl GridState {
         let geo = Geometry::WINDOWS;
         let x = if s.x > 0 {
             let px = self.excel_span(sheet, s.cols[0], s.x as f32, false, &geo);
-            (px * 0.75 * 20. + HEADING_X_TWIPS).round() as u32
+            (px * 0.75 * 20. + self.heading_twips(sheet, true)).round() as u32
         } else {
             0
         };
         let y = if s.y > 0 {
             let points = self.excel_span(sheet, s.rows[0], s.y as f32, true, &geo);
-            (points * 20. + HEADING_Y_TWIPS).round() as u32
+            (points * 20. + self.heading_twips(sheet, false)).round() as u32
         } else {
             0
         };
@@ -375,13 +397,13 @@ impl GridState {
     ) -> Option<Split> {
         let geo = Geometry::WINDOWS;
         let x = if file.x > 0 {
-            let excel_px = ((file.x as f32 - HEADING_X_TWIPS) / 20. / 0.75).max(0.);
+            let excel_px = ((file.x as f32 - self.heading_twips(sheet, true)) / 20. / 0.75).max(0.);
             self.zcel_span(sheet, file.top_left.col, excel_px, false, &geo)
         } else {
             0.
         };
         let y = if file.y > 0 {
-            let points = ((file.y as f32 - HEADING_Y_TWIPS) / 20.).max(0.);
+            let points = ((file.y as f32 - self.heading_twips(sheet, false)) / 20.).max(0.);
             self.zcel_span(sheet, file.top_left.row, points, true, &geo)
         } else {
             0.
@@ -634,5 +656,29 @@ mod tests {
         again.set_digit_width(11.);
         again.set_viewport(20. * DEFAULT_ROW_H, 10. * 96.);
         assert!(again.split().is_some());
+    }
+
+    #[test]
+    fn a_files_split_counts_the_outline_bars() {
+        let mut s = state();
+        s.select(at("C5"), false);
+        s.split_view();
+        let (sheet, split) = (s.sheet(), s.split().unwrap());
+        let plain = s.split_to_file(sheet, &split, PaneId::BottomRight);
+        for rows in [1..=8, 2..=5, 3..=4] {
+            s.book.group_lines(sheet, Axis::Rows, rows).unwrap();
+        }
+        for cols in [1..=4, 2..=3] {
+            s.book.group_lines(sheet, Axis::Cols, cols).unwrap();
+        }
+        let file = s.split_to_file(sheet, &split, PaneId::BottomRight);
+        // The rows' bar has four squares and the columns' three: Excel
+        // put 1166 and 883 twentieths of a point more.
+        assert_eq!((file.x - plain.x, file.y - plain.y), (1170, 885));
+        let back = s.split_from_file(sheet, &file, at("C5")).unwrap();
+        assert_eq!(back, split);
+        s.book.set_show_outline_symbols(sheet, false);
+        let hidden = s.split_to_file(sheet, &split, PaneId::BottomRight);
+        assert_eq!(hidden, plain);
     }
 }

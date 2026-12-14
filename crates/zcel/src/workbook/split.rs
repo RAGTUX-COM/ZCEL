@@ -109,56 +109,59 @@ impl Workbook {
 
     /// The bars between the panes, across the headers too.
     fn split_bars(&self, split: Split, cx: &mut Context<Self>) -> Vec<Div> {
-        let mut bars = Vec::new();
-        for down in [true, false] {
-            let at = if down { split.x } else { split.y };
-            if at == 0 {
-                continue;
-            }
-            let bar = div()
-                .absolute()
-                .bg(colors::grid_freeze_line())
-                .border_color(colors::stroke1())
-                .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.drag = Drag::Split { down };
-                        cx.notify();
-                    }),
-                )
-                // The bar stays under the pointer, and an occluding element
-                // keeps the root's move and release from it: forward them.
-                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                    this.drag_split(event, window, cx);
-                }))
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                        this.drag = Drag::None;
-                        cx.notify();
-                    }),
-                );
-            bars.push(if down {
-                bar.top_0()
-                    .left(px(self.state.header_width() + at as f32))
-                    .w(px(SPLIT_BAR))
-                    .h_full()
-                    .border_l_1()
-                    .border_r_1()
-                    .cursor(CursorStyle::ResizeLeftRight)
-            } else {
-                bar.left_0()
-                    .top(px(self.state.header_height() + at as f32))
-                    .h(px(SPLIT_BAR))
-                    .w_full()
-                    .border_t_1()
-                    .border_b_1()
-                    .cursor(CursorStyle::ResizeUpDown)
-            });
+        let (header_w, header_h) = self.header_size();
+        [(true, split.x, header_w), (false, split.y, header_h)]
+            .into_iter()
+            .filter(|(_, at, _)| *at > 0)
+            .map(|(down, at, header)| Self::split_bar(down, header + at as f32, cx))
+            .collect()
+    }
+
+    /// One bar of a split, running `down` or across, `at` from the edge
+    /// of what it is drawn in.
+    pub(super) fn split_bar(down: bool, at: f32, cx: &mut Context<Self>) -> Div {
+        let bar = div()
+            .absolute()
+            .bg(colors::grid_freeze_line())
+            .border_color(colors::stroke1())
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.drag = Drag::Split { down };
+                    cx.notify();
+                }),
+            )
+            // The bar stays under the pointer, and an occluding element
+            // keeps the root's move and release from it: forward them.
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.drag = Drag::None;
+                    cx.notify();
+                }),
+            );
+        if down {
+            bar.top_0()
+                .left(px(at))
+                .w(px(SPLIT_BAR))
+                .h_full()
+                .border_l_1()
+                .border_r_1()
+                .cursor(CursorStyle::ResizeLeftRight)
+        } else {
+            bar.left_0()
+                .top(px(at))
+                .h(px(SPLIT_BAR))
+                .w_full()
+                .border_t_1()
+                .border_b_1()
+                .cursor(CursorStyle::ResizeUpDown)
         }
-        bars
     }
 
     /// The pointer moving with a split bar held: the bar follows it.
