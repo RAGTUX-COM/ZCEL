@@ -1890,9 +1890,7 @@ it differs from or adds to the above:
 - **Contrast themes.** The colours come from the theme; the card,
   which a shadow tells from the window elsewhere, has an outline.
 - **Contextual tabs.** They are drawn when `content::tabs_for` yields
-  them, and the selection falls back to Home when the selected one
-  goes. R6's rules (`ribbon/tabs.rs`) are not built; the selected tab
-  is `RibbonUi::tab`.
+  them; the rules are under "Contextual tabs, as built".
 - **Display modes.** The mode is each window's, saved under `ribbon` in
   the settings and adopted by the other open windows. Full-screen mode
   also makes the window full screen. With the band over the grid, a
@@ -1907,6 +1905,125 @@ it differs from or adds to the above:
   button and the slack), where `fold`'s tests put it at about 593.
 - **For pictures.** `ZCEL_RIBBON_TAB=<tab id>` starts on a tab
   (debugging only, like `ZCEL_PAGE_SETUP`).
+
+R6, R7 and R9 are done (2026-12-14), with the leftovers of R5. As
+built:
+
+### Contextual tabs, as built
+
+`ribbon/tabs.rs` holds the selected tab (`Tabs`), free of GPUI;
+`RibbonUi::tabs` is the window's. Each frame `render_ribbon` gives it
+the selection's contexts and `Facts::objects`, the counts of tables,
+PivotTables, charts, pictures and the sheet's sparkline groups. The
+rules were tried in Excel 365 for Windows on its own instance, with
+`Range.Select` and `Shape.Select` through COM, with real clicks, and
+with the Insert tab's buttons through UI Automation:
+
+| What happens | Excel | zcel |
+| --- | --- | --- |
+| The selection enters a table, PivotTable, chart, picture or sparkline | Its tabs are offered; the selected tab stays (from Home and from Data) | The same |
+| The selected contextual tab's context goes | Home is selected, also when Data or Insert was selected before the contextual tab. (Excel does this a moment after the selection changes.) | The same, in the same frame |
+| The selection comes back | The tab is offered; Home stays | The same |
+| Another context replaces it (Table Design selected, then a chart is selected) | Home | The same |
+| The context stays while another comes or goes (Table Design selected, then a sparkline's cell inside the table; PivotTable Analyze or Design selected, then another PivotTable) | The contextual tab stays | The same |
+| A main tab chosen while in the context | Stays through leaving and coming back | The same |
+| Insert > Table, Recommended Charts, PivotTable, Sparklines > Line, each confirmed | Table Design, Chart Design, PivotTable Analyze, Sparkline selected | The first tab of the context is selected when a frame finds more of that kind than the frame before and the selection in its context. So it also happens when the thing is made another way (Ctrl+T, a paste, Undo of a deletion) |
+| A picture inserted | Not tried through Excel's file dialog | Picture Format, by the same rule |
+| A double click on a chart or picture | Chart Design, Picture Format (and Excel's Format pane opens) | The same tab (`ribbon_opened_drawing`); a chart's dialog opens as before |
+| A double click in a table, on a sparkline's cell, in a PivotTable | The cell is edited or the PivotTable's detail asked for; the tab stays | The same |
+| Which tabs | Table: Table Design. PivotTable: PivotTable Analyze, Design. Chart: Chart Design, Format. Picture: Picture Format. Sparkline: Sparkline. A sparkline's cell in a table: Table Design and Sparkline. A chart selected while the active cell is in a table: the chart's only | The same, from `Facts::contexts` |
+
+The label of a contextual tab is in the brand colour. Excel puts the
+tabs of a context under a group named "Table Tools", "Chart Tools" and
+so on in UI Automation; zcel's are plain tabs of the tab list.
+`ZCEL_RIBBON_CONTEXTS=table,pivot,chart,picture,sparkline` shows
+contextual tabs without a selection, for pictures and the walk below.
+
+### Keyboard and screen readers, as built
+
+Every tab of a debug build was walked over UI Automation by script
+(`tools/excel_ribbon/walk_zcel.ps1`, one row an element: control type,
+name, enabled, focusable, access key, accelerator, help text and
+patterns) and compared with the same walk of Excel's ribbon at 2,000 px
+(`tools/excel_ribbon/compare.py`), control by control under each
+group's name. Of the controls zcel draws, 266 have Excel's kind and
+name on the 14 tabs; the 172 only Excel has are the groups and controls
+the mapping table leaves out. The differences, by control type:
+
+| Control | Excel | zcel | Kept or changed |
+| --- | --- | --- | --- |
+| Tab list | Tab "Ribbon Tabs", tab items with SelectionItem | The same | Same |
+| Contextual tab | A tab item under a group "Table Tools", "Chart Tools", ... | A tab item of the tab list | Kept: the group is the coloured band Excel no longer draws |
+| File | Button "File Tab", Invoke | Button "File Tab", ExpandCollapse | Kept until the backstage: it opens a menu |
+| Band | Pane "Lower Ribbon", then a group named after the tab | Pane named after the tab | Kept |
+| Group | Group with the group's name | The same | Same |
+| Button | Button, Invoke | The same | Same |
+| Toggle button | Button, Toggle | The same. A toggle zcel lacks said nothing of its state and read as a plain button | Changed: it reads off |
+| Split button | SplitButton, Invoke and ExpandCollapse, holding a button named for what it runs and a menu item "More Options" | Group with the control's name, holding the button and a button "More Options" with ExpandCollapse | Kept: accesskit has no split button role |
+| Dropdown | MenuItem or Button, ExpandCollapse | Button, ExpandCollapse | Kept |
+| Combo box | ComboBox with ExpandCollapse and Value, holding an Edit and a button "Open" | ComboBox with ExpandCollapse and Value; the value is the typed text while it is edited | Kept |
+| Spin box (Page Layout's Scale) | Spinner | ComboBox, disabled | zcel lacks the command |
+| Check box | CheckBox, Toggle. Sheet Options' four are "View" and "Print" under groups "Gridlines" and "Headings" | CheckBox, Toggle; the four are "Gridlines View", "Gridlines Print", "Headings View", "Headings Print" | Kept: the name says it without the group |
+| Gallery | Group with the gallery's name, holding a data grid of list items (SelectionItem, Invoke) and a button with the name that opens it | List with the gallery's name, holding list items for the styles shown (SelectionItem, their place of how many) and the button | Changed: the button was "More" and has the gallery's name |
+| Launcher | Button named for its dialog ("Office Clipboard...") | The same name without the dots | Kept |
+| Ribbon Display Options | Menu item beside the band | Button with ExpandCollapse inside the band's pane | Kept |
+| Disabled control | IsEnabled false | The same. Its description says "Not available in zcel yet." where zcel lacks the command | zcel's own |
+| Access key | "Alt, H, 1" | Set on every part in zcel's tree and not passed on by accesskit 0.34 | accesskit's |
+| Accelerator | "Ctrl+B" | The same limit | accesskit's |
+| Keyboard focusable | True on each control | False: the window keeps one focus and names the part with the keys as the focused element | Kept |
+| Help text | Empty | Empty (the description goes to UIA's FullDescription) | Same |
+
+Where the two walks differ on a control's enabled state, zcel lacks
+the command (Format Painter, the vertical alignments) or the walk had
+no table, chart or sparkline selected behind the forced contextual
+tabs.
+
+By keyboard: File, the tabs, each control, each launcher, Ribbon
+Display Options and the Quick Access buttons are stops or have a
+KeyTip. A split button is one stop: Enter or Space runs its main half
+and Down opens its menu. A combo box is one stop: Enter edits it and
+Down opens its list. A gallery is one stop that
+opens the whole gallery, where the arrows choose; the styles shown in
+the band are pressed with the pointer or a screen reader's action. With
+only the tabs shown, a tab's commands come over the grid and are walked
+the same way; a folded group's popup keeps the keys among its controls
+until Escape. After a command the grid has the keyboard again (tests:
+`the_keyboard_reaches_every_part_of_the_ribbon` and the KeyTip tests).
+
+### The leftovers of R5, as built
+
+- **Typing in the boxes.** A press on the Font, Font Size or Number
+  Format box edits its text (`ribbon_type`; the arrow part opens the
+  list as before). The text is a `TextBuffer` drawn by `text_input.rs`
+  as `TextTarget::Ribbon`, so the caret, selection, clipboard and the
+  input method are the dialogs'. The Font box completes the first font
+  name that begins with what was typed, the completion selected, as
+  Excel does (`ribbon/typing.rs`); Enter applies and gives the grid the
+  keyboard, Escape puts the old text back. A size is 1 to 409 in
+  halves; anything else is refused and the box keeps the keyboard. The
+  Number Format box takes a format's name from its list or a format
+  code.
+- **The last colour.** Font Color, Fill Color and Borders run what was
+  last chosen from their menus (`RibbonUi::last`, per window, not
+  saved), and the colour's bar under the icon shows it.
+- **Scroll arrows.** When the folded groups are wider than the band,
+  an arrow at each end that has more scrolls by most of a band, and
+  moving with the keyboard brings the part with the keys into view
+  (`Frame::scroll`, `reveal`).
+- **Gallery previews.** Table Design's Quick Styles and Sparkline's
+  Style show the row of styles that holds the one in use, drawn by the
+  functions their dialogs draw with (`table_style_swatch`,
+  `sparkline_style_bars`); a press applies one, and the arrow opens the
+  whole gallery. Cell Styles and the chart styles stay a
+  button: zcel has no gallery of those to draw from.
+- **Sizes.** `controls.rs` has `split_button_sized`,
+  `check_mark_sized` and `combo_box_sized` beside the functions the
+  dialogs call; the ribbon passes Excel's 15 px arrow half (24 alone in
+  its column), 13 px combo arrow and 13 px check box.
+- **Icons.** Twenty-five controls that showed two letters show a
+  Fluent stand-in ("Stand-ins until those are made" above).
+- **File.** `Workbook::open_file` and `file_is_open` are all the File
+  tab, its KeyTip and Alt+F call; the backstage replaces those two.
 
 R1 and R2 are independent of each other and of everything else. R3 and
 R2 do not share files. R6 and R7 share only `ribbon_view.rs`, in
@@ -1974,10 +2091,8 @@ widths are what zcel compares against at 100% too, within rounding.
 - The launchers of Page Setup and Scale to Fit have the same KeyTip in
   Excel (S P). The content keeps both; R7 decides which one the key
   runs (the first, as the content's test notes).
-- Behaviour read from Excel's documentation and not tried here: which
-  controls Excel disables while a cell is being edited, the switch to
-  Table Design or Chart Design after an insertion, and the return to the
-  previous tab when a contextual tab goes.
+- Inserting a picture through Excel's file dialog was not tried, so
+  that Excel then selects Picture Format is assumed.
 - The accesskit Windows adapter in use (0.34) does not pass a node's
   access key or keyboard shortcut to UI Automation; that it does not was
   read from its source, not tried.
