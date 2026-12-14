@@ -154,6 +154,7 @@ de	SHEETS	TABELLEN		BLÄTTER	Excel's name, by hand
 de	SWITCH	SCHALTER		ERSTERWERT	Excel's name, by hand
 de	TEXTJOIN	VERBINDEN		TEXTVERKETTEN	Excel's name, by hand
 de	UNIQUE	EINZIGARTIG		EINDEUTIG	Excel's name, by hand
+es	#SPILL!	#¡DESBORDAMIENTO!	#DESBORDAMIENTO!	#DESBORDAMIENTO!	Microsoft's taken
 fi	ARABIC	ARABIC	ARABIA	ARABIA	LibreOffice keeps the English name
 fi	BASE	KANTA	PERUS	PERUS	Microsoft's taken
 fi	BINOM.DIST.RANGE		BINOMI.JAKAUMA.ALUE	BINOMI.JAKAUMA.ALUE	LibreOffice keeps the English name
@@ -174,6 +175,10 @@ fi	LOGNORM.DIST	LOGNORM_JAKAUMA		LOGNORM.DIST	LibreOffice's is not a name Excel 
 fi	NORM.S.DIST	NORM_JAKAUMA.NORMIT		NORM.S.DIST	LibreOffice's is not a name Excel could have
 fi	NORM.S.INV	NORM_JAKAUMA.KÄÄNT		NORM.S.INV	LibreOffice's is not a name Excel could have
 fi	TIMEVALUE	AIKA_ARVO		TIMEVALUE	LibreOffice's is not a name Excel could have
+fr	#NAME?	#NOM ?	#NOM?	#NOM?	Microsoft's taken
+fr	#NULL!	#NULL !	#NUL!	#NUL!	Microsoft's taken
+fr	#NUM!	#NUM !	#NOMBRE!	#NOMBRE!	Microsoft's taken
+fr	#VALUE!	#VALEUR !	#VALEUR!	#VALEUR!	Microsoft's taken
 fr	HSTACK	ASSEMBH		ASSEMB.H	Excel's name, by hand
 fr	IFNA	SINA		SI.NON.DISP	Excel's name, by hand
 fr	MAXIFS	MAX.SI		MAX.SI.ENS	Excel's name, by hand
@@ -281,6 +286,8 @@ hu	YEARFRAC	YEARFRAC	TÖRTÉV	TÖRTÉV	LibreOffice keeps the English name
 hu	YIELD	YIELD	HOZAM	HOZAM	LibreOffice keeps the English name
 hu	YIELDDISC	YIELDDISC	HOZAM.LESZÁM	HOZAM.LESZÁM	LibreOffice keeps the English name
 hu	YIELDMAT	YIELDMAT	HOZAM.LEJÁRAT	HOZAM.LEJÁRAT	LibreOffice keeps the English name
+nb	#N/A	#IT	#I/T	#I/T	Microsoft's taken
+nb	#SPILL!	#SØLE!	#OVERFLYT!	#OVERFLYT!	Microsoft's taken
 nb	BETA.DIST	BETA.FORDELING	BETA.FORDELING.N	BETA.FORDELING.N	Microsoft's taken
 nb	BETADIST	BETAFORDELING	BETA.FORDELING	BETA.FORDELING	Microsoft's taken
 nb	BETAINV	BETAINV	INVERS.BETA.FORDELING	INVERS.BETA.FORDELING	LibreOffice keeps the English name
@@ -325,6 +332,8 @@ nb	STDEV.P	STDAV.p	STDAV.P	STDAV.P	Microsoft's taken
 nb	SUMIF	SUMMER.HVIS	SUMMERHVIS	SUMMERHVIS	Microsoft's taken
 nb	SWITCH	SWITCH	BRYTER	BRYTER	LibreOffice keeps the English name
 nb	TBILLEQ	TBILLQ	TBILLEKV	TBILLEKV	Microsoft's taken
+nl	#DIV/0!	#DELING.DOOR.0!	#DEEL/0!	#DEEL/0!	Microsoft's taken
+pl	#N/A	#N/D	#N/D!	#N/D!	Microsoft's taken
 pl	AND	I	ORAZ	ORAZ	Microsoft's taken
 pl	BINOM.DIST.RANGE		ROZKŁ.DWUM.ZAKRES	ROZKŁ.DWUM.ZAKRES	LibreOffice keeps the English name
 pl	BITLSHIFT	BITREJL	BIT.PRZESUNIĘCIE.W.LEWO	BIT.PRZESUNIĘCIE.W.LEWO	Microsoft's taken
@@ -353,6 +362,8 @@ pl	SHEETS	LICZBA.ARKUSZY	ARKUSZE	ARKUSZE	Microsoft's taken
 pl	SKEW.P		SKOŚNOŚĆ.P	SKOŚNOŚĆ.P	LibreOffice keeps the English name
 pl	TRIMRANGE		PRZYTNIJZAKRES	PRZYTNIJZAKRES	LibreOffice keeps the English name
 pl	VALUETOTEXT		WARTOŚĆ.NA.TEKST	WARTOŚĆ.NA.TEKST	LibreOffice keeps the English name
+pt-BR	#N/A	#N/DISP	#N/D	#N/D	Microsoft's taken
+pt-BR	#SPILL!	#DERRAME!	#DESPEJAR!	#DESPEJAR!	Microsoft's taken
 ru	ARRAYTOTEXT		МАССИВВТЕКСТ	МАССИВВТЕКСТ	LibreOffice keeps the English name
 ru	BINOM.DIST.RANGE		БИНОМ.РАСП.ДИАП	БИНОМ.РАСП.ДИАП	LibreOffice keeps the English name
 ru	COLUMNS	ЧСТОЛБ	ЧИСЛСТОЛБ	ЧИСЛСТОЛБ	Microsoft's taken
@@ -400,6 +411,8 @@ ru	TRIMRANGE		УРЕЗДИАПАЗОН	УРЕЗДИАПАЗОН	LibreOffice keep
 ru	VALUE	ЗНАЧ	ЗНАЧЕН	ЗНАЧЕН	Microsoft's taken
 ru	VALUETOTEXT		ЗНАЧЕНИЕВТЕКСТ	ЗНАЧЕНИЕВТЕКСТ	LibreOffice keeps the English name
 ru	VARPA	ДИСПГА	ДИСПРА	ДИСПРА	Microsoft's taken
+sv	#N/A	#SAKNAS	#SAKNAS!	#SAKNAS!	Microsoft's taken
+sv	#VALUE!	#VÄRDE!	#VÄRDEFEL!	#VÄRDEFEL!	Microsoft's taken
 sv	BIN2HEX	BIN.TIll.HEX		BIN2HEX	LibreOffice's is not a name Excel could have
 sv	CONCAT	SAMMANFOGA_EXCEL		CONCAT	LibreOffice's is not a name Excel could have
 sv	FALSE	FALSE	FALSKT	FALSKT	LibreOffice keeps the English name
@@ -417,6 +430,7 @@ sv	TRUE	TRUE	SANT	SANT	LibreOffice keeps the English name
 sv	UNICHAR	UNICHAR	UNITECKENKOD	UNITECKENKOD	LibreOffice keeps the English name
 sv	VALUETOTEXT		VÄRDETILLTEXT	VÄRDETILLTEXT	LibreOffice keeps the English name
 sv	XLOOKUP	LETAMATRIS	XLETAUPP	XLETAUPP	Microsoft's taken
+tr	#DIV/0!	#BÖLÜ/0!	#SAYI/0!	#SAYI/0!	Microsoft's taken
 tr	AGGREGATE	BİRİKİM	TOPLAMA	TOPLAMA	Microsoft's taken
 tr	ARABIC	ARAPÇA	ARAP	ARAP	Microsoft's taken
 tr	ARRAYTOTEXT		DİZİMETİN	DİZİMETİN	LibreOffice keeps the English name

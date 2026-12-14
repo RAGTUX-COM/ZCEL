@@ -220,7 +220,12 @@ fn turkish() {
         "INDEX(A1:B2,1,2)&COUNTIF(A:A,\">0,5\")",
         "İNDİS(A1:B2;1;2)&EĞERSAY(A:A;\">0,5\")",
     );
-    check(TrTr, "AND(TRUE,{1,2;3,4})", "VE(DOĞRU;{1\\2;3\\4})");
+    check(TrTr, "AND(TRUE,{1,2;3,4})", "VE(DOĞRU;{1;2\\3;4})");
+    check(
+        TrTr,
+        "FVSCHEDULE(1,{0.09,0.11,0.1})",
+        "GDPROGRAM(1;{0,09;0,11;0,1})",
+    );
     // Some Turkish names have `_` in them.
     check(
         TrTr,
@@ -243,7 +248,7 @@ fn turkish() {
             TrTr.array_column_separator(),
             TrTr.array_row_separator()
         ),
-        (',', ';', '\\', ';')
+        (',', ';', ';', '\\')
     );
 }
 
@@ -310,6 +315,29 @@ fn error_values_are_written_in_the_eight_newer_languages_as_microsoft_writes_the
         "IF(TRUE,#NULL!,#NULL!)"
     );
     assert_eq!(HuHu.delocalize("#NULL!+#NULLA!"), "#NULL!+#NULL!");
+}
+
+#[test]
+fn spill_and_getting_data_are_written_in_the_first_languages_as_microsoft_writes_them() {
+    const NEWER: &str = "#GETTING_DATA&#SPILL!&#CALC!";
+    let cases = [
+        (DeDe, "#DATEN_ABRUFEN&#ÜBERLAUF!&#CALC!"),
+        (FrFr, "#CHARGEMENT_DONNEES&#PROPAGATION!&#CALC!"),
+        (EsEs, "#OBTENIENDO_DATOS&#DESBORDAMIENTO!&#CALC!"),
+        (ItIt, "#ESTRAZIONE_DATI_IN_CORSO&#ESPANSIONE!&#CALC!"),
+        (NlNl, "#GEGEVENS_OPHALEN&#OVERLOPEN!&#BEREKENEN!"),
+        (PtPt, "#OBTER_DADOS&#TRANSPOSIÇÃO!&#CALC!"),
+        // Brazil's articles leave #GETTING_DATA in English.
+        (PtBr, "#GETTING_DATA&#DESPEJAR!&#CALC!"),
+    ];
+    for (locale, local) in cases {
+        check(locale, NEWER, local);
+        assert_eq!(
+            locale.delocalize(&lower(locale, local)).to_uppercase(),
+            NEWER
+        );
+    }
+    assert_eq!(DeDe.error_value(CellError::Spill), "#ÜBERLAUF!");
 }
 
 #[test]

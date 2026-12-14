@@ -83,20 +83,42 @@ const COMMA_BACKSLASH: Seps = Seps {
     rows: &[';'],
 };
 
+/// Turkish splits array columns by `;` and rows by `\`, as the examples
+/// of Microsoft's Turkish articles on array constants and FVSCHEDULE
+/// write them (`{1;2;3;4\5;6;7;8}`, `{0,09;0,11;0,1}`;
+/// `tools/formula_names/microsoft/arrays.tsv`).
+const COMMA_SEMICOLON: Seps = Seps {
+    decimal: ',',
+    list: ';',
+    cols: &[';'],
+    rows: &['\\'],
+};
+
 /// Error values as Excel writes them in a language: (invariant, local).
 type Errors = &'static [(&'static str, &'static str)];
 
+// All of these are from the table in Microsoft's article on ERROR.TYPE in
+// each language (#NULL! to #GETTING_DATA) and, for #SPILL! and #CALC!,
+// from the headings of Microsoft's articles on correcting them, taken
+// where the article's text uses the same value. Czech's ERROR.TYPE table
+// leaves #REF!, #NUM! and #N/A in English where those articles give them
+// in Czech, and the articles' are taken. Where LibreOffice's translations
+// differ, Microsoft's are taken (`tools/formula_names/disagreements.tsv`).
 const DE_ERRORS: Errors = &[
     ("#VALUE!", "#WERT!"),
     ("#REF!", "#BEZUG!"),
     ("#NUM!", "#ZAHL!"),
     ("#N/A", "#NV"),
+    ("#GETTING_DATA", "#DATEN_ABRUFEN"),
+    ("#SPILL!", "#ÜBERLAUF!"),
 ];
 const FR_ERRORS: Errors = &[
     ("#NULL!", "#NUL!"),
     ("#VALUE!", "#VALEUR!"),
     ("#NAME?", "#NOM?"),
     ("#NUM!", "#NOMBRE!"),
+    ("#GETTING_DATA", "#CHARGEMENT_DONNEES"),
+    ("#SPILL!", "#PROPAGATION!"),
 ];
 const ES_ERRORS: Errors = &[
     ("#NULL!", "#¡NULO!"),
@@ -105,6 +127,8 @@ const ES_ERRORS: Errors = &[
     ("#REF!", "#¡REF!"),
     ("#NAME?", "#¿NOMBRE?"),
     ("#NUM!", "#¡NUM!"),
+    ("#GETTING_DATA", "#OBTENIENDO_DATOS"),
+    ("#SPILL!", "#DESBORDAMIENTO!"),
 ];
 const IT_ERRORS: Errors = &[
     ("#NULL!", "#NULLO!"),
@@ -112,6 +136,8 @@ const IT_ERRORS: Errors = &[
     ("#REF!", "#RIF!"),
     ("#NAME?", "#NOME?"),
     ("#N/A", "#N/D"),
+    ("#GETTING_DATA", "#ESTRAZIONE_DATI_IN_CORSO"),
+    ("#SPILL!", "#ESPANSIONE!"),
 ];
 const NL_ERRORS: Errors = &[
     ("#NULL!", "#LEEG!"),
@@ -121,6 +147,9 @@ const NL_ERRORS: Errors = &[
     ("#NAME?", "#NAAM?"),
     ("#NUM!", "#GETAL!"),
     ("#N/A", "#N/B"),
+    ("#GETTING_DATA", "#GEGEVENS_OPHALEN"),
+    ("#SPILL!", "#OVERLOPEN!"),
+    ("#CALC!", "#BEREKENEN!"),
 ];
 const PT_ERRORS: Errors = &[
     ("#NULL!", "#NULO!"),
@@ -128,15 +157,17 @@ const PT_ERRORS: Errors = &[
     ("#NAME?", "#NOME?"),
     ("#NUM!", "#NÚM!"),
     ("#N/A", "#N/D"),
+    ("#GETTING_DATA", "#OBTER_DADOS"),
+    ("#SPILL!", "#TRANSPOSIÇÃO!"),
 ];
-// The eight below are from the table in Microsoft's article on ERROR.TYPE
-// in each language (#NULL! to #GETTING_DATA), which gives the German and
-// Dutch ones above as they are, and for #SPILL! and #CALC! from the
-// headings of Microsoft's articles on correcting them. Czech's ERROR.TYPE
-// table leaves #REF!, #NUM! and #N/A in English where those articles
-// give them in Czech, and the articles' are taken. LibreOffice's
-// translations differ in many (`tools/formula_names/microsoft.py`,
-// ROADMAP 0.3-C).
+const PT_BR_ERRORS: Errors = &[
+    ("#NULL!", "#NULO!"),
+    ("#VALUE!", "#VALOR!"),
+    ("#NAME?", "#NOME?"),
+    ("#NUM!", "#NÚM!"),
+    ("#N/A", "#N/D"),
+    ("#SPILL!", "#DESPEJAR!"),
+];
 const SV_ERRORS: Errors = &[
     ("#NULL!", "#SKÄRNING!"),
     ("#DIV/0!", "#DIVISION/0!"),
@@ -347,6 +378,7 @@ impl FormulaLocale {
         match self {
             Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => INVARIANT,
             Self::DeDe | Self::FrFr => COMMA_DOT,
+            Self::TrTr => COMMA_SEMICOLON,
             _ => COMMA_BACKSLASH,
         }
     }
@@ -384,7 +416,8 @@ impl FormulaLocale {
             Self::EsEs => ES_ERRORS,
             Self::ItIt => IT_ERRORS,
             Self::NlNl => NL_ERRORS,
-            Self::PtPt | Self::PtBr => PT_ERRORS,
+            Self::PtPt => PT_ERRORS,
+            Self::PtBr => PT_BR_ERRORS,
             Self::SvSe => SV_ERRORS,
             Self::DaDk => DA_ERRORS,
             Self::NbNo => NB_ERRORS,

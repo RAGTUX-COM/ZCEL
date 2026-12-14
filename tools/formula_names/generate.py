@@ -202,6 +202,51 @@ def fold(s):
     return s.upper().replace("İ", "I").replace("\u0307", "")
 
 
+# The error values whose spelling the sources give, as English writes them.
+ERRORS = [
+    "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A",
+    "#GETTING_DATA", "#SPILL!", "#CALC!",
+]
+LOCALE_RS = os.path.join(HERE, "..", "..", "crates", "zcel_core", "src", "formula", "locale.rs")
+
+
+def read_microsoft_errors(lang):
+    """{English: local} for the error values in microsoft/<lang>.tsv."""
+    path = os.path.join(HERE, "microsoft", MICROSOFT[lang] + ".tsv")
+    if not os.path.exists(path):
+        return {}
+    rows = [line.rstrip("\n").split("\t") for line in open(path, encoding="utf-8")]
+    return {r[0]: r[1] for r in rows if len(r) == 2 and r[0].startswith("#")}
+
+
+def errors_in_locale_rs(ident):
+    """{English: local} from the `<ident>_ERRORS` table locale.rs keeps by
+    hand."""
+    text = open(LOCALE_RS, encoding="utf-8").read()
+    m = re.search(rf"const {ident}_ERRORS: Errors = &\[(.*?)\];", text, re.S)
+    return dict(re.findall(r'\("([^"]+)", "([^"]+)"\)', m.group(1))) if m else {}
+
+
+def error_rows(lang, ident, po):
+    """Rows for disagreements.tsv on error values: where LibreOffice and
+    Microsoft spell one differently, or locale.rs has neither's."""
+    microsoft = read_microsoft_errors(lang)
+    kept = errors_in_locale_rs(ident)
+    rows = []
+    for error in ERRORS:
+        libre = po.get(error, "")
+        libre = "" if libre == error else libre
+        ms = microsoft.get(error, "")
+        taken = kept.get(error, error)
+        if ms and taken != ms:
+            print(f"{lang}: locale.rs has {error} as {taken}, Microsoft as {ms}", file=sys.stderr)
+        if libre and ms and libre != ms:
+            rows.append((lang, error, libre, ms, taken, "Microsoft's taken"))
+        elif taken not in (libre or error, ms or error):
+            rows.append((lang, error, libre, ms, taken, "neither source's, by hand"))
+    return rows
+
+
 def rust_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -241,6 +286,7 @@ def main():
                 lambda ctxt: ctxt.startswith("ANALYSIS_FUNCNAME_"),
             )
         )
+        record += error_rows(lang, ident, po)
         libre = {k: v for k, v in po.items() if k in known}
         for name, local in sorted(libre.items()):
             if not excel_could_name(lang, local):

@@ -18,20 +18,24 @@ one too) gives it in the language, the article's is taken: some tables
 were only part translated (Czech). They are written as `#N/A<tab>#NV`
 rows; generate.py does not read them, and locale.rs has them by hand.
 
-    python3 tools/formula_names/microsoft.py [--offline] [--errors] <cache> sv-se da-dk ...
+    python3 tools/formula_names/microsoft.py [--offline] [--errors | --arrays] <cache> sv-se da-dk ...
 
 Pages are fetched one at a time, a few seconds apart, and kept in <cache>
-so a run can be resumed. When the site refuses a request (403 or 429) the
-script waits, a minute and then longer, and asks again; once it has
+so a run can be resumed. When the site refuses a request (403 or 429)
+the script waits, a minute and then longer, and asks again; once it has
 waited five times in vain no more are made: only pages already in
-<cache> are read, and the file says how many articles were not. `--offline` reads <cache> alone. `--errors`
-reads only the error value articles and replaces only the error values
-in an existing <lang>.tsv, keeping its function names. Headings
-that are not one plain upper-case name (two names, a name with a space,
-an English heading where the article was not translated) are left out.
-A translated heading that gives the English name ("SUM-funktionen") is
-written as `SUM<tab>SUM`: that language keeps the English name, and
-generate.py takes it over a LibreOffice translation.
+<cache> are read, and the file says how many articles were not.
+`--offline` reads <cache> alone. `--errors` reads only the error value
+articles and replaces only the error values in an existing <lang>.tsv,
+keeping its function names. `--arrays` writes microsoft/arrays.tsv
+instead: the array constants of a few articles in each language beside
+the English ones, for the array separators.
+
+Headings that are not one plain upper-case name (two names, a name with
+a space, an English heading where the article was not translated) are
+left out. A translated heading that gives the English name
+("SUM-funktionen") is written as `SUM<tab>SUM`: that language keeps the
+English name, and generate.py takes it over a LibreOffice translation.
 """
 
 import html
@@ -216,8 +220,14 @@ def main():
     errors_only = "--errors" in args
     if errors_only:
         args.remove("--errors")
+    arrays_only = "--arrays" in args
+    if arrays_only:
+        args.remove("--arrays")
     cache, langs = args[0], args[1:]
     os.makedirs(cache, exist_ok=True)
+    if arrays_only:
+        write_arrays(cache, langs)
+        return
     known = zcel_functions()
     slugs = {}
     index = "" if errors_only else fetch(INDEX, cache)
@@ -254,6 +264,65 @@ def main():
             for english, local in sorted(errors.items()) + rows:
                 f.write(f"{english}\t{local}\n")
         print(f"{lang}: {len(rows)} names, {len(errors)} error values, {missing} articles not read", file=sys.stderr)
+
+
+# Articles whose examples have array constants of more than one item: the
+# one on array constants, and functions whose examples take one.
+ARRAY_ARTICLES = [
+    "use-array-constants-in-array-formulas",
+    "functions/fvschedule-function",
+    "functions/columns-function",
+    "functions/hlookup-function",
+    "functions/lookup-function",
+    "functions/mdeterm-function",
+    "functions/minverse-function",
+    "functions/mmult-function",
+]
+
+
+def array_constants(page):
+    """The array constants in an article's text, in order: braces around
+    numbers, text, booleans or error values."""
+    text = re.sub(r"<(style|script)[^>]*>.*?</\1>", "", page or "", flags=re.S)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    return [
+        m
+        for m in re.findall(r"\{[^{}\n=]{3,80}\}", text)
+        if re.search(r"[\d\"]", m) and re.search(r"[,;.\\:]", m)
+    ]
+
+
+def write_arrays(cache, langs):
+    """Writes microsoft/arrays.tsv: the array constants of ARRAY_ARTICLES
+    in each language beside the English ones, where the article has as
+    many as the English one, which shows the separators that language's
+    examples use. Excel's own are a matter of judgement from these
+    (locale.rs says which were taken)."""
+    rows = []
+    for article in ARRAY_ARTICLES:
+        try:
+            english = array_constants(fetch(f"https://support.microsoft.com/en-us/excel/{article}", cache))
+        except Missing:
+            continue
+        for lang in langs:
+            try:
+                local = array_constants(fetch(f"https://support.microsoft.com/{lang}/excel/{article}", cache))
+            except Missing:
+                print(f"{lang}: {article} not read", file=sys.stderr)
+                continue
+            if len(local) != len(english):
+                print(f"{lang}: {article} has {len(local)} arrays, English {len(english)}", file=sys.stderr)
+                continue
+            for en, lo in zip(english, local):
+                if re.search(r"[,;]", en):
+                    rows.append((lang, article.split("/")[-1], en, lo))
+    path = os.path.join(HERE, "microsoft", "arrays.tsv")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Array constants in Microsoft's articles, in English and in each language,\n")
+        f.write("# written by tools/formula_names/microsoft.py --arrays.\n")
+        f.write("language\tarticle\tEnglish\tlocal\n")
+        for row in sorted(set(rows), key=lambda r: (r[0], r[1], r[2])):
+            f.write("\t".join(row) + "\n")
 
 
 def keep_errors_of(path, errors, missing):
