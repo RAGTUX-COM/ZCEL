@@ -1632,8 +1632,7 @@ Each is made here and can be reversed by whoever disagrees.
 27. The zoom slider has 100% at its middle tick, as Excel's has: the
     left half runs evenly from 25% (zcel's least; Excel's is 10%) to
     100%, the right half from 100% to 400%.
-28. The formula bar's Insert Function button starts an entry with "=";
-    there is no Insert Function dialog. Its chevron (Ctrl+Shift+U)
+28. The formula bar's chevron (Ctrl+Shift+U)
     keeps the bar three lines tall; the bar still grows with an entry
     of several lines without it, which Excel's does not.
 29. A disabled sheet-tab scroll button is `fg_disabled`, not the

@@ -702,7 +702,41 @@ pub const HOME: Tab = Tab {
                             MenuItem::action("Find\u{2026}", wb::Find),
                             MenuItem::action("Replace\u{2026}", wb::Replace),
                             MenuItem::action("Go To\u{2026}", wb::GoTo),
-                            ra::missing_item("Go To Special\u{2026}"),
+                            MenuItem::action("Go To Special\u{2026}", ra::GoToSpecial),
+                            MenuItem::separator(),
+                            MenuItem::action(
+                                "Formulas",
+                                ra::SelectSpecial {
+                                    what: zcel_core::SpecialCells::Formulas(zcel_core::SpecialValues::ALL),
+                                },
+                            ),
+                            MenuItem::action(
+                                "Notes",
+                                ra::SelectSpecial {
+                                    what: zcel_core::SpecialCells::Notes,
+                                },
+                            ),
+                            MenuItem::action(
+                                "Conditional Formatting",
+                                ra::SelectSpecial {
+                                    what: zcel_core::SpecialCells::Conditional { same: false },
+                                },
+                            ),
+                            MenuItem::action(
+                                "Constants",
+                                ra::SelectSpecial {
+                                    what: zcel_core::SpecialCells::Constants(zcel_core::SpecialValues::ALL),
+                                },
+                            ),
+                            MenuItem::action(
+                                "Data Validation",
+                                ra::SelectSpecial {
+                                    what: zcel_core::SpecialCells::Validation { same: false },
+                                },
+                            ),
+                            MenuItem::separator(),
+                            ra::missing_item("Select Objects"),
+                            ra::missing_item("Selection Pane\u{2026}"),
                         ];
                         // Find and Replace end the entry, as Ctrl+F does.
                         during_entry(f, items, &["Find\u{2026}", "Replace\u{2026}"])

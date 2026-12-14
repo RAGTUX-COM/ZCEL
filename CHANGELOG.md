@@ -23,8 +23,9 @@ and their files can rely on.
   - settings and environment overrides: the settings kept in
     `settings.txt` in the configuration directory, `formula-language`
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
-    `dark`: File > Office Theme's Use system setting, White and Black) and
-    `custom-lists` (the lists of the Custom Lists dialog) among them;
+    `dark`: File > Office Theme's Use system setting, White and Black),
+    `custom-lists` (the lists of the Custom Lists dialog) and
+    `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
     `0`), `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
@@ -69,6 +70,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert Function (Shift+F3, the formula bar's fx, or Formulas > Insert
+  Function): find a function by category or by words, then fill in its
+  arguments in Function Arguments, which shows each argument's value and
+  the result as you type. Press or drag over cells to put them in the
+  current box. Formulas has the Function Library, with a menu for each
+  category, Recently Used and AutoSum. The functions used last are kept
+  in zcel's settings (`recent-functions`).
+- Go To Special (Go To > Special, or Home > Find & Select): notes,
+  constants and formulas by kind of value, blanks, the current region or
+  array, row and column differences, the last cell, visible cells,
+  conditional formats and data validation. Where the cells are several
+  areas, one is selected and the status bar says how many there are.
 - Custom lists: Options > Advanced > Edit Custom Lists has Excel's dialog,
   with the built-in days and months, your own lists typed a line to an
   entry, and Import from cells. Fills step through them; they are kept in

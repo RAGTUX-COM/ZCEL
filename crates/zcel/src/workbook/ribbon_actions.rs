@@ -25,6 +25,7 @@ pub use super::drawings::{
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
+pub use super::function_dialogs::InsertFunction;
 pub use super::insert_chart::InsertChartDialog;
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
@@ -47,6 +48,7 @@ pub use super::sparkline_edit::{
     ClearSparklineGroups, EditSingleSparklineData, EditSparklineData, GroupSparklines,
     SetSparklineKind, SparklineStyles, ToggleSparklinePoint, UngroupSparklines,
 };
+pub use super::special_dialog::{GoToSpecial, SelectSpecial};
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::status::ZoomActual;
 pub use super::styling::{
@@ -128,8 +130,17 @@ pub fn paste_menu() -> Vec<MenuItem> {
 pub fn autosum_menu() -> Vec<MenuItem> {
     let mut items = super::autosum::menu_items();
     items.push(MenuItem::separator());
-    items.push(missing_item("More Functions\u{2026}"));
+    items.push(MenuItem::action("More Functions\u{2026}", InsertFunction));
     items
+}
+
+/// A category's functions, for the Function Library.
+pub fn function_menu(category: zcel_core::formula::Category) -> Vec<MenuItem> {
+    super::function_dialogs::category_menu(category)
+}
+
+pub fn recent_functions_menu() -> Vec<MenuItem> {
+    super::function_dialogs::recent_menu()
 }
 
 pub fn conditional_menu() -> Vec<MenuItem> {

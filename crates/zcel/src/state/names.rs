@@ -98,6 +98,43 @@ impl GridState {
         }
     }
 
+    /// Go To Special: selects the cells of the kind `what` among those
+    /// selected. The grid selects one rectangle, so of several areas it
+    /// takes the one with the active cell, or the first, and the answer
+    /// tells of the others.
+    pub fn select_special(
+        &mut self,
+        what: zcel_core::SpecialCells,
+    ) -> Result<Option<String>, &'static str> {
+        if !self.commit() {
+            return Ok(None);
+        }
+        let (sheet, active) = (self.sheet, self.active);
+        let areas = self
+            .book
+            .special_cells(sheet, self.selection(), active, what);
+        let with_active = areas.iter().find(|a| a.contains(active));
+        let Some(area) = with_active.or(areas.first()).copied() else {
+            return Err("No cells were found.");
+        };
+        self.select_range(area);
+        if area.contains(active) {
+            self.active = active;
+        }
+        if areas.len() == 1 {
+            return Ok(None);
+        }
+        let cells: u64 = areas
+            .iter()
+            .map(|a| u64::from(a.rows()) * u64::from(a.cols()))
+            .sum();
+        Ok(Some(format!(
+            "{cells} cells in {} areas were found. zcel selects one area at a time: {area} is \
+             selected.",
+            areas.len()
+        )))
+    }
+
     /// The names Go To lists: those that stand for cells, by name.
     pub fn go_to_names(&self) -> Vec<String> {
         self.name_list()

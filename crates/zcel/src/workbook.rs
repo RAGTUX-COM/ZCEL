@@ -270,6 +270,7 @@ mod forms;
 mod formula_aids;
 mod formula_bar;
 mod frames;
+mod function_dialogs;
 mod go_to;
 mod h_scroll;
 mod insert_chart;
@@ -305,6 +306,7 @@ mod sizes;
 mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
+mod special_dialog;
 mod split;
 mod status;
 mod styling;
@@ -966,7 +968,7 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() {
+            if self.charts.picking() || self.arguments_open() {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -984,6 +986,12 @@ impl Workbook {
         // Edit Chart is waiting for a range: the press picks it.
         if self.charts.picking() {
             self.chart_pick_mouse_down(cell, event.modifiers.shift, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
+        // Function Arguments takes the cells pressed into its box.
+        if self.arguments_open() {
+            self.point_argument(cell, event.modifiers.shift, window, cx);
             self.drag = Drag::Cells;
             return;
         }
@@ -1038,7 +1046,7 @@ impl Workbook {
         &mut self,
         cell: CellRef,
         event: &MouseMoveEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if event.pressed_button.is_none() {
@@ -1083,6 +1091,10 @@ impl Workbook {
             return;
         }
         if self.drag != Drag::Cells {
+            return;
+        }
+        if self.arguments_open() {
+            self.point_argument(cell, true, window, cx);
             return;
         }
         if self.state.drag_to(cell) {
@@ -3225,6 +3237,8 @@ impl Workbook {
         let root = Self::on_format_painter_actions(root, cx);
         let root = Self::on_series_actions(root, cx);
         let root = Self::on_custom_list_actions(root, cx);
+        let root = Self::on_function_actions(root, cx);
+        let root = Self::on_special_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);
@@ -3539,6 +3553,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(formula_aids::key_bindings());
     bindings.extend(clipboard::key_bindings());
     bindings.extend(autosum::key_bindings());
+    bindings.extend(function_dialogs::key_bindings());
     bindings.extend(format_cells::key_bindings());
     bindings.extend(names::key_bindings());
     bindings.extend(status::key_bindings());

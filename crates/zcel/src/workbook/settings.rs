@@ -452,6 +452,7 @@ pub(super) fn resolve_autosave(
 }
 
 const CUSTOM_LISTS: &str = "custom-lists";
+const RECENT_FUNCTIONS: &str = "recent-functions";
 
 /// The user's custom lists as one setting's value: the entries of a
 /// list separated by commas, the lists by semicolons; a comma, a
@@ -517,6 +518,34 @@ pub fn custom_lists() -> Vec<Vec<String>> {
         .find(|(k, _)| k == CUSTOM_LISTS)
         .map(|(_, v)| parse_custom_lists(&v))
         .unwrap_or_default()
+}
+
+/// The functions used last, the latest first, for Insert Function and
+/// Recently Used; at first the ten Excel starts with. Tests have those,
+/// whatever the settings of the machine say.
+pub fn recent_functions() -> Vec<String> {
+    let kept = if cfg!(test) {
+        None
+    } else {
+        read_settings(settings_file())
+            .into_iter()
+            .rev()
+            .find(|(k, _)| k == RECENT_FUNCTIONS)
+            .map(|(_, v)| v)
+    };
+    kept.as_deref()
+        .unwrap_or("SUM, AVERAGE, IF, HYPERLINK, COUNT, MAX, SIN, SUMIF, PMT, STDEV")
+        .split(',')
+        .map(|name| name.trim().to_owned())
+        .filter(|name| zcel_core::formula::function_info(name).is_some())
+        .collect()
+}
+
+/// Keeps the functions used last.
+pub fn set_recent_functions(names: &[String]) {
+    if cfg!(not(test)) {
+        write_setting(settings_file(), RECENT_FUNCTIONS, &names.join(", "));
+    }
 }
 
 /// Keeps the user's custom lists.

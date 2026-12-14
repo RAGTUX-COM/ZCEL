@@ -235,9 +235,7 @@ impl Workbook {
         };
         let insert_function: Press = Rc::new(|this, window, cx| {
             window.focus(&this.focus, cx);
-            if this.state.editor().is_none() {
-                this.edit_active(|s| s.type_text("="), window, cx);
-            }
+            this.open_function(window, cx);
         });
         let buttons = boxed(div())
             .w(px(BUTTONS_W))

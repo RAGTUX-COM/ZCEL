@@ -28,7 +28,7 @@ pub struct CallContext {
 
 /// Tokens of `src` as far as it tokenizes: an unfinished formula is cut
 /// at its first fault.
-fn tokens_lenient(src: &str) -> Vec<Spanned> {
+pub(super) fn tokens_lenient(src: &str) -> Vec<Spanned> {
     match tokenize(src) {
         Ok(tokens) => tokens,
         Err(e) => tokenize(&src[..e.at]).unwrap_or_default(),

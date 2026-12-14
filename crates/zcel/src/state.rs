@@ -6,8 +6,10 @@
 mod autosum;
 mod fill;
 mod format_painter;
+mod functions;
 mod series;
 pub use format_painter::Painter;
+pub use functions::CallPlace;
 pub use series::SeriesRequest;
 
 use std::borrow::Cow;

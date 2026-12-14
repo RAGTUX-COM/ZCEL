@@ -5647,9 +5647,8 @@ Names groups runs; none is shown disabled.
   in a filtered list and the totals row under a table. Held by
   `autosum_gives_excels_formulas` (every case), seven tests in
   `state/autosum.rs` and `alt_equals_proposes_a_sum_and_enter_takes_it`.
-  Left: More Functions waits for Insert Function, and so does the
-  AutoSum button of Formulas (the tab has no Function Library group
-  yet); beside a table Excel writes a structured reference
+  More Functions opens Insert Function, and Formulas has the button
+  too. Left: beside a table Excel writes a structured reference
   (`=SUM(Table1[@[N]:[M]])`) where zcel writes `=SUM(B2:C2)`; whole
   rows and columns selected were not compared (Excel then reads a
   million cells; zcel stops at the last one in use).
@@ -5708,13 +5707,27 @@ Names groups runs; none is shown disabled.
   asks which when the cells are several of both, as Excel does.
   Left: Across Worksheets needs several sheets selected, which zcel has
   not; Justify needs text measured by the grid and split by words.
-- **M** Insert Function and Function Arguments: the dialog listing
+- **M** ~~Insert Function and Function Arguments: the dialog listing
   functions by category with search, and the arguments dialog showing
   each argument's value and the result as it is typed; the Function
   Library's category menus and Recently Used; the formula bar's fx opens
   it. Built on `catalog.rs`. Done when every function can be entered
   through it and the arguments dialog shows Excel's values for a set of
-  formulas.
+  formulas.~~ Done 2026-12-14: the two dialogs
+  (`workbook/function_dialogs.rs`), opened by fx, Shift+F3, the Function
+  Library's menus and AutoSum's More Functions. Excel's were read over UI
+  Automation: which call a cell opens on (the last outside any other, or
+  the one the caret is in), what the function replaces (a constant) or is
+  added to (`=1+2` gives `=1+2+PI()`), the boxes and the kind of value
+  each takes, and the values beside them. The call is taken apart and put
+  together in `zcel_core/src/formula/arguments.rs`, the values come from
+  `Book::argument_value`, and `state/functions.rs` keeps the entry in
+  step; cells pressed or dragged over go into the current box. Left: each
+  argument's description is one sentence by its kind, not one of its own
+  (Excel's text is Microsoft's); a function of several forms (INDEX)
+  shows one form and does not ask which (Select Arguments); the boxes
+  have no button that folds the dialog away; the menus list English names
+  whatever the formula language.
 - **S** Define Name, Create from Selection (top row, left column, bottom
   row, right column) and Use in Formula. Done when the names made from
   labels are those Excel's `Range.CreateNames` makes.
@@ -5724,12 +5737,23 @@ Names groups runs; none is shown disabled.
   Touches every command; done in steps: formatting, clearing, filling
   and deleting first, then charts, sparklines and pivot grouping. Done
   when each command is checked against Excel on a two-area selection.
-- **M** Go To Special and the Find & Select items: comments and notes,
+- **M** ~~Go To Special and the Find & Select items: comments and notes,
   constants and formulas by kind, blanks, current region and array,
   objects, row and column differences, precedents and dependents,
   last cell, visible cells only, conditional formats and validation.
   Needs several areas. Done when `Range.SpecialCells` gives the same
-  cells for each kind over the corpus.
+  cells for each kind over the corpus.~~ Done 2026-12-14, but for what
+  is under Left: Go To's Special button, Find & Select > Go To Special
+  and its Formulas, Notes, Conditional Formatting, Constants and Data
+  Validation (`workbook/special_dialog.rs`). `Book::special_cells`
+  (`zcel_core/src/book/special_cells.rs`) gives every area found; its
+  test holds the cells `Range.SpecialCells`, `RowDifferences`,
+  `ColumnDifferences`, `CurrentArray` and `CurrentRegion` gave on one
+  sheet, for one cell and for a block selected. Left: of several areas
+  one is selected and the status bar says how many there are, until
+  several areas can be selected; Objects; Precedents and Dependents,
+  which wait for the calculation lane's search; Select Objects and the
+  Selection Pane.
 - **M** Paste Special's rest: Paste Link, Comments and Notes, All Except
   Borders, All Using Source Theme, Picture and Linked Picture, and Copy
   as Picture. Done when Excel's pastes of the same copies, by

@@ -363,6 +363,7 @@ impl Workbook {
                 if let Some(b) = self.forms.buffer() {
                     f(b);
                 }
+                self.argument_typed(cx);
             }
             TextTarget::Calc => {
                 if let Some(b) = self.calc_ui.buffer() {
@@ -984,6 +985,8 @@ impl EntityInputHandler for Workbook {
         if target != TextTarget::Cell && self.dialog_keys.on_control() {
             if text == " " {
                 self.dialog_space(window, cx);
+            } else if target == TextTarget::Form {
+                self.function_list_typed(text, window, cx);
             }
             return;
         }

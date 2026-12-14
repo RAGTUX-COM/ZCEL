@@ -283,9 +283,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   being edited AutoSum first takes the entry, where Excel puts the
   function into it. With the proposed range pointed at, the arrow keys
   move from the range's far corner; where Excel's start from was not
-  tried. More Functions in the button's list is disabled until there is
-  an Insert Function dialog, and the Formulas tab has no AutoSum button
-  yet. Whole rows or columns selected are read to the last cell in use.
+  tried. Whole rows or columns selected are read to the last cell in use.
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
@@ -427,8 +425,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   status bar buttons are shown disabled. Zoom goes from 25% to 400%
   (Excel: 10% to 400%). The status bar has no Accessibility item and no
   resize grip.
-- **Formula bar.** Insert Function starts a formula with "=" and opens
-  no dialog. The bar grows with an entry of several lines even when it
+- **Insert Function.** Function Arguments describes an argument by its
+  kind only, with no text of its own for each; INDEX and the other
+  functions of several forms show one form, without asking which; its
+  boxes have no button that folds the dialog away (cells can be pressed
+  while it is open); a whole column's value is written from its first 64
+  rows. The search looks for the words in zcel's own names and
+  descriptions. The Function Library's menus name the functions in
+  English whatever the formula language.
+- **Go To Special.** Of several areas found one is selected: the one
+  with the active cell, or the first. Objects, Precedents and Dependents
+  are disabled. Last cell does not count cells that are only formatted.
+- **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
   right-click on them do nothing.

@@ -10,12 +10,18 @@ use gpui::{Context, Div, FocusHandle, ScrollHandle, Stateful, Window, div, point
 use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
-use super::{Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, dialog, series_dialog};
+use super::{
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, dialog, function_dialogs,
+    series_dialog, special_dialog,
+};
 
 /// The dialog that is open.
 pub(super) enum Form {
     Series(series_dialog::SeriesDialog),
     CustomLists(custom_lists::CustomListsDialog),
+    InsertFunction(function_dialogs::InsertFunctionDialog),
+    Arguments(Box<function_dialogs::ArgumentsDialog>),
+    Special(special_dialog::SpecialDialog),
 }
 
 pub(super) struct FormsUi {
@@ -27,6 +33,8 @@ pub(super) struct FormsUi {
     /// the line its caret was on when it last moved.
     pub(super) scroll: ScrollHandle,
     caret_line: Cell<usize>,
+    /// The category Insert Function was left on.
+    pub(super) functions_listed: function_dialogs::Listed,
 }
 
 impl FormsUi {
@@ -37,6 +45,7 @@ impl FormsUi {
             under: None,
             scroll: ScrollHandle::new(),
             caret_line: Cell::new(0),
+            functions_listed: function_dialogs::Listed::default(),
         }
     }
 
@@ -45,6 +54,9 @@ impl FormsUi {
         match self.dialog.as_mut()? {
             Form::Series(d) => d.buffer(),
             Form::CustomLists(d) => d.buffer(),
+            Form::InsertFunction(d) => d.buffer(),
+            Form::Arguments(d) => d.buffer(),
+            Form::Special(_) => None,
         }
     }
 
@@ -52,6 +64,9 @@ impl FormsUi {
         match self.dialog.as_ref()? {
             Form::Series(d) => d.buffer_ref(),
             Form::CustomLists(d) => d.buffer_ref(),
+            Form::InsertFunction(d) => d.buffer_ref(),
+            Form::Arguments(d) => d.buffer_ref(),
+            Form::Special(_) => None,
         }
     }
 
@@ -101,7 +116,7 @@ impl Workbook {
         self.show_form(form, under, window, cx);
     }
 
-    fn show_form(
+    pub(super) fn show_form(
         &mut self,
         form: Form,
         under: Option<FocusHandle>,
@@ -166,7 +181,16 @@ impl Workbook {
         let panel = match self.forms.dialog.as_ref()? {
             Form::Series(d) => self.series_panel(d, window, cx),
             Form::CustomLists(d) => self.custom_lists_panel(d, window, cx),
+            Form::InsertFunction(d) => self.insert_function_panel(d, window, cx),
+            Form::Arguments(d) => self.arguments_panel(d, window, cx),
+            Form::Special(d) => self.special_panel(d, window, cx),
         };
+        let panel = self.text_keys(panel, TextTarget::Form, cx);
+        // Function Arguments leaves the grid in reach, for the cells
+        // pointed at; the rest of the window waits (`press_waits`).
+        if self.arguments_open() {
+            return Some(div().child(panel));
+        }
         Some(
             div()
                 .absolute()
@@ -174,7 +198,7 @@ impl Workbook {
                 .left_0()
                 .size_full()
                 .child(dialog::modal_backdrop(cx))
-                .child(self.text_keys(panel, TextTarget::Form, cx)),
+                .child(panel),
         )
     }
 }

@@ -1413,7 +1413,7 @@ KeyTip H.
 | 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Series (`FillSeries`); Across Worksheets, Justify, Flash Fill missing | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Hyperlinks (`links::RemoveHyperlink`); Clear Comments and Notes missing | yes | `eraser` 20→16 |
 | 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`); Clear, Reapply missing | yes | `arrow_sort` 28→32/16 |
-| 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`); Go To Special and the selection items missing | yes | `search` 32/16 |
+| 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
 | 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
 
 ### Insert
@@ -1500,16 +1500,16 @@ KeyTip M.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Function Library | Insert Function... | button | large | M, F | missing | left out | text: fx, drawn as our own SVG |
-| 2 |  | AutoSum | split | large | M, U | missing | left out | `autosum` 24→32/16 |
-| 3 |  | Recently Used | dropdown | large | M, R | missing | left out | compose: book + clock |
-| 4 |  | Financial | dropdown | large | M, I 1 | missing | left out | `money` 24→32/16 |
-| 5 |  | Logical | dropdown | large | M, L | missing | left out | compose: book + question |
-| 6 |  | Text | dropdown | large | M, T | missing | left out | compose: book + text_font |
-| 7 |  | Date & Time | dropdown | large | M, E | missing | left out | `calendar_clock` 32/16 |
-| 8 |  | Lookup & Reference | dropdown | large | M, O | missing | left out | `book_search` 24→32/20→16 |
-| 9 |  | Math & Trig | dropdown | large | M, G | missing | left out | `math_symbols` 32/16 |
-| 10 |  | More Functions | dropdown | large | M, Q | missing | left out | `book` 32/16 |
+| 1 | Function Library | Insert Function... | button | large | M, F | `function_dialogs::InsertFunction` | yes | text: fx, drawn as our own SVG |
+| 2 |  | AutoSum | split | large | M, U | `autosum::AutoSum` | yes | `autosum` 24→32/16 |
+| 3 |  | Recently Used | dropdown | large | M, R | menu of `InsertNamedFunction` | yes | `book` 32/16 |
+| 4 |  | Financial | dropdown | large | M, I 1 | menu of `InsertNamedFunction` | yes | `money` 24→32/16 |
+| 5 |  | Logical | dropdown | large | M, L | menu of `InsertNamedFunction` | yes | `book` 32/16 |
+| 6 |  | Text | dropdown | large | M, T | menu of `InsertNamedFunction` | yes | `book` 32/16 |
+| 7 |  | Date & Time | dropdown | large | M, E | menu of `InsertNamedFunction` | yes | `calendar_clock` 32/16 |
+| 8 |  | Lookup & Reference | dropdown | large | M, O | menu of `InsertNamedFunction` | yes | `book_search` 24→32/20→16 |
+| 9 |  | Math & Trig | dropdown | large | M, G | menu of `InsertNamedFunction` | yes | `math_symbols` 32/16 |
+| 10 |  | More Functions | dropdown | large | M, Q | menu of `InsertNamedFunction` | yes | `book_open` 32/16 |
 | 11 | Python (Preview) | Insert Python | button | large | M, I 2 | out of scope (cloud Python) | left out | n/a |
 | 12 |  | Reset | split | small | M, Y R | out of scope (cloud Python) | left out | n/a |
 | 13 |  | Editor | button | small | M, Y E | out of scope (cloud Python) | left out | n/a |

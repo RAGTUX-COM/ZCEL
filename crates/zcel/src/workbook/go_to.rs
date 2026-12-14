@@ -114,7 +114,7 @@ impl Workbook {
                 i,
                 SharedString::from(name.clone()),
                 picked,
-                picked,
+                false,
                 cx,
                 move |this, _, cx| this.pick_go_to(i, cx),
             )
@@ -131,9 +131,10 @@ impl Workbook {
             cx,
             |_, _, _| {},
         );
-        // Go To Special is not built: its button is shown as Excel shows
-        // one that cannot be pressed.
-        let special = dialog::disabled_button("&Special...");
+        let special = dialog::button("&Special...", cx, |this, window, cx| {
+            this.close_go_to(window, cx);
+            this.open_special(window, cx);
+        });
         let buttons = div()
             .flex()
             .items_end()
@@ -208,7 +209,7 @@ mod tests {
         let reference = of(Role::TextInput, "Reference");
         assert!(reference.current);
         assert_eq!(reference.shortcut.as_deref(), Some("Alt+R"));
-        assert!(of(Role::Button, "Special...").disabled);
+        assert!(!of(Role::Button, "Special...").disabled);
         // A reference that is none keeps the dialog and says so.
         vcx.simulate_input("no such place");
         vcx.simulate_keystrokes("enter");

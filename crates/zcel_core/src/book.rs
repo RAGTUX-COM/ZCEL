@@ -24,6 +24,7 @@ mod tables;
 pub use styles::StyleEdit;
 
 mod advanced_filter;
+mod arguments;
 mod calc;
 mod cells;
 mod conditional;
@@ -58,11 +59,13 @@ mod sort;
 mod sparkline_styles;
 mod sparklines;
 mod spatial;
+mod special_cells;
 mod spill;
 mod validation;
 mod views;
 
 pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
+pub use arguments::ArgumentValue;
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
@@ -103,6 +106,7 @@ pub use sparklines::{
     AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
     SparklineRangeError, SparklineSnapshot, Sparklines, layout as sparkline_layout,
 };
+pub use special_cells::{SpecialCells, SpecialValues};
 pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
