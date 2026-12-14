@@ -294,6 +294,8 @@ struct Frame {
     dragged: Option<SharedString>,
     /// The names of the dialogs the frame has drawn.
     drawn: Vec<SharedString>,
+    /// The height of the title bar zcel draws, which dialogs stay below.
+    title_bar: f32,
     /// The combo box whose list is open.
     combo: Option<OpenCombo>,
 }
@@ -315,10 +317,12 @@ thread_local! {
     static FRAME: RefCell<Frame> = RefCell::new(Frame::default());
 }
 
-/// Starts listing the controls of a frame of `keys`' window.
-pub(super) fn begin_frame(keys: &Keys) {
+/// Starts listing the controls of a frame of `keys`' window, whose own
+/// title bar is `title_bar` high.
+pub(super) fn begin_frame(keys: &Keys, title_bar: f32) {
     FRAME.with(|f| {
         *f.borrow_mut() = Frame {
+            title_bar,
             focus: keys.focus.clone(),
             reveal: keys.reveal,
             moved: keys.moved.clone(),
@@ -327,6 +331,11 @@ pub(super) fn begin_frame(keys: &Keys) {
             ..Frame::default()
         };
     });
+}
+
+/// Whether a dialog's controls are being made now: inside its panel.
+pub(super) fn drawing_dialog() -> bool {
+    FRAME.with(|f| !f.borrow().open.is_empty())
 }
 
 /// Makes the controls of a dialog's body that scrolls with `handle`, with
@@ -959,7 +968,8 @@ pub(super) fn backdrop(
 /// has the focus while it is open, and its controls share the keys (see
 /// the top of this file). It is drawn as `docs/design.md` 3.13 decides:
 /// `bg1`, radius 8, `shadow64`, and no scrim behind it. The title row
-/// drags it about the window, where it stays.
+/// drags it about the window, where it stays below zcel's title bar; in a
+/// window too low for it, it scrolls, so its buttons can still be reached.
 pub(super) fn panel(
     name: impl Into<SharedString>,
     width: f32,
@@ -970,24 +980,21 @@ pub(super) fn panel(
     let name: SharedString = name.into();
     let viewport = window.viewport_size();
     let (wide, high) = (f32::from(viewport.width), f32::from(viewport.height));
-    let left = ((wide - width) / 2.).max(0.);
-    let (moved, dragged) = FRAME.with(|f| {
+    let (moved, dragged, floor) = FRAME.with(|f| {
         let mut f = f.borrow_mut();
         f.drawn.push(name.clone());
         (
             f.moved.get(&name).copied().unwrap_or_default(),
             f.dragged.as_ref() == Some(&name),
+            f.title_bar,
         )
     });
-    // How far it can go each way with its title row still in the window.
-    let room = [
-        left,
-        top,
-        (wide - width - left).max(0.),
-        (high - controls::TITLE_H - top).max(0.),
-    ];
-    let x = (left + f32::from(moved.x)).clamp(0., (wide - width).max(0.));
-    let y = (top + f32::from(moved.y)).clamp(0., (high - controls::TITLE_H).max(0.));
+    let Placed {
+        x,
+        y,
+        room,
+        high: most,
+    } = place(wide, high, width, top, moved, floor);
     let panel = div().id(SharedString::from(format!("dialog: {name}")));
     let panel = match FRAME.with(|f| f.borrow().open.last().copied()) {
         Some(dialog) => keyed(panel, dialog, cx),
@@ -1000,6 +1007,8 @@ pub(super) fn panel(
         .left(px(x))
         .top(px(y))
         .w(px(width))
+        .max_h(px(most))
+        .overflow_y_scroll()
         .px_3()
         .pb_3()
         .flex()
@@ -1013,6 +1022,41 @@ pub(super) fn panel(
         .type_body()
         .text_color(colors::fg1())
         .child(title_row(name, moved, room, dragged, cx))
+}
+
+/// Where a dialog's panel goes, and how far it can be dragged.
+#[derive(Debug, PartialEq)]
+struct Placed {
+    x: f32,
+    y: f32,
+    /// How far it can go left, up, right and down from where it opens,
+    /// with its title row still in the window and below the title bar.
+    room: [f32; 4],
+    /// The most it can be high, to end at the window's bottom.
+    high: f32,
+}
+
+/// Places a panel `width` wide, which opens `top` from the top of a window
+/// `wide` by `high` and has been dragged by `moved`: centred, and below
+/// the title bar zcel draws, which is `floor` high.
+fn place(wide: f32, high: f32, width: f32, top: f32, moved: Point<Pixels>, floor: f32) -> Placed {
+    let left = ((wide - width) / 2.).max(0.);
+    let top = top.max(floor);
+    let lowest = (high - controls::TITLE_H).max(floor);
+    let room = [
+        left,
+        top - floor,
+        (wide - width - left).max(0.),
+        (lowest - top).max(0.),
+    ];
+    let x = (left + f32::from(moved.x)).clamp(0., (wide - width).max(0.));
+    let y = (top + f32::from(moved.y)).clamp(floor, lowest);
+    Placed {
+        x,
+        y,
+        room,
+        high: (high - y).max(controls::TITLE_H),
+    }
 }
 
 /// The title row of a dialog: its name in `type_body_strong` and a close
@@ -1788,6 +1832,63 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_screen_readers_press_reaches_nothing_behind_an_open_dialog(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        use crate::workbook::a11y_shell::{Press, guarded};
+        let (wb, vcx) = open(cx);
+        let ran = Rc::new(Cell::new(0));
+        let counter = |ran: &Rc<Cell<i32>>| -> Press {
+            let ran = ran.clone();
+            Rc::new(move |_, _, _| ran.set(ran.get() + 1))
+        };
+        // A control of the title bar, the ribbon or the status bar, and
+        // one of a dialog.
+        let behind = guarded(counter(&ran));
+        let inside = scope(|| guarded(counter(&ran)));
+        let press = |vcx: &mut VisualTestContext, p: &Press| {
+            let p = p.clone();
+            vcx.update(|window, cx| wb.update(cx, |wb, cx| p(wb, window, cx)));
+        };
+        press(vcx, &behind);
+        assert_eq!(ran.get(), 1);
+        vcx.dispatch_action(RowHeightDialog);
+        vcx.run_until_parked();
+        press(vcx, &behind);
+        assert_eq!(ran.get(), 1, "the press behind the dialog waits");
+        press(vcx, &inside);
+        assert_eq!(ran.get(), 2, "the dialog's own control is pressed");
+        vcx.simulate_keystrokes("escape");
+        press(vcx, &behind);
+        assert_eq!(ran.get(), 3);
+    }
+
+    #[test]
+    fn a_dialog_opens_and_is_dragged_below_the_title_bar_and_fits_a_low_window() {
+        let still = Point::default();
+        // Asked to open over the 49 px title bar, it opens below it, and
+        // cannot be dragged up over it.
+        let placed = place(1000., 700., 400., 46., still, 49.);
+        assert_eq!((placed.x, placed.y), (300., 49.));
+        assert_eq!(placed.room[1], 0.);
+        let up = place(1000., 700., 400., 100., point(px(0.), px(-500.)), 49.);
+        assert_eq!(up.y, 49.);
+        // Dragged down it keeps its title row in the window.
+        let down = place(1000., 700., 400., 100., point(px(0.), px(5000.)), 49.);
+        assert_eq!(down.y, 700. - controls::TITLE_H);
+        // In a window 171 high it is no higher than what is left below
+        // the title bar, and scrolls to its buttons.
+        let low = place(400., 171., 360., 62., still, 49.);
+        assert_eq!((low.y, low.high), (62., 109.));
+        // Where the system draws the title bar, the dialog may go to the
+        // top.
+        assert_eq!(
+            place(1000., 700., 400., 100., point(px(0.), px(-500.)), 0.).y,
+            0.
+        );
+    }
+
+    #[gpui::test]
     fn a_dialog_has_a_title_row_with_a_close_button_and_is_dragged_inside_the_window(
         cx: &mut TestAppContext,
     ) {
@@ -1915,9 +2016,10 @@ mod tests {
             // The menus wait while it is open: Alt and a letter of no
             // control of the dialog opens no menu behind it.
             assert!(wb.read_with(vcx, |wb, _| wb.is_modal()), "{name}");
-            // A click outside the dialog leaves it open, as Excel's
-            // dialogs are modal.
+            // A click outside the dialog, on the grid or the title bar,
+            // leaves it open, as Excel's dialogs are modal.
             vcx.simulate_click(gpui::point(px(20.), px(500.)), gpui::Modifiers::none());
+            vcx.simulate_click(gpui::point(px(300.), px(20.)), gpui::Modifiers::none());
             vcx.run_until_parked();
             assert!(
                 !wb.read_with(vcx, |wb, _| wb.dialog_stops().0.is_empty()),

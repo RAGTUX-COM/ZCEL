@@ -2632,7 +2632,7 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
-        dialog::begin_frame(&self.dialog_keys);
+        dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -3007,7 +3007,9 @@ impl Render for Workbook {
         let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
         let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
         let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
-        let preview = self.render_preview(window, cx);
+        // The preview is drawn as a dialog: its controls take presses
+        // while it is open.
+        let preview = dialog::scope(|| self.render_preview(window, cx));
         let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
         let table_popups = dialog::scope(|| self.render_table_popups(window, cx));
         let chart_dialog = dialog::scope(|| self.render_chart_dialog(window, cx));
