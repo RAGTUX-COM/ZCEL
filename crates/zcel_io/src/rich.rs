@@ -188,6 +188,32 @@ mod tests {
     use zcel_core::{Color, FontFamily, FontSize, TextRun};
 
     #[test]
+    fn a_runs_underline_is_written_as_it_is_now() {
+        let with = |underline| RunFont {
+            underline,
+            ..RunFont::default()
+        };
+        for (underline, xml) in [
+            (zcel_core::Underline::None, "<rPr></rPr>"),
+            (zcel_core::Underline::Single, "<rPr><u/></rPr>"),
+            (
+                zcel_core::Underline::Double,
+                r#"<rPr><u val="double"/></rPr>"#,
+            ),
+            (
+                zcel_core::Underline::SingleAccounting,
+                r#"<rPr><u val="singleAccounting"/></rPr>"#,
+            ),
+            (
+                zcel_core::Underline::DoubleAccounting,
+                r#"<rPr><u val="doubleAccounting"/></rPr>"#,
+            ),
+        ] {
+            assert_eq!(rpr_xml(&with(underline), true), xml);
+        }
+    }
+
+    #[test]
     fn runs_are_written_as_excel_writes_them() {
         let rich = RichText {
             runs: vec![

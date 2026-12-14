@@ -261,6 +261,23 @@ pub(super) fn shown_folder(path: &str) -> String {
     }
 }
 
+/// Whether `a` and `b` name the same file: the recent list keeps paths
+/// Windows has made canonical (`\\?\C:\…`), a file opened from the
+/// command line has the path it was given, and Windows does not tell
+/// upper case from lower.
+pub(super) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let key = |p: &std::path::Path| {
+        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let shown = shown_folder(&p.display().to_string());
+        if cfg!(windows) {
+            shown.to_lowercase()
+        } else {
+            shown
+        }
+    };
+    key(a) == key(b)
+}
+
 /// `time` as an ISO 8601 stamp in UTC, to the second.
 pub(super) fn iso_utc(time: std::time::SystemTime) -> String {
     let secs = time
@@ -501,8 +518,61 @@ impl Workbook {
         cx.notify();
     }
 
-    /// The back arrow and Escape: back to the workbook.
+    /// Opens a file of the recent list. A file open in a window already
+    /// is not read a second time, which would make two copies whose
+    /// saves overwrite each other: its window comes forward, as Excel
+    /// switches to a workbook it has open.
+    pub(super) fn open_recent(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path.as_deref().is_some_and(|p| same_file(p, &path)) {
+            return;
+        }
+        let me = window.window_handle().window_id();
+        let open = cx
+            .windows()
+            .into_iter()
+            .filter(|w| w.window_id() != me)
+            .filter_map(|w| w.downcast::<Workbook>())
+            .find(|h| {
+                h.read(cx).is_ok_and(|wb| {
+                    wb.path
+                        .as_deref()
+                        .or(wb.loading.as_deref())
+                        .is_some_and(|p| same_file(p, &path))
+                })
+            });
+        match open {
+            Some(handle) => cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            }),
+            None => self.open_path(path, window, cx),
+        }
+    }
+
+    /// Keeps the keyboard in the view while it is open, at the start of
+    /// each frame. A button of the title bar gives the grid the focus
+    /// before it runs its command, and the grid is behind the view and
+    /// waits: Escape and the arrows would reach nothing, and the grid's
+    /// current cell and the view's ring would both claim the screen
+    /// reader's focus.
+    pub(super) fn sync_backstage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.backstage.is_open() && self.focus.is_focused(window) {
+            window.focus(&self.backstage.focus, cx);
+        }
+    }
+
+    /// The back arrow and Escape: back to the workbook. A dialog opened
+    /// from the view (Page Setup, from Print) is answered first: the
+    /// grid would take the keyboard from under it.
     pub(super) fn close_backstage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.print_ui.dialog.is_some() {
+            cx.notify();
+            return;
+        }
         if self.backstage.page.take() == Some(Item::Print) {
             self.leave_print_page();
         }

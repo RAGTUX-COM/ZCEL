@@ -68,6 +68,24 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Data tables are kept. A What-If data table used to come back from a
+  save as plain numbers; it is now read and written back, with its
+  input cells following inserted and moved cells, and Excel
+  recalculates it as before. zcel shows the values the file had and, as
+  Excel does, refuses changes to part of a table ("Can't change part of
+  a data table."). The "automatic except for data tables" calculation
+  mode is kept too.
+- An advanced filter is kept. A list filtered in place by Excel's
+  Advanced Filter came back with its rows hidden and no way to clear the
+  filter in Excel; the filtered list and the sheet's filter mode are now
+  written back.
+- Row and column groups are kept. A workbook's groups (Data > Group in
+  Excel) used to lose their levels and collapsed marks on a save; they
+  are now read, moved with inserted, deleted and sorted rows and
+  columns as Excel moves them, and written back, with summary rows
+  above or below. The engine can group, ungroup, show and hide detail,
+  show levels and clear the outline; the outline bar and the Group
+  commands come later.
 - The grid draws five cell formats it showed plain: Center Across
   Selection (text centred over the cell and the empty cells after it
   that have the alignment), Fill alignment (the text repeated across
@@ -466,6 +484,33 @@ ordinary code changes meet the optimised build before a tag.
   rounds to zero is still in parentheses.
 - YEARFRAC on basis 0 counts from the end of a February to a 31st as
   Excel does (31 days from 28 February to 31 March, not 30).
+- A `settings.txt` edited by hand keeps its settings: a byte that is no
+  UTF-8 (a comment saved in the system's code page) made zcel read the
+  file as empty, and the next setting chosen wrote it again with that
+  one line; a byte order mark hid the first setting and made it twice.
+- Turning AutoRecover off writes no further recovery copy; one more was
+  written at the end of the interval already running.
+- A file of the backstage's recent list that a window has open brings
+  that window forward rather than opening a second copy of the file.
+- Save As from a macro-enabled workbook to a type without macros asks
+  before it leaves them behind, as Excel does. Save on the Save As page
+  waits while the workbook is being read or saved, and its messages are
+  read by a screen reader.
+- F12 is Save As.
+- The keyboard stays where the screen shows it: with the backstage view
+  after a button of the title bar, with PivotTable Fields after a click
+  on the grid behind it, and in a task pane a screen reader moves into.
+  Back and Escape wait while Page Setup, opened from the Print page, is
+  over the view. Debug builds stopped on some of these ("active
+  descendant claimed by multiple nodes").
+- A run of characters with an accounting underline keeps it as the
+  run's own underline: it was read as a plain single or double one with
+  the file's kind held aside, so taking the underline off, or changing
+  it, did not last through a save.
+- A named cell style with a number format of its own keeps that format
+  when the workbook is saved into its file, whichever numbers the file
+  and the save give their formats (found by the format's code where the
+  styles are carried over, not repaired afterwards).
 - A cell keeps its named style (Good, Heading 1, one of your own)
   through a load and save, with the formatting changed over it; it was
   saved in the Normal style with the look as direct formatting, so

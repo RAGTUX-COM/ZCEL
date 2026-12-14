@@ -30,20 +30,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
   dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
   refused.
-- **Data-loss risk: row and column groups.** The outline of a sheet
-  (`outlineLevel` and `collapsed` on its rows and columns, the levels on
-  `sheetFormatPr`) is not read, so a save drops the groups: rows and
-  columns a collapsed group hid stay hidden, with no group to expand
-  them by.
-- **Data-loss risk: data tables.** A What-If data table
-  (`<f t="dataTable">` with its input cells) is saved as its values
-  alone, so Excel no longer recalculates it, and "Automatic except for
-  data tables" (`calcMode="autoNoTable"`) is saved as automatic.
-- **Data-loss risk: an advanced filter.** A sheet filtered in place by
-  Data > Advanced is saved without the filter's state (the hidden
-  `_xlnm._FilterDatabase` name and the sheet's `filterMode`): the rows
-  stay hidden and the criteria range's name stays, but Excel's Clear no
-  longer shows them again.
 - **Named cell styles.** A cell keeps its style (Good, Heading 1, one of
   your own) through a load and save, with what was changed over it, but
   only into a file that has the style: a styled cell pasted into another
@@ -57,6 +43,46 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
+- **Row and column groups** (Data > Group) are kept through a save:
+  each row's and column's level, the collapsed marks, the hidden lines
+  and the side the summary lines are on. They move with inserted and
+  deleted rows and columns, a sort moves each outermost group with its
+  summary row as Excel's does, and a copied sheet takes them along. The
+  engine has Group, Ungroup, Show Detail, Hide Detail, Clear Outline and
+  the level buttons' effect, each checked against Excel, but the window
+  has no outline bar and no Group commands yet, so a collapsed group is
+  opened by selecting across it and choosing Unhide. Hiding or showing
+  rows by hand in the window does not update the collapsed marks (Excel
+  marks a group collapsed when its last row is hidden), which changes
+  only which of plus and minus Excel shows. zcel's marks differ from
+  Excel's in three cases: a sort moves a mark with its row, where Excel
+  leaves it on the row number; after a row is inserted into a collapsed
+  group, Excel marks some of the hidden groups inside it and zcel does
+  not; and Excel leaves one column unmarked after showing level 1 and
+  then level 2. The levels and hidden lines agree in all of them. Auto
+  Outline, Subtotal, the outline's automatic styles (`applyStyles`) and
+  the "show outline symbols" setting are not modelled; the last two are
+  kept from the file.
+- **Data tables** (Data > What-If Analysis > Data Table) are kept
+  through a save and not computed: a table's results show the values
+  the file had until Excel recalculates them, and do not follow a change
+  to the cells they depend on. As in Excel, a table's results change
+  only all at once: typing into one, clearing, pasting over or sorting
+  some of them, and inserting or deleting rows, columns or cells through
+  a table are refused ("Can't change part of a data table."), writing
+  over all the results ends the table, and a cut moves a table only
+  together with the row above it and the column to its left. Differences
+  from Excel: zcel refuses to cut a table or one of its input cells to
+  another sheet; there is no Data Table dialog, so a table cannot be made
+  or its input cells changed; and "Automatic except for data tables" is
+  kept through a save but cannot be chosen.
+- **Advanced filters** (Data > Advanced) are kept, not run: a list
+  Excel filtered in place comes back filtered, with the rows hidden, and
+  Excel can clear it. zcel has no command that clears or reruns it yet;
+  select across the hidden rows and choose Unhide. The criteria and
+  copy-to ranges Excel remembers (`_xlnm.Criteria`, `_xlnm.Extract`)
+  stay only when saving into the file they came from and do not follow
+  inserted or deleted rows.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -407,7 +433,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   three properties, not Excel's Check for Issues, Version History or
   the editable properties. The arrows move over the navigation and
   Enter shows a page, where Excel shows it as the ring arrives. The
-  view starts under the title bar, which keeps its search box.
+  view starts under the title bar, which keeps its search box. A file
+  the recent list names is not opened twice, but one opened through
+  Browse, the command line or Explorer is, when a window has it open
+  already. In a small window the Save As form does not scroll
+  sideways and the navigation does not scroll, so part of them can be
+  out of reach.
 - **Printing from the backstage.** The Print page leaves copies, the
   choice of printer, a range of pages, two-sided printing and
   collation to the system's print dialog and shows them disabled. Its

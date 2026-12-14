@@ -947,7 +947,8 @@ fn merge_sheet(
 }
 
 /// The original's sheet properties (code name, tab colour, outline and
-/// page setup properties) with the generated filter mode and fit to page.
+/// page setup properties) with the generated filter mode, sides of the
+/// outline's summary lines and fit to page.
 fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     match (orig, built) {
         (None, None) => Vec::new(),
@@ -964,7 +965,14 @@ fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
                 None => tag.remove("filterMode"),
             }
             let fit = built.is_some_and(|g| g.xml.contains("fitToPage=\"1\""));
-            let inner = crate::print::with_fit_to_page(inner, fit);
+            let sides = built
+                .map(|g| children(&g.xml))
+                .unwrap_or_default()
+                .iter()
+                .find(|c| local(&c.name) == "outlinePr")
+                .and_then(|c| Tag::parse(&c.xml));
+            let inner = crate::outline::with_summary_sides(inner, sides.as_ref());
+            let inner = crate::print::with_fit_to_page(&inner, fit);
             if inner.is_empty() && tag.attrs.is_empty() {
                 return Vec::new();
             }
@@ -1809,7 +1817,10 @@ fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>
     );
     let orig_num_fmts = list(orig, "numFmts");
     let fmt_id = |xml: &str| Tag::parse(xml).and_then(|t| t.get("numFmtId")?.parse::<u32>().ok());
-    let mut known_fmts: HashSet<u32> = num_fmts.iter().filter_map(|f| fmt_id(f)).collect();
+    // The code as written, escapes and all: both lists are XML.
+    let fmt_code = |xml: &str| Tag::parse(xml).and_then(|t| t.get_raw("formatCode"));
+    // Where each of the original's custom formats is in the new list.
+    let mut fmt_map: HashMap<u32, u32> = HashMap::new();
     let mut maps: [HashMap<usize, usize>; 3] = Default::default();
     let mut xfs = Vec::new();
     for xf in &orig_xfs {
@@ -1834,13 +1845,39 @@ fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>
             });
             tag.set(key, new.to_string());
         }
+        // A custom number format is found by its code, not its id: the
+        // generated stylesheet numbers its own formats from 164 too, so
+        // the original's id may be another format's there. Ids below 164
+        // are built in and mean the same everywhere.
         if let Some(id) = tag.get("numFmtId").and_then(|v| v.parse::<u32>().ok())
             && id >= 164
-            && !known_fmts.contains(&id)
-            && let Some(fmt) = orig_num_fmts.iter().find(|f| fmt_id(f) == Some(id))
+            && let Some(code) = orig_num_fmts
+                .iter()
+                .find(|f| fmt_id(f) == Some(id))
+                .and_then(|f| fmt_code(f))
         {
-            num_fmts.push(fmt.clone());
-            known_fmts.insert(id);
+            let new = *fmt_map.entry(id).or_insert_with(|| {
+                let same = num_fmts
+                    .iter()
+                    .find(|f| fmt_code(f).as_ref() == Some(&code))
+                    .and_then(|f| fmt_id(f));
+                same.unwrap_or_else(|| {
+                    // The original's id where it is free, else a new one.
+                    let taken = num_fmts.iter().any(|f| fmt_id(f) == Some(id));
+                    let new = if taken {
+                        num_fmts
+                            .iter()
+                            .filter_map(|f| fmt_id(f))
+                            .max()
+                            .map_or(164, |most| (most + 1).max(164))
+                    } else {
+                        id
+                    };
+                    num_fmts.push(format!(r#"<numFmt numFmtId="{new}" formatCode="{code}"/>"#));
+                    new
+                })
+            });
+            tag.set("numFmtId", new.to_string());
         }
         xfs.push(tag.to_xml(inner));
     }
@@ -2314,6 +2351,96 @@ fn fresh_part(part: &str, taken: &HashSet<String>) -> String {
         .expect("some number is free")
 }
 
+// ---- Advanced filters --------------------------------------------------
+
+/// The hidden name Excel keeps a sheet's filtered list under.
+pub(crate) const FILTER_DATABASE: &str = "_xlnm._FilterDatabase";
+
+/// The range a name such as `Sheet1!$A$1:$B$6` refers to.
+pub(crate) fn name_range(formula: &str) -> Option<zcel_core::CellRange> {
+    let cells = formula.rsplit('!').next()?.replace('$', "");
+    let (a, b) = cells.split_once(':').unwrap_or((&cells, &cells));
+    Some(zcel_core::CellRange::new(a.parse().ok()?, b.parse().ok()?))
+}
+
+/// A sheet's advanced filter, for [`with_advanced_filters`].
+pub(crate) struct AdvancedFilterEntry {
+    /// Where the sheet is among the book's sheets.
+    pub index: usize,
+    /// The sheet's name as a formula writes it.
+    pub sheet: String,
+    pub filter: zcel_core::AdvancedFilter,
+}
+
+/// The generated package with each sheet's advanced filter: the list as
+/// the sheet's hidden `_xlnm._FilterDatabase`, and `filterMode` on the
+/// sheet while the filter hides rows, without which Excel offers no way
+/// to clear it.
+pub(crate) fn with_advanced_filters(
+    generated: &[u8],
+    filters: &[AdvancedFilterEntry],
+) -> Result<Vec<u8>, Error> {
+    if filters.is_empty() {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let entries = sheet_entries(&workbook, &rels);
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut names: Vec<String> = workbook
+        .child("definedNames")
+        .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
+        .unwrap_or_default();
+    for entry in filters {
+        let range = entry.filter.range;
+        let cell =
+            |at: zcel_core::CellRef| format!("${}${}", zcel_core::column_name(at.col), at.row + 1);
+        names.push(format!(
+            r#"<definedName name="{FILTER_DATABASE}" localSheetId="{}" hidden="1">{}!{}:{}</definedName>"#,
+            entry.index,
+            // In text, as Excel writes it: quotes stay as they are.
+            entry
+                .sheet
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+            cell(range.start),
+            cell(range.end),
+        ));
+        let Some(sheet) = entries.get(entry.index).filter(|_| entry.filter.active) else {
+            continue;
+        };
+        let doc = parse_part(&mut zip, &sheet.part)?;
+        let pr = match doc.child("sheetPr").and_then(|c| split_element(&c.xml)) {
+            Some((mut tag, inner)) => {
+                tag.set("filterMode", "1");
+                tag.to_xml(inner)
+            }
+            None => r#"<sheetPr filterMode="1"/>"#.to_owned(),
+        };
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert("sheetPr", vec![pr]);
+        let body = merge_children(&doc.children, &replace, WORKSHEET_ORDER);
+        let xml = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+        replaced.insert(sheet.part.clone(), xml.into_bytes());
+    }
+    let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    replace.insert(
+        "definedNames",
+        vec![format!("<definedNames>{}</definedNames>", names.concat())],
+    );
+    let body = merge_children(&workbook.children, &replace, WORKBOOK_ORDER);
+    let xml = format!(
+        "{}{}",
+        workbook.prolog,
+        workbook.root.to_xml(&body.concat())
+    );
+    replaced.insert(WORKBOOK.to_owned(), xml.into_bytes());
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
 // ---- Defined names -----------------------------------------------------
 
 /// What the writer cannot put on a `<definedName>`: whether it is hidden
@@ -2387,10 +2514,10 @@ const CALC_ATTRIBUTES: [&str; 4] = ["calcMode", "iterate", "iterateCount", "iter
 /// matches the defaults.
 fn set_calc_attributes(tag: &mut Tag, settings: zcel_core::CalcSettings) {
     let defaults = zcel_core::CalcSettings::default();
-    if settings.automatic {
-        tag.remove("calcMode");
-    } else {
-        tag.set("calcMode", "manual");
+    match (settings.automatic, settings.tables_on_request) {
+        (false, _) => tag.set("calcMode", "manual"),
+        (true, true) => tag.set("calcMode", "autoNoTable"),
+        (true, false) => tag.remove("calcMode"),
     }
     if settings.iterative {
         tag.set("iterate", "1");
@@ -2740,6 +2867,48 @@ pub(crate) fn rewrite_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The custom style "Tally" of `excel-oracle/cell-formats.xlsx` came
+    /// back in another format: its id was the original file's, and the
+    /// generated stylesheet had given that id to a cell's format.
+    #[test]
+    fn a_named_style_keeps_its_number_format_when_ids_are_numbered_anew() {
+        let merged = |orig: &str, built: &str| -> HashMap<&'static str, String> {
+            let (orig, built) = (Doc::parse(orig).unwrap(), Doc::parse(built).unwrap());
+            merge_named_styles(&orig, &built)
+                .into_iter()
+                .map(|(name, xml)| (name, xml.concat()))
+                .collect()
+        };
+        let styles = r#"<cellStyles count="3"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Tally" xfId="1"/><cellStyle name="Weight" xfId="2"/></cellStyles>"#;
+        let original = format!(
+            r#"<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0&quot; kg&quot;"/></numFmts><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellStyleXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>{styles}</styleSheet>"#
+        );
+        // The save numbered a cell's format 164 and has 0.000 as 165.
+        let built = r#"<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/></numFmts><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs></styleSheet>"#;
+        let out = merged(&original, built);
+        assert_eq!(
+            out["numFmts"],
+            r#"<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/><numFmt numFmtId="166" formatCode="0&quot; kg&quot;"/></numFmts>"#
+        );
+        // Tally reads 0.000 where the save has it, and both styles in
+        // the format with the unit read the one copy added for them.
+        assert_eq!(
+            out["cellStyleXfs"],
+            r#"<cellStyleXfs count="4"><xf numFmtId="0" fontId="1" fillId="1" borderId="1"/><xf numFmtId="165" fontId="1" fillId="1" borderId="1"/><xf numFmtId="166" fontId="1" fillId="1" borderId="1"/><xf numFmtId="166" fontId="1" fillId="1" borderId="1"/></cellStyleXfs>"#
+        );
+        // A save with no custom format of its own gets the styles' list.
+        let none = built.replace(
+            r#"<numFmts count="2"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/></numFmts>"#,
+            "",
+        );
+        let out = merged(&original, &none);
+        assert_eq!(
+            out["numFmts"],
+            r#"<numFmts count="2"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0&quot; kg&quot;"/></numFmts>"#
+        );
+        assert!(out["cellStyleXfs"].contains(r#"<xf numFmtId="164" fontId="1""#));
+    }
 
     const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="xr xr2" xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision"><sheetPr codeName="Budget" filterMode="1"><tabColor rgb="FFFF0000"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:B2"/><sheetViews><sheetView tabSelected="1" zoomScale="80" zoomScaleNormal="80" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="B5" sqref="B5"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><customFilters><customFilter operator="greaterThan" val="0"/></customFilters></filterColumn></autoFilter><conditionalFormatting sqref="A1"><cfRule type="cellIs" dxfId="3" priority="1" operator="greaterThan"><formula>0</formula></cfRule></conditionalFormatting><conditionalFormatting sqref="B1"><cfRule type="cellIs" dxfId="0" priority="2" operator="lessThan"><formula>0</formula></cfRule></conditionalFormatting><hyperlinks><hyperlink ref="A1" r:id="rId1"/></hyperlinks><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" r:id="rId2"/><drawing r:id="rId3"/><legacyDrawing r:id="rId4"/><tableParts count="1"><tablePart r:id="rId5"/></tableParts><extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings/></ext><ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:slicerList/></ext></extLst></worksheet>"#;

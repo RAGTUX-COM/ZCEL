@@ -221,7 +221,7 @@ impl Workbook {
             let path = file.path.clone();
             let press: Press = Rc::new(move |this, window, cx| {
                 this.close_backstage(window, cx);
-                this.open_path(path.clone(), window, cx);
+                this.open_recent(path.clone(), window, cx);
             });
             let id = gpui::ElementId::from(("backstage-recent", i));
             let kind = Kind::Cell {
