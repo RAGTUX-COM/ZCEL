@@ -4861,8 +4861,25 @@ colour, radius or font size of its own.
   without asking and running while busy, `settings.txt` lost when not
   UTF-8, one more AutoRecover copy after turning it off, and F12. Left
   for others: the File tab still says `popup: Menu` (ribbon), and
-  Browse or Explorer opening a file a window has open still opens it
-  twice (`document.rs`).
+  ~~Browse or Explorer opening a file a window has open still opens it
+  twice (`document.rs`).~~ Done 2026-12-14: see below.
+  Update 2026-12-14 (branch `f2/focus-invariant`): one authority on the
+  keyboard (`workbook/keyboard.rs`), run once per frame before anything
+  is drawn, decides which part owns the keyboard and grants the screen
+  reader's focus to that part's first claim alone, so that two claims
+  in a frame cannot happen; `sync_backstage`, the focus half of
+  `sync_dock`, `settle_search` and `sync_menu_focus` are folded into it
+  (`docs/design.md` 10, 40). A model-based test
+  (`keyboard/tests.rs`, seed `0x5EED_F2F2_2026_1214`) drives random
+  clicks, SetFocus, Invoke, keys and sheet tabs and checks the owner
+  after each frame. A panic writes the unsaved changes to the recovery
+  copies (`recovery.rs`, 43). Every open of a file goes through
+  `document.rs` `open_file`, which brings forward the window that has
+  it (41). Save As: `foo.` is `foo.xlsx`, a path over 255 characters is
+  refused, and Ctrl+S in the view saves and closes it (42). Left: the
+  claim on a focused node is still possible in GPUI's terms where a
+  part's own focused element is current (not seen; a headless test
+  cannot build GPUI's tree), and nobody has listened with Narrator.
 
 ### F3. The grid
 
