@@ -415,8 +415,12 @@ impl Book {
             .fields
             .get(field)
             .ok_or_else(|| "There is no such field".to_owned())?;
-        if target.formula.is_some() || !target.database {
+        if !matches!(grouping, Grouping::Items(_)) && (target.formula.is_some() || !target.database)
+        {
             return Err("Only a field of the data can be grouped".to_owned());
+        }
+        if !matches!(grouping, Grouping::Items(_)) && pivot.hand_parent(field).is_some() {
+            return Err("Ungroup the field\u{2019}s items first".to_owned());
         }
         let numbers: Vec<f64> = values
             .iter()

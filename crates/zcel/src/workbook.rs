@@ -3113,6 +3113,15 @@ mod tests {
                 .map(|k| k.unparse(gpui::OperatingSystem::Windows))
                 .collect();
             let action = binding.action().name();
+            // Alt+Shift+Left and Right are Excel's Ungroup and Group, and
+            // where text is typed select by word: the later bindings'
+            // handlers pass the keys on to the earlier ones then
+            // (`Workbook::group_pivot_selection`).
+            if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
+                let earlier: &str = seen.get(&keys).copied().unwrap_or_default();
+                assert!(earlier.contains("SelectWord"), "{keys:?}: {earlier}");
+                continue;
+            }
             if let Some(earlier) = seen.insert(keys.clone(), action) {
                 assert_eq!(
                     earlier, action,
@@ -3120,6 +3129,15 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn alt_shift_arrows_group_and_ungroup_first() {
+        // Excel's keys; their handlers pass them on to the selection by
+        // word where text is typed.
+        let short = |keys| bound_to(keys).map(|n| n.rsplit("::").next().unwrap());
+        assert_eq!(short("alt-shift-right"), Some("PivotGroup"));
+        assert_eq!(short("alt-shift-left"), Some("PivotUngroup"));
     }
 
     #[test]

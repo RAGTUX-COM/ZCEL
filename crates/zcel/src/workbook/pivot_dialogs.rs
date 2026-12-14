@@ -192,30 +192,10 @@ impl Workbook {
             this.open_value_settings(window, cx);
         }))
         .on_action(cx.listener(|this, _: &PivotGroup, window, cx| {
-            this.open_group_dialog(window, cx);
+            this.group_pivot_selection(window, cx);
         }))
         .on_action(cx.listener(|this, _: &PivotUngroup, _, cx| {
-            let Some((index, field)) = this.state.active_pivot_field() else {
-                this.field_notice("Select a field\u{2019}s label in a PivotTable", cx);
-                return;
-            };
-            // The field at the cell, or the one grouping it.
-            let pivot = &this.state.book.pivot_tables()[index];
-            let grouped = (0..pivot.fields.len())
-                .rev()
-                .find(|f| {
-                    *f == field && pivot.fields[*f].group.is_some()
-                        || pivot.fields[*f]
-                            .group
-                            .as_ref()
-                            .is_some_and(|g| g.base == field)
-                })
-                .unwrap_or(field);
-            let mut result = Ok(());
-            this.apply(cx, |s| result = s.ungroup_pivot_field(index, grouped));
-            if let Err(e) = result {
-                this.field_notice(&e, cx);
-            }
+            this.ungroup_pivot_selection(cx);
         }))
         .on_action(cx.listener(|this, _: &PivotCalculatedField, window, cx| {
             this.open_calculated_field(window, cx);
@@ -258,18 +238,49 @@ impl Workbook {
         cx.notify();
     }
 
-    fn open_group_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() || !self.state.commit() {
-            cx.notify();
+    /// Group (Alt+Shift+Right), Excel's Group Selection: the items whose
+    /// labels are selected go into a group. One label of a field of dates
+    /// or numbers opens the Grouping dialog instead, as in Excel; one of
+    /// any other field opens it listing the field's items to tick, where
+    /// Excel says it cannot group the selection, since zcel selects one
+    /// range at a time and items apart could not be picked otherwise.
+    fn group_pivot_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // While text is typed, in a cell or a dialog, the keys are the
+        // caret's: they go on to select by word.
+        if self.state.editor().is_some() || self.is_modal() {
+            cx.propagate();
             return;
         }
-        let Some((index, field)) = self.state.active_pivot_field() else {
-            self.field_notice(
-                "Select a field\u{2019}s label in a PivotTable to group it",
-                cx,
-            );
+        let mut result = Ok(None);
+        self.apply(cx, |s| result = s.group_pivot_selection());
+        match result {
+            Ok(None) => {}
+            Ok(Some((index, field))) => self.open_group_dialog(index, field, window, cx),
+            Err(e) => self.field_notice(&e, cx),
+        }
+    }
+
+    /// Ungroup (Alt+Shift+Left): the groups whose labels are selected
+    /// come apart.
+    fn ungroup_pivot_selection(&mut self, cx: &mut Context<Self>) {
+        if self.state.editor().is_some() || self.is_modal() {
+            cx.propagate();
             return;
-        };
+        }
+        let mut result = Ok(());
+        self.apply(cx, |s| result = s.ungroup_pivot_selection());
+        if let Err(e) = result {
+            self.field_notice(&e, cx);
+        }
+    }
+
+    fn open_group_dialog(
+        &mut self,
+        index: usize,
+        field: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let book = &self.state.book;
         let pivot = &book.pivot_tables()[index];
         let kind = book.pivot_field_kind(index, field);

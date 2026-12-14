@@ -278,6 +278,99 @@ impl GridState {
         self.change_pivot(index, |book| book.ungroup_pivot_field(index, field))
     }
 
+    /// The pivot table at the active cell with the items whose labels
+    /// the selection holds, each by its field, in the order met: what
+    /// Excel's Group Selection and Ungroup work on.
+    pub fn selected_pivot_labels(&self) -> Option<(usize, Vec<(usize, String)>)> {
+        let index = self.active_pivot()?;
+        let range = self.book.pivot_tables()[index].range;
+        let selection = self.selection();
+        let mut picks: Vec<(usize, String)> = Vec::new();
+        for row in selection.start.row.max(range.start.row)..=selection.end.row.min(range.end.row) {
+            for col in
+                selection.start.col.max(range.start.col)..=selection.end.col.min(range.end.col)
+            {
+                if let Some(pick) = self.book.pivot_label_at(index, CellRef::new(row, col))
+                    && !picks.contains(&pick)
+                {
+                    picks.push(pick);
+                }
+            }
+        }
+        Some((index, picks))
+    }
+
+    /// Excel's Group Selection (Alt+Shift+Right): the items whose labels
+    /// are selected go into a group, as one undoable step. With one label
+    /// or none there is nothing to put together: the table and the field
+    /// at the active cell are handed back for the Grouping dialog, which
+    /// groups dates and numbers by what it asks.
+    pub fn group_pivot_selection(&mut self) -> Result<Option<(usize, usize)>, String> {
+        if !self.commit() {
+            return Ok(None);
+        }
+        let Some((index, picks)) = self.selected_pivot_labels() else {
+            return Err("Select labels of a PivotTable to group them".to_owned());
+        };
+        if picks.len() < 2 {
+            let field = picks.first().map(|(f, _)| *f);
+            return field
+                .or_else(|| self.active_pivot_field().map(|(_, f)| f))
+                .map(|f| Some((index, f)))
+                .ok_or_else(|| "Select labels of a PivotTable to group them".to_owned());
+        }
+        self.change_pivot(index, |book| book.group_pivot_items(index, &picks))?;
+        Ok(None)
+    }
+
+    /// Excel's Ungroup (Alt+Shift+Left): the groups whose labels are
+    /// selected come apart, as one undoable step; on a field grouped by
+    /// dates or in ranges, or on its heading, the grouping goes.
+    pub fn ungroup_pivot_selection(&mut self) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let Some((index, picks)) = self.selected_pivot_labels() else {
+            return Err("Select labels of a PivotTable to ungroup them".to_owned());
+        };
+        if !picks.is_empty() {
+            return self.change_pivot(index, |book| book.ungroup_pivot_items(index, &picks));
+        }
+        // A heading: the field at the cell, or the one grouping it.
+        let Some((_, field)) = self.active_pivot_field() else {
+            return Err("Select labels of a PivotTable to ungroup them".to_owned());
+        };
+        let pivot = &self.book.pivot_tables()[index];
+        let grouped = (0..pivot.fields.len())
+            .rev()
+            .find(|f| {
+                pivot.fields[*f]
+                    .group
+                    .as_ref()
+                    .is_some_and(|g| *f == field || g.base == field)
+            })
+            .unwrap_or(field);
+        self.ungroup_pivot_field(index, grouped)
+    }
+
+    /// A name typed over the label at the active cell of a pivot table:
+    /// the item is shown under it from then on (a group "Group1" as
+    /// "Coast"), as one undoable step. `None` when the cell is not an
+    /// item's label, which cannot be typed over.
+    pub(super) fn rename_pivot_label(&mut self, text: &str) -> Option<Result<(), String>> {
+        let index = self.active_pivot()?;
+        let (field, item) = self.book.pivot_label_at(index, self.active)?;
+        // The entry is this step's, not one to commit first.
+        let editor = self.editor.take();
+        let result = self.change_pivot(index, |book| {
+            book.rename_pivot_item(index, field, &item, text)
+        });
+        if result.is_err() {
+            self.editor = editor;
+        }
+        Some(result)
+    }
+
     /// Adds a calculated field to pivot table `index` and sums it in the
     /// values (Excel's Insert Calculated Field).
     pub fn add_pivot_calculated_field(
@@ -810,6 +903,82 @@ mod tests {
         state.undo();
         assert_eq!(shown(&state, "A5"), "Apples");
         assert!(state.set_pivot_field_layout(0, 9, layout).is_err());
+    }
+
+    #[test]
+    fn labels_selected_are_grouped_ungrouped_and_typed_over_a_step_each() {
+        let mut state = sales();
+        // North, Apples, Pears, South, Apples: the two products under
+        // North selected, and grouped.
+        state.select(at("A5"), false);
+        state.select(at("A6"), true);
+        assert_eq!(
+            state.selected_pivot_labels(),
+            Some((0, vec![(1, "Apples".to_owned()), (1, "Pears".to_owned())]))
+        );
+        assert_eq!(state.group_pivot_selection(), Ok(None));
+        assert_eq!(state.book.pivot_tables()[0].fields[3].name, "Product2");
+        assert_eq!(
+            column(&state, 'A', 4..=10),
+            [
+                "North", "Group1", "Apples", "Pears", "South", "Group1", "Apples"
+            ]
+        );
+        // A name typed over the group's label is what it shows.
+        state.select(at("A5"), false);
+        state.type_text("Fruit");
+        assert!(state.commit());
+        assert_eq!(
+            column(&state, 'A', 4..=9),
+            ["North", "Fruit", "Apples", "Pears", "South", "Fruit"]
+        );
+        // Not another item's name, nor anything over a summary.
+        state.select(at("A6"), false);
+        state.type_text("Pears");
+        assert!(!state.commit());
+        assert!(state.error.is_some());
+        state.cancel();
+        state.select(at("B6"), false);
+        state.type_text("7");
+        assert!(!state.commit());
+        state.cancel();
+        assert_eq!(shown(&state, "A6"), "Apples");
+        // One label is not grouped: it is the Grouping dialog's, with
+        // its table and field.
+        state.select(at("A4"), false);
+        assert_eq!(state.group_pivot_selection(), Ok(Some((0, 0))));
+        // Labels of fields that have nothing to do with each other.
+        state.select(at("A4"), false);
+        state.select(at("A6"), true);
+        let steps = state.undo.len();
+        assert!(state.group_pivot_selection().is_err());
+        assert_eq!(state.undo.len(), steps);
+        // An item on its own is in no group; the group comes apart, and
+        // its field goes with it.
+        state.select(at("A4"), false);
+        assert!(state.ungroup_pivot_selection().is_err());
+        state.select(at("A5"), false);
+        state.ungroup_pivot_selection().unwrap();
+        assert_eq!(state.book.pivot_tables()[0].fields.len(), 3);
+        assert_eq!(
+            column(&state, 'A', 4..=8),
+            ["North", "Apples", "Pears", "South", "Apples"]
+        );
+        // Back a step each: grouped under its name, under "Group1", not
+        // grouped.
+        state.undo();
+        assert_eq!(shown(&state, "A5"), "Fruit");
+        state.undo();
+        assert_eq!(shown(&state, "A5"), "Group1");
+        state.undo();
+        assert_eq!(shown(&state, "A5"), "Apples");
+        assert_eq!(state.book.pivot_tables()[0].fields.len(), 3);
+        state.redo();
+        assert_eq!(shown(&state, "A5"), "Group1");
+        // Away from a table there is nothing to group.
+        state.select(at("H9"), false);
+        assert!(state.group_pivot_selection().is_err());
+        assert!(state.ungroup_pivot_selection().is_err());
     }
 
     #[test]
