@@ -4632,32 +4632,75 @@ colour, radius or font size of its own.
   it closes with the menu after a tool is used; it does not appear on a
   selection made with the mouse, only with the cell menu.
 - **L** The dialogs rebuilt on the controls: Format Cells first, then
-  the rest in order of use. Part done 2026-12-14: the frame and Format
-  Cells. Every dialog made with `dialog::panel` has the frame through
-  that one function: a 30 px title row with the name and a close
-  button, dragging by the title row inside the window, radius and
-  shadow, a row of 78 px buttons 10 apart with the default button first
-  and in the brand colour, and Alt with an underlined letter as access
-  key. Format Cells is rebuilt page by page against Excel's dialog as
-  read over UI Automation (`workbook/format_cells.rs`): 522 wide, a real
-  tab strip, Excel's controls in Excel's order with its labels and
-  access keys; what zcel has not is shown disabled. Left, each dialog
-  that still lays out its own rows: Page Setup (`print.rs`: its pages
-  are radio buttons and should be a `widgets::tabs` strip, its fields
-  `controls::text_field`), Data Validation (`validation.rs`: three pages
-  to a tab strip, Allow and Data to `widgets::combo`), Sort (`sort.rs`:
-  the level rows to combo boxes), Name Manager (`names.rs`: its list to
-  `widgets::list_box`, the form's Cancel/Save row to `dialog::buttons`),
-  Insert Chart (`charts.rs`: the type picker to `widgets::gallery`),
-  the PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: choices to
-  combo boxes), Protect Sheet and Allow Edit Ranges (`protection.rs`,
-  `edit_ranges.rs`: lists), Text Import (`text_import.rs`: choices to
-  combo boxes, the preview to a list), Sparklines, Tables, Paste Special,
-  Row Height and Column Width, Calculation Options (fields to
-  `controls::text_field`); and the surfaces that are no `dialog::panel`
-  and have no frame yet: the conditional-format manager
-  (`conditional.rs`), the filter menu (`filter.rs`), the message box
-  (`prompt.rs`) and print preview (`preview.rs`).
+  the rest in order of use. Part done 2026-12-14: the frame, Format
+  Cells, and the dialogs listed below. Every dialog made with
+  `dialog::panel` has the frame through that one function: a 30 px title
+  row with the name and a close button, dragging by the title row inside
+  the window, radius and shadow, a row of 78 px buttons 10 apart with
+  the default button first and in the brand colour, and Alt with an
+  underlined letter as access key. Format Cells is rebuilt page by page
+  against Excel's dialog as read over UI Automation
+  (`workbook/format_cells.rs`): 522 wide, a real tab strip, Excel's
+  controls in Excel's order with its labels and access keys; what zcel
+  has not is shown disabled. The others were rebuilt the same way, each
+  against Excel 16.0.20625 read over UI Automation at 175 %, each with a
+  test of its own in its file that reads the roles, names, access keys
+  and disabled state of its controls and drives it by the keyboard:
+  Sort (`sort.rs`: the toolbar of Add, Delete and Copy Level, Move Up
+  and Down, Options and My data has headers over a list of levels whose
+  Column, Sort On and Order are combo boxes; Sort Options over it),
+  Data Validation (`validation.rs`: a tab strip of Settings, Input
+  Message and Error Alert; Allow, Data and Style combo boxes; Clear All
+  at the left), Page Setup (`print.rs`: a tab strip of four pages, spin
+  boxes for the scale, the pages to fit and the margins round a picture
+  of the page, combo boxes for the paper, the ready-made headers and
+  footers and the cell errors; Custom Header and Custom Footer open
+  Excel's Header and Footer dialogs), Paste Special (`clipboard.rs`:
+  Excel's twelve choices and five operations in two columns), Name
+  Manager, New Name and Edit Name (`names.rs`), Row Height and Column
+  Width (`sizes.rs`), Calculation Options (`calc.rs`: Excel's
+  Calculation options with the two limits as text fields), Protect
+  Sheet, Protect Structure and Windows and Allow Users to Edit Ranges
+  with New Range (`protection.rs`, `edit_ranges.rs`), Create Table and
+  Resize Table with the table styles as galleries (`tables.rs`), Text
+  Import (`text_import.rs`: combo boxes and the preview as a list), Edit
+  Sparklines, Edit Sparkline Data, Sparkline Options and the sparkline
+  styles (`sparkline_edit.rs`, `sparkline_dialog.rs`), Edit Chart
+  (`charts.rs`: the type and the palettes as galleries, the legend and
+  the style as combo boxes, the colours as the shared swatches), and
+  the conditional formatting rules, which now have the frame as Excel's
+  Conditional Formatting Rules Manager (`conditional.rs`). Decisions
+  taken on the way, each reversible: the helpers the dialogs share that
+  are not controls of their own (a text field, a tall box and a spin box
+  on the dialog's text target, a disabled field and radio button, a
+  heading with its rule, a framed group, a glyph button, the line for an
+  error) are in `workbook/dialog_field.rs`, so that `controls.rs`,
+  `widgets.rs` and `dialog.rs` were left as they were but for one
+  addition: Alt with the letter in a radio button's own label chooses
+  it, where it only gave it the focus (`dialog.rs`, `own_access`). A
+  dialog over a dialog (Sort Options, Header) is drawn in a nested
+  `dialog::scope` over a backdrop of its own while the one under it
+  drops its key context. Where Excel opens a second dialog that zcel
+  folds into the first (Confirm Password), the field stays in the first
+  dialog under Excel's words. A control Excel has and zcel has not is
+  drawn disabled and is no stop of the keyboard. Dialogs Excel has no
+  one dialog for (Sparkline Options, Edit Chart, Rename Table, Table
+  Style, Text Import as one page) keep zcel's arrangement on the shared
+  controls with Excel's words for their parts. What differs from Excel
+  in each is in `docs/limitations.md` under "Rebuilt dialogs". Left:
+  the AutoFilter menu (`filter.rs`), which is Excel's flyout in content
+  but draws its own surface, rows, search box and checked list, and
+  should be drawn with `workbook/flyout.rs` and `widgets::list_box`;
+  print preview (`preview.rs`), whose controls are its own; Excel's
+  Insert Chart dialog (Recommended Charts and All Charts with the
+  subtypes), which zcel has not: charts are inserted from the menu and
+  changed in Edit Chart; the Custom AutoFilter, Go To, Find and Replace,
+  Hyperlink, grouping and unhide dialogs, which were not in this pass;
+  the PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: their sets of
+  choices to combo boxes, their fields to
+  `Workbook::dialog_field`, their lists to `widgets::list_box`, Excel's
+  labels and access keys), left to the pivot work; and the message box
+  (`prompt.rs`).
 - **M** Task panes docked at the right for what Excel shows in one
   (Format Chart Area, PivotTable Fields, Comments).
 - **M** The backstage view: File opens Home, New, Open, Save As, Print

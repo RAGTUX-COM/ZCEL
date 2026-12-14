@@ -13,9 +13,10 @@ use zcel_core::{
     TotalsCell, builtin_table_styles,
 };
 
+use super::dialog_field::{self, column, error_line};
 use super::document::Notice;
-use super::text_input::{Surface, TextTarget};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, styling};
+use super::text_input::TextTarget;
+use super::{CONTEXT, Cancel, Confirm, Workbook, colors, dialog, styling, widgets};
 use crate::state::{GridState, TableOption};
 use crate::workbook::tokens::TokenStyle;
 
@@ -45,7 +46,9 @@ pub struct SetTotalsFunction {
     pub index: Option<usize>,
 }
 
-const DIALOG_W: f32 = 360.;
+/// Excel's widths with the frame: Create Table 246, Resize Table 276.
+const CREATE_W: f32 = 246.;
+const RESIZE_W: f32 = 276.;
 const GALLERY_W: f32 = 540.;
 const DIALOG_CONTEXT: &str = "TableDialog";
 const ARROW_W: f32 = 16.;
@@ -533,52 +536,6 @@ impl Workbook {
         )
     }
 
-    fn table_field(&self, label: &str, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let d = self.tables.dialog.as_ref();
-        let active = self.tables.focus.is_focused(window);
-        let content = if active {
-            self.text_view(Surface::Field(TextTarget::Table), LINE_H, window, cx)
-        } else {
-            div().whitespace_nowrap().child(SharedString::from(
-                d.map(|d| d.text.text().to_owned()).unwrap_or_default(),
-            ))
-        };
-        let el = div()
-            .flex_1()
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(if active {
-                colors::stroke_focus()
-            } else {
-                colors::stroke_control()
-            })
-            .cursor_text()
-            .child(content)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.tables.focus, cx);
-                    this.text_mouse_down(Surface::Field(TextTarget::Table), event, window, cx);
-                }),
-            );
-        dialog::field(
-            el,
-            label,
-            &d.map(|d| d.text.text().to_owned()).unwrap_or_default(),
-            false,
-            active,
-            cx,
-            // The dialog's one field.
-            |_, _, _| {},
-        )
-    }
-
     /// The open table dialog or style gallery, over a backdrop.
     pub(super) fn render_table_popups(
         &mut self,
@@ -609,49 +566,74 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let d = self.tables.dialog.as_ref()?;
-        let (title, label) = match d.kind {
-            DialogKind::Create => ("Create Table", "Where is the data for your table?"),
-            DialogKind::Resize => ("Resize Table", "Select the new data range for your table:"),
-            DialogKind::Rename => ("Rename Table", "Table name:"),
+        // Excel's titles, labels and widths. It renames a table in a
+        // field of the ribbon, Table Name; zcel asks in a dialog.
+        let (title, width, label, name) = match d.kind {
+            DialogKind::Create => (
+                "Create Table",
+                CREATE_W,
+                "&Where is the data for your table?",
+                "Where is the data for your table?",
+            ),
+            DialogKind::Resize => (
+                "Resize Table",
+                RESIZE_W,
+                "&Select the new data range for your table",
+                "Select the new data range for your table",
+            ),
+            DialogKind::Rename => ("Rename Table", CREATE_W, "Table &Name:", "Table Name"),
         };
-        // Made first, as it is drawn first and Tab starts from it.
-        let field = self.table_field(label, window, cx);
-        let headers = (d.kind == DialogKind::Create).then(|| {
-            div().mt_2().child(dialog::checkbox(
-                "My table has headers",
-                d.headers,
-                cx,
-                |this, _, cx| {
-                    if let Some(d) = &mut this.tables.dialog {
-                        d.headers ^= true;
-                    }
-                    cx.notify();
-                },
-            ))
-        });
-        let hint = (d.kind == DialogKind::Resize).then(|| {
-            div().mt_1().text_color(colors::fg3()).child(
-                "The headers must stay in the same row, and the new range must overlap the table.",
-            )
-        });
-        let buttons = dialog::buttons([
-            dialog::default_button("OK", cx, Self::confirm_table_dialog),
-            dialog::button("Cancel", cx, Self::close_table_popups),
-        ]);
-        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
+        let mut body =
+            column()
+                .mt_1()
+                .gap_1()
+                .child(dialog::label(label))
+                .child(self.dialog_field(
+                    TextTarget::Table,
+                    name,
+                    d.text.text(),
+                    true,
+                    false,
+                    window,
+                    cx,
+                    // The dialog's one field.
+                    |_, _, _| {},
+                ));
+        if d.kind == DialogKind::Create {
+            // zcel names the table itself; Rename Table changes it.
+            body = body
+                .child(widgets::disabled_label("What is the &name of your table?"))
+                .child(dialog_field::disabled_field(
+                    "What is the name of your table?",
+                    "",
+                ))
+                .child(div().flex().child(dialog::checkbox(
+                    "&My table has headers",
+                    d.headers,
+                    cx,
+                    |this, _, cx| {
+                        if let Some(d) = &mut this.tables.dialog {
+                            d.headers ^= true;
+                        }
+                        cx.notify();
+                    },
+                )));
+        }
+        if d.kind == DialogKind::Resize {
+            body = body.child(
+                "Note: The headers must remain in the same row, and the resulting table range \
+                 must overlap the original table range.",
+            );
+        }
+        let panel = dialog::panel(title, width, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.tables.focus)
-            .child(div().mt_2().child(label))
-            .child(div().mt_1().flex().child(field))
-            .children(headers)
-            .children(hint)
-            .children(d.error.clone().map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::danger_fg())
-                    .child(SharedString::from(e))
-            }))
-            .child(buttons)
+            .child(body)
+            .children(error_line(d.error.as_deref()))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::confirm_table_dialog),
+                dialog::button("Cancel", cx, Self::close_table_popups),
+            ]))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                 this.confirm_table_dialog(window, cx);
             }))
@@ -700,9 +682,9 @@ impl Workbook {
         if !custom.is_empty() {
             groups.push(("Custom", custom));
         }
-        let swatch = |name: String, cx: &mut Context<Self>| -> Div {
-            let cells = preview(&self.state, &name);
-            let chosen = name.to_lowercase() == current;
+        // A style's cell: its picture, named as Excel names the style.
+        let picture = |name: &str| -> Div {
+            let cells = preview(&self.state, name);
             let grid = div()
                 .flex()
                 .flex_col()
@@ -716,45 +698,15 @@ impl Workbook {
                     }))
                 }));
             let empty = name.is_empty();
-            let hover_name = name.clone();
             div()
-                .p(px(3.))
-                .radius_medium()
-                .border_2()
-                .border_color(if chosen {
-                    colors::stroke_focus()
-                } else {
-                    colors::bg1()
+                .border_1()
+                .border_color(colors::stroke1())
+                .when(empty, |d| {
+                    d.w(px(SWATCH_CELL.0 * SWATCH_COLS as f32))
+                        .h(px(SWATCH_CELL.1 * SWATCH_ROWS as f32))
+                        .bg(colors::cell_bg())
                 })
-                .cursor_pointer()
-                .hover(|d| d.bg(colors::bg1_hover()))
-                .child(
-                    div()
-                        .border_1()
-                        .border_color(colors::stroke1())
-                        .when(empty, |d| {
-                            d.w(px(SWATCH_CELL.0 * SWATCH_COLS as f32))
-                                .h(px(SWATCH_CELL.1 * SWATCH_ROWS as f32))
-                                .bg(colors::cell_bg())
-                        })
-                        .when(!empty, |d| d.child(grid)),
-                )
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                    if this.tables.gallery.as_ref() != Some(&Some(hover_name.clone())) {
-                        this.tables.gallery = Some(Some(hover_name.clone()));
-                        cx.notify();
-                    }
-                }))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        let mut result = Ok(());
-                        this.apply(cx, |s| result = s.set_table_style(&name));
-                        this.close_table_popups(window, cx);
-                        this.report_table(result, cx);
-                    }),
-                )
+                .when(!empty, |d| d.child(grid))
         };
         let mut panel = dialog::panel(
             "Table Style",
@@ -767,16 +719,50 @@ impl Workbook {
         .track_focus(&self.tables.focus);
         for (group, names) in groups {
             panel = panel.child(dialog::section(group));
-            let mut rows: Vec<Div> = Vec::new();
-            for chunk in names.chunks(SWATCHES_PER_ROW) {
-                rows.push(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .children(chunk.iter().map(|n| swatch(n.clone(), cx))),
-                );
-            }
-            panel = panel.child(div().mt_1().flex().flex_col().gap_1().children(rows));
+            let pictures: Vec<(String, Div)> = names
+                .into_iter()
+                .map(|n| (n.clone(), picture(&n)))
+                .collect();
+            let gallery = div()
+                .id(SharedString::from(format!("table-styles: {group}")))
+                .mt_1()
+                // Seven to a row, as Excel's gallery and as the arrows count.
+                .w(px(SWATCHES_PER_ROW as f32 * 64. + 8.))
+                .child(widgets::gallery(group, || {
+                    pictures
+                        .into_iter()
+                        .map(|(name, picture)| {
+                            let label = if name.is_empty() {
+                                "None".to_owned()
+                            } else {
+                                short_name(&name)
+                            };
+                            let chosen = name.to_lowercase() == current;
+                            let hover_name = name.clone();
+                            widgets::gallery_cell(
+                                label,
+                                chosen,
+                                SWATCHES_PER_ROW,
+                                picture,
+                                cx,
+                                move |this, window, cx| {
+                                    let mut result = Ok(());
+                                    this.apply(cx, |s| result = s.set_table_style(&name));
+                                    this.close_table_popups(window, cx);
+                                    this.report_table(result, cx);
+                                },
+                            )
+                            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                if this.tables.gallery.as_ref() != Some(&Some(hover_name.clone())) {
+                                    this.tables.gallery = Some(Some(hover_name.clone()));
+                                    cx.notify();
+                                }
+                            }))
+                            .into_any_element()
+                        })
+                        .collect()
+                }));
+            panel = panel.child(gallery);
         }
         let shown = match hovered.as_deref() {
             Some("") => "None".to_owned(),
@@ -822,5 +808,88 @@ mod tests {
         assert_eq!(parse_range("Sheet1!B2"), Some(r("B2", "B2")));
         assert_eq!(parse_range("nope"), None);
         assert_eq!(short_name("TableStyleMedium2"), "Medium 2");
+    }
+
+    mod dialog_tests {
+        use gpui::accesskit::{Role, Toggled};
+        use gpui::{TestAppContext, VisualTestContext};
+        use zcel_core::Book;
+
+        use super::super::*;
+        use crate::workbook::a11y_shell::{Access, seen};
+        use crate::workbook::key_bindings;
+
+        fn of(role: Role, name: &str) -> Access {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        }
+
+        fn keys(vcx: &mut VisualTestContext, keys: &str) {
+            vcx.simulate_keystrokes(keys);
+            vcx.run_until_parked();
+        }
+
+        #[gpui::test]
+        fn the_table_dialogs_are_excels_and_the_styles_a_gallery(cx: &mut TestAppContext) {
+            cx.update(|cx| cx.bind_keys(key_bindings()));
+            let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+            vcx.update(|window, cx| {
+                let focus = wb.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            });
+            wb.update(vcx, |wb, cx| {
+                wb.apply(cx, |s| {
+                    s.type_text("Name");
+                    s.commit();
+                });
+            });
+            vcx.dispatch_action(InsertTable);
+            vcx.run_until_parked();
+            let field = of(Role::TextInput, "Where is the data for your table?");
+            assert_eq!(field.shortcut.as_deref(), Some("Alt+W"));
+            assert!(field.current);
+            assert!(of(Role::TextInput, "What is the name of your table?").disabled);
+            let headers = of(Role::CheckBox, "My table has headers");
+            assert_eq!(headers.shortcut.as_deref(), Some("Alt+M"));
+            // Excel's key ticks or unticks the box; Enter makes the table.
+            keys(vcx, "alt-m");
+            assert_ne!(
+                of(Role::CheckBox, "My table has headers").toggled,
+                headers.toggled
+            );
+            assert!(matches!(
+                headers.toggled,
+                Some(Toggled::True | Toggled::False)
+            ));
+            keys(vcx, "alt-w enter");
+            assert!(wb.read_with(vcx, |wb, _| wb.state.active_table().is_some()));
+
+            vcx.dispatch_action(ResizeTable);
+            vcx.run_until_parked();
+            assert_eq!(
+                of(Role::TextInput, "Select the new data range for your table")
+                    .shortcut
+                    .as_deref(),
+                Some("Alt+S")
+            );
+            keys(vcx, "escape");
+
+            // The styles are galleries the arrows go about in; Space
+            // chooses the one the keyboard is on.
+            vcx.dispatch_action(TableStyles);
+            vcx.run_until_parked();
+            for group in ["Light", "Medium", "Dark"] {
+                of(Role::ListBox, group);
+            }
+            of(Role::ListBoxOption, "None");
+            keys(vcx, "tab right space");
+            let style = wb.read_with(vcx, |wb, _| {
+                assert!(wb.tables.gallery.is_none());
+                wb.state.active_table().and_then(|t| t.style.clone())
+            });
+            assert!(style.is_some_and(|s| s.name.contains("Light")));
+        }
     }
 }
