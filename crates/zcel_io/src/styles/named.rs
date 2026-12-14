@@ -357,10 +357,9 @@ fn fill_xml(look: &CellStyle) -> Option<String> {
 fn border_xml(borders: &Borders) -> String {
     let line = |name: &str, line: Option<zcel_core::Border>| match line {
         Some(line) => {
-            let color = line.color.map_or_else(
-                || r#"<color auto="1"/>"#.to_owned(),
-                |color| color_xml(color),
-            );
+            let color = line
+                .color
+                .map_or_else(|| r#"<color auto="1"/>"#.to_owned(), color_xml);
             let style = line.style.name();
             format!(r#"<{name} style="{style}">{color}</{name}>"#)
         }

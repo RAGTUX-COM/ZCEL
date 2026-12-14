@@ -1212,10 +1212,10 @@ impl Marks {
         let theme = text(crate::package::THEME);
         let named = named::write(&styles, theme.as_deref(), &self.styles);
         let mut finished = named.unwrap_or_else(|| styles.clone());
-        if !self.marks.is_empty() {
-            if let Some(marked) = with_marks(&finished, theme.as_deref(), &self.marks) {
-                finished = marked;
-            }
+        if !self.marks.is_empty()
+            && let Some(marked) = with_marks(&finished, theme.as_deref(), &self.marks)
+        {
+            finished = marked;
         }
         if finished != styles {
             replaced.insert(STYLES_PART.to_owned(), finished.into_bytes());
