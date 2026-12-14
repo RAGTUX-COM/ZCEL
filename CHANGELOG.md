@@ -508,6 +508,29 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A screen reader is told of one focus at a time: one part of the
+  window (the question box, a dialog, the backstage view, a menu, a
+  task pane, the search box, the Name Box, the ribbon, the title bar,
+  the formula bar or the grid) owns the keyboard in each frame, and
+  only it may claim the reader's focus. Debug builds no longer panic
+  with two claims after a title-bar button under the backstage view, a
+  click on the grid behind PivotTable Fields, a pane's ring after a
+  click on a cell or a sheet tab, a SetFocus on a pane's control while
+  the grid had the keys, a SetFocus on the window under a dialog, or a
+  menu closing over the backstage view. A press of a control behind a
+  dialog now waits, as one behind the backstage view did.
+- A crash no longer loses unsaved work: each window's changes, as last
+  drawn, are written to its recovery copy before the process ends
+  (with AutoRecover on), and the next launch opens them.
+- A file a window has open is not opened a second time through Browse,
+  the Open dialog, the command line, Explorer or a drop, however its
+  path is spelt (case, `.` and `..`, a mapped drive or its UNC path, a
+  symbolic link): the window comes forward, and asks, as Excel does,
+  before reading the file again over unsaved changes.
+- Save As names a file `foo.xlsx` for `foo.`, where it wrote
+  `foo..xlsx`, and refuses a path longer than Excel saves to (255
+  characters) rather than writing it. Ctrl+S in the backstage view
+  saves and closes the view, as Excel does.
 - zcel no longer comes close to running out of stack while drawing its
   first frame on Windows (a debug build used 864 KB of 1 MB); the main
   thread now has 8 MB, as on macOS and Linux.

@@ -98,6 +98,55 @@ fn a_name_takes_the_types_extension_once() {
     assert!(at("  ", SaveFormat::Xlsx).is_err());
     assert!(at("a/b", SaveFormat::Xlsx).is_err());
     assert!(at("what?", SaveFormat::Xlsx).is_err());
+    // Windows drops dots and spaces at the end of a name.
+    assert_eq!(at("foo.", SaveFormat::Xlsx), Ok(dir.join("foo.xlsx")));
+    assert_eq!(at("foo. . ", SaveFormat::Xlsx), Ok(dir.join("foo.xlsx")));
+    assert_eq!(at("foo.xlsx.", SaveFormat::Xlsx), Ok(dir.join("foo.xlsx")));
+    assert!(at("...", SaveFormat::Xlsx).is_err());
+}
+
+#[test]
+fn a_path_longer_than_excel_saves_to_is_refused() {
+    let dir = Path::new(r"C:\books");
+    // `C:\books\` and `.xlsx` around the name.
+    let room = super::save_as::MAX_PATH_CHARS - r"C:\books\".len() - ".xlsx".len();
+    let fits = "a".repeat(room);
+    assert_eq!(
+        target(dir, &fits, SaveFormat::Xlsx),
+        Ok(dir.join(format!("{fits}.xlsx")))
+    );
+    let error = target(dir, &format!("{fits}a"), SaveFormat::Xlsx).unwrap_err();
+    assert!(error.contains("256 characters"), "{error}");
+    // Counted as Windows counts, in UTF-16 units, not bytes.
+    let wide = "\u{e9}".repeat(room);
+    assert!(target(dir, &wide, SaveFormat::Xlsx).is_ok());
+}
+
+#[gpui::test]
+fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("zcel-ctrl-s-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Saved.xlsx");
+    let (wb, vcx) = open(cx);
+    // A workbook with no file shows Save As, as Save does.
+    show(&wb, vcx, Item::Info);
+    vcx.simulate_keystrokes("ctrl-s");
+    assert_eq!(page(&wb, vcx), Some(Item::SaveAs));
+    // One with a file is saved there, and the view closes.
+    wb.update_in(vcx, |wb, _, cx| {
+        wb.path = Some(file.clone());
+        wb.apply(cx, |s| {
+            s.type_text("x");
+            s.commit();
+        });
+    });
+    show(&wb, vcx, Item::Info);
+    vcx.simulate_keystrokes("ctrl-s");
+    vcx.run_until_parked();
+    assert_eq!(page(&wb, vcx), None);
+    assert!(file.exists());
+    assert!(!wb.read_with(vcx, |wb, _| wb.is_dirty()));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -452,22 +501,6 @@ fn save_asks_before_it_leaves_macros_behind_or_replaces_a_file() {
     assert_eq!(questions(true, SaveFormat::Xlsm, true), [Replace]);
     // A PDF is the pages; the workbook keeps its macros.
     assert_eq!(questions(true, SaveFormat::Pdf, false), []);
-}
-
-#[test]
-fn a_file_is_the_same_whatever_its_path_looks_like() {
-    let dir = std::env::temp_dir().join(format!("zcel-same-file-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("Book.xlsx");
-    std::fs::write(&file, b"x").unwrap();
-    let canonical = std::fs::canonicalize(&file).unwrap();
-    assert!(same_file(&file, &canonical));
-    assert!(same_file(&file, &dir.join(".").join("Book.xlsx")));
-    if cfg!(windows) {
-        assert!(same_file(&file, &dir.join("BOOK.XLSX")));
-    }
-    assert!(!same_file(&file, &dir.join("Other.xlsx")));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]

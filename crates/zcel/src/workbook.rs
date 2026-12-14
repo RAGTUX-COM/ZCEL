@@ -269,6 +269,7 @@ mod frames;
 mod go_to;
 mod h_scroll;
 mod insert_chart;
+mod keyboard;
 mod links;
 mod menu;
 mod merges;
@@ -318,6 +319,7 @@ mod widgets;
 mod windows;
 
 use formula_aids::ToggleAbsolute;
+use keyboard::Part;
 use text_input::Surface;
 use theme::colors;
 use tokens::TokenStyle;
@@ -326,7 +328,7 @@ use tokens::TokenStyle;
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 pub use prompt::install as draw_prompts;
-pub use recovery::restore_all;
+pub use recovery::{guard_against_crashes, restore_all};
 
 pub const CONTEXT: &str = "Workbook";
 
@@ -611,6 +613,8 @@ pub struct Workbook {
     options: options::OptionsUi,
     /// The task panes docked at the right of the grid.
     task_panes: task_pane::DockUi,
+    /// What keeps the keyboard where it belongs (see `keyboard.rs`).
+    keyboard: keyboard::Keeper,
     /// View > Page Breaks, and the breaks it shows (see `breaks.rs`).
     page_breaks: breaks::PageBreaks,
     /// The other windows on this book, when there are any (see
@@ -755,6 +759,7 @@ impl Workbook {
             backstage: backstage::BackstageUi::new(cx),
             options: options::OptionsUi::new(cx),
             task_panes: task_pane::DockUi::new(cx),
+            keyboard: Default::default(),
             page_breaks: Default::default(),
             siblings: None,
             synced: (0, 0, 0, false),
@@ -798,14 +803,26 @@ impl Workbook {
     /// Whether a dialog is open over the grid, which then waits.
     fn is_modal(&self) -> bool {
         self.loading.is_some()
-            || self.validation.is_modal()
+            || self.backstage_open()
+            || self.pivot_dialog_open()
+            || self.modal_dialog_open()
+    }
+
+    /// Whether a dialog that floats over the window is open: the modal
+    /// ones but the backstage view and PivotTable Fields in the dock.
+    /// `keyboard.rs` keeps the keyboard in it.
+    fn modal_dialog_open(&self) -> bool {
+        self.validation.is_modal()
             || self.paste_special.dialog.is_some()
             || self.format_cells.dialog.is_some()
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
-            || self.pivot_dialog_open()
+            || self.pivots.field_dialog.is_some()
+            || self.pivots.fields.is_open()
             || self.calc_ui.dialog.is_some()
-            || self.print_ui.is_modal()
+            // The Print page of the backstage view shows the preview too.
+            || (self.print_ui.is_modal()
+                && (self.print_ui.dialog.is_some() || !self.backstage_open()))
             || self.tables.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
@@ -815,7 +832,6 @@ impl Workbook {
             || self.go_to_ui.dialog.is_some()
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
-            || self.backstage_open()
             || self.options.dialog.is_some()
             || self.conditional.managing()
             || self.links.is_modal()
@@ -2114,11 +2130,8 @@ impl Workbook {
             .line_height(px(styling::line_px(&CellStyle::default())))
             .role(gpui::Role::Grid)
             .aria_label(self.state.book.sheet_name(sheet).to_string())
-            // Unless the formula bar or the menu bar has it (`a11y_shell.rs`).
-            .when(
-                active && self.root_focus() == a11y_shell::RootFocus::Grid,
-                |d| d.aria_active_descendant(),
-            )
+            // While the grid holds the keyboard (`keyboard.rs`).
+            .when(active && keyboard::claim(), |d| d.aria_active_descendant())
             .a11y_synthetic_children(move |builder| {
                 *a11y_ids.borrow_mut() = cell_nodes.push(builder)
             })
@@ -2726,10 +2739,13 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
-        // Before the frame takes the ring from the keys: a pane or the
-        // backstage that has lost the keyboard gives its ring up first.
-        self.sync_backstage(window, cx);
-        self.sync_dock(window, cx);
+        // Who holds the keyboard, decided once before anything is drawn
+        // and before the frame takes the ring from the keys: only that
+        // part tells a screen reader it has the focus (`keyboard.rs`).
+        let owner = self.settle_focus(window, cx);
+        keyboard::begin_frame(owner);
+        // What a crash in this frame would cost is written by it.
+        self.keep_for_crash();
         dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
@@ -2752,16 +2768,15 @@ impl Render for Workbook {
         }
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
-        self.settle_search(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
         self.menu.bar_top = self.title_bar_height();
-        self.sync_menu_focus(window, cx);
         self.ask_range_password(window, cx);
         self.refresh_stats(window, cx);
         let started = std::time::Instant::now();
-        let grid = self.render_grid(window, cx).into_any_element();
+        let grid =
+            keyboard::drawing(Part::Grid, || self.render_grid(window, cx)).into_any_element();
         if frames::enabled() {
             self.frame_stats.frame(started.elapsed());
             self.state.scroll_by(1, 0);
@@ -2783,8 +2798,10 @@ impl Render for Workbook {
         self.render_dialogs(&mut layers, window, cx);
         self.render_shell(&mut layers, window, cx);
         self.end_dialog_frame(window, cx);
-        let formula_bar = self.render_formula_bar(window, cx).into_any_element();
-        let status_bar = self.render_status_bar(cx).into_any_element();
+        let formula_bar = keyboard::drawing(Part::Entry, || self.render_formula_bar(window, cx))
+            .into_any_element();
+        let status_bar =
+            keyboard::drawing(Part::Shell, || self.render_status_bar(cx)).into_any_element();
         layers.assemble(root, grid, formula_bar, status_bar)
     }
 }
@@ -3266,7 +3283,13 @@ impl Workbook {
         entering(over, "motion: sort_dialog", DIALOG, || {
             dialog::scope(|| self.render_sort_dialog(window, cx))
         });
-        let pivot_fields = layer(|| dialog::scope(|| self.render_pivot_fields(window, cx)));
+        let pivot_part = if self.pivot_fields_docked() {
+            Part::TaskPane
+        } else {
+            Part::Dialog
+        };
+        let pivot_fields =
+            layer(|| dialog::scope_as(pivot_part, || self.render_pivot_fields(window, cx)));
         // PivotTable Fields is a pane of the dock; its other dialogs
         // float.
         let (pivot_pane, pivot_fields) = if self.pivot_fields_docked() {
@@ -3274,7 +3297,8 @@ impl Workbook {
         } else {
             (None, pivot_fields)
         };
-        let task_pane = layer(|| dialog::scope(|| self.render_task_pane(window, cx)));
+        let task_pane =
+            layer(|| dialog::scope_as(Part::TaskPane, || self.render_task_pane(window, cx)));
         l.dock = pivot_pane.or(task_pane);
         let over = &mut l.over;
         entering(over, "motion: pivot_fields", DIALOG, || pivot_fields);
@@ -3282,7 +3306,7 @@ impl Workbook {
             dialog::scope(|| self.render_calc_dialog(window, cx))
         });
         over.extend(layer(|| {
-            dialog::scope(|| self.render_backstage(window, cx))
+            dialog::scope_as(Part::Backstage, || self.render_backstage(window, cx))
         }));
         entering(over, "motion: page_setup", DIALOG, || {
             dialog::scope(|| self.render_page_setup(window, cx))
@@ -3328,18 +3352,23 @@ impl Workbook {
     /// The menu bar, the ribbon and what it opens, a menu, the title bar,
     /// and the window's edges.
     fn render_shell(&mut self, l: &mut Layers, window: &mut Window, cx: &mut Context<Self>) {
-        l.menu_bar = layer(|| self.render_menu_bar(cx));
-        l.ribbon = Some(self.render_ribbon(window, cx).into_any_element());
-        l.top
-            .extend(layer(|| self.render_ribbon_popups(window, cx)));
-        l.top.extend(layer(|| self.render_key_tips(window, cx)));
+        l.menu_bar = layer(|| keyboard::drawing(Part::MenuBar, || self.render_menu_bar(cx)));
+        let ribbon = keyboard::drawing(Part::Ribbon, || self.render_ribbon(window, cx));
+        l.ribbon = Some(ribbon.into_any_element());
+        l.top.extend(layer(|| {
+            keyboard::drawing(Part::Ribbon, || self.render_ribbon_popups(window, cx))
+        }));
+        l.top.extend(layer(|| {
+            keyboard::drawing(Part::Ribbon, || self.render_key_tips(window, cx))
+        }));
         entering(&mut l.top, "motion: popup_menu", motion::FLYOUT, || {
-            self.render_menu(window, cx)
+            keyboard::drawing(Part::Menu, || self.render_menu(window, cx))
         });
         l.top.extend(l.rules_panel.take());
         l.top.append(&mut l.modeless);
-        l.title_bar = layer(|| self.render_title_bar(window, cx));
-        l.system_bar_search = self.system_bar_search(window, cx);
+        l.title_bar =
+            layer(|| keyboard::drawing(Part::Shell, || self.render_title_bar(window, cx)));
+        l.system_bar_search = keyboard::drawing(Part::Shell, || self.system_bar_search(window, cx));
         l.top.extend(self.window_edges(window));
         l.top.extend(layer(|| self.name_box_grip_layer(cx)));
     }
