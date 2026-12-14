@@ -82,7 +82,7 @@ pub const TABLE_DESIGN: Tab = Tab {
                     "table_design.tools.insert_slicer",
                     "Insert Slicer...",
                     "E",
-                    Icon::None,
+                    fluent("table_settings"),
                     Run::Missing,
                 )
                 .missing(),
@@ -187,7 +187,6 @@ pub const TABLE_DESIGN: Tab = Tab {
                 "Quick Styles",
                 "S",
                 Kind::Gallery {
-                    items: no_items,
                     columns: &[7, 6, 5, 4, 3],
                     item: 480. / 7.,
                 },

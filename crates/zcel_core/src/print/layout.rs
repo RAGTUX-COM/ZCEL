@@ -839,10 +839,18 @@ impl Painter<'_> {
         } else {
             vec![text.clone()]
         };
+        // Print does not repeat Fill-aligned text nor centre text across
+        // cells yet: Fill prints as General and Center Across Selection
+        // centred in its own cell.
         let mut align = match (style.h_align, &value) {
-            (HAlign::General, CellValue::Number(_)) => HAlign::Right,
-            (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => HAlign::Center,
-            (HAlign::General | HAlign::Justify | HAlign::Distributed, _) => HAlign::Left,
+            (HAlign::General | HAlign::Fill, CellValue::Number(_)) => HAlign::Right,
+            (HAlign::General | HAlign::Fill, CellValue::Bool(_) | CellValue::Error(_)) => {
+                HAlign::Center
+            }
+            (HAlign::General | HAlign::Fill | HAlign::Justify | HAlign::Distributed, _) => {
+                HAlign::Left
+            }
+            (HAlign::CenterAcross, _) => HAlign::Center,
             (other, _) => other,
         };
         match style.rotation {
@@ -1119,11 +1127,12 @@ fn decorate(
     };
     match style.underline {
         Underline::None => {}
-        Underline::Double => {
+        // The accounting underlines print as the plain ones.
+        Underline::Double | Underline::DoubleAccounting => {
             line(baseline + size * 0.1);
             line(baseline + size * 0.2);
         }
-        _ => line(baseline + size * 0.12),
+        Underline::Single | Underline::SingleAccounting => line(baseline + size * 0.12),
     }
     if style.strikethrough {
         line(baseline - size * 0.28);

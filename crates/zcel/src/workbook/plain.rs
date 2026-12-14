@@ -20,7 +20,7 @@ use gpui::{
     App, Bounds, ContentMask, Context, Div, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
     Pixels, SharedString, Window, canvas, div, fill, point, prelude::*, px,
 };
-use zcel_core::{CellRange, CellRef, CellStyle, CellValue, HAlign, VAlign};
+use zcel_core::{CellRange, CellRef, CellStyle, CellValue, Gradient, HAlign, VAlign};
 
 use super::{CELL_PAD, CellLayout, Workbook, colors, fit_number, links, styling};
 use crate::state::CELL_CHROME;
@@ -32,6 +32,8 @@ pub(super) struct PlainCell {
     width: f32,
     height: f32,
     background: Option<Hsla>,
+    /// A gradient fill, painted over the background.
+    gradient: Option<&'static Gradient>,
     /// The colour of its bottom and right gridlines, when they show.
     border: Option<Hsla>,
     right_border: bool,
@@ -47,6 +49,9 @@ struct PlainText {
     /// A colour for the text other than the window's.
     color: Option<Hsla>,
     align: Side,
+    /// An accounting underline runs across the cell under text, and
+    /// under the digits alone under a number.
+    underline_across: bool,
 }
 
 /// Where a cell's text sits across the cell.
@@ -153,6 +158,7 @@ impl Workbook {
         shading: &Shading,
     ) -> PlainCell {
         let fill: Option<Hsla> = style.shown_fill().map(|c| styling::color(c).into());
+        let gradient = style.gradient.map(zcel_core::GradientFill::gradient);
         let pointed = self.state.point_range().is_some_and(|r| r.contains(cell));
         let shade = shading.insets(CellRange::single(cell));
         PlainCell {
@@ -165,8 +171,9 @@ impl Workbook {
             } else {
                 fill
             },
+            gradient: gradient.filter(|_| !pointed),
             // A fill covers the cell's gridlines.
-            border: (fill.is_none() && self.state.show_gridlines())
+            border: (fill.is_none() && gradient.is_none() && self.state.show_gridlines())
                 .then(|| colors::grid_line().into()),
             right_border: !layout.covered,
             shade: shade.map(|insets| (colors::grid_selection_fill().into(), insets)),
@@ -224,6 +231,13 @@ impl Workbook {
                     CellValue::Number(n) => fit_number(*n, format, system, &style, room, window),
                     other => self.state.value_text(other),
                 };
+                // Fill alignment repeats what the cell shows across it.
+                let text = if style.h_align == HAlign::Fill {
+                    let text_width = styling::styled_text_width(window, &text, &style);
+                    text.repeat(styling::fill_repeats(text_width, width))
+                } else {
+                    text
+                };
                 // A `*x` fill is laid out by elements.
                 if rendered
                     .as_ref()
@@ -231,7 +245,7 @@ impl Workbook {
                 {
                     return None;
                 }
-                let color = match (style.font_color, style.shown_fill()) {
+                let color = match (style.font_color, styling::ground_color(&style)) {
                     (Some(c), _) => Some(styling::color(c).into()),
                     (None, fill) => rendered
                         .and_then(|r| r.color)
@@ -239,10 +253,9 @@ impl Workbook {
                         .or_else(|| fill.map(|f| styling::contrast_text(f).into())),
                 };
                 let align = match (style.h_align, value) {
-                    (HAlign::Left | HAlign::Justify, _) | (HAlign::General, CellValue::Text(_)) => {
-                        Side::Left
-                    }
-                    (HAlign::Center | HAlign::Distributed, _)
+                    (HAlign::Left | HAlign::Justify | HAlign::Fill, _)
+                    | (HAlign::General, CellValue::Text(_)) => Side::Left,
+                    (HAlign::Center | HAlign::Distributed | HAlign::CenterAcross, _)
                     | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => Side::Center,
                     (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => Side::Right,
                 };
@@ -251,6 +264,7 @@ impl Workbook {
                     style,
                     color,
                     align,
+                    underline_across: matches!(value, CellValue::Text(_)),
                 })
             }
         };
@@ -351,6 +365,9 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
     if let Some(background) = cell.background {
         window.paint_quad(fill(bounds, background));
     }
+    if let Some(gradient) = cell.gradient {
+        styling::paint_gradient(gradient, bounds, window);
+    }
     if let Some(border) = cell.border {
         let bottom = Bounds::from_corners(point(at.x, end.y - hairline), end);
         window.paint_quad(fill(bottom, border));
@@ -408,6 +425,26 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
             window,
             cx,
         );
+        if style.underline.is_accounting() {
+            // Across the cell under text, a pixel past the digits under
+            // a number; no lower than the cell's last pixel above its
+            // gridline.
+            let (from, to) = if text.underline_across {
+                (CELL_PAD, room_w - CELL_PAD + 1.)
+            } else {
+                (x - 1., x + text_w + 1.)
+            };
+            let baseline = y + (line_h + f32::from(line.ascent) - f32::from(line.descent)) / 2.;
+            let lines =
+                styling::accounting_lines(style.underline.is_double(), f32::from(font_size), scale);
+            let lowest = lines.last().map_or(0., |(top, thick)| top + thick);
+            let top = snap(baseline).min(cell.height - 1. - lowest);
+            for (line_top, thick) in lines {
+                let corner = point(at.x + px(snap(from)), at.y + px(top + line_top));
+                let size = gpui::size(px(snap(to) - snap(from)), px(thick));
+                window.paint_quad(fill(Bounds::new(corner, size), text_style.color));
+            }
+        }
     });
 }
 

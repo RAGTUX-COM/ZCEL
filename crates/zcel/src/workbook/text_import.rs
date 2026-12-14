@@ -11,9 +11,15 @@ use std::sync::Arc;
 use gpui::{Context, Div, FocusHandle, SharedString, Stateful, Window, div, prelude::*, px};
 use zcel_io::delimited::{self, DateOrder, Encoding, ImportOptions};
 
-use super::{Cancel, Confirm, Workbook, colors, dialog};
+use super::dialog_field::{column, framed, row};
+use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
 
 const DIALOG_W: f32 = 640.;
+/// The labels, the combo boxes after them and the preview's box.
+const LABEL_W: f32 = 132.;
+const COMBO_W: f32 = 150.;
+const ORIGIN_W: f32 = 320.;
+const PREVIEW_H: f32 = 200.;
 const DIALOG_CONTEXT: &str = "TextImportDialog";
 /// Lines the preview shows.
 const PREVIEW_ROWS: usize = 8;
@@ -149,15 +155,6 @@ impl Workbook {
         let d = self.text_files.dialog.as_ref()?;
         let o = d.options;
         let found = d.detected;
-        let row = |label: &'static str, choices: Vec<Stateful<Div>>| {
-            div()
-                .mt_1()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(130.)).flex_none().child(label))
-                .child(dialog::group(label, choices).flex_wrap())
-        };
         let marked = |name: &str, detected: bool| -> SharedString {
             if detected {
                 format!("{name} (detected)").into()
@@ -165,87 +162,93 @@ impl Workbook {
                 name.to_owned().into()
             }
         };
-        let origins: Vec<Stateful<Div>> = Encoding::ALL
+        let lead = |label: Div| label.w(px(LABEL_W));
+        // Each label is made just before its combo box, which takes its
+        // access key; the rows are put together after.
+        let origins: Vec<SharedString> = Encoding::ALL
             .into_iter()
-            .map(|e| {
-                dialog::choice(
-                    marked(encoding_name(e), e == found.encoding),
-                    o.encoding == e,
-                    cx,
-                    move |this, _, cx| this.edit_text_import(cx, |o| o.encoding = e),
-                )
-            })
+            .map(|e| marked(encoding_name(e), e == found.encoding))
             .collect();
-        let delimiters: Vec<Stateful<Div>> = delimited::DELIMITERS
+        let at = Encoding::ALL.iter().position(|e| *e == o.encoding);
+        let origin_label = lead(dialog::label("File &origin:"));
+        let origin = widgets::combo("File origin", &origins, at, &[], ORIGIN_W, cx, {
+            |this, at, _, cx| {
+                this.edit_text_import(cx, |o| o.encoding = Encoding::ALL[at]);
+            }
+        });
+        let delimiters: Vec<SharedString> = delimited::DELIMITERS
             .into_iter()
-            .map(|(c, name)| {
-                dialog::choice(
-                    marked(name, c == found.delimiter),
-                    o.delimiter == c,
-                    cx,
-                    move |this, _, cx| this.edit_text_import(cx, |o| o.delimiter = c),
-                )
-            })
+            .map(|(c, name)| marked(name, c == found.delimiter))
             .collect();
-        let decimals: Vec<Stateful<Div>> = [('.', "Period"), (',', "Comma")]
-            .into_iter()
-            .map(|(c, name)| {
-                dialog::choice(name, o.decimal == c, cx, move |this, _, cx| {
-                    this.edit_text_import(cx, |o| o.set_decimal(c));
-                })
-            })
+        let at = delimited::DELIMITERS
+            .iter()
+            .position(|(c, _)| *c == o.delimiter);
+        let delimiter_label = lead(dialog::label("&Delimiter:"));
+        let delimiter = widgets::combo("Delimiter", &delimiters, at, &[], COMBO_W, cx, {
+            |this, at, _, cx| {
+                this.edit_text_import(cx, |o| o.delimiter = delimited::DELIMITERS[at].0);
+            }
+        });
+        const DECIMALS: [(char, &str); 2] = [('.', "Period"), (',', "Comma")];
+        let decimals: Vec<SharedString> = DECIMALS.iter().map(|(_, n)| (*n).into()).collect();
+        let at = DECIMALS.iter().position(|(c, _)| *c == o.decimal);
+        let decimal_label = lead(dialog::label("D&ecimal separator:"));
+        let decimal = widgets::combo("Decimal separator", &decimals, at, &[], COMBO_W, cx, {
+            |this, at, _, cx| {
+                this.edit_text_import(cx, |o| o.set_decimal(DECIMALS[at].0));
+            }
+        });
+        let thousands: Vec<SharedString> = delimited::THOUSANDS
+            .iter()
+            .map(|(_, n)| (*n).into())
             .collect();
-        let thousands: Vec<Stateful<Div>> = delimited::THOUSANDS
-            .into_iter()
-            .map(|(c, name)| {
-                dialog::choice(name, o.thousands == c, cx, move |this, _, cx| {
-                    this.edit_text_import(cx, |o| o.set_thousands(c));
-                })
-            })
-            .collect();
-        let dates: Vec<Stateful<Div>> = DateOrder::ALL
-            .into_iter()
-            .map(|order| {
-                dialog::choice(
-                    order.label(),
-                    o.date_order == order,
-                    cx,
-                    move |this, _, cx| {
-                        this.edit_text_import(cx, |o| o.date_order = order);
-                    },
-                )
-            })
-            .collect();
-        let preview_rows: Vec<Div> = d
+        let at = delimited::THOUSANDS
+            .iter()
+            .position(|(c, _)| *c == o.thousands);
+        let thousands_label = lead(dialog::label("&Thousands separator:"));
+        let thousand = widgets::combo(
+            "Thousands separator",
+            &thousands,
+            at,
+            &[],
+            COMBO_W,
+            cx,
+            |this, at, _, cx| {
+                this.edit_text_import(cx, |o| o.set_thousands(delimited::THOUSANDS[at].0));
+            },
+        );
+        let dates: Vec<SharedString> = DateOrder::ALL.iter().map(|d| d.label().into()).collect();
+        let at = DateOrder::ALL.iter().position(|d| *d == o.date_order);
+        let date_label = lead(dialog::label("D&ate:"));
+        let date = widgets::combo("Date", &dates, at, &[], COMBO_W, cx, |this, at, _, cx| {
+            this.edit_text_import(cx, |o| o.date_order = DateOrder::ALL[at]);
+        });
+        // The preview is a list of the file's first lines, a row each,
+        // as Excel's Data preview; a screen reader reads a row's cells.
+        let list = widgets::list_box("Data preview", PREVIEW_H).bg(colors::bg1());
+        let rows: Vec<Stateful<Div>> = d
             .preview
             .iter()
-            .map(|cells| {
-                div()
-                    .flex()
-                    .children(cells.iter().take(PREVIEW_COLS).map(|c| {
+            .enumerate()
+            .map(|(i, cells)| {
+                let row = dialog::option(div(), i, cells.join(", "), false, false, cx, {
+                    |_, _, _| {}
+                });
+                controls::list_row(row, false, false).px_0().children(
+                    cells.iter().take(PREVIEW_COLS).map(|c| {
                         div()
                             .w(px(76.))
                             .flex_none()
                             .px_1()
                             .border_r_1()
-                            .border_b_1()
-                            .border_color(colors::stroke1())
+                            .border_color(colors::stroke2())
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .child(SharedString::from(c.clone()))
-                    }))
+                    }),
+                )
             })
             .collect();
-        let preview = div()
-            .mt_1()
-            .flex()
-            .flex_col()
-            .border_l_1()
-            .border_t_1()
-            .border_color(colors::stroke1())
-            .bg(colors::bg4())
-            .overflow_hidden()
-            .children(preview_rows);
         let buttons = dialog::buttons([
             dialog::default_button("Load", cx, Self::accept_text_import),
             dialog::button("Cancel", cx, Self::cancel_text_import),
@@ -259,18 +262,30 @@ impl Workbook {
         let panel = dialog::panel("Text Import", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.text_files.focus)
+            .child(SharedString::from(format!("Opening {name}")))
             .child(
-                div()
-                    .text_color(colors::fg3())
-                    .child(SharedString::from(format!("Opening {name}"))),
+                column()
+                    .mt_1()
+                    .gap_1()
+                    .child(row().child(origin_label).child(origin))
+                    .child(
+                        row()
+                            .child(delimiter_label)
+                            .child(delimiter)
+                            .child(div().w_4())
+                            .child(decimal_label)
+                            .child(decimal),
+                    )
+                    .child(
+                        row()
+                            .child(date_label)
+                            .child(date)
+                            .child(div().w_4())
+                            .child(thousands_label)
+                            .child(thousand),
+                    ),
             )
-            .child(row("File origin", origins))
-            .child(row("Delimiter", delimiters))
-            .child(row("Decimal separator", decimals))
-            .child(row("Thousands separator", thousands))
-            .child(row("Dates", dates))
-            .child(dialog::section("Preview"))
-            .child(preview)
+            .child(framed("Data preview", list.children(rows)).mt_2())
             .child(buttons)
             .on_action(
                 cx.listener(|this, _: &Confirm, window, cx| this.accept_text_import(window, cx)),
@@ -284,7 +299,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, |_, _, _| {}))
+                .child(dialog::modal_backdrop(cx))
                 .child(panel),
         )
     }
@@ -312,5 +327,47 @@ mod tests {
         });
         assert_eq!(import.preview[1], ["x", "3/15/2024", "1.5"]);
         assert_eq!(import.options.thousands, '.');
+    }
+
+    #[gpui::test]
+    fn the_choices_are_combo_boxes_and_the_preview_a_list(cx: &mut gpui::TestAppContext) {
+        use gpui::accesskit::Role;
+
+        use crate::workbook::a11y_shell::seen;
+        use crate::workbook::{Workbook, key_bindings};
+
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) =
+            cx.add_window_view(|_, cx| Workbook::new(zcel_core::Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            let bytes = b"name;when\nx;15/03/2024\n".to_vec();
+            wb.text_files.dialog = Some(TextImport::new(PathBuf::from("d.csv"), Arc::new(bytes)));
+            window.focus(&wb.text_files.focus, cx);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let of = |role: Role, name: &str| {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        let delimiter = of(Role::ComboBox, "Delimiter");
+        assert_eq!(delimiter.value.as_deref(), Some("Semicolon (detected)"));
+        assert_eq!(delimiter.shortcut.as_deref(), Some("Alt+D"));
+        assert_eq!(
+            of(Role::ComboBox, "File origin").shortcut.as_deref(),
+            Some("Alt+O")
+        );
+        for name in ["Decimal separator", "Thousands separator", "Date"] {
+            of(Role::ComboBox, name);
+        }
+        of(Role::ListBox, "Data preview");
+        of(Role::ListBoxOption, "x, 15/03/2024");
+        // The arrows step a combo box, and the preview follows.
+        vcx.simulate_keystrokes("alt-a down");
+        vcx.run_until_parked();
+        assert_eq!(of(Role::ComboBox, "Date").value.as_deref(), Some("DMY"));
+        of(Role::ListBoxOption, "x, 3/15/2024");
     }
 }

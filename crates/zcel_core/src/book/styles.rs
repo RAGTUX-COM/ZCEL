@@ -758,7 +758,7 @@ mod tests {
                 // Without one, the format the input implies shows, which
                 // the layers have nothing to do with.
                 if let Some(f) = applied {
-                    let shown = Some(f).filter(|f| !f.is_general());
+                    let shown = Some(f).filter(|f| !f.is_plain_general());
                     assert_eq!(book.format_at(S, at), shown, "step {step}, at {at}");
                 }
             }
