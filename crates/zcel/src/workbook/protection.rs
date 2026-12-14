@@ -4,15 +4,13 @@
 //! to unprotect either. What protection refuses is said in the status
 //! bar (see `GridState::take_refusal`).
 
-use gpui::{
-    Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
-    Window, actions, div, prelude::*, px,
-};
+use gpui::{Context, Div, FocusHandle, MenuItem, Stateful, Window, actions, div, prelude::*, px};
 use zcel_core::{SheetProtection, TextBuffer};
 
+use super::dialog_field::{column, error_line};
 use super::document::Notice;
-use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use super::text_input::TextTarget;
+use super::{Cancel, Confirm, Workbook, colors, dialog};
 
 actions!(
     zcel,
@@ -24,7 +22,12 @@ actions!(
     ]
 );
 
-const DIALOG_W: f32 = 380.;
+/// Excel's widths with the frame: Protect Sheet 290, the workbook's and
+/// the unprotecting ones 283; the box of allowances is 253 high.
+const SHEET_W: f32 = 290.;
+const WORKBOOK_W: f32 = 283.;
+const UNLOCK_W: f32 = 380.;
+const ALLOWANCES_H: f32 = 253.;
 const DIALOG_CONTEXT: &str = "ProtectionDialog";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,20 +104,20 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 type Allowance = (&'static str, fn(&mut SheetProtection) -> &mut bool);
 
 const ALLOWANCES: [Allowance; 14] = [
-    ("Select locked cells", |p| &mut p.select_locked_cells),
-    ("Select unlocked cells", |p| &mut p.select_unlocked_cells),
-    ("Format cells", |p| &mut p.format_cells),
-    ("Format columns", |p| &mut p.format_columns),
-    ("Format rows", |p| &mut p.format_rows),
-    ("Insert columns", |p| &mut p.insert_columns),
-    ("Insert rows", |p| &mut p.insert_rows),
-    ("Insert hyperlinks", |p| &mut p.insert_hyperlinks),
-    ("Delete columns", |p| &mut p.delete_columns),
-    ("Delete rows", |p| &mut p.delete_rows),
-    ("Sort", |p| &mut p.sort),
-    ("Use AutoFilter", |p| &mut p.auto_filter),
-    ("Use pivot tables", |p| &mut p.pivot_tables),
-    ("Edit objects", |p| &mut p.edit_objects),
+    ("Select &locked cells", |p| &mut p.select_locked_cells),
+    ("Select &unlocked cells", |p| &mut p.select_unlocked_cells),
+    ("&Format cells", |p| &mut p.format_cells),
+    ("For&mat columns", |p| &mut p.format_columns),
+    ("Format &rows", |p| &mut p.format_rows),
+    ("&Insert columns", |p| &mut p.insert_columns),
+    ("I&nsert rows", |p| &mut p.insert_rows),
+    ("Insert &hyperlinks", |p| &mut p.insert_hyperlinks),
+    ("&Delete columns", |p| &mut p.delete_columns),
+    ("Delete ro&ws", |p| &mut p.delete_rows),
+    ("&Sort", |p| &mut p.sort),
+    ("Use &AutoFilter", |p| &mut p.auto_filter),
+    ("Use Pi&votTable and PivotChart", |p| &mut p.pivot_tables),
+    ("Edit &objects", |p| &mut p.edit_objects),
 ];
 
 impl Workbook {
@@ -248,57 +251,25 @@ impl Workbook {
     }
 
     /// A password field; its text shows as bullets.
+    #[track_caller]
     fn password_field(
         &self,
         second: bool,
+        name: &'static str,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let d = self.protection.dialog.as_ref();
-        let active =
-            d.is_some_and(|d| d.second == second) && self.protection.focus.is_focused(window);
-        let content = if active {
-            self.text_view(Surface::Field(TextTarget::Protection), LINE_H, window, cx)
-        } else {
-            let n = d
-                .map(|d| if second { &d.confirm } else { &d.password })
-                .map_or(0, |b| b.text().chars().count());
-            div().child(SharedString::from("\u{2022}".repeat(n)))
-        };
-        let el = div()
-            .flex_1()
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(if active {
-                colors::stroke_focus()
-            } else {
-                colors::stroke_control()
-            })
-            .cursor_text()
-            .child(content)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.protection.focus, cx);
-                    this.edit_protection(cx, |d| d.second = second);
-                }),
-            );
-        dialog::field(
-            el,
-            if second {
-                "Confirm password"
-            } else {
-                "Password"
-            },
-            "",
+        let text = d
+            .map(|d| if second { &d.confirm } else { &d.password })
+            .map_or("", |b| b.text());
+        self.dialog_field(
+            TextTarget::Protection,
+            name,
+            text,
+            d.is_some_and(|d| d.second == second),
             true,
-            active,
+            window,
             cx,
             move |this, _, cx| this.edit_protection(cx, |d| d.second = second),
         )
@@ -310,79 +281,97 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let d = self.protection.dialog.as_ref()?;
-        let title = match d.kind {
-            Kind::ProtectSheet => "Protect Sheet",
-            Kind::UnprotectSheet => "Unprotect Sheet",
-            Kind::ProtectWorkbook => "Protect Workbook",
-            Kind::UnprotectWorkbook => "Unprotect Workbook",
-            Kind::UnlockRange => "Unlock Range",
+        // Excel's titles, labels and widths. Its Protect Workbook is
+        // "Protect Structure and Windows".
+        let (title, width, label, name) = match d.kind {
+            Kind::ProtectSheet => (
+                "Protect Sheet",
+                SHEET_W,
+                "&Password to unprotect sheet",
+                "Password to unprotect sheet",
+            ),
+            Kind::UnprotectSheet => ("Unprotect Sheet", WORKBOOK_W, "&Password:", "Password"),
+            Kind::ProtectWorkbook => (
+                "Protect Structure and Windows",
+                WORKBOOK_W,
+                "&Password (optional):",
+                "Password (optional)",
+            ),
+            Kind::UnprotectWorkbook => ("Unprotect Workbook", WORKBOOK_W, "&Password:", "Password"),
+            Kind::UnlockRange => (
+                "Unlock Range",
+                UNLOCK_W,
+                "&Enter the password to change this cell:",
+                "Password",
+            ),
         };
-        let row = |label: &'static str, field: Stateful<Div>| {
-            div()
-                .mt_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(130.)).child(label))
-                .child(field)
-        };
-        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.protection.focus)
-            .when(d.kind == Kind::UnlockRange, |panel| {
-                panel.child(
-                    div()
-                        .mt_2()
-                        .child("A cell you are trying to change is password protected."),
-                )
-            })
-            .child(row(
-                if d.kind.confirms() {
-                    "Password (optional)"
-                } else {
-                    "Password"
-                },
-                self.password_field(false, window, cx),
-            ));
+        let mut body = column().mt_1().gap_1();
+        if d.kind == Kind::UnlockRange {
+            body = body.child("A cell you are trying to change is password protected.");
+        }
+        body = body
+            .child(dialog::label(label))
+            .child(self.password_field(false, name, window, cx));
+        // Excel asks for the password again in a dialog of its own,
+        // Confirm Password, after OK; zcel asks here, in its words.
         if d.kind.confirms() {
-            panel = panel.child(row("Type it again", self.password_field(true, window, cx)));
+            body = body
+                .child(dialog::label("Reenter password to proceed."))
+                .child(self.password_field(true, "Reenter password to proceed", window, cx));
         }
         if d.kind == Kind::ProtectSheet {
             let options = d.options.clone();
-            panel = panel.child(dialog::section("Allow everyone to")).child(
-                div()
-                    .mt_1()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(ALLOWANCES.iter().map(|(label, field)| {
-                        let mut copy = options.clone();
-                        let on = *field(&mut copy);
-                        let field = *field;
-                        dialog::checkbox(*label, on, cx, move |this, _, cx| {
-                            this.edit_protection(cx, |d| {
-                                let flag = field(&mut d.options);
-                                *flag = !*flag;
-                            });
-                        })
-                    })),
-            );
+            let boxes = ALLOWANCES.iter().map(|(label, field)| {
+                let mut copy = options.clone();
+                let on = *field(&mut copy);
+                let field = *field;
+                dialog::checkbox(*label, on, cx, move |this, _, cx| {
+                    this.edit_protection(cx, |d| {
+                        let flag = field(&mut d.options);
+                        *flag = !*flag;
+                    });
+                })
+            });
+            // Protecting is what the dialog does, and zcel keeps no
+            // scenarios: Excel's first and last boxes are shown, fixed.
+            body = body
+                .child(dialog::disabled_checkbox(
+                    "Protect worksheet and &contents of locked cells",
+                    true,
+                ))
+                .child("Allow all users of this worksheet to")
+                .child(
+                    div()
+                        .id("protection-allowances")
+                        .h(px(ALLOWANCES_H))
+                        .px_1()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .overflow_y_scroll()
+                        .bg(colors::bg1())
+                        .border_1()
+                        .border_color(colors::stroke_control())
+                        .children(boxes)
+                        .child(dialog::disabled_checkbox("&Edit scenarios", false)),
+                );
         }
         if d.kind == Kind::ProtectWorkbook {
-            panel = panel.child(
-                div()
-                    .mt_2()
-                    .text_color(colors::fg3())
-                    .child("Sheets can't be added, deleted, renamed, moved, hidden or shown."),
+            // zcel protects the structure and no more; Excel greys
+            // Windows too.
+            body = body.child("Protect workbook for").child(
+                column()
+                    .pl_2()
+                    .items_start()
+                    .child(dialog::disabled_checkbox("&Structure", true))
+                    .child(dialog::disabled_checkbox("&Windows", false)),
             );
         }
-        let panel = panel
-            .children(d.error.clone().map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::danger_fg())
-                    .child(SharedString::from(e))
-            }))
+        let panel = dialog::panel(title, width, self.bar_height() + 24., window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.protection.focus)
+            .child(body)
+            .children(error_line(d.error.as_deref()))
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::confirm_protection),
                 dialog::button("Cancel", cx, Self::close_protection),
@@ -402,5 +391,81 @@ impl Workbook {
                 .child(dialog::modal_backdrop(cx))
                 .child(self.text_keys(panel, TextTarget::Protection, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use gpui::accesskit::{Role, Toggled};
+    use zcel_core::Book;
+
+    use super::*;
+    use crate::workbook::a11y_shell::{Access, seen};
+    use crate::workbook::key_bindings;
+
+    fn of(role: Role, name: &str) -> Access {
+        seen::last_frame()
+            .into_iter()
+            .find(|a| a.role == role && a.label == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    #[gpui::test]
+    fn protect_sheet_and_workbook_are_laid_out_as_excels(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(ProtectSheet);
+        vcx.run_until_parked();
+        let password = of(Role::PasswordInput, "Password to unprotect sheet");
+        assert_eq!(password.shortcut.as_deref(), Some("Alt+P"));
+        assert!(password.current);
+        let fixed = of(
+            Role::CheckBox,
+            "Protect worksheet and contents of locked cells",
+        );
+        assert!(fixed.disabled && fixed.toggled == Some(Toggled::True));
+        assert!(of(Role::CheckBox, "Edit scenarios").disabled);
+        let boxes: Vec<(String, bool)> = seen::last_frame()
+            .into_iter()
+            .filter(|a| a.role == Role::CheckBox && !a.disabled)
+            .map(|a| (a.label.to_string(), a.toggled == Some(Toggled::True)))
+            .collect();
+        assert_eq!(boxes.len(), 14);
+        assert_eq!(boxes[0], ("Select locked cells".to_owned(), true));
+        assert_eq!(boxes[1], ("Select unlocked cells".to_owned(), true));
+        assert!(boxes[2..].iter().all(|(_, on)| !on));
+        assert_eq!(boxes[12].0, "Use PivotTable and PivotChart");
+        // Excel's keys tick: Alt+S lets everyone sort.
+        assert_eq!(
+            of(Role::CheckBox, "Delete rows").shortcut.as_deref(),
+            Some("Alt+W")
+        );
+        vcx.simulate_keystrokes("alt-s");
+        vcx.run_until_parked();
+        assert_eq!(of(Role::CheckBox, "Sort").toggled, Some(Toggled::True));
+        wb.update_in(vcx, |wb, window, cx| wb.confirm_protection(window, cx));
+        vcx.run_until_parked();
+        let protection = wb.read_with(vcx, |wb, _| {
+            assert!(wb.protection.dialog.is_none());
+            wb.state.sheet_protection().cloned()
+        });
+        assert!(protection.is_some_and(|p| p.sort && !p.format_cells));
+
+        vcx.dispatch_action(ProtectWorkbook);
+        vcx.run_until_parked();
+        assert!(
+            seen::last_frame()
+                .iter()
+                .any(|a| a.role == Role::Dialog && a.label == "Protect Structure and Windows")
+        );
+        of(Role::PasswordInput, "Password (optional)");
+        let structure = of(Role::CheckBox, "Structure");
+        assert!(structure.disabled && structure.toggled == Some(Toggled::True));
+        assert!(of(Role::CheckBox, "Windows").disabled);
     }
 }

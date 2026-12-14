@@ -6,13 +6,16 @@
 use gpui::{Context, Div, FocusHandle, Window, actions, div, prelude::*, px};
 use zcel_core::{Axis, TextBuffer};
 
-use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use super::dialog_field::error_line;
+use super::text_input::TextTarget;
+use super::{Cancel, Confirm, Workbook, dialog};
 use crate::state::format_size;
 
 actions!(zcel, [RowHeightDialog, ColumnWidthDialog]);
 
-const DIALOG_W: f32 = 260.;
+/// Excel's dialog is 200 wide with its frame, its field 73.
+const DIALOG_W: f32 = 200.;
+const FIELD_W: f32 = 73.;
 const DIALOG_CONTEXT: &str = "SizeDialog";
 
 pub(super) struct SizeDialog {
@@ -109,40 +112,38 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let d = self.size_ui.dialog.as_ref()?;
-        let (title, label) = match d.axis {
-            Axis::Rows => ("Row Height", "Row height:"),
-            Axis::Cols => ("Column Width", "Column width:"),
+        let (title, label, name) = match d.axis {
+            Axis::Rows => ("Row Height", "&Row height", "Row height"),
+            Axis::Cols => ("Column Width", "&Column width", "Column width"),
         };
-        let field = div().flex_1();
-        let field = dialog::field(field, label, d.text.text(), false, true, cx, |_, _, _| {})
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(colors::stroke_focus())
-            .cursor_text()
-            .child(self.text_view(Surface::Field(TextTarget::Size), LINE_H, window, cx));
+        // Excel's: the label at the left, a field 73 wide at the right
+        // of the same row, and the two buttons under them.
+        let label = dialog::label(label);
+        let field = self
+            .dialog_field(
+                TextTarget::Size,
+                name,
+                d.text.text(),
+                true,
+                false,
+                window,
+                cx,
+                |_, _, _| {},
+            )
+            .w(px(FIELD_W));
         let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.size_ui.focus)
             .child(
                 div()
-                    .mt_2()
+                    .mt_1()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .child(div().w(px(90.)).child(label))
+                    .justify_between()
+                    .child(label)
                     .child(field),
             )
-            .children(d.error.clone().map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::danger_fg())
-                    .child(gpui::SharedString::from(e))
-            }))
+            .children(error_line(d.error.as_deref()))
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::confirm_size_dialog),
                 dialog::button("Cancel", cx, Self::close_size_dialog),
@@ -162,5 +163,53 @@ impl Workbook {
                 .child(dialog::modal_backdrop(cx))
                 .child(self.text_keys(panel, TextTarget::Size, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use gpui::accesskit::Role;
+    use zcel_core::Book;
+
+    use super::*;
+    use crate::workbook::a11y_shell::seen;
+    use crate::workbook::key_bindings;
+
+    #[gpui::test]
+    fn the_field_is_named_and_keyed_as_excels(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(ColumnWidthDialog);
+        vcx.run_until_parked();
+        let frame = seen::last_frame();
+        assert!(
+            frame
+                .iter()
+                .any(|a| a.role == Role::Dialog && a.label == "Column Width")
+        );
+        let field = frame
+            .iter()
+            .find(|a| a.role == Role::TextInput && a.label == "Column width")
+            .unwrap();
+        assert_eq!(field.shortcut.as_deref(), Some("Alt+C"));
+        assert!(field.current);
+        // What is typed takes the selected width's place, and Enter sets it.
+        vcx.simulate_input("12");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let (before, after) = wb.update(vcx, |wb, cx| {
+            assert!(wb.size_ui.dialog.is_none());
+            let after = wb.state.col_width(0);
+            wb.apply(cx, |s| {
+                s.undo();
+            });
+            (wb.state.col_width(0), after)
+        });
+        assert_ne!(before, after);
     }
 }

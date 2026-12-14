@@ -372,10 +372,10 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     bindings
 }
 
-/// The styling part of the Format menu.
+/// The styling part of the Format menu, which is also the cells' context
+/// menu's Format submenu: it starts with an item, not a separator.
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
-        MenuItem::separator(),
         MenuItem::action("Bold", ToggleBold),
         MenuItem::action("Italic", ToggleItalic),
         MenuItem::action("Underline", ToggleUnderline),
@@ -797,6 +797,13 @@ impl Workbook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_format_submenu_starts_and_ends_with_an_item() {
+        let items = menu_items();
+        assert!(matches!(items.first(), Some(MenuItem::Action { name, .. }) if name == "Bold"));
+        assert!(!matches!(items.last(), Some(MenuItem::Separator)));
+    }
 
     #[test]
     fn cells_without_a_font_of_their_own_draw_in_the_books_default() {
