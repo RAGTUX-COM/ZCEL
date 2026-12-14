@@ -79,7 +79,14 @@ pub fn col_padding(digit: f32) -> f32 {
 /// the padding, rounded up to a multiple of eight pixels. 64 for a
 /// 7-pixel digit.
 pub fn default_col_px(digit: f32) -> f32 {
-    ((8. * digit + col_padding(digit)) / 8.).ceil() * 8.
+    base_col_px(8, digit)
+}
+
+/// The width in pixels of a column nobody has resized on a sheet whose
+/// file sets `baseColWidth` to `digits`: as [`default_col_px`], which is
+/// the base of eight.
+pub fn base_col_px(digits: u32, digit: f32) -> f32 {
+    ((digits as f32 * digit + col_padding(digit)) / 8.).ceil() * 8.
 }
 
 /// The pixels a column takes whose width a file stores as `stored`
@@ -241,13 +248,22 @@ mod tests {
     }
 
     #[test]
-    fn rows_at_100_percent_are_the_heights_excel_is_known_for() {
-        // Not measured on this machine, whose screen is at 175 %: the
-        // heights Excel shows for Calibri at 96 dpi, in points, which
-        // the rule that fits the 168 dpi measurements gives exactly.
+    fn rows_at_100_percent_are_the_heights_excel_gives() {
+        // The heights Excel gives Calibri at 96 dpi, in points. Excel
+        // cannot be put on a 96 dpi screen on this machine (it reads the
+        // screen's 168 dpi even when Windows scales it as unaware), so
+        // they were read on the 168 dpi screen from a font 4/7 the size,
+        // which GDI draws at the same pixel size: Calibri 6.29 there is
+        // Calibri 11 here, both 15 pixels to the em. Read through COM on
+        // 2026-12-14; the rule gives every one but the smallest.
         let points = |size: f32| px_to_points(row_px(FontMetrics::CALIBRI, size, PX_PER_POINT));
+        // At 11 pixels to the em (8 points) Excel's row is a pixel
+        // shorter than the rule makes it, 14 pixels where the rule gives
+        // 15; so it is at 10 pixels (13, not 14), and a pixel taller at 7
+        // (11, not 10). The rule holds from 12 pixels up, which is every
+        // size from 9 points at 96 dpi and from 6 points at 168.
+        assert_eq!(points(8.), 11.25, "the rule, a pixel over Excel's 10.5");
         let known = [
-            (8., 11.25),
             (9., 12.),
             (10., 12.75),
             (11., 15.),
@@ -280,6 +296,44 @@ mod tests {
         // Arial 11's digit is a pixel wider, and its sheets an eighth.
         assert_eq!(digit_px(ARIAL, 11.), 8.);
         assert_eq!(default_col_px(8.), 72.);
+        // Read from Excel as the rows above were, at 4/7 of each size:
+        // 64 pixels and 8.43 characters for Calibri 11, 72 for Arial 11,
+        // and three digits of row header 26 pixels wide (their edge found
+        // on the screen), seven more for each further digit.
+        assert_eq!(header_px(3, digit_px(FontMetrics::CALIBRI, 11.)), 26.);
+    }
+
+    #[test]
+    fn default_columns_at_100_percent_are_as_wide_as_excel_makes_them() {
+        // The width of a new workbook's column in pixels at 96 dpi for
+        // Calibri at each size, read from Excel at 4/7 of the size on the
+        // 168 dpi screen (see the rows' test above).
+        let measured = [
+            (9., 56.),
+            (10., 64.),
+            (11., 64.),
+            (12., 72.),
+            (16., 96.),
+            (18., 104.),
+            (20., 128.),
+            (24., 144.),
+            (28., 168.),
+            (36., 208.),
+            (48., 280.),
+            (72., 424.),
+        ];
+        for (size, column) in measured {
+            let digit = digit_px(FontMetrics::CALIBRI, size);
+            assert_eq!(default_col_px(digit), column, "Calibri {size}");
+        }
+        // At 14 points (19 pixels to the em) GDI's hinted digit is 10
+        // pixels where the design width rounds to 9, and Excel's column
+        // is 88 where the rule gives 80; at 8 points (11 to the em) it is
+        // 6 where the rule has 5, and the column 56 where the rule has 48.
+        assert_eq!(default_col_px(digit_px(FontMetrics::CALIBRI, 14.)), 80.);
+        assert_eq!(default_col_px(10.), 88.);
+        assert_eq!(default_col_px(digit_px(FontMetrics::CALIBRI, 8.)), 48.);
+        assert_eq!(default_col_px(6.), 56.);
     }
 
     #[test]
@@ -366,6 +420,8 @@ mod tests {
         ] {
             assert_eq!(at_168(points), px, "{points} points");
         }
+        // At 96 dpi, checked by giving rows on the 168 dpi screen 4/7 of
+        // these heights, which are as many pixels there, fractions and all.
         assert_eq!(height_px(15.), 20.);
         assert_eq!(height_px(12.75), 17.);
         assert_eq!(height_px(39.75), 53.);

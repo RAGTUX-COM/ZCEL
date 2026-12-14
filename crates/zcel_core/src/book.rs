@@ -12,7 +12,7 @@ use crate::{
     Axis, CellRange, CellRef, CellValue, DateSystem, Direction, LineEdit, LinesError, MAX_COLS,
     MAX_ROWS, NumberFormat, SheetId,
 };
-use crate::{CellStyle, ConditionalRule, StylePatch};
+use crate::{CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
 mod protection;
 mod rich;
@@ -334,6 +334,9 @@ struct Grid {
     /// Height of the rows without one of their own, in points, when the
     /// sheet sets one (`customHeight`) other than the default font's.
     default_row_height: Option<f32>,
+    /// The width of the columns without one of their own, when the sheet
+    /// sets it (see [`Book::default_col_width`]).
+    default_col_width: DefaultColWidth,
     /// Rows that take no space on screen: filtered out, or hidden by
     /// someone or a file (see `hidden.rs`).
     hidden_rows: BTreeSet<u32>,
@@ -1691,6 +1694,23 @@ impl Book {
         let natural = self.default_font.row_points;
         if let Some(grid) = self.grid_mut(sheet) {
             grid.default_row_height = points.filter(|p| *p != natural);
+        }
+    }
+
+    /// How wide the sheet's columns without a width of their own are, as
+    /// its file says (`defaultColWidth` and `baseColWidth`); both unset
+    /// for a new sheet, whose columns are eight digits wide and padded.
+    pub fn default_col_width(&self, sheet: SheetId) -> DefaultColWidth {
+        self.grid(sheet)
+            .map(|g| g.default_col_width)
+            .unwrap_or_default()
+    }
+
+    /// Sets how wide the sheet's columns without a width of their own
+    /// are.
+    pub fn set_default_col_width(&mut self, sheet: SheetId, width: DefaultColWidth) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.default_col_width = width;
         }
     }
 

@@ -1322,11 +1322,23 @@ impl GridState {
 
     /// Width of a column nobody has resized, in pixels: eight digits of
     /// the default font and their padding, rounded up to a multiple of
-    /// eight pixels, as Excel makes a new sheet's columns.
+    /// eight pixels, as Excel makes a new sheet's columns; or what the
+    /// sheet's file says instead (see [`zcel_core::DefaultColWidth`]).
     pub fn default_col_width(&self) -> f32 {
-        (metrics::default_col_px(self.digit_width) * self.zoom)
+        (self.default_col_px() * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
+    }
+
+    /// [`GridState::default_col_width`] at 100 %.
+    fn default_col_px(&self) -> f32 {
+        let digit = self.digit_width;
+        let default = self.book.default_col_width(self.sheet);
+        match (default.width, default.base) {
+            (Some(width), _) => metrics::stored_to_px(width, digit),
+            (None, Some(base)) => metrics::base_col_px(base, digit),
+            (None, None) => metrics::default_col_px(digit),
+        }
     }
 
     /// A column's width in pixels.
@@ -3794,6 +3806,50 @@ mod tests {
         s.set_row_height(2, 30.);
         s.set_font_metrics(FontMetrics::CALIBRI);
         assert_eq!(s.row_height(2), 30.);
+    }
+
+    #[test]
+    fn a_sheets_default_column_width_is_the_one_its_file_gives() {
+        use zcel_core::DefaultColWidth;
+        let mut s = GridState::new(Book::new());
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        let sheet = s.sheet();
+        let set = |s: &mut GridState, base, width| {
+            s.book
+                .set_default_col_width(sheet, DefaultColWidth { base, width });
+        };
+        // Measured in Excel 365 at 175 % with a 13-pixel digit: a base
+        // of 10 digits is 144 pixels, 5 is 80 and 12 is 168, padded and
+        // rounded up to eight as the default eight are; a default width
+        // is a stored width, 12 is 156 pixels, and wins over the base.
+        let wide = |s: &mut GridState| {
+            s.set_digit_width(13.);
+            s.default_col_width()
+        };
+        set(&mut s, Some(10), None);
+        assert_eq!(wide(&mut s), 144.);
+        set(&mut s, Some(5), None);
+        assert_eq!(wide(&mut s), 80.);
+        set(&mut s, Some(12), None);
+        assert_eq!(wide(&mut s), 168.);
+        set(&mut s, None, Some(12.));
+        assert_eq!(wide(&mut s), 156.);
+        set(&mut s, Some(12), Some(9.));
+        assert_eq!(wide(&mut s), 117.);
+        set(&mut s, Some(10), Some(8.832_031_25));
+        assert_eq!(wide(&mut s), 115., "as Excel for Mac writes it");
+
+        // At 100 %: Excel for Mac's 8.83 is 62 pixels, its base of 10 is 80.
+        s.set_digit_width(7.);
+        assert_eq!(s.default_col_width(), 62.);
+        assert_eq!(s.col_width(3), 62.);
+        set(&mut s, Some(10), None);
+        assert_eq!(s.default_col_width(), 80.);
+        // Columns of the default width stay without one of their own.
+        s.set_col_width(1, 80.);
+        assert_eq!(s.book.col_width(sheet, 1), None);
+        set(&mut s, None, None);
+        assert_eq!(s.default_col_width(), 64.);
     }
 
     #[test]
