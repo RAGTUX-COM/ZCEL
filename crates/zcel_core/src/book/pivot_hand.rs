@@ -474,12 +474,12 @@ impl Book {
     /// under their own names, and the field goes with its last group. An
     /// item that is in a group takes every group of its field away, and
     /// so does a label of a field grouped by dates or in ranges. Labels
-    /// that are in no group change nothing, which is refused.
+    /// that are in no group change nothing, as in Excel: `Ok(false)`.
     pub fn ungroup_pivot_items(
         &mut self,
         index: usize,
         picks: &[(usize, String)],
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let mut pivot = self
             .pivots
             .get(index)
@@ -577,14 +577,14 @@ impl Book {
                 remove_group_fields(&mut pivot, &[field], base);
             }
         }
-        if !changed && whole.is_empty() {
-            return Err("Cannot ungroup that selection.".to_owned());
-        }
-        if changed || whole.is_empty() {
+        if changed {
             self.arrange_pivot(index, |p| *p = pivot);
-            return Ok(());
+            return Ok(true);
         }
-        self.ungroup_pivot_field(index, whole[0])
+        match whole.first() {
+            Some(field) => self.ungroup_pivot_field(index, *field).map(|()| true),
+            None => Ok(false),
+        }
     }
 
     /// Shows item `item` of field `field` of pivot table `index` under
@@ -1036,15 +1036,15 @@ mod tests {
             ]
         );
         // An item on its own is in no group, nor is one of the field
-        // under that no group holds: nothing changes.
+        // under that no group holds: nothing changes, as in Excel.
         let before = book.pivot_tables()[index].clone();
-        assert!(
-            book.ungroup_pivot_items(index, &picks(3, &["Kiel"]))
-                .is_err()
+        assert_eq!(
+            book.ungroup_pivot_items(index, &picks(3, &["Kiel"])),
+            Ok(false)
         );
-        assert!(
-            book.ungroup_pivot_items(index, &picks(1, &["Kiel"]))
-                .is_err()
+        assert_eq!(
+            book.ungroup_pivot_items(index, &picks(1, &["Kiel"])),
+            Ok(false)
         );
         assert_eq!(book.pivot_tables()[index], before);
         // The last group takes the field (pivot-hand-ungroup-all.xlsx).

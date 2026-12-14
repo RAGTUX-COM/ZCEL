@@ -682,7 +682,7 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
     }
     fn ungroup(b: &mut Book, field: usize, items: &[&str]) {
         let picks: Vec<(usize, String)> = items.iter().map(|i| (field, (*i).to_owned())).collect();
-        b.ungroup_pivot_items(0, &picks).unwrap();
+        assert!(b.ungroup_pivot_items(0, &picks).unwrap());
     }
     let plain = || fixtures().join("pivot-hand-ungroup-all.xlsx");
     let cases: [(&str, PathBuf, Arrange); 9] = [
@@ -4109,7 +4109,7 @@ fn write_files_for_excel() {
         fn ungroup(b: &mut Book, field: usize, items: &[&str]) {
             let picks: Vec<(usize, String)> =
                 items.iter().map(|i| (field, (*i).to_owned())).collect();
-            b.ungroup_pivot_items(0, &picks).unwrap();
+            assert!(b.ungroup_pivot_items(0, &picks).unwrap());
         }
         let plain = fixtures().join("pivot-hand-ungroup-all.xlsx");
         let two = fixtures().join("pivot-hand-two.xlsx");

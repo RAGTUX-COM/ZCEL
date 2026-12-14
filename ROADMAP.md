@@ -3752,7 +3752,9 @@ something zcel does (as opposed to a format that cannot hold it).
   where its first item was. Ungroup takes a group apart, its items going
   to the end of the names, and the field goes with its last group; on an
   item that is in a group it takes every group of the field, on one in no
-  group it does nothing, as Excel; on a field grouped by dates or in
+  group (or on a value, or the heading of a field not grouped) it does
+  nothing, saying nothing and taking no undo step, as Excel; on a field
+  grouped by dates or in
   ranges it ungroups the field as before. A name typed over an item's
   label is the item's own name (`item n`), the cache's name staying, so
   a third group after "Group1" was renamed is "Group3". One label of a
@@ -3768,7 +3770,10 @@ something zcel does (as opposed to a format that cannot hold it).
   Each is one undo step. Decisions: zcel selects one
   range at a time, so Group on one label of a field of items opens the
   Grouping dialog listing the field's items to tick, where Excel says
-  "Cannot group that selection."; a name another item has is refused
+  "Cannot group that selection." (review 2026-12-14: kept, since without
+  Ctrl+click the dialog is the only way to group items that are not next
+  to each other, and it makes the group Excel's Group Selection would;
+  to be dropped for Excel's message once zcel selects several ranges); a name another item has is refused
   where Excel moves that item to the cell; labels of two levels of one
   field's groups are grouped at the topmost, as Excel grouped a group and
   an item under another. Excel opens cleanly the eleven files

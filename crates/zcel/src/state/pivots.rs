@@ -312,7 +312,8 @@ impl GridState {
 
     /// Excel's Ungroup (Alt+Shift+Left): the groups whose labels are
     /// selected come apart, as one undoable step; on a field grouped by
-    /// dates or in ranges, or on its heading, the grouping goes.
+    /// dates or in ranges, or on its heading, the grouping goes. Where
+    /// nothing is grouped it does nothing, as in Excel.
     pub fn ungroup_pivot_selection(&mut self) -> Result<(), String> {
         if !self.commit() {
             return Ok(());
@@ -321,23 +322,29 @@ impl GridState {
             return Err("Select labels of a PivotTable to ungroup them".to_owned());
         };
         if !picks.is_empty() {
-            return self.change_pivot(index, |book| book.ungroup_pivot_items(index, &picks));
+            let mut changed = true;
+            let result = self.change_pivot(index, |book| {
+                changed = book.ungroup_pivot_items(index, &picks)?;
+                // Nothing to undo: the table is put back as it was.
+                if changed { Ok(()) } else { Err(String::new()) }
+            });
+            return if changed { result } else { Ok(()) };
         }
         // A heading: the field at the cell, or the one grouping it.
         let Some((_, field)) = self.active_pivot_field() else {
             return Err("Select labels of a PivotTable to ungroup them".to_owned());
         };
         let pivot = &self.book.pivot_tables()[index];
-        let grouped = (0..pivot.fields.len())
-            .rev()
-            .find(|f| {
-                pivot.fields[*f]
-                    .group
-                    .as_ref()
-                    .is_some_and(|g| *f == field || g.base == field)
-            })
-            .unwrap_or(field);
-        self.ungroup_pivot_field(index, grouped)
+        let grouped = (0..pivot.fields.len()).rev().find(|f| {
+            pivot.fields[*f]
+                .group
+                .as_ref()
+                .is_some_and(|g| *f == field || g.base == field)
+        });
+        match grouped {
+            Some(grouped) => self.ungroup_pivot_field(index, grouped),
+            None => Ok(()),
+        }
     }
 
     /// A name typed over the label at the active cell of a pivot table:
@@ -940,10 +947,16 @@ mod tests {
         let steps = state.undo.len();
         assert!(state.group_pivot_selection().is_err());
         assert_eq!(state.undo.len(), steps);
-        // An item on its own is in no group; the group comes apart, and
-        // its field goes with it.
-        state.select(at("A4"), false);
-        assert!(state.ungroup_pivot_selection().is_err());
+        // An item on its own is in no group, nor is a value or a heading
+        // of a field not grouped: nothing happens, no step taken, as in
+        // Excel. The group comes apart, and its field goes with it.
+        let steps = state.undo.len();
+        for cell in ["A4", "B4", "A3"] {
+            state.select(at(cell), false);
+            assert_eq!(state.ungroup_pivot_selection(), Ok(()), "{cell}");
+            assert_eq!(state.undo.len(), steps, "{cell}");
+            assert_eq!(state.book.pivot_tables()[0].fields.len(), 4, "{cell}");
+        }
         state.select(at("A5"), false);
         state.ungroup_pivot_selection().unwrap();
         assert_eq!(state.book.pivot_tables()[0].fields.len(), 3);
