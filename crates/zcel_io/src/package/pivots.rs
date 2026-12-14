@@ -992,15 +992,18 @@ fn cache_date_text(serial: f64) -> String {
     }
 }
 
-/// The last field grouping field `index`'s values, other than itself
-/// (the `par` of its `fieldGroup`).
+/// The field grouping field `index`'s items (the `par` of its
+/// `fieldGroup`): the next field up of those grouping them by hand, or
+/// the last field grouping its values by dates.
 fn group_parent(pivot: &PivotTable, index: usize) -> Option<usize> {
-    (0..pivot.fields.len()).rev().find(|f| {
-        *f != index
-            && pivot.fields[*f]
-                .group
-                .as_ref()
-                .is_some_and(|g| g.base == index)
+    pivot.hand_parent(index).or_else(|| {
+        (0..pivot.fields.len()).rev().find(|f| {
+            *f != index
+                && pivot.fields[*f]
+                    .group
+                    .as_ref()
+                    .is_some_and(|g| g.base == index && !matches!(g.by, GroupBy::Items(_)))
+        })
     })
 }
 
