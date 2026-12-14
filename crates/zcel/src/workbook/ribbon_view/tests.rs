@@ -1290,3 +1290,66 @@ fn a_menu_a_keytip_opens_takes_excels_letters(cx: &mut TestAppContext) {
     assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
     assert!(!bold(&wb, vcx), "Clear All took the bold away");
 }
+
+#[gpui::test]
+fn alt_with_enter_or_down_keeps_its_own_meaning(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let text = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            wb.state.editor().map(|e| e.buffer.text().to_string())
+        })
+    };
+    vcx.simulate_input("a");
+    vcx.run_until_parked();
+    // Alt+Enter breaks the line of the entry; no badge shows.
+    vcx.simulate_keystrokes("alt-enter");
+    vcx.simulate_input("b");
+    vcx.run_until_parked();
+    assert_eq!(text(&wb, vcx), Some("a\nb".to_string()));
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
+    vcx.simulate_keystrokes("enter");
+    // Alt+Down and Alt+= leave the ribbon alone too.
+    for keys in ["alt-down", "alt-="] {
+        vcx.simulate_keystrokes(keys);
+        vcx.run_until_parked();
+        assert!(badges(&wb, vcx).is_empty(), "{keys}");
+        assert!(
+            !wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()),
+            "{keys}"
+        );
+        vcx.simulate_keystrokes("escape");
+    }
+}
+
+#[gpui::test]
+fn borders_runs_the_border_last_chosen_and_nothing_before(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 2400.);
+    // Nothing chosen yet: the command half reads as disabled, as it does
+    // nothing, and its arrow opens.
+    let main = || {
+        all(Role::Button)
+            .into_iter()
+            .find(|n| n.label == "Borders")
+            .expect("the Borders button")
+    };
+    vcx.run_until_parked();
+    assert!(main().disabled, "nothing to run yet");
+    press(&wb, vcx, Item::Control("home.font.borders"), Half::Arrow);
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.borders")));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.close_menu(cx);
+        wb.ribbon_chose(
+            Some("home.font.borders"),
+            &crate::workbook::styling::AllBorders,
+        );
+        window.refresh();
+    });
+    vcx.run_until_parked();
+    assert!(!main().disabled);
+    press(&wb, vcx, Item::Control("home.font.borders"), Half::Main);
+    let top = wb.read_with(vcx, |wb, _| {
+        wb.state.style_at(wb.state.active()).borders.top
+    });
+    assert!(top.is_some(), "All Borders ran");
+}

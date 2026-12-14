@@ -1891,10 +1891,17 @@ impl Workbook {
                 if half == Half::Arrow {
                     return;
                 }
-                if let (Run::Action(action), true) = (control.run, state.enabled) {
-                    let action = self
-                        .remembered(control.id)
-                        .map_or_else(|| action(&frame.facts), |a| a.boxed_clone());
+                // What was last chosen from its menu, else its own command:
+                // Borders, whose own (Bottom Border) zcel lacks, runs the
+                // border last chosen.
+                let action = self
+                    .remembered(control.id)
+                    .map(|a| a.boxed_clone())
+                    .or_else(|| match control.run {
+                        Run::Action(action) => Some(action(&frame.facts)),
+                        _ => None,
+                    });
+                if let (Some(action), true) = (action, state.enabled) {
                     self.close_menu(cx);
                     self.ribbon_ran(cx);
                     window.focus(&self.focus, cx);
@@ -2169,7 +2176,7 @@ impl Workbook {
             .part(
                 control.id,
                 c.access(Role::Button, c.name.clone()),
-                c.look(),
+                self.main_look(c),
                 None,
                 Some(c.tip()),
                 presser(c.item, Half::Main),
@@ -2524,6 +2531,16 @@ impl Workbook {
         .into_any_element()
     }
 
+    /// How a split button's command half looks: disabled while there is
+    /// nothing for it to run (zcel lacks its command, and nothing was
+    /// chosen from its menu yet), though its arrow opens.
+    fn main_look(&self, c: &Drawn) -> Look {
+        let mut look = c.look();
+        look.enabled &=
+            matches!(c.control.run, Run::Action(_)) || self.remembered(c.control.id).is_some();
+        look
+    }
+
     /// A small split button: its command's half and its arrow's.
     fn small_split_el(&self, c: &Drawn, cx: &mut Context<Self>) -> AnyElement {
         let control = c.control;
@@ -2533,7 +2550,7 @@ impl Workbook {
             .wired(
                 control.id,
                 c.access(Role::Button, c.name.clone()),
-                c.look(),
+                self.main_look(c),
                 None,
                 Some(c.tip()),
                 presser(c.item, Half::Main),
