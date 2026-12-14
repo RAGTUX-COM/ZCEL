@@ -12,6 +12,8 @@
 //! what FILTERXML shows of an element's text has the ends of each piece
 //! trimmed. `xml:space="preserve"` turns both off.
 
+use crate::format::{date_serial, is_date_of};
+
 /// What a node is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
@@ -73,9 +75,6 @@ impl Node {
 pub(super) struct Document {
     pub nodes: Vec<Node>,
 }
-
-/// One past the largest number Excel reads from text, 9.99999999999999E+307.
-const MAX_ENTERED: f64 = 1e308;
 
 const XML_URI: &str = "http://www.w3.org/XML/1998/namespace";
 
@@ -560,6 +559,56 @@ impl Document {
     }
 }
 
+/// The 1900-system serial of a date and time as XML writes one,
+/// `2024-01-15T10:30:00Z`, which Excel reads in a node though not in a
+/// cell. The time may stop after any of its parts, and with the `T` or
+/// the `Z` the date does alone; another time zone keeps it text. (Excel
+/// makes something odd of more than three decimals of a second, 0.945
+/// seconds of `.9996`; here they are what they say.)
+fn iso_date_time(text: &str) -> Option<f64> {
+    let text = text.strip_suffix('Z').unwrap_or(text);
+    let (date, time) = text.split_once('T').unwrap_or((text, ""));
+    let digits = |s: &str, len: usize| -> Option<i64> {
+        (s.len() == len && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse().ok())
+            .flatten()
+    };
+    let mut parts = date.splitn(3, '-');
+    let (y, m, d) = (
+        digits(parts.next()?, 4)?,
+        digits(parts.next()?, 2)?,
+        digits(parts.next()?, 2)?,
+    );
+    if !is_date_of(y, m, d) {
+        return None;
+    }
+    let (clock, fraction) = match time.split_once('.') {
+        Some((clock, f)) if clock.len() == 8 && digits(f, f.len()).is_some() => {
+            (clock, format!("0.{f}").parse().ok()?)
+        }
+        Some(_) => return None,
+        None => (time, 0.),
+    };
+    let mut units = [0; 3];
+    if !clock.is_empty() {
+        let mut parts = clock.split(':');
+        for unit in &mut units {
+            *unit = match parts.next() {
+                Some(part) => digits(part, 2)?,
+                None => break,
+            };
+        }
+        if parts.next().is_some() {
+            return None;
+        }
+    }
+    let [hour, minute, second] = units;
+    let seconds = (hour * 3600 + minute * 60 + second) as f64 + fraction;
+    // Midnight may be written as the end of the day.
+    (minute < 60 && second < 60 && seconds <= 86_400.)
+        .then(|| date_serial(y, m, d) + seconds / 86_400.)
+}
+
 impl super::Eval<'_> {
     /// FILTERXML: the nodes an XPath expression selects from XML text,
     /// down a column. Each node gives what Excel shows for it, read as a
@@ -594,11 +643,12 @@ impl super::Eval<'_> {
                 return Value::Text(text.clone());
             }
             match CellValue::parse_input_in(text, system) {
-                // Excel does not read a number past the largest a cell
-                // takes when typed.
-                Some((CellValue::Number(n), _)) if n.abs() < MAX_ENTERED => Value::Number(n),
+                Some((CellValue::Number(n), _)) => Value::Number(n),
                 Some((CellValue::Bool(b), _)) => Value::Bool(b),
-                _ => Value::Text(text.clone()),
+                _ => match iso_date_time(core) {
+                    Some(n) => Value::Number(system.from_1900(n)),
+                    None => Value::Text(text.clone()),
+                },
             }
         };
         if let [one] = &shown[..] {
@@ -606,5 +656,42 @@ impl super::Eval<'_> {
         }
         let rows = u32::try_from(shown.len()).map_err(|_| CellError::Value)?;
         Ok(super::array::Array::build(rows, 1, |r, _| value(&shown[r as usize]))?.into_value())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As Excel reads these in a node.
+    #[test]
+    fn dates_and_times_as_xml_writes_them() {
+        for (text, want) in [
+            ("2024-01-15T10:30:00", Some(45306.4375)),
+            ("2024-01-15T10:30", Some(45306.4375)),
+            ("2024-01-15T10:30:00Z", Some(45306.4375)),
+            ("2024-01-15T10", Some(45306. + 10. / 24.)),
+            ("2024-01-15T", Some(45306.)),
+            ("2024-01-15Z", Some(45306.)),
+            ("2024-01-15T24:00:00", Some(45307.)),
+            ("1900-02-29T00:00:00", Some(60.)),
+            ("2024-01-15T10:30:00.5", Some(45306.437505787037)),
+            ("2024-01-15T10:30:00+02:00", None),
+            ("2024-1-15T10:30:00", None),
+            ("2024-01-15t10:30:00", None),
+            ("2024-01-15T1:30:00", None),
+            ("2024-01-15T25:00:00", None),
+            ("2024-01-15T10:30:60", None),
+            ("2024-02-30T10:00:00", None),
+            ("1899-12-31T00:00:00", None),
+            ("T10:30:00", None),
+        ] {
+            let got = iso_date_time(text);
+            let same = match (got, want) {
+                (Some(a), Some(b)) => (a - b).abs() < 1e-9,
+                (a, b) => a == b,
+            };
+            assert!(same, "{text}: {got:?}, Excel {want:?}");
+        }
     }
 }

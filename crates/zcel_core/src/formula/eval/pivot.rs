@@ -8,6 +8,7 @@
 //! table's laid-out lines and columns, not worked out from the source.
 
 use super::{Arg, Eval, Result, Value};
+use crate::entry::{EntryLocale, Kind, Place, read_number};
 use crate::{CellError, CellRange, CellRef, PivotDim, PivotLine, PivotTable};
 
 /// A table's body as laid out: what each line and column is and sums.
@@ -27,8 +28,8 @@ fn same_item(item: &str, asked: &str) -> bool {
     }
     asked.contains('/')
         && matches!(
-            (item.parse::<f64>(), crate::format::parse_formatted(asked)),
-            (Ok(n), Some((d, format))) if format.is_date() && n == d
+            (item.parse::<f64>(), read_number(asked, Place::Operand, &EntryLocale::EN_US)),
+            (Ok(n), Some(r)) if r.kind != Kind::Amount && n == r.number
         )
 }
 

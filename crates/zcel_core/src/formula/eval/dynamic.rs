@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use super::array::{Area, Array};
 use super::math::random;
 use super::{Arg, Eval, Result, Value, compare};
-use crate::{CellError, CellValue};
+use crate::CellError;
 
 /// Ascending order for sorting: numbers, text (ignoring case), FALSE,
 /// TRUE, errors, and blanks last.
@@ -295,10 +295,7 @@ impl Eval<'_> {
                         split_text(line, &cols, ignore_case)
                             .into_iter()
                             .filter(|part| !(ignore_empty && part.is_empty()))
-                            .map(|part| match CellValue::parse_input(&part) {
-                                Some(CellValue::Number(n)) => Value::Number(n),
-                                _ => Value::Text(part),
-                            })
+                            .map(Value::Text)
                             .collect()
                     })
                     .filter(|row: &Vec<Value>| !(ignore_empty && row.is_empty()))

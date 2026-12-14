@@ -1,0 +1,1118 @@
+Y	2026-12-14
+E	1/2/2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1-2-2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1.2.2024	s:1.2.2024	General	1.2.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2.2024	General	typed	
+E	1 2 2024	s:1 2 2024	General	1 2 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:122024	e:#VALUE!	s:1 2 2024	General	typed	
+E	01/02/2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	01-02-2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	01.02.2024	s:01.02.2024	General	01.02.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:01.02.2024	General	typed	
+E	01 02 2024	s:01 02 2024	General	01 02 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1022024	e:#VALUE!	s:01 02 2024	General	typed	
+E	1/2/24	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1-2-24	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1.2.24	s:1.2.24	General	1.2.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2.24	General	typed	
+E	1 2 24	s:1 2 24	General	1 2 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1224	e:#VALUE!	s:1 2 24	General	typed	
+E	12/31/2024	n:45657	m/d/yyyy	12/31/2024	n:45657	n:45657	n:0	n:45657	n:45657	n:45657	m/d/yyyy	typed	
+E	12-31-2024	n:45657	m/d/yyyy	12/31/2024	n:45657	n:45657	n:0	n:45657	n:45657	n:45657	m/d/yyyy	typed	
+E	12.31.2024	s:12.31.2024	General	12.31.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.31.2024	General	typed	
+E	12 31 2024	s:12 31 2024	General	12 31 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12312024	e:#VALUE!	s:12 31 2024	General	typed	
+E	31/12/2024	s:31/12/2024	General	31/12/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/12/2024	General	typed	
+E	31-12-2024	s:31-12-2024	General	31-12-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-12-2024	General	typed	
+E	31.12.2024	s:31.12.2024	General	31.12.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31.12.2024	General	typed	
+E	31 12 2024	s:31 12 2024	General	31 12 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:31122024	e:#VALUE!	s:31 12 2024	General	typed	
+E	13/1/2024	s:13/1/2024	General	13/1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/1/2024	General	typed	
+E	13-1-2024	s:13-1-2024	General	13-1-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-1-2024	General	typed	
+E	13.1.2024	s:13.1.2024	General	13.1.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13.1.2024	General	typed	
+E	13 1 2024	s:13 1 2024	General	13 1 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1312024	e:#VALUE!	s:13 1 2024	General	typed	
+E	1/13/2024	n:45304	m/d/yyyy	1/13/2024	n:45304	n:45304	n:0	n:45304	n:45304	n:45304	m/d/yyyy	typed	
+E	1-13-2024	n:45304	m/d/yyyy	1/13/2024	n:45304	n:45304	n:0	n:45304	n:45304	n:45304	m/d/yyyy	typed	
+E	1.13.2024	s:1.13.2024	General	1.13.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.13.2024	General	typed	
+E	1 13 2024	s:1 13 2024	General	1 13 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1132024	e:#VALUE!	s:1 13 2024	General	typed	
+E	13/13/2024	s:13/13/2024	General	13/13/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/13/2024	General	typed	
+E	13-13-2024	s:13-13-2024	General	13-13-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-13-2024	General	typed	
+E	13.13.2024	s:13.13.2024	General	13.13.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13.13.2024	General	typed	
+E	13 13 2024	s:13 13 2024	General	13 13 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:13132024	e:#VALUE!	s:13 13 2024	General	typed	
+E	2024/1/15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024-1-15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024.1.15	s:2024.1.15	General	2024.1.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.1.15	General	typed	
+E	2024 1 15	s:2024 1 15	General	2024 1 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2024115	e:#VALUE!	s:2024 1 15	General	typed	
+E	2024/01/15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024-01-15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024.01.15	s:2024.01.15	General	2024.01.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.01.15	General	typed	
+E	2024 01 15	s:2024 01 15	General	2024 01 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:20240115	e:#VALUE!	s:2024 01 15	General	typed	
+E	2024/15/1	s:2024/15/1	General	2024/15/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/15/1	General	typed	
+E	2024-15-1	s:2024-15-1	General	2024-15-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-15-1	General	typed	
+E	2024.15.1	s:2024.15.1	General	2024.15.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.15.1	General	typed	
+E	2024 15 1	s:2024 15 1	General	2024 15 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2024151	e:#VALUE!	s:2024 15 1	General	typed	
+E	2024/13/1	s:2024/13/1	General	2024/13/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/13/1	General	typed	
+E	2024-13-1	s:2024-13-1	General	2024-13-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-13-1	General	typed	
+E	2024.13.1	s:2024.13.1	General	2024.13.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.13.1	General	typed	
+E	2024 13 1	s:2024 13 1	General	2024 13 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2024131	e:#VALUE!	s:2024 13 1	General	typed	
+E	24/1/15	s:24/1/15	General	24/1/15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24/1/15	General	typed	
+E	24-1-15	s:24-1-15	General	24-1-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24-1-15	General	typed	
+E	24.1.15	s:24.1.15	General	24.1.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24.1.15	General	typed	
+E	24 1 15	s:24 1 15	General	24 1 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:24115	e:#VALUE!	s:24 1 15	General	typed	
+E	1/15/24	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	1-15-24	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	1.15.24	s:1.15.24	General	1.15.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.15.24	General	typed	
+E	1 15 24	s:1 15 24	General	1 15 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:11524	e:#VALUE!	s:1 15 24	General	typed	
+E	15/1/24	s:15/1/24	General	15/1/24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15/1/24	General	typed	
+E	15-1-24	s:15-1-24	General	15-1-24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15-1-24	General	typed	
+E	15.1.24	s:15.1.24	General	15.1.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15.1.24	General	typed	
+E	15 1 24	s:15 1 24	General	15 1 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:15124	e:#VALUE!	s:15 1 24	General	typed	
+E	2/29/2024	n:45351	m/d/yyyy	2/29/2024	n:45351	n:45351	n:0	n:45351	n:45351	n:45351	m/d/yyyy	typed	
+E	2-29-2024	n:45351	m/d/yyyy	2/29/2024	n:45351	n:45351	n:0	n:45351	n:45351	n:45351	m/d/yyyy	typed	
+E	2.29.2024	s:2.29.2024	General	2.29.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2.29.2024	General	typed	
+E	2 29 2024	s:2 29 2024	General	2 29 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2292024	e:#VALUE!	s:2 29 2024	General	typed	
+E	2/29/2023	s:2/29/2023	General	2/29/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/29/2023	General	typed	
+E	2-29-2023	s:2-29-2023	General	2-29-2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2-29-2023	General	typed	
+E	2.29.2023	s:2.29.2023	General	2.29.2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2.29.2023	General	typed	
+E	2 29 2023	s:2 29 2023	General	2 29 2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2292023	e:#VALUE!	s:2 29 2023	General	typed	
+E	2/30/2024	s:2/30/2024	General	2/30/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/30/2024	General	typed	
+E	2-30-2024	s:2-30-2024	General	2-30-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2-30-2024	General	typed	
+E	2.30.2024	s:2.30.2024	General	2.30.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2.30.2024	General	typed	
+E	2 30 2024	s:2 30 2024	General	2 30 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2302024	e:#VALUE!	s:2 30 2024	General	typed	
+E	4/31/2024	s:4/31/2024	General	4/31/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/31/2024	General	typed	
+E	4-31-2024	s:4-31-2024	General	4-31-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4-31-2024	General	typed	
+E	4.31.2024	s:4.31.2024	General	4.31.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4.31.2024	General	typed	
+E	4 31 2024	s:4 31 2024	General	4 31 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4312024	e:#VALUE!	s:4 31 2024	General	typed	
+E	0/1/2024	s:0/1/2024	General	0/1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0/1/2024	General	typed	
+E	0-1-2024	s:0-1-2024	General	0-1-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0-1-2024	General	typed	
+E	0.1.2024	s:0.1.2024	General	0.1.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0.1.2024	General	typed	
+E	0 1 2024	s:0 1 2024	General	0 1 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12024	e:#VALUE!	s:0 1 2024	General	typed	
+E	1/0/2024	s:1/0/2024	General	1/0/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/0/2024	General	typed	
+E	1-0-2024	s:1-0-2024	General	1-0-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-0-2024	General	typed	
+E	1.0.2024	s:1.0.2024	General	1.0.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.0.2024	General	typed	
+E	1 0 2024	s:1 0 2024	General	1 0 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:102024	e:#VALUE!	s:1 0 2024	General	typed	
+E	1/1/0	n:36526	m/d/yyyy	1/1/2000	n:36526	n:36526	n:0	n:36526	n:36526	n:36526	m/d/yyyy	typed	
+E	1-1-0	n:36526	m/d/yyyy	1/1/2000	n:36526	n:36526	n:0	n:36526	n:36526	n:36526	m/d/yyyy	typed	
+E	1.1.0	s:1.1.0	General	1.1.0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.0	General	typed	
+E	1 1 0	s:1 1 0	General	1 1 0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:110	e:#VALUE!	s:1 1 0	General	typed	
+E	1/1/00	n:36526	m/d/yyyy	1/1/2000	n:36526	n:36526	n:0	n:36526	n:36526	n:36526	m/d/yyyy	typed	
+E	1-1-00	n:36526	m/d/yyyy	1/1/2000	n:36526	n:36526	n:0	n:36526	n:36526	n:36526	m/d/yyyy	typed	
+E	1.1.00	s:1.1.00	General	1.1.00	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.00	General	typed	
+E	1 1 00	s:1 1 00	General	1 1 00	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1100	e:#VALUE!	s:1 1 00	General	typed	
+E	1/1/000	s:1/1/000	General	1/1/000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1/000	General	typed	
+E	1-1-000	s:1-1-000	General	1-1-000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1-000	General	typed	
+E	1.1.000	s:1.1.000	General	1.1.000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.000	General	typed	
+E	1 1 000	s:1 1 000	General	1 1 000	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:11000	e:#VALUE!	s:1 1 000	General	typed	
+E	1/1/0000	s:1/1/0000	General	1/1/0000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1/0000	General	typed	
+E	1-1-0000	s:1-1-0000	General	1-1-0000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1-0000	General	typed	
+E	1.1.0000	s:1.1.0000	General	1.1.0000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.0000	General	typed	
+E	1 1 0000	s:1 1 0000	General	1 1 0000	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:110000	e:#VALUE!	s:1 1 0000	General	typed	
+E	1/1/1	n:36892	m/d/yyyy	1/1/2001	n:36892	n:36892	n:0	n:36892	n:36892	n:36892	m/d/yyyy	typed	
+E	1-1-1	n:36892	m/d/yyyy	1/1/2001	n:36892	n:36892	n:0	n:36892	n:36892	n:36892	m/d/yyyy	typed	
+E	1.1.1	s:1.1.1	General	1.1.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.1	General	typed	
+E	1 1 1	s:1 1 1	General	1 1 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:111	e:#VALUE!	s:1 1 1	General	typed	
+E	1/1/100	s:1/1/100	General	1/1/100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1/100	General	typed	
+E	1-1-100	s:1-1-100	General	1-1-100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1-100	General	typed	
+E	1.1.100	s:1.1.100	General	1.1.100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.100	General	typed	
+E	1 1 100	s:1 1 100	General	1 1 100	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:11100	e:#VALUE!	s:1 1 100	General	typed	
+E	1/1/999	s:1/1/999	General	1/1/999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1/999	General	typed	
+E	1-1-999	s:1-1-999	General	1-1-999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1-999	General	typed	
+E	1.1.999	s:1.1.999	General	1.1.999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.999	General	typed	
+E	1 1 999	s:1 1 999	General	1 1 999	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:11999	e:#VALUE!	s:1 1 999	General	typed	
+E	1/1/1899	s:1/1/1899	General	1/1/1899	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1/1899	General	typed	
+E	1-1-1899	s:1-1-1899	General	1-1-1899	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1-1899	General	typed	
+E	1.1.1899	s:1.1.1899	General	1.1.1899	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.1899	General	typed	
+E	1 1 1899	s:1 1 1899	General	1 1 1899	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:111899	e:#VALUE!	s:1 1 1899	General	typed	
+E	1/1/1900	n:1	m/d/yyyy	1/1/1900	n:1	n:1	n:0	n:1	n:1	n:1	m/d/yyyy	typed	
+E	1-1-1900	n:1	m/d/yyyy	1/1/1900	n:1	n:1	n:0	n:1	n:1	n:1	m/d/yyyy	typed	
+E	1.1.1900	s:1.1.1900	General	1.1.1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.1900	General	typed	
+E	1 1 1900	s:1 1 1900	General	1 1 1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:111900	e:#VALUE!	s:1 1 1900	General	typed	
+E	1/1/9999	n:2958101	m/d/yyyy	1/1/9999	n:2958101	n:2958101	n:0	n:2958101	n:2958101	n:2958101	m/d/yyyy	typed	
+E	1-1-9999	n:2958101	m/d/yyyy	1/1/9999	n:2958101	n:2958101	n:0	n:2958101	n:2958101	n:2958101	m/d/yyyy	typed	
+E	1.1.9999	s:1.1.9999	General	1.1.9999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.9999	General	typed	
+E	1 1 9999	s:1 1 9999	General	1 1 9999	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:119999	e:#VALUE!	s:1 1 9999	General	typed	
+E	1/1/10000	s:1/1/10000	General	1/1/10000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1/10000	General	typed	
+E	1-1-10000	s:1-1-10000	General	1-1-10000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1-10000	General	typed	
+E	1.1.10000	s:1.1.10000	General	1.1.10000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.10000	General	typed	
+E	1 1 10000	s:1 1 10000	General	1 1 10000	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1110000	e:#VALUE!	s:1 1 10000	General	typed	
+E	1/1/02024	s:1/1/02024	General	1/1/02024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1/02024	General	typed	
+E	1-1-02024	s:1-1-02024	General	1-1-02024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1-02024	General	typed	
+E	1.1.02024	s:1.1.02024	General	1.1.02024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.1.02024	General	typed	
+E	1 1 02024	s:1 1 02024	General	1 1 02024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1102024	e:#VALUE!	s:1 1 02024	General	typed	
+E	001/1/2024	s:001/1/2024	General	001/1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:001/1/2024	General	typed	
+E	001-1-2024	s:001-1-2024	General	001-1-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:001-1-2024	General	typed	
+E	001.1.2024	s:001.1.2024	General	001.1.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:001.1.2024	General	typed	
+E	001 1 2024	s:001 1 2024	General	001 1 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:112024	e:#VALUE!	s:001 1 2024	General	typed	
+E	1/001/2024	s:1/001/2024	General	1/001/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/001/2024	General	typed	
+E	1-001-2024	s:1-001-2024	General	1-001-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-001-2024	General	typed	
+E	1.001.2024	s:1.001.2024	General	1.001.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.001.2024	General	typed	
+E	1 001 2024	s:1 001 2024	General	1 001 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:10012024	e:#VALUE!	s:1 001 2024	General	typed	
+E	32/1/2024	s:32/1/2024	General	32/1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32/1/2024	General	typed	
+E	32-1-2024	s:32-1-2024	General	32-1-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32-1-2024	General	typed	
+E	32.1.2024	s:32.1.2024	General	32.1.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32.1.2024	General	typed	
+E	32 1 2024	s:32 1 2024	General	32 1 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3212024	e:#VALUE!	s:32 1 2024	General	typed	
+E	1/32/2024	s:1/32/2024	General	1/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32/2024	General	typed	
+E	1-32-2024	s:1-32-2024	General	1-32-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-32-2024	General	typed	
+E	1.32.2024	s:1.32.2024	General	1.32.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.32.2024	General	typed	
+E	1 32 2024	s:1 32 2024	General	1 32 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1322024	e:#VALUE!	s:1 32 2024	General	typed	
+E	30/30/30	s:30/30/30	General	30/30/30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30/30/30	General	typed	
+E	30-30-30	s:30-30-30	General	30-30-30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30-30-30	General	typed	
+E	30.30.30	s:30.30.30	General	30.30.30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30.30.30	General	typed	
+E	30 30 30	s:30 30 30	General	30 30 30	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:303030	e:#VALUE!	s:30 30 30	General	typed	
+E	29/29/29	s:29/29/29	General	29/29/29	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29/29/29	General	typed	
+E	29-29-29	s:29-29-29	General	29-29-29	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29-29-29	General	typed	
+E	29.29.29	s:29.29.29	General	29.29.29	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29.29.29	General	typed	
+E	29 29 29	s:29 29 29	General	29 29 29	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:292929	e:#VALUE!	s:29 29 29	General	typed	
+E	31/31/31	s:31/31/31	General	31/31/31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/31/31	General	typed	
+E	31-31-31	s:31-31-31	General	31-31-31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-31-31	General	typed	
+E	31.31.31	s:31.31.31	General	31.31.31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31.31.31	General	typed	
+E	31 31 31	s:31 31 31	General	31 31 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:313131	e:#VALUE!	s:31 31 31	General	typed	
+E	12/12/12	n:41255	m/d/yyyy	12/12/2012	n:41255	n:41255	n:0	n:41255	n:41255	n:41255	m/d/yyyy	typed	
+E	12-12-12	n:41255	m/d/yyyy	12/12/2012	n:41255	n:41255	n:0	n:41255	n:41255	n:41255	m/d/yyyy	typed	
+E	12.12.12	s:12.12.12	General	12.12.12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.12.12	General	typed	
+E	12 12 12	s:12 12 12	General	12 12 12	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:121212	e:#VALUE!	s:12 12 12	General	typed	
+E	1/2/3	n:37623	m/d/yyyy	1/2/2003	n:37623	n:37623	n:0	n:37623	n:37623	n:37623	m/d/yyyy	typed	
+E	1-2-3	n:37623	m/d/yyyy	1/2/2003	n:37623	n:37623	n:0	n:37623	n:37623	n:37623	m/d/yyyy	typed	
+E	1 2 3	s:1 2 3	General	1 2 3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123	e:#VALUE!	s:1 2 3	General	typed	
+E	31/1/2	s:31/1/2	General	31/1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/1/2	General	typed	
+E	31-1-2	s:31-1-2	General	31-1-2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-1-2	General	typed	
+E	31.1.2	s:31.1.2	General	31.1.2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31.1.2	General	typed	
+E	31 1 2	s:31 1 2	General	31 1 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3112	e:#VALUE!	s:31 1 2	General	typed	
+E	1/31/2	n:37287	m/d/yyyy	1/31/2002	n:37287	n:37287	n:0	n:37287	n:37287	n:37287	m/d/yyyy	typed	
+E	1-31-2	n:37287	m/d/yyyy	1/31/2002	n:37287	n:37287	n:0	n:37287	n:37287	n:37287	m/d/yyyy	typed	
+E	1.31.2	s:1.31.2	General	1.31.2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.31.2	General	typed	
+E	1 31 2	s:1 31 2	General	1 31 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1312	e:#VALUE!	s:1 31 2	General	typed	
+E	1/2/31	n:47850	m/d/yyyy	1/2/2031	n:11325	n:11325	n:0	n:11325	n:11325	n:47850	m/d/yyyy	typed	
+E	1-2-31	n:47850	m/d/yyyy	1/2/2031	n:11325	n:11325	n:0	n:11325	n:11325	n:47850	m/d/yyyy	typed	
+E	1.2.31	s:1.2.31	General	1.2.31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2.31	General	typed	
+E	1 2 31	s:1 2 31	General	1 2 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1231	e:#VALUE!	s:1 2 31	General	typed	
+E	32/1/2	s:32/1/2	General	32/1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32/1/2	General	typed	
+E	32-1-2	s:32-1-2	General	32-1-2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32-1-2	General	typed	
+E	32.1.2	s:32.1.2	General	32.1.2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32.1.2	General	typed	
+E	32 1 2	s:32 1 2	General	32 1 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3212	e:#VALUE!	s:32 1 2	General	typed	
+E	1/2/32	n:48215	m/d/yyyy	1/2/2032	n:11690	n:11690	n:0	n:11690	n:11690	n:48215	m/d/yyyy	typed	
+E	1-2-32	n:48215	m/d/yyyy	1/2/2032	n:11690	n:11690	n:0	n:11690	n:11690	n:48215	m/d/yyyy	typed	
+E	1.2.32	s:1.2.32	General	1.2.32	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2.32	General	typed	
+E	1 2 32	s:1 2 32	General	1 2 32	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1232	e:#VALUE!	s:1 2 32	General	typed	
+E	2001/2/3	n:36925	m/d/yyyy	2/3/2001	n:36925	n:36925	n:0	n:36925	n:36925	n:36925	m/d/yyyy	typed	
+E	2001-2-3	n:36925	m/d/yyyy	2/3/2001	n:36925	n:36925	n:0	n:36925	n:36925	n:36925	m/d/yyyy	typed	
+E	2001.2.3	s:2001.2.3	General	2001.2.3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2001.2.3	General	typed	
+E	2001 2 3	s:2001 2 3	General	2001 2 3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:200123	e:#VALUE!	s:2001 2 3	General	typed	
+E	2/2001/3	s:2/2001/3	General	2/2001/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/2001/3	General	typed	
+E	2-2001-3	s:2-2001-3	General	2-2001-3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2-2001-3	General	typed	
+E	2.2001.3	s:2.2001.3	General	2.2001.3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2.2001.3	General	typed	
+E	2 2001 3	s:2 2001 3	General	2 2001 3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:220013	e:#VALUE!	s:2 2001 3	General	typed	
+E	1900/1/0	s:1900/1/0	General	1900/1/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1900/1/0	General	typed	
+E	1900-1-0	s:1900-1-0	General	1900-1-0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1900-1-0	General	typed	
+E	1900.1.0	s:1900.1.0	General	1900.1.0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1900.1.0	General	typed	
+E	1900 1 0	s:1900 1 0	General	1900 1 0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:190010	e:#VALUE!	s:1900 1 0	General	typed	
+E	1900/2/29	n:60	m/d/yyyy	2/29/1900	n:60	n:60	n:0	n:60	n:60	n:60	m/d/yyyy	typed	
+E	1900-2-29	n:60	m/d/yyyy	2/29/1900	n:60	n:60	n:0	n:60	n:60	n:60	m/d/yyyy	typed	
+E	1900.2.29	s:1900.2.29	General	1900.2.29	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1900.2.29	General	typed	
+E	1900 2 29	s:1900 2 29	General	1900 2 29	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1900229	e:#VALUE!	s:1900 2 29	General	typed	
+E	9999/12/31	n:2958465	m/d/yyyy	12/31/9999	n:2958465	n:2958465	n:0	n:2958465	n:2958465	n:2958465	m/d/yyyy	typed	
+E	9999-12-31	n:2958465	m/d/yyyy	12/31/9999	n:2958465	n:2958465	n:0	n:2958465	n:2958465	n:2958465	m/d/yyyy	typed	
+E	9999.12.31	s:9999.12.31	General	9999.12.31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9999.12.31	General	typed	
+E	9999 12 31	s:9999 12 31	General	9999 12 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:99991231	e:#VALUE!	s:9999 12 31	General	typed	
+E	1899/12/31	s:1899/12/31	General	1899/12/31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1899/12/31	General	typed	
+E	1899-12-31	s:1899-12-31	General	1899-12-31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1899-12-31	General	typed	
+E	1899.12.31	s:1899.12.31	General	1899.12.31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1899.12.31	General	typed	
+E	1899 12 31	s:1899 12 31	General	1899 12 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:18991231	e:#VALUE!	s:1899 12 31	General	typed	
+E	10000/1/1	s:10000/1/1	General	10000/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10000/1/1	General	typed	
+E	10000-1-1	s:10000-1-1	General	10000-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10000-1-1	General	typed	
+E	10000.1.1	s:10000.1.1	General	10000.1.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10000.1.1	General	typed	
+E	10000 1 1	s:10000 1 1	General	10000 1 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1000011	e:#VALUE!	s:10000 1 1	General	typed	
+E	99/12/31	s:99/12/31	General	99/12/31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99/12/31	General	typed	
+E	99-12-31	s:99-12-31	General	99-12-31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99-12-31	General	typed	
+E	99.12.31	s:99.12.31	General	99.12.31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99.12.31	General	typed	
+E	99 12 31	s:99 12 31	General	99 12 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:991231	e:#VALUE!	s:99 12 31	General	typed	
+E	29/2/28	s:29/2/28	General	29/2/28	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29/2/28	General	typed	
+E	29-2-28	s:29-2-28	General	29-2-28	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29-2-28	General	typed	
+E	29.2.28	s:29.2.28	General	29.2.28	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29.2.28	General	typed	
+E	29 2 28	s:29 2 28	General	29 2 28	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:29228	e:#VALUE!	s:29 2 28	General	typed	
+E	30/2/28	s:30/2/28	General	30/2/28	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30/2/28	General	typed	
+E	30-2-28	s:30-2-28	General	30-2-28	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30-2-28	General	typed	
+E	30.2.28	s:30.2.28	General	30.2.28	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30.2.28	General	typed	
+E	30 2 28	s:30 2 28	General	30 2 28	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:30228	e:#VALUE!	s:30 2 28	General	typed	
+E	2024/2/30	s:2024/2/30	General	2024/2/30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/2/30	General	typed	
+E	2024-2-30	s:2024-2-30	General	2024-2-30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-2-30	General	typed	
+E	2024.2.30	s:2024.2.30	General	2024.2.30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.2.30	General	typed	
+E	2024 2 30	s:2024 2 30	General	2024 2 30	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2024230	e:#VALUE!	s:2024 2 30	General	typed	
+E	15/2024/1	s:15/2024/1	General	15/2024/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15/2024/1	General	typed	
+E	15-2024-1	s:15-2024-1	General	15-2024-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15-2024-1	General	typed	
+E	15.2024.1	s:15.2024.1	General	15.2024.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15.2024.1	General	typed	
+E	15 2024 1	s:15 2024 1	General	15 2024 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1520241	e:#VALUE!	s:15 2024 1	General	typed	
+E	1/2024/15	s:1/2024/15	General	1/2024/15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2024/15	General	typed	
+E	1-2024-15	s:1-2024-15	General	1-2024-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-2024-15	General	typed	
+E	1.2024.15	s:1.2024.15	General	1.2024.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2024.15	General	typed	
+E	1 2024 15	s:1 2024 15	General	1 2024 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1202415	e:#VALUE!	s:1 2024 15	General	typed	
+E	1/2-2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1-2/2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1/2.2024	s:1/2.2024	General	1/2.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2.2024	General	typed	
+E	1.2/2024	s:1.2/2024	General	1.2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2/2024	General	typed	
+E	1/2 2024	s:1/2 2024	General	1/2 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2 2024	General	typed	
+E	1 2/2024	n:1.0009881422924902	# ??/??	1.00098814229249	n:1.0009881422924902	e:#VALUE!	e:#VALUE!	n:45627	n:1.0009881422924902	n:1.0009881422924902	# ??/??	typed	
+E	1-2.2024	s:1-2.2024	General	1-2.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-2.2024	General	typed	
+E	1-2 2024	s:1-2 2024	General	1-2 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-2 2024	General	typed	
+E	01/02-2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	01-02/2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	01/02.2024	s:01/02.2024	General	01/02.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:01/02.2024	General	typed	
+E	01.02/2024	s:01.02/2024	General	01.02/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:01.02/2024	General	typed	
+E	01/02 2024	s:01/02 2024	General	01/02 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:01/02 2024	General	typed	
+E	01 02/2024	n:1.0009881422924902	# ??/??	1.00098814229249	n:1.0009881422924902	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.0009881422924902	n:1.0009881422924902	# ??/??	typed	
+E	01-02.2024	s:01-02.2024	General	01-02.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:01-02.2024	General	typed	
+E	01-02 2024	s:01-02 2024	General	01-02 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:01-02 2024	General	typed	
+E	1/2-24	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1-2/24	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1/2.24	s:1/2.24	General	1/2.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2.24	General	typed	
+E	1.2/24	s:1.2/24	General	1.2/24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2/24	General	typed	
+E	1/2 24	s:1/2 24	General	1/2 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2 24	General	typed	
+E	1 2/24	n:1.0833333333333333	# ??/??	1.08333333333333	n:1.0833333333333333	e:#VALUE!	e:#VALUE!	n:46380	n:1.0833333333333333	n:1.0833333333333333	# ??/??	typed	
+E	1-2.24	s:1-2.24	General	1-2.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-2.24	General	typed	
+E	1-2 24	s:1-2 24	General	1-2 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-2 24	General	typed	
+E	12/31-2024	n:45657	m/d/yyyy	12/31/2024	n:45657	n:45657	n:0	n:45657	n:45657	n:45657	m/d/yyyy	typed	
+E	12-31/2024	n:45657	m/d/yyyy	12/31/2024	n:45657	n:45657	n:0	n:45657	n:45657	n:45657	m/d/yyyy	typed	
+E	12/31.2024	s:12/31.2024	General	12/31.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/31.2024	General	typed	
+E	12.31/2024	s:12.31/2024	General	12.31/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.31/2024	General	typed	
+E	12/31 2024	s:12/31 2024	General	12/31 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/31 2024	General	typed	
+E	12 31/2024	n:12.015316205533598	# ??/??	12.0153162055336	n:12.015316205533598	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.015316205533598	n:12.015316205533598	# ??/??	typed	
+E	12-31.2024	s:12-31.2024	General	12-31.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12-31.2024	General	typed	
+E	12-31 2024	s:12-31 2024	General	12-31 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12-31 2024	General	typed	
+E	31/12-2024	s:31/12-2024	General	31/12-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/12-2024	General	typed	
+E	31-12/2024	s:31-12/2024	General	31-12/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-12/2024	General	typed	
+E	31/12.2024	s:31/12.2024	General	31/12.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/12.2024	General	typed	
+E	31.12/2024	s:31.12/2024	General	31.12/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31.12/2024	General	typed	
+E	31/12 2024	s:31/12 2024	General	31/12 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/12 2024	General	typed	
+E	31 12/2024	n:31.00592885375494	# ??/??	31.0059288537549	n:31.00592885375494	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:31.00592885375494	n:31.00592885375494	# ??/??	typed	
+E	31-12.2024	s:31-12.2024	General	31-12.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-12.2024	General	typed	
+E	31-12 2024	s:31-12 2024	General	31-12 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-12 2024	General	typed	
+E	13/1-2024	s:13/1-2024	General	13/1-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/1-2024	General	typed	
+E	13-1/2024	s:13-1/2024	General	13-1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-1/2024	General	typed	
+E	13/1.2024	s:13/1.2024	General	13/1.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/1.2024	General	typed	
+E	13.1/2024	s:13.1/2024	General	13.1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13.1/2024	General	typed	
+E	13/1 2024	s:13/1 2024	General	13/1 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/1 2024	General	typed	
+E	13 1/2024	n:13.000494071146244	# ??/??	13.0004940711462	n:13.000494071146244	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:13.000494071146244	n:13.000494071146244	# ??/??	typed	
+E	13-1.2024	s:13-1.2024	General	13-1.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-1.2024	General	typed	
+E	13-1 2024	s:13-1 2024	General	13-1 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-1 2024	General	typed	
+E	1/13-2024	n:45304	m/d/yyyy	1/13/2024	n:45304	n:45304	n:0	n:45304	n:45304	n:45304	m/d/yyyy	typed	
+E	1-13/2024	n:45304	m/d/yyyy	1/13/2024	n:45304	n:45304	n:0	n:45304	n:45304	n:45304	m/d/yyyy	typed	
+E	1/13.2024	s:1/13.2024	General	1/13.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/13.2024	General	typed	
+E	1.13/2024	s:1.13/2024	General	1.13/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.13/2024	General	typed	
+E	1/13 2024	s:1/13 2024	General	1/13 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/13 2024	General	typed	
+E	1 13/2024	n:1.0064229249011858	# ??/??	1.00642292490119	n:1.0064229249011858	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.0064229249011858	n:1.0064229249011858	# ??/??	typed	
+E	1-13.2024	s:1-13.2024	General	1-13.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-13.2024	General	typed	
+E	1-13 2024	s:1-13 2024	General	1-13 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-13 2024	General	typed	
+E	13/13-2024	s:13/13-2024	General	13/13-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/13-2024	General	typed	
+E	13-13/2024	s:13-13/2024	General	13-13/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-13/2024	General	typed	
+E	13/13.2024	s:13/13.2024	General	13/13.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/13.2024	General	typed	
+E	13.13/2024	s:13.13/2024	General	13.13/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13.13/2024	General	typed	
+E	13/13 2024	s:13/13 2024	General	13/13 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/13 2024	General	typed	
+E	13 13/2024	n:13.006422924901186	# ??/??	13.0064229249012	n:13.006422924901186	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:13.006422924901186	n:13.006422924901186	# ??/??	typed	
+E	13-13.2024	s:13-13.2024	General	13-13.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-13.2024	General	typed	
+E	13-13 2024	s:13-13 2024	General	13-13 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-13 2024	General	typed	
+E	2024/1-15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024-1/15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024/1.15	s:2024/1.15	General	2024/1.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/1.15	General	typed	
+E	2024.1/15	s:2024.1/15	General	2024.1/15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.1/15	General	typed	
+E	2024/1 15	s:2024/1 15	General	2024/1 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/1 15	General	typed	
+E	2024 1/15	n:2024.0666666666666	# ??/??	2024.06666666667	n:2024.0666666666666	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2024.0666666666666	n:2024.0666666666666	# ??/??	typed	
+E	2024-1.15	s:2024-1.15	General	2024-1.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-1.15	General	typed	
+E	2024-1 15	s:2024-1 15	General	2024-1 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-1 15	General	typed	
+E	2024/01-15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024-01/15	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	2024/01.15	s:2024/01.15	General	2024/01.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/01.15	General	typed	
+E	2024.01/15	s:2024.01/15	General	2024.01/15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.01/15	General	typed	
+E	2024/01 15	s:2024/01 15	General	2024/01 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/01 15	General	typed	
+E	2024 01/15	n:2024.0666666666666	# ??/??	2024.06666666667	n:2024.0666666666666	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2024.0666666666666	n:2024.0666666666666	# ??/??	typed	
+E	2024-01.15	s:2024-01.15	General	2024-01.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-01.15	General	typed	
+E	2024-01 15	s:2024-01 15	General	2024-01 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-01 15	General	typed	
+E	2024/15-1	s:2024/15-1	General	2024/15-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/15-1	General	typed	
+E	2024-15/1	s:2024-15/1	General	2024-15/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-15/1	General	typed	
+E	2024/15.1	s:2024/15.1	General	2024/15.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/15.1	General	typed	
+E	2024.15/1	s:2024.15/1	General	2024.15/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.15/1	General	typed	
+E	2024/15 1	s:2024/15 1	General	2024/15 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/15 1	General	typed	
+E	2024 15/1	n:2039	# ?/?	2039	n:2039	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2039	n:2039	# ?/?	typed	
+E	2024-15.1	s:2024-15.1	General	2024-15.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-15.1	General	typed	
+E	2024-15 1	s:2024-15 1	General	2024-15 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-15 1	General	typed	
+E	2024/13-1	s:2024/13-1	General	2024/13-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/13-1	General	typed	
+E	2024-13/1	s:2024-13/1	General	2024-13/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-13/1	General	typed	
+E	2024/13.1	s:2024/13.1	General	2024/13.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/13.1	General	typed	
+E	2024.13/1	s:2024.13/1	General	2024.13/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024.13/1	General	typed	
+E	2024/13 1	s:2024/13 1	General	2024/13 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/13 1	General	typed	
+E	2024 13/1	n:2037	# ?/?	2037	n:2037	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2037	n:2037	# ?/?	typed	
+E	2024-13.1	s:2024-13.1	General	2024-13.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-13.1	General	typed	
+E	2024-13 1	s:2024-13 1	General	2024-13 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-13 1	General	typed	
+E	24/1-15	s:24/1-15	General	24/1-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24/1-15	General	typed	
+E	24-1/15	s:24-1/15	General	24-1/15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24-1/15	General	typed	
+E	24/1.15	s:24/1.15	General	24/1.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24/1.15	General	typed	
+E	24.1/15	s:24.1/15	General	24.1/15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24.1/15	General	typed	
+E	24/1 15	s:24/1 15	General	24/1 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24/1 15	General	typed	
+E	24 1/15	n:24.066666666666666	# ??/??	24.0666666666667	n:24.066666666666666	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:24.066666666666666	n:24.066666666666666	# ??/??	typed	
+E	24-1.15	s:24-1.15	General	24-1.15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24-1.15	General	typed	
+E	24-1 15	s:24-1 15	General	24-1 15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24-1 15	General	typed	
+E	1/15-24	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	1-15/24	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	1/15.24	s:1/15.24	General	1/15.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/15.24	General	typed	
+E	1.15/24	s:1.15/24	General	1.15/24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.15/24	General	typed	
+E	1/15 24	s:1/15 24	General	1/15 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/15 24	General	typed	
+E	1 15/24	n:1.625	# ??/??	1.625	n:1.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.625	n:1.625	# ??/??	typed	
+E	1-15.24	s:1-15.24	General	1-15.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-15.24	General	typed	
+E	1-15 24	s:1-15 24	General	1-15 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-15 24	General	typed	
+E	15/1-24	s:15/1-24	General	15/1-24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15/1-24	General	typed	
+E	15-1/24	s:15-1/24	General	15-1/24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15-1/24	General	typed	
+E	15/1.24	s:15/1.24	General	15/1.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15/1.24	General	typed	
+E	15.1/24	s:15.1/24	General	15.1/24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15.1/24	General	typed	
+E	15/1 24	s:15/1 24	General	15/1 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15/1 24	General	typed	
+E	15 1/24	n:15.041666666666666	# ??/??	15.0416666666667	n:15.041666666666666	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:15.041666666666666	n:15.041666666666666	# ??/??	typed	
+E	15-1.24	s:15-1.24	General	15-1.24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15-1.24	General	typed	
+E	15-1 24	s:15-1 24	General	15-1 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15-1 24	General	typed	
+E	2/29-2024	n:45351	m/d/yyyy	2/29/2024	n:45351	n:45351	n:0	n:45351	n:45351	n:45351	m/d/yyyy	typed	
+E	2-29/2024	n:45351	m/d/yyyy	2/29/2024	n:45351	n:45351	n:0	n:45351	n:45351	n:45351	m/d/yyyy	typed	
+E	2/29.2024	s:2/29.2024	General	2/29.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/29.2024	General	typed	
+E	2.29/2024	s:2.29/2024	General	2.29/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2.29/2024	General	typed	
+E	2/29 2024	s:2/29 2024	General	2/29 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/29 2024	General	typed	
+E	2 29/2024	n:2.014328063241107	# ??/??	2.01432806324111	n:2.014328063241107	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2.014328063241107	n:2.014328063241107	# ??/??	typed	
+E	2-29.2024	s:2-29.2024	General	2-29.2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2-29.2024	General	typed	
+E	2-29 2024	s:2-29 2024	General	2-29 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2-29 2024	General	typed	
+E	1-2	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	1.2	n:1.2	General	1.2	n:1.2	e:#VALUE!	e:#VALUE!	n:1.2	n:1.2	n:1.2	General	typed	
+E	1 2	s:1 2	General	1 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12	e:#VALUE!	s:1 2	General	typed	
+E	12/31	n:46387	d-mmm	12/31/2026	n:46387	n:46387	n:0	n:46387	n:46387	n:46387	d-mmm	typed	
+E	12-31	n:46387	d-mmm	12/31/2026	n:46387	n:46387	n:0	n:46387	n:46387	n:46387	d-mmm	typed	
+E	12.31	n:12.31	General	12.31	n:12.31	e:#VALUE!	e:#VALUE!	n:12.31	n:12.31	n:12.31	General	typed	
+E	12 31	s:12 31	General	12 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1231	e:#VALUE!	s:12 31	General	typed	
+E	31-12	s:31-12	General	31-12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-12	General	typed	
+E	31.12	n:31.12	General	31.12	n:31.12	e:#VALUE!	e:#VALUE!	n:31.12	n:31.12	n:31.12	General	typed	
+E	31 12	s:31 12	General	31 12	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3112	e:#VALUE!	s:31 12	General	typed	
+E	13/1	s:13/1	General	13/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/1	General	typed	
+E	13-1	s:13-1	General	13-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-1	General	typed	
+E	13.1	n:13.1	General	13.1	n:13.1	e:#VALUE!	e:#VALUE!	n:13.1	n:13.1	n:13.1	General	typed	
+E	13 1	s:13 1	General	13 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:131	e:#VALUE!	s:13 1	General	typed	
+E	1/13	n:46035	d-mmm	1/13/2026	n:46035	n:46035	n:0	n:46035	n:46035	n:46035	d-mmm	typed	
+E	1-13	n:46035	d-mmm	1/13/2026	n:46035	n:46035	n:0	n:46035	n:46035	n:46035	d-mmm	typed	
+E	1.13	n:1.13	General	1.13	n:1.13	e:#VALUE!	e:#VALUE!	n:1.13	n:1.13	n:1.13	General	typed	
+E	1 13	s:1 13	General	1 13	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:113	e:#VALUE!	s:1 13	General	typed	
+E	13/13	s:13/13	General	13/13	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/13	General	typed	
+E	13-13	s:13-13	General	13-13	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-13	General	typed	
+E	13.13	n:13.13	General	13.13	n:13.13	e:#VALUE!	e:#VALUE!	n:13.13	n:13.13	n:13.13	General	typed	
+E	13 13	s:13 13	General	13 13	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1313	e:#VALUE!	s:13 13	General	typed	
+E	1/2024	n:45292	mmm-yy	1/1/2024	n:45292	n:45292	n:0	n:45292	n:45292	n:45292	mmm-yy	typed	
+E	1-2024	n:45292	mmm-yy	1/1/2024	n:45292	n:45292	n:0	n:45292	n:45292	n:45292	mmm-yy	typed	
+E	1.2024	n:1.2024	General	1.2024	n:1.2024	e:#VALUE!	e:#VALUE!	n:1.2024	n:1.2024	n:1.2024	General	typed	
+E	1 2024	s:1 2024	General	1 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12024	e:#VALUE!	s:1 2024	General	typed	
+E	2024/1	s:2024/1	General	2024/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/1	General	typed	
+E	2024-1	s:2024-1	General	2024-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-1	General	typed	
+E	2024.1	n:2024.1	General	2024.1	n:2024.1	e:#VALUE!	e:#VALUE!	n:2024.1	n:2024.1	n:2024.1	General	typed	
+E	2024 1	s:2024 1	General	2024 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:20241	e:#VALUE!	s:2024 1	General	typed	
+E	13/2024	s:13/2024	General	13/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/2024	General	typed	
+E	13-2024	s:13-2024	General	13-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13-2024	General	typed	
+E	13.2024	n:13.2024	General	13.2024	n:13.2024	e:#VALUE!	e:#VALUE!	n:13.2024	n:13.2024	n:13.2024	General	typed	
+E	13 2024	s:13 2024	General	13 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:132024	e:#VALUE!	s:13 2024	General	typed	
+E	2024/13	s:2024/13	General	2024/13	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024/13	General	typed	
+E	2024-13	s:2024-13	General	2024-13	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-13	General	typed	
+E	2024.13	n:2024.13	General	2024.13	n:2024.13	e:#VALUE!	e:#VALUE!	n:2024.13	n:2024.13	n:2024.13	General	typed	
+E	2024 13	s:2024 13	General	2024 13	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:202413	e:#VALUE!	s:2024 13	General	typed	
+E	1/24	n:46046	d-mmm	1/24/2026	n:46046	n:46046	n:0	n:46046	n:46046	n:46046	d-mmm	typed	
+E	1-24	n:46046	d-mmm	1/24/2026	n:46046	n:46046	n:0	n:46046	n:46046	n:46046	d-mmm	typed	
+E	1.24	n:1.24	General	1.24	n:1.24	e:#VALUE!	e:#VALUE!	n:1.24	n:1.24	n:1.24	General	typed	
+E	1 24	s:1 24	General	1 24	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:124	e:#VALUE!	s:1 24	General	typed	
+E	1/29	n:46051	d-mmm	1/29/2026	n:46051	n:46051	n:0	n:46051	n:46051	n:46051	d-mmm	typed	
+E	1-29	n:46051	d-mmm	1/29/2026	n:46051	n:46051	n:0	n:46051	n:46051	n:46051	d-mmm	typed	
+E	1.29	n:1.29	General	1.29	n:1.29	e:#VALUE!	e:#VALUE!	n:1.29	n:1.29	n:1.29	General	typed	
+E	1 29	s:1 29	General	1 29	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:129	e:#VALUE!	s:1 29	General	typed	
+E	1/30	n:46052	d-mmm	1/30/2026	n:46052	n:46052	n:0	n:46052	n:46052	n:46052	d-mmm	typed	
+E	1-30	n:46052	d-mmm	1/30/2026	n:46052	n:46052	n:0	n:46052	n:46052	n:46052	d-mmm	typed	
+E	1.30	n:1.3	General	1.3	n:1.3	e:#VALUE!	e:#VALUE!	n:1.3	n:1.3	n:1.3	General	typed	
+E	1 30	s:1 30	General	1 30	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:130	e:#VALUE!	s:1 30	General	typed	
+E	1-31	n:46053	d-mmm	1/31/2026	n:46053	n:46053	n:0	n:46053	n:46053	n:46053	d-mmm	typed	
+E	1.31	n:1.31	General	1.31	n:1.31	e:#VALUE!	e:#VALUE!	n:1.31	n:1.31	n:1.31	General	typed	
+E	1 31	s:1 31	General	1 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:131	e:#VALUE!	s:1 31	General	typed	
+E	1/32	n:48214	mmm-yy	1/1/2032	n:11689	n:11689	n:0	n:11689	n:11689	n:48214	mmm-yy	typed	
+E	1-32	n:48214	mmm-yy	1/1/2032	n:11689	n:11689	n:0	n:11689	n:11689	n:48214	mmm-yy	typed	
+E	1.32	n:1.32	General	1.32	n:1.32	e:#VALUE!	e:#VALUE!	n:1.32	n:1.32	n:1.32	General	typed	
+E	1 32	s:1 32	General	1 32	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:132	e:#VALUE!	s:1 32	General	typed	
+E	2-29	n:47150	mmm-yy	2/1/2029	n:47150	n:47150	n:0	n:47150	n:47150	n:47150	mmm-yy	typed	
+E	2.29	n:2.29	General	2.29	n:2.29	e:#VALUE!	e:#VALUE!	n:2.29	n:2.29	n:2.29	General	typed	
+E	2 29	s:2 29	General	2 29	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:229	e:#VALUE!	s:2 29	General	typed	
+E	2/30	n:47515	mmm-yy	2/1/2030	n:10990	n:10990	n:0	n:10990	n:10990	n:47515	mmm-yy	typed	
+E	2-30	n:47515	mmm-yy	2/1/2030	n:10990	n:10990	n:0	n:10990	n:10990	n:47515	mmm-yy	typed	
+E	2.30	n:2.3	General	2.3	n:2.3	e:#VALUE!	e:#VALUE!	n:2.3	n:2.3	n:2.3	General	typed	
+E	2 30	s:2 30	General	2 30	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:230	e:#VALUE!	s:2 30	General	typed	
+E	2/31	n:47880	mmm-yy	2/1/2031	n:11355	n:11355	n:0	n:11355	n:11355	n:47880	mmm-yy	typed	
+E	2-31	n:47880	mmm-yy	2/1/2031	n:11355	n:11355	n:0	n:11355	n:11355	n:47880	mmm-yy	typed	
+E	2.31	n:2.31	General	2.31	n:2.31	e:#VALUE!	e:#VALUE!	n:2.31	n:2.31	n:2.31	General	typed	
+E	2 31	s:2 31	General	2 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:231	e:#VALUE!	s:2 31	General	typed	
+E	4/31	n:47939	mmm-yy	4/1/2031	n:11414	n:11414	n:0	n:11414	n:11414	n:47939	mmm-yy	typed	
+E	4-31	n:47939	mmm-yy	4/1/2031	n:11414	n:11414	n:0	n:11414	n:11414	n:47939	mmm-yy	typed	
+E	4.31	n:4.31	General	4.31	n:4.31	e:#VALUE!	e:#VALUE!	n:4.31	n:4.31	n:4.31	General	typed	
+E	4 31	s:4 31	General	4 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:431	e:#VALUE!	s:4 31	General	typed	
+E	0/1	s:0/1	General	0/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0/1	General	typed	
+E	0-1	s:0-1	General	0-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0-1	General	typed	
+E	0.1	n:0.1	General	0.1	n:0.1	e:#VALUE!	e:#VALUE!	n:0.1	n:0.1	n:0.1	General	typed	
+E	0 1	s:0 1	General	0 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1	e:#VALUE!	s:0 1	General	typed	
+E	1/0	n:36526	mmm-yy	1/1/2000	n:36526	n:36526	n:0	n:36526	n:36526	n:36526	mmm-yy	typed	
+E	1-0	n:36526	mmm-yy	1/1/2000	n:36526	n:36526	n:0	n:36526	n:36526	n:36526	mmm-yy	typed	
+E	1.0	n:1	General	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	General	typed	
+E	1 0	s:1 0	General	1 0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:10	e:#VALUE!	s:1 0	General	typed	
+E	01/02	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	01-02	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	01.02	n:1.02	General	1.02	n:1.02	e:#VALUE!	e:#VALUE!	n:1.02	n:1.02	n:1.02	General	typed	
+E	01 02	s:01 02	General	01 02	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:102	e:#VALUE!	s:01 02	General	typed	
+E	1/1900	n:1	mmm-yy	1/1/1900	n:1	n:1	n:0	n:1	n:1	n:1	mmm-yy	typed	
+E	1-1900	n:1	mmm-yy	1/1/1900	n:1	n:1	n:0	n:1	n:1	n:1	mmm-yy	typed	
+E	1.1900	n:1.19	General	1.19	n:1.19	e:#VALUE!	e:#VALUE!	n:1.19	n:1.19	n:1.19	General	typed	
+E	1 1900	s:1 1900	General	1 1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:11900	e:#VALUE!	s:1 1900	General	typed	
+E	1/1899	s:1/1899	General	1/1899	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1899	General	typed	
+E	1-1899	s:1-1899	General	1-1899	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-1899	General	typed	
+E	1.1899	n:1.1899	General	1.1899	n:1.1899	e:#VALUE!	e:#VALUE!	n:1.1899	n:1.1899	n:1.1899	General	typed	
+E	1 1899	s:1 1899	General	1 1899	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:11899	e:#VALUE!	s:1 1899	General	typed	
+E	12/9999	n:2958435	mmm-yy	12/1/9999	n:2958435	n:2958435	n:0	n:2958435	n:2958435	n:2958435	mmm-yy	typed	
+E	12-9999	n:2958435	mmm-yy	12/1/9999	n:2958435	n:2958435	n:0	n:2958435	n:2958435	n:2958435	mmm-yy	typed	
+E	12.9999	n:12.9999	General	12.9999	n:12.9999	e:#VALUE!	e:#VALUE!	n:12.9999	n:12.9999	n:12.9999	General	typed	
+E	12 9999	s:12 9999	General	12 9999	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:129999	e:#VALUE!	s:12 9999	General	typed	
+E	1/10000	s:1/10000	General	1/10000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/10000	General	typed	
+E	1-10000	s:1-10000	General	1-10000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-10000	General	typed	
+E	1.10000	n:1.1	General	1.1	n:1.1	e:#VALUE!	e:#VALUE!	n:1.1	n:1.1	n:1.1	General	typed	
+E	1 10000	s:1 10000	General	1 10000	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:110000	e:#VALUE!	s:1 10000	General	typed	
+E	32/1	s:32/1	General	32/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32/1	General	typed	
+E	32-1	s:32-1	General	32-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32-1	General	typed	
+E	32.1	n:32.1	General	32.1	n:32.1	e:#VALUE!	e:#VALUE!	n:32.1	n:32.1	n:32.1	General	typed	
+E	32 1	s:32 1	General	32 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:321	e:#VALUE!	s:32 1	General	typed	
+E	32/32	s:32/32	General	32/32	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32/32	General	typed	
+E	32-32	s:32-32	General	32-32	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32-32	General	typed	
+E	32.32	n:32.32	General	32.32	n:32.32	e:#VALUE!	e:#VALUE!	n:32.32	n:32.32	n:32.32	General	typed	
+E	32 32	s:32 32	General	32 32	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3232	e:#VALUE!	s:32 32	General	typed	
+E	12/32	n:48549	mmm-yy	12/1/2032	n:12024	n:12024	n:0	n:12024	n:12024	n:48549	mmm-yy	typed	
+E	12-32	n:48549	mmm-yy	12/1/2032	n:12024	n:12024	n:0	n:12024	n:12024	n:48549	mmm-yy	typed	
+E	12.32	n:12.32	General	12.32	n:12.32	e:#VALUE!	e:#VALUE!	n:12.32	n:12.32	n:12.32	General	typed	
+E	12 32	s:12 32	General	12 32	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1232	e:#VALUE!	s:12 32	General	typed	
+E	12/99	n:36495	mmm-yy	12/1/1999	n:36495	n:36495	n:0	n:36495	n:36495	n:36495	mmm-yy	typed	
+E	12-99	n:36495	mmm-yy	12/1/1999	n:36495	n:36495	n:0	n:36495	n:36495	n:36495	mmm-yy	typed	
+E	12.99	n:12.99	General	12.99	n:12.99	e:#VALUE!	e:#VALUE!	n:12.99	n:12.99	n:12.99	General	typed	
+E	12 99	s:12 99	General	12 99	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1299	e:#VALUE!	s:12 99	General	typed	
+E	12/100	s:12/100	General	12/100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/100	General	typed	
+E	12-100	s:12-100	General	12-100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12-100	General	typed	
+E	12.100	n:12.1	General	12.1	n:12.1	e:#VALUE!	e:#VALUE!	n:12.1	n:12.1	n:12.1	General	typed	
+E	12 100	s:12 100	General	12 100	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12100	e:#VALUE!	s:12 100	General	typed	
+E	99/12	s:99/12	General	99/12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99/12	General	typed	
+E	99-12	s:99-12	General	99-12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99-12	General	typed	
+E	99.12	n:99.12	General	99.12	n:99.12	e:#VALUE!	e:#VALUE!	n:99.12	n:99.12	n:99.12	General	typed	
+E	99 12	s:99 12	General	99 12	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:9912	e:#VALUE!	s:99 12	General	typed	
+E	31/31	s:31/31	General	31/31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/31	General	typed	
+E	31-31	s:31-31	General	31-31	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-31	General	typed	
+E	31.31	n:31.31	General	31.31	n:31.31	e:#VALUE!	e:#VALUE!	n:31.31	n:31.31	n:31.31	General	typed	
+E	31 31	s:31 31	General	31 31	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3131	e:#VALUE!	s:31 31	General	typed	
+E	29/2	s:29/2	General	29/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29/2	General	typed	
+E	29-2	s:29-2	General	29-2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29-2	General	typed	
+E	29.2	n:29.2	General	29.2	n:29.2	e:#VALUE!	e:#VALUE!	n:29.2	n:29.2	n:29.2	General	typed	
+E	29 2	s:29 2	General	29 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:292	e:#VALUE!	s:29 2	General	typed	
+E	30/2	s:30/2	General	30/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30/2	General	typed	
+E	30-2	s:30-2	General	30-2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30-2	General	typed	
+E	30.2	n:30.2	General	30.2	n:30.2	e:#VALUE!	e:#VALUE!	n:30.2	n:30.2	n:30.2	General	typed	
+E	30 2	s:30 2	General	30 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:302	e:#VALUE!	s:30 2	General	typed	
+E	31/4	s:31/4	General	31/4	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/4	General	typed	
+E	31-4	s:31-4	General	31-4	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-4	General	typed	
+E	31.4	n:31.4	General	31.4	n:31.4	e:#VALUE!	e:#VALUE!	n:31.4	n:31.4	n:31.4	General	typed	
+E	31 4	s:31 4	General	31 4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:314	e:#VALUE!	s:31 4	General	typed	
+E	31/5	s:31/5	General	31/5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/5	General	typed	
+E	31-5	s:31-5	General	31-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-5	General	typed	
+E	31.5	n:31.5	General	31.5	n:31.5	e:#VALUE!	e:#VALUE!	n:31.5	n:31.5	n:31.5	General	typed	
+E	31 5	s:31 5	General	31 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:315	e:#VALUE!	s:31 5	General	typed	
+E	1/001	s:1/001	General	1/001	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/001	General	typed	
+E	1-001	s:1-001	General	1-001	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-001	General	typed	
+E	1.001	n:1.001	General	1.001	n:1.001	e:#VALUE!	e:#VALUE!	n:1.001	n:1.001	n:1.001	General	typed	
+E	1 001	s:1 001	General	1 001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1001	e:#VALUE!	s:1 001	General	typed	
+E	001/1	s:001/1	General	001/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:001/1	General	typed	
+E	001-1	s:001-1	General	001-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:001-1	General	typed	
+E	001.1	n:1.1	General	1.1	n:1.1	e:#VALUE!	e:#VALUE!	n:1.1	n:1.1	n:1.1	General	typed	
+E	001 1	s:001 1	General	001 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:11	e:#VALUE!	s:001 1	General	typed	
+E	6/0	n:36678	mmm-yy	6/1/2000	n:36678	n:36678	n:0	n:36678	n:36678	n:36678	mmm-yy	typed	
+E	6-0	n:36678	mmm-yy	6/1/2000	n:36678	n:36678	n:0	n:36678	n:36678	n:36678	mmm-yy	typed	
+E	6.0	n:6	General	6	n:6	e:#VALUE!	e:#VALUE!	n:6	n:6	n:6	General	typed	
+E	6 0	s:6 0	General	6 0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:60	e:#VALUE!	s:6 0	General	typed	
+E	6/00	n:36678	mmm-yy	6/1/2000	n:36678	n:36678	n:0	n:36678	n:36678	n:36678	mmm-yy	typed	
+E	6-00	n:36678	mmm-yy	6/1/2000	n:36678	n:36678	n:0	n:36678	n:36678	n:36678	mmm-yy	typed	
+E	6.00	n:6	General	6	n:6	e:#VALUE!	e:#VALUE!	n:6	n:6	n:6	General	typed	
+E	6 00	s:6 00	General	6 00	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:600	e:#VALUE!	s:6 00	General	typed	
+E	6/000	s:6/000	General	6/000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/000	General	typed	
+E	6-000	s:6-000	General	6-000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6-000	General	typed	
+E	6.000	n:6	General	6	n:6	e:#VALUE!	e:#VALUE!	n:6	n:6	n:6	General	typed	
+E	6 000	s:6 000	General	6 000	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:6000	e:#VALUE!	s:6 000	General	typed	
+E	6/0000	s:6/0000	General	6/0000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/0000	General	typed	
+E	6-0000	s:6-0000	General	6-0000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6-0000	General	typed	
+E	6.0000	n:6	General	6	n:6	e:#VALUE!	e:#VALUE!	n:6	n:6	n:6	General	typed	
+E	6 0000	s:6 0000	General	6 0000	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:60000	e:#VALUE!	s:6 0000	General	typed	
+E	1/1/01	n:36892	m/d/yyyy	1/1/2001	n:36892	n:36892	n:0	n:36892	n:36892	n:36892	m/d/yyyy	typed	
+E	1/1/02	n:37257	m/d/yyyy	1/1/2002	n:37257	n:37257	n:0	n:37257	n:37257	n:37257	m/d/yyyy	typed	
+E	1/1/03	n:37622	m/d/yyyy	1/1/2003	n:37622	n:37622	n:0	n:37622	n:37622	n:37622	m/d/yyyy	typed	
+E	1/1/04	n:37987	m/d/yyyy	1/1/2004	n:37987	n:37987	n:0	n:37987	n:37987	n:37987	m/d/yyyy	typed	
+E	1/1/05	n:38353	m/d/yyyy	1/1/2005	n:38353	n:38353	n:0	n:38353	n:38353	n:38353	m/d/yyyy	typed	
+E	1/1/06	n:38718	m/d/yyyy	1/1/2006	n:38718	n:38718	n:0	n:38718	n:38718	n:38718	m/d/yyyy	typed	
+E	1/1/07	n:39083	m/d/yyyy	1/1/2007	n:39083	n:39083	n:0	n:39083	n:39083	n:39083	m/d/yyyy	typed	
+E	1/1/08	n:39448	m/d/yyyy	1/1/2008	n:39448	n:39448	n:0	n:39448	n:39448	n:39448	m/d/yyyy	typed	
+E	1/1/09	n:39814	m/d/yyyy	1/1/2009	n:39814	n:39814	n:0	n:39814	n:39814	n:39814	m/d/yyyy	typed	
+E	1/1/10	n:40179	m/d/yyyy	1/1/2010	n:40179	n:40179	n:0	n:40179	n:40179	n:40179	m/d/yyyy	typed	
+E	1/1/11	n:40544	m/d/yyyy	1/1/2011	n:40544	n:40544	n:0	n:40544	n:40544	n:40544	m/d/yyyy	typed	
+E	1/1/12	n:40909	m/d/yyyy	1/1/2012	n:40909	n:40909	n:0	n:40909	n:40909	n:40909	m/d/yyyy	typed	
+E	1/1/13	n:41275	m/d/yyyy	1/1/2013	n:41275	n:41275	n:0	n:41275	n:41275	n:41275	m/d/yyyy	typed	
+E	1/1/14	n:41640	m/d/yyyy	1/1/2014	n:41640	n:41640	n:0	n:41640	n:41640	n:41640	m/d/yyyy	typed	
+E	1/1/15	n:42005	m/d/yyyy	1/1/2015	n:42005	n:42005	n:0	n:42005	n:42005	n:42005	m/d/yyyy	typed	
+E	1/1/16	n:42370	m/d/yyyy	1/1/2016	n:42370	n:42370	n:0	n:42370	n:42370	n:42370	m/d/yyyy	typed	
+E	1/1/17	n:42736	m/d/yyyy	1/1/2017	n:42736	n:42736	n:0	n:42736	n:42736	n:42736	m/d/yyyy	typed	
+E	1/1/18	n:43101	m/d/yyyy	1/1/2018	n:43101	n:43101	n:0	n:43101	n:43101	n:43101	m/d/yyyy	typed	
+E	1/1/19	n:43466	m/d/yyyy	1/1/2019	n:43466	n:43466	n:0	n:43466	n:43466	n:43466	m/d/yyyy	typed	
+E	1/1/20	n:43831	m/d/yyyy	1/1/2020	n:43831	n:43831	n:0	n:43831	n:43831	n:43831	m/d/yyyy	typed	
+E	1/1/21	n:44197	m/d/yyyy	1/1/2021	n:44197	n:44197	n:0	n:44197	n:44197	n:44197	m/d/yyyy	typed	
+E	1/1/22	n:44562	m/d/yyyy	1/1/2022	n:44562	n:44562	n:0	n:44562	n:44562	n:44562	m/d/yyyy	typed	
+E	1/1/23	n:44927	m/d/yyyy	1/1/2023	n:44927	n:44927	n:0	n:44927	n:44927	n:44927	m/d/yyyy	typed	
+E	1/1/24	n:45292	m/d/yyyy	1/1/2024	n:45292	n:45292	n:0	n:45292	n:45292	n:45292	m/d/yyyy	typed	
+E	1/1/25	n:45658	m/d/yyyy	1/1/2025	n:45658	n:45658	n:0	n:45658	n:45658	n:45658	m/d/yyyy	typed	
+E	1/1/26	n:46023	m/d/yyyy	1/1/2026	n:46023	n:46023	n:0	n:46023	n:46023	n:46023	m/d/yyyy	typed	
+E	1/1/27	n:46388	m/d/yyyy	1/1/2027	n:46388	n:46388	n:0	n:46388	n:46388	n:46388	m/d/yyyy	typed	
+E	1/1/28	n:46753	m/d/yyyy	1/1/2028	n:46753	n:46753	n:0	n:46753	n:46753	n:46753	m/d/yyyy	typed	
+E	1/1/29	n:47119	m/d/yyyy	1/1/2029	n:47119	n:47119	n:0	n:47119	n:47119	n:47119	m/d/yyyy	typed	
+E	1/1/30	n:47484	m/d/yyyy	1/1/2030	n:10959	n:10959	n:0	n:10959	n:10959	n:47484	m/d/yyyy	typed	
+E	1/1/31	n:47849	m/d/yyyy	1/1/2031	n:11324	n:11324	n:0	n:11324	n:11324	n:47849	m/d/yyyy	typed	
+E	1/1/32	n:48214	m/d/yyyy	1/1/2032	n:11689	n:11689	n:0	n:11689	n:11689	n:48214	m/d/yyyy	typed	
+E	1/1/33	n:48580	m/d/yyyy	1/1/2033	n:12055	n:12055	n:0	n:12055	n:12055	n:48580	m/d/yyyy	typed	
+E	1/1/34	n:48945	m/d/yyyy	1/1/2034	n:12420	n:12420	n:0	n:12420	n:12420	n:48945	m/d/yyyy	typed	
+E	1/1/35	n:49310	m/d/yyyy	1/1/2035	n:12785	n:12785	n:0	n:12785	n:12785	n:49310	m/d/yyyy	typed	
+E	1/1/36	n:49675	m/d/yyyy	1/1/2036	n:13150	n:13150	n:0	n:13150	n:13150	n:49675	m/d/yyyy	typed	
+E	1/1/37	n:50041	m/d/yyyy	1/1/2037	n:13516	n:13516	n:0	n:13516	n:13516	n:50041	m/d/yyyy	typed	
+E	1/1/38	n:50406	m/d/yyyy	1/1/2038	n:13881	n:13881	n:0	n:13881	n:13881	n:50406	m/d/yyyy	typed	
+E	1/1/39	n:50771	m/d/yyyy	1/1/2039	n:14246	n:14246	n:0	n:14246	n:14246	n:50771	m/d/yyyy	typed	
+E	1/1/40	n:51136	m/d/yyyy	1/1/2040	n:14611	n:14611	n:0	n:14611	n:14611	n:51136	m/d/yyyy	typed	
+E	1/1/41	n:51502	m/d/yyyy	1/1/2041	n:14977	n:14977	n:0	n:14977	n:14977	n:51502	m/d/yyyy	typed	
+E	1/1/42	n:51867	m/d/yyyy	1/1/2042	n:15342	n:15342	n:0	n:15342	n:15342	n:51867	m/d/yyyy	typed	
+E	1/1/43	n:52232	m/d/yyyy	1/1/2043	n:15707	n:15707	n:0	n:15707	n:15707	n:52232	m/d/yyyy	typed	
+E	1/1/44	n:52597	m/d/yyyy	1/1/2044	n:16072	n:16072	n:0	n:16072	n:16072	n:52597	m/d/yyyy	typed	
+E	1/1/45	n:52963	m/d/yyyy	1/1/2045	n:16438	n:16438	n:0	n:16438	n:16438	n:52963	m/d/yyyy	typed	
+E	1/1/46	n:53328	m/d/yyyy	1/1/2046	n:16803	n:16803	n:0	n:16803	n:16803	n:53328	m/d/yyyy	typed	
+E	1/1/47	n:53693	m/d/yyyy	1/1/2047	n:17168	n:17168	n:0	n:17168	n:17168	n:53693	m/d/yyyy	typed	
+E	1/1/48	n:54058	m/d/yyyy	1/1/2048	n:17533	n:17533	n:0	n:17533	n:17533	n:54058	m/d/yyyy	typed	
+E	1/1/49	n:54424	m/d/yyyy	1/1/2049	n:17899	n:17899	n:0	n:17899	n:17899	n:54424	m/d/yyyy	typed	
+E	1/1/50	n:18264	m/d/yyyy	1/1/1950	n:18264	n:18264	n:0	n:18264	n:18264	n:18264	m/d/yyyy	typed	
+E	1/1/51	n:18629	m/d/yyyy	1/1/1951	n:18629	n:18629	n:0	n:18629	n:18629	n:18629	m/d/yyyy	typed	
+E	1/1/52	n:18994	m/d/yyyy	1/1/1952	n:18994	n:18994	n:0	n:18994	n:18994	n:18994	m/d/yyyy	typed	
+E	1/1/53	n:19360	m/d/yyyy	1/1/1953	n:19360	n:19360	n:0	n:19360	n:19360	n:19360	m/d/yyyy	typed	
+E	1/1/54	n:19725	m/d/yyyy	1/1/1954	n:19725	n:19725	n:0	n:19725	n:19725	n:19725	m/d/yyyy	typed	
+E	1/1/55	n:20090	m/d/yyyy	1/1/1955	n:20090	n:20090	n:0	n:20090	n:20090	n:20090	m/d/yyyy	typed	
+E	1/1/56	n:20455	m/d/yyyy	1/1/1956	n:20455	n:20455	n:0	n:20455	n:20455	n:20455	m/d/yyyy	typed	
+E	1/1/57	n:20821	m/d/yyyy	1/1/1957	n:20821	n:20821	n:0	n:20821	n:20821	n:20821	m/d/yyyy	typed	
+E	1/1/58	n:21186	m/d/yyyy	1/1/1958	n:21186	n:21186	n:0	n:21186	n:21186	n:21186	m/d/yyyy	typed	
+E	1/1/59	n:21551	m/d/yyyy	1/1/1959	n:21551	n:21551	n:0	n:21551	n:21551	n:21551	m/d/yyyy	typed	
+E	1/1/60	n:21916	m/d/yyyy	1/1/1960	n:21916	n:21916	n:0	n:21916	n:21916	n:21916	m/d/yyyy	typed	
+E	1/1/61	n:22282	m/d/yyyy	1/1/1961	n:22282	n:22282	n:0	n:22282	n:22282	n:22282	m/d/yyyy	typed	
+E	1/1/62	n:22647	m/d/yyyy	1/1/1962	n:22647	n:22647	n:0	n:22647	n:22647	n:22647	m/d/yyyy	typed	
+E	1/1/63	n:23012	m/d/yyyy	1/1/1963	n:23012	n:23012	n:0	n:23012	n:23012	n:23012	m/d/yyyy	typed	
+E	1/1/64	n:23377	m/d/yyyy	1/1/1964	n:23377	n:23377	n:0	n:23377	n:23377	n:23377	m/d/yyyy	typed	
+E	1/1/65	n:23743	m/d/yyyy	1/1/1965	n:23743	n:23743	n:0	n:23743	n:23743	n:23743	m/d/yyyy	typed	
+E	1/1/66	n:24108	m/d/yyyy	1/1/1966	n:24108	n:24108	n:0	n:24108	n:24108	n:24108	m/d/yyyy	typed	
+E	1/1/67	n:24473	m/d/yyyy	1/1/1967	n:24473	n:24473	n:0	n:24473	n:24473	n:24473	m/d/yyyy	typed	
+E	1/1/68	n:24838	m/d/yyyy	1/1/1968	n:24838	n:24838	n:0	n:24838	n:24838	n:24838	m/d/yyyy	typed	
+E	1/1/69	n:25204	m/d/yyyy	1/1/1969	n:25204	n:25204	n:0	n:25204	n:25204	n:25204	m/d/yyyy	typed	
+E	1/1/70	n:25569	m/d/yyyy	1/1/1970	n:25569	n:25569	n:0	n:25569	n:25569	n:25569	m/d/yyyy	typed	
+E	1/1/71	n:25934	m/d/yyyy	1/1/1971	n:25934	n:25934	n:0	n:25934	n:25934	n:25934	m/d/yyyy	typed	
+E	1/1/72	n:26299	m/d/yyyy	1/1/1972	n:26299	n:26299	n:0	n:26299	n:26299	n:26299	m/d/yyyy	typed	
+E	1/1/73	n:26665	m/d/yyyy	1/1/1973	n:26665	n:26665	n:0	n:26665	n:26665	n:26665	m/d/yyyy	typed	
+E	1/1/74	n:27030	m/d/yyyy	1/1/1974	n:27030	n:27030	n:0	n:27030	n:27030	n:27030	m/d/yyyy	typed	
+E	1/1/75	n:27395	m/d/yyyy	1/1/1975	n:27395	n:27395	n:0	n:27395	n:27395	n:27395	m/d/yyyy	typed	
+E	1/1/76	n:27760	m/d/yyyy	1/1/1976	n:27760	n:27760	n:0	n:27760	n:27760	n:27760	m/d/yyyy	typed	
+E	1/1/77	n:28126	m/d/yyyy	1/1/1977	n:28126	n:28126	n:0	n:28126	n:28126	n:28126	m/d/yyyy	typed	
+E	1/1/78	n:28491	m/d/yyyy	1/1/1978	n:28491	n:28491	n:0	n:28491	n:28491	n:28491	m/d/yyyy	typed	
+E	1/1/79	n:28856	m/d/yyyy	1/1/1979	n:28856	n:28856	n:0	n:28856	n:28856	n:28856	m/d/yyyy	typed	
+E	1/1/80	n:29221	m/d/yyyy	1/1/1980	n:29221	n:29221	n:0	n:29221	n:29221	n:29221	m/d/yyyy	typed	
+E	1/1/81	n:29587	m/d/yyyy	1/1/1981	n:29587	n:29587	n:0	n:29587	n:29587	n:29587	m/d/yyyy	typed	
+E	1/1/82	n:29952	m/d/yyyy	1/1/1982	n:29952	n:29952	n:0	n:29952	n:29952	n:29952	m/d/yyyy	typed	
+E	1/1/83	n:30317	m/d/yyyy	1/1/1983	n:30317	n:30317	n:0	n:30317	n:30317	n:30317	m/d/yyyy	typed	
+E	1/1/84	n:30682	m/d/yyyy	1/1/1984	n:30682	n:30682	n:0	n:30682	n:30682	n:30682	m/d/yyyy	typed	
+E	1/1/85	n:31048	m/d/yyyy	1/1/1985	n:31048	n:31048	n:0	n:31048	n:31048	n:31048	m/d/yyyy	typed	
+E	1/1/86	n:31413	m/d/yyyy	1/1/1986	n:31413	n:31413	n:0	n:31413	n:31413	n:31413	m/d/yyyy	typed	
+E	1/1/87	n:31778	m/d/yyyy	1/1/1987	n:31778	n:31778	n:0	n:31778	n:31778	n:31778	m/d/yyyy	typed	
+E	1/1/88	n:32143	m/d/yyyy	1/1/1988	n:32143	n:32143	n:0	n:32143	n:32143	n:32143	m/d/yyyy	typed	
+E	1/1/89	n:32509	m/d/yyyy	1/1/1989	n:32509	n:32509	n:0	n:32509	n:32509	n:32509	m/d/yyyy	typed	
+E	1/1/90	n:32874	m/d/yyyy	1/1/1990	n:32874	n:32874	n:0	n:32874	n:32874	n:32874	m/d/yyyy	typed	
+E	1/1/91	n:33239	m/d/yyyy	1/1/1991	n:33239	n:33239	n:0	n:33239	n:33239	n:33239	m/d/yyyy	typed	
+E	1/1/92	n:33604	m/d/yyyy	1/1/1992	n:33604	n:33604	n:0	n:33604	n:33604	n:33604	m/d/yyyy	typed	
+E	1/1/93	n:33970	m/d/yyyy	1/1/1993	n:33970	n:33970	n:0	n:33970	n:33970	n:33970	m/d/yyyy	typed	
+E	1/1/94	n:34335	m/d/yyyy	1/1/1994	n:34335	n:34335	n:0	n:34335	n:34335	n:34335	m/d/yyyy	typed	
+E	1/1/95	n:34700	m/d/yyyy	1/1/1995	n:34700	n:34700	n:0	n:34700	n:34700	n:34700	m/d/yyyy	typed	
+E	1/1/96	n:35065	m/d/yyyy	1/1/1996	n:35065	n:35065	n:0	n:35065	n:35065	n:35065	m/d/yyyy	typed	
+E	1/1/97	n:35431	m/d/yyyy	1/1/1997	n:35431	n:35431	n:0	n:35431	n:35431	n:35431	m/d/yyyy	typed	
+E	1/1/98	n:35796	m/d/yyyy	1/1/1998	n:35796	n:35796	n:0	n:35796	n:35796	n:35796	m/d/yyyy	typed	
+E	1/1/99	n:36161	m/d/yyyy	1/1/1999	n:36161	n:36161	n:0	n:36161	n:36161	n:36161	m/d/yyyy	typed	
+E	00/1/1	s:00/1/1	General	00/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:00/1/1	General	typed	
+E	00-1-1	s:00-1-1	General	00-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:00-1-1	General	typed	
+E	1-1-01	n:36892	m/d/yyyy	1/1/2001	n:36892	n:36892	n:0	n:36892	n:36892	n:36892	m/d/yyyy	typed	
+E	01/1/1	n:36892	m/d/yyyy	1/1/2001	n:36892	n:36892	n:0	n:36892	n:36892	n:36892	m/d/yyyy	typed	
+E	01-1-1	n:36892	m/d/yyyy	1/1/2001	n:36892	n:36892	n:0	n:36892	n:36892	n:36892	m/d/yyyy	typed	
+E	1-1-09	n:39814	m/d/yyyy	1/1/2009	n:39814	n:39814	n:0	n:39814	n:39814	n:39814	m/d/yyyy	typed	
+E	1/1/9	n:39814	m/d/yyyy	1/1/2009	n:39814	n:39814	n:0	n:39814	n:39814	n:39814	m/d/yyyy	typed	
+E	09/1/1	n:37135	m/d/yyyy	9/1/2001	n:37135	n:37135	n:0	n:37135	n:37135	n:37135	m/d/yyyy	typed	
+E	09-1-1	n:37135	m/d/yyyy	9/1/2001	n:37135	n:37135	n:0	n:37135	n:37135	n:37135	m/d/yyyy	typed	
+E	1-1-28	n:46753	m/d/yyyy	1/1/2028	n:46753	n:46753	n:0	n:46753	n:46753	n:46753	m/d/yyyy	typed	
+E	28/1/1	s:28/1/1	General	28/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:28/1/1	General	typed	
+E	28-1-1	s:28-1-1	General	28-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:28-1-1	General	typed	
+E	1-1-29	n:47119	m/d/yyyy	1/1/2029	n:47119	n:47119	n:0	n:47119	n:47119	n:47119	m/d/yyyy	typed	
+E	29/1/1	s:29/1/1	General	29/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29/1/1	General	typed	
+E	29-1-1	s:29-1-1	General	29-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:29-1-1	General	typed	
+E	1-1-30	n:47484	m/d/yyyy	1/1/2030	n:10959	n:10959	n:0	n:10959	n:10959	n:47484	m/d/yyyy	typed	
+E	30/1/1	s:30/1/1	General	30/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30/1/1	General	typed	
+E	30-1-1	s:30-1-1	General	30-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:30-1-1	General	typed	
+E	1-1-31	n:47849	m/d/yyyy	1/1/2031	n:11324	n:11324	n:0	n:11324	n:11324	n:47849	m/d/yyyy	typed	
+E	31/1/1	s:31/1/1	General	31/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/1/1	General	typed	
+E	31-1-1	s:31-1-1	General	31-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31-1-1	General	typed	
+E	1-1-50	n:18264	m/d/yyyy	1/1/1950	n:18264	n:18264	n:0	n:18264	n:18264	n:18264	m/d/yyyy	typed	
+E	50/1/1	s:50/1/1	General	50/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:50/1/1	General	typed	
+E	50-1-1	s:50-1-1	General	50-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:50-1-1	General	typed	
+E	1-1-99	n:36161	m/d/yyyy	1/1/1999	n:36161	n:36161	n:0	n:36161	n:36161	n:36161	m/d/yyyy	typed	
+E	99/1/1	s:99/1/1	General	99/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99/1/1	General	typed	
+E	99-1-1	s:99-1-1	General	99-1-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99-1-1	General	typed	
+E	1/28/1900	n:28	m/d/yyyy	1/28/1900	n:28	n:28	n:0	n:28	n:28	n:28	m/d/yyyy	typed	
+E	1/29/1900	n:29	m/d/yyyy	1/29/1900	n:29	n:29	n:0	n:29	n:29	n:29	m/d/yyyy	typed	
+E	1/30/1900	n:30	m/d/yyyy	1/30/1900	n:30	n:30	n:0	n:30	n:30	n:30	m/d/yyyy	typed	
+E	1/31/1900	n:31	m/d/yyyy	1/31/1900	n:31	n:31	n:0	n:31	n:31	n:31	m/d/yyyy	typed	
+E	1/32/1900	s:1/32/1900	General	1/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32/1900	General	typed	
+E	2/28/1900	n:59	m/d/yyyy	2/28/1900	n:59	n:59	n:0	n:59	n:59	n:59	m/d/yyyy	typed	
+E	2/29/1900	n:60	m/d/yyyy	2/29/1900	n:60	n:60	n:0	n:60	n:60	n:60	m/d/yyyy	typed	
+E	2/30/1900	s:2/30/1900	General	2/30/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/30/1900	General	typed	
+E	2/31/1900	s:2/31/1900	General	2/31/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/31/1900	General	typed	
+E	2/32/1900	s:2/32/1900	General	2/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/32/1900	General	typed	
+E	3/28/1900	n:88	m/d/yyyy	3/28/1900	n:88	n:88	n:0	n:88	n:88	n:88	m/d/yyyy	typed	
+E	3/29/1900	n:89	m/d/yyyy	3/29/1900	n:89	n:89	n:0	n:89	n:89	n:89	m/d/yyyy	typed	
+E	3/30/1900	n:90	m/d/yyyy	3/30/1900	n:90	n:90	n:0	n:90	n:90	n:90	m/d/yyyy	typed	
+E	3/31/1900	n:91	m/d/yyyy	3/31/1900	n:91	n:91	n:0	n:91	n:91	n:91	m/d/yyyy	typed	
+E	3/32/1900	s:3/32/1900	General	3/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/32/1900	General	typed	
+E	4/28/1900	n:119	m/d/yyyy	4/28/1900	n:119	n:119	n:0	n:119	n:119	n:119	m/d/yyyy	typed	
+E	4/29/1900	n:120	m/d/yyyy	4/29/1900	n:120	n:120	n:0	n:120	n:120	n:120	m/d/yyyy	typed	
+E	4/30/1900	n:121	m/d/yyyy	4/30/1900	n:121	n:121	n:0	n:121	n:121	n:121	m/d/yyyy	typed	
+E	4/31/1900	s:4/31/1900	General	4/31/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/31/1900	General	typed	
+E	4/32/1900	s:4/32/1900	General	4/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/32/1900	General	typed	
+E	5/28/1900	n:149	m/d/yyyy	5/28/1900	n:149	n:149	n:0	n:149	n:149	n:149	m/d/yyyy	typed	
+E	5/29/1900	n:150	m/d/yyyy	5/29/1900	n:150	n:150	n:0	n:150	n:150	n:150	m/d/yyyy	typed	
+E	5/30/1900	n:151	m/d/yyyy	5/30/1900	n:151	n:151	n:0	n:151	n:151	n:151	m/d/yyyy	typed	
+E	5/31/1900	n:152	m/d/yyyy	5/31/1900	n:152	n:152	n:0	n:152	n:152	n:152	m/d/yyyy	typed	
+E	5/32/1900	s:5/32/1900	General	5/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5/32/1900	General	typed	
+E	6/28/1900	n:180	m/d/yyyy	6/28/1900	n:180	n:180	n:0	n:180	n:180	n:180	m/d/yyyy	typed	
+E	6/29/1900	n:181	m/d/yyyy	6/29/1900	n:181	n:181	n:0	n:181	n:181	n:181	m/d/yyyy	typed	
+E	6/30/1900	n:182	m/d/yyyy	6/30/1900	n:182	n:182	n:0	n:182	n:182	n:182	m/d/yyyy	typed	
+E	6/31/1900	s:6/31/1900	General	6/31/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/31/1900	General	typed	
+E	6/32/1900	s:6/32/1900	General	6/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/32/1900	General	typed	
+E	7/28/1900	n:210	m/d/yyyy	7/28/1900	n:210	n:210	n:0	n:210	n:210	n:210	m/d/yyyy	typed	
+E	7/29/1900	n:211	m/d/yyyy	7/29/1900	n:211	n:211	n:0	n:211	n:211	n:211	m/d/yyyy	typed	
+E	7/30/1900	n:212	m/d/yyyy	7/30/1900	n:212	n:212	n:0	n:212	n:212	n:212	m/d/yyyy	typed	
+E	7/31/1900	n:213	m/d/yyyy	7/31/1900	n:213	n:213	n:0	n:213	n:213	n:213	m/d/yyyy	typed	
+E	7/32/1900	s:7/32/1900	General	7/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:7/32/1900	General	typed	
+E	8/28/1900	n:241	m/d/yyyy	8/28/1900	n:241	n:241	n:0	n:241	n:241	n:241	m/d/yyyy	typed	
+E	8/29/1900	n:242	m/d/yyyy	8/29/1900	n:242	n:242	n:0	n:242	n:242	n:242	m/d/yyyy	typed	
+E	8/30/1900	n:243	m/d/yyyy	8/30/1900	n:243	n:243	n:0	n:243	n:243	n:243	m/d/yyyy	typed	
+E	8/31/1900	n:244	m/d/yyyy	8/31/1900	n:244	n:244	n:0	n:244	n:244	n:244	m/d/yyyy	typed	
+E	8/32/1900	s:8/32/1900	General	8/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:8/32/1900	General	typed	
+E	9/28/1900	n:272	m/d/yyyy	9/28/1900	n:272	n:272	n:0	n:272	n:272	n:272	m/d/yyyy	typed	
+E	9/29/1900	n:273	m/d/yyyy	9/29/1900	n:273	n:273	n:0	n:273	n:273	n:273	m/d/yyyy	typed	
+E	9/30/1900	n:274	m/d/yyyy	9/30/1900	n:274	n:274	n:0	n:274	n:274	n:274	m/d/yyyy	typed	
+E	9/31/1900	s:9/31/1900	General	9/31/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/31/1900	General	typed	
+E	9/32/1900	s:9/32/1900	General	9/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/32/1900	General	typed	
+E	10/28/1900	n:302	m/d/yyyy	10/28/1900	n:302	n:302	n:0	n:302	n:302	n:302	m/d/yyyy	typed	
+E	10/29/1900	n:303	m/d/yyyy	10/29/1900	n:303	n:303	n:0	n:303	n:303	n:303	m/d/yyyy	typed	
+E	10/30/1900	n:304	m/d/yyyy	10/30/1900	n:304	n:304	n:0	n:304	n:304	n:304	m/d/yyyy	typed	
+E	10/31/1900	n:305	m/d/yyyy	10/31/1900	n:305	n:305	n:0	n:305	n:305	n:305	m/d/yyyy	typed	
+E	10/32/1900	s:10/32/1900	General	10/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10/32/1900	General	typed	
+E	11/28/1900	n:333	m/d/yyyy	11/28/1900	n:333	n:333	n:0	n:333	n:333	n:333	m/d/yyyy	typed	
+E	11/29/1900	n:334	m/d/yyyy	11/29/1900	n:334	n:334	n:0	n:334	n:334	n:334	m/d/yyyy	typed	
+E	11/30/1900	n:335	m/d/yyyy	11/30/1900	n:335	n:335	n:0	n:335	n:335	n:335	m/d/yyyy	typed	
+E	11/31/1900	s:11/31/1900	General	11/31/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/31/1900	General	typed	
+E	11/32/1900	s:11/32/1900	General	11/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/32/1900	General	typed	
+E	12/28/1900	n:363	m/d/yyyy	12/28/1900	n:363	n:363	n:0	n:363	n:363	n:363	m/d/yyyy	typed	
+E	12/29/1900	n:364	m/d/yyyy	12/29/1900	n:364	n:364	n:0	n:364	n:364	n:364	m/d/yyyy	typed	
+E	12/30/1900	n:365	m/d/yyyy	12/30/1900	n:365	n:365	n:0	n:365	n:365	n:365	m/d/yyyy	typed	
+E	12/31/1900	n:366	m/d/yyyy	12/31/1900	n:366	n:366	n:0	n:366	n:366	n:366	m/d/yyyy	typed	
+E	12/32/1900	s:12/32/1900	General	12/32/1900	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/32/1900	General	typed	
+E	1/28/1904	n:1489	m/d/yyyy	1/28/1904	n:1489	n:1489	n:0	n:1489	n:1489	n:1489	m/d/yyyy	typed	
+E	1/29/1904	n:1490	m/d/yyyy	1/29/1904	n:1490	n:1490	n:0	n:1490	n:1490	n:1490	m/d/yyyy	typed	
+E	1/30/1904	n:1491	m/d/yyyy	1/30/1904	n:1491	n:1491	n:0	n:1491	n:1491	n:1491	m/d/yyyy	typed	
+E	1/31/1904	n:1492	m/d/yyyy	1/31/1904	n:1492	n:1492	n:0	n:1492	n:1492	n:1492	m/d/yyyy	typed	
+E	1/32/1904	s:1/32/1904	General	1/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32/1904	General	typed	
+E	2/28/1904	n:1520	m/d/yyyy	2/28/1904	n:1520	n:1520	n:0	n:1520	n:1520	n:1520	m/d/yyyy	typed	
+E	2/29/1904	n:1521	m/d/yyyy	2/29/1904	n:1521	n:1521	n:0	n:1521	n:1521	n:1521	m/d/yyyy	typed	
+E	2/30/1904	s:2/30/1904	General	2/30/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/30/1904	General	typed	
+E	2/31/1904	s:2/31/1904	General	2/31/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/31/1904	General	typed	
+E	2/32/1904	s:2/32/1904	General	2/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/32/1904	General	typed	
+E	3/28/1904	n:1549	m/d/yyyy	3/28/1904	n:1549	n:1549	n:0	n:1549	n:1549	n:1549	m/d/yyyy	typed	
+E	3/29/1904	n:1550	m/d/yyyy	3/29/1904	n:1550	n:1550	n:0	n:1550	n:1550	n:1550	m/d/yyyy	typed	
+E	3/30/1904	n:1551	m/d/yyyy	3/30/1904	n:1551	n:1551	n:0	n:1551	n:1551	n:1551	m/d/yyyy	typed	
+E	3/31/1904	n:1552	m/d/yyyy	3/31/1904	n:1552	n:1552	n:0	n:1552	n:1552	n:1552	m/d/yyyy	typed	
+E	3/32/1904	s:3/32/1904	General	3/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/32/1904	General	typed	
+E	4/28/1904	n:1580	m/d/yyyy	4/28/1904	n:1580	n:1580	n:0	n:1580	n:1580	n:1580	m/d/yyyy	typed	
+E	4/29/1904	n:1581	m/d/yyyy	4/29/1904	n:1581	n:1581	n:0	n:1581	n:1581	n:1581	m/d/yyyy	typed	
+E	4/30/1904	n:1582	m/d/yyyy	4/30/1904	n:1582	n:1582	n:0	n:1582	n:1582	n:1582	m/d/yyyy	typed	
+E	4/31/1904	s:4/31/1904	General	4/31/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/31/1904	General	typed	
+E	4/32/1904	s:4/32/1904	General	4/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/32/1904	General	typed	
+E	5/28/1904	n:1610	m/d/yyyy	5/28/1904	n:1610	n:1610	n:0	n:1610	n:1610	n:1610	m/d/yyyy	typed	
+E	5/29/1904	n:1611	m/d/yyyy	5/29/1904	n:1611	n:1611	n:0	n:1611	n:1611	n:1611	m/d/yyyy	typed	
+E	5/30/1904	n:1612	m/d/yyyy	5/30/1904	n:1612	n:1612	n:0	n:1612	n:1612	n:1612	m/d/yyyy	typed	
+E	5/31/1904	n:1613	m/d/yyyy	5/31/1904	n:1613	n:1613	n:0	n:1613	n:1613	n:1613	m/d/yyyy	typed	
+E	5/32/1904	s:5/32/1904	General	5/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5/32/1904	General	typed	
+E	6/28/1904	n:1641	m/d/yyyy	6/28/1904	n:1641	n:1641	n:0	n:1641	n:1641	n:1641	m/d/yyyy	typed	
+E	6/29/1904	n:1642	m/d/yyyy	6/29/1904	n:1642	n:1642	n:0	n:1642	n:1642	n:1642	m/d/yyyy	typed	
+E	6/30/1904	n:1643	m/d/yyyy	6/30/1904	n:1643	n:1643	n:0	n:1643	n:1643	n:1643	m/d/yyyy	typed	
+E	6/31/1904	s:6/31/1904	General	6/31/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/31/1904	General	typed	
+E	6/32/1904	s:6/32/1904	General	6/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/32/1904	General	typed	
+E	7/28/1904	n:1671	m/d/yyyy	7/28/1904	n:1671	n:1671	n:0	n:1671	n:1671	n:1671	m/d/yyyy	typed	
+E	7/29/1904	n:1672	m/d/yyyy	7/29/1904	n:1672	n:1672	n:0	n:1672	n:1672	n:1672	m/d/yyyy	typed	
+E	7/30/1904	n:1673	m/d/yyyy	7/30/1904	n:1673	n:1673	n:0	n:1673	n:1673	n:1673	m/d/yyyy	typed	
+E	7/31/1904	n:1674	m/d/yyyy	7/31/1904	n:1674	n:1674	n:0	n:1674	n:1674	n:1674	m/d/yyyy	typed	
+E	7/32/1904	s:7/32/1904	General	7/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:7/32/1904	General	typed	
+E	8/28/1904	n:1702	m/d/yyyy	8/28/1904	n:1702	n:1702	n:0	n:1702	n:1702	n:1702	m/d/yyyy	typed	
+E	8/29/1904	n:1703	m/d/yyyy	8/29/1904	n:1703	n:1703	n:0	n:1703	n:1703	n:1703	m/d/yyyy	typed	
+E	8/30/1904	n:1704	m/d/yyyy	8/30/1904	n:1704	n:1704	n:0	n:1704	n:1704	n:1704	m/d/yyyy	typed	
+E	8/31/1904	n:1705	m/d/yyyy	8/31/1904	n:1705	n:1705	n:0	n:1705	n:1705	n:1705	m/d/yyyy	typed	
+E	8/32/1904	s:8/32/1904	General	8/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:8/32/1904	General	typed	
+E	9/28/1904	n:1733	m/d/yyyy	9/28/1904	n:1733	n:1733	n:0	n:1733	n:1733	n:1733	m/d/yyyy	typed	
+E	9/29/1904	n:1734	m/d/yyyy	9/29/1904	n:1734	n:1734	n:0	n:1734	n:1734	n:1734	m/d/yyyy	typed	
+E	9/30/1904	n:1735	m/d/yyyy	9/30/1904	n:1735	n:1735	n:0	n:1735	n:1735	n:1735	m/d/yyyy	typed	
+E	9/31/1904	s:9/31/1904	General	9/31/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/31/1904	General	typed	
+E	9/32/1904	s:9/32/1904	General	9/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/32/1904	General	typed	
+E	10/28/1904	n:1763	m/d/yyyy	10/28/1904	n:1763	n:1763	n:0	n:1763	n:1763	n:1763	m/d/yyyy	typed	
+E	10/29/1904	n:1764	m/d/yyyy	10/29/1904	n:1764	n:1764	n:0	n:1764	n:1764	n:1764	m/d/yyyy	typed	
+E	10/30/1904	n:1765	m/d/yyyy	10/30/1904	n:1765	n:1765	n:0	n:1765	n:1765	n:1765	m/d/yyyy	typed	
+E	10/31/1904	n:1766	m/d/yyyy	10/31/1904	n:1766	n:1766	n:0	n:1766	n:1766	n:1766	m/d/yyyy	typed	
+E	10/32/1904	s:10/32/1904	General	10/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10/32/1904	General	typed	
+E	11/28/1904	n:1794	m/d/yyyy	11/28/1904	n:1794	n:1794	n:0	n:1794	n:1794	n:1794	m/d/yyyy	typed	
+E	11/29/1904	n:1795	m/d/yyyy	11/29/1904	n:1795	n:1795	n:0	n:1795	n:1795	n:1795	m/d/yyyy	typed	
+E	11/30/1904	n:1796	m/d/yyyy	11/30/1904	n:1796	n:1796	n:0	n:1796	n:1796	n:1796	m/d/yyyy	typed	
+E	11/31/1904	s:11/31/1904	General	11/31/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/31/1904	General	typed	
+E	11/32/1904	s:11/32/1904	General	11/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/32/1904	General	typed	
+E	12/28/1904	n:1824	m/d/yyyy	12/28/1904	n:1824	n:1824	n:0	n:1824	n:1824	n:1824	m/d/yyyy	typed	
+E	12/29/1904	n:1825	m/d/yyyy	12/29/1904	n:1825	n:1825	n:0	n:1825	n:1825	n:1825	m/d/yyyy	typed	
+E	12/30/1904	n:1826	m/d/yyyy	12/30/1904	n:1826	n:1826	n:0	n:1826	n:1826	n:1826	m/d/yyyy	typed	
+E	12/31/1904	n:1827	m/d/yyyy	12/31/1904	n:1827	n:1827	n:0	n:1827	n:1827	n:1827	m/d/yyyy	typed	
+E	12/32/1904	s:12/32/1904	General	12/32/1904	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/32/1904	General	typed	
+E	1/28/1999	n:36188	m/d/yyyy	1/28/1999	n:36188	n:36188	n:0	n:36188	n:36188	n:36188	m/d/yyyy	typed	
+E	1/29/1999	n:36189	m/d/yyyy	1/29/1999	n:36189	n:36189	n:0	n:36189	n:36189	n:36189	m/d/yyyy	typed	
+E	1/30/1999	n:36190	m/d/yyyy	1/30/1999	n:36190	n:36190	n:0	n:36190	n:36190	n:36190	m/d/yyyy	typed	
+E	1/31/1999	n:36191	m/d/yyyy	1/31/1999	n:36191	n:36191	n:0	n:36191	n:36191	n:36191	m/d/yyyy	typed	
+E	1/32/1999	s:1/32/1999	General	1/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32/1999	General	typed	
+E	2/28/1999	n:36219	m/d/yyyy	2/28/1999	n:36219	n:36219	n:0	n:36219	n:36219	n:36219	m/d/yyyy	typed	
+E	2/29/1999	s:2/29/1999	General	2/29/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/29/1999	General	typed	
+E	2/30/1999	s:2/30/1999	General	2/30/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/30/1999	General	typed	
+E	2/31/1999	s:2/31/1999	General	2/31/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/31/1999	General	typed	
+E	2/32/1999	s:2/32/1999	General	2/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/32/1999	General	typed	
+E	3/28/1999	n:36247	m/d/yyyy	3/28/1999	n:36247	n:36247	n:0	n:36247	n:36247	n:36247	m/d/yyyy	typed	
+E	3/29/1999	n:36248	m/d/yyyy	3/29/1999	n:36248	n:36248	n:0	n:36248	n:36248	n:36248	m/d/yyyy	typed	
+E	3/30/1999	n:36249	m/d/yyyy	3/30/1999	n:36249	n:36249	n:0	n:36249	n:36249	n:36249	m/d/yyyy	typed	
+E	3/31/1999	n:36250	m/d/yyyy	3/31/1999	n:36250	n:36250	n:0	n:36250	n:36250	n:36250	m/d/yyyy	typed	
+E	3/32/1999	s:3/32/1999	General	3/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/32/1999	General	typed	
+E	4/28/1999	n:36278	m/d/yyyy	4/28/1999	n:36278	n:36278	n:0	n:36278	n:36278	n:36278	m/d/yyyy	typed	
+E	4/29/1999	n:36279	m/d/yyyy	4/29/1999	n:36279	n:36279	n:0	n:36279	n:36279	n:36279	m/d/yyyy	typed	
+E	4/30/1999	n:36280	m/d/yyyy	4/30/1999	n:36280	n:36280	n:0	n:36280	n:36280	n:36280	m/d/yyyy	typed	
+E	4/31/1999	s:4/31/1999	General	4/31/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/31/1999	General	typed	
+E	4/32/1999	s:4/32/1999	General	4/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/32/1999	General	typed	
+E	5/28/1999	n:36308	m/d/yyyy	5/28/1999	n:36308	n:36308	n:0	n:36308	n:36308	n:36308	m/d/yyyy	typed	
+E	5/29/1999	n:36309	m/d/yyyy	5/29/1999	n:36309	n:36309	n:0	n:36309	n:36309	n:36309	m/d/yyyy	typed	
+E	5/30/1999	n:36310	m/d/yyyy	5/30/1999	n:36310	n:36310	n:0	n:36310	n:36310	n:36310	m/d/yyyy	typed	
+E	5/31/1999	n:36311	m/d/yyyy	5/31/1999	n:36311	n:36311	n:0	n:36311	n:36311	n:36311	m/d/yyyy	typed	
+E	5/32/1999	s:5/32/1999	General	5/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5/32/1999	General	typed	
+E	6/28/1999	n:36339	m/d/yyyy	6/28/1999	n:36339	n:36339	n:0	n:36339	n:36339	n:36339	m/d/yyyy	typed	
+E	6/29/1999	n:36340	m/d/yyyy	6/29/1999	n:36340	n:36340	n:0	n:36340	n:36340	n:36340	m/d/yyyy	typed	
+E	6/30/1999	n:36341	m/d/yyyy	6/30/1999	n:36341	n:36341	n:0	n:36341	n:36341	n:36341	m/d/yyyy	typed	
+E	6/31/1999	s:6/31/1999	General	6/31/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/31/1999	General	typed	
+E	6/32/1999	s:6/32/1999	General	6/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/32/1999	General	typed	
+E	7/28/1999	n:36369	m/d/yyyy	7/28/1999	n:36369	n:36369	n:0	n:36369	n:36369	n:36369	m/d/yyyy	typed	
+E	7/29/1999	n:36370	m/d/yyyy	7/29/1999	n:36370	n:36370	n:0	n:36370	n:36370	n:36370	m/d/yyyy	typed	
+E	7/30/1999	n:36371	m/d/yyyy	7/30/1999	n:36371	n:36371	n:0	n:36371	n:36371	n:36371	m/d/yyyy	typed	
+E	7/31/1999	n:36372	m/d/yyyy	7/31/1999	n:36372	n:36372	n:0	n:36372	n:36372	n:36372	m/d/yyyy	typed	
+E	7/32/1999	s:7/32/1999	General	7/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:7/32/1999	General	typed	
+E	8/28/1999	n:36400	m/d/yyyy	8/28/1999	n:36400	n:36400	n:0	n:36400	n:36400	n:36400	m/d/yyyy	typed	
+E	8/29/1999	n:36401	m/d/yyyy	8/29/1999	n:36401	n:36401	n:0	n:36401	n:36401	n:36401	m/d/yyyy	typed	
+E	8/30/1999	n:36402	m/d/yyyy	8/30/1999	n:36402	n:36402	n:0	n:36402	n:36402	n:36402	m/d/yyyy	typed	
+E	8/31/1999	n:36403	m/d/yyyy	8/31/1999	n:36403	n:36403	n:0	n:36403	n:36403	n:36403	m/d/yyyy	typed	
+E	8/32/1999	s:8/32/1999	General	8/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:8/32/1999	General	typed	
+E	9/28/1999	n:36431	m/d/yyyy	9/28/1999	n:36431	n:36431	n:0	n:36431	n:36431	n:36431	m/d/yyyy	typed	
+E	9/29/1999	n:36432	m/d/yyyy	9/29/1999	n:36432	n:36432	n:0	n:36432	n:36432	n:36432	m/d/yyyy	typed	
+E	9/30/1999	n:36433	m/d/yyyy	9/30/1999	n:36433	n:36433	n:0	n:36433	n:36433	n:36433	m/d/yyyy	typed	
+E	9/31/1999	s:9/31/1999	General	9/31/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/31/1999	General	typed	
+E	9/32/1999	s:9/32/1999	General	9/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/32/1999	General	typed	
+E	10/28/1999	n:36461	m/d/yyyy	10/28/1999	n:36461	n:36461	n:0	n:36461	n:36461	n:36461	m/d/yyyy	typed	
+E	10/29/1999	n:36462	m/d/yyyy	10/29/1999	n:36462	n:36462	n:0	n:36462	n:36462	n:36462	m/d/yyyy	typed	
+E	10/30/1999	n:36463	m/d/yyyy	10/30/1999	n:36463	n:36463	n:0	n:36463	n:36463	n:36463	m/d/yyyy	typed	
+E	10/31/1999	n:36464	m/d/yyyy	10/31/1999	n:36464	n:36464	n:0	n:36464	n:36464	n:36464	m/d/yyyy	typed	
+E	10/32/1999	s:10/32/1999	General	10/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10/32/1999	General	typed	
+E	11/28/1999	n:36492	m/d/yyyy	11/28/1999	n:36492	n:36492	n:0	n:36492	n:36492	n:36492	m/d/yyyy	typed	
+E	11/29/1999	n:36493	m/d/yyyy	11/29/1999	n:36493	n:36493	n:0	n:36493	n:36493	n:36493	m/d/yyyy	typed	
+E	11/30/1999	n:36494	m/d/yyyy	11/30/1999	n:36494	n:36494	n:0	n:36494	n:36494	n:36494	m/d/yyyy	typed	
+E	11/31/1999	s:11/31/1999	General	11/31/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/31/1999	General	typed	
+E	11/32/1999	s:11/32/1999	General	11/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/32/1999	General	typed	
+E	12/28/1999	n:36522	m/d/yyyy	12/28/1999	n:36522	n:36522	n:0	n:36522	n:36522	n:36522	m/d/yyyy	typed	
+E	12/29/1999	n:36523	m/d/yyyy	12/29/1999	n:36523	n:36523	n:0	n:36523	n:36523	n:36523	m/d/yyyy	typed	
+E	12/30/1999	n:36524	m/d/yyyy	12/30/1999	n:36524	n:36524	n:0	n:36524	n:36524	n:36524	m/d/yyyy	typed	
+E	12/31/1999	n:36525	m/d/yyyy	12/31/1999	n:36525	n:36525	n:0	n:36525	n:36525	n:36525	m/d/yyyy	typed	
+E	12/32/1999	s:12/32/1999	General	12/32/1999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/32/1999	General	typed	
+E	1/28/2000	n:36553	m/d/yyyy	1/28/2000	n:36553	n:36553	n:0	n:36553	n:36553	n:36553	m/d/yyyy	typed	
+E	1/29/2000	n:36554	m/d/yyyy	1/29/2000	n:36554	n:36554	n:0	n:36554	n:36554	n:36554	m/d/yyyy	typed	
+E	1/30/2000	n:36555	m/d/yyyy	1/30/2000	n:36555	n:36555	n:0	n:36555	n:36555	n:36555	m/d/yyyy	typed	
+E	1/31/2000	n:36556	m/d/yyyy	1/31/2000	n:36556	n:36556	n:0	n:36556	n:36556	n:36556	m/d/yyyy	typed	
+E	1/32/2000	s:1/32/2000	General	1/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32/2000	General	typed	
+E	2/28/2000	n:36584	m/d/yyyy	2/28/2000	n:36584	n:36584	n:0	n:36584	n:36584	n:36584	m/d/yyyy	typed	
+E	2/29/2000	n:36585	m/d/yyyy	2/29/2000	n:36585	n:36585	n:0	n:36585	n:36585	n:36585	m/d/yyyy	typed	
+E	2/30/2000	s:2/30/2000	General	2/30/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/30/2000	General	typed	
+E	2/31/2000	s:2/31/2000	General	2/31/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/31/2000	General	typed	
+E	2/32/2000	s:2/32/2000	General	2/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/32/2000	General	typed	
+E	3/28/2000	n:36613	m/d/yyyy	3/28/2000	n:36613	n:36613	n:0	n:36613	n:36613	n:36613	m/d/yyyy	typed	
+E	3/29/2000	n:36614	m/d/yyyy	3/29/2000	n:36614	n:36614	n:0	n:36614	n:36614	n:36614	m/d/yyyy	typed	
+E	3/30/2000	n:36615	m/d/yyyy	3/30/2000	n:36615	n:36615	n:0	n:36615	n:36615	n:36615	m/d/yyyy	typed	
+E	3/31/2000	n:36616	m/d/yyyy	3/31/2000	n:36616	n:36616	n:0	n:36616	n:36616	n:36616	m/d/yyyy	typed	
+E	3/32/2000	s:3/32/2000	General	3/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/32/2000	General	typed	
+E	4/28/2000	n:36644	m/d/yyyy	4/28/2000	n:36644	n:36644	n:0	n:36644	n:36644	n:36644	m/d/yyyy	typed	
+E	4/29/2000	n:36645	m/d/yyyy	4/29/2000	n:36645	n:36645	n:0	n:36645	n:36645	n:36645	m/d/yyyy	typed	
+E	4/30/2000	n:36646	m/d/yyyy	4/30/2000	n:36646	n:36646	n:0	n:36646	n:36646	n:36646	m/d/yyyy	typed	
+E	4/31/2000	s:4/31/2000	General	4/31/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/31/2000	General	typed	
+E	4/32/2000	s:4/32/2000	General	4/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/32/2000	General	typed	
+E	5/28/2000	n:36674	m/d/yyyy	5/28/2000	n:36674	n:36674	n:0	n:36674	n:36674	n:36674	m/d/yyyy	typed	
+E	5/29/2000	n:36675	m/d/yyyy	5/29/2000	n:36675	n:36675	n:0	n:36675	n:36675	n:36675	m/d/yyyy	typed	
+E	5/30/2000	n:36676	m/d/yyyy	5/30/2000	n:36676	n:36676	n:0	n:36676	n:36676	n:36676	m/d/yyyy	typed	
+E	5/31/2000	n:36677	m/d/yyyy	5/31/2000	n:36677	n:36677	n:0	n:36677	n:36677	n:36677	m/d/yyyy	typed	
+E	5/32/2000	s:5/32/2000	General	5/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5/32/2000	General	typed	
+E	6/28/2000	n:36705	m/d/yyyy	6/28/2000	n:36705	n:36705	n:0	n:36705	n:36705	n:36705	m/d/yyyy	typed	
+E	6/29/2000	n:36706	m/d/yyyy	6/29/2000	n:36706	n:36706	n:0	n:36706	n:36706	n:36706	m/d/yyyy	typed	
+E	6/30/2000	n:36707	m/d/yyyy	6/30/2000	n:36707	n:36707	n:0	n:36707	n:36707	n:36707	m/d/yyyy	typed	
+E	6/31/2000	s:6/31/2000	General	6/31/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/31/2000	General	typed	
+E	6/32/2000	s:6/32/2000	General	6/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/32/2000	General	typed	
+E	7/28/2000	n:36735	m/d/yyyy	7/28/2000	n:36735	n:36735	n:0	n:36735	n:36735	n:36735	m/d/yyyy	typed	
+E	7/29/2000	n:36736	m/d/yyyy	7/29/2000	n:36736	n:36736	n:0	n:36736	n:36736	n:36736	m/d/yyyy	typed	
+E	7/30/2000	n:36737	m/d/yyyy	7/30/2000	n:36737	n:36737	n:0	n:36737	n:36737	n:36737	m/d/yyyy	typed	
+E	7/31/2000	n:36738	m/d/yyyy	7/31/2000	n:36738	n:36738	n:0	n:36738	n:36738	n:36738	m/d/yyyy	typed	
+E	7/32/2000	s:7/32/2000	General	7/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:7/32/2000	General	typed	
+E	8/28/2000	n:36766	m/d/yyyy	8/28/2000	n:36766	n:36766	n:0	n:36766	n:36766	n:36766	m/d/yyyy	typed	
+E	8/29/2000	n:36767	m/d/yyyy	8/29/2000	n:36767	n:36767	n:0	n:36767	n:36767	n:36767	m/d/yyyy	typed	
+E	8/30/2000	n:36768	m/d/yyyy	8/30/2000	n:36768	n:36768	n:0	n:36768	n:36768	n:36768	m/d/yyyy	typed	
+E	8/31/2000	n:36769	m/d/yyyy	8/31/2000	n:36769	n:36769	n:0	n:36769	n:36769	n:36769	m/d/yyyy	typed	
+E	8/32/2000	s:8/32/2000	General	8/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:8/32/2000	General	typed	
+E	9/28/2000	n:36797	m/d/yyyy	9/28/2000	n:36797	n:36797	n:0	n:36797	n:36797	n:36797	m/d/yyyy	typed	
+E	9/29/2000	n:36798	m/d/yyyy	9/29/2000	n:36798	n:36798	n:0	n:36798	n:36798	n:36798	m/d/yyyy	typed	
+E	9/30/2000	n:36799	m/d/yyyy	9/30/2000	n:36799	n:36799	n:0	n:36799	n:36799	n:36799	m/d/yyyy	typed	
+E	9/31/2000	s:9/31/2000	General	9/31/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/31/2000	General	typed	
+E	9/32/2000	s:9/32/2000	General	9/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/32/2000	General	typed	
+E	10/28/2000	n:36827	m/d/yyyy	10/28/2000	n:36827	n:36827	n:0	n:36827	n:36827	n:36827	m/d/yyyy	typed	
+E	10/29/2000	n:36828	m/d/yyyy	10/29/2000	n:36828	n:36828	n:0	n:36828	n:36828	n:36828	m/d/yyyy	typed	
+E	10/30/2000	n:36829	m/d/yyyy	10/30/2000	n:36829	n:36829	n:0	n:36829	n:36829	n:36829	m/d/yyyy	typed	
+E	10/31/2000	n:36830	m/d/yyyy	10/31/2000	n:36830	n:36830	n:0	n:36830	n:36830	n:36830	m/d/yyyy	typed	
+E	10/32/2000	s:10/32/2000	General	10/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10/32/2000	General	typed	
+E	11/28/2000	n:36858	m/d/yyyy	11/28/2000	n:36858	n:36858	n:0	n:36858	n:36858	n:36858	m/d/yyyy	typed	
+E	11/29/2000	n:36859	m/d/yyyy	11/29/2000	n:36859	n:36859	n:0	n:36859	n:36859	n:36859	m/d/yyyy	typed	
+E	11/30/2000	n:36860	m/d/yyyy	11/30/2000	n:36860	n:36860	n:0	n:36860	n:36860	n:36860	m/d/yyyy	typed	
+E	11/31/2000	s:11/31/2000	General	11/31/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/31/2000	General	typed	
+E	11/32/2000	s:11/32/2000	General	11/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/32/2000	General	typed	
+E	12/28/2000	n:36888	m/d/yyyy	12/28/2000	n:36888	n:36888	n:0	n:36888	n:36888	n:36888	m/d/yyyy	typed	
+E	12/29/2000	n:36889	m/d/yyyy	12/29/2000	n:36889	n:36889	n:0	n:36889	n:36889	n:36889	m/d/yyyy	typed	
+E	12/30/2000	n:36890	m/d/yyyy	12/30/2000	n:36890	n:36890	n:0	n:36890	n:36890	n:36890	m/d/yyyy	typed	
+E	12/31/2000	n:36891	m/d/yyyy	12/31/2000	n:36891	n:36891	n:0	n:36891	n:36891	n:36891	m/d/yyyy	typed	
+E	12/32/2000	s:12/32/2000	General	12/32/2000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/32/2000	General	typed	
+E	1/28/2023	n:44954	m/d/yyyy	1/28/2023	n:44954	n:44954	n:0	n:44954	n:44954	n:44954	m/d/yyyy	typed	
+E	1/29/2023	n:44955	m/d/yyyy	1/29/2023	n:44955	n:44955	n:0	n:44955	n:44955	n:44955	m/d/yyyy	typed	
+E	1/30/2023	n:44956	m/d/yyyy	1/30/2023	n:44956	n:44956	n:0	n:44956	n:44956	n:44956	m/d/yyyy	typed	
+E	1/31/2023	n:44957	m/d/yyyy	1/31/2023	n:44957	n:44957	n:0	n:44957	n:44957	n:44957	m/d/yyyy	typed	
+E	1/32/2023	s:1/32/2023	General	1/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32/2023	General	typed	
+E	2/28/2023	n:44985	m/d/yyyy	2/28/2023	n:44985	n:44985	n:0	n:44985	n:44985	n:44985	m/d/yyyy	typed	
+E	2/30/2023	s:2/30/2023	General	2/30/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/30/2023	General	typed	
+E	2/31/2023	s:2/31/2023	General	2/31/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/31/2023	General	typed	
+E	2/32/2023	s:2/32/2023	General	2/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/32/2023	General	typed	
+E	3/28/2023	n:45013	m/d/yyyy	3/28/2023	n:45013	n:45013	n:0	n:45013	n:45013	n:45013	m/d/yyyy	typed	
+E	3/29/2023	n:45014	m/d/yyyy	3/29/2023	n:45014	n:45014	n:0	n:45014	n:45014	n:45014	m/d/yyyy	typed	
+E	3/30/2023	n:45015	m/d/yyyy	3/30/2023	n:45015	n:45015	n:0	n:45015	n:45015	n:45015	m/d/yyyy	typed	
+E	3/31/2023	n:45016	m/d/yyyy	3/31/2023	n:45016	n:45016	n:0	n:45016	n:45016	n:45016	m/d/yyyy	typed	
+E	3/32/2023	s:3/32/2023	General	3/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/32/2023	General	typed	
+E	4/28/2023	n:45044	m/d/yyyy	4/28/2023	n:45044	n:45044	n:0	n:45044	n:45044	n:45044	m/d/yyyy	typed	
+E	4/29/2023	n:45045	m/d/yyyy	4/29/2023	n:45045	n:45045	n:0	n:45045	n:45045	n:45045	m/d/yyyy	typed	
+E	4/30/2023	n:45046	m/d/yyyy	4/30/2023	n:45046	n:45046	n:0	n:45046	n:45046	n:45046	m/d/yyyy	typed	
+E	4/31/2023	s:4/31/2023	General	4/31/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/31/2023	General	typed	
+E	4/32/2023	s:4/32/2023	General	4/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/32/2023	General	typed	
+E	5/28/2023	n:45074	m/d/yyyy	5/28/2023	n:45074	n:45074	n:0	n:45074	n:45074	n:45074	m/d/yyyy	typed	
+E	5/29/2023	n:45075	m/d/yyyy	5/29/2023	n:45075	n:45075	n:0	n:45075	n:45075	n:45075	m/d/yyyy	typed	
+E	5/30/2023	n:45076	m/d/yyyy	5/30/2023	n:45076	n:45076	n:0	n:45076	n:45076	n:45076	m/d/yyyy	typed	
+E	5/31/2023	n:45077	m/d/yyyy	5/31/2023	n:45077	n:45077	n:0	n:45077	n:45077	n:45077	m/d/yyyy	typed	
+E	5/32/2023	s:5/32/2023	General	5/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5/32/2023	General	typed	
+E	6/28/2023	n:45105	m/d/yyyy	6/28/2023	n:45105	n:45105	n:0	n:45105	n:45105	n:45105	m/d/yyyy	typed	
+E	6/29/2023	n:45106	m/d/yyyy	6/29/2023	n:45106	n:45106	n:0	n:45106	n:45106	n:45106	m/d/yyyy	typed	
+E	6/30/2023	n:45107	m/d/yyyy	6/30/2023	n:45107	n:45107	n:0	n:45107	n:45107	n:45107	m/d/yyyy	typed	
+E	6/31/2023	s:6/31/2023	General	6/31/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/31/2023	General	typed	
+E	6/32/2023	s:6/32/2023	General	6/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/32/2023	General	typed	
+E	7/28/2023	n:45135	m/d/yyyy	7/28/2023	n:45135	n:45135	n:0	n:45135	n:45135	n:45135	m/d/yyyy	typed	
+E	7/29/2023	n:45136	m/d/yyyy	7/29/2023	n:45136	n:45136	n:0	n:45136	n:45136	n:45136	m/d/yyyy	typed	
+E	7/30/2023	n:45137	m/d/yyyy	7/30/2023	n:45137	n:45137	n:0	n:45137	n:45137	n:45137	m/d/yyyy	typed	
+E	7/31/2023	n:45138	m/d/yyyy	7/31/2023	n:45138	n:45138	n:0	n:45138	n:45138	n:45138	m/d/yyyy	typed	
+E	7/32/2023	s:7/32/2023	General	7/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:7/32/2023	General	typed	
+E	8/28/2023	n:45166	m/d/yyyy	8/28/2023	n:45166	n:45166	n:0	n:45166	n:45166	n:45166	m/d/yyyy	typed	
+E	8/29/2023	n:45167	m/d/yyyy	8/29/2023	n:45167	n:45167	n:0	n:45167	n:45167	n:45167	m/d/yyyy	typed	
+E	8/30/2023	n:45168	m/d/yyyy	8/30/2023	n:45168	n:45168	n:0	n:45168	n:45168	n:45168	m/d/yyyy	typed	
+E	8/31/2023	n:45169	m/d/yyyy	8/31/2023	n:45169	n:45169	n:0	n:45169	n:45169	n:45169	m/d/yyyy	typed	
+E	8/32/2023	s:8/32/2023	General	8/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:8/32/2023	General	typed	
+E	9/28/2023	n:45197	m/d/yyyy	9/28/2023	n:45197	n:45197	n:0	n:45197	n:45197	n:45197	m/d/yyyy	typed	
+E	9/29/2023	n:45198	m/d/yyyy	9/29/2023	n:45198	n:45198	n:0	n:45198	n:45198	n:45198	m/d/yyyy	typed	
+E	9/30/2023	n:45199	m/d/yyyy	9/30/2023	n:45199	n:45199	n:0	n:45199	n:45199	n:45199	m/d/yyyy	typed	
+E	9/31/2023	s:9/31/2023	General	9/31/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/31/2023	General	typed	
+E	9/32/2023	s:9/32/2023	General	9/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/32/2023	General	typed	
+E	10/28/2023	n:45227	m/d/yyyy	10/28/2023	n:45227	n:45227	n:0	n:45227	n:45227	n:45227	m/d/yyyy	typed	
+E	10/29/2023	n:45228	m/d/yyyy	10/29/2023	n:45228	n:45228	n:0	n:45228	n:45228	n:45228	m/d/yyyy	typed	
+E	10/30/2023	n:45229	m/d/yyyy	10/30/2023	n:45229	n:45229	n:0	n:45229	n:45229	n:45229	m/d/yyyy	typed	
+E	10/31/2023	n:45230	m/d/yyyy	10/31/2023	n:45230	n:45230	n:0	n:45230	n:45230	n:45230	m/d/yyyy	typed	
+E	10/32/2023	s:10/32/2023	General	10/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10/32/2023	General	typed	
+E	11/28/2023	n:45258	m/d/yyyy	11/28/2023	n:45258	n:45258	n:0	n:45258	n:45258	n:45258	m/d/yyyy	typed	
+E	11/29/2023	n:45259	m/d/yyyy	11/29/2023	n:45259	n:45259	n:0	n:45259	n:45259	n:45259	m/d/yyyy	typed	
+E	11/30/2023	n:45260	m/d/yyyy	11/30/2023	n:45260	n:45260	n:0	n:45260	n:45260	n:45260	m/d/yyyy	typed	
+E	11/31/2023	s:11/31/2023	General	11/31/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/31/2023	General	typed	
+E	11/32/2023	s:11/32/2023	General	11/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/32/2023	General	typed	
+E	12/28/2023	n:45288	m/d/yyyy	12/28/2023	n:45288	n:45288	n:0	n:45288	n:45288	n:45288	m/d/yyyy	typed	
+E	12/29/2023	n:45289	m/d/yyyy	12/29/2023	n:45289	n:45289	n:0	n:45289	n:45289	n:45289	m/d/yyyy	typed	
+E	12/30/2023	n:45290	m/d/yyyy	12/30/2023	n:45290	n:45290	n:0	n:45290	n:45290	n:45290	m/d/yyyy	typed	
+E	12/31/2023	n:45291	m/d/yyyy	12/31/2023	n:45291	n:45291	n:0	n:45291	n:45291	n:45291	m/d/yyyy	typed	
+E	12/32/2023	s:12/32/2023	General	12/32/2023	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/32/2023	General	typed	
+E	1/28/2024	n:45319	m/d/yyyy	1/28/2024	n:45319	n:45319	n:0	n:45319	n:45319	n:45319	m/d/yyyy	typed	
+E	1/29/2024	n:45320	m/d/yyyy	1/29/2024	n:45320	n:45320	n:0	n:45320	n:45320	n:45320	m/d/yyyy	typed	
+E	1/30/2024	n:45321	m/d/yyyy	1/30/2024	n:45321	n:45321	n:0	n:45321	n:45321	n:45321	m/d/yyyy	typed	
+E	1/31/2024	n:45322	m/d/yyyy	1/31/2024	n:45322	n:45322	n:0	n:45322	n:45322	n:45322	m/d/yyyy	typed	
+E	2/28/2024	n:45350	m/d/yyyy	2/28/2024	n:45350	n:45350	n:0	n:45350	n:45350	n:45350	m/d/yyyy	typed	
+E	2/31/2024	s:2/31/2024	General	2/31/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/31/2024	General	typed	
+E	2/32/2024	s:2/32/2024	General	2/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/32/2024	General	typed	
+E	3/28/2024	n:45379	m/d/yyyy	3/28/2024	n:45379	n:45379	n:0	n:45379	n:45379	n:45379	m/d/yyyy	typed	
+E	3/29/2024	n:45380	m/d/yyyy	3/29/2024	n:45380	n:45380	n:0	n:45380	n:45380	n:45380	m/d/yyyy	typed	
+E	3/30/2024	n:45381	m/d/yyyy	3/30/2024	n:45381	n:45381	n:0	n:45381	n:45381	n:45381	m/d/yyyy	typed	
+E	3/31/2024	n:45382	m/d/yyyy	3/31/2024	n:45382	n:45382	n:0	n:45382	n:45382	n:45382	m/d/yyyy	typed	
+E	3/32/2024	s:3/32/2024	General	3/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/32/2024	General	typed	
+E	4/28/2024	n:45410	m/d/yyyy	4/28/2024	n:45410	n:45410	n:0	n:45410	n:45410	n:45410	m/d/yyyy	typed	
+E	4/29/2024	n:45411	m/d/yyyy	4/29/2024	n:45411	n:45411	n:0	n:45411	n:45411	n:45411	m/d/yyyy	typed	
+E	4/30/2024	n:45412	m/d/yyyy	4/30/2024	n:45412	n:45412	n:0	n:45412	n:45412	n:45412	m/d/yyyy	typed	
+E	4/32/2024	s:4/32/2024	General	4/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/32/2024	General	typed	
+E	5/28/2024	n:45440	m/d/yyyy	5/28/2024	n:45440	n:45440	n:0	n:45440	n:45440	n:45440	m/d/yyyy	typed	
+E	5/29/2024	n:45441	m/d/yyyy	5/29/2024	n:45441	n:45441	n:0	n:45441	n:45441	n:45441	m/d/yyyy	typed	
+E	5/30/2024	n:45442	m/d/yyyy	5/30/2024	n:45442	n:45442	n:0	n:45442	n:45442	n:45442	m/d/yyyy	typed	
+E	5/31/2024	n:45443	m/d/yyyy	5/31/2024	n:45443	n:45443	n:0	n:45443	n:45443	n:45443	m/d/yyyy	typed	
+E	5/32/2024	s:5/32/2024	General	5/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5/32/2024	General	typed	
+E	6/28/2024	n:45471	m/d/yyyy	6/28/2024	n:45471	n:45471	n:0	n:45471	n:45471	n:45471	m/d/yyyy	typed	
+E	6/29/2024	n:45472	m/d/yyyy	6/29/2024	n:45472	n:45472	n:0	n:45472	n:45472	n:45472	m/d/yyyy	typed	
+E	6/30/2024	n:45473	m/d/yyyy	6/30/2024	n:45473	n:45473	n:0	n:45473	n:45473	n:45473	m/d/yyyy	typed	
+E	6/31/2024	s:6/31/2024	General	6/31/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/31/2024	General	typed	
+E	6/32/2024	s:6/32/2024	General	6/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/32/2024	General	typed	
+E	7/28/2024	n:45501	m/d/yyyy	7/28/2024	n:45501	n:45501	n:0	n:45501	n:45501	n:45501	m/d/yyyy	typed	
+E	7/29/2024	n:45502	m/d/yyyy	7/29/2024	n:45502	n:45502	n:0	n:45502	n:45502	n:45502	m/d/yyyy	typed	
+E	7/30/2024	n:45503	m/d/yyyy	7/30/2024	n:45503	n:45503	n:0	n:45503	n:45503	n:45503	m/d/yyyy	typed	
+E	7/31/2024	n:45504	m/d/yyyy	7/31/2024	n:45504	n:45504	n:0	n:45504	n:45504	n:45504	m/d/yyyy	typed	
+E	7/32/2024	s:7/32/2024	General	7/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:7/32/2024	General	typed	
+E	8/28/2024	n:45532	m/d/yyyy	8/28/2024	n:45532	n:45532	n:0	n:45532	n:45532	n:45532	m/d/yyyy	typed	
+E	8/29/2024	n:45533	m/d/yyyy	8/29/2024	n:45533	n:45533	n:0	n:45533	n:45533	n:45533	m/d/yyyy	typed	
+E	8/30/2024	n:45534	m/d/yyyy	8/30/2024	n:45534	n:45534	n:0	n:45534	n:45534	n:45534	m/d/yyyy	typed	
+E	8/31/2024	n:45535	m/d/yyyy	8/31/2024	n:45535	n:45535	n:0	n:45535	n:45535	n:45535	m/d/yyyy	typed	
+E	8/32/2024	s:8/32/2024	General	8/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:8/32/2024	General	typed	
+E	9/28/2024	n:45563	m/d/yyyy	9/28/2024	n:45563	n:45563	n:0	n:45563	n:45563	n:45563	m/d/yyyy	typed	
+E	9/29/2024	n:45564	m/d/yyyy	9/29/2024	n:45564	n:45564	n:0	n:45564	n:45564	n:45564	m/d/yyyy	typed	
+E	9/30/2024	n:45565	m/d/yyyy	9/30/2024	n:45565	n:45565	n:0	n:45565	n:45565	n:45565	m/d/yyyy	typed	
+E	9/31/2024	s:9/31/2024	General	9/31/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/31/2024	General	typed	
+E	9/32/2024	s:9/32/2024	General	9/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/32/2024	General	typed	
+E	10/28/2024	n:45593	m/d/yyyy	10/28/2024	n:45593	n:45593	n:0	n:45593	n:45593	n:45593	m/d/yyyy	typed	
+E	10/29/2024	n:45594	m/d/yyyy	10/29/2024	n:45594	n:45594	n:0	n:45594	n:45594	n:45594	m/d/yyyy	typed	
+E	10/30/2024	n:45595	m/d/yyyy	10/30/2024	n:45595	n:45595	n:0	n:45595	n:45595	n:45595	m/d/yyyy	typed	
+E	10/31/2024	n:45596	m/d/yyyy	10/31/2024	n:45596	n:45596	n:0	n:45596	n:45596	n:45596	m/d/yyyy	typed	
+E	10/32/2024	s:10/32/2024	General	10/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10/32/2024	General	typed	
+E	11/28/2024	n:45624	m/d/yyyy	11/28/2024	n:45624	n:45624	n:0	n:45624	n:45624	n:45624	m/d/yyyy	typed	
+E	11/29/2024	n:45625	m/d/yyyy	11/29/2024	n:45625	n:45625	n:0	n:45625	n:45625	n:45625	m/d/yyyy	typed	
+E	11/30/2024	n:45626	m/d/yyyy	11/30/2024	n:45626	n:45626	n:0	n:45626	n:45626	n:45626	m/d/yyyy	typed	
+E	11/31/2024	s:11/31/2024	General	11/31/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/31/2024	General	typed	
+E	11/32/2024	s:11/32/2024	General	11/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/32/2024	General	typed	
+E	12/28/2024	n:45654	m/d/yyyy	12/28/2024	n:45654	n:45654	n:0	n:45654	n:45654	n:45654	m/d/yyyy	typed	
+E	12/29/2024	n:45655	m/d/yyyy	12/29/2024	n:45655	n:45655	n:0	n:45655	n:45655	n:45655	m/d/yyyy	typed	
+E	12/30/2024	n:45656	m/d/yyyy	12/30/2024	n:45656	n:45656	n:0	n:45656	n:45656	n:45656	m/d/yyyy	typed	
+E	12/32/2024	s:12/32/2024	General	12/32/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/32/2024	General	typed	
+E	1/28/2100	n:73078	m/d/yyyy	1/28/2100	n:73078	n:73078	n:0	n:73078	n:73078	n:73078	m/d/yyyy	typed	
+E	1/29/2100	n:73079	m/d/yyyy	1/29/2100	n:73079	n:73079	n:0	n:73079	n:73079	n:73079	m/d/yyyy	typed	
+E	1/30/2100	n:73080	m/d/yyyy	1/30/2100	n:73080	n:73080	n:0	n:73080	n:73080	n:73080	m/d/yyyy	typed	
+E	1/31/2100	n:73081	m/d/yyyy	1/31/2100	n:73081	n:73081	n:0	n:73081	n:73081	n:73081	m/d/yyyy	typed	
+E	1/32/2100	s:1/32/2100	General	1/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32/2100	General	typed	
+E	2/28/2100	n:73109	m/d/yyyy	2/28/2100	n:73109	n:73109	n:0	n:73109	n:73109	n:73109	m/d/yyyy	typed	
+E	2/29/2100	s:2/29/2100	General	2/29/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/29/2100	General	typed	
+E	2/30/2100	s:2/30/2100	General	2/30/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/30/2100	General	typed	
+E	2/31/2100	s:2/31/2100	General	2/31/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/31/2100	General	typed	
+E	2/32/2100	s:2/32/2100	General	2/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2/32/2100	General	typed	
+E	3/28/2100	n:73137	m/d/yyyy	3/28/2100	n:73137	n:73137	n:0	n:73137	n:73137	n:73137	m/d/yyyy	typed	
+E	3/29/2100	n:73138	m/d/yyyy	3/29/2100	n:73138	n:73138	n:0	n:73138	n:73138	n:73138	m/d/yyyy	typed	
+E	3/30/2100	n:73139	m/d/yyyy	3/30/2100	n:73139	n:73139	n:0	n:73139	n:73139	n:73139	m/d/yyyy	typed	
+E	3/31/2100	n:73140	m/d/yyyy	3/31/2100	n:73140	n:73140	n:0	n:73140	n:73140	n:73140	m/d/yyyy	typed	
+E	3/32/2100	s:3/32/2100	General	3/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/32/2100	General	typed	
+E	4/28/2100	n:73168	m/d/yyyy	4/28/2100	n:73168	n:73168	n:0	n:73168	n:73168	n:73168	m/d/yyyy	typed	
+E	4/29/2100	n:73169	m/d/yyyy	4/29/2100	n:73169	n:73169	n:0	n:73169	n:73169	n:73169	m/d/yyyy	typed	
+E	4/30/2100	n:73170	m/d/yyyy	4/30/2100	n:73170	n:73170	n:0	n:73170	n:73170	n:73170	m/d/yyyy	typed	
+E	4/31/2100	s:4/31/2100	General	4/31/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/31/2100	General	typed	
+E	4/32/2100	s:4/32/2100	General	4/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:4/32/2100	General	typed	
+E	5/28/2100	n:73198	m/d/yyyy	5/28/2100	n:73198	n:73198	n:0	n:73198	n:73198	n:73198	m/d/yyyy	typed	
+E	5/29/2100	n:73199	m/d/yyyy	5/29/2100	n:73199	n:73199	n:0	n:73199	n:73199	n:73199	m/d/yyyy	typed	
+E	5/30/2100	n:73200	m/d/yyyy	5/30/2100	n:73200	n:73200	n:0	n:73200	n:73200	n:73200	m/d/yyyy	typed	
+E	5/31/2100	n:73201	m/d/yyyy	5/31/2100	n:73201	n:73201	n:0	n:73201	n:73201	n:73201	m/d/yyyy	typed	
+E	5/32/2100	s:5/32/2100	General	5/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5/32/2100	General	typed	
+E	6/28/2100	n:73229	m/d/yyyy	6/28/2100	n:73229	n:73229	n:0	n:73229	n:73229	n:73229	m/d/yyyy	typed	
+E	6/29/2100	n:73230	m/d/yyyy	6/29/2100	n:73230	n:73230	n:0	n:73230	n:73230	n:73230	m/d/yyyy	typed	
+E	6/30/2100	n:73231	m/d/yyyy	6/30/2100	n:73231	n:73231	n:0	n:73231	n:73231	n:73231	m/d/yyyy	typed	
+E	6/31/2100	s:6/31/2100	General	6/31/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/31/2100	General	typed	
+E	6/32/2100	s:6/32/2100	General	6/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:6/32/2100	General	typed	
+E	7/28/2100	n:73259	m/d/yyyy	7/28/2100	n:73259	n:73259	n:0	n:73259	n:73259	n:73259	m/d/yyyy	typed	
+E	7/29/2100	n:73260	m/d/yyyy	7/29/2100	n:73260	n:73260	n:0	n:73260	n:73260	n:73260	m/d/yyyy	typed	
+E	7/30/2100	n:73261	m/d/yyyy	7/30/2100	n:73261	n:73261	n:0	n:73261	n:73261	n:73261	m/d/yyyy	typed	
+E	7/31/2100	n:73262	m/d/yyyy	7/31/2100	n:73262	n:73262	n:0	n:73262	n:73262	n:73262	m/d/yyyy	typed	
+E	7/32/2100	s:7/32/2100	General	7/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:7/32/2100	General	typed	
+E	8/28/2100	n:73290	m/d/yyyy	8/28/2100	n:73290	n:73290	n:0	n:73290	n:73290	n:73290	m/d/yyyy	typed	
+E	8/29/2100	n:73291	m/d/yyyy	8/29/2100	n:73291	n:73291	n:0	n:73291	n:73291	n:73291	m/d/yyyy	typed	
+E	8/30/2100	n:73292	m/d/yyyy	8/30/2100	n:73292	n:73292	n:0	n:73292	n:73292	n:73292	m/d/yyyy	typed	
+E	8/31/2100	n:73293	m/d/yyyy	8/31/2100	n:73293	n:73293	n:0	n:73293	n:73293	n:73293	m/d/yyyy	typed	
+E	8/32/2100	s:8/32/2100	General	8/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:8/32/2100	General	typed	
+E	9/28/2100	n:73321	m/d/yyyy	9/28/2100	n:73321	n:73321	n:0	n:73321	n:73321	n:73321	m/d/yyyy	typed	
+E	9/29/2100	n:73322	m/d/yyyy	9/29/2100	n:73322	n:73322	n:0	n:73322	n:73322	n:73322	m/d/yyyy	typed	
+E	9/30/2100	n:73323	m/d/yyyy	9/30/2100	n:73323	n:73323	n:0	n:73323	n:73323	n:73323	m/d/yyyy	typed	
+E	9/31/2100	s:9/31/2100	General	9/31/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/31/2100	General	typed	
+E	9/32/2100	s:9/32/2100	General	9/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9/32/2100	General	typed	
+E	10/28/2100	n:73351	m/d/yyyy	10/28/2100	n:73351	n:73351	n:0	n:73351	n:73351	n:73351	m/d/yyyy	typed	
+E	10/29/2100	n:73352	m/d/yyyy	10/29/2100	n:73352	n:73352	n:0	n:73352	n:73352	n:73352	m/d/yyyy	typed	
+E	10/30/2100	n:73353	m/d/yyyy	10/30/2100	n:73353	n:73353	n:0	n:73353	n:73353	n:73353	m/d/yyyy	typed	
+E	10/31/2100	n:73354	m/d/yyyy	10/31/2100	n:73354	n:73354	n:0	n:73354	n:73354	n:73354	m/d/yyyy	typed	
+E	10/32/2100	s:10/32/2100	General	10/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10/32/2100	General	typed	
+E	11/28/2100	n:73382	m/d/yyyy	11/28/2100	n:73382	n:73382	n:0	n:73382	n:73382	n:73382	m/d/yyyy	typed	
+E	11/29/2100	n:73383	m/d/yyyy	11/29/2100	n:73383	n:73383	n:0	n:73383	n:73383	n:73383	m/d/yyyy	typed	
+E	11/30/2100	n:73384	m/d/yyyy	11/30/2100	n:73384	n:73384	n:0	n:73384	n:73384	n:73384	m/d/yyyy	typed	
+E	11/31/2100	s:11/31/2100	General	11/31/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/31/2100	General	typed	
+E	11/32/2100	s:11/32/2100	General	11/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:11/32/2100	General	typed	
+E	12/28/2100	n:73412	m/d/yyyy	12/28/2100	n:73412	n:73412	n:0	n:73412	n:73412	n:73412	m/d/yyyy	typed	
+E	12/29/2100	n:73413	m/d/yyyy	12/29/2100	n:73413	n:73413	n:0	n:73413	n:73413	n:73413	m/d/yyyy	typed	
+E	12/30/2100	n:73414	m/d/yyyy	12/30/2100	n:73414	n:73414	n:0	n:73414	n:73414	n:73414	m/d/yyyy	typed	
+E	12/31/2100	n:73415	m/d/yyyy	12/31/2100	n:73415	n:73415	n:0	n:73415	n:73415	n:73415	m/d/yyyy	typed	
+E	12/32/2100	s:12/32/2100	General	12/32/2100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12/32/2100	General	typed	
+E	1/2/2024\s	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	\s1/2/2024	s: 1/2/2024	General	 1/2/2024	n:45293	n:45293	n:0	n:45293	e:#VALUE!	s: 1/2/2024	General	typed	
+E	1 / 2 / 2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1/ 2/2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1 /2/2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1/2 /2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1/2/ 2024	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1//2024	s:1//2024	General	1//2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1//2024	General	typed	
+E	1/2//2024	s:1/2//2024	General	1/2//2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2//2024	General	typed	
+E	/1/2024	s:/1/2024	General	/1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:/1/2024	General	assigned	
+E	1/2/2024/	s:1/2/2024/	General	1/2/2024/	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024/	General	typed	
+E	1/2/2024/5	s:1/2/2024/5	General	1/2/2024/5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024/5	General	typed	
+E	1/2/2024.	s:1/2/2024.	General	1/2/2024.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024.	General	typed	
+E	1/2/2024,	s:1/2/2024,	General	1/2/2024,	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:45293	e:#VALUE!	s:1/2/2024,	General	typed	
+E	(1/2/2024)	s:(1/2/2024)	General	(1/2/2024)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1/2/2024)	General	typed	
+E	1/2/2024%	s:1/2/2024%	General	1/2/2024%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:452.93	e:#VALUE!	s:1/2/2024%	General	typed	
+E	1/2/2024-	s:1/2/2024-	General	1/2/2024-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024-	General	typed	
+E	1\\2\\2024	s:1\\2\\2024	General	1\\2\\2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1\\2\\2024	General	typed	
+E	1,2,2024	s:1,2,2024	General	1,2,2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:122024	e:#VALUE!	s:1,2,2024	General	typed	
+E	1:2:2024	n:0.06648148148148147	General	0.0664814814814815	n:0.06648148148148147	n:0	n:0.06648148148148147	n:0.06648148148148147	n:0.06648148148148147	n:0.06648148148148147	General	typed	
+E	1/2/2o24	s:1/2/2o24	General	1/2/2o24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2o24	General	typed	
+E	1/2/'24	s:1/2/'24	General	1/2/'24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/'24	General	typed	
+E	1/2/-24	s:1/2/-24	General	1/2/-24	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/-24	General	typed	
+E	1/-2/2024	s:1/-2/2024	General	1/-2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/-2/2024	General	typed	
+E	1/+2/2024	s:1/+2/2024	General	1/+2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/+2/2024	General	typed	
+E	+1/2/2024	f:=1/2/2024	General	=1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1/2/2024	General	typed	n:0.00024703557312252963
+E	1.2.3.4	s:1.2.3.4	General	1.2.3.4	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.2.3.4	General	typed	
+E	1 - 2	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	1-2-	s:1-2-	General	1-2-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1-2-	General	typed	
+E	-1-2	f:=-1-2	General	=-1-2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1-2	General	typed	n:-3
+E	1--2	s:1--2	General	1--2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1--2	General	typed	
+E	2024-1-5	n:45296	m/d/yyyy	1/5/2024	n:45296	n:45296	n:0	n:45296	n:45296	n:45296	m/d/yyyy	typed	
+E	2024-01-5	n:45296	m/d/yyyy	1/5/2024	n:45296	n:45296	n:0	n:45296	n:45296	n:45296	m/d/yyyy	typed	
+E	2024-1-05	n:45296	m/d/yyyy	1/5/2024	n:45296	n:45296	n:0	n:45296	n:45296	n:45296	m/d/yyyy	typed	
+E	24-01-15	s:24-01-15	General	24-01-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:24-01-15	General	typed	
+E	2024-00-15	s:2024-00-15	General	2024-00-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-00-15	General	typed	
+E	2024-13-15	s:2024-13-15	General	2024-13-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-13-15	General	typed	
+E	2024-01-00	s:2024-01-00	General	2024-01-00	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-01-00	General	typed	
+E	2024-01-32	s:2024-01-32	General	2024-01-32	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-01-32	General	typed	
+E	20240115	n:20240115	General	20240115	n:20240115	e:#VALUE!	e:#VALUE!	n:20240115	n:20240115	n:20240115	General	typed	
+E	1/15/2024	n:45306	m/d/yyyy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	m/d/yyyy	typed	
+E	15/1/2024	s:15/1/2024	General	15/1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15/1/2024	General	typed	

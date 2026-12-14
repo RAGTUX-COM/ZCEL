@@ -1,0 +1,158 @@
+Y	2026-12-14
+E	=1+2	f:=1+2	General	=1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1+2	General	typed	n:3
+E	= 1+2	f:= 1+2	General	= 1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:= 1+2	General	typed	n:3
+E	=1 +2	f:=1 +2	General	=1 +2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1 +2	General	typed	n:3
+E	=+1	f:=1	General	=1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1	General	typed	n:1
+E	=-1	f:=-1	General	=-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1	General	typed	n:-1
+E	=5	f:=5	General	=5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=5	General	typed	n:5
+E	=true	f:=TRUE	General	=TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=TRUE	General	typed	b:TRUE
+E	="a"	f:="a"	General	="a"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:="a"	General	typed	s:a
+E	=1/2	f:=1/2	General	=1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1/2	General	typed	n:0.5
+E	=A1	f:=A1	General	=A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=A1	General	typed	n:0
+E	=a1	f:=A1	General	=A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=A1	General	typed	n:0
+E	=sum(1,2)	f:=SUM(1,2)	General	=SUM(1,2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=SUM(1,2)	General	typed	n:3
+E	=SUM(1,2)	f:=SUM(1,2)	General	=SUM(1,2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=SUM(1,2)	General	typed	n:3
+E	=1e3	f:=1000	General	=1000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1000	General	typed	n:1000
+E	=1E-320	f:=E1-320	General	=E1-320	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=1E-320	General	typed	n:-320
+E	=1E308	f:=E1308	General	=E1308	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=1E308	General	typed	n:0
+E	=5%	f:=5%	General	=5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=5%	General	typed	n:0.05
+E	=1:30	f:=1:30	General	=1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1:30	General	typed	n:0
+E	=$5	f:=5	General	=5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=$5	General	typed	n:5
+E	=1,000	f:=1000	General	=1000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=1,000	General	typed	n:1000
+E	=3 1/2	f:=3.5	General	=3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=3.5	General	typed	n:3.5
+E	=1/2/2024	f:=1/2/2024	General	=1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1/2/2024	General	typed	n:0.00024703557312252963
+E	=(5)	f:=(5)	General	=(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=(5)	General	typed	n:5
+E	=-(5)	f:=-(5)	General	=-(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-(5)	General	typed	n:-5
+E	=.5	f:=0.5	General	=0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=0.5	General	typed	n:0.5
+E	=5.	f:=5	General	=5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=5	General	typed	n:5
+E	="5"+0	f:="5"+0	General	="5"+0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:="5"+0	General	typed	n:5
+E	=1=1	f:=1=1	General	=1=1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1=1	General	typed	b:TRUE
+E	=#n/a	f:=#N/A	General	=#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#N/A	General	typed	e:#N/A
+E	=1.5E-10	f:=0.00000000015	General	=0.00000000015	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=0.00000000015	General	typed	n:1.5E-10
+E	=""	f:=""	General	=""	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=""	General	typed	s:
+E	=" "	f:=" "	General	=" "	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=" "	General	typed	s: 
+E	+1+2	f:=1+2	General	=1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1+2	General	typed	n:3
+E	+1	n:1	General	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	General	typed	
+E	+ 1	n:1	General	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	General	typed	
+E	+A1	f:=+A1	General	=+A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+A1	General	typed	n:0
+E	+a1	f:=+A1	General	=+A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+A1	General	typed	n:0
+E	-A1	f:=-A1	General	=-A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-A1	General	typed	n:0
+E	-a1	f:=-A1	General	=-A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-A1	General	typed	n:0
+E	-1+2	f:=-1+2	General	=-1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1+2	General	typed	n:1
+E	+1/2	f:=1/2	General	=1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1/2	General	typed	n:0.5
+E	-1/2	f:=-1/2	General	=-1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1/2	General	typed	n:-0.5
+E	-1/2/2024	f:=-1/2/2024	General	=-1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1/2/2024	General	typed	n:-0.00024703557312252963
+E	-Jan 5	f:=-JAN5	General	=-JAN5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-Jan 5	General	typed	n:0
+E	+Jan 5	f:=+JAN5	General	=+JAN5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+Jan 5	General	typed	n:0
+E	+abc	f:=+abc	General	=+abc	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+abc	General	typed	e:#NAME?
+E	-abc	f:=-abc	General	=-abc	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-abc	General	typed	e:#NAME?
+E	-true	f:=-TRUE	General	=-TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-TRUE	General	typed	n:-1
+E	@	s:@	General	@	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:@	General	typed	
+E	@SUM(1,2)	f:=SUM(1,2)	General	=SUM(1,2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=SUM(1,2)	General	typed	n:3
+E	@sum(1,2)	f:=SUM(1,2)	General	=SUM(1,2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=SUM(1,2)	General	typed	n:3
+E	=@A1	f:=A1	General	=A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=@A1	General	typed	n:0
+E	=@SUM(1,2)	f:=SUM(1,2)	General	=SUM(1,2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=@SUM(1,2)	General	typed	n:3
+E	+SUM(1,2)	f:=+SUM(1,2)	General	=+SUM(1,2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+SUM(1,2)	General	typed	n:3
+E	-SUM(1,2)	f:=-SUM(1,2)	General	=-SUM(1,2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-SUM(1,2)	General	typed	n:-3
+E	+"a"	f:=+"a"	General	=+"a"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+"a"	General	typed	s:a
+E	-"5"	f:=-"5"	General	=-"5"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-"5"	General	typed	n:-5
+E	+"5"	f:=+"5"	General	=+"5"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+"5"	General	typed	s:5
+E	+3 1/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	+1,000	n:1000	#,##0	1000	n:1000	e:#VALUE!	e:#VALUE!	n:1000	n:1000	n:1000	#,##0	typed	
+E	-1,000	n:-1000	#,##0	-1000	n:-1000	e:#VALUE!	e:#VALUE!	n:-1000	n:-1000	n:-1000	#,##0	typed	
+E	+5-	n:5	General	5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+5-	General	typed	
+E	-5-	n:-5	General	-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5-	General	typed	
+E	5+5	s:5+5	General	5+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5+5	General	typed	
+E	5-5	n:46147	d-mmm	5/5/2026	n:46147	n:46147	n:0	n:46147	n:46147	n:46147	d-mmm	typed	
+E	5*5	s:5*5	General	5*5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5*5	General	typed	
+E	5/5	n:46147	d-mmm	5/5/2026	n:46147	n:46147	n:0	n:46147	n:46147	n:46147	d-mmm	typed	
+E	1+1	s:1+1	General	1+1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1+1	General	typed	
+E	1+2+3	s:1+2+3	General	1+2+3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1+2+3	General	typed	
+E	+1+2+3	f:=1+2+3	General	=1+2+3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1+2+3	General	typed	n:6
+E	-1-2-3	f:=-1-2-3	General	=-1-2-3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1-2-3	General	typed	n:-6
+E	+1*2	f:=1*2	General	=1*2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1*2	General	typed	n:2
+E	-1*2	f:=-1*2	General	=-1*2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1*2	General	typed	n:-2
+E	+1/2/3	f:=1/2/3	General	=1/2/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1/2/3	General	typed	n:0.16666666666666666
+E	-1^2	f:=-1^2	General	=-1^2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1^2	General	typed	n:1
+E	+1^2	f:=1^2	General	=1^2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1^2	General	typed	n:1
+E	+1&2	f:=1&2	General	=1&2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1&2	General	typed	s:12
+E	-1&2	f:=-1&2	General	=-1&2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1&2	General	typed	s:-12
+E	+1=1	f:=1=1	General	=1=1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1=1	General	typed	b:TRUE
+E	-1=1	f:=-1=1	General	=-1=1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1=1	General	typed	b:FALSE
+E	+1>2	f:=1>2	General	=1>2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1>2	General	typed	b:FALSE
+E	+1<2	f:=1<2	General	=1<2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1<2	General	typed	b:TRUE
+E	+A1+B1	f:=+A1+B1	General	=+A1+B1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+A1+B1	General	typed	n:0
+E	-A1-B1	f:=-A1-B1	General	=-A1-B1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-A1-B1	General	typed	n:0
+E	+A1:B2	f:=+A1:B2	General	=+A1:B2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+A1:B2	General	typed	n:0
+E	-A1:B2	f:=-A1:B2	General	=-A1:B2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-A1:B2	General	typed	n:0
+E	+1 2	n:12	General	12	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12	e:#VALUE!	s:+1 2	General	typed	
+E	-1 2	n:-12	General	-12	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-12	e:#VALUE!	s:-1 2	General	typed	
+E	+1 +2	f:=1 +2	General	=1 +2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1 +2	General	typed	n:3
+E	- 1	n:-1	General	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	General	typed	
+E	- 1+2	f:=- 1+2	General	=- 1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=- 1+2	General	typed	n:1
+E	-  5	n:-5	General	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	General	typed	
+E	+  5	n:5	General	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	General	typed	
+E	\s+1+2	s: +1+2	General	 +1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: +1+2	General	typed	
+E	\s-A1	s: -A1	General	 -A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: -A1	General	typed	
+E	\s=1+2	s: =1+2	General	 =1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: =1+2	General	typed	
+E	+5\s	n:5	General	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	General	typed	
+E	-5\s	n:-5	General	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	General	typed	
+E	+1+2\s	f:=1+2	General	=1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1+2	General	typed	n:3
+E	+5.5.5	n:5.55	General	5.55	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+5.5.5	General	typed	
+E	-5.5.5	n:-5.55	General	-5.55	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5.5	General	typed	
+E	+1,2	n:12	General	12	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12	e:#VALUE!	s:+1,2	General	typed	
+E	-1,2	n:-12	General	-12	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-12	e:#VALUE!	s:-1,2	General	typed	
+E	+1,00	n:100	General	100	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:100	e:#VALUE!	s:+1,00	General	typed	
+E	-1,00	n:-100	General	-100	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-100	e:#VALUE!	s:-1,00	General	typed	
+E	+1,000,000	n:1000000	#,##0	1000000	n:1000000	e:#VALUE!	e:#VALUE!	n:1000000	n:1000000	n:1000000	#,##0	typed	
+E	-1,000.50	n:-1000.5	#,##0.00	-1000.5	n:-1000.5	e:#VALUE!	e:#VALUE!	n:-1000.5	n:-1000.5	n:-1000.5	#,##0.00	typed	
+E	+12:00 PM	s:+12:00 PM	General	+12:00 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+12:00 PM	General	assigned	
+E	-12:00 PM	s:-12:00 PM	General	-12:00 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-12:00 PM	General	assigned	
+E	+15-Jan-2024	f:=15-Jan-2024	General	=15-Jan-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=15-Jan-2024	General	typed	e:#NAME?
+E	-15-Jan-2024	f:=-15-Jan-2024	General	=-15-Jan-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-15-Jan-2024	General	typed	e:#NAME?
+E	+Jan 2024	f:=+JAN2024	General	=+JAN2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+Jan 2024	General	typed	n:0
+E	-Jan 2024	f:=-JAN2024	General	=-JAN2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-Jan 2024	General	typed	n:0
+E	+1-2	f:=1-2	General	=1-2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1-2	General	typed	n:-1
+E	-1-2-2024	f:=-1-2-2024	General	=-1-2-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1-2-2024	General	typed	n:-2027
+E	+1-2-2024	f:=1-2-2024	General	=1-2-2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1-2-2024	General	typed	n:-2025
+E	+2024-01-15	f:=2024-1-15	General	=2024-1-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=2024-1-15	General	typed	n:2008
+E	-2024-01-15	f:=-2024-1-15	General	=-2024-1-15	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-2024-1-15	General	typed	n:-2040
+E	+5E	f:=+E5	General	=+E5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+5E	General	typed	n:0
+E	-5E	f:=-E5	General	=-E5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5E	General	typed	n:0
+E	+E5	f:=+E5	General	=+E5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+E5	General	typed	n:0
+E	-E5	f:=-E5	General	=-E5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-E5	General	typed	n:0
+E	+1E5	n:100000	0.00E+00	100000	n:100000	e:#VALUE!	e:#VALUE!	n:100000	n:100000	n:100000	0.00E+00	typed	
+E	-1E5	n:-100000	0.00E+00	-100000	n:-100000	e:#VALUE!	e:#VALUE!	n:-100000	n:-100000	n:-100000	0.00E+00	typed	
+E	+1E-320	f:=+E1-320	General	=+E1-320	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+1E-320	General	typed	n:-320
+E	+1E308	f:=+E1308	General	=+E1308	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+1E308	General	typed	n:0
+E	+'5	s:+'5	General	+'5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+'5	General	assigned	
+E	-'5	s:-'5	General	-'5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-'5	General	assigned	
+E	+(5%)	f:=+(5%)	General	=+(5%)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+(5%)	General	typed	n:0.05
+E	-(5%)	f:=-(5%)	General	=-(5%)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-(5%)	General	typed	n:-0.05
+E	+($5)	f:=+(5)	General	=+(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+($5)	General	typed	n:5
+E	+5$	n:5	General	5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+5$	General	typed	
+E	+5 $	n:5	General	5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+5 $	General	typed	
+E	+%5	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	+0.0	n:0	General	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	General	typed	
+E	-0.0	n:0	General	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	General	typed	
+E	+00	n:0	General	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	General	typed	
+E	-00	n:0	General	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	General	typed	
+E	+	s:+	General	+	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+	General	typed	
+E	-	s:-	General	-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-	General	typed	
+E	++	s:++	General	'++	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:++	General	typed	
+E	+-	s:+-	General	+-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+-	General	assigned	
+E	-+	s:-+	General	-+	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-+	General	assigned	
+E	---	s:---	General	'---	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:---	General	typed	
+E	+++	s:+++	General	'+++	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+++	General	typed	
+E	+\s	s:+ 	General	+ 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+ 	General	assigned	
+E	-\s	s:- 	General	- 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:- 	General	assigned	
+E	=	s:=	General	=	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=	General	typed	
+E	\s=	s: =	General	 =	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: =	General	typed	
+E	@\s	s:@	General	@	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:@ 	General	typed	
+E	@@	s:@@	General	'@@	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:@@	General	typed	
+E	@1	s:@1	General	@1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:@1	General	assigned	
+E	@5	s:@5	General	@5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:@5	General	assigned	
+E	@+1	s:@+1	General	@+1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:@+1	General	assigned	
+E	@TRUE	s:@TRUE	General	@TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:@TRUE	General	assigned	
+E	+@	s:+@	General	+@	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+@	General	assigned	
+E	-@	s:-@	General	-@	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-@	General	assigned	

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 
+use crate::entry::EntryLocale;
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
 use crate::panes::Frozen;
 use crate::{
@@ -1068,6 +1069,26 @@ impl Book {
         self.cell(Addr { sheet, at }).map(Cell::input)
     }
 
+    /// What the formula bar shows of a cell, and what editing it starts
+    /// from: a formula or text as it was entered, and a constant written
+    /// out from its value in the way the cell's format is typed, so that
+    /// `007` shows as `7`, `$5` as `5` and `3 PM` as `3:00:00 PM`.
+    pub fn edit_text(&self, sheet: SheetId, at: CellRef) -> Option<Cow<'_, str>> {
+        let cell = self.cell(Addr { sheet, at })?;
+        Some(match &cell.content {
+            Content::Value(CellValue::Number(n)) => Cow::Owned(crate::entry::edit_number(
+                *n,
+                self.format_at(sheet, at),
+                &EntryLocale::EN_US,
+                self.date_system,
+            )),
+            Content::Value(v @ (CellValue::Bool(_) | CellValue::Error(_))) => {
+                Cow::Owned(v.to_string())
+            }
+            _ => cell.input(),
+        })
+    }
+
     pub fn is_occupied(&self, sheet: SheetId, at: CellRef) -> bool {
         self.cell(Addr { sheet, at }).is_some()
     }
@@ -1229,6 +1250,17 @@ impl Book {
         Ok(self.apply_inputs(&edits))
     }
 
+    /// The formula typing `input` enters when it starts with a sign or
+    /// an `@` rather than `=`: `+A1*2` is `=+A1*2`. `None` when it is a
+    /// number, or makes no formula and so is text. [`Book::set_input`]
+    /// asks it; [`Book::apply_inputs`], which also takes data that nobody
+    /// typed, does not.
+    pub fn signed_formula(&self, input: &str) -> Option<String> {
+        let formula = crate::entry::signed_formula(input)?;
+        let expr = formula::parse_with(&formula[1..], &|name| self.sheet_by_name(name)).ok()?;
+        (crate::entry::is_meant(&expr) && self.check_tables(&expr).is_ok()).then_some(formula)
+    }
+
     /// Sets a cell from raw user input and recalculates what depends on it.
     ///
     /// Input starting with `=` is a formula; a syntax error leaves the book
@@ -1240,6 +1272,8 @@ impl Book {
         input: &str,
     ) -> Result<(), FormulaError> {
         let addr = Addr { sheet, at };
+        let entered = self.signed_formula(input);
+        let input = entered.as_deref().unwrap_or(input);
         let content = match self.copy_of_neighbour(addr, input) {
             Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
             None => self.content_of(input)?,
@@ -1581,7 +1615,7 @@ impl Book {
         Some(match self.get(sheet, at)? {
             CellValue::Number(n) => match self.format_at(sheet, at) {
                 Some(format) => format.format_in(*n, self.date_system),
-                None => crate::format_general(*n),
+                None => crate::entry::general_shown(*n),
             },
             other => other.to_string(),
         })
@@ -2551,12 +2585,12 @@ mod tests {
             ("C2", "=SUM(C1:C1)*2"),
             ("C3", "=SUM(C1:C1)"),
         ]);
-        assert_eq!(show(&book, "A1"), "2026-11-07");
-        assert_eq!(show(&book, "A2"), "2026-11-14");
+        assert_eq!(show(&book, "A1"), "11/7/2026");
+        assert_eq!(show(&book, "A2"), "11/14/2026");
         assert_eq!(show(&book, "A3"), "7");
         assert_eq!(show(&book, "B1"), "12.50%");
         assert_eq!(show(&book, "C2"), "2400", "only + - and aggregates inherit");
-        assert_eq!(show(&book, "C3"), "$1,200");
+        assert_eq!(show(&book, "C3"), "$1,200 ");
 
         // Applied formats cover empty cells and beat typed ones, and later
         // layers win; General removes the typed format.
@@ -2619,7 +2653,7 @@ mod tests {
         assert_eq!(shown("B15"), "2026");
         // Typed dates are stored as 1904 serials too.
         assert_eq!(b.get(s, at("C1")), Some(&CellValue::Number(44871.)));
-        assert_eq!(shown("C1"), "2026-11-07");
+        assert_eq!(shown("C1"), "11/7/2026");
         // Going back recalculates everything in the 1900 system.
         b.set_date_system(DateSystem::From1900);
         assert_eq!(b.display(s, at("B5")).as_deref(), Some("2022"));

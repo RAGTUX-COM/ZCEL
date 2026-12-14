@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::NumberFormat;
+use crate::entry::EntryLocale;
 use crate::format::DateSystem;
 
 /// A spreadsheet error value, shown in the cell in place of a result.
@@ -118,31 +119,7 @@ impl CellValue {
     /// Like [`CellValue::parse_input_with_format`], with typed dates as
     /// serials in `system`.
     pub fn parse_input_in(input: &str, system: DateSystem) -> Option<(Self, Option<NumberFormat>)> {
-        if let Some(text) = input.strip_prefix('\'') {
-            return Some((Self::Text(text.to_owned()), None));
-        }
-        let trimmed = input.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        if let Some(n) = parse_number(trimmed) {
-            return Some((Self::Number(n), None));
-        }
-        if let Some((n, format)) = crate::format::parse_formatted_in(trimmed, system) {
-            return Some((Self::Number(n), Some(format)));
-        }
-        Some((Self::parse_plain(input, trimmed), None))
-    }
-
-    fn parse_plain(input: &str, trimmed: &str) -> Self {
-        if let Some(e) = CellError::parse(trimmed) {
-            return Self::Error(e);
-        }
-        match trimmed.to_ascii_uppercase().as_str() {
-            "TRUE" => Self::Bool(true),
-            "FALSE" => Self::Bool(false),
-            _ => Self::Text(input.to_owned()),
-        }
+        crate::entry::read_entry(input, &EntryLocale::EN_US, system)
     }
 
     /// A finite number, or `#NUM!` for NaN and infinities.
@@ -209,24 +186,18 @@ pub fn nearly_equal(a: f64, b: f64) -> bool {
     round(a) == round(b)
 }
 
-/// Formats a number like a spreadsheet's General format: at most 15
-/// significant digits, switching to scientific notation for very large or
-/// very small magnitudes.
+/// A number as text with all the digits Excel shows of it: fifteen, as a
+/// decimal as far as twenty characters go. It is how a number joins text
+/// in a formula, and how zcel writes one to be read again. A cell shows
+/// fewer: see [`crate::entry::general_shown`].
 pub fn format_general(n: f64) -> String {
-    if n == 0.0 {
-        return "0".to_owned();
+    crate::entry::general_text(n)
+}
+
+impl From<f64> for CellValue {
+    fn from(n: f64) -> Self {
+        Self::Number(n)
     }
-    // Round to 15 significant digits, the precision spreadsheets display.
-    let rounded: f64 = format!("{n:.14e}").parse().unwrap_or(n);
-    let magnitude = rounded.abs();
-    if (1e-9..1e15).contains(&magnitude) {
-        return format!("{rounded}");
-    }
-    let sci = format!("{rounded:e}");
-    let (mantissa, exponent) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let exponent: i32 = exponent.parse().unwrap_or(0);
-    let sign = if exponent < 0 { '-' } else { '+' };
-    format!("{mantissa}E{sign}{:02}", exponent.abs())
 }
 
 impl fmt::Display for CellValue {
@@ -259,10 +230,12 @@ mod tests {
             Some(CellValue::Error(CellError::NA))
         );
         for e in CellError::ALL {
-            assert_eq!(
-                CellValue::parse_input(e.as_str()),
-                Some(CellValue::Error(e))
-            );
+            // Excel has no `#CIRC!`, so one typed is text.
+            let want = match e {
+                CellError::Circular => CellValue::Text(e.to_string()),
+                _ => CellValue::Error(e),
+            };
+            assert_eq!(CellValue::parse_input(e.as_str()), Some(want));
             assert_eq!(CellError::parse(&e.as_str().to_lowercase()), Some(e));
         }
         assert_eq!(CellError::parse("#NULL"), None);
@@ -285,7 +258,11 @@ mod tests {
                 "{text:?}"
             );
         }
-        assert_eq!(CellValue::parse_input("   "), None);
+        assert_eq!(CellValue::parse_input(""), None);
+        assert_eq!(
+            CellValue::parse_input("   "),
+            Some(CellValue::Text("   ".into()))
+        );
     }
 
     #[test]
@@ -318,6 +295,6 @@ mod tests {
         assert_eq!(format_general(1.0 / 3.0), "0.333333333333333");
         assert_eq!(format_general(123456789012.0), "123456789012");
         assert_eq!(format_general(1.5e20), "1.5E+20");
-        assert_eq!(format_general(2e-12), "2E-12");
+        assert_eq!(format_general(2e-12), "0.000000000002");
     }
 }

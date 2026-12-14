@@ -1,0 +1,193 @@
+Y	2026-12-14
+E	%(5)	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	(%5)%	s:(%5)%	General	(%5)%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.0005	e:#VALUE!	s:(%5)%	General	typed	
+E	€3 1/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 1/2€	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 1/2 €	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	(5)€	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	(5) €	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	$ ( 5 )	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	-$3 1/2	n:-3.5	# ?/?	-3.5	n:-3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.5	n:-3.5	# ?/?	typed	
+E	($3 1/2)	n:-3.5	# ?/?	-3.5	n:-3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.5	n:-3.5	# ?/?	typed	
+E	3 001/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 1/002	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	1,0000,000	n:10000000	#,##0	10000000	n:10000000	e:#VALUE!	e:#VALUE!	n:10000000	n:10000000	n:10000000	#,##0	typed	
+E	1,000,0000	n:10000000	#,##0	10000000	n:10000000	e:#VALUE!	e:#VALUE!	n:10000000	n:10000000	n:10000000	#,##0	typed	
+E	1,00000	n:100000	#,##0	100000	n:100000	e:#VALUE!	e:#VALUE!	n:100000	n:100000	n:100000	#,##0	typed	
+E	1,000,00000,000	n:100000000000	#,##0	100000000000	n:100000000000	e:#VALUE!	e:#VALUE!	n:100000000000	n:100000000000	n:100000000000	#,##0	typed	
+E	($1e3)	n:-1000	0.00E+00	-1000	n:-1000	e:#VALUE!	e:#VALUE!	n:-1000	n:-1000	n:-1000	0.00E+00	typed	
+E	$1,000e3	n:1000000	0.00E+00	1000000	n:1000000	e:#VALUE!	e:#VALUE!	n:1000000	n:1000000	n:1000000	0.00E+00	typed	
+E	( 5% )	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	( 5 )%	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	(5 )%	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	(5%	s:(5%	General	(5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5%	General	typed	
+E	(5)%)	s:(5)%)	General	(5)%)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5)%)	General	typed	
+E	€5 %	s:€5 %	General	€5 %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:€5 %	General	typed	
+E	5 %€	s:5 %€	General	5 %€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 %€	General	typed	
+E	5€%	s:5€%	General	5€%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:5€%	General	typed	
+E	%5€	s:%5€	General	%5€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:%5€	General	typed	
+E	1 1/2e3	s:1 1/2e3	General	1 1/2e3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/2e3	General	typed	
+E	1e5 %	n:1000	0.00E+00	1000	n:1000	e:#VALUE!	e:#VALUE!	n:1000	n:1000	n:1000	0.00E+00	typed	
+E	% (5)	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	(5) %	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	-(5)%	f:=-(5)%	General	=-(5)%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-(5)%	General	typed	n:-0.05
+E	1:60.5	n:0.001394675925925926	mm:ss.0	12:02:00 AM	n:0.001394675925925926	n:0	n:0.001394675925925926	n:0.001394675925925926	n:0.001394675925925926	n:0.001394675925925926	mm:ss.0	typed	
+E	1:61.5	n:0.00140625	mm:ss.0	12:02:01 AM	n:0.00140625	n:0	n:0.00140625	n:0.00140625	n:0.00140625	n:0.00140625	mm:ss.0	typed	
+E	60:00.5 AM	s:60:00.5 AM	General	60:00.5 AM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:60:00.5 AM	General	typed	
+E	61:00.5	n:0.04236689814814815	mm:ss.0	1:01:00 AM	n:0.04236689814814815	n:0	n:0.04236689814814815	n:0.04236689814814815	n:0.04236689814814815	n:0.04236689814814815	mm:ss.0	typed	
+E	61:61.5	s:61:61.5	General	61:61.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:61:61.5	General	typed	
+E	1:99.5	n:0.001846064814814815	mm:ss.0	12:02:40 AM	n:0.001846064814814815	n:0	n:0.001846064814814815	n:0.001846064814814815	n:0.001846064814814815	n:0.001846064814814815	mm:ss.0	typed	
+E	1:1:99.5	n:0.04351273148148148	mm:ss.0	1:02:40 AM	n:0.04351273148148148	n:0	n:0.04351273148148148	n:0.04351273148148148	n:0.04351273148148148	n:0.04351273148148148	mm:ss.0	typed	
+E	99:15.5 PM	s:99:15.5 PM	General	99:15.5 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99:15.5 PM	General	typed	
+E	25:00:00.5	n:1.0416724537037036	mm:ss.0	1/1/1900  1:00:00 AM	n:1.0416724537037036	n:1	n:0.04167245370370365	n:1.0416724537037036	n:1.0416724537037036	n:1.0416724537037036	mm:ss.0	typed	
+E	25:60:00.5	s:25:60:00.5	General	25:60:00.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:25:60:00.5	General	typed	
+E	1:60:00.5	n:0.08333912037037038	mm:ss.0	2:00:01 AM	n:0.08333912037037038	n:0	n:0.08333912037037038	n:0.08333912037037038	n:0.08333912037037038	n:0.08333912037037038	mm:ss.0	typed	
+E	1440:00.5	n:1.0000057870370371	mm:ss.0	1/1/1900  12:00:01 AM	n:1.0000057870370371	n:1	n:5.78703703713046E-06	n:1.0000057870370371	n:1.0000057870370371	n:1.0000057870370371	mm:ss.0	typed	
+E	1:30:15-	n:0.06267361111111111	h:mm:ss	1:30:15 AM	n:0.06267361111111111	n:0	n:0.06267361111111111	n:0.06267361111111111	n:0.06267361111111111	n:0.06267361111111111	h:mm:ss	typed	
+E	1:30 PM-	n:0.5625	h:mm AM/PM	1:30:00 PM	n:0.5625	n:0	n:0.5625	e:#VALUE!	n:0.5625	n:0.5625	h:mm AM/PM	typed	
+E	1:30:15.5-	n:0.06267939814814814	mm:ss.0	1:30:15 AM	n:0.06267939814814814	n:0	n:0.06267939814814814	n:0.06267939814814814	n:0.06267939814814814	n:0.06267939814814814	mm:ss.0	typed	
+E	1:30 -	n:0.0625	h:mm	1:30:00 AM	n:0.0625	n:0	n:0.0625	n:0.0625	n:0.0625	n:0.0625	h:mm	typed	
+E	1:30:15.5.	s:1:30:15.5.	General	1:30:15.5.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30:15.5.	General	typed	
+E	3 PM.	n:0.625	h:mm AM/PM	3:00:00 PM	n:0.625	n:0	n:0.625	e:#VALUE!	n:0.625	n:0.625	h:mm AM/PM	typed	
+E	3 PM-	n:0.625	h:mm AM/PM	3:00:00 PM	n:0.625	n:0	n:0.625	e:#VALUE!	n:0.625	n:0.625	h:mm AM/PM	typed	
+E	3 PM .	n:0.625	h:mm AM/PM	3:00:00 PM	n:0.625	n:0	n:0.625	e:#VALUE!	n:0.625	n:0.625	h:mm AM/PM	typed	
+E	1:30 PM .	n:0.5625	h:mm AM/PM	1:30:00 PM	n:0.5625	n:0	n:0.5625	e:#VALUE!	n:0.5625	n:0.5625	h:mm AM/PM	typed	
+E	1:30 .	n:0.0625	h:mm	1:30:00 AM	n:0.0625	n:0	n:0.0625	n:0.0625	n:0.0625	n:0.0625	h:mm	typed	
+E	1:.	s:1:.	General	1:.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:.	General	typed	
+E	1:-	s:1:-	General	1:-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:-	General	typed	
+E	1/2/2024 1:30-	n:45293.0625	m/d/yyyy h:mm	1/2/2024  1:30:00 AM	n:45293.0625	n:45293	n:0.0625	e:#VALUE!	n:45293.0625	n:45293.0625	m/d/yyyy h:mm	typed	
+E	1/2/2024 1:30.	n:45293.0625	m/d/yyyy h:mm	1/2/2024  1:30:00 AM	n:45293.0625	n:45293	n:0.0625	e:#VALUE!	n:45293.0625	n:45293.0625	m/d/yyyy h:mm	typed	
+E	1/2-	s:1/2-	General	1/2-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2-	General	typed	
+E	Jan 15-	s:Jan 15-	General	Jan 15-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Jan 15-	General	typed	
+E	Jan 15.	s:Jan 15.	General	Jan 15.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Jan 15.	General	typed	
+E	Jan 15,	s:Jan 15,	General	Jan 15,	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46037	e:#VALUE!	s:Jan 15,	General	typed	
+E	Jan 2024,	s:Jan 2024,	General	Jan 2024,	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:45292	e:#VALUE!	s:Jan 2024,	General	typed	
+E	1:30, 1/2/2024	n:45293.0625	m/d/yyyy h:mm	1/2/2024  1:30:00 AM	n:45293.0625	n:45293	n:0.0625	n:45323.25069444445	n:45293.0625	n:45293.0625	m/d/yyyy h:mm	typed	
+E	1:30,1/2/2024	s:1:30,1/2/2024	General	1:30,1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:45323.25069444445	e:#VALUE!	s:1:30,1/2/2024	General	typed	
+E	3 PM, 1/2/2024	n:45293.625	m/d/yyyy h:mm	1/2/2024  3:00:00 PM	n:45293.625	n:45293	n:0.625	e:#VALUE!	n:45293.625	n:45293.625	m/d/yyyy h:mm	typed	
+E	3 PM,1/2/2024	s:3 PM,1/2/2024	General	3 PM,1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 PM,1/2/2024	General	typed	
+E	1:30 PM, Jan 15	n:46037.5625	m/d/yyyy h:mm	1/15/2026  1:30:00 PM	n:46037.5625	n:46037	n:0.5625	e:#VALUE!	n:46037.5625	n:46037.5625	m/d/yyyy h:mm	typed	
+E	1:30 PM , 1/2/2024	n:45293.5625	m/d/yyyy h:mm	1/2/2024  1:30:00 PM	n:45293.5625	n:45293	n:0.5625	e:#VALUE!	n:45293.5625	n:45293.5625	m/d/yyyy h:mm	typed	
+E	1:30 PM- 1/2/2024	n:45293.5625	m/d/yyyy h:mm	1/2/2024  1:30:00 PM	n:45293.5625	n:45293	n:0.5625	e:#VALUE!	n:45293.5625	n:45293.5625	m/d/yyyy h:mm	typed	
+E	1:30- 1/2/2024	n:45293.0625	m/d/yyyy h:mm	1/2/2024  1:30:00 AM	n:45293.0625	n:45293	n:0.0625	n:45293.0625	n:45293.0625	n:45293.0625	m/d/yyyy h:mm	typed	
+E	1:30. 1/2/2024	n:45323.00104282407	mm:ss.0	2/1/2024  12:01:30 AM	n:45323.00104282407	n:45323	n:0.001042824071191717	n:45323.00104282407	n:45323.00104282407	n:45323.00104282407	mm:ss.0	typed	
+E	1/2/2024 1:	n:45293.041666666664	m/d/yyyy h:mm	1/2/2024  1:00:00 AM	n:45293.041666666664	n:45293	n:0.04166666666424135	e:#VALUE!	n:45293.041666666664	n:45293.041666666664	m/d/yyyy h:mm	typed	
+E	1/2/2024 1:30:	n:45293.0625	m/d/yyyy h:mm	1/2/2024  1:30:00 AM	n:45293.0625	n:45293	n:0.0625	e:#VALUE!	n:45293.0625	n:45293.0625	m/d/yyyy h:mm	typed	
+E	1: 1/2/2024	n:45323.04236111111	m/d/yyyy h:mm	2/1/2024  1:01:00 AM	n:45323.04236111111	n:45323	n:0.04236111111094942	n:45323.04236111111	n:45323.04236111111	n:45323.04236111111	m/d/yyyy h:mm	typed	
+E	1/2/2024 30:15.5	n:45293.02101273148	mm:ss.0	1/2/2024  12:30:15 AM	n:45293.02101273148	n:45293	n:0.02101273147854954	e:#VALUE!	n:45293.02101273148	n:45293.02101273148	mm:ss.0	typed	
+E	1/2/2024 1:2:2024	n:45293.06648148148	General	45293.0664814815	n:45293.06648148148	n:45293	n:0.06648148148087785	e:#VALUE!	n:45293.06648148148	n:45293.06648148148	General	typed	
+E	1/2/2024 99:99	s:1/2/2024 99:99	m/d/yyyy	1/2/2024 99:99	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024 99:99	m/d/yyyy	typed	
+E	1/2/2024 24:60	s:1/2/2024 24:60	m/d/yyyy	1/2/2024 24:60	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024 24:60	m/d/yyyy	typed	
+E	1/2/2024 13 PM	s:1/2/2024 13 PM	m/d/yyyy	1/2/2024 13 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024 13 PM	m/d/yyyy	typed	
+E	1/2/2024 13:30 AM	s:1/2/2024 13:30 AM	m/d/yyyy	1/2/2024 13:30 AM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/2024 13:30 AM	m/d/yyyy	typed	
+E	Jan 15 13:30 PM	s:Jan 15 13:30 PM	d-mmm	Jan 15 13:30 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Jan 15 13:30 PM	d-mmm	typed	
+E	1/2 13:30 PM	s:1/2 13:30 PM	d-mmm	1/2 13:30 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2 13:30 PM	d-mmm	typed	
+E	15-Jan-2024 13:30 PM	s:15-Jan-2024 13:30 PM	d-mmm-yy	15-Jan-2024 13:30 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15-Jan-2024 13:30 PM	d-mmm-yy	typed	
+E	1:30 1:30 1/2/2024	s:1:30 1:30 1/2/2024	General	1:30 1:30 1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30 1:30 1/2/2024	General	typed	
+E	Jan15, 2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	e:#VALUE!	n:45306	n:45306	d-mmm-yy	typed	
+E	Jan-15, 2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	e:#VALUE!	n:45306	n:45306	d-mmm-yy	typed	
+E	Jan/15, 2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	e:#VALUE!	n:45306	n:45306	d-mmm-yy	typed	
+E	Jan - 15, 2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	e:#VALUE!	n:45306	n:45306	d-mmm-yy	typed	
+E	Jan 15 ,2024	s:Jan 15 ,2024	General	Jan 15 ,2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Jan 15 ,2024	General	typed	
+E	Jan 15,  2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	e:#VALUE!	n:45306	n:45306	d-mmm-yy	typed	
+E	15 - Jan - 2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	15 / Jan / 2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	15  Jan  2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	15Jan 2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	15-Jan2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	15Jan-2024	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	Jan  2024	n:45292	mmm-yy	1/1/2024	n:45292	n:45292	n:0	n:45292	n:45292	n:45292	mmm-yy	typed	
+E	Jan - 2024	n:45292	mmm-yy	1/1/2024	n:45292	n:45292	n:0	n:45292	n:45292	n:45292	mmm-yy	typed	
+E	Jan- 15	n:46037	d-mmm	1/15/2026	n:46037	n:46037	n:0	n:46037	n:46037	n:46037	d-mmm	typed	
+E	Jan -15	n:46037	d-mmm	1/15/2026	n:46037	n:46037	n:0	n:46037	n:46037	n:46037	d-mmm	typed	
+E	15 -Jan	n:46037	d-mmm	1/15/2026	n:46037	n:46037	n:0	n:46037	n:46037	n:46037	d-mmm	typed	
+E	15- Jan 24	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	15, Jan 2024	s:15, Jan 2024	General	15, Jan 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:45306	e:#VALUE!	s:15, Jan 2024	General	typed	
+E	15, Jan	s:15, Jan	General	15, Jan	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46037	e:#VALUE!	s:15, Jan	General	typed	
+E	1 / 2	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	1 -2	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	1- 2	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	3 - 1/2	n:37316	m/d/yyyy	3/1/2002	n:37316	n:37316	n:0	n:37316	n:37316	n:37316	m/d/yyyy	typed	
+E	3- 1/2	n:37316	m/d/yyyy	3/1/2002	n:37316	n:37316	n:0	n:37316	n:37316	n:37316	m/d/yyyy	typed	
+E	1:30 1/2024	n:45292.0625	m/d/yyyy h:mm	1/1/2024  1:30:00 AM	n:45292.0625	n:45292	n:0.0625	e:#VALUE!	n:45292.0625	n:45292.0625	m/d/yyyy h:mm	typed	
+E	2024-01 1:30	s:2024-01 1:30	General	2024-01 1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:2024-01 1:30	General	typed	
+E	Jan 1:30	s:Jan 1:30	General	Jan 1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Jan 1:30	General	typed	
+E	1:30 Jan	s:1:30 Jan	General	1:30 Jan	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30 Jan	General	typed	
+E	15 1:30 Jan	s:15 1:30 Jan	General	15 1:30 Jan	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:15 1:30 Jan	General	typed	
+E	1 1:30 PM	s:1 1:30 PM	General	1 1:30 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1:30 PM	General	typed	
+E	Jan 15 2024 1:30	s:Jan 15 2024 1:30	General	Jan 15 2024 1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Jan 15 2024 1:30	General	typed	
+E	9999:60	s:9999:60	General	9999:60	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9999:60	General	typed	
+E	9999:59	n:416.6659722222222	[h]:mm:ss	2/19/1901  3:59:00 PM	n:416.6659722222222	n:416	n:0.6659722222221944	n:416.6659722222222	n:416.6659722222222	n:416.6659722222222	[h]:mm:ss	typed	
+E	9999:59:60	s:9999:59:60	General	9999:59:60	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:9999:59:60	General	typed	
+E	1 : 30 : 15	n:0.06267361111111111	h:mm:ss	1:30:15 AM	n:0.06267361111111111	n:0	n:0.06267361111111111	n:0.06267361111111111	n:0.06267361111111111	n:0.06267361111111111	h:mm:ss	typed	
+E	1:30 :15 PM	n:0.5626736111111111	h:mm:ss AM/PM	1:30:15 PM	n:0.5626736111111111	n:0	n:0.5626736111111111	e:#VALUE!	n:0.5626736111111111	n:0.5626736111111111	h:mm:ss AM/PM	typed	
+E	1:30:15 .5	n:0.06267939814814814	mm:ss.0	1:30:15 AM	n:0.06267939814814814	n:0	n:0.06267939814814814	n:0.06267939814814814	n:0.06267939814814814	n:0.06267939814814814	mm:ss.0	typed	
+E	1:30 .5	n:0.0010474537037037037	mm:ss.0	12:01:30 AM	n:0.0010474537037037037	n:0	n:0.0010474537037037037	n:0.0010474537037037037	n:0.0010474537037037037	n:0.0010474537037037037	mm:ss.0	typed	
+E	1:30. 5	n:0.0010474537037037037	mm:ss.0	12:01:30 AM	n:0.0010474537037037037	n:0	n:0.0010474537037037037	n:0.0010474537037037037	n:0.0010474537037037037	n:0.0010474537037037037	mm:ss.0	typed	
+E	1:30:15. PM	s:1:30:15. PM	General	1:30:15. PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30:15. PM	General	typed	
+E	1:30. PM	s:1:30. PM	General	1:30. PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30. PM	General	typed	
+E	0000:30	s:0000:30	General	0000:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0000:30	General	typed	
+E	000:30	s:000:30	General	000:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:000:30	General	typed	
+E	00:30:00	n:0.020833333333333332	h:mm:ss	12:30:00 AM	n:0.020833333333333332	n:0	n:0.020833333333333332	n:0.020833333333333332	n:0.020833333333333332	n:0.020833333333333332	h:mm:ss	typed	
+E	0:30:00 a	n:0.020833333333333332	h:mm:ss AM/PM	12:30:00 AM	n:0.020833333333333332	n:0	n:0.020833333333333332	e:#VALUE!	n:0.020833333333333332	n:0.020833333333333332	h:mm:ss AM/PM	typed	
+E	1/2/2050	n:54790	m/d/yyyy	1/2/2050	n:54790	n:54790	n:0	n:54790	n:54790	n:54790	m/d/yyyy	typed	
+E	1/2/49 1:30	n:54425.0625	m/d/yyyy h:mm	1/2/2049  1:30:00 AM	n:17900.0625	n:17900	n:0.0625	e:#VALUE!	n:17900.0625	n:54425.0625	m/d/yyyy h:mm	typed	
+E	1/2/50 1:30	n:18265.0625	m/d/yyyy h:mm	1/2/1950  1:30:00 AM	n:18265.0625	n:18265	n:0.0625	e:#VALUE!	n:18265.0625	n:18265.0625	m/d/yyyy h:mm	typed	
+E	Jan 49	n:54424	mmm-yy	1/1/2049	n:17899	n:17899	n:0	n:17899	n:17899	n:54424	mmm-yy	typed	
+E	15-Jan-49	n:54438	d-mmm-yy	1/15/2049	n:17913	n:17913	n:0	n:17913	n:17913	n:54438	d-mmm-yy	typed	
+E	15-Jan-50	n:18278	d-mmm-yy	1/15/1950	n:18278	n:18278	n:0	n:18278	n:18278	n:18278	d-mmm-yy	typed	
+E	1/49	n:54424	mmm-yy	1/1/2049	n:17899	n:17899	n:0	n:17899	n:17899	n:54424	mmm-yy	typed	
+E	1/50	n:18264	mmm-yy	1/1/1950	n:18264	n:18264	n:0	n:18264	n:18264	n:18264	mmm-yy	typed	
+E	0001/1/1	s:0001/1/1	General	0001/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0001/1/1	General	typed	
+E	001/1/1	s:001/1/1	General	001/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:001/1/1	General	typed	
+E	100/1/1	s:100/1/1	General	100/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100/1/1	General	typed	
+E	1000/1/1	s:1000/1/1	General	1000/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1000/1/1	General	typed	
+E	1899/1/1	s:1899/1/1	General	1899/1/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1899/1/1	General	typed	
+E	1900/1/1 1:30	n:1.0625	m/d/yyyy h:mm	1/1/1900  1:30:00 AM	n:1.0625	n:1	n:0.0625	e:#VALUE!	n:1.0625	n:1.0625	m/d/yyyy h:mm	typed	
+E	31/1	s:31/1	General	31/1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/1	General	typed	
+E	31/1/2024	s:31/1/2024	General	31/1/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/1/2024	General	typed	
+E	Jan 1 1:30 PM	n:46023.5625	m/d/yyyy h:mm	1/1/2026  1:30:00 PM	n:46023.5625	n:46023	n:0.5625	e:#VALUE!	n:46023.5625	n:46023.5625	m/d/yyyy h:mm	typed	
+E	٣.٥	n:3.5	[$-2000401]0.#	3.5	n:3.5	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	n:3.5	[$-2000401]0.#	typed	
+E	٣٤%	n:0.34	[$-2000401]0.00%	34%	n:0.34	e:#VALUE!	e:#VALUE!	n:0.34	n:0.34	n:0.34	[$-2000401]0.00%	typed	
+E	-٣	n:-3	[$-2000401]0	-3	n:-3	e:#VALUE!	e:#VALUE!	n:-3	n:-3	n:-3	[$-2000401]0	typed	
+E	(٣)	n:-3	[$-2000401]0	-3	n:-3	e:#VALUE!	e:#VALUE!	n:-3	n:-3	n:-3	[$-2000401]0	typed	
+E	$٣	n:3	[$$-2000401] #,##0.00_);[Red]([$$-2000401]#,##0.00)	3	n:3	e:#VALUE!	e:#VALUE!	n:3	n:3	n:3	[$$-2000401] #,##0.00_);[Red]([$$-2000401]#,##0.00)	typed	
+E	٣/٤	n:46085	[$-2000000]dd-mmm	3/4/2026	n:46085	n:46085	n:0	n:46085	n:46085	n:46085	[$-2000000]dd-mmm	typed	
+E	٣:٣٠	n:0.14583333333333334	[$-2000000]h:mm	3:30:00 AM	n:0.14583333333333334	n:0	n:0.14583333333333334	n:0.14583333333333334	n:0.14583333333333334	n:0.14583333333333334	[$-2000000]h:mm	typed	
+E	१,२३४	n:1234	[$-4000439]#,##0	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	[$-4000439]#,##0	typed	
+E	१.५	n:1.5	[$-4000439]0.#	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	[$-4000439]0.#	typed	
+E	٣ ٤	s:٣ ٤	General	٣ ٤	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:34	e:#VALUE!	s:٣ ٤	General	typed	
+E	৫	n:5	[$-5000445]0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$-5000445]0	typed	
+E	๕	n:5	[$-D00041E]0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$-D00041E]0	typed	
+E	５	s:５	General	５	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:５	General	typed	
+E	๕.๕	n:5.5	[$-D00041E]0.#	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$-D00041E]0.#	typed	
+E	1:30:15.0004	n:0.06267361111111111	mm:ss.0	1:30:15 AM	n:0.06267361111111111	n:0	n:0.06267361111111111	n:0.06267361111111111	n:0.06267361111111111	n:0.06267361111111111	mm:ss.0	typed	
+E	1:30:15.12345678	n:0.06267503472222222	mm:ss.0	1:30:15 AM	n:0.06267503472222222	n:0	n:0.06267503472222222	n:0.06267503472222222	n:0.06267503472222222	n:0.06267503472222222	mm:ss.0	typed	
+E	1:30:15.5000000001 PM	n:0.5626793981481482	mm:ss.0	1:30:16 PM	n:0.5626793981481482	n:0	n:0.5626793981481482	e:#VALUE!	n:0.5626793981481482	n:0.5626793981481482	mm:ss.0	typed	
+E	1/2/2024 12:00:00.000	n:45293.5	mm:ss.0	1/2/2024  12:00:00 PM	n:45293.5	n:45293	n:0.5	e:#VALUE!	n:45293.5	n:45293.5	mm:ss.0	typed	
+E	1/2/2024 0:00:00.0	n:45293	mm:ss.0	1/2/2024  12:00:00 AM	n:45293	n:45293	n:0	e:#VALUE!	n:45293	n:45293	mm:ss.0	typed	
+E	1/1/1900 0:00:00.5	n:1.0000057870370371	mm:ss.0	1/1/1900  12:00:01 AM	n:1.0000057870370371	n:1	n:5.78703703713046E-06	e:#VALUE!	n:1.0000057870370371	n:1.0000057870370371	mm:ss.0	typed	
+E	0:00:59.9996	n:0.0006944444444444445	mm:ss.0	12:01:00 AM	n:0.0006944444444444445	n:0	n:0.0006944444444444445	n:0.0006944444444444445	n:0.0006944444444444445	n:0.0006944444444444445	mm:ss.0	typed	
+E	0:59:59.9996 PM	n:0.5416666666666666	mm:ss.0	1:00:00 PM	n:0.5416666666666666	n:0	n:0.5416666666666666	e:#VALUE!	n:0.5416666666666666	n:0.5416666666666666	mm:ss.0	typed	
+E	24:00.5	n:0.016672453703703703	mm:ss.0	12:24:00 AM	n:0.016672453703703703	n:0	n:0.016672453703703703	n:0.016672453703703703	n:0.016672453703703703	n:0.016672453703703703	mm:ss.0	typed	
+E	0:0:0.	n:0	h:mm:ss	12:00:00 AM	n:0	n:0	n:0	n:0	n:0	n:0	h:mm:ss	typed	
+E	00	n:0	General	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	General	typed	
+E	0000	n:0	General	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	General	typed	
+E	-0.5%	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	0.5 %	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	-0 %	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	1e-5%	n:1E-07	0.00E+00	0.0000001	n:1E-07	e:#VALUE!	e:#VALUE!	n:1.0000000000000001E-07	n:1E-07	n:1E-07	0.00E+00	typed	
+E	5.5.5%	s:5.5.5%	General	5.5.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5.5%	General	typed	
+E	5 %5	s:5 %5	General	5 %5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 %5	General	typed	
+E	1,000.50%	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	0.0%	n:0	0.00%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0.00%	typed	
+E	1/2/24\s	n:45293	m/d/yyyy	1/2/2024	n:45293	n:45293	n:0	n:45293	n:45293	n:45293	m/d/yyyy	typed	
+E	1/2\s	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	1:30 1/2\s	n:46024.0625	m/d/yyyy h:mm	1/2/2026  1:30:00 AM	n:46024.0625	n:46024	n:0.0625	e:#VALUE!	n:46024.0625	n:46024.0625	m/d/yyyy h:mm	typed	
+E	Jan 2024\s	n:45292	mmm-yy	1/1/2024	n:45292	n:45292	n:0	n:45292	n:45292	n:45292	mmm-yy	typed	
+E	Jan 15, 2024\s	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	e:#VALUE!	n:45306	n:45306	d-mmm-yy	typed	
+E	15-Jan-2024\s	n:45306	d-mmm-yy	1/15/2024	n:45306	n:45306	n:0	n:45306	n:45306	n:45306	d-mmm-yy	typed	
+E	3 PM\s	n:0.625	h:mm AM/PM	3:00:00 PM	n:0.625	n:0	n:0.625	e:#VALUE!	n:0.625	n:0.625	h:mm AM/PM	typed	
+E	1:30 1	s:1:30 1	General	1:30 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.25069444444444444	e:#VALUE!	s:1:30 1	General	typed	
+E	Jan 1st 2024	s:Jan 1st 2024	General	Jan 1st 2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Jan 1st 2024	General	typed	
+E	1 January	n:46023	d-mmm	1/1/2026	n:46023	n:46023	n:0	n:46023	n:46023	n:46023	d-mmm	typed	

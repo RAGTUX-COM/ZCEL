@@ -1,0 +1,564 @@
+Y	2026-12-14
+E	5%	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	5 %	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	%5	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	% 5	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	5%%	s:5%%	General	5%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5%%	General	typed	
+E	-5%	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	5%-	s:5%-	General	5%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5%-	General	typed	
+E	(5%)	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	(5)%	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	+5%	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	5%\s	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	\s5%	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	5  %	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	-%5	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	%-5	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	5-%	s:5-%	General	5-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5-%	General	typed	
+E	(%5)	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	5 %\s	n:0.05	0%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0%	typed	
+E	5%.	s:5%.	General	5%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5%.	General	typed	
+E	5%0	s:5%0	General	5%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5%0	General	typed	
+E	5‰	s:5‰	General	5‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5‰	General	typed	
+E	5％	s:5％	General	5％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5％	General	typed	
+E	- 5%	n:-0.05	0%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0%	typed	
+E	5% %	s:5% %	General	5% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5% %	General	typed	
+E	5.5%	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.5 %	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	%5.5	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	% 5.5	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.5%%	s:5.5%%	General	5.5%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.00055	e:#VALUE!	s:5.5%%	General	typed	
+E	-5.5%	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.5%-	s:5.5%-	General	5.5%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5%-	General	typed	
+E	(5.5%)	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	(5.5)%	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	+5.5%	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.5%\s	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	\s5.5%	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.5  %	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	-%5.5	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	%-5.5	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.5-%	s:5.5-%	General	5.5-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5-%	General	typed	
+E	(%5.5)	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.5 %\s	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.5%.	s:5.5%.	General	5.5%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5%.	General	typed	
+E	5.5%0	s:5.5%0	General	5.5%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5%0	General	typed	
+E	5.5‰	s:5.5‰	General	5.5‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5‰	General	typed	
+E	5.5％	s:5.5％	General	5.5％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5％	General	typed	
+E	- 5.5%	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.5% %	s:5.5% %	General	5.5% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.00055	e:#VALUE!	s:5.5% %	General	typed	
+E	5.55%	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	5.55 %	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	%5.55	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	% 5.55	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	5.55%%	s:5.55%%	General	5.55%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000555	e:#VALUE!	s:5.55%%	General	typed	
+E	-5.55%	n:-0.0555	0.00%	-5.55%	n:-0.0555	e:#VALUE!	e:#VALUE!	n:-0.0555	n:-0.0555	n:-0.0555	0.00%	typed	
+E	5.55%-	s:5.55%-	General	5.55%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.55%-	General	typed	
+E	(5.55%)	n:-0.0555	0.00%	-5.55%	n:-0.0555	e:#VALUE!	e:#VALUE!	n:-0.0555	n:-0.0555	n:-0.0555	0.00%	typed	
+E	(5.55)%	n:-0.0555	0.00%	-5.55%	n:-0.0555	e:#VALUE!	e:#VALUE!	n:-0.0555	n:-0.0555	n:-0.0555	0.00%	typed	
+E	+5.55%	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	5.55%\s	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	\s5.55%	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	5.55  %	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	-%5.55	n:-0.0555	0.00%	-5.55%	n:-0.0555	e:#VALUE!	e:#VALUE!	n:-0.0555	n:-0.0555	n:-0.0555	0.00%	typed	
+E	%-5.55	n:-0.0555	0.00%	-5.55%	n:-0.0555	e:#VALUE!	e:#VALUE!	n:-0.0555	n:-0.0555	n:-0.0555	0.00%	typed	
+E	5.55-%	s:5.55-%	General	5.55-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.55-%	General	typed	
+E	(%5.55)	n:-0.0555	0.00%	-5.55%	n:-0.0555	e:#VALUE!	e:#VALUE!	n:-0.0555	n:-0.0555	n:-0.0555	0.00%	typed	
+E	5.55 %\s	n:0.0555	0.00%	5.55%	n:0.0555	e:#VALUE!	e:#VALUE!	n:0.0555	n:0.0555	n:0.0555	0.00%	typed	
+E	5.55%.	s:5.55%.	General	5.55%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.55%.	General	typed	
+E	5.55%0	s:5.55%0	General	5.55%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.55%0	General	typed	
+E	5.55‰	s:5.55‰	General	5.55‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.55‰	General	typed	
+E	5.55％	s:5.55％	General	5.55％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.55％	General	typed	
+E	- 5.55%	n:-0.0555	0.00%	-5.55%	n:-0.0555	e:#VALUE!	e:#VALUE!	n:-0.0555	n:-0.0555	n:-0.0555	0.00%	typed	
+E	5.55% %	s:5.55% %	General	5.55% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000555	e:#VALUE!	s:5.55% %	General	typed	
+E	5.555%	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.055549999999999995	n:0.05555	n:0.05555	0.00%	typed	
+E	5.555 %	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.055549999999999995	n:0.05555	n:0.05555	0.00%	typed	
+E	%5.555	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.05555	n:0.05555	n:0.05555	0.00%	typed	
+E	% 5.555	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.05555	n:0.05555	n:0.05555	0.00%	typed	
+E	5.555%%	s:5.555%%	General	5.555%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005555	e:#VALUE!	s:5.555%%	General	typed	
+E	-5.555%	n:-0.05555	0.00%	-5.555%	n:-0.05555	e:#VALUE!	e:#VALUE!	n:-0.055549999999999995	n:-0.05555	n:-0.05555	0.00%	typed	
+E	5.555%-	s:5.555%-	General	5.555%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.555%-	General	typed	
+E	(5.555%)	n:-0.05555	0.00%	-5.555%	n:-0.05555	e:#VALUE!	e:#VALUE!	n:-0.05555	n:-0.05555	n:-0.05555	0.00%	typed	
+E	(5.555)%	n:-0.05555	0.00%	-5.555%	n:-0.05555	e:#VALUE!	e:#VALUE!	n:-0.055549999999999995	n:-0.05555	n:-0.05555	0.00%	typed	
+E	+5.555%	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.055549999999999995	n:0.05555	n:0.05555	0.00%	typed	
+E	5.555%\s	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.055549999999999995	n:0.05555	n:0.05555	0.00%	typed	
+E	\s5.555%	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.055549999999999995	n:0.05555	n:0.05555	0.00%	typed	
+E	5.555  %	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.055549999999999995	n:0.05555	n:0.05555	0.00%	typed	
+E	-%5.555	n:-0.05555	0.00%	-5.555%	n:-0.05555	e:#VALUE!	e:#VALUE!	n:-0.05555	n:-0.05555	n:-0.05555	0.00%	typed	
+E	%-5.555	n:-0.05555	0.00%	-5.555%	n:-0.05555	e:#VALUE!	e:#VALUE!	n:-0.05555	n:-0.05555	n:-0.05555	0.00%	typed	
+E	5.555-%	s:5.555-%	General	5.555-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.555-%	General	typed	
+E	(%5.555)	n:-0.05555	0.00%	-5.555%	n:-0.05555	e:#VALUE!	e:#VALUE!	n:-0.05555	n:-0.05555	n:-0.05555	0.00%	typed	
+E	5.555 %\s	n:0.05555	0.00%	5.555%	n:0.05555	e:#VALUE!	e:#VALUE!	n:0.055549999999999995	n:0.05555	n:0.05555	0.00%	typed	
+E	5.555%.	s:5.555%.	General	5.555%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.555%.	General	typed	
+E	5.555%0	s:5.555%0	General	5.555%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.555%0	General	typed	
+E	5.555‰	s:5.555‰	General	5.555‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.555‰	General	typed	
+E	5.555％	s:5.555％	General	5.555％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.555％	General	typed	
+E	- 5.555%	n:-0.05555	0.00%	-5.555%	n:-0.05555	e:#VALUE!	e:#VALUE!	n:-0.055549999999999995	n:-0.05555	n:-0.05555	0.00%	typed	
+E	5.555% %	s:5.555% %	General	5.555% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005555	e:#VALUE!	s:5.555% %	General	typed	
+E	.5%	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	.5 %	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	%.5	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	% .5	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	.5%%	s:.5%%	General	.5%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:5E-05	e:#VALUE!	s:.5%%	General	typed	
+E	-.5%	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	.5%-	s:.5%-	General	.5%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5%-	General	typed	
+E	(.5%)	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	(.5)%	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	+.5%	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	.5%\s	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	\s.5%	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	.5  %	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	-%.5	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	%-.5	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	.5-%	s:.5-%	General	.5-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5-%	General	typed	
+E	(%.5)	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	.5 %\s	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	0.00%	typed	
+E	.5%.	s:.5%.	General	.5%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5%.	General	typed	
+E	.5%0	s:.5%0	General	.5%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5%0	General	typed	
+E	.5‰	s:.5‰	General	.5‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5‰	General	typed	
+E	.5％	s:.5％	General	.5％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5％	General	typed	
+E	- .5%	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	n:-0.005	0.00%	typed	
+E	.5% %	s:.5% %	General	.5% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:5E-05	e:#VALUE!	s:.5% %	General	typed	
+E	1,000 %	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	%1,000	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	% 1,000	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	1,000%%	s:1,000%%	General	1,000%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.1	e:#VALUE!	s:1,000%%	General	typed	
+E	-1,000%	n:-10	0%	-1000%	n:-10	e:#VALUE!	e:#VALUE!	n:-10	n:-10	n:-10	0%	typed	
+E	1,000%-	s:1,000%-	General	1,000%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000%-	General	typed	
+E	(1,000%)	n:-10	0%	-1000%	n:-10	e:#VALUE!	e:#VALUE!	n:-10	n:-10	n:-10	0%	typed	
+E	(1,000)%	n:-10	0%	-1000%	n:-10	e:#VALUE!	e:#VALUE!	n:-10	n:-10	n:-10	0%	typed	
+E	+1,000%	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	1,000%\s	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	\s1,000%	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	1,000  %	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	-%1,000	n:-10	0%	-1000%	n:-10	e:#VALUE!	e:#VALUE!	n:-10	n:-10	n:-10	0%	typed	
+E	%-1,000	n:-10	0%	-1000%	n:-10	e:#VALUE!	e:#VALUE!	n:-10	n:-10	n:-10	0%	typed	
+E	1,000-%	s:1,000-%	General	1,000-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000-%	General	typed	
+E	(%1,000)	n:-10	0%	-1000%	n:-10	e:#VALUE!	e:#VALUE!	n:-10	n:-10	n:-10	0%	typed	
+E	1,000 %\s	n:10	0%	1000%	n:10	e:#VALUE!	e:#VALUE!	n:10	n:10	n:10	0%	typed	
+E	1,000%.	s:1,000%.	General	1,000%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000%.	General	typed	
+E	1,000%0	s:1,000%0	General	1,000%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000%0	General	typed	
+E	1,000‰	s:1,000‰	General	1,000‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000‰	General	typed	
+E	1,000％	s:1,000％	General	1,000％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000％	General	typed	
+E	- 1,000%	n:-10	0%	-1000%	n:-10	e:#VALUE!	e:#VALUE!	n:-10	n:-10	n:-10	0%	typed	
+E	1,000% %	s:1,000% %	General	1,000% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.1	e:#VALUE!	s:1,000% %	General	typed	
+E	1,000.5%	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	1,000.5 %	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	%1,000.5	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	% 1,000.5	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	1,000.5%%	s:1,000.5%%	General	1,000.5%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.10005000000000001	e:#VALUE!	s:1,000.5%%	General	typed	
+E	-1,000.5%	n:-10.005	0.00%	-1000.5%	n:-10.005	e:#VALUE!	e:#VALUE!	n:-10.005	n:-10.005	n:-10.005	0.00%	typed	
+E	1,000.5%-	s:1,000.5%-	General	1,000.5%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000.5%-	General	typed	
+E	(1,000.5%)	n:-10.005	0.00%	-1000.5%	n:-10.005	e:#VALUE!	e:#VALUE!	n:-10.005	n:-10.005	n:-10.005	0.00%	typed	
+E	(1,000.5)%	n:-10.005	0.00%	-1000.5%	n:-10.005	e:#VALUE!	e:#VALUE!	n:-10.005	n:-10.005	n:-10.005	0.00%	typed	
+E	+1,000.5%	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	1,000.5%\s	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	\s1,000.5%	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	1,000.5  %	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	-%1,000.5	n:-10.005	0.00%	-1000.5%	n:-10.005	e:#VALUE!	e:#VALUE!	n:-10.005	n:-10.005	n:-10.005	0.00%	typed	
+E	%-1,000.5	n:-10.005	0.00%	-1000.5%	n:-10.005	e:#VALUE!	e:#VALUE!	n:-10.005	n:-10.005	n:-10.005	0.00%	typed	
+E	1,000.5-%	s:1,000.5-%	General	1,000.5-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000.5-%	General	typed	
+E	(%1,000.5)	n:-10.005	0.00%	-1000.5%	n:-10.005	e:#VALUE!	e:#VALUE!	n:-10.005	n:-10.005	n:-10.005	0.00%	typed	
+E	1,000.5 %\s	n:10.005	0.00%	1000.5%	n:10.005	e:#VALUE!	e:#VALUE!	n:10.005	n:10.005	n:10.005	0.00%	typed	
+E	1,000.5%.	s:1,000.5%.	General	1,000.5%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000.5%.	General	typed	
+E	1,000.5%0	s:1,000.5%0	General	1,000.5%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000.5%0	General	typed	
+E	1,000.5‰	s:1,000.5‰	General	1,000.5‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000.5‰	General	typed	
+E	1,000.5％	s:1,000.5％	General	1,000.5％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,000.5％	General	typed	
+E	- 1,000.5%	n:-10.005	0.00%	-1000.5%	n:-10.005	e:#VALUE!	e:#VALUE!	n:-10.005	n:-10.005	n:-10.005	0.00%	typed	
+E	1,000.5% %	s:1,000.5% %	General	1,000.5% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.10005000000000001	e:#VALUE!	s:1,000.5% %	General	typed	
+E	1e2%	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	1e2 %	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	%1e2	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	% 1e2	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	1e2%%	s:1e2%%	0.00E+00	1e2%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.01	e:#VALUE!	s:1e2%%	0.00E+00	typed	
+E	-1e2%	n:-1	0.00E+00	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0.00E+00	typed	
+E	1e2%-	s:1e2%-	General	1e2%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1e2%-	General	typed	
+E	(1e2%)	n:-1	0.00E+00	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0.00E+00	typed	
+E	(1e2)%	n:-1	0.00E+00	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0.00E+00	typed	
+E	+1e2%	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	1e2%\s	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	\s1e2%	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	1e2  %	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	-%1e2	n:-1	0.00E+00	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0.00E+00	typed	
+E	%-1e2	n:-1	0.00E+00	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0.00E+00	typed	
+E	1e2-%	s:1e2-%	General	1e2-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1e2-%	General	typed	
+E	(%1e2)	n:-1	0.00E+00	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0.00E+00	typed	
+E	1e2 %\s	n:1	0.00E+00	1	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0.00E+00	typed	
+E	1e2%.	s:1e2%.	General	1e2%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1e2%.	General	typed	
+E	1e2%0	s:1e2%0	General	1e2%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1e2%0	General	typed	
+E	1e2‰	s:1e2‰	General	1e2‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1e2‰	General	typed	
+E	1e2％	s:1e2％	General	1e2％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1e2％	General	typed	
+E	- 1e2%	n:-1	0.00E+00	-1	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0.00E+00	typed	
+E	1e2% %	s:1e2% %	0.00E+00	1e2% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.01	e:#VALUE!	s:1e2% %	0.00E+00	typed	
+E	1.5E2%	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	1.5E2 %	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	%1.5E2	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	% 1.5E2	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	1.5E2%%	s:1.5E2%%	0.00E+00	1.5E2%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.015	e:#VALUE!	s:1.5E2%%	0.00E+00	typed	
+E	-1.5E2%	n:-1.5	0.00E+00	-1.5	n:-1.5	e:#VALUE!	e:#VALUE!	n:-1.5	n:-1.5	n:-1.5	0.00E+00	typed	
+E	1.5E2%-	s:1.5E2%-	General	1.5E2%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.5E2%-	General	typed	
+E	(1.5E2%)	n:-1.5	0.00E+00	-1.5	n:-1.5	e:#VALUE!	e:#VALUE!	n:-1.5	n:-1.5	n:-1.5	0.00E+00	typed	
+E	(1.5E2)%	n:-1.5	0.00E+00	-1.5	n:-1.5	e:#VALUE!	e:#VALUE!	n:-1.5	n:-1.5	n:-1.5	0.00E+00	typed	
+E	+1.5E2%	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	1.5E2%\s	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	\s1.5E2%	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	1.5E2  %	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	-%1.5E2	n:-1.5	0.00E+00	-1.5	n:-1.5	e:#VALUE!	e:#VALUE!	n:-1.5	n:-1.5	n:-1.5	0.00E+00	typed	
+E	%-1.5E2	n:-1.5	0.00E+00	-1.5	n:-1.5	e:#VALUE!	e:#VALUE!	n:-1.5	n:-1.5	n:-1.5	0.00E+00	typed	
+E	1.5E2-%	s:1.5E2-%	General	1.5E2-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.5E2-%	General	typed	
+E	(%1.5E2)	n:-1.5	0.00E+00	-1.5	n:-1.5	e:#VALUE!	e:#VALUE!	n:-1.5	n:-1.5	n:-1.5	0.00E+00	typed	
+E	1.5E2 %\s	n:1.5	0.00E+00	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	n:1.5	0.00E+00	typed	
+E	1.5E2%.	s:1.5E2%.	General	1.5E2%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.5E2%.	General	typed	
+E	1.5E2%0	s:1.5E2%0	General	1.5E2%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.5E2%0	General	typed	
+E	1.5E2‰	s:1.5E2‰	General	1.5E2‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.5E2‰	General	typed	
+E	1.5E2％	s:1.5E2％	General	1.5E2％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1.5E2％	General	typed	
+E	- 1.5E2%	n:-1.5	0.00E+00	-1.5	n:-1.5	e:#VALUE!	e:#VALUE!	n:-1.5	n:-1.5	n:-1.5	0.00E+00	typed	
+E	1.5E2% %	s:1.5E2% %	0.00E+00	1.5E2% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.015	e:#VALUE!	s:1.5E2% %	0.00E+00	typed	
+E	0%	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0 %	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	%0	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	% 0	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0%%	s:0%%	General	0%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	e:#VALUE!	s:0%%	General	typed	
+E	-0%	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0%-	s:0%-	General	0%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0%-	General	typed	
+E	(0%)	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	(0)%	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	+0%	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0%\s	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	\s0%	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0  %	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	-%0	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	%-0	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0-%	s:0-%	General	0-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0-%	General	typed	
+E	(%0)	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0 %\s	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0%.	s:0%.	General	0%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0%.	General	typed	
+E	0%0	s:0%0	General	0%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0%0	General	typed	
+E	0‰	s:0‰	General	0‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0‰	General	typed	
+E	0％	s:0％	General	0％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0％	General	typed	
+E	- 0%	n:0	0%	0%	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	0%	typed	
+E	0% %	s:0% %	General	0% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	e:#VALUE!	s:0% %	General	typed	
+E	100%	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	100 %	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	%100	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	% 100	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	100%%	s:100%%	General	100%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.01	e:#VALUE!	s:100%%	General	typed	
+E	-100%	n:-1	0%	-100%	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0%	typed	
+E	100%-	s:100%-	General	100%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100%-	General	typed	
+E	(100%)	n:-1	0%	-100%	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0%	typed	
+E	(100)%	n:-1	0%	-100%	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0%	typed	
+E	+100%	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	100%\s	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	\s100%	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	100  %	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	-%100	n:-1	0%	-100%	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0%	typed	
+E	%-100	n:-1	0%	-100%	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0%	typed	
+E	100-%	s:100-%	General	100-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100-%	General	typed	
+E	(%100)	n:-1	0%	-100%	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0%	typed	
+E	100 %\s	n:1	0%	100%	n:1	e:#VALUE!	e:#VALUE!	n:1	n:1	n:1	0%	typed	
+E	100%.	s:100%.	General	100%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100%.	General	typed	
+E	100%0	s:100%0	General	100%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100%0	General	typed	
+E	100‰	s:100‰	General	100‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100‰	General	typed	
+E	100％	s:100％	General	100％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100％	General	typed	
+E	- 100%	n:-1	0%	-100%	n:-1	e:#VALUE!	e:#VALUE!	n:-1	n:-1	n:-1	0%	typed	
+E	100% %	s:100% %	General	100% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.01	e:#VALUE!	s:100% %	General	typed	
+E	12.345%	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	12.345 %	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	%12.345	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	% 12.345	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	12.345%%	s:12.345%%	General	12.345%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0012345000000000001	e:#VALUE!	s:12.345%%	General	typed	
+E	-12.345%	n:-0.12345	0.00%	-12.345%	n:-0.12345	e:#VALUE!	e:#VALUE!	n:-0.12345	n:-0.12345	n:-0.12345	0.00%	typed	
+E	12.345%-	s:12.345%-	General	12.345%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.345%-	General	typed	
+E	(12.345%)	n:-0.12345	0.00%	-12.345%	n:-0.12345	e:#VALUE!	e:#VALUE!	n:-0.12345	n:-0.12345	n:-0.12345	0.00%	typed	
+E	(12.345)%	n:-0.12345	0.00%	-12.345%	n:-0.12345	e:#VALUE!	e:#VALUE!	n:-0.12345	n:-0.12345	n:-0.12345	0.00%	typed	
+E	+12.345%	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	12.345%\s	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	\s12.345%	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	12.345  %	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	-%12.345	n:-0.12345	0.00%	-12.345%	n:-0.12345	e:#VALUE!	e:#VALUE!	n:-0.12345	n:-0.12345	n:-0.12345	0.00%	typed	
+E	%-12.345	n:-0.12345	0.00%	-12.345%	n:-0.12345	e:#VALUE!	e:#VALUE!	n:-0.12345	n:-0.12345	n:-0.12345	0.00%	typed	
+E	12.345-%	s:12.345-%	General	12.345-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.345-%	General	typed	
+E	(%12.345)	n:-0.12345	0.00%	-12.345%	n:-0.12345	e:#VALUE!	e:#VALUE!	n:-0.12345	n:-0.12345	n:-0.12345	0.00%	typed	
+E	12.345 %\s	n:0.12345	0.00%	12.345%	n:0.12345	e:#VALUE!	e:#VALUE!	n:0.12345	n:0.12345	n:0.12345	0.00%	typed	
+E	12.345%.	s:12.345%.	General	12.345%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.345%.	General	typed	
+E	12.345%0	s:12.345%0	General	12.345%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.345%0	General	typed	
+E	12.345‰	s:12.345‰	General	12.345‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.345‰	General	typed	
+E	12.345％	s:12.345％	General	12.345％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12.345％	General	typed	
+E	- 12.345%	n:-0.12345	0.00%	-12.345%	n:-0.12345	e:#VALUE!	e:#VALUE!	n:-0.12345	n:-0.12345	n:-0.12345	0.00%	typed	
+E	12.345% %	s:12.345% %	General	12.345% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0012345000000000001	e:#VALUE!	s:12.345% %	General	typed	
+E	1 1/2%	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	n:463.28	n:0.015	n:0.015	0.00%	typed	
+E	1 1/2 %	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	n:463.28	n:0.015	n:0.015	0.00%	typed	
+E	%1 1/2	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.015	n:0.015	0.00%	typed	
+E	% 1 1/2	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.015	n:0.015	0.00%	typed	
+E	1 1/2%%	s:1 1/2%%	0.00%	1 1/2%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.6328	e:#VALUE!	s:1 1/2%%	0.00%	typed	
+E	-1 1/2%	n:-0.015	0.00%	-1.5%	n:-0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.015	n:-0.015	0.00%	typed	
+E	1 1/2%-	s:1 1/2%-	General	1 1/2%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/2%-	General	typed	
+E	(1 1/2%)	n:-0.015	0.00%	-1.5%	n:-0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.015	n:-0.015	0.00%	typed	
+E	(1 1/2)%	n:-0.015	0.00%	-1.5%	n:-0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.015	n:-0.015	0.00%	typed	
+E	+1 1/2%	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.015	n:0.015	0.00%	typed	
+E	1 1/2%\s	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	n:463.28	n:0.015	n:0.015	0.00%	typed	
+E	\s1 1/2%	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	n:463.28	n:0.015	n:0.015	0.00%	typed	
+E	1 1/2  %	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	n:463.28	n:0.015	n:0.015	0.00%	typed	
+E	-%1 1/2	n:-0.015	0.00%	-1.5%	n:-0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.015	n:-0.015	0.00%	typed	
+E	%-1 1/2	n:-0.015	0.00%	-1.5%	n:-0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.015	n:-0.015	0.00%	typed	
+E	1 1/2-%	s:1 1/2-%	General	1 1/2-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/2-%	General	typed	
+E	(%1 1/2)	n:-0.015	0.00%	-1.5%	n:-0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.015	n:-0.015	0.00%	typed	
+E	1 1/2 %\s	n:0.015	0.00%	1.5%	n:0.015	e:#VALUE!	e:#VALUE!	n:463.28	n:0.015	n:0.015	0.00%	typed	
+E	1 1/2%.	s:1 1/2%.	General	1 1/2%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/2%.	General	typed	
+E	1 1/2%0	s:1 1/2%0	General	1 1/2%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/2%0	General	typed	
+E	1 1/2‰	s:1 1/2‰	General	1 1/2‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/2‰	General	typed	
+E	1 1/2％	s:1 1/2％	General	1 1/2％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/2％	General	typed	
+E	- 1 1/2%	n:-0.015	0.00%	-1.5%	n:-0.015	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.015	n:-0.015	0.00%	typed	
+E	1 1/2% %	s:1 1/2% %	0.00%	1 1/2% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.6328	e:#VALUE!	s:1 1/2% %	0.00%	typed	
+E	0 1/2%	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:460.24	n:0.005	n:0.005	0.00%	typed	
+E	0 1/2 %	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:460.24	n:0.005	n:0.005	0.00%	typed	
+E	%0 1/2	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	0.00%	typed	
+E	% 0 1/2	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	0.00%	typed	
+E	0 1/2%%	s:0 1/2%%	0.00%	0 1/2%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.6024	e:#VALUE!	s:0 1/2%%	0.00%	typed	
+E	-0 1/2%	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	0.00%	typed	
+E	0 1/2%-	s:0 1/2%-	General	0 1/2%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/2%-	General	typed	
+E	(0 1/2%)	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	0.00%	typed	
+E	(0 1/2)%	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	0.00%	typed	
+E	+0 1/2%	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	0.00%	typed	
+E	0 1/2%\s	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:460.24	n:0.005	n:0.005	0.00%	typed	
+E	\s0 1/2%	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:460.24	n:0.005	n:0.005	0.00%	typed	
+E	0 1/2  %	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:460.24	n:0.005	n:0.005	0.00%	typed	
+E	-%0 1/2	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	0.00%	typed	
+E	%-0 1/2	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	0.00%	typed	
+E	0 1/2-%	s:0 1/2-%	General	0 1/2-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/2-%	General	typed	
+E	(%0 1/2)	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	0.00%	typed	
+E	0 1/2 %\s	n:0.005	0.00%	0.5%	n:0.005	e:#VALUE!	e:#VALUE!	n:460.24	n:0.005	n:0.005	0.00%	typed	
+E	0 1/2%.	s:0 1/2%.	General	0 1/2%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/2%.	General	typed	
+E	0 1/2%0	s:0 1/2%0	General	0 1/2%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/2%0	General	typed	
+E	0 1/2‰	s:0 1/2‰	General	0 1/2‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/2‰	General	typed	
+E	0 1/2％	s:0 1/2％	General	0 1/2％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/2％	General	typed	
+E	- 0 1/2%	n:-0.005	0.00%	-0.5%	n:-0.005	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.005	n:-0.005	0.00%	typed	
+E	0 1/2% %	s:0 1/2% %	0.00%	0 1/2% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.6024	e:#VALUE!	s:0 1/2% %	0.00%	typed	
+E	1/2%	s:1/2%	General	1/2%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:460.24	e:#VALUE!	s:1/2%	General	typed	
+E	1/2 %	s:1/2 %	General	1/2 %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:460.24	e:#VALUE!	s:1/2 %	General	typed	
+E	%1/2	s:%1/2	General	%1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:%1/2	General	typed	
+E	% 1/2	s:% 1/2	General	% 1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:% 1/2	General	typed	
+E	1/2%%	s:1/2%%	General	1/2%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.6024	e:#VALUE!	s:1/2%%	General	typed	
+E	-1/2%	f:=-1/2%	General	=-1/2%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1/2%	General	typed	n:-50
+E	1/2%-	s:1/2%-	General	1/2%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2%-	General	typed	
+E	(1/2%)	s:(1/2%)	General	(1/2%)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1/2%)	General	typed	
+E	(1/2)%	s:(1/2)%	General	(1/2)%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1/2)%	General	typed	
+E	+1/2%	f:=1/2%	General	=1/2%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=1/2%	General	typed	n:50
+E	1/2%\s	s:1/2% 	General	1/2% 	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:460.24	e:#VALUE!	s:1/2% 	General	typed	
+E	\s1/2%	s: 1/2%	General	 1/2%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:460.24	e:#VALUE!	s: 1/2%	General	typed	
+E	1/2  %	s:1/2  %	General	1/2  %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:460.24	e:#VALUE!	s:1/2  %	General	typed	
+E	-%1/2	s:-%1/2	General	-%1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-%1/2	General	assigned	
+E	%-1/2	s:%-1/2	General	%-1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:%-1/2	General	typed	
+E	1/2-%	s:1/2-%	General	1/2-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2-%	General	typed	
+E	(%1/2)	s:(%1/2)	General	(%1/2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(%1/2)	General	typed	
+E	1/2 %\s	s:1/2 % 	General	1/2 % 	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:460.24	e:#VALUE!	s:1/2 % 	General	typed	
+E	1/2%.	s:1/2%.	General	1/2%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2%.	General	typed	
+E	1/2%0	s:1/2%0	General	1/2%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2%0	General	typed	
+E	1/2‰	s:1/2‰	General	1/2‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2‰	General	typed	
+E	1/2％	s:1/2％	General	1/2％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2％	General	typed	
+E	- 1/2%	f:=- 1/2%	General	=- 1/2%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=- 1/2%	General	typed	n:-50
+E	1/2% %	s:1/2% %	General	1/2% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.6024	e:#VALUE!	s:1/2% %	General	typed	
+E	1:30%	s:1:30%	General	1:30%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000625	e:#VALUE!	s:1:30%	General	typed	
+E	1:30 %	s:1:30 %	General	1:30 %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000625	e:#VALUE!	s:1:30 %	General	typed	
+E	%1:30	s:%1:30	General	%1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:%1:30	General	typed	
+E	% 1:30	s:% 1:30	General	% 1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:% 1:30	General	typed	
+E	1:30%%	s:1:30%%	General	1:30%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:6.25E-06	e:#VALUE!	s:1:30%%	General	typed	
+E	-1:30%	f:=-1:30%	General	=-1:30%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-1:30%	General	typed	n:0
+E	1:30%-	s:1:30%-	General	1:30%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30%-	General	typed	
+E	(1:30%)	s:(1:30%)	General	(1:30%)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1:30%)	General	typed	
+E	(1:30)%	s:(1:30)%	General	(1:30)%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1:30)%	General	typed	
+E	+1:30%	s:+1:30%	General	+1:30%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+1:30%	General	assigned	
+E	1:30%\s	s:1:30% 	General	1:30% 	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000625	e:#VALUE!	s:1:30% 	General	typed	
+E	\s1:30%	s: 1:30%	General	 1:30%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000625	e:#VALUE!	s: 1:30%	General	typed	
+E	1:30  %	s:1:30  %	General	1:30  %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000625	e:#VALUE!	s:1:30  %	General	typed	
+E	-%1:30	s:-%1:30	General	-%1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-%1:30	General	assigned	
+E	%-1:30	s:%-1:30	General	%-1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:%-1:30	General	typed	
+E	1:30-%	s:1:30-%	General	1:30-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000625	e:#VALUE!	s:1:30-%	General	typed	
+E	(%1:30)	s:(%1:30)	General	(%1:30)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(%1:30)	General	typed	
+E	1:30 %\s	s:1:30 % 	General	1:30 % 	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.000625	e:#VALUE!	s:1:30 % 	General	typed	
+E	1:30%.	s:1:30%.	General	1:30%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30%.	General	typed	
+E	1:30%0	s:1:30%0	General	1:30%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30%0	General	typed	
+E	1:30‰	s:1:30‰	General	1:30‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30‰	General	typed	
+E	1:30％	s:1:30％	General	1:30％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1:30％	General	typed	
+E	- 1:30%	f:=- 1:30%	General	=- 1:30%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=- 1:30%	General	typed	n:0
+E	1:30% %	s:1:30% %	General	1:30% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:6.25E-06	e:#VALUE!	s:1:30% %	General	typed	
+E	% $5	s:% $5	General	% $5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:% $5	General	typed	
+E	$5%%	s:$5%%	General	$5%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:$5%%	General	typed	
+E	-$5%	n:-0.05	0%	-5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.05	e:#VALUE!	s:-$5%	General	typed	
+E	$5%-	s:$5%-	General	$5%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5%-	General	typed	
+E	($5%)	s:($5%)	General	($5%)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:($5%)	General	typed	
+E	($5)%	s:($5)%	General	($5)%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.05	e:#VALUE!	s:($5)%	General	typed	
+E	+$5%	n:0.05	0%	5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:+$5%	General	typed	
+E	$5%\s	s:$5% 	General	$5% 	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:$5% 	General	typed	
+E	\s$5%	s: $5%	General	 $5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s: $5%	General	typed	
+E	$5  %	s:$5  %	General	$5  %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:$5  %	General	typed	
+E	-%$5	n:-0.05	0%	-5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-%$5	General	typed	
+E	%-$5	s:%-$5	General	%-$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:%-$5	General	typed	
+E	$5-%	s:$5-%	General	$5-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5-%	General	typed	
+E	(%$5)	s:(%$5)	General	(%$5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(%$5)	General	typed	
+E	$5 %\s	s:$5 % 	General	$5 % 	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:$5 % 	General	typed	
+E	$5%.	s:$5%.	General	$5%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5%.	General	typed	
+E	$5%0	s:$5%0	General	$5%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5%0	General	typed	
+E	$5‰	s:$5‰	General	$5‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5‰	General	typed	
+E	$5％	s:$5％	General	$5％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5％	General	typed	
+E	- $5%	n:-0.05	0%	-5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.05	e:#VALUE!	s:- $5%	General	typed	
+E	$5% %	s:$5% %	General	$5% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:$5% %	General	typed	
+E	007%	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	007 %	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	%007	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	% 007	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	007%%	s:007%%	General	007%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0007000000000000001	e:#VALUE!	s:007%%	General	typed	
+E	-007%	n:-0.07	0%	-7%	n:-0.07	e:#VALUE!	e:#VALUE!	n:-0.07	n:-0.07	n:-0.07	0%	typed	
+E	007%-	s:007%-	General	007%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:007%-	General	typed	
+E	(007%)	n:-0.07	0%	-7%	n:-0.07	e:#VALUE!	e:#VALUE!	n:-0.07	n:-0.07	n:-0.07	0%	typed	
+E	(007)%	n:-0.07	0%	-7%	n:-0.07	e:#VALUE!	e:#VALUE!	n:-0.07	n:-0.07	n:-0.07	0%	typed	
+E	+007%	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	007%\s	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	\s007%	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	007  %	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	-%007	n:-0.07	0%	-7%	n:-0.07	e:#VALUE!	e:#VALUE!	n:-0.07	n:-0.07	n:-0.07	0%	typed	
+E	%-007	n:-0.07	0%	-7%	n:-0.07	e:#VALUE!	e:#VALUE!	n:-0.07	n:-0.07	n:-0.07	0%	typed	
+E	007-%	s:007-%	General	007-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:007-%	General	typed	
+E	(%007)	n:-0.07	0%	-7%	n:-0.07	e:#VALUE!	e:#VALUE!	n:-0.07	n:-0.07	n:-0.07	0%	typed	
+E	007 %\s	n:0.07	0%	7%	n:0.07	e:#VALUE!	e:#VALUE!	n:0.07	n:0.07	n:0.07	0%	typed	
+E	007%.	s:007%.	General	007%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:007%.	General	typed	
+E	007%0	s:007%0	General	007%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:007%0	General	typed	
+E	007‰	s:007‰	General	007‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:007‰	General	typed	
+E	007％	s:007％	General	007％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:007％	General	typed	
+E	- 007%	n:-0.07	0%	-7%	n:-0.07	e:#VALUE!	e:#VALUE!	n:-0.07	n:-0.07	n:-0.07	0%	typed	
+E	007% %	s:007% %	General	007% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0007000000000000001	e:#VALUE!	s:007% %	General	typed	
+E	5.%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5. %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	%5.	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	% 5.	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.%%	s:5.%%	General	5.%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.%%	General	typed	
+E	-5.%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.%-	s:5.%-	General	5.%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.%-	General	typed	
+E	(5.%)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	(5.)%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	+5.%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.%\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	\s5.%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.  %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	-%5.	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	%-5.	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.-%	s:5.-%	General	5.-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.-%	General	typed	
+E	(%5.)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5. %\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.%.	s:5.%.	General	5.%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.%.	General	typed	
+E	5.%0	s:5.%0	General	5.%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.%0	General	typed	
+E	5.‰	s:5.‰	General	5.‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.‰	General	typed	
+E	5.％	s:5.％	General	5.％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.％	General	typed	
+E	- 5.%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.% %	s:5.% %	General	5.% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.% %	General	typed	
+E	5.0%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.0 %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	%5.0	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	% 5.0	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.0%%	s:5.0%%	General	5.0%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.0%%	General	typed	
+E	-5.0%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.0%-	s:5.0%-	General	5.0%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.0%-	General	typed	
+E	(5.0%)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	(5.0)%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	+5.0%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.0%\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	\s5.0%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.0  %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	-%5.0	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	%-5.0	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.0-%	s:5.0-%	General	5.0-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.0-%	General	typed	
+E	(%5.0)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.0 %\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.0%.	s:5.0%.	General	5.0%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.0%.	General	typed	
+E	5.0%0	s:5.0%0	General	5.0%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.0%0	General	typed	
+E	5.0‰	s:5.0‰	General	5.0‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.0‰	General	typed	
+E	5.0％	s:5.0％	General	5.0％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.0％	General	typed	
+E	- 5.0%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.0% %	s:5.0% %	General	5.0% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.0% %	General	typed	
+E	5.00%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.00 %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	%5.00	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	% 5.00	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.00%%	s:5.00%%	General	5.00%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.00%%	General	typed	
+E	-5.00%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.00%-	s:5.00%-	General	5.00%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.00%-	General	typed	
+E	(5.00%)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	(5.00)%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	+5.00%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.00%\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	\s5.00%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.00  %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	-%5.00	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	%-5.00	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.00-%	s:5.00-%	General	5.00-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.00-%	General	typed	
+E	(%5.00)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.00 %\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.00%.	s:5.00%.	General	5.00%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.00%.	General	typed	
+E	5.00%0	s:5.00%0	General	5.00%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.00%0	General	typed	
+E	5.00‰	s:5.00‰	General	5.00‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.00‰	General	typed	
+E	5.00％	s:5.00％	General	5.00％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.00％	General	typed	
+E	- 5.00%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.00% %	s:5.00% %	General	5.00% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.00% %	General	typed	
+E	5.50%	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.50 %	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	%5.50	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	% 5.50	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.50%%	s:5.50%%	General	5.50%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.00055	e:#VALUE!	s:5.50%%	General	typed	
+E	-5.50%	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.50%-	s:5.50%-	General	5.50%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50%-	General	typed	
+E	(5.50%)	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	(5.50)%	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	+5.50%	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.50%\s	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	\s5.50%	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.50  %	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	-%5.50	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	%-5.50	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.50-%	s:5.50-%	General	5.50-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50-%	General	typed	
+E	(%5.50)	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.50 %\s	n:0.055	0.00%	5.5%	n:0.055	e:#VALUE!	e:#VALUE!	n:0.055	n:0.055	n:0.055	0.00%	typed	
+E	5.50%.	s:5.50%.	General	5.50%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50%.	General	typed	
+E	5.50%0	s:5.50%0	General	5.50%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50%0	General	typed	
+E	5.50‰	s:5.50‰	General	5.50‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50‰	General	typed	
+E	5.50％	s:5.50％	General	5.50％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50％	General	typed	
+E	- 5.50%	n:-0.055	0.00%	-5.5%	n:-0.055	e:#VALUE!	e:#VALUE!	n:-0.055	n:-0.055	n:-0.055	0.00%	typed	
+E	5.50% %	s:5.50% %	General	5.50% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.00055	e:#VALUE!	s:5.50% %	General	typed	
+E	5.000%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.000 %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	%5.000	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	% 5.000	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.000%%	s:5.000%%	General	5.000%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.000%%	General	typed	
+E	-5.000%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.000%-	s:5.000%-	General	5.000%-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.000%-	General	typed	
+E	(5.000%)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	(5.000)%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	+5.000%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.000%\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	\s5.000%	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.000  %	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	-%5.000	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	%-5.000	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.000-%	s:5.000-%	General	5.000-%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.000-%	General	typed	
+E	(%5.000)	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.000 %\s	n:0.05	0.00%	5%	n:0.05	e:#VALUE!	e:#VALUE!	n:0.05	n:0.05	n:0.05	0.00%	typed	
+E	5.000%.	s:5.000%.	General	5.000%.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.000%.	General	typed	
+E	5.000%0	s:5.000%0	General	5.000%0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.000%0	General	typed	
+E	5.000‰	s:5.000‰	General	5.000‰	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.000‰	General	typed	
+E	5.000％	s:5.000％	General	5.000％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.000％	General	typed	
+E	- 5.000%	n:-0.05	0.00%	-5%	n:-0.05	e:#VALUE!	e:#VALUE!	n:-0.05	n:-0.05	n:-0.05	0.00%	typed	
+E	5.000% %	s:5.000% %	General	5.000% %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:5.000% %	General	typed	
+E	%	s:%	General	%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	e:#VALUE!	s:%	General	typed	
+E	%%	s:%%	General	%%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	e:#VALUE!	s:%%	General	typed	
+E	\s%\s	s: % 	General	 % 	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	e:#VALUE!	s: % 	General	typed	
+E	5 percent	s:5 percent	General	5 percent	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 percent	General	typed	
+E	5pct	s:5pct	General	5pct	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5pct	General	typed	
+E	%5%	s:%5%	General	%5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0005	e:#VALUE!	s:%5%	General	typed	
+E	5%5	s:5%5	General	5%5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5%5	General	typed	
+E	5%5%	s:5%5%	General	5%5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5%5%	General	typed	
+E	50%50	s:50%50	General	50%50	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:50%50	General	typed	
+E	.%	s:.%	General	.%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.%	General	typed	
+E	1E-320%	s:1E-320%	0.00E+00	1E-320%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1E-320%	0.00E+00	typed	
+E	1E308%	n:1E+306	0.00E+00	1E+306	n:1E+306	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1E+306	n:1E+306	0.00E+00	typed	
+E	1E306%	n:1E+304	0.00E+00	1E+304	n:1E+304	e:#VALUE!	e:#VALUE!	n:1.0000000000000001E+304	n:1E+304	n:1E+304	0.00E+00	typed	
+E	1E307%	n:1E+305	0.00E+00	1E+305	n:1E+305	e:#VALUE!	e:#VALUE!	n:1E+305	n:1E+305	n:1E+305	0.00E+00	typed	
+E	123456789012345678%	n:1234567890123450	0%	123456789012345000%	n:1234567890123450	e:#VALUE!	e:#VALUE!	n:1234567890123450	n:1234567890123450	n:1234567890123450	0%	typed	
