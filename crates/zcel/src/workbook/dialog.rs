@@ -1468,12 +1468,12 @@ mod tests {
         assert!(focused().is_empty());
         let (kinds, current) = wb.read_with(vcx, |wb, _| wb.dialog_stops());
         assert_eq!(current, None);
-        assert_eq!(kinds.len(), 2 + 1 + 5 + 5 + 2);
+        // The two choices, the box and the two buttons: what is shown
+        // disabled is no stop.
+        assert_eq!(kinds.len(), 2 + 1 + 2);
         let round = [
             "Automatic",
             "Enable iterative calculation",
-            "100",
-            "0.001",
             "OK",
             "Cancel",
             "Automatic",
@@ -1495,7 +1495,7 @@ mod tests {
     fn arrows_choose_within_a_set_and_space_and_enter_press(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
         let settings = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
-            wb.read_with(vcx, |wb, _| wb.calc_ui.dialog.unwrap())
+            wb.read_with(vcx, |wb, _| wb.calc_ui.dialog.as_ref().unwrap().settings)
         };
         vcx.dispatch_action(CalculationOptions);
         vcx.run_until_parked();
@@ -1517,10 +1517,11 @@ mod tests {
         assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
         // The arrows do not leave a set, nor move from a box.
         assert_eq!(after(vcx, "down"), "Enable iterative calculation");
-        assert_eq!(after(vcx, "tab"), "100");
-        assert_eq!(after(vcx, "left"), "10");
-        assert_eq!(settings(&wb, vcx).max_iterations, 10);
-        // Enter on a choice is the default button's: OK applies.
+        // The box ticked, the limits are fields: what is typed takes the
+        // place of the number selected.
+        assert_eq!(after(vcx, "tab"), "Maximum Iterations");
+        vcx.simulate_input("10");
+        // Enter in a field is the default button's: OK applies.
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert!(wb.read_with(vcx, |wb, _| wb.calc_ui.dialog.is_none()));

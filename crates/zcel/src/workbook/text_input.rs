@@ -56,6 +56,8 @@ pub(super) enum TextTarget {
     Sparkline,
     /// The Row Height or Column Width dialog's number.
     Size,
+    /// The Calculation Options dialog's current limit.
+    Calc,
     /// A field of the Allow Edit Ranges dialog's range form.
     EditRanges(edit_ranges::Field),
     /// The current field of the Grouping or Insert Calculated Field
@@ -166,6 +168,7 @@ impl Workbook {
             TextTarget::Chart,
             TextTarget::Sparkline,
             TextTarget::Size,
+            TextTarget::Calc,
             TextTarget::EditRanges(edit_ranges::Field::Title),
             TextTarget::EditRanges(edit_ranges::Field::Cells),
             TextTarget::EditRanges(edit_ranges::Field::Password),
@@ -197,6 +200,7 @@ impl Workbook {
             TextTarget::Chart => &self.charts.focus,
             TextTarget::Sparkline => &self.sparkline_ui.focus,
             TextTarget::Size => &self.size_ui.focus,
+            TextTarget::Calc => &self.calc_ui.focus,
             TextTarget::EditRanges(_) => &self.edit_ranges.focus,
             TextTarget::Pivot => &self.pivots.focus,
         }
@@ -232,6 +236,7 @@ impl Workbook {
             TextTarget::Chart => self.charts.buffer_ref(),
             TextTarget::Sparkline => self.sparkline_ui.buffer_ref(),
             TextTarget::Size => self.size_ui.buffer_ref(),
+            TextTarget::Calc => self.calc_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
         }
@@ -314,6 +319,11 @@ impl Workbook {
             }
             TextTarget::Size => {
                 if let Some(b) = self.size_ui.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Calc => {
+                if let Some(b) = self.calc_ui.buffer() {
                     f(b);
                 }
             }
