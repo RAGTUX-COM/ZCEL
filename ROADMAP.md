@@ -5197,11 +5197,25 @@ need has its API in `zcel_core`, tested without a window.
   the formula was written over COM, so it is not marked here; a typed
   value is. Which rule Excel names first when several apply to a cell
   is unchecked: zcel takes them in Excel's numbering.
-- **M** Step evaluation: a formula evaluated one part at a time, each
+- **M** ~~Step evaluation: a formula evaluated one part at a time, each
   step giving the text span to underline and the value it became, with
   Step In to a referenced cell's formula and Step Out, as Evaluate
   Formula shows them. Done when the steps for a set of formulas (nested
-  IFs, lookups, arrays, names, errors) match those Excel's dialog shows.
+  IFs, lookups, arrays, names, errors) match those Excel's dialog shows.~~
+  Done 2026-12-14: `Book::formula_steps` gives a `FormulaSteps`
+  (`book/evaluate.rs`) with the text of the box, the span underlined,
+  Evaluate, Step In (a cell, or a name's definition), Step Out and
+  Restart, and which of them can be pressed. Every text and button
+  state of Excel's dialog for 86 formulas (342 states, read over MSAA
+  by `tools/oracle/windows/make-evaluate.ps1`) is reproduced, but for
+  the steps inside LET. Left: the dialog itself; LET's steps
+  (`LET(x,$A$1,5*2)`); which arguments of the less common functions
+  take cells whole is a list written from the formulas tried, so a
+  function outside it may show one step more or fewer than Excel; the
+  underline is not readable from the dialog and is taken to be what
+  the next step replaces; an empty cell among text (`"abc"&A5`) reads
+  0 as in Excel but an operator stepped later then works with 0, not
+  with nothing.
 - **S** AMORDEGRC and AMORLINC. Done when Excel's values over every
   basis, period and the coefficient bands match.
 - **S** BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match

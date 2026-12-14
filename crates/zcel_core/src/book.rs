@@ -35,6 +35,7 @@ mod data_table_calc;
 mod data_tables;
 mod deps;
 mod error_check;
+mod evaluate;
 use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
@@ -78,6 +79,7 @@ pub use drawings::{
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
+pub use evaluate::{FormulaSteps, StepPlace};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,

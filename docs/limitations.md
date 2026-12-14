@@ -156,6 +156,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **Evaluate Formula** is in the engine only: there is no dialog yet.
+  Its steps follow what Excel's dialog showed for 86 formulas. A LET
+  is worked out in one step, where Excel shows the steps of its
+  calculation; and for functions outside those tried, whether a cell
+  reference in an argument is replaced by its value first is decided
+  from a list, so a step may be shown that Excel does not show, or
+  the other way round. The values are always the cell's own.
 - **Error checking** is in the engine only: no cell shows a green
   corner yet, and a file's ignored errors are kept through a save but
   not read into the rules. The rules follow what Excel's

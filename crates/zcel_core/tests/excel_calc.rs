@@ -786,3 +786,143 @@ fn error_checks_match_excel() {
         assert_eq!(book.error_check(sheet, at, &options), None, "{at}");
     }
 }
+
+/// The buttons of the Evaluate Formula dialog that can be pressed, as
+/// the oracle writes them.
+fn buttons(book: &Book, steps: &zcel_core::FormulaSteps) -> String {
+    let mut out = String::new();
+    if steps.can_evaluate() {
+        out.push('E');
+    } else if !steps.can_step_out() {
+        out.push('R');
+    }
+    if steps.can_step_in(book).is_some() {
+        out.push('I');
+    }
+    if steps.can_step_out() {
+        out.push('O');
+    }
+    out
+}
+
+#[test]
+fn evaluate_formula_steps_match_excel() {
+    // Formulas whose steps in between are not Excel's (see
+    // docs/limitations.md): only the first and the last are compared.
+    const ENDS_ONLY: &[&str] = &["=LET(x,A1,x*2)"];
+    let text = oracle("evaluate.txt");
+    let mut book = Book::new();
+    let first = book.first_sheet();
+    book.rename_sheet(first, "Sheet1").unwrap();
+    book.add_sheet(Some("Sheet2"), None).unwrap();
+    let mut formulas: Vec<(String, String, String, Vec<&str>)> = Vec::new();
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        match fields[0] {
+            "set" => {
+                let (sheet, range) = place(&book, fields[1]);
+                book.set_input(sheet, range.start, fields[2]).unwrap();
+            }
+            "name" => {
+                book.define_name(fields[1], None, fields[2]).unwrap();
+            }
+            "formula" => {
+                formulas.push((
+                    fields[1].to_owned(),
+                    fields[2].to_owned(),
+                    fields[3].to_owned(),
+                    Vec::new(),
+                ));
+            }
+            _ => formulas.last_mut().expect("a formula first").3.push(line),
+        }
+    }
+    let sheet = book.sheet_by_name("Sheet1").unwrap();
+    for (cell, formula, _, _) in &formulas {
+        book.set_input(sheet, cell.parse().unwrap(), formula)
+            .unwrap();
+    }
+    // The dialog's text is read through its accessible value, which
+    // drops `&` (it marks access keys).
+    let plain = |s: &str| s.replace('&', "");
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for (cell, formula, actions, lines) in &formulas {
+        let mut steps = book
+            .formula_steps(sheet, cell.parse().unwrap())
+            .unwrap_or_else(|| panic!("{formula} is no formula"));
+        let ends_only = ENDS_ONLY.contains(&formula.as_str());
+        let mut check = |steps: &zcel_core::FormulaSteps, line: &str, last: bool, what: &str| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields[0] != "state" || (ends_only && !last && what != "open") {
+                return;
+            }
+            let reference = match steps.reference() {
+                zcel_core::StepPlace::Cell(on, at) => format!(
+                    "{}!${}${}",
+                    book.sheet_name(on),
+                    zcel_core::column_name(at.col),
+                    at.row + 1
+                ),
+                zcel_core::StepPlace::Name(name) => name,
+            };
+            let ours = (reference, plain(&steps.text()), buttons(&book, steps));
+            let theirs = (fields[1].to_owned(), plain(fields[2]), fields[3].to_owned());
+            compared += 1;
+            if ours != theirs {
+                wrong.push(format!(
+                    "{formula} [{actions}] after {what}: Excel {theirs:?}, zcel {ours:?}"
+                ));
+            }
+        };
+        let mut lines = lines.iter().peekable();
+        check(
+            &steps,
+            lines.next().expect("the opening state"),
+            false,
+            "open",
+        );
+        for action in actions.chars() {
+            if action == 'A' {
+                while let Some(line) = lines.next() {
+                    steps.evaluate(&book);
+                    check(&steps, line, lines.peek().is_none(), "A");
+                }
+                continue;
+            }
+            let Some(line) = lines.next() else { break };
+            match action {
+                'E' => steps.evaluate(&book),
+                'I' => steps.step_in(&book),
+                'O' => steps.step_out(&book),
+                other => panic!("action {other}"),
+            };
+            check(&steps, line, lines.peek().is_none(), &action.to_string());
+        }
+        // The underlined part is what the next step replaces: what
+        // follows it stays as it was.
+        let mut again = book.formula_steps(sheet, cell.parse().unwrap()).unwrap();
+        loop {
+            let before = again.text();
+            let Some(part) = again.underlined(&book) else {
+                assert!(!again.can_evaluate(), "{formula}: nothing underlined");
+                break;
+            };
+            again.evaluate(&book);
+            let after = again.text();
+            if !ends_only && again.can_evaluate() {
+                assert!(
+                    after.ends_with(&before[part.end..]),
+                    "{formula}: {before} -> {after}, underlined {part:?}"
+                );
+            }
+        }
+    }
+    assert!(compared > 300, "{compared} states compared");
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared} states differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}

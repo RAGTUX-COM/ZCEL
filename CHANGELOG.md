@@ -68,6 +68,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Evaluate Formula's steps (engine): a formula worked out one part at
+  a time in Excel's order, with the part underlined next, Step In to a
+  referenced cell or a name, Step Out and Restart. No dialog yet.
 - Error checking rules (engine): the ten rules of Excel's Options >
   Formulas (formulas resulting in an error, numbers stored as text,
   2-digit years, inconsistent formulas, omitted cells and the rest),
