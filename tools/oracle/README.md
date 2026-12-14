@@ -131,6 +131,7 @@ pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc] 
 pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-formats.xlsx: named styles, rarer formats, gradients, [DBNum], checkboxes
+pwsh tools/oracle/windows/make-cell-styles.ps1         # Excel makes cell-styles.xlsx: every built-in cell style; tools/cell_styles/generate.py reads them
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing

@@ -24,6 +24,9 @@ use crate::Error;
 use crate::layout::attributes;
 use crate::package::{Doc, Tag, children, split_element};
 
+mod named;
+pub(crate) use named::read as named_styles;
+
 /// The default palette behind `indexed` colours.
 const INDEXED: [u32; 64] = [
     0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, //
@@ -1138,9 +1141,27 @@ const FEATURE_BAG: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="ye
 #[derive(Debug, Default)]
 pub(crate) struct Marks {
     marks: Vec<(Option<StyleName>, Option<GradientFill>)>,
+    /// The book's named styles, with the built-in ones its cells are in.
+    styles: Vec<named::BookStyle>,
 }
 
 impl Marks {
+    /// Takes `book`'s named styles, once its cells' formats are marked.
+    pub(crate) fn take_styles(&mut self, book: &zcel_core::Book) {
+        let mut styles = book.named_styles().to_vec();
+        for name in self.marks.iter().filter_map(|(name, _)| *name) {
+            if !styles.iter().any(|s| s.name == name) {
+                styles.extend(book.named_style(name.name()));
+            }
+        }
+        let book_style = |style: zcel_core::NamedStyle| {
+            let preset = style.builtin.and_then(|id| book.builtin_style(id));
+            let changed = preset.is_some_and(|preset| preset != style);
+            named::BookStyle { style, changed }
+        };
+        self.styles = styles.into_iter().map(book_style).collect();
+    }
+
     /// [`xlsx_format`], marked when `style` is in a named style or has a
     /// gradient fill.
     pub(crate) fn format(
@@ -1169,8 +1190,8 @@ impl Marks {
             .set_font_family((index / 255) as u8 + 3)
     }
 
-    /// The saved `package` with each marked format in its named style,
-    /// where the package has a style of that name, and filled with its
+    /// The saved `package` with the book's named styles, with each marked
+    /// format in its style and filled with its
     /// gradient, and with the part cell checkboxes need when the package
     /// has checkboxes and not the part. Run on the finished package,
     /// whose named styles are those of the file a book is saved into, if
@@ -1188,9 +1209,10 @@ impl Marks {
         };
         let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
         let mut added = Vec::new();
-        let mut finished = styles.clone();
+        let theme = text(crate::package::THEME);
+        let named = named::write(&styles, theme.as_deref(), &self.styles);
+        let mut finished = named.unwrap_or_else(|| styles.clone());
         if !self.marks.is_empty() {
-            let theme = text(crate::package::THEME);
             if let Some(marked) = with_marks(&finished, theme.as_deref(), &self.marks) {
                 finished = marked;
             }
@@ -1329,6 +1351,25 @@ fn gradient_xml(gradient: &Gradient) -> String {
     format!("<fill><gradientFill{attrs}>{stops}</gradientFill></fill>")
 }
 
+/// `style` with its colours as they show, not as the theme names them.
+fn shown_colors(mut style: CellStyle) -> CellStyle {
+    let plain = |c: &mut Option<Color>| *c = c.map(|c| Color::rgb(c.to_rgb()));
+    plain(&mut style.font_color);
+    plain(&mut style.fill);
+    plain(&mut style.fill_background);
+    for side in Side::ALL {
+        let mut line = style.borders.get(side);
+        if let Some(line) = &mut line {
+            plain(&mut line.color);
+        }
+        style.borders.set(side, line);
+    }
+    if let Some(diagonal) = &mut style.borders.diagonal {
+        plain(&mut diagonal.border.color);
+    }
+    style
+}
+
 /// `styles` (a `styles.xml`) with each cell format whose font carries a
 /// mark given the mark's named style and gradient fill and its font
 /// unmarked; `None` if the stylesheet cannot be read. A format in a named
@@ -1353,14 +1394,12 @@ fn with_marks(
     let cells = looks(&sheet, &palette, &sheet.xfs, false);
     let named = looks(&sheet, &palette, &sheet.style_xfs, false);
     // A number format by its code, so two ids for one code are the same.
-    let codes: HashMap<u32, String> = list("numFmts")
-        .iter()
-        .filter_map(|f| {
-            let tag = Tag::parse(f)?;
-            Some((tag.get("numFmtId")?.parse().ok()?, tag.get("formatCode")?))
-        })
-        .collect();
-    let code = |id: u32| codes.get(&id).cloned().unwrap_or_else(|| format!("#{id}"));
+    let codes = named::format_codes(&list("numFmts"));
+    let code = |id: u32| {
+        let code = codes.get(&id).map(String::as_str);
+        code.or_else(|| crate::layout::builtin_format(id))
+            .map_or_else(|| format!("#{id}"), named::plain_code)
+    };
 
     // Only the cell formats' fonts are the writer's, and so can be marked:
     // a font of the file's named styles may have a character set of its
@@ -1422,8 +1461,11 @@ fn with_marks(
                 .map(|(id, _, _)| *id)
         });
         if let (Some(id), Some(cell)) = (style_xf, cells.get(i)) {
-            let cell = CellStyle { gradient, ..*cell };
-            let of = named[id];
+            // Colours are the same when they show the same: those the
+            // writer put down are named by theme afterwards, by their rgb,
+            // whether or not the cell named them so.
+            let cell = shown_colors(CellStyle { gradient, ..*cell });
+            let of = shown_colors(named[id]);
             let fill = |s: &CellStyle| (s.fill, s.fill_pattern, s.fill_background, s.gradient);
             let alignment = |s: &CellStyle| {
                 (

@@ -250,8 +250,8 @@ fn formatting_a_styled_cell_keeps_its_style_and_overrides_it() {
 
 #[test]
 fn a_book_written_from_scratch_keeps_the_looks_of_styled_cells() {
-    // There is no file to take the style's record from, so the cells are
-    // written in Normal with the look they had.
+    // There is no file to take the style's record from: it is written
+    // from the book's own styles.
     let dir = tempfile::tempdir().unwrap();
     let book = loaded(&fixture("cell-formats.xlsx"));
     let s = sheet(&book, "Styles");
@@ -259,25 +259,16 @@ fn a_book_written_from_scratch_keeps_the_looks_of_styled_cells() {
     zcel_io::save(&book, s, &out).unwrap();
     let styles = entry(&out, "xl/styles.xml").unwrap();
     assert!(!styles.contains("<charset"), "{styles}");
-    assert_eq!(items(&styles, "cellStyles", "cellStyle").len(), 1);
-    for xf in items(&styles, "cellXfs", "xf") {
-        assert_eq!(attr(&xf, "xfId").as_deref(), Some("0"));
-    }
+    let names = items(&styles, "cellStyles", "cellStyle");
+    assert_eq!(names.len(), 5, "Normal and the four in use: {names:?}");
     let again = loaded(&out);
     let t = sheet(&again, "Styles");
     // (Heading 1's colours are the theme's, and a book written from
     // scratch is in zcel's theme, not the file's.)
     for cell in ["A1", "A3", "A4", "A6"] {
         let (was, is) = (book.style_at(s, at(cell)), again.style_at(t, at(cell)));
-        assert_eq!(is.named_style, None, "{cell}");
-        assert_eq!(
-            is,
-            CellStyle {
-                named_style: None,
-                ..was
-            },
-            "{cell}"
-        );
+        assert!(is.named_style.is_some(), "{cell}");
+        assert_eq!(is, was, "{cell}");
     }
     // Gradients need no file: they are written whole.
     let (f, g) = (sheet(&book, "Formats"), sheet(&again, "Formats"));

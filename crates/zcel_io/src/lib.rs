@@ -976,6 +976,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
+        book.set_named_styles(styles::named_styles(&styles, theme.as_deref()));
         let palette = styles::Palette::new(&styles, theme.as_deref());
         match package::sparklines::read(&archive, &palette) {
             Some(groups) => {
@@ -1714,7 +1715,9 @@ fn write_xlsx(
             None => xml,
         })
     })?;
-    Ok((bytes, marks.into_inner()))
+    let mut marks = marks.into_inner();
+    marks.take_styles(book);
+    Ok((bytes, marks))
 }
 
 /// A worksheet's XML with the default width of its columns on its

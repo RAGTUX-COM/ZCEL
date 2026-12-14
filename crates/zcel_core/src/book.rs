@@ -25,6 +25,8 @@ pub use styles::StyleEdit;
 
 mod advanced_filter;
 mod calc;
+mod cell_style_presets;
+mod cell_styles;
 mod cells;
 mod conditional;
 mod copies;
@@ -64,6 +66,9 @@ mod views;
 
 pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
 pub use calc::CalcSettings;
+pub use cell_styles::{
+    MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
+};
 pub use conditional::{ConditionalEval, RuleError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{
@@ -586,6 +591,10 @@ pub struct Book {
     has_kept: bool,
     /// The Normal style's font, and the height rows take in it.
     default_font: crate::DefaultFont,
+    /// The named cell styles but Normal, and the built-in ones deleted
+    /// from the book, by their numbers (see `cell_styles.rs`).
+    named_styles: Vec<cell_styles::NamedStyle>,
+    deleted_styles: BTreeSet<u32>,
 }
 
 impl Default for Book {
@@ -628,6 +637,8 @@ impl Book {
             chart_accents: crate::chart::OFFICE_ACCENTS,
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
+            named_styles: Vec::new(),
+            deleted_styles: BTreeSet::new(),
         }
     }
 
