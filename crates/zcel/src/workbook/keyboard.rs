@@ -73,7 +73,9 @@ impl Part {
     fn layer(self) -> u8 {
         match self {
             Part::Question => 4,
-            Part::Dialog => 3,
+            // A menu is drawn over the dialog that opened it, and a click
+            // reaches it there.
+            Part::Dialog | Part::Menu => 3,
             Part::Backstage => 2,
             Part::TaskPane => 1,
             _ => 0,

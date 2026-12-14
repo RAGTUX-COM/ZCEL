@@ -110,7 +110,8 @@ fn font(look: &CellStyle) -> String {
         .map(|(_, word)| word.to_owned())
         .collect();
     words.push(look.font_color.map_or_else(|| "Text 1".to_owned(), color));
-    let family = styling::shown_family(look);
+    // Its name, installed or not: what it is drawn in may be another.
+    let family = styling::named_family(look).name();
     format!("{family} {points}, {}", words.join(" "))
 }
 
@@ -227,6 +228,11 @@ mod tests {
             says(StylePart::Font, look),
             "Arial 14.5, Bold Double Underline Accent 1, Lighter 40%"
         );
+        let missing = CellStyle {
+            font_family: Some(FontFamily::named("No Such Font")),
+            ..plain
+        };
+        assert_eq!(says(StylePart::Font, missing), "No Such Font 11, Text 1");
         let line = Border {
             style: BorderStyle::Thin,
             color: None,

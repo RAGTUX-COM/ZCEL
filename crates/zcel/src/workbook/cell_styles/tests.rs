@@ -156,7 +156,13 @@ fn the_menu_of_a_style_modifies_duplicates_and_deletes_it(cx: &mut TestAppContex
     of(Role::ListBox, "Custom");
     assert!(of(Role::ListBoxOption, "Good 2").current);
     // Modify, with a colour changed, reaches the cell; Delete takes it.
-    keys(vcx, "shift-f10 down enter");
+    // A screen reader's press reaches the menu over the gallery.
+    keys(vcx, "shift-f10");
+    let mut presses = seen::presses().into_iter();
+    let modify = presses.rfind(|(name, _)| name == "Modify\u{2026}");
+    let press = modify.unwrap().1;
+    wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+    vcx.run_until_parked();
     wb.update(vcx, |wb, _| {
         let d = wb.cell_styles.dialog.as_mut().unwrap();
         assert_eq!(d.old, Some(good.clone()));

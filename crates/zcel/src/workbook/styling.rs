@@ -182,7 +182,7 @@ pub(super) fn default_points() -> f32 {
 }
 
 /// The family a cell's style names, or the book's default.
-fn named_family(style: &CellStyle) -> FontFamily {
+pub(super) fn named_family(style: &CellStyle) -> FontFamily {
     style.font_family.unwrap_or_else(|| book_font().0)
 }
 
