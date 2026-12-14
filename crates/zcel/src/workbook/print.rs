@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Stateful, Window, actions, div, prelude::*, px,
+    Action, Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::print::{
     HeaderContext, Orientation, PageOrder, PageSetup, PrintErrors, absolute_range, cols_of,
@@ -43,6 +43,15 @@ actions!(
     ]
 );
 
+/// Opens Page Setup on `page`, as the ribbon's Margins, Size, Print
+/// Titles and Header & Footer commands and the launchers of its Page
+/// Layout groups do.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct PageSetupOn {
+    pub page: Tab,
+}
+
 const DIALOG_W: f32 = 600.;
 const DIALOG_CONTEXT: &str = "PageSetup";
 const FIELD_H: f32 = 24.;
@@ -51,7 +60,7 @@ const FIELD_H: f32 = 24.;
 const OFFERED_PAPERS: [u32; 9] = [1, 5, 3, 7, 8, 9, 11, 12, 13];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tab {
+pub enum Tab {
     Page,
     Margins,
     HeaderFooter,
@@ -491,6 +500,14 @@ impl Workbook {
     pub(super) fn print_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &OpenPageSetup, window, cx| {
             this.open_page_setup(window, cx);
+        }))
+        .on_action(cx.listener(|this, on: &PageSetupOn, window, cx| {
+            this.open_page_setup(window, cx);
+            let page = on.page;
+            this.edit_page_setup(cx, |d| {
+                d.tab = page;
+                d.field = page.fields()[0];
+            });
         }))
         .on_action(cx.listener(|this, _: &PrintPreview, window, cx| {
             this.open_preview(window, cx);
@@ -1408,5 +1425,27 @@ mod tests {
         d.step_field(false);
         d.step_field(false);
         assert_eq!(d.field, Field::MarginFooter);
+    }
+
+    #[gpui::test]
+    fn page_setup_opens_on_the_page_asked_for(cx: &mut gpui::TestAppContext) {
+        let (wb, vcx) =
+            cx.add_window_view(|_, cx| Workbook::new(zcel_core::Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        for page in Tab::ALL {
+            vcx.dispatch_action(PageSetupOn { page });
+            vcx.run_until_parked();
+            let (tab, field) = vcx.update(|_, cx| {
+                let d = wb.read(cx).print_ui.dialog.as_ref().unwrap();
+                (d.tab, d.field)
+            });
+            assert_eq!(tab, page);
+            assert_eq!(field, page.fields()[0], "its first field is current");
+            wb.update_in(vcx, |wb, window, cx| wb.close_page_setup(window, cx));
+            vcx.run_until_parked();
+        }
     }
 }

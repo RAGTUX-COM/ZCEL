@@ -1444,7 +1444,7 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{path} does not draw: {e}"));
             let pixels = image.as_bytes(0).unwrap();
             assert!(
-                pixels.chunks_exact(4).any(|p| p[3] > 0),
+                pixels.iter().skip(3).step_by(4).any(|alpha| *alpha > 0),
                 "{path} draws nothing"
             );
         }

@@ -5,8 +5,8 @@
 //! undoable step.
 
 use gpui::{
-    Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Stateful, Window, actions, div, prelude::*, px,
+    Action, Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{
     Border, BorderStyle, CellRange, CellStyle, CellValue, Color, FillPattern, FontFamily, FontSize,
@@ -19,6 +19,14 @@ use super::{
 };
 
 actions!(zcel, [FormatCells]);
+
+/// Opens Format Cells on `page`, as the dialog launchers of the ribbon's
+/// Font and Alignment groups do.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct FormatCellsOn {
+    pub page: Tab,
+}
 
 const DIALOG_W: f32 = 560.;
 const DIALOG_CONTEXT: &str = "FormatCells";
@@ -80,7 +88,7 @@ const CATEGORIES: [(&str, &str); 8] = [
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tab {
+pub enum Tab {
     Number,
     Alignment,
     Font,
@@ -415,6 +423,22 @@ impl Workbook {
         ));
         window.focus(&self.format_cells.focus, cx);
         cx.notify();
+    }
+
+    /// Opens the dialog as [`FormatCells`] does, turned to `page`. While
+    /// text is edited the dialog has its Font page alone and stays on it.
+    pub(super) fn open_format_cells_on(
+        &mut self,
+        page: Tab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_format_cells(window, cx);
+        if let Some(d) = &mut self.format_cells.dialog
+            && d.purpose == Purpose::Selection
+        {
+            d.show(page);
+        }
     }
 
     /// Opens the dialog to build a conditional format's style, starting
@@ -1140,5 +1164,42 @@ mod tests {
         vcx.simulate_keystrokes("tab");
         assert!(find("Format code").unwrap().current);
         assert_eq!(dialog(&wb, vcx, |d| d.field), Field::Code);
+    }
+
+    #[gpui::test]
+    fn the_dialog_opens_on_the_page_asked_for(cx: &mut TestAppContext) {
+        // `open` leaves it on Number; close that one first.
+        let (wb, vcx) = open(cx);
+        assert_eq!(dialog(&wb, vcx, |d| d.tab), Tab::Number);
+        for page in Tab::ALL {
+            vcx.simulate_keystrokes("escape");
+            assert!(vcx.update(|_, cx| wb.read(cx).format_cells.dialog.is_none()));
+            vcx.dispatch_action(FormatCellsOn { page });
+            vcx.run_until_parked();
+            assert_eq!(dialog(&wb, vcx, |d| d.tab), page);
+            // The page asked for is the one drawn: only a palette page
+            // has the hex field, only Number the format code.
+            assert_eq!(
+                find("Hex").is_some(),
+                matches!(page, Tab::Font | Tab::Border | Tab::Fill),
+                "{page:?}"
+            );
+            assert_eq!(find("Format code").is_some(), page == Tab::Number);
+        }
+    }
+
+    #[gpui::test]
+    fn while_text_is_edited_the_dialog_stays_on_its_font_page(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_keystrokes("escape");
+        vcx.simulate_input("abc");
+        vcx.dispatch_action(FormatCellsOn {
+            page: Tab::Alignment,
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            dialog(&wb, vcx, |d| (d.tab, d.purpose)),
+            (Tab::Font, Purpose::Characters)
+        );
     }
 }

@@ -2556,6 +2556,11 @@ impl Render for Workbook {
                     this.open_format_cells(window, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, on: &format_cells::FormatCellsOn, window, cx| {
+                    this.open_format_cells_on(on.page, window, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &names::NameManager, window, cx| {
                 this.open_name_manager(window, cx);
             }))

@@ -3,14 +3,15 @@
 //! Sparkline's Data (a dialog of their own), and the style gallery.
 
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, actions, div,
-    prelude::*, px,
+    Action, Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, actions,
+    div, prelude::*, px,
 };
-use zcel_core::{SPARKLINE_STYLES, SparklineColors, TextBuffer};
+use zcel_core::{SPARKLINE_STYLES, SparklineColors, SparklineKind, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use crate::state::SparklinePoint;
 
 actions!(
     zcel,
@@ -23,6 +24,22 @@ actions!(
         SparklineStyles
     ]
 );
+
+/// The Sparkline tab's Line, Column and Win/Loss: the selected
+/// sparklines' groups become `kind`.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct SetSparklineKind {
+    pub kind: SparklineKind,
+}
+
+/// A check box of the Sparkline tab's Show group: the selected
+/// sparklines' groups pick `point` out, or stop.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct ToggleSparklinePoint {
+    pub point: SparklinePoint,
+}
 
 const DIALOG_W: f32 = 380.;
 const GALLERY_W: f32 = 330.;
@@ -101,6 +118,14 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &ClearSparklineGroups, _, cx| {
             this.sparkline_command(cx, |s| s.clear_sparkline_groups(), NO_SPARKLINE);
+        }))
+        .on_action(cx.listener(|this, set: &SetSparklineKind, _, cx| {
+            let kind = set.kind;
+            this.sparkline_command(cx, |s| s.set_sparkline_kind(kind), NO_SPARKLINE);
+        }))
+        .on_action(cx.listener(|this, toggle: &ToggleSparklinePoint, _, cx| {
+            let point = toggle.point;
+            this.sparkline_command(cx, |s| s.toggle_sparkline_point(point), NO_SPARKLINE);
         }))
         .on_action(cx.listener(|this, _: &EditSparklineData, window, cx| {
             this.open_sparkline_edit(false, window, cx);
@@ -486,5 +511,54 @@ mod tests {
         let mut single = EditDialog::new(true, "Sheet1!A2:E2".to_owned(), String::new());
         single.focus_field(1);
         assert_eq!(single.current, 0, "only the data can be typed");
+    }
+
+    #[gpui::test]
+    fn the_tabs_kind_and_point_actions_change_the_selected_group(cx: &mut gpui::TestAppContext) {
+        use zcel_core::{Book, CellRef};
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        let at = |s: &str| s.parse::<CellRef>().unwrap();
+        wb.update(vcx, |wb, _| {
+            wb.state.select(at("B2"), false);
+            wb.state.select(at("D3"), true);
+            wb.state.insert_sparklines(SparklineKind::Line).unwrap();
+            wb.state.select(at("E2"), false);
+        });
+        let group = |vcx: &mut gpui::VisualTestContext| {
+            vcx.update(|_, cx| wb.read(cx).state.selected_sparkline_group().unwrap())
+        };
+        vcx.dispatch_action(SetSparklineKind {
+            kind: SparklineKind::Column,
+        });
+        vcx.dispatch_action(ToggleSparklinePoint {
+            point: SparklinePoint::High,
+        });
+        vcx.run_until_parked();
+        let g = group(vcx);
+        assert_eq!(
+            (g.kind, g.high, g.low),
+            (SparklineKind::Column, true, false)
+        );
+        vcx.dispatch_action(ToggleSparklinePoint {
+            point: SparklinePoint::High,
+        });
+        assert!(!group(vcx).high);
+        // Each was a step of its own.
+        vcx.dispatch_action(crate::workbook::Undo);
+        vcx.dispatch_action(crate::workbook::Undo);
+        vcx.dispatch_action(crate::workbook::Undo);
+        let g = group(vcx);
+        assert_eq!((g.kind, g.high), (SparklineKind::Line, false));
+
+        // Away from a sparkline the commands change nothing and say why.
+        wb.update(vcx, |wb, _| wb.state.select(at("A9"), false));
+        vcx.dispatch_action(SetSparklineKind {
+            kind: SparklineKind::WinLoss,
+        });
+        assert!(vcx.update(|_, cx| wb.read(cx).notice.is_some()));
     }
 }
