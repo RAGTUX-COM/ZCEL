@@ -370,8 +370,7 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
         .shape_line(text.text.clone(), font_size, &[run], None);
     // The gridline takes a pixel off the room the text is placed in.
     let room_w = cell.width - 1.;
-    // A text element is a whole number of pixels wide.
-    let text_w = f32::from(line.width).ceil();
+    let text_w = f32::from(line.width);
     let indent = styling::indent_px(style);
     let x = match text.align {
         Side::Left => CELL_PAD + indent,

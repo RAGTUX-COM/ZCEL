@@ -4,7 +4,7 @@
 //! them, dragged to move the split (and off an edge to take a bar away).
 //! The scrolling itself is `state/split.rs`.
 
-use super::{Drag, Workbook, colors};
+use super::{Drag, H_SCROLL_UNDER_CELLS, SCROLL_BAR, Workbook, colors};
 use crate::state::{SPLIT_BAR, Split};
 use gpui::{
     Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window,
@@ -61,15 +61,23 @@ impl Workbook {
             let b = self.state.pane_bounds(pane);
             let area = self.render_grid_area(Some(pane), window, cx);
             // A pane past a bar drops its own headers off its left or top.
-            let (left, width, shift_x) = if b.left > 0. {
-                (header_w + b.left, b.width, -header_w)
+            // The panes at the right and at the bottom have the scroll
+            // bars beside their cells.
+            let bar_w = if pane.is_right() { SCROLL_BAR } else { 0. };
+            let bar_h = if pane.is_bottom() {
+                H_SCROLL_UNDER_CELLS
             } else {
-                (0., header_w + b.width, 0.)
+                0.
+            };
+            let (left, width, shift_x) = if b.left > 0. {
+                (header_w + b.left, b.width + bar_w, -header_w)
+            } else {
+                (0., header_w + b.width + bar_w, 0.)
             };
             let (top, height, shift_y) = if b.top > 0. {
-                (header_h + b.top, b.height, -header_h)
+                (header_h + b.top, b.height + bar_h, -header_h)
             } else {
-                (0., header_h + b.height, 0.)
+                (0., header_h + b.height + bar_h, 0.)
             };
             panes.push(
                 div()
@@ -88,8 +96,8 @@ impl Workbook {
                         area.absolute()
                             .left(px(shift_x))
                             .top(px(shift_y))
-                            .w(px(header_w + b.width))
-                            .h(px(header_h + b.height)),
+                            .w(px(header_w + b.width + bar_w))
+                            .h(px(header_h + b.height + bar_h)),
                     ),
             );
         }

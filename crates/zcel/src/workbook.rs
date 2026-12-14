@@ -338,12 +338,25 @@ const MOVE_EDGE: f32 = 5.;
 /// Height of a line of text in the window's own font (`text_sm`), which
 /// the formula bar and the fields of dialogs are in.
 const LINE_H: f32 = 20.;
-/// Thickness of a scrollbar's lane, which lies over the cells.
-const SCROLLBAR_W: f32 = 11.;
-/// The thumb's inset from the lane's edges.
-const THUMB_INSET: f32 = 2.;
+/// Thickness of a scroll bar, and the side of the arrow button at each
+/// of its ends (`docs/design.md`, 3.9).
+pub(crate) const SCROLL_BAR: f32 = 17.;
+/// Thickness of a scroll bar's track and of the thumb in it.
+const SCROLL_THUMB: f32 = 8.;
+/// Side of the triangle in a scroll bar's arrow button.
+const SCROLL_ARROW: f32 = 6.;
 /// The shortest a thumb gets.
 const THUMB_MIN: f32 = 24.;
+/// The height the horizontal scroll bar takes under the cells, while it
+/// lies there and not in the sheet-tab bar (see `Workbook::scroll_bar`).
+pub(crate) const H_SCROLL_UNDER_CELLS: f32 = SCROLL_BAR;
+
+/// Where the lane the thumb moves in starts and how long it is, for a
+/// scroll bar that starts at `track.0` and is `track.1` long: what is
+/// left between the arrow buttons at its ends.
+fn scroll_lane(track: (f32, f32)) -> (f32, f32) {
+    (track.0 + SCROLL_BAR, (track.1 - 2. * SCROLL_BAR).max(0.))
+}
 const BAR_H: f32 = 32.;
 /// The most lines the formula bar grows to for a multi-line entry.
 const MAX_BAR_LINES: usize = 5;
@@ -1783,6 +1796,7 @@ impl Workbook {
             - self.bar_height()
             - STATUS_H
             - self.state.header_height()
+            - H_SCROLL_UNDER_CELLS
             - tabs::TAB_BAR_H
             - self.find.height()
             - self.links.height()
@@ -1791,10 +1805,10 @@ impl Workbook {
         // The row headers are as wide as the last row on screen needs,
         // which the cell area's height decides, and take their width off
         // the cells'.
-        let grid_w = f32::from(viewport.width) - self.state.header_width();
+        let grid_w = f32::from(viewport.width) - self.state.header_width() - SCROLL_BAR;
         self.state.set_viewport(grid_h, grid_w);
         self.state.fit_row_header();
-        let grid_w = f32::from(viewport.width) - self.state.header_width();
+        let grid_w = f32::from(viewport.width) - self.state.header_width() - SCROLL_BAR;
         self.state.set_viewport(grid_h, grid_w);
         // Rows whose text wraps take the height that text needs.
         let formulas = self.state.show_formulas();
@@ -2099,26 +2113,76 @@ impl Workbook {
                     .children(self.table_handles((grid_w, grid_h), cx))
                     .children(fill_handle),
             )
-            // Over the drawings, which would otherwise cover them. Panes
-            // side by side share the right one's bar, panes one above the
-            // other the bottom one's.
+            // Beside the cells, over what of the last column and row
+            // runs under them. Panes side by side share the right one's
+            // vertical bar, panes one above the other the bottom one's
+            // horizontal bar. The vertical bar runs from the top of the
+            // column headers down.
             .when(pane.is_none_or(|p| p.is_right()), |d| {
-                d.child(self.scrollbar(Axis::Rows, (top + header_h, grid_h), cx))
+                let len = header_h + grid_h;
+                d.child(
+                    self.scroll_bar(Axis::Rows, (top, len), cx)
+                        .absolute()
+                        .top_0()
+                        .left(px(header_w + grid_w)),
+                )
             })
+            // Excel's horizontal bar is in the sheet-tab bar; until that
+            // bar takes it (see `scroll_bar`), it lies under the cells.
             .when(pane.is_none_or(|p| p.is_bottom()), |d| {
-                d.child(self.scrollbar(Axis::Cols, (header_w + bounds.left, grid_w), cx))
+                d.child(
+                    self.scroll_bar(Axis::Cols, (header_w + bounds.left, grid_w), cx)
+                        .absolute()
+                        .left(px(header_w))
+                        .top(px(header_h + grid_h)),
+                )
+                // The row headers end above the bar, and the bars meet
+                // in a corner of their colour.
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(header_h + grid_h))
+                        .w(px(header_w))
+                        .h(px(SCROLL_BAR))
+                        .bg(colors::bg4()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(header_w + grid_w))
+                        .top(px(header_h + grid_h))
+                        .size(px(SCROLL_BAR))
+                        .bg(colors::bg4()),
+                )
             })
     }
 
-    /// The scrollbar along `axis`, lying over the far edge of the cell
-    /// area: a thumb as long a share of the lane as the view is of the
-    /// sheet's used lines (and a margin past them), dragged to scroll, in
-    /// a lane that pages when clicked. `track` is where the lane starts on
-    /// screen along the axis and how long it is.
-    fn scrollbar(&self, axis: Axis, track: (f32, f32), cx: &mut Context<Self>) -> Div {
+    /// The scroll bar along `axis`, [`SCROLL_BAR`] thick and `track.1`
+    /// long, for whoever places it: an arrow button at each end that
+    /// scrolls a line, and between them a track with a thumb as long a
+    /// share of it as the view is of the sheet's used lines (and a margin
+    /// past them), dragged to scroll, in a lane that pages when clicked.
+    /// `track.0` is where the bar starts in the window along the axis,
+    /// which the drag is measured from.
+    ///
+    /// The grid places the vertical bar to the right of the cells and,
+    /// for now, the horizontal one under them. Excel's horizontal bar is
+    /// inside the sheet-tab bar: that bar can place
+    /// `scroll_bar(Axis::Cols, (x, width), cx)` itself, in which case
+    /// `H_SCROLL_UNDER_CELLS` goes and the cells get its height back.
+    pub(crate) fn scroll_bar(
+        &self,
+        axis: Axis,
+        track: (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let bar = self.state.scroll_bar(axis);
-        let (offset, len) = bar.thumb(track.1, THUMB_MIN);
+        let lane_track = scroll_lane(track);
+        let (offset, len) = bar.thumb(lane_track.1, THUMB_MIN);
         let dragging = matches!(self.drag, Drag::Scroll { axis: a, .. } if a == axis);
+        let inset = (SCROLL_BAR - SCROLL_THUMB) / 2.;
+        let down = axis == Axis::Rows;
         let thumb = div()
             .absolute()
             .radius_circular()
@@ -2136,26 +2200,37 @@ impl Workbook {
                     this.drag = Drag::Scroll {
                         axis,
                         bar,
-                        track,
-                        grab: pointer - track.0 - offset,
+                        track: lane_track,
+                        grab: pointer - lane_track.0 - offset,
                     };
                     cx.notify();
                 }),
             );
-        let thumb = match axis {
-            Axis::Rows => thumb
+        let thumb = if down {
+            thumb
                 .top(px(offset))
-                .left(px(THUMB_INSET))
-                .w(px(SCROLLBAR_W - 2. * THUMB_INSET))
-                .h(px(len)),
-            Axis::Cols => thumb
+                .left(px(inset))
+                .w(px(SCROLL_THUMB))
+                .h(px(len))
+        } else {
+            thumb
                 .left(px(offset))
-                .top(px(THUMB_INSET))
-                .h(px(SCROLLBAR_W - 2. * THUMB_INSET))
-                .w(px(len)),
+                .top(px(inset))
+                .h(px(SCROLL_THUMB))
+                .w(px(len))
+        };
+        let groove = div()
+            .absolute()
+            .radius_circular()
+            .bg(colors::scroll_track());
+        let groove = if down {
+            groove.top_0().left(px(inset)).w(px(SCROLL_THUMB)).h_full()
+        } else {
+            groove.left_0().top(px(inset)).h(px(SCROLL_THUMB)).w_full()
         };
         let lane = div()
-            .absolute()
+            .relative()
+            .flex_none()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -2166,7 +2241,7 @@ impl Workbook {
                         Axis::Cols => f32::from(event.position.x),
                     };
                     let lines = i64::from(bar.visible.max(1));
-                    let by = if pointer - track.0 < offset {
+                    let by = if pointer - lane_track.0 < offset {
                         -lines
                     } else {
                         lines
@@ -2177,19 +2252,93 @@ impl Workbook {
                     });
                 }),
             )
+            .child(groove)
             .child(thumb);
-        match axis {
-            Axis::Rows => lane
-                .top(px(self.state.header_height()))
-                .right_0()
-                .w(px(SCROLLBAR_W))
-                .h(px(track.1)),
-            Axis::Cols => lane
-                .left(px(self.state.header_width()))
-                .bottom_0()
-                .h(px(SCROLLBAR_W))
-                .w(px(track.1)),
+        let lane = if down {
+            lane.w(px(SCROLL_BAR)).h(px(lane_track.1))
+        } else {
+            lane.h(px(SCROLL_BAR)).w(px(lane_track.1))
+        };
+        let (name, back, forth) = if down {
+            ("Vertical scroll bar", "Scroll up", "Scroll down")
+        } else {
+            ("Horizontal scroll bar", "Scroll left", "Scroll right")
+        };
+        let at_start = bar.origin <= bar.first;
+        let el = a11y_shell::Access::new(gpui::Role::ScrollBar, name)
+            .value((bar.origin + 1).to_string())
+            .apply(div().id(name))
+            .flex()
+            .flex_none()
+            .bg(colors::bg4())
+            .occlude()
+            .child(self.scroll_arrow(axis, false, back, at_start, cx))
+            .child(lane)
+            .child(self.scroll_arrow(axis, true, forth, false, cx));
+        if down {
+            el.flex_col().w(px(SCROLL_BAR)).h(px(track.1))
+        } else {
+            el.h(px(SCROLL_BAR)).w(px(track.1))
         }
+    }
+
+    /// The button at an end of the scroll bar along `axis`, which scrolls
+    /// one line `forth` or back: a triangle pointing the way it scrolls.
+    fn scroll_arrow(
+        &self,
+        axis: Axis,
+        forth: bool,
+        name: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let color = colors::scroll_thumb();
+        let down = axis == Axis::Rows;
+        let mark = gpui::canvas(
+            |_, _, _| (),
+            move |b, _, window, _| {
+                // The triangle's base is the mark's side and its height
+                // half of that, as a scroll bar's arrow is drawn.
+                let (x0, y0) = (b.origin.x, b.origin.y);
+                let (w, h) = (b.size.width, b.size.height);
+                let points = match (down, forth) {
+                    (true, false) => [(w / 2., h / 4.), (w, h * 0.75), (px(0.), h * 0.75)],
+                    (true, true) => [(px(0.), h / 4.), (w, h / 4.), (w / 2., h * 0.75)],
+                    (false, false) => [(w / 4., h / 2.), (w * 0.75, px(0.)), (w * 0.75, h)],
+                    (false, true) => [(w / 4., px(0.)), (w * 0.75, h / 2.), (w / 4., h)],
+                };
+                let mut path = gpui::PathBuilder::fill();
+                path.move_to(gpui::point(x0 + points[0].0, y0 + points[0].1));
+                path.line_to(gpui::point(x0 + points[1].0, y0 + points[1].1));
+                path.line_to(gpui::point(x0 + points[2].0, y0 + points[2].1));
+                path.close();
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+            },
+        )
+        .size(px(SCROLL_ARROW));
+        a11y_shell::Access::new(gpui::Role::Button, name)
+            .disabled(disabled)
+            .apply(div().id(name))
+            .size(px(SCROLL_BAR))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(|d| d.bg(colors::bg1_hover()))
+            .child(mark)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    let by = if forth { 1 } else { -1 };
+                    this.update(cx, |s| match axis {
+                        Axis::Rows => s.scroll_by(by, 0),
+                        Axis::Cols => s.scroll_by(0, by),
+                    });
+                }),
+            )
     }
 
     /// The small square at the selection's bottom-right corner, dragged to
@@ -3384,6 +3533,17 @@ mod tests {
         assert_eq!(span, (1, 3));
         let span = spill_span(1, &WIDTHS, 120., HAlign::General, |_| true);
         assert_eq!(span, (1, 3));
+    }
+
+    #[test]
+    fn a_scroll_bars_lane_is_what_its_arrow_buttons_leave() {
+        // A bar 200 long from 30: a 17-pixel button at each end.
+        assert_eq!(super::scroll_lane((30., 200.)), (47., 166.));
+        assert_eq!(
+            super::scroll_lane((0., 20.)),
+            (17., 0.),
+            "no room for a lane"
+        );
     }
 
     #[test]

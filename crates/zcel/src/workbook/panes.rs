@@ -251,6 +251,14 @@ impl Workbook {
                 };
                 let ([x, y, width, height], border) =
                     outline_box(outline, (x0, x1), (y0, y1), hairline);
+                let frame = || {
+                    bordered(div(), border)
+                        .absolute()
+                        .left(px(x + over))
+                        .top(px(y + over))
+                        .w(px(width))
+                        .h(px(height))
+                };
                 out.push(
                     div()
                         .absolute()
@@ -259,13 +267,13 @@ impl Workbook {
                         .w(px(right - left + over + hairline))
                         .h(px(bottom - top + over + hairline))
                         .overflow_hidden()
+                        // Dashes show against the sheet's colour, also
+                        // where they lie on the selection's border.
+                        .when(outline == Outline::Dashed, |d| {
+                            d.child(frame().border_color(super::colors::cell_bg()))
+                        })
                         .child(
-                            bordered(div(), border)
-                                .absolute()
-                                .left(px(x + over))
-                                .top(px(y + over))
-                                .w(px(width))
-                                .h(px(height))
+                            frame()
                                 .when(outline == Outline::Dashed, |d| d.border_dashed())
                                 .border_color(color),
                         ),
