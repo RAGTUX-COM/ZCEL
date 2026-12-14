@@ -4921,8 +4921,33 @@ need has its API in `zcel_core`, tested without a window.
   Step In to a referenced cell's formula and Step Out, as Evaluate
   Formula shows them. Done when the steps for a set of formulas (nested
   IFs, lookups, arrays, names, errors) match those Excel's dialog shows.
-- **S** AMORDEGRC and AMORLINC. Done when Excel's values over every
-  basis, period and the coefficient bands match.
+- **S** ~~AMORDEGRC and AMORLINC. Done when Excel's values over every
+  basis, period and the coefficient bands match.~~ Done 2026-12-14: both
+  functions (`formula/eval/atp.rs`), matching all 5,671 cases Excel
+  computed (`function-cases/amor.txt`,
+  `amordegrc_and_amorlinc_agree_with_excel`): every basis, each period
+  of lives from two to ten years and past them, salvage values on each
+  side of every boundary, first periods of no days to several years, and
+  every error. Microsoft documents neither function's arithmetic, and
+  the published reimplementations (LibreOffice's, which says it differs)
+  do not match Excel, so the rules were found from Excel's results and
+  are written out in `amortization`: the coefficient goes by the life
+  rounded up to whole years (1.5 up to four, 2 for five and six, 2.5
+  beyond) and a life of two years or less is `#NUM!`; only the first
+  period's amount is rounded before it comes off the value; the last
+  two periods of the life take half each of what is left; an asset
+  bought on the last day of its first period depreciates a whole period
+  at once and its schedule ends a period sooner; salvage stops the
+  schedule at the first period that starts below it. The first period
+  is YEARFRAC's on the 30/360 bases; on bases 1 and 3 Excel counts 29
+  February as the 28th and divides by the length of the year of
+  purchase or by 365. Basis 2 is `#NUM!`. For a period between 0 and 1
+  Excel's AMORDEGRC returns whatever its previous call left in memory
+  (the last result, or a denormal number); zcel gives the first
+  period's amount, and those cases are not in the file. Found on the
+  way and fixed: YEARFRAC on basis 0 was a day short from the end of a
+  February to a 31st (30/360 where Excel has 31/360); 1,100 YEARFRAC
+  cases now agree (`function-cases/yearfrac.txt`).
 - **S** BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match
   Excel's values across orders 0 to 20 and arguments to 100, to the
   digits Excel gets right.

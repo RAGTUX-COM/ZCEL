@@ -122,7 +122,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   differ: MULTINOMIAL gives the whole number where Excel is off in the
   last digits (1259.999999999999 for 2, 3 and 4). A number turned into
   text by a function or `&` is written as a cell shows it (`1.5E-10`),
-  where Excel writes `0.00000000015`.
+  where Excel writes `0.00000000015`. AMORDEGRC with a period between 0
+  and 1 gives the first period's amount; Excel returns whatever its
+  previous calculation left in memory.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
 - **Formula language.** The cell editor, formula bar, Name Manager,

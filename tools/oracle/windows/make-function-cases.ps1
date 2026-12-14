@@ -114,7 +114,7 @@ try {
             }
         }
         $target = Join-Path $Out "$name.txt"
-        [IO.File]::WriteAllLines($target, $result, [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($target, (($result -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
         "wrote $count cases to $target"
     }
     $wb.Close($false)

@@ -363,6 +363,8 @@ ordinary code changes meet the optimised build before a tag.
   in one font leave plain text in that font, as Excel stores it; the
   edit is one undo step. A number keeps no runs. A formula's entry still
   formats the whole cell.
+- AMORDEGRC and AMORLINC, the French depreciation functions, computed
+  as Excel computes them on every basis.
 - The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
   ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
   for the code points Unicode sets aside as noncharacters, as Excel
@@ -370,6 +372,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- YEARFRAC on basis 0 counts from the end of a February to a 31st as
+  Excel does (31 days from 28 February to 31 March, not 30).
 - A click in a pane right of a split selects the cell under the pointer;
   it selected one a few columns to the right.
 - Pressing just right of a column header's edge (or just below a row

@@ -178,6 +178,18 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "One of 19 summaries of a list, optionally skipping errors and hidden rows.",
     ),
     f(
+        "AMORDEGRC",
+        Financial,
+        "cost, date_purchased, first_period, salvage, period, rate, [basis]",
+        "Depreciation in an accounting period, with a coefficient that goes by the life of the asset.",
+    ),
+    f(
+        "AMORLINC",
+        Financial,
+        "cost, date_purchased, first_period, salvage, period, rate, [basis]",
+        "Depreciation in an accounting period, the same in each full period.",
+    ),
+    f(
         "ANCHORARRAY",
         LookupReference,
         "reference",

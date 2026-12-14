@@ -152,3 +152,15 @@ fn small_math_and_text_agree_with_excel() {
     let n = run(include_str!("oracle/math-small.txt"), Close::USUAL, &known);
     assert!(n >= 270, "{n} cases");
 }
+
+#[test]
+fn amordegrc_and_amorlinc_agree_with_excel() {
+    let n = run(include_str!("oracle/amor.txt"), Close::USUAL, &[]);
+    assert!(n >= 1370, "{n} cases");
+}
+
+#[test]
+fn year_fractions_agree_with_excel() {
+    let n = run(include_str!("oracle/yearfrac.txt"), Close::USUAL, &[]);
+    assert!(n >= 1100, "{n} cases");
+}

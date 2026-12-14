@@ -1286,7 +1286,9 @@ impl Eval<'_> {
             | "HYPGEOM.DIST" | "HYPGEOMDIST" | "CONFIDENCE.NORM" | "CONFIDENCE"
             | "CONFIDENCE.T" | "Z.TEST" | "ZTEST" | "T.TEST" | "TTEST" | "PROB" | "FISHER"
             | "FISHERINV" => return self.distribution(name, args),
-            "FACTDOUBLE" | "MULTINOMIAL" => return self.atp(name, args),
+            "FACTDOUBLE" | "MULTINOMIAL" | "AMORDEGRC" | "AMORLINC" => {
+                return self.atp(name, args);
+            }
             "SUBTOTAL" => return self.subtotal(args),
             "AGGREGATE" => return self.aggregate(args),
             "MMULT" | "MDETERM" | "MINVERSE" | "MUNIT" => return self.matrix(name, args),

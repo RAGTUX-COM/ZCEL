@@ -2,9 +2,9 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 484 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 486 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
-- [Financial](#financial) (53)
+- [Financial](#financial) (55)
 - [Date & Time](#date--time) (25)
 - [Math & Trig](#math--trig) (81)
 - [Statistical](#statistical) (107)
@@ -23,6 +23,8 @@ zcel evaluates the 484 worksheet functions below, grouped by category as Excel's
 | --- | --- | --- |
 | `ACCRINT` | issue, first\_interest, settlement, rate, par, frequency, [basis], [calc\_method] | Interest accrued on a security that pays interest periodically. |
 | `ACCRINTM` | issue, settlement, rate, par, [basis] | Interest accrued on a security that pays interest at maturity. |
+| `AMORDEGRC` | cost, date\_purchased, first\_period, salvage, period, rate, [basis] | Depreciation in an accounting period, with a coefficient that goes by the life of the asset. |
+| `AMORLINC` | cost, date\_purchased, first\_period, salvage, period, rate, [basis] | Depreciation in an accounting period, the same in each full period. |
 | `COUPDAYBS` | settlement, maturity, frequency, [basis] | Days from the start of the coupon period to settlement. |
 | `COUPDAYS` | settlement, maturity, frequency, [basis] | Days in the coupon period that holds settlement. |
 | `COUPDAYSNC` | settlement, maturity, frequency, [basis] | Days from settlement to the next coupon date. |

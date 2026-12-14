@@ -17,7 +17,7 @@
 //! sorted by the English name; functions missing from a table keep
 //! their English name in that language.
 
-/// de: 389 of 484 functions have a localised name.
+/// de: 391 of 486 functions have a localised name.
 pub(super) const DE: &[(&str, &str)] = &[
     ("ACCRINT", "AUFGELZINS"),
     ("ACCRINTM", "AUFGELZINSF"),
@@ -27,6 +27,8 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ACOTH", "ARCCOTHYP"),
     ("ADDRESS", "ADRESSE"),
     ("AGGREGATE", "AGGREGAT"),
+    ("AMORDEGRC", "AMORDEGRK"),
+    ("AMORLINC", "AMORLINEARK"),
     ("AND", "UND"),
     ("ARABIC", "ARABISCH"),
     ("AREAS", "BEREICHE"),
@@ -410,7 +412,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ZTEST", "GTEST"),
 ];
 
-/// fr: 378 of 484 functions have a localised name.
+/// fr: 378 of 486 functions have a localised name.
 pub(super) const FR: &[(&str, &str)] = &[
     ("ACCRINT", "INTERET.ACC"),
     ("ACCRINTM", "INTERET.ACC.MAT"),
@@ -792,12 +794,14 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// es: 401 of 484 functions have a localised name.
+/// es: 403 of 486 functions have a localised name.
 pub(super) const ES: &[(&str, &str)] = &[
     ("ACCRINT", "INT.ACUM"),
     ("ACCRINTM", "INT.ACUM.V"),
     ("ADDRESS", "DIRECCION"),
     ("AGGREGATE", "AGREGAR"),
+    ("AMORDEGRC", "AMORTIZ.PROGRE"),
+    ("AMORLINC", "AMORTIZ.LIN"),
     ("AND", "Y"),
     ("ARABIC", "NUMERO.ARABE"),
     ("ARRAYTOTEXT", "MATRIZATEXTO"),
@@ -1197,7 +1201,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ZTEST", "PRUEBA.Z"),
 ];
 
-/// it: 427 of 484 functions have a localised name.
+/// it: 429 of 486 functions have a localised name.
 pub(super) const IT: &[(&str, &str)] = &[
     ("ABS", "ASS"),
     ("ACCRINT", "INT.MATURATO.PER"),
@@ -1208,6 +1212,8 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ACOTH", "ARCCOTH"),
     ("ADDRESS", "INDIRIZZO"),
     ("AGGREGATE", "AGGREGA"),
+    ("AMORDEGRC", "AMMORT.DEGR"),
+    ("AMORLINC", "AMMORT.PER"),
     ("AND", "E"),
     ("ARABIC", "ARABO"),
     ("AREAS", "AREE"),
@@ -1628,7 +1634,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// nl: 388 of 484 functions have a localised name.
+/// nl: 388 of 486 functions have a localised name.
 pub(super) const NL: &[(&str, &str)] = &[
     ("ACCRINT", "SAMENG.RENTE"),
     ("ACCRINTM", "SAMENG.RENTE.V"),
@@ -2020,7 +2026,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ZTEST", "Z.TOETS"),
 ];
 
-/// pt: 371 of 484 functions have a localised name.
+/// pt: 371 of 486 functions have a localised name.
 pub(super) const PT: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2395,7 +2401,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// pt-BR: 402 of 484 functions have a localised name.
+/// pt-BR: 402 of 486 functions have a localised name.
 pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2801,7 +2807,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// sv: 361 of 484 functions have a localised name.
+/// sv: 361 of 486 functions have a localised name.
 pub(super) const SV: &[(&str, &str)] = &[
     ("ACCRINT", "UPPLRÄNTA"),
     ("ACCRINTM", "UPPLOBLRÄNTA"),
@@ -3166,7 +3172,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("YIELDMAT", "NOMAVKFÖRF"),
 ];
 
-/// da: 392 of 484 functions have a localised name.
+/// da: 392 of 486 functions have a localised name.
 pub(super) const DA: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØBRENTE"),
     ("ACCRINTM", "PÅLØBRENTE.UDLØB"),
@@ -3562,7 +3568,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("YIELDMAT", "AFKAST.UDLØBSDATO"),
 ];
 
-/// nb: 373 of 484 functions have a localised name.
+/// nb: 373 of 486 functions have a localised name.
 pub(super) const NB: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØPT.PERIODISK.RENTE"),
     ("ACCRINTM", "PÅLØPT.FORFALLSRENTE"),
@@ -3939,7 +3945,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("YIELDMAT", "AVKAST.FORFALL"),
 ];
 
-/// fi: 410 of 484 functions have a localised name.
+/// fi: 410 of 486 functions have a localised name.
 pub(super) const FI: &[(&str, &str)] = &[
     ("ABS", "ITSEISARVO"),
     ("ACCRINT", "KERTYNYT.KORKO"),
@@ -4353,13 +4359,15 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ZTEST", "ZTESTI"),
 ];
 
-/// pl: 417 of 484 functions have a localised name.
+/// pl: 419 of 486 functions have a localised name.
 pub(super) const PL: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),
     ("ACCRINT", "NAL.ODS"),
     ("ACCRINTM", "NAL.ODS.WYKUP"),
     ("ADDRESS", "ADRES"),
     ("AGGREGATE", "AGREGUJ"),
+    ("AMORDEGRC", "AMORT.NIELIN"),
+    ("AMORLINC", "AMORT.LIN"),
     ("AND", "ORAZ"),
     ("ARABIC", "ARABSKIE"),
     ("AREAS", "OBSZARY"),
@@ -4774,12 +4782,14 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ZTEST", "TEST.Z"),
 ];
 
-/// ru: 446 of 484 functions have a localised name.
+/// ru: 448 of 486 functions have a localised name.
 pub(super) const RU: &[(&str, &str)] = &[
     ("ACCRINT", "НАКОПДОХОД"),
     ("ACCRINTM", "НАКОПДОХОДПОГАШ"),
     ("ADDRESS", "АДРЕС"),
     ("AGGREGATE", "АГРЕГАТ"),
+    ("AMORDEGRC", "АМОРУМ"),
+    ("AMORLINC", "АМОРУВ"),
     ("AND", "И"),
     ("ARABIC", "АРАБСКОЕ"),
     ("AREAS", "ОБЛАСТИ"),
@@ -5224,7 +5234,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("ZTEST", "ZТЕСТ"),
 ];
 
-/// cs: 146 of 484 functions have a localised name.
+/// cs: 146 of 486 functions have a localised name.
 pub(super) const CS: &[(&str, &str)] = &[
     ("ACOS", "ARCCOS"),
     ("ACOSH", "ARCCOSH"),
@@ -5374,7 +5384,7 @@ pub(super) const CS: &[(&str, &str)] = &[
     ("YEAR", "ROK"),
 ];
 
-/// hu: 427 of 484 functions have a localised name.
+/// hu: 427 of 486 functions have a localised name.
 pub(super) const HU: &[(&str, &str)] = &[
     ("ACCRINT", "IDŐSZAKI.KAMAT"),
     ("ACCRINTM", "LEJÁRATI.KAMAT"),
@@ -5805,7 +5815,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ZTEST", "Z.PRÓBA"),
 ];
 
-/// tr: 413 of 484 functions have a localised name.
+/// tr: 413 of 486 functions have a localised name.
 pub(super) const TR: &[(&str, &str)] = &[
     ("ABS", "MUTLAK"),
     ("ACCRINT", "GERÇEKFAİZ"),
