@@ -716,6 +716,12 @@ impl Workbook {
         }
     }
 
+    /// The item lit in the deepest level of the menu open.
+    #[cfg(test)]
+    pub(super) fn menu_lit(&self) -> Option<usize> {
+        self.menu.open.as_ref().and_then(|m| m.selected)
+    }
+
     /// Whether the mini toolbar is showing.
     #[cfg(test)]
     pub(super) fn mini_toolbar_shown(&self) -> bool {
