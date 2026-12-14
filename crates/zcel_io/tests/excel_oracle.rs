@@ -16,7 +16,9 @@
 //!   (`pivot-group-*.xlsx`) and calculated fields and items
 //!   (`pivot-calc-*.xlsx`). From `make-pivot-hand-groups.ps1`: items
 //!   grouped by hand as Group Selection groups them, state by state
-//!   (`pivot-hand-*.xlsx`).
+//!   (`pivot-hand-*.xlsx`). From `make-pivot-shared-cache.ps1`: a format
+//!   naming a field after the fields of grouped dates
+//!   (`pivot-format-shifted.xlsx`).
 //! - `threads-src.xlsx`: threaded comments and notes written by Excel.
 //! - `header-picture.xlsx`: a picture in the header beside a note, each in
 //!   a VML drawing of its own.
@@ -238,7 +240,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 88);
+    assert_eq!(paths.len(), 89);
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -748,6 +750,63 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
         shown(&again, 0),
         shown(&zcel_io::load(&plain()).unwrap().book, 0)
     );
+}
+
+/// Excel's table with a format on a group's label (Region2's Group1),
+/// which names its field by its index, after the fields of grouped dates
+/// (`pivot-format-shifted.xlsx`): the dates ungrouped in zcel move Region2
+/// down two places, and the saved format names it there; the group taken
+/// apart then takes the format with its field.
+#[test]
+fn a_format_names_its_field_where_fields_taken_away_moved_it() {
+    let source = fixtures().join("pivot-format-shifted.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let reference = |book: &Book| {
+        let pivot = &book.pivot_tables()[0];
+        pivot
+            .formats
+            .iter()
+            .flat_map(|f| &f.areas)
+            .flat_map(|a| &a.references)
+            .map(|r| (r.dim, r.items.clone()))
+            .collect::<Vec<_>>()
+    };
+    let group1 = vec!["Group1".to_owned()];
+    assert_eq!(book.pivot_tables()[0].fields[7].name, "Region2");
+    assert_eq!(
+        reference(&book),
+        [(zcel_core::PivotDim::Field(7), group1.clone())]
+    );
+    book.ungroup_pivot_field(0, 5).unwrap();
+    book.refresh_pivot(0).unwrap();
+    assert_eq!(book.pivot_tables()[0].fields[5].name, "Region2");
+    assert_eq!(
+        reference(&book),
+        [(zcel_core::PivotDim::Field(5), group1.clone())]
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let ours = dir.path().join("shifted.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+    let table = part_text(&ours, "xl/pivotTables/pivotTable1.xml");
+    let formats = element_of(&table, "formats").unwrap();
+    assert!(
+        formats.contains(r#"<reference field="5" count="1"><x v="1"/></reference>"#),
+        "{formats}"
+    );
+    assert_eq!(
+        attribute_of(&table, "pivotFields", "count").as_deref(),
+        Some("6")
+    );
+    let again = zcel_io::load(&ours).unwrap().book;
+    assert_eq!(reference(&again), [(zcel_core::PivotDim::Field(5), group1)]);
+    // The group taken apart takes Region2, and the format with it.
+    book.ungroup_pivot_items(0, &[(5, "Group1".to_owned())])
+        .unwrap();
+    book.refresh_pivot(0).unwrap();
+    assert!(book.pivot_tables()[0].formats.is_empty());
+    zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+    let table = part_text(&ours, "xl/pivotTables/pivotTable1.xml");
+    assert!(element_of(&table, "formats").is_none(), "{table}");
 }
 
 /// A table Excel saved, by name, the file to start from and what zcel

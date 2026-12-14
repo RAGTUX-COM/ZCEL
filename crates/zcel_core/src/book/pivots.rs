@@ -3599,6 +3599,53 @@ mod tests {
     }
 
     #[test]
+    fn a_format_names_its_field_where_fields_taken_away_moved_it() {
+        use crate::book::pivot_formats::{PivotArea, PivotFormatKind, PivotReference};
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![0, 5], vec![]));
+        let by = Grouping::Dates {
+            units: vec![DateUnit::Months, DateUnit::Years],
+            start: None,
+            end: None,
+            days: 1.,
+        };
+        book.group_pivot_field(index, 5, &by).unwrap();
+        book.refresh_pivot(index).unwrap();
+        let picks = ["North", "South"].map(|r| (0, r.to_owned()));
+        book.group_pivot_items(index, &picks).unwrap();
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(book.pivot_tables()[index].fields[8].name, "Region2");
+        let format = PivotFormat {
+            kind: PivotFormatKind::Chart,
+            areas: vec![PivotArea {
+                field: Some(8),
+                label_only: true,
+                references: vec![PivotReference {
+                    dim: PivotDim::Field(8),
+                    items: vec!["Group1".to_owned()],
+                    subtotal: false,
+                }],
+                ..PivotArea::default()
+            }],
+            place: None,
+        };
+        book.arrange_pivot(index, |p| p.formats = vec![format]);
+        // The dates ungrouped take the two fields before Region2 away:
+        // the format names it where it is now.
+        book.ungroup_pivot_field(index, 6).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.fields[6].name, "Region2");
+        let area = &pivot.formats[0].areas[0];
+        assert_eq!(
+            (area.field, area.references[0].dim),
+            (Some(6), PivotDim::Field(6))
+        );
+        // Region2 taken apart takes the format with it.
+        book.ungroup_pivot_field(index, 6).unwrap();
+        assert!(book.pivot_tables()[index].formats.is_empty());
+    }
+
+    #[test]
     fn a_date_field_left_ungrouped_shows_its_items_as_dates() {
         let (mut book, _, index) = dated();
         book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![5], vec![]));
