@@ -3744,8 +3744,9 @@ something zcel does (as opposed to a format that cannot hold it).
   stay (`007`), where Excel's General drops them; a date with a time
   stays text in every order. Four encodings are offered where Excel
   lists every code page, and saving never writes the system code page.
-- **L** Pivot tables: calculated and grouped fields, "show values as",
-  a filter set to several items (0.2-B pivots). Update 2026-11-15: done
+- **L** ~~Pivot tables: calculated and grouped fields, "show values as",
+  a filter set to several items (0.2-B pivots).~~ Done 2026-12-14, with
+  grouping by hand (the last update below). Update 2026-11-15: done
   but for grouping by hand (see Left). A filter lets through every item
   it does not hide (`multipleItemSelectionAllowed`, items `h="1"`), shows
   "(Multiple Items)" above the table or the one item left, and is set
@@ -3841,15 +3842,82 @@ something zcel does (as opposed to a format that cannot hold it).
   `values_shown_otherwise_groups_and_calculated_fields_are_one_step_each`,
   `the_dialogs_places_and_filters_become_the_tables_layout`,
   `the_grouping_dialog_reads_its_fields_as_the_core_takes_them`. Left (in
-  `docs/limitations.md`): grouping by hand groups the items ticked, not
-  the cells selected, and a grouped field is not grouped again; group
+  `docs/limitations.md`): group
   labels are Excel's English ones; Insert Calculated Item takes only the
   field's own items (a file's naming another field's, `Region[North]`,
   are worked out where that field is on the rows or columns), and an item
   named by place (`Product[+1]`) is `#NAME?`; "Show Values As" over
   calculated items was not checked against Excel. The dialogs were
   checked through their state and
-  tests, not driven in a window.
+  tests, not driven in a window. Update 2026-12-14: grouping by hand is
+  done from the labels selected (`zcel_core/src/book/pivot_hand.rs`), as
+  Excel 365 for Windows did it through `Range.Group` and `Range.Ungroup`
+  on the label cells (`tools/oracle/windows/make-pivot-hand-groups.ps1`,
+  twelve tables saved state by state, `pivot-hand-*.xlsx`). Two or more
+  labels of a field nothing groups go into "Group1" of a new field above
+  it ("City2", `databaseField="0"`, `fieldGroup base` with `discretePr`
+  and `groupItems`; the field itself gets `fieldGroup par`), every other
+  item under its own name; labels of a field so grouped make "Group2" in
+  the same field, a group one of them was in coming apart first; labels
+  of the topmost field, groups among them, make a group in a field above
+  it ("City3", its `base` still the first field, the field under it
+  given `par`), named with the first number free among the names of the
+  field under it ("Group3"). The cache lists the names as Excel does:
+  the items left, the items of groups that came apart, then the new
+  group (they used to be written A to Z); the table lists each group
+  where its first item was. Ungroup takes a group apart, its items going
+  to the end of the names, and the field goes with its last group; on an
+  item that is in a group it takes every group of the field, on one in no
+  group (or on a value, or the heading of a field not grouped) it does
+  nothing, saying nothing and taking no undo step, as Excel; on a field
+  grouped by dates or in
+  ranges it ungroups the field as before. A name typed over an item's
+  label is the item's own name (`item n`), the cache's name staying, so
+  a third group after "Group1" was renamed is "Group3". One label of a
+  field of dates or numbers opens the Grouping dialog as in Excel, and
+  several of them are grouped by hand ("Units2"), as Excel does. Group
+  and Ungroup are Alt+Shift+Right and Alt+Shift+Left, which go on
+  selecting by word where text is typed (the workbook's key context
+  says `grid` while the grid or a menu over it has the keyboard with no
+  entry open and no dialog, and the two pairs are bound on either side
+  of it, so they never compete: `alt_shift_arrows_group_on_the_grid_alone`,
+  and pressed in a headless window
+  `alt_shift_arrows_group_on_the_grid_and_select_by_word_where_text_is_typed`).
+  Each is one undo step. Decisions: zcel selects one
+  range at a time, so Group on one label of a field of items opens the
+  Grouping dialog listing the field's items to tick, where Excel says
+  "Cannot group that selection." (review 2026-12-14: kept, since without
+  Ctrl+click the dialog is the only way to group items that are not next
+  to each other, and it makes the group Excel's Group Selection would;
+  to be dropped for Excel's message once zcel selects several ranges); a name another item has is refused
+  where Excel moves that item to the cell; labels of two levels of one
+  field's groups are grouped at the topmost, as Excel grouped a group and
+  an item under another. Excel opens cleanly the eleven files
+  `write_files_for_excel` writes of these (`pivot-hand-*.xlsx`: one
+  group, two, renamed and a third, a group taken apart by another, groups
+  grouped again, ungrouped under and above, across the top, and a table
+  zcel made whole) and, each refreshed by Excel, shows zcel's grid line
+  for line. Tests:
+  `items_go_into_groups_of_a_field_above_theirs_as_excel_puts_them`,
+  `an_item_of_a_group_grouped_elsewhere_takes_its_group_apart`,
+  `groups_are_grouped_again_in_a_field_above`,
+  `a_group_ungrouped_gives_its_items_back_and_the_last_takes_the_field`,
+  `a_label_says_which_item_it_is_and_takes_a_name_typed_over_it`,
+  `groups_made_by_hand_are_saved_as_excel_saves_them`,
+  `pivot_layouts_match_excel` (88 tables now),
+  `labels_selected_are_grouped_ungrouped_and_typed_over_a_step_each`.
+  Left: Group and Ungroup were checked through the state and its tests,
+  and their keys in a headless window, not pressed in the app. Review
+  2026-12-14, Excel probed over COM: under three fields grouped by hand
+  Excel puts a group in the field above the labels' and goes up a field
+  more while neither that one nor the next splits a group; where that
+  stops short of the topmost (Lyon and Oslo under City2's Group1 of Lyon
+  and Nice) Excel takes groups apart in the field between, which zcel
+  refuses as "Cannot group that selection."; a new group is not named
+  as an item it takes in ("Group2" over City2's Group1);
+  a field with calculated items Excel groups, zcel refuses
+  (`under_three_fields_items_are_grouped_as_excel_did_or_refused`,
+  `a_field_with_calculated_items_is_not_grouped`).
 
 ### 0.3-C. Engine, platform, accessibility
 
