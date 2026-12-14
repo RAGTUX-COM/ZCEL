@@ -672,7 +672,7 @@ impl Workbook {
 
     /// Writes the book to `path` off the UI thread. Edits made meanwhile
     /// stay unsaved. Resolves to whether the save worked.
-    fn save_to(
+    pub(super) fn save_to(
         &mut self,
         path: PathBuf,
         window: &mut Window,

@@ -41,7 +41,7 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "pivot_analyze.active_field.show_details",
                     "Show Details",
                     "D",
-                    Icon::None,
+                    fluent("list"),
                     Run::Missing,
                 )
                 .missing(),
@@ -154,7 +154,7 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "pivot_analyze.data.change_data_source",
                     "Change Data Source...",
                     "I",
-                    Icon::None,
+                    fluent("database_arrow_right"),
                     Run::Missing,
                     no_menu,
                 )
@@ -187,7 +187,7 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "pivot_analyze.calculations.relationships",
                     "Relationships",
                     "A",
-                    Icon::None,
+                    fluent("flowchart"),
                     Run::Missing,
                 )
                 .missing(),
@@ -217,7 +217,7 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "pivot_analyze.show.buttons",
                     "+/- Buttons",
                     "B",
-                    Icon::None,
+                    fluent("add_subtract_circle"),
                     Run::Missing,
                 )
                 .missing(),
@@ -225,7 +225,7 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "pivot_analyze.show.field_headers",
                     "Field Headers",
                     "H",
-                    Icon::None,
+                    fluent("table_freeze_row"),
                     Run::Missing,
                 )
                 .missing(),

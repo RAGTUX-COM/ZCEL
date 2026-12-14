@@ -43,6 +43,14 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_add_square_16_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_add_subtract_circle_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_add_subtract_circle_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_add_subtract_circle_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_add_subtract_circle_24_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_align_bottom_16_filled.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_align_bottom_16_filled.svg"),
     ),
@@ -109,6 +117,10 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "icons/fluent/ic_fluent_arrow_reset_20_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_arrow_reset_20_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_arrow_reset_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_arrow_reset_32_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_arrow_rotate_clockwise_16_regular.svg",
@@ -215,6 +227,14 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "icons/fluent/ic_fluent_calendar_clock_32_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_calendar_clock_32_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_chart_multiple_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_chart_multiple_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_chart_multiple_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_chart_multiple_32_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_checkbox_checked_16_regular.svg",
@@ -369,6 +389,10 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_data_histogram_16_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_data_histogram_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_data_histogram_24_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_data_line_16_filled.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_data_line_16_filled.svg"),
     ),
@@ -421,6 +445,18 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_database_32_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_database_arrow_right_16_regular.svg",
+        include_bytes!(
+            "../../../assets/icons/fluent/ic_fluent_database_arrow_right_16_regular.svg"
+        ),
+    ),
+    (
+        "icons/fluent/ic_fluent_database_arrow_right_32_regular.svg",
+        include_bytes!(
+            "../../../assets/icons/fluent/ic_fluent_database_arrow_right_32_regular.svg"
+        ),
+    ),
+    (
         "icons/fluent/ic_fluent_database_link_20_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_database_link_20_regular.svg"),
     ),
@@ -439,6 +475,14 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "icons/fluent/ic_fluent_dismiss_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_dismiss_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_document_add_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_document_add_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_document_add_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_document_add_24_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_document_header_footer_16_regular.svg",
@@ -493,6 +537,14 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_document_page_break_24_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_document_settings_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_document_settings_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_document_settings_20_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_document_settings_20_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_document_text_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_document_text_16_regular.svg"),
     ),
@@ -507,6 +559,14 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "icons/fluent/ic_fluent_eraser_24_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_eraser_24_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_error_circle_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_error_circle_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_error_circle_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_error_circle_24_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_eye_16_regular.svg",
@@ -537,6 +597,14 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_filter_32_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_filter_add_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_filter_add_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_filter_add_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_filter_add_24_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_filter_dismiss_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_filter_dismiss_16_regular.svg"),
     ),
@@ -553,12 +621,28 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_flash_32_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_flowchart_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_flowchart_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_flowchart_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_flowchart_32_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_font_decrease_20_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_font_decrease_20_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_font_increase_20_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_font_increase_20_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_glasses_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_glasses_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_glasses_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_glasses_32_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_grid_16_regular.svg",
@@ -655,6 +739,22 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_layer_24_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_layout_column_two_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_layout_column_two_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_layout_column_two_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_layout_column_two_32_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_layout_row_two_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_layout_row_two_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_layout_row_two_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_layout_row_two_32_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_link_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_link_16_regular.svg"),
     ),
@@ -669,6 +769,14 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "icons/fluent/ic_fluent_link_multiple_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_link_multiple_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_list_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_list_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_list_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_list_24_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_lock_closed_32_regular.svg",
@@ -803,12 +911,28 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_shapes_32_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_signature_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_signature_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_signature_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_signature_32_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_split_horizontal_16_filled.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_split_horizontal_16_filled.svg"),
     ),
     (
         "icons/fluent/ic_fluent_split_horizontal_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_split_horizontal_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_split_vertical_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_split_vertical_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_split_vertical_32_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_split_vertical_32_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_subtract_12_regular.svg",
@@ -847,8 +971,16 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_table_cells_merge_16_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_table_cells_merge_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_table_cells_merge_24_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_table_dismiss_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_table_dismiss_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_table_dismiss_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_table_dismiss_24_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_table_edit_28_regular.svg",
@@ -867,12 +999,32 @@ static FILES: &[(&str, &[u8])] = &[
         ),
     ),
     (
+        "icons/fluent/ic_fluent_table_freeze_row_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_table_freeze_row_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_table_freeze_row_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_table_freeze_row_24_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_table_lightning_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_table_lightning_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_table_lightning_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_table_lightning_24_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_table_resize_column_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_table_resize_column_16_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_table_settings_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_table_settings_16_regular.svg"),
+    ),
+    (
+        "icons/fluent/ic_fluent_table_settings_24_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_table_settings_24_regular.svg"),
     ),
     (
         "icons/fluent/ic_fluent_table_settings_28_regular.svg",

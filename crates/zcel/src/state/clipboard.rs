@@ -209,30 +209,6 @@ pub enum PasteWhat {
 }
 
 impl PasteWhat {
-    pub const ALL: [Self; 8] = [
-        Self::All,
-        Self::Formulas,
-        Self::Values,
-        Self::Formats,
-        Self::FormulasAndFormats,
-        Self::ValuesAndFormats,
-        Self::Validation,
-        Self::ColumnWidths,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "All",
-            Self::Formulas => "Formulas",
-            Self::Values => "Values",
-            Self::Formats => "Formats",
-            Self::FormulasAndFormats => "Formulas and number formats",
-            Self::ValuesAndFormats => "Values and number formats",
-            Self::Validation => "Validation",
-            Self::ColumnWidths => "Column widths",
-        }
-    }
-
     fn inputs(self) -> bool {
         matches!(
             self,
@@ -287,24 +263,6 @@ pub enum Operation {
 }
 
 impl Operation {
-    pub const ALL: [Self; 5] = [
-        Self::None,
-        Self::Add,
-        Self::Subtract,
-        Self::Multiply,
-        Self::Divide,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::None => "None",
-            Self::Add => "Add",
-            Self::Subtract => "Subtract",
-            Self::Multiply => "Multiply",
-            Self::Divide => "Divide",
-        }
-    }
-
     fn symbol(self) -> &'static str {
         match self {
             Self::None => "",

@@ -675,6 +675,34 @@ mod tests {
         );
     }
 
+    #[gpui::test]
+    fn the_first_down_in_the_cell_menu_goes_to_the_menu_not_the_mini_toolbar(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let (wb, vcx) =
+            cx.add_window_view(|_, cx| Workbook::new(zcel_core::Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            let items = vec![
+                MenuItem::action("Bold", styling::ToggleBold),
+                MenuItem::action("Italic", styling::ToggleItalic),
+            ];
+            wb.open_cell_menu(items, point(px(200.), px(300.)), cx);
+        });
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("down");
+        let lit = |wb: &gpui::Entity<Workbook>, vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.menu_lit())
+        };
+        assert_eq!(lit(&wb, vcx), Some(0));
+        vcx.simulate_keystrokes("down");
+        assert_eq!(lit(&wb, vcx), Some(1));
+    }
+
     #[test]
     fn every_icon_a_menu_names_is_in_the_set() {
         for (action, icon) in ICONS {

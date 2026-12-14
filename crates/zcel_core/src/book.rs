@@ -1546,7 +1546,9 @@ impl Book {
         let grid = self.grid(sheet)?;
         let applied = grid.formats.last_at(at).map(|(_, f)| f);
         match applied.or_else(|| grid.cell_formats.get(&at)) {
-            Some(f) if f.is_general() => None,
+            // General itself: a format that only shows as General (see
+            // `NumberFormat::is_plain_general`) is the cell's format.
+            Some(f) if f.is_plain_general() => None,
             Some(f) => Some(f),
             None => grid.cells.get(&at)?.implicit.as_ref(),
         }

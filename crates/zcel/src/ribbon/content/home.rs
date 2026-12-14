@@ -532,7 +532,6 @@ pub const HOME: Tab = Tab {
                     "Cell Styles",
                     "J",
                     Kind::Gallery {
-                        items: no_items,
                         columns: &[3, 2],
                         item: 740. / 7.,
                     },

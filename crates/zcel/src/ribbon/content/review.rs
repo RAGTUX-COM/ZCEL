@@ -54,9 +54,10 @@ pub const REVIEW: Tab = Tab {
                     "Show Comments",
                     "H1",
                     fluent("comment_multiple"),
-                    Run::Missing,
+                    act!(ra::ShowComments),
                 )
-                .missing(),
+                .with(st::show_comments)
+                .says("Show the pane that lists the sheet's comment threads."),
             ],
             launcher: None,
             templates: &[

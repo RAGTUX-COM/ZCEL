@@ -107,7 +107,7 @@ pub const FORMULAS: Tab = Tab {
                     "formulas.formula_auditing.error_checking",
                     "Error Checking...",
                     "K",
-                    Icon::None,
+                    fluent("error_circle"),
                     Run::Missing,
                     no_menu,
                 )
@@ -116,7 +116,7 @@ pub const FORMULAS: Tab = Tab {
                     "formulas.formula_auditing.evaluate_formula",
                     "Evaluate Formula",
                     "V",
-                    Icon::None,
+                    fluent("math_formula"),
                     Run::Missing,
                 )
                 .missing(),
@@ -124,7 +124,7 @@ pub const FORMULAS: Tab = Tab {
                     "formulas.formula_auditing.watch_window",
                     "Watch Window",
                     "W",
-                    Icon::None,
+                    fluent("glasses"),
                     Run::Missing,
                 )
                 .missing(),
