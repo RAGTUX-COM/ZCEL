@@ -776,10 +776,13 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
     );
 }
 
+/// A saved table definition: its name and the parts of it compared.
+type SavedTable = (String, Vec<Option<String>>);
+
 /// The table definitions (each by its name) and the cache of a saved
 /// file: each table's fields, rows, columns and values, and the cache's
 /// field names.
-fn shared_cache_parts(path: &Path) -> (Vec<(String, Vec<Option<String>>)>, Vec<String>) {
+fn shared_cache_parts(path: &Path) -> (Vec<SavedTable>, Vec<String>) {
     let file = std::fs::File::open(path).unwrap();
     let mut names: Vec<String> = zip::ZipArchive::new(file)
         .unwrap()
