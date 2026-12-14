@@ -15,7 +15,7 @@ use crate::state::{DEFAULT_FONT_POINTS, FontToggle, ROW_CHROME};
 
 /// The grid's font size in pixels (`text_sm`), which draws text of
 /// [`DEFAULT_FONT_POINTS`] at 100% zoom.
-const FONT_SIZE: f32 = 14.;
+pub(super) const FONT_SIZE: f32 = 14.;
 
 thread_local! {
     /// The zoom the cells are drawn at this frame; see [`set_zoom`].

@@ -253,6 +253,7 @@ mod tabs;
 mod text_import;
 mod text_input;
 mod theme;
+mod tokens;
 mod toolbar;
 mod validation;
 mod windows;
@@ -260,6 +261,7 @@ mod windows;
 use formula_aids::ToggleAbsolute;
 use text_input::Surface;
 use theme::colors;
+use tokens::TokenStyle;
 
 #[cfg(windows)]
 pub use document::open_handed_off;
@@ -1886,6 +1888,12 @@ impl Workbook {
             // The grid in the accessibility tree, its cells pushed as
             // nodes of their own (see `a11y.rs`).
             .id(("grid", pane.map_or(0, |p| p as usize + 1)))
+            // The sheet has its own colours and its own text size, not
+            // the interface's.
+            .bg(colors::cell_bg())
+            .text_color(colors::cell_text())
+            .text_size(px(styling::FONT_SIZE))
+            .line_height(gpui::phi())
             .role(gpui::Role::Grid)
             .aria_label(self.state.book.sheet_name(sheet).to_string())
             // Unless the formula bar or the menu bar has it (`a11y_shell.rs`).
@@ -2384,7 +2392,8 @@ impl Render for Workbook {
             .flex_col()
             .bg(colors::surface())
             .text_color(colors::text())
-            .text_sm()
+            .font_family(tokens::interface_font(cx))
+            .type_body()
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.release_menu_bar(cx);

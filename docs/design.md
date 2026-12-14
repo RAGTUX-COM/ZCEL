@@ -169,6 +169,10 @@ for states that were not captured.
 Status colours are Fluent's and were not measured in Excel: danger
 foreground `#B10E1C` light and `#DC626D` dark, warning foreground
 `#BC4B09` and `#FAA06B`, success foreground `#0E700E` and `#54B054`.
+The dark danger foreground is 4.16 to 1 on the dark `bg1`, under the
+4.5 to 1 of body text; every other text token reaches 4.5 on the
+backgrounds it is drawn on (`workbook/theme.rs` tests this). It is kept
+as Fluent has it until someone picks a lighter red.
 
 The cells are not chrome. A cell with no fill is white and its text
 black in both themes, as the file says; Excel's Black theme leaves the
