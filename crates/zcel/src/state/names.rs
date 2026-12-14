@@ -63,7 +63,7 @@ impl GridState {
 
     /// What `text` parses to, and the cells it stands for when it is a
     /// reference or a name of cells.
-    fn reference_target(
+    pub(super) fn reference_target(
         &self,
         text: &str,
     ) -> (

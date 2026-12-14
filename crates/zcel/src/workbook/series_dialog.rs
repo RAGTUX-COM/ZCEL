@@ -360,7 +360,7 @@ mod tests {
         vcx.run_until_parked();
         let error = wb.read_with(vcx, |wb, _| match &wb.forms.dialog {
             Some(Form::Series(d)) => d.error.clone(),
-            None => None,
+            _ => None,
         });
         assert_eq!(error.as_deref(), Some("Number is not valid."));
         vcx.simulate_keystrokes("escape");

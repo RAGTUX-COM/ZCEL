@@ -254,6 +254,7 @@ mod command_search;
 mod comments_pane;
 mod conditional;
 mod controls;
+mod custom_lists;
 mod dialog;
 mod dialog_field;
 mod dialog_keys;
@@ -659,6 +660,8 @@ pub struct Workbook {
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
     go_to_ui: go_to::GoToUi,
+    /// The user's custom lists (`custom_lists.rs`).
+    user_lists: Vec<Vec<String>>,
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
     insert_chart_ui: insert_chart::InsertChartUi,
@@ -714,8 +717,10 @@ impl Workbook {
             state: {
                 let mut state = GridState::new(book);
                 state.set_formula_locale(settings::formula_locale());
+                state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
                 state
             },
+            user_lists: settings::custom_lists(),
             focus: cx.focus_handle(),
             drag: Drag::None,
             scroll_remainder: (0., 0.),
@@ -3097,6 +3102,7 @@ impl Render for Workbook {
         let root = Self::on_autosum_actions(root, cx);
         let root = Self::on_format_painter_actions(root, cx);
         let root = Self::on_series_actions(root, cx);
+        let root = Self::on_custom_list_actions(root, cx);
 
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
@@ -3486,6 +3492,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Fill Up", series_dialog::FillUp),
                 MenuItem::action("Fill Left", series_dialog::FillLeft),
                 MenuItem::action("Fill Series…", series_dialog::FillSeries),
+                MenuItem::action("Custom Lists…", custom_lists::EditCustomLists),
                 MenuItem::submenu(Menu {
                     disabled: false,
                     name: "AutoSum".into(),

@@ -90,6 +90,21 @@ impl GridState {
         Ok(())
     }
 
+    /// What the cells `text` names show, row by row, blank cells left
+    /// out; `None` when it names no cells (Custom Lists > Import).
+    pub fn cells_named(&self, text: &str) -> Option<Vec<String>> {
+        let (sheet, range) = self.reference_target(text.trim()).1?;
+        let range = self.book.used_range(sheet)?.intersection(&range)?;
+        let mut texts = Vec::new();
+        for row in range.start.row..=range.end.row {
+            for col in range.start.col..=range.end.col {
+                let shown = self.book.display(sheet, CellRef::new(row, col));
+                texts.extend(shown.filter(|t| !t.trim().is_empty()));
+            }
+        }
+        Some(texts)
+    }
+
     /// The fill handle's fill inside the selection: the lines it starts
     /// with, as far as they hold anything, continued over the rest.
     fn auto_fill_selection(&mut self, sel: CellRange, vertical: bool) {

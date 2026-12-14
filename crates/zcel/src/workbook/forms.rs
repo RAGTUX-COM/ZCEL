@@ -7,11 +7,12 @@ use gpui::{Context, Div, FocusHandle, Stateful, Window, div, prelude::*};
 use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
-use super::{Workbook, dialog, series_dialog};
+use super::{Workbook, custom_lists, dialog, series_dialog};
 
 /// The dialog that is open.
 pub(super) enum Form {
     Series(series_dialog::SeriesDialog),
+    CustomLists(custom_lists::CustomListsDialog),
 }
 
 pub(super) struct FormsUi {
@@ -31,12 +32,14 @@ impl FormsUi {
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
         match self.dialog.as_mut()? {
             Form::Series(d) => d.buffer(),
+            Form::CustomLists(d) => d.buffer(),
         }
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
         match self.dialog.as_ref()? {
             Form::Series(d) => d.buffer_ref(),
+            Form::CustomLists(d) => d.buffer_ref(),
         }
     }
 }
@@ -76,6 +79,7 @@ impl Workbook {
     pub(super) fn render_form(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let panel = match self.forms.dialog.as_ref()? {
             Form::Series(d) => self.series_panel(d, window, cx),
+            Form::CustomLists(d) => self.custom_lists_panel(d, window, cx),
         };
         Some(
             div()

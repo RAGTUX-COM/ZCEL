@@ -236,8 +236,7 @@ impl GridState {
     }
 
     /// The lists the fill handle steps words through, in place of the
-    /// days and months. Nothing in the window sets them yet.
-    #[allow(dead_code)]
+    /// days and months alone (the Custom Lists dialog sets them).
     pub fn set_custom_lists(&mut self, lists: Vec<Vec<String>>) {
         self.custom_lists = lists;
     }

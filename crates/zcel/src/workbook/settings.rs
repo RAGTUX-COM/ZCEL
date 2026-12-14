@@ -1,6 +1,6 @@
 //! Preferences kept between runs, in `settings.txt` in the configuration
 //! directory: one `key = value` per line. The Options dialog
-//! (`options.rs`) shows them all. There are four:
+//! (`options.rs`) shows most of them. There are five:
 //!
 //! - the language formulas are shown and typed in (Formulas > Formula
 //!   Language), `formula-language = de-DE`, or `auto` to follow the
@@ -16,7 +16,9 @@
 //! - AutoRecover (Options > Save), `autorecover = on` or `off` and
 //!   `autorecover-minutes = 1` to `120`: how often unsaved changes are
 //!   written to the recovery copy. `ZCEL_AUTOSAVE_SECS` in the
-//!   environment overrides both, in seconds.
+//!   environment overrides both, in seconds;
+//! - the user's custom lists (Custom Lists dialog), `custom-lists =
+//!   North, South; Low, Medium, High`: fills and sorts follow them.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -449,9 +451,96 @@ pub(super) fn resolve_autosave(
     }
 }
 
+const CUSTOM_LISTS: &str = "custom-lists";
+
+/// The user's custom lists as one setting's value: the entries of a
+/// list separated by commas, the lists by semicolons; a comma, a
+/// semicolon or a backslash inside an entry has a backslash before it.
+pub(super) fn format_custom_lists(lists: &[Vec<String>]) -> String {
+    let entry = |e: &String| {
+        let mut out = String::new();
+        for c in e.chars() {
+            if matches!(c, ',' | ';' | '\\') {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    };
+    lists
+        .iter()
+        .map(|list| list.iter().map(entry).collect::<Vec<_>>().join(", "))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The lists [`format_custom_lists`] wrote. Empty entries and empty
+/// lists are dropped.
+pub(super) fn parse_custom_lists(value: &str) -> Vec<Vec<String>> {
+    let mut lists = vec![vec![String::new()]];
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        let list = lists.last_mut().expect("never empty");
+        match c {
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    list.last_mut().expect("never empty").push(next);
+                }
+            }
+            ',' => list.push(String::new()),
+            ';' => lists.push(vec![String::new()]),
+            c => list.last_mut().expect("never empty").push(c),
+        }
+    }
+    lists
+        .into_iter()
+        .map(|list| {
+            list.into_iter()
+                .map(|e| e.trim().to_owned())
+                .filter(|e| !e.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|list| !list.is_empty())
+        .collect()
+}
+
+/// The user's own custom lists (Custom Lists dialog), which fills and
+/// sorts step through after the days and months. Tests have none,
+/// whatever the settings of the machine say.
+pub fn custom_lists() -> Vec<Vec<String>> {
+    if cfg!(test) {
+        return Vec::new();
+    }
+    read_settings(settings_file())
+        .into_iter()
+        .rev()
+        .find(|(k, _)| k == CUSTOM_LISTS)
+        .map(|(_, v)| parse_custom_lists(&v))
+        .unwrap_or_default()
+}
+
+/// Keeps the user's custom lists.
+pub fn set_custom_lists(lists: &[Vec<String>]) {
+    if cfg!(not(test)) {
+        write_setting(settings_file(), CUSTOM_LISTS, &format_custom_lists(lists));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_lists_round_trip_through_one_setting() {
+        let lists = vec![
+            vec!["North".to_owned(), "South".to_owned()],
+            vec!["a, b".to_owned(), "c; d".to_owned(), "e\\f".to_owned()],
+        ];
+        let value = format_custom_lists(&lists);
+        assert_eq!(value, "North, South; a\\, b, c\\; d, e\\\\f");
+        assert_eq!(parse_custom_lists(&value), lists);
+        assert_eq!(parse_custom_lists(" x ,, y ;; "), [["x", "y"]]);
+    }
 
     #[test]
     fn the_office_theme_round_trips_through_the_file() {
