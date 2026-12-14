@@ -326,7 +326,7 @@ use tokens::TokenStyle;
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 pub use prompt::install as draw_prompts;
-pub use recovery::restore_all;
+pub use recovery::{guard_against_crashes, restore_all};
 
 pub const CONTEXT: &str = "Workbook";
 
@@ -2734,6 +2734,8 @@ impl Render for Workbook {
         // part tells a screen reader it has the focus (`keyboard.rs`).
         let owner = self.settle_focus(window, cx);
         keyboard::begin_frame(owner);
+        // What a crash in this frame would cost is written by it.
+        self.keep_for_crash();
         dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);

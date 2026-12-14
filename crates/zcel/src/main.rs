@@ -16,6 +16,8 @@ use zcel_core::Book;
 use workbook::Quit;
 
 fn main() {
+    // A panic writes each window's unsaved changes to its recovery copy.
+    workbook::guard_against_crashes();
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     // On Windows a second launch hands its files to the zcel already
     // running and exits; the first receives them here.
