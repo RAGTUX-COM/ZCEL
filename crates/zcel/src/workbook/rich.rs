@@ -4,8 +4,13 @@
 //! measured in its own size, and each line is as tall as its tallest run,
 //! as in Excel; the row's height comes from the same lines.
 
+use std::borrow::Cow;
+
 use gpui::{Div, SharedString, Window, div, prelude::*, px};
-use zcel_core::{CellRef, CellStyle, FontSize, HAlign, RichText, RunFont, VertAlign};
+use zcel_core::{
+    CellRef, CellStyle, CellValue, FontSize, HAlign, RichText, RunFont, Script, TextRun, VertAlign,
+    format_general,
+};
 
 use super::{Workbook, styling};
 
@@ -26,11 +31,49 @@ const SCRIPT_EXTRA: f32 = 0.15;
 impl Workbook {
     /// The runs `cell` is drawn in, when it holds rich text and the sheet
     /// is not showing formulas.
-    pub(super) fn shown_rich(&self, cell: CellRef) -> Option<&RichText> {
+    ///
+    /// A cell whose whole font is a superscript or subscript draws as one
+    /// run of it: Excel raises and shrinks its text exactly as it does a
+    /// run's.
+    pub(super) fn shown_rich(&self, cell: CellRef) -> Option<Cow<'_, RichText>> {
         if self.state.show_formulas() {
             return None;
         }
-        self.state.book.rich_text(self.state.sheet(), cell)
+        if let Some(rich) = self.state.book.rich_text(self.state.sheet(), cell) {
+            return Some(Cow::Borrowed(rich));
+        }
+        let style = self.state.style_at(cell);
+        let vert_align = match style.script {
+            Script::None => return None,
+            Script::Superscript => VertAlign::Superscript,
+            Script::Subscript => VertAlign::Subscript,
+        };
+        let text = match &*self.shown_value(cell)? {
+            CellValue::Number(n) => match self.state.format_at(cell) {
+                Some(format) => format.format_in(*n, self.state.book.date_system()),
+                None => format_general(*n),
+            },
+            other => self.state.value_text(other),
+        };
+        Some(Cow::Owned(script_text(text, &style, vert_align)))
+    }
+}
+
+/// `text` as one run in the cell's font, raised or lowered.
+fn script_text(text: String, style: &CellStyle, vert_align: VertAlign) -> RichText {
+    RichText {
+        runs: vec![TextRun {
+            text,
+            font: Some(RunFont {
+                bold: style.bold,
+                italic: style.italic,
+                underline: style.underline,
+                strikethrough: style.strikethrough,
+                vert_align,
+                ..RunFont::default()
+            }),
+        }],
+        ..RichText::default()
     }
 }
 
@@ -312,9 +355,11 @@ pub(super) fn rich_block(rich: &RichText, style: &CellStyle, width: f32, window:
         .children(lines.iter().map(|line| {
             let row = div().h(px(line.height)).flex().items_end();
             let row = match style.h_align {
-                HAlign::Center | HAlign::Distributed => row.justify_center(),
+                HAlign::Center | HAlign::Distributed | HAlign::CenterAcross => row.justify_center(),
                 HAlign::Right => row.justify_end(),
-                HAlign::General | HAlign::Left | HAlign::Justify => row.justify_start(),
+                HAlign::General | HAlign::Left | HAlign::Justify | HAlign::Fill => {
+                    row.justify_start()
+                }
             };
             row.child(pieces_row(&line.pieces))
         }))
@@ -324,7 +369,6 @@ pub(super) fn rich_block(rich: &RichText, style: &CellStyle, width: f32, window:
 mod tests {
     use super::*;
     use crate::state::DEFAULT_FONT_POINTS;
-    use zcel_core::TextRun;
 
     /// Every character 7 pixels wide at 11 points, in proportion at other
     /// sizes; a line 20 pixels at 11 points.
@@ -489,5 +533,23 @@ mod tests {
                 row + 1
             );
         }
+    }
+
+    #[test]
+    fn a_cell_in_superscript_draws_as_one_raised_run_in_its_font() {
+        let style = CellStyle {
+            bold: true,
+            script: Script::Superscript,
+            ..CellStyle::default()
+        };
+        let rich = script_text("2".into(), &style, VertAlign::Superscript);
+        assert!(rich.has_tall_runs(), "its row is fitted as a script's is");
+        let lines = lay_out(&rich, &style, None, &mut Fixed);
+        let [line] = &lines[..] else {
+            panic!("one line");
+        };
+        assert_eq!(line.pieces.len(), 1);
+        assert_eq!(line.pieces[0].script, VertAlign::Superscript);
+        assert!(line.pieces[0].style.bold, "the run keeps the cell's font");
     }
 }

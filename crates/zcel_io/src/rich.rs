@@ -96,6 +96,12 @@ fn rpr_xml(font: &RunFont, themed: bool) -> String {
             zcel_core::Underline::None => {}
             zcel_core::Underline::Single => out.push_str("<u/>"),
             zcel_core::Underline::Double => out.push_str(r#"<u val="double"/>"#),
+            zcel_core::Underline::SingleAccounting => {
+                out.push_str(r#"<u val="singleAccounting"/>"#);
+            }
+            zcel_core::Underline::DoubleAccounting => {
+                out.push_str(r#"<u val="doubleAccounting"/>"#);
+            }
         }
     }
     if font.vert_align != VertAlign::Baseline {
