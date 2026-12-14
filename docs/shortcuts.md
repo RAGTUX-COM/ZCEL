@@ -60,8 +60,12 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Insert lines | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> |
 | Delete lines | <kbd>Ctrl</kbd>+<kbd>-</kbd> |
 | Toggle absolute | <kbd>F4</kbd> |
+| Search | <kbd>Alt</kbd>+<kbd>Q</kbd> |
+| Next pane | <kbd>F6</kbd> |
+| Previous pane | <kbd>Shift</kbd>+<kbd>F6</kbd> |
+| Expand formula bar | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> |
 | Show list choices | <kbd>Alt</kbd>+<kbd>↓</kbd> |
-| Focus menu bar | <kbd>Alt</kbd>, <kbd>F10</kbd> |
+| Focus ribbon | <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
 ## zcel
 
@@ -110,6 +114,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Zoom In | <kbd>Ctrl</kbd>+<kbd>=</kbd> |
 | Zoom Out | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd> |
 | Show Formulas | <kbd>Ctrl</kbd>+<kbd>`</kbd> |
+| Collapse the Ribbon | <kbd>Ctrl</kbd>+<kbd>F1</kbd> |
 
 ## Formulas
 
@@ -180,3 +185,4 @@ Shortcuts use Cmd where the tables show Ctrl, with these exceptions:
 - Replace is <kbd>Cmd</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd>, since <kbd>Cmd</kbd>+<kbd>H</kbd> hides the app.
 - Strikethrough is <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>, as in Excel for Mac, instead of <kbd>Ctrl</kbd>+<kbd>5</kbd>.
 - Delete the previous word is <kbd>Alt</kbd>+<kbd>Backspace</kbd>.
+- Search is <kbd>Cmd</kbd>+<kbd>Ctrl</kbd>+<kbd>U</kbd>, as in Excel for Mac, instead of <kbd>Alt</kbd>+<kbd>Q</kbd>.

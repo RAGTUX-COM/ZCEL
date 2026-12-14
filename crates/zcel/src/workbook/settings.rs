@@ -1,5 +1,5 @@
 //! Preferences kept between runs, in `settings.txt` in the configuration
-//! directory: one `key = value` per line. There are two:
+//! directory: one `key = value` per line. There are three:
 //!
 //! - the language formulas are shown and typed in (Formulas > Formula
 //!   Language), `formula-language = de-DE`, or `auto` to follow the
@@ -9,7 +9,9 @@
 //! - the Office Theme (File > Office Theme), `office-theme = system`,
 //!   `light` (Excel's White) or `dark` (Excel's Black).
 //!   `ZCEL_APPEARANCE=light|dark|system|contrast` overrides it at startup
-//!   the same way, `contrast` drawing Windows' Night sky contrast theme.
+//!   the same way, `contrast` drawing Windows' Night sky contrast theme;
+//! - how much of the ribbon stays in the window (Ribbon Display
+//!   Options), `ribbon = always`, `tabs-only` or `full-screen`.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -19,6 +21,7 @@ use zcel_core::formula::FormulaLocale;
 
 use super::recent::config_dir;
 use super::theme::Choice;
+use crate::ribbon::display::Mode;
 
 /// Sets the Office Theme.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -38,6 +41,7 @@ pub struct SetFormulaLanguage {
 }
 
 const FORMULA_LANGUAGE: &str = "formula-language";
+const RIBBON: &str = "ribbon";
 
 fn settings_file() -> Option<PathBuf> {
     config_dir().map(|d| d.join("settings.txt"))
@@ -105,6 +109,34 @@ fn write_setting(file: Option<PathBuf>, key: &str, value: &str) {
         let _ = std::fs::create_dir_all(dir);
     }
     let _ = std::fs::write(file, with_setting(&text, key, value));
+}
+
+/// How much of the ribbon the settings keep in the window: `ribbon =
+/// always`, `tabs-only` or `full-screen`, the whole ribbon when the
+/// file says nothing or something else.
+fn ribbon_mode_in(settings: Vec<(String, String)>) -> Mode {
+    settings
+        .into_iter()
+        .rev()
+        .find(|(k, _)| k == RIBBON)
+        .and_then(|(_, v)| Mode::from_tag(&v))
+        .unwrap_or_default()
+}
+
+/// The ribbon's display mode a window starts in. Tests start with the
+/// whole ribbon, whatever the settings of the machine say.
+pub fn ribbon_mode() -> Mode {
+    if cfg!(test) {
+        return Mode::default();
+    }
+    ribbon_mode_in(read_settings(settings_file()))
+}
+
+/// Keeps the mode chosen in Ribbon Display Options for the next run.
+pub fn save_ribbon_mode(mode: Mode) {
+    if cfg!(not(test)) {
+        write_setting(settings_file(), RIBBON, mode.tag());
+    }
 }
 
 /// The formula language a settings file chooses, `None` when it follows
@@ -380,6 +412,20 @@ other = x
 "
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_ribbons_mode_round_trips_and_defaults_to_the_whole_ribbon() {
+        assert_eq!(ribbon_mode_in(parse_settings("")), Mode::Always);
+        assert_eq!(
+            ribbon_mode_in(parse_settings("ribbon = classic")),
+            Mode::Always
+        );
+        for mode in Mode::ALL {
+            let text = with_setting("formula-language = de-DE\n", RIBBON, mode.tag());
+            assert_eq!(ribbon_mode_in(parse_settings(&text)), mode);
+            assert_eq!(chosen_in(parse_settings(&text)), Some(FormulaLocale::DeDe));
+        }
     }
 
     #[test]
