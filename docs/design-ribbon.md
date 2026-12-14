@@ -1145,7 +1145,7 @@ icon of each group, drawn when it is folded into one button, is:
 | Review | Comments, Notes, Protect | `comment_multiple` 32, `note` 28→32, `lock_closed` 32 |
 | View | Workbook Views, Show, Zoom, Window | `table` 32, `eye` 32, `zoom_in` 32, `window_multiple` 24→32 |
 | Table Design | Properties, Tools, Table Style Options, Table Styles | `table_edit` 28→32, `table_settings` 28→32, `checkbox_checked` 24→32, `paint_brush` 32 |
-| PivotTable Analyze | Active Field, Group, Filter, Data, Calculations, Tools, Show | `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
+| PivotTable Analyze | PivotTable, Active Field, Group, Filter, Data, Calculations, Tools, Show | `pivot_table` 32, `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
 | PivotTable Design | Layout, PivotTable Style Options, PivotTable Styles | `table_simple` 32, `checkbox_checked` 24→32, `paint_brush` 32 |
 | Chart Design | Chart Layouts, Chart Styles, Data, Type, Location | `data_bar_vertical` 32, `color` 32, `table` 32, `data_pie` 32, `arrow_move` 24→32 |
 | Chart Format, Picture Format | Arrange | `layer` 24→32 |
@@ -1664,8 +1664,8 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | PivotTable | PivotTable Name | textbox | small | J T, N | missing | left out | none (field) |
-| 2 |  | Options | split | small | J T, T | missing | left out | `settings` 16 |
+| 1 | PivotTable | PivotTable Name | textbox | small | J T, N | missing | disabled | none (field) |
+| 2 |  | Options | split | small | J T, T | `pivots::PivotOptions` | yes | `settings` 16 |
 | 3 | Active Field | PivotField Name | textbox | small | J T, M | missing | disabled | none (field) |
 | 4 |  | Field Settings | button | small | J T, G | `pivots::PivotFieldSettings` | yes | compose: table + settings |
 | 5 |  | Show Details | button | large | J T, D | missing | disabled |  |

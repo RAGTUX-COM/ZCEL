@@ -181,6 +181,16 @@ enum Anchor {
 const TOOLS_MENU: &str = "pivot-fields-tools";
 
 impl FieldsPane {
+    /// Whether the list has the fields by name rather than as the data
+    /// has them.
+    pub(super) const fn sorted_by_name(&self) -> bool {
+        self.sort_az
+    }
+
+    pub(super) const fn sort_by_name(&mut self, by_name: bool) {
+        self.sort_az = by_name;
+    }
+
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             focus: cx.focus_handle(),

@@ -1,22 +1,21 @@
 //! Pivot tables in the window: the PivotTable menu and the cell menu's
 //! PivotTable items (among them the layout: Report Layout, Subtotals,
-//! Grand Totals, repeated labels and blank lines), and Field Settings,
-//! which lays out one field. The PivotTable Fields pane is in
-//! `pivot_fields.rs`.
+//! Grand Totals, repeated labels and blank lines). The PivotTable Fields
+//! pane is in `pivot_fields.rs`, the dialogs in `pivot_dialogs.rs` and
+//! `pivot_settings.rs`, a report filter's list in `pivot_filter.rs`.
 
 use gpui::{
-    Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, SharedString, Stateful, Window,
-    actions, div, prelude::*, px,
+    Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, Window, actions, prelude::*,
 };
-use zcel_core::{FieldLayout, PivotLayout, PivotSubtotals};
+use zcel_core::{PivotLayout, PivotSubtotals};
 
+use super::Workbook;
 use super::document::Notice;
 use super::pivot_dialogs::{
     FieldDialogs, PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
     PivotValueSettings,
 };
 use super::pivot_fields::FieldsPane;
-use super::{Cancel, Confirm, Workbook, colors, dialog};
 use crate::state::{GridState, PivotDesign};
 
 actions!(
@@ -27,6 +26,7 @@ actions!(
         RefreshAllPivots,
         PivotFields,
         PivotFieldSettings,
+        PivotOptions,
         RemovePivot
     ]
 );
@@ -146,6 +146,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
         MenuItem::action("Fields…", PivotFields),
         MenuItem::action("Field Settings…", PivotFieldSettings),
         MenuItem::action("Value Field Settings…", PivotValueSettings),
+        MenuItem::action("PivotTable Options…", PivotOptions),
         MenuItem::separator(),
         MenuItem::action("Group…", PivotGroup),
         MenuItem::action("Ungroup", PivotUngroup),
@@ -167,22 +168,10 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
     ]
 }
 
-const DIALOG_W: f32 = 720.;
-const DIALOG_CONTEXT: &str = "PivotFields";
-/// Field Settings: how one field of a table is laid out.
-pub(super) struct FieldDialog {
-    index: usize,
-    name: String,
-    field: usize,
-    layout: FieldLayout,
-    error: Option<String>,
-}
-
 pub(super) struct PivotUi {
     /// The PivotTable Fields pane (`pivot_fields.rs`).
     pub(super) pane: FieldsPane,
-    pub(super) field_dialog: Option<FieldDialog>,
-    /// Value Field Settings, Grouping, Insert Calculated Field and Item.
+    /// The dialog that is open, if one is.
     pub(super) fields: FieldDialogs,
     pub(super) focus: FocusHandle,
 }
@@ -191,7 +180,6 @@ impl PivotUi {
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             pane: FieldsPane::new(cx),
-            field_dialog: None,
             fields: FieldDialogs::default(),
             focus: cx.focus_handle(),
         }
@@ -200,10 +188,11 @@ impl PivotUi {
 
 pub(super) fn menu() -> Menu {
     let mut items = vec![
-        MenuItem::action("Insert PivotTable", InsertPivotTable),
+        MenuItem::action("Insert PivotTable…", InsertPivotTable),
         MenuItem::action("Fields…", PivotFields),
         MenuItem::action("Field Settings…", PivotFieldSettings),
         MenuItem::action("Value Field Settings…", PivotValueSettings),
+        MenuItem::action("PivotTable Options…", PivotOptions),
         MenuItem::separator(),
         MenuItem::action("Group…", PivotGroup),
         MenuItem::action("Ungroup", PivotUngroup),
@@ -239,14 +228,11 @@ pub(super) fn key_bindings(ctx: Option<&'static str>) -> Vec<KeyBinding> {
 
 impl Workbook {
     pub(super) fn on_pivot_actions(root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, _: &InsertPivotTable, _, cx| {
-            let mut result = Ok(());
-            this.update(cx, |s| result = s.insert_pivot_table());
-            match result {
-                // A new table is arranged straight away: its fields show.
-                Ok(()) => this.show_field_list(cx),
-                Err(e) => this.pivot_notice(Err(e), cx),
-            }
+        root.on_action(cx.listener(|this, _: &InsertPivotTable, window, cx| {
+            this.open_create_pivot(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PivotOptions, window, cx| {
+            this.open_pivot_options(window, cx);
         }))
         .on_action(cx.listener(|this, _: &RefreshPivot, _, cx| {
             let mut result = Ok(0);
@@ -301,85 +287,8 @@ impl Workbook {
         self.open_field_settings_for(index, field, window, cx);
     }
 
-    /// Field Settings for field `field` of pivot table `index`.
-    pub(super) fn open_field_settings_for(
-        &mut self,
-        index: usize,
-        field: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.is_modal() || !self.state.commit() {
-            cx.notify();
-            return;
-        }
-        let Some(pivot) = self.state.book.pivot_tables().get(index) else {
-            return;
-        };
-        if pivot.fields.get(field).is_none() {
-            return;
-        }
-        self.pivots.field_dialog = Some(FieldDialog {
-            index,
-            name: pivot.name.clone(),
-            field,
-            layout: pivot.fields[field].field_layout(),
-            error: None,
-        });
-        window.focus(&self.pivots.focus, cx);
-        cx.notify();
-    }
-
-    fn close_field_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pivots.field_dialog = None;
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    fn edit_field_settings(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut FieldDialog)) {
-        if let Some(d) = &mut self.pivots.field_dialog {
-            f(d);
-            d.error = None;
-            cx.notify();
-        }
-    }
-
-    /// Shows another field of the table in Field Settings.
-    fn pick_settings_field(&mut self, field: usize, cx: &mut Context<Self>) {
-        let layout = self.pivots.field_dialog.as_ref().and_then(|d| {
-            let pivot = self.state.book.pivot_tables().get(d.index)?;
-            Some(pivot.fields.get(field)?.field_layout())
-        });
-        if let Some(layout) = layout {
-            self.edit_field_settings(cx, |d| {
-                d.field = field;
-                d.layout = layout;
-            });
-        }
-    }
-
-    fn apply_field_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.pivots.field_dialog.take() else {
-            return;
-        };
-        let mut result = Ok(());
-        self.apply(cx, |s| {
-            result = s.set_pivot_field_layout(d.index, d.field, d.layout);
-        });
-        match result {
-            Ok(()) => self.close_field_settings(window, cx),
-            Err(e) => {
-                self.pivots.field_dialog = Some(FieldDialog {
-                    error: Some(e),
-                    ..d
-                });
-                cx.notify();
-            }
-        }
-    }
-
     pub(super) fn pivot_dialog_open(&self) -> bool {
-        self.pivots.field_dialog.is_some() || self.pivots.fields.is_open()
+        self.pivots.fields.is_open()
     }
 
     pub(super) fn render_pivot_dialogs(
@@ -387,184 +296,10 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        if self.pivots.field_dialog.is_some() {
-            return self.render_field_settings(window, cx);
-        }
         if self.pivots.fields.is_open() {
             return self.render_field_dialogs(window, cx);
         }
         None
-    }
-}
-
-impl Workbook {
-    /// Field Settings: one field's subtotals, form, repeated labels, blank
-    /// lines and items with no data, as Excel's dialog has them.
-    fn render_field_settings(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
-        let still_there = self.pivots.field_dialog.as_ref().is_some_and(|d| {
-            self.state
-                .book
-                .pivot_tables()
-                .get(d.index)
-                .is_some_and(|p| p.name == d.name && d.field < p.fields.len())
-        });
-        if !still_there {
-            self.pivots.field_dialog = None;
-            return None;
-        }
-        let d = self.pivots.field_dialog.as_ref()?;
-        let pivot = &self.state.book.pivot_tables()[d.index];
-        let on_rows = pivot.rows.contains(&d.field);
-        let layout = d.layout;
-        let set = move |change: fn(&mut FieldLayout)| {
-            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-                this.edit_field_settings(cx, |d| change(&mut d.layout));
-            }
-        };
-        // The table's fields down the side and across the top, to pick.
-        let fields: Vec<Stateful<Div>> = pivot
-            .rows
-            .iter()
-            .chain(&pivot.cols)
-            .map(|f| {
-                let f = *f;
-                dialog::choice(
-                    pivot.fields[f].name.clone(),
-                    f == d.field,
-                    cx,
-                    move |this, _, cx| this.pick_settings_field(f, cx),
-                )
-            })
-            .collect();
-        let line = |label: &'static str| div().w(px(110.)).flex_none().child(label);
-        let subtotals = [
-            ("None", PivotSubtotals::Hidden),
-            ("At the top of each group", PivotSubtotals::Top),
-            ("At the bottom of each group", PivotSubtotals::Bottom),
-        ]
-        .map(|(label, s)| {
-            dialog::choice(label, layout.subtotals == s, cx, move |this, _, cx| {
-                this.edit_field_settings(cx, |d| d.layout.subtotals = s);
-            })
-        });
-        // Only a field down the side has a form; one not drawn is not made,
-        // or Tab would stop at it.
-        let forms = on_rows.then(|| {
-            dialog::group(
-                "Labels",
-                [
-                    ("Compact", PivotLayout::Compact),
-                    ("Outline", PivotLayout::Outline),
-                    ("Tabular", PivotLayout::Tabular),
-                ]
-                .map(|(label, form)| {
-                    dialog::choice(label, layout.form == form, cx, move |this, _, cx| {
-                        this.edit_field_settings(cx, |d| d.layout.form = form);
-                    })
-                }),
-            )
-        });
-        let body = div()
-            .mt_2()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(line("Field"))
-                    .child(dialog::group("Field", fields)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(line("Subtotals"))
-                    .child(dialog::group("Subtotals", subtotals)),
-            )
-            .children(forms.map(|forms| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(line("Labels"))
-                    .child(forms)
-            }))
-            .child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .children(on_rows.then(|| {
-                        dialog::checkbox(
-                            "Repeat item labels",
-                            layout.repeat_labels,
-                            cx,
-                            set(|l| l.repeat_labels ^= true),
-                        )
-                    }))
-                    .children(on_rows.then(|| {
-                        dialog::checkbox(
-                            "Blank line after each item",
-                            layout.blank_row,
-                            cx,
-                            set(|l| l.blank_row ^= true),
-                        )
-                    }))
-                    .child(dialog::checkbox(
-                        "Show items with no data",
-                        layout.show_all,
-                        cx,
-                        set(|l| l.show_all ^= true),
-                    )),
-            );
-        let buttons = dialog::buttons([
-            dialog::default_button("OK", cx, Self::apply_field_settings),
-            dialog::button("Cancel", cx, Self::close_field_settings),
-        ]);
-        let panel = dialog::panel(
-            "Field Settings",
-            DIALOG_W,
-            self.bar_height() + 24.,
-            window,
-            cx,
-        )
-        .key_context(DIALOG_CONTEXT)
-        .track_focus(&self.pivots.focus)
-        .child(
-            div()
-                .mt_1()
-                .text_color(colors::fg3())
-                .child(SharedString::from(format!(
-                    "How {} lays out {}",
-                    d.name, pivot.fields[d.field].name
-                ))),
-        )
-        .child(body)
-        .children(d.error.clone().map(|e| {
-            div()
-                .mt_1()
-                .text_color(colors::danger_fg())
-                .child(SharedString::from(e))
-        }))
-        .child(buttons)
-        .on_action(
-            cx.listener(|this, _: &Confirm, window, cx| this.apply_field_settings(window, cx)),
-        )
-        .on_action(
-            cx.listener(|this, _: &Cancel, window, cx| this.close_field_settings(window, cx)),
-        );
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .child(dialog::modal_backdrop(cx))
-                .child(panel),
-        )
     }
 }
 

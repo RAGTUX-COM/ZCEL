@@ -622,6 +622,9 @@ pub(super) enum Purpose {
     /// tab only, with super- and subscript, as Excel's dialog while a
     /// cell is edited.
     Characters,
+    /// Hand the number format's code back to Value Field Settings: the
+    /// Number tab only, as its Number Format opens it.
+    PivotValue,
 }
 
 /// The dialog, open on the selection.
@@ -1125,9 +1128,31 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Opens the dialog on its Number page alone, at `code`, for a value
+    /// field of a PivotTable; OK hands the code chosen to
+    /// [`Workbook::take_value_format`].
+    pub(super) fn open_format_for_value(
+        &mut self,
+        code: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (sheet, selection) = (self.state.sheet(), self.state.selection());
+        let mut d = FormatDialog::new(sheet, selection, CellStyle::default(), code);
+        d.purpose = Purpose::PivotValue;
+        self.format_cells.dialog = Some(d);
+        window.focus(&self.format_cells.focus, cx);
+        cx.notify();
+    }
+
     fn close_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.format_cells.dialog = None;
-        window.focus(&self.focus, cx);
+        let dialog = self.format_cells.dialog.take();
+        // Back to the dialog it was opened from, or the grid.
+        if dialog.is_some_and(|d| d.purpose == Purpose::PivotValue) {
+            window.focus(&self.pivots.focus, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -1153,6 +1178,13 @@ impl Workbook {
             self.update(cx, |s| {
                 s.format_entry_characters(&patch, script);
             });
+            return;
+        }
+        if d.purpose == Purpose::PivotValue {
+            let code = d.code.text().to_owned();
+            self.format_cells.dialog = Some(d);
+            self.close_format_cells(window, cx);
+            self.take_value_format(code, cx);
             return;
         }
         if d.purpose == Purpose::Conditional {
@@ -2241,6 +2273,7 @@ impl Workbook {
             Purpose::Selection => &Tab::ALL,
             Purpose::Conditional => &[Tab::Font, Tab::Border, Tab::Fill],
             Purpose::Characters => &[Tab::Font],
+            Purpose::PivotValue => &[Tab::Number],
         };
         let mut tabs: Vec<Stateful<Div>> = shown
             .iter()
@@ -2269,7 +2302,7 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_format_cells),
         ]);
         let title = match d.purpose {
-            Purpose::Selection | Purpose::Characters => "Format Cells",
+            Purpose::Selection | Purpose::Characters | Purpose::PivotValue => "Format Cells",
             Purpose::Conditional => "Format for the Rule",
         };
         let error = d.error.clone();

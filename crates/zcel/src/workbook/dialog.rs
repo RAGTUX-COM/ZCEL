@@ -2145,14 +2145,58 @@ mod tests {
                 ],
             ),
             ("Resize Table", vec![Act(Box::new(tables::ResizeTable))]),
-            // Last: it puts its table on a sheet of its own.
+            (
+                "PivotTable from table or range",
+                vec![Act(Box::new(pivots::InsertPivotTable))],
+            ),
+            // Last: they are on a table on a sheet of its own.
             (
                 "Value Field Settings",
                 vec![
                     Act(Box::new(pivots::InsertPivotTable)),
+                    Press("enter"),
+                    Grid(|s| {
+                        let index = s.active_pivot().unwrap();
+                        s.arrange_pivot(index, |p| {
+                            p.rows = vec![0, 1];
+                            p.data = vec![zcel_core::DataField {
+                                field: 2,
+                                name: "Sum of Cost".to_owned(),
+                                ..Default::default()
+                            }];
+                        })
+                        .unwrap();
+                    }),
                     Act(Box::new(pivot_dialogs::PivotValueSettings)),
                 ],
             ),
+            (
+                "Number Format",
+                vec![
+                    Act(Box::new(pivot_dialogs::PivotValueSettings)),
+                    Press("alt-n"),
+                ],
+            ),
+            (
+                "Field Settings",
+                vec![Act(Box::new(pivots::PivotFieldSettings))],
+            ),
+            (
+                "PivotTable Options",
+                vec![Act(Box::new(pivots::PivotOptions))],
+            ),
+            (
+                "Insert Calculated Field",
+                vec![Act(Box::new(pivot_dialogs::PivotCalculatedField))],
+            ),
+            (
+                "Insert Calculated Item",
+                vec![
+                    Grid(|s| s.select("A4".parse().unwrap(), false)),
+                    Act(Box::new(pivot_dialogs::PivotCalculatedItem)),
+                ],
+            ),
+            ("Grouping", vec![Act(Box::new(pivot_dialogs::PivotGroup))]),
         ];
         let count = dialogs.len();
         let mut opened = Vec::new();

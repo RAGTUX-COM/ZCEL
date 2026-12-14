@@ -1,20 +1,22 @@
 //! The pivot table dialogs that work on values and fields: Value Field
-//! Settings (how a value field sums up its records and how it shows
+//! Settings (how a value field is named, sums up its records and shows
 //! them, Excel's "Show Values As"), Grouping (dates by unit, numbers in
 //! ranges, items by hand, and Ungroup), Insert Calculated Field and
 //! Insert Calculated Item (each adding one, or changing or deleting one
-//! there is).
+//! there is), laid out as Excel's. What the pivot dialogs share is here:
+//! at most one is open, and its text is [`TextTarget::Pivot`]'s.
 
-use gpui::{
-    AnyElement, Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px,
-};
+use gpui::{Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px};
 use zcel_core::{
     Aggregate, BaseItem, CellValue, DateUnit, FieldKind, Grouping, ShowAs, TextBuffer,
 };
 
-use super::dialog_field::{column, row};
-use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog, widgets};
+use super::dialog_field::{self, column, heading, labelled, row};
+use super::pivot_filter::FilterDialog;
+use super::pivot_settings::{CreateDialog, OptionsDialog, SettingsDialog, function_name};
+use super::text_input::TextTarget;
+use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
+use crate::state::{ValueSettings, value_field_name};
 use crate::workbook::tokens;
 
 actions!(
@@ -28,7 +30,18 @@ actions!(
     ]
 );
 
-const DIALOG_W: f32 = 720.;
+/// Excel's Grouping dialog is 244 wide for dates and 209 for numbers,
+/// and Insert Calculated Field 466, its lists 222 by 117.
+const DATES_W: f32 = 244.;
+const NUMBERS_W: f32 = 209.;
+const ITEMS_W: f32 = 260.;
+const CALC_W: f32 = 466.;
+const CALC_LIST_W: f32 = 212.;
+const CALC_LIST_H: f32 = 117.;
+/// How far a group's controls are set in from its heading.
+const INSET: f32 = 10.;
+/// The most items the Grouping dialog lists to tick.
+const MOST_ITEMS: usize = 500;
 /// Excel's Value Field Settings is 357 wide: its list of functions 222
 /// wide and 88 high, Show values as 325 wide over two lists of 158.
 const VALUE_W: f32 = 357.;
@@ -40,20 +53,47 @@ const VALUE_PAGE_H: f32 = 175.;
 
 /// What a dialog's OK button does.
 type Press = fn(&mut Workbook, &mut Window, &mut Context<Workbook>);
+
+/// What the panel of a pivot dialog is besides its body and buttons.
+pub(super) struct PivotPanel {
+    pub(super) title: SharedString,
+    pub(super) width: f32,
+    /// Why OK was refused, shown under the body.
+    pub(super) error: Option<String>,
+    pub(super) ok: Press,
+}
 const DIALOG_CONTEXT: &str = "PivotFields";
 
-/// Value Field Settings: one value field's function and calculation.
+/// Value Field Settings: one value field's name, function, calculation
+/// and number format.
 pub(super) struct ValueDialog {
     index: usize,
     name: String,
     data: usize,
+    /// The source field's name, which the value field is named after.
+    source: String,
+    /// Custom Name.
+    text: TextBuffer,
     function: Aggregate,
     show_as: ShowAs,
     base_field: usize,
     base_item: BaseItem,
+    /// The number format it has, and the one chosen in Number Format.
+    format: String,
+    chosen: Option<String>,
     /// On the Show Values As tab.
     showing: bool,
     error: Option<String>,
+}
+
+impl ValueDialog {
+    /// Chooses `function`. A name made of the old one follows it.
+    fn summarize_by(&mut self, function: Aggregate) {
+        if self.text.text() == value_field_name(self.function, &self.source) {
+            self.text = TextBuffer::new(value_field_name(function, &self.source));
+        }
+        self.function = function;
+    }
 }
 
 /// The Grouping dialog for one field.
@@ -62,14 +102,45 @@ pub(super) struct GroupDialog {
     name: String,
     field: usize,
     kind: FieldKind,
-    /// Starting at, ending at (empty for the data's own), and by (a
-    /// number, or for dates the number of days).
+    /// Starting at, ending at, and by (a number, or for dates the number
+    /// of days).
     texts: [TextBuffer; 3],
     current: usize,
+    /// Starting at and ending at are the data's own ("Auto"), which are
+    /// `own`.
+    auto: [bool; 2],
+    own: [String; 2],
     units: [bool; 7],
     /// The field's items, and whether each goes in the group.
     picked: Vec<(String, bool)>,
     error: Option<String>,
+}
+
+impl GroupDialog {
+    /// A start or end typed over is no longer the data's own.
+    fn settle_auto(&mut self) {
+        for i in 0..2 {
+            if self.texts[i].text() != self.own[i] {
+                self.auto[i] = false;
+            }
+        }
+    }
+
+    /// Ticks or clears an Auto box; ticked, the data's own comes back.
+    fn toggle_auto(&mut self, i: usize) {
+        self.auto[i] ^= true;
+        if self.auto[i] {
+            self.texts[i] = TextBuffer::new(self.own[i].clone());
+        }
+    }
+
+    /// Whether "Number of days" counts: with Days alone chosen.
+    fn by_days(&self) -> bool {
+        DateUnit::ALL
+            .into_iter()
+            .zip(self.units)
+            .all(|(unit, on)| on == (unit == DateUnit::Days))
+    }
 }
 
 /// Insert Calculated Field, or Insert Calculated Item: a name and a
@@ -82,17 +153,20 @@ pub(super) struct CalcDialog {
     item_of: Option<usize>,
     texts: [TextBuffer; 2],
     current: usize,
-    /// What a click puts into the formula: the table's fields, or the
-    /// field's items.
+    /// What Insert Field or Insert Item puts into the formula: the
+    /// table's fields, or the field's items; and the one picked.
     fields: Vec<String>,
+    picked: usize,
     /// The calculated fields or items there are, with their formulas.
     existing: Vec<(String, String)>,
+    /// What Add or Modify last put in, which OK does not put in again.
+    added: Option<[String; 2]>,
     error: Option<String>,
 }
 
 impl CalcDialog {
     /// The calculated field or item of the name typed, if there is one
-    /// (OK then changes it, and Delete takes it away).
+    /// (Add is then Modify, and Delete takes it away).
     fn existing_named(&self) -> Option<&str> {
         let name = self.texts[0].text().trim();
         self.existing
@@ -100,34 +174,84 @@ impl CalcDialog {
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map(|(n, _)| n.as_str())
     }
+
+    fn typed(&self) -> [String; 2] {
+        [0, 1].map(|i| self.texts[i].text().to_owned())
+    }
 }
 
-/// The dialogs, at most one open.
+/// The pivot dialogs, at most one open.
 #[derive(Default)]
 pub(super) struct FieldDialogs {
     pub(super) value: Option<ValueDialog>,
     pub(super) group: Option<GroupDialog>,
     pub(super) calc: Option<CalcDialog>,
+    pub(super) create: Option<CreateDialog>,
+    pub(super) settings: Option<SettingsDialog>,
+    pub(super) options: Option<OptionsDialog>,
+    pub(super) filter: Option<FilterDialog>,
 }
 
 impl FieldDialogs {
     pub(super) fn is_open(&self) -> bool {
-        self.value.is_some() || self.group.is_some() || self.calc.is_some()
+        self.create.is_some() || self.table().is_some()
+    }
+
+    /// The table the open dialog is on, by index and name; none for
+    /// Create PivotTable.
+    fn table(&self) -> Option<(usize, &str)> {
+        let value = self.value.as_ref().map(|d| (d.index, &d.name));
+        value
+            .or_else(|| self.group.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.calc.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.settings.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.options.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.filter.as_ref().map(|d| (d.index, &d.name)))
+            .map(|(index, name)| (index, name.as_str()))
+    }
+
+    /// The place among the open dialog's fields of the one typed in.
+    fn current(&self) -> usize {
+        let group = self.group.as_ref().map(|d| d.current);
+        group
+            .or_else(|| self.calc.as_ref().map(|d| d.current))
+            .or_else(|| self.create.as_ref().map(|d| d.current))
+            .unwrap_or(0)
+    }
+
+    fn set_current(&mut self, place: usize) {
+        if let Some(d) = &mut self.group {
+            d.current = place;
+        }
+        if let Some(d) = &mut self.calc {
+            d.current = place;
+        }
+        if let Some(d) = &mut self.create {
+            d.current = place;
+        }
     }
 
     /// The text being typed into, if a dialog has one.
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
-        if let Some(d) = &mut self.group {
-            return Some(&mut d.texts[d.current]);
-        }
-        self.calc.as_mut().map(|d| &mut d.texts[d.current])
+        let group = self.group.as_mut().map(|d| &mut d.texts[d.current]);
+        group
+            .or_else(|| self.calc.as_mut().map(|d| &mut d.texts[d.current]))
+            .or_else(|| self.create.as_mut().map(|d| &mut d.texts[d.current]))
+            .or_else(|| self.value.as_mut().map(|d| &mut d.text))
+            .or_else(|| self.settings.as_mut().map(|d| &mut d.text))
+            .or_else(|| self.options.as_mut().map(|d| &mut d.text))
+            .or_else(|| self.filter.as_mut().map(|d| &mut d.search))
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
-        if let Some(d) = &self.group {
-            return Some(&d.texts[d.current]);
-        }
-        self.calc.as_ref().map(|d| &d.texts[d.current])
+        let group = self.group.as_ref().map(|d| &d.texts[d.current]);
+        group
+            .or_else(|| self.calc.as_ref().map(|d| &d.texts[d.current]))
+            .or_else(|| self.create.as_ref().map(|d| &d.texts[d.current]))
+            .or_else(|| self.value.as_ref().map(|d| &d.text))
+            .or_else(|| self.settings.as_ref().map(|d| &d.text))
+            .or_else(|| self.options.as_ref().map(|d| &d.text))
+            .or_else(|| self.filter.as_ref().map(|d| &d.search))
     }
 }
 
@@ -151,22 +275,34 @@ fn typed_number(text: &str, dates: bool) -> Result<Option<f64>, String> {
 fn group_dialog(book: &zcel_core::Book, index: usize, field: usize) -> GroupDialog {
     let pivot = &book.pivot_tables()[index];
     let kind = book.pivot_field_kind(index, field);
-    let items = pivot.fields[field].items.clone();
-    let (mut by, mut units) = match kind {
-        FieldKind::Dates => (
-            "1".to_owned(),
-            [false, false, false, false, true, true, true],
-        ),
-        _ => ("10".to_owned(), [false; 7]),
+    let dates = kind == FieldKind::Dates;
+    let shown = |n: f64| match zcel_core::format::serial_to_datetime(n) {
+        Some(d) if dates => format!("{}/{}/{}", d.month, d.day, d.year),
+        _ => zcel_core::format_general(n),
     };
-    let (mut start, mut end) = (String::new(), String::new());
-    let typed = |n: Option<f64>| {
-        n.map(|n| match zcel_core::format::serial_to_datetime(n) {
-            Some(d) if kind == FieldKind::Dates => format!("{}/{}/{}", d.month, d.day, d.year),
-            _ => zcel_core::format_general(n),
-        })
-        .unwrap_or_default()
+    let (mut least, mut most) = (f64::INFINITY, f64::NEG_INFINITY);
+    for value in book.pivot_field_values(index, field) {
+        if let CellValue::Number(n) = value {
+            (least, most) = (least.min(n), most.max(n));
+        }
+    }
+    // Dates end at the day after the last, as Excel has it.
+    let own = if least > most {
+        [String::new(), String::new()]
+    } else if dates {
+        [shown(least.floor()), shown(most.floor() + 1.)]
+    } else {
+        [shown(least), shown(most)]
     };
+    // Months for dates; for numbers the power of ten under their spread.
+    let (mut by, mut units) = if dates {
+        (1., DateUnit::ALL.map(|u| u == DateUnit::Months))
+    } else if most - least >= 1. {
+        (10f64.powf((most - least).log10().floor()), [false; 7])
+    } else {
+        (1., [false; 7])
+    };
+    let (mut start, mut end) = (None, None);
     match book.pivot_field_grouping(index, field) {
         Some(Grouping::Dates {
             units: on,
@@ -175,32 +311,37 @@ fn group_dialog(book: &zcel_core::Book, index: usize, field: usize) -> GroupDial
             days,
         }) => {
             units = DateUnit::ALL.map(|u| on.contains(&u));
-            by = zcel_core::format_general(days);
-            (start, end) = (typed(s), typed(e));
+            (start, end, by) = (s, e, days);
         }
         Some(Grouping::Numbers {
             start: s,
             end: e,
             by: b,
-        }) => {
-            by = zcel_core::format_general(b);
-            (start, end) = (typed(s), typed(e));
-        }
+        }) => (start, end, by) = (s, e, b),
         _ => {}
     }
+    let text = |typed: Option<f64>, own: &str| {
+        TextBuffer::new(typed.map_or_else(|| own.to_owned(), shown))
+    };
     GroupDialog {
         index,
         name: pivot.name.clone(),
         field,
         kind,
         texts: [
-            TextBuffer::new(start),
-            TextBuffer::new(end),
-            TextBuffer::new(by),
+            text(start, &own[0]),
+            text(end, &own[1]),
+            TextBuffer::new(zcel_core::format_general(by)),
         ],
-        current: 2,
+        current: 0,
+        auto: [start.is_none(), end.is_none()],
+        own,
         units,
-        picked: items.into_iter().map(|i| (i, false)).collect(),
+        picked: pivot.fields[field]
+            .items
+            .iter()
+            .map(|i| (i.clone(), false))
+            .collect(),
         error: None,
     }
 }
@@ -219,8 +360,14 @@ fn grouping_of(d: &GroupDialog) -> Result<Grouping, String> {
             Ok(Grouping::Items(picked))
         }
         FieldKind::Numbers | FieldKind::Dates => {
-            let start = typed_number(d.texts[0].text(), dates)?;
-            let end = typed_number(d.texts[1].text(), dates)?;
+            let typed = |i: usize| {
+                if d.auto[i] && d.texts[i].text() == d.own[i] {
+                    Ok(None)
+                } else {
+                    typed_number(d.texts[i].text(), dates)
+                }
+            };
+            let (start, end) = (typed(0)?, typed(1)?);
             let by = match d.texts[2].text().trim().parse::<f64>() {
                 Ok(n) if n > 0. => n,
                 _ => return Err("By must be a number above 0".to_owned()),
@@ -248,8 +395,6 @@ fn grouping_of(d: &GroupDialog) -> Result<Grouping, String> {
     }
 }
 
-/// A field name as a calculated field's formula writes it: quoted when
-/// it is not a plain name.
 /// A label with a rule to its right, heading a page of a dialog as
 /// Excel's do.
 fn ruled(label: Div) -> Div {
@@ -261,6 +406,60 @@ fn ruled(label: Div) -> Div {
     )
 }
 
+/// Insert Calculated Field for pivot table `index`, or Insert Calculated
+/// Item for its field `item_of`, with a name no other has.
+fn calc_dialog(book: &zcel_core::Book, index: usize, item_of: Option<usize>) -> Option<CalcDialog> {
+    let pivot = book.pivot_tables().get(index)?;
+    let (stem, names, fields, existing): (_, Vec<String>, Vec<String>, Vec<_>) = match item_of {
+        Some(field) => {
+            let items = book.pivot_field_items(index, field);
+            let existing = pivot.fields.get(field)?.calculated_items.iter();
+            let existing = existing
+                .map(|c| (c.name.clone(), format!("={}", c.formula)))
+                .collect();
+            ("Formula", items.clone(), items, existing)
+        }
+        None => (
+            "Field",
+            pivot.fields.iter().map(|f| f.name.clone()).collect(),
+            // The data's fields, and the other calculated fields.
+            pivot
+                .fields
+                .iter()
+                .filter(|f| f.database || f.formula.is_some())
+                .map(|f| f.name.clone())
+                .collect(),
+            pivot
+                .fields
+                .iter()
+                .filter_map(|f| Some((f.name.clone(), format!("={}", f.formula.as_ref()?))))
+                .collect(),
+        ),
+    };
+    let taken = |n: &str| names.iter().any(|i| i.eq_ignore_ascii_case(n));
+    let mut name = TextBuffer::new(
+        (1..)
+            .map(|n| format!("{stem}{n}"))
+            .find(|n| !taken(n))
+            .unwrap_or_default(),
+    );
+    name.select_all();
+    Some(CalcDialog {
+        index,
+        name: pivot.name.clone(),
+        item_of,
+        texts: [name, TextBuffer::new("= 0")],
+        current: 0,
+        fields,
+        picked: 0,
+        existing,
+        added: None,
+        error: None,
+    })
+}
+
+/// A field name as a calculated field's formula writes it: quoted when
+/// it is not a plain name.
 fn formula_name(name: &str) -> String {
     let plain = name.chars().all(|c| c.is_alphanumeric() || c == '_')
         && name.chars().next().is_some_and(|c| !c.is_ascii_digit());
@@ -290,7 +489,7 @@ impl Workbook {
         }))
     }
 
-    fn field_notice(&mut self, text: &str, cx: &mut Context<Self>) {
+    pub(super) fn field_notice(&mut self, text: &str, cx: &mut Context<Self>) {
         self.notice = Some(super::document::Notice::error(text.to_owned()));
         cx.notify();
     }
@@ -300,15 +499,16 @@ impl Workbook {
             cx.notify();
             return;
         }
-        let Some(index) = self.state.active_pivot() else {
+        if self.state.active_pivot().is_none() {
             self.field_notice("Select a cell in a PivotTable first", cx);
             return;
-        };
-        if self.state.book.pivot_tables()[index].data.is_empty() {
+        }
+        // The value field the active cell shows, as Excel opens on.
+        let Some((index, data)) = self.state.active_pivot_value() else {
             self.field_notice("The PivotTable has no value fields", cx);
             return;
-        }
-        self.open_value_settings_for(index, 0, window, cx);
+        };
+        self.open_value_settings_for(index, data, window, cx);
     }
 
     /// Value Field Settings for value field `data` of pivot table
@@ -330,14 +530,28 @@ impl Workbook {
         let Some(first) = pivot.data.get(data) else {
             return;
         };
+        let source = pivot
+            .fields
+            .get(first.field)
+            .map_or_else(|| first.name.clone(), |f| f.name.clone());
+        let mut text = TextBuffer::new(first.name.clone());
+        text.select_all();
         self.pivots.fields.value = Some(ValueDialog {
             index,
             name: pivot.name.clone(),
             data,
+            source,
+            text,
             function: first.function,
             show_as: first.show_as,
             base_field: first.base_field,
             base_item: first.base_item,
+            format: first
+                .num_fmt
+                .as_ref()
+                .and_then(|f| f.code.clone())
+                .unwrap_or_default(),
+            chosen: None,
             showing: false,
             error: None,
         });
@@ -400,34 +614,19 @@ impl Workbook {
             self.field_notice("Select a cell in a PivotTable first", cx);
             return;
         };
-        let pivot = &self.state.book.pivot_tables()[index];
-        let taken = |n: &str| pivot.fields.iter().any(|f| f.name.eq_ignore_ascii_case(n));
-        let fresh = (1..)
-            .map(|n| format!("Field{n}"))
-            .find(|n| !taken(n))
-            .unwrap_or_default();
-        let mut name = TextBuffer::new(fresh);
-        name.select_all();
-        self.pivots.fields.calc = Some(CalcDialog {
-            index,
-            name: pivot.name.clone(),
-            item_of: None,
-            texts: [name, TextBuffer::new("= 0")],
-            current: 0,
-            // The data's fields, and the other calculated fields.
-            fields: pivot
-                .fields
-                .iter()
-                .filter(|f| f.database || f.formula.is_some())
-                .map(|f| f.name.clone())
-                .collect(),
-            existing: pivot
-                .fields
-                .iter()
-                .filter_map(|f| Some((f.name.clone(), format!("={}", f.formula.as_ref()?))))
-                .collect(),
-            error: None,
-        });
+        self.show_calculated(index, None, window, cx);
+    }
+
+    /// Puts up Insert Calculated Field, or with `item_of` Insert
+    /// Calculated Item.
+    fn show_calculated(
+        &mut self,
+        index: usize,
+        item_of: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pivots.fields.calc = calc_dialog(&self.state.book, index, item_of);
         window.focus(&self.pivots.focus, cx);
         cx.notify();
     }
@@ -455,33 +654,10 @@ impl Workbook {
             );
             return;
         }
-        let items = book.pivot_field_items(index, field);
-        let taken = |n: &str| items.iter().any(|i| i.eq_ignore_ascii_case(n));
-        let fresh = (1..)
-            .map(|n| format!("Formula{n}"))
-            .find(|n| !taken(n))
-            .unwrap_or_default();
-        let mut name = TextBuffer::new(fresh);
-        name.select_all();
-        self.pivots.fields.calc = Some(CalcDialog {
-            index,
-            name: pivot.name.clone(),
-            item_of: Some(field),
-            texts: [name, TextBuffer::new("= 0")],
-            current: 0,
-            fields: items,
-            existing: f
-                .calculated_items
-                .iter()
-                .map(|c| (c.name.clone(), format!("={}", c.formula)))
-                .collect(),
-            error: None,
-        });
-        window.focus(&self.pivots.focus, cx);
-        cx.notify();
+        self.show_calculated(index, Some(field), window, cx);
     }
 
-    fn close_field_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_field_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pivots.fields = FieldDialogs::default();
         window.focus(&self.focus, cx);
         cx.notify();
@@ -493,12 +669,13 @@ impl Workbook {
         };
         let mut result = Ok(());
         self.apply(cx, |s| {
-            result = s.set_pivot_value_field(
-                d.index,
-                d.data,
-                d.function,
-                (d.show_as, d.base_field, d.base_item),
-            );
+            let set = ValueSettings {
+                name: d.text.text().to_owned(),
+                function: d.function,
+                show_as: (d.show_as, d.base_field, d.base_item),
+                format: d.chosen.clone(),
+            };
+            result = s.set_pivot_value(d.index, d.data, set);
         });
         match result {
             Ok(()) => self.close_field_dialogs(window, cx),
@@ -535,12 +712,24 @@ impl Workbook {
         }
     }
 
-    /// OK in Insert Calculated Field or Item: adds the field or item, or
-    /// changes the one of that name (Excel's Add and Modify).
+    /// OK in Insert Calculated Field or Item: what Add does, unless Add
+    /// did it already, and the dialog closes.
     fn apply_calculated_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let calc = self.pivots.fields.calc.as_ref();
+        let done = calc.is_some_and(|d| d.added.as_ref() == Some(&d.typed()));
+        if done || self.put_calculated(cx) {
+            self.close_field_dialogs(window, cx);
+        }
+    }
+
+    /// Adds the calculated field or item typed, or changes the one of
+    /// that name (Excel's Add and Modify), the dialog staying open. Says
+    /// whether it could.
+    fn put_calculated(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(d) = self.pivots.fields.calc.as_ref() else {
-            return;
+            return false;
         };
+        let typed = d.typed();
         let (index, item_of, name, formula) = (
             d.index,
             d.item_of,
@@ -568,20 +757,39 @@ impl Workbook {
                 (None, None) => s.add_pivot_calculated_field(index, &name, &formula),
             };
         });
-        match result {
-            Ok(()) => self.close_field_dialogs(window, cx),
-            Err(e) => {
-                if let Some(d) = &mut self.pivots.fields.calc {
-                    d.error = Some(e);
-                }
-                cx.notify();
-            }
+        self.calculated_done(result, Some(typed), cx)
+    }
+
+    /// After Add, Modify or Delete: the lists have the table's fields or
+    /// items as they are now, and `kept` (or a fresh name) is typed. Why
+    /// it could not be done is shown instead. Says whether it was.
+    fn calculated_done(
+        &mut self,
+        result: Result<(), String>,
+        kept: Option<[String; 2]>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        cx.notify();
+        let Some(d) = &mut self.pivots.fields.calc else {
+            return false;
+        };
+        if let Err(e) = result {
+            d.error = Some(e);
+            return false;
         }
+        if let Some(mut now) = calc_dialog(&self.state.book, d.index, d.item_of) {
+            if let Some([name, formula]) = kept {
+                now.added = Some([name.clone(), formula.clone()]);
+                now.texts = [TextBuffer::new(name), TextBuffer::new(formula)];
+            }
+            *d = now;
+        }
+        true
     }
 
     /// Delete in Insert Calculated Field or Item: takes away the one of
     /// the name typed.
-    fn delete_calculated(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn delete_calculated(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = self.pivots.fields.calc.as_ref() else {
             return;
         };
@@ -605,15 +813,7 @@ impl Workbook {
                 }
             };
         });
-        match result {
-            Ok(()) => self.close_field_dialogs(window, cx),
-            Err(e) => {
-                if let Some(d) = &mut self.pivots.fields.calc {
-                    d.error = Some(e);
-                }
-                cx.notify();
-            }
-        }
+        self.calculated_done(result, None, cx);
     }
 
     fn edit_value(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ValueDialog)) {
@@ -640,229 +840,133 @@ impl Workbook {
         }
     }
 
-    /// A text field of a pivot dialog: typed into when `current`, else
-    /// its text, a click away from being typed into.
-    fn pivot_text_field(
+    /// A text field of a pivot dialog, named `name`, at `place` among the
+    /// dialog's fields.
+    #[track_caller]
+    pub(super) fn pivot_text(
         &self,
-        label: &str,
-        text: &str,
-        current: bool,
+        name: &str,
+        text: &TextBuffer,
+        place: usize,
         window: &Window,
         cx: &mut Context<Self>,
-        pick: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
-        let pick = std::rc::Rc::new(pick);
-        let enter = pick.clone();
-        let field = dialog::field(
-            div(),
-            label,
-            text,
+        self.dialog_field(
+            TextTarget::Pivot,
+            name,
+            text.text(),
+            self.pivots.fields.current() == place,
             false,
-            current,
+            window,
             cx,
-            move |this, w, cx| {
-                enter(this, w, cx);
+            move |this, _, cx| {
+                this.pivots.fields.set_current(place);
+                cx.notify();
             },
         )
-        .flex_1()
-        .h(px(LINE_H + 2.))
-        .px_1()
-        .flex()
-        .items_center()
-        .overflow_hidden()
-        .bg(colors::bg1())
-        .border_1()
-        .cursor_text();
-        if current {
-            field
-                .border_color(colors::stroke_focus())
-                .child(self.text_view(Surface::Field(TextTarget::Pivot), LINE_H, window, cx))
-        } else {
-            field
-                .border_color(colors::stroke1())
-                .child(SharedString::from(text.to_owned()))
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        pick(this, window, cx);
-                    }),
-                )
-        }
     }
 
-    /// The open one of these dialogs, drawn.
+    /// A pivot dialog's panel over the window: `body` over `buttons`.
+    pub(super) fn pivot_panel(
+        &self,
+        panel: PivotPanel,
+        body: Div,
+        buttons: Div,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let ok = panel.ok;
+        let top = self.bar_height() + 24.;
+        let el = dialog::panel(panel.title, panel.width, top, window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.pivots.focus)
+            .child(body)
+            .children(dialog_field::error_line(panel.error.as_deref()))
+            .child(buttons)
+            .on_action(cx.listener(move |this, _: &Confirm, window, cx| ok(this, window, cx)))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_field_dialogs(window, cx);
+            }));
+        let el = self.text_keys(el, TextTarget::Pivot, cx);
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(dialog::modal_backdrop(cx))
+            .child(el)
+    }
+
+    /// The open pivot dialog, drawn.
     pub(super) fn render_field_dialogs(
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         // The table may have gone (an undo in another window).
-        let open = |index: usize, name: &str| {
-            self.state
-                .book
-                .pivot_tables()
-                .get(index)
-                .is_some_and(|p| p.name == name)
-        };
-        let fields = &self.pivots.fields;
-        let still_there = fields
-            .value
-            .as_ref()
-            .map(|d| open(d.index, &d.name))
-            .or_else(|| fields.group.as_ref().map(|d| open(d.index, &d.name)))
-            .or_else(|| fields.calc.as_ref().map(|d| open(d.index, &d.name)))?;
-        if !still_there {
+        let gone = self.pivots.fields.table().is_some_and(|(index, name)| {
+            let tables = self.state.book.pivot_tables();
+            tables.get(index).is_none_or(|p| p.name != name)
+        });
+        if gone {
             self.pivots.fields = FieldDialogs::default();
             return None;
         }
-        let (title, body, ok): (SharedString, Div, Press) = if self.pivots.fields.value.is_some() {
-            (
-                "Value Field Settings".into(),
-                self.value_body(cx)?,
-                Self::apply_value_settings,
-            )
-        } else if self.pivots.fields.group.is_some() {
-            (
-                "Grouping".into(),
-                self.group_body(window, cx)?,
-                Self::apply_group,
-            )
+        if let Some(d) = &mut self.pivots.fields.group {
+            d.settle_auto();
+        }
+        let d = &self.pivots.fields;
+        if d.create.is_some() {
+            self.create_panel(window, cx)
+        } else if d.settings.is_some() {
+            self.settings_panel(window, cx)
+        } else if d.options.is_some() {
+            self.options_panel(window, cx)
+        } else if d.filter.is_some() {
+            self.filter_panel(window, cx)
+        } else if d.value.is_some() {
+            self.value_panel(window, cx)
+        } else if d.group.is_some() {
+            self.group_panel(window, cx)
         } else {
-            let d = self.pivots.fields.calc.as_ref()?;
-            let pivot = self.state.book.pivot_tables().get(d.index)?;
-            let title = match d.item_of.and_then(|f| pivot.fields.get(f)) {
-                Some(f) => format!(
-                    "Insert Calculated Item in \u{201c}{}\u{201d}",
-                    f.shown_name()
-                ),
-                None => "Insert Calculated Field".to_owned(),
-            };
-            (
-                title.into(),
-                self.calc_body(window, cx)?,
-                Self::apply_calculated_field,
-            )
-        };
-        let error = self
-            .pivots
-            .fields
-            .value
-            .as_ref()
-            .and_then(|d| d.error.clone())
-            .or_else(|| {
-                self.pivots
-                    .fields
-                    .group
-                    .as_ref()
-                    .and_then(|d| d.error.clone())
-            })
-            .or_else(|| {
-                self.pivots
-                    .fields
-                    .calc
-                    .as_ref()
-                    .and_then(|d| d.error.clone())
-            });
-        // Insert Calculated Field and Item change or delete the one named.
-        let named = self
-            .pivots
-            .fields
-            .calc
-            .as_ref()
-            .is_some_and(|d| d.existing_named().is_some());
-        let delete = named.then(|| dialog::button("Delete", cx, Self::delete_calculated));
-        let buttons = dialog::buttons(delete.into_iter().chain([
-            dialog::default_button(if named { "Modify" } else { "OK" }, cx, ok),
-            dialog::button("Cancel", cx, Self::close_field_dialogs),
-        ]));
-        let width = if self.pivots.fields.value.is_some() {
-            VALUE_W
-        } else {
-            DIALOG_W
-        };
-        let panel = dialog::panel(title.clone(), width, self.bar_height() + 24., window, cx)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.pivots.focus)
-            .child(body)
-            .children(error.map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::danger_fg())
-                    .child(SharedString::from(e))
-            }))
-            .child(buttons)
-            .on_action(cx.listener(move |this, _: &Confirm, window, cx| ok(this, window, cx)))
-            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                this.close_field_dialogs(window, cx);
-            }));
-        let panel = if self.pivots.fields.value.is_some() {
-            panel
-        } else {
-            self.text_keys(panel, TextTarget::Pivot, cx)
-        };
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .child(dialog::modal_backdrop(cx))
-                .child(panel),
-        )
+            self.calc_panel(window, cx)
+        }
     }
 
-    /// Excel's Value Field Settings: the field's Source Name, the tabs
-    /// Summarize Values By, with the list of functions, and Show Values
-    /// As, with the calculation over the lists of its base field and base
-    /// item. A PivotTable of several value fields has a box that says
-    /// which one the dialog is on, where Excel opens on the one selected.
-    fn value_body(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// Number Format, which opens Format Cells on its Number page.
+    fn choose_value_format(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(d) = &self.pivots.fields.value {
+            let code = d.chosen.clone().unwrap_or_else(|| d.format.clone());
+            self.open_format_for_value(&code, window, cx);
+        }
+    }
+
+    /// The number format chosen there, which OK gives the value field.
+    pub(super) fn take_value_format(&mut self, code: String, cx: &mut Context<Self>) {
+        self.edit_value(cx, |d| {
+            if code != d.format {
+                d.chosen = Some(code);
+            }
+        });
+    }
+
+    /// Excel's Value Field Settings: the field's Source Name and Custom
+    /// Name, the tabs Summarize Values By, with the list of functions,
+    /// and Show Values As, with the calculation over the lists of its
+    /// base field and base item, and Number Format.
+    fn value_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.pivots.fields.value.as_ref()?;
         let pivot = self.state.book.pivot_tables().get(d.index)?;
-        let data = pivot.data.get(d.data)?;
-        let source = pivot
-            .fields
-            .get(data.field)
-            .map_or_else(|| data.name.clone(), |f| f.name.clone());
-        let line = |label: Div, value: AnyElement| {
-            row()
-                .items_center()
-                .child(label.w(px(80.)).flex_none())
-                .child(value)
-        };
-        let mut head = column().gap_1().child(line(
-            div().child("Source Name:"),
-            div().child(SharedString::from(source)).into_any_element(),
-        ));
-        if pivot.data.len() > 1 {
-            let names: Vec<SharedString> =
-                pivot.data.iter().map(|f| f.name.clone().into()).collect();
-            let picks: Vec<_> = pivot
-                .data
-                .iter()
-                .map(|f| (f.function, f.show_as, f.base_field, f.base_item))
-                .collect();
-            let label = dialog::label("&Value field:");
-            let which = widgets::combo(
-                "Value field",
-                &names,
-                Some(d.data),
-                &[],
-                VALUE_W - 80. - 2. * tokens::SPACE_12,
-                cx,
-                move |this, at, _, cx| {
-                    let Some(pick) = picks.get(at).copied() else {
-                        return;
-                    };
-                    this.edit_value(cx, |d| {
-                        d.data = at;
-                        (d.function, d.show_as, d.base_field, d.base_item) = pick;
-                    });
-                },
-            );
-            head = head.child(line(label, which.into_any_element()));
-        }
+        let label = dialog::label("&Custom Name:");
+        let text = self.pivot_text("Custom Name", &d.text, 0, window, cx);
+        let head = column()
+            .gap_1()
+            .child(
+                row()
+                    .child(labelled(div().child("Source Name:"), 78.))
+                    .child(SharedString::from(d.source.clone())),
+            )
+            .child(row().child(labelled(label, 78.)).child(text.flex_1()));
         let tabs =
             [("Summarize Values By", false), ("Show Values As", true)].map(|(name, show)| {
                 widgets::tab(name, d.showing == show, cx, move |this, _, cx| {
@@ -875,17 +979,17 @@ impl Workbook {
         } else {
             let label = dialog::label("&Summarize value field by");
             let rows = Aggregate::ALL.into_iter().enumerate().map(|(i, a)| {
-                // Excel's name for it here; "Count" twice would be two
-                // rows of one name.
-                let name = if a == Aggregate::CountNumbers {
-                    "Count Numbers"
-                } else {
-                    a.label()
-                };
                 let chosen = d.function == a;
-                widgets::row(i, name, chosen, chosen, cx, move |this, _, cx| {
-                    this.edit_value(cx, |d| d.function = a);
-                })
+                widgets::row(
+                    i,
+                    function_name(a),
+                    chosen,
+                    false,
+                    cx,
+                    move |this, _, cx| {
+                        this.edit_value(cx, |d| d.summarize_by(a));
+                    },
+                )
             });
             let list = widgets::list_box("Summarize value field by", VALUE_LIST_H)
                 .w(px(FUNCTIONS_W))
@@ -899,13 +1003,28 @@ impl Workbook {
                 )
                 .child(list)
         };
-        Some(
-            column().gap_2().child(head).child(
-                column()
-                    .child(strip)
-                    .child(widgets::page().h(px(VALUE_PAGE_H)).p_2p5().child(page)),
-            ),
-        )
+        let body = column().gap_2().child(head).child(
+            column()
+                .child(strip)
+                .child(widgets::page().h(px(VALUE_PAGE_H)).p_2p5().child(page)),
+        );
+        let format = dialog::button("&Number Format", cx, Self::choose_value_format);
+        let buttons = div()
+            .flex()
+            .items_end()
+            .justify_between()
+            .child(format)
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::apply_value_settings),
+                dialog::button("Cancel", cx, Self::close_field_dialogs),
+            ]));
+        let frame = PivotPanel {
+            title: "Value Field Settings".into(),
+            width: VALUE_W,
+            error: d.error.clone(),
+            ok: Self::apply_value_settings,
+        };
+        Some(self.pivot_panel(frame, body, buttons, window, cx))
     }
 
     /// The Show Values As tab: the calculation, and the base field and
@@ -944,7 +1063,7 @@ impl Workbook {
                 .filter(|(_, f)| f.formula.is_none())
                 .map(|(i, f)| {
                     let chosen = d.base_field == i;
-                    widgets::row(i, f.name.clone(), chosen, chosen, cx, move |this, _, cx| {
+                    widgets::row(i, f.name.clone(), chosen, false, cx, move |this, _, cx| {
                         this.edit_value(cx, |d| {
                             d.base_field = i;
                             d.base_item = BaseItem::Previous;
@@ -981,7 +1100,7 @@ impl Workbook {
             .chain(named);
             let rows = all.enumerate().map(|(i, (name, item))| {
                 let chosen = d.base_item == item;
-                widgets::row(i, name, chosen, chosen, cx, move |this, _, cx| {
+                widgets::row(i, name, chosen, false, cx, move |this, _, cx| {
                     this.edit_value(cx, |d| d.base_item = item);
                 })
             });
@@ -995,217 +1114,271 @@ impl Workbook {
         )
     }
 
-    fn group_body(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    /// Excel's Grouping dialog for dates or numbers; for a field of
+    /// anything else, zcel's list of its items to tick.
+    fn group_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.pivots.fields.group.as_ref()?;
-        let pivot = self.state.book.pivot_tables().get(d.index)?;
-        let line = |label: &'static str| div().w(px(110.)).flex_none().child(label);
-        let field_name = pivot.fields.get(d.field)?.name.clone();
-        let kinds = [
-            ("Dates", FieldKind::Dates),
-            ("Numbers in ranges", FieldKind::Numbers),
-            ("Selected items", FieldKind::Items),
-        ]
-        .map(|(label, kind)| {
-            dialog::choice(label, d.kind == kind, cx, move |this, _, cx| {
-                this.edit_group(cx, |d| d.kind = kind);
-            })
-        });
-        let mut body = div()
-            .mt_2()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .text_color(colors::fg3())
-                    .child(SharedString::from(format!("How {field_name} is grouped"))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(line("Group"))
-                    .child(dialog::group("Group", kinds)),
-            );
-        if d.kind == FieldKind::Items {
-            let items: Vec<Stateful<Div>> = d
-                .picked
-                .iter()
-                .enumerate()
-                .take(60)
-                .map(|(i, (item, on))| {
-                    dialog::checkbox(item.clone(), *on, cx, move |this, _, cx| {
-                        this.edit_group(cx, |d| d.picked[i].1 ^= true);
-                    })
-                })
-                .collect();
-            return Some(
-                body.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(line("Items to group"))
-                        .children(items),
-                ),
-            );
-        }
-        let labels = [
-            "Starting at",
-            "Ending at",
-            if d.kind == FieldKind::Dates {
-                "Number of days"
-            } else {
-                "By"
-            },
-        ];
-        for (i, label) in labels.into_iter().enumerate() {
-            let text = d.texts[i].text().to_owned();
-            let field = self.pivot_text_field(
-                label,
-                &text,
-                d.current == i,
-                window,
-                cx,
-                move |this, _, cx| {
-                    this.edit_group(cx, |d| d.current = i);
-                },
-            );
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(line(label))
-                    .child(field)
-                    .children((i < 2).then(|| {
-                        div()
-                            .text_color(colors::fg3())
-                            .child("empty for the data\u{2019}s own")
-                    })),
-            );
-        }
-        if d.kind == FieldKind::Dates {
-            let units: Vec<Stateful<Div>> = DateUnit::ALL
-                .into_iter()
-                .enumerate()
-                .map(|(i, unit)| {
-                    dialog::checkbox(unit.label(), d.units[i], cx, move |this, _, cx| {
-                        this.edit_group(cx, |d| d.units[i] ^= true);
-                    })
-                })
-                .collect();
-            body = body.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_3()
-                    .child(line("By"))
-                    .children(units),
-            );
-        }
-        Some(body)
+        let (width, body) = match d.kind {
+            FieldKind::Items => (ITEMS_W, group_items(d, cx)),
+            FieldKind::Dates => (DATES_W, self.group_dates(d, window, cx)),
+            FieldKind::Numbers => {
+                let ends = self.group_ends(d, window, cx);
+                let label = dialog::label("&By:");
+                let by = self.pivot_text("By", &d.texts[2], 2, window, cx);
+                let by = row()
+                    .pl(px(INSET))
+                    .child(labelled(label.pl(px(17.)), 80.))
+                    .child(by.flex_1());
+                (NUMBERS_W, ends.child(by))
+            }
+        };
+        let frame = PivotPanel {
+            title: "Grouping".into(),
+            width,
+            error: d.error.clone(),
+            ok: Self::apply_group,
+        };
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::apply_group),
+            dialog::button("Cancel", cx, Self::close_field_dialogs),
+        ]);
+        Some(self.pivot_panel(frame, body, buttons, window, cx))
     }
 
-    fn calc_body(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
-        let d = self.pivots.fields.calc.as_ref()?;
-        let line = |label: &'static str| div().w(px(110.)).flex_none().child(label);
-        let mut body = div().mt_2().flex().flex_col().gap_2();
-        for (i, label) in ["Name", "Formula"].into_iter().enumerate() {
-            let text = d.texts[i].text().to_owned();
-            let field = self.pivot_text_field(
-                label,
-                &text,
-                d.current == i,
+    /// Where the groups start and end, each the data's own while ticked.
+    fn group_ends(&self, d: &GroupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let ends = [
+            ("&Starting at:", "Starting at"),
+            ("&Ending at:", "Ending at"),
+        ];
+        let mut lines = Vec::new();
+        for (i, (label, name)) in ends.into_iter().enumerate() {
+            let auto = dialog::checkbox(label, d.auto[i], cx, move |this, _, cx| {
+                this.edit_group(cx, |d| d.toggle_auto(i));
+            });
+            let text = self.pivot_text(name, &d.texts[i], i, window, cx);
+            lines.push(
+                row()
+                    .pl(px(INSET))
+                    .child(div().w(px(80.)).flex_none().child(auto))
+                    .child(text.flex_1()),
+            );
+        }
+        column().gap_1().child(heading("Auto")).children(lines)
+    }
+
+    fn group_dates(&self, d: &GroupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let ends = self.group_ends(d, window, cx);
+        let units: Vec<_> = DateUnit::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(i, unit)| {
+                dialog::checkbox(unit.label(), d.units[i], cx, move |this, _, cx| {
+                    this.edit_group(cx, |d| d.units[i] ^= true);
+                })
+            })
+            .collect();
+        let units = controls::list_box(dialog::list("By"))
+            .px_1()
+            .children(units);
+        let text = d.texts[2].text();
+        let (label, days) = if d.by_days() {
+            let label = dialog::label("&Number of days:");
+            let days = self.dialog_spin(
+                TextTarget::Pivot,
+                "Number of days",
+                text,
+                d.current == 2,
+                dialog_field::SPIN_W,
                 window,
                 cx,
-                move |this, _, cx| {
-                    this.edit_calc(cx, |d| d.current = i);
+                |this, _, cx| this.edit_group(cx, |d| d.current = 2),
+                |this, up, _, cx| {
+                    this.edit_group(cx, |d| {
+                        let days = d.texts[2].text().trim().parse::<f64>().unwrap_or(1.);
+                        let days = if up { days + 1. } else { days - 1. };
+                        d.texts[2] = TextBuffer::new(days.clamp(1., 32_767.).to_string());
+                    });
                 },
             );
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(line(label))
-                    .child(field),
-            );
-        }
-        // One there is, clicked, is put in to be changed or deleted.
-        let existing: Vec<Stateful<Div>> = d
-            .existing
-            .iter()
-            .map(|(name, formula)| {
-                let chosen = d.existing_named() == Some(name.as_str());
-                let (name, formula) = (name.clone(), formula.clone());
-                dialog::choice(name.clone(), chosen, cx, move |this, _, cx| {
-                    let (name, formula) = (name.clone(), formula.clone());
-                    this.edit_calc(cx, |d| {
-                        d.texts = [TextBuffer::new(name), TextBuffer::new(formula)];
-                        d.current = 1;
-                    });
-                })
-            })
-            .collect();
-        if !existing.is_empty() {
-            let label = if d.item_of.is_some() {
-                "Items there are"
-            } else {
-                "Fields there are"
-            };
-            body = body.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .child(line(label))
-                    .child(dialog::group(label, existing).flex_1().flex_wrap()),
-            );
-        }
-        // A field clicked goes into the formula where it is being typed.
-        let fields: Vec<Stateful<Div>> = d
-            .fields
-            .iter()
-            .map(|name| {
-                let written = formula_name(name);
-                dialog::choice(name.clone(), false, cx, move |this, _, cx| {
-                    let written = written.clone();
-                    this.edit_calc(cx, |d| {
-                        d.current = 1;
-                        d.texts[1].insert(&written);
-                    });
-                })
-            })
-            .take(60)
-            .collect();
-        let (insert, note) = if d.item_of.is_some() {
-            (
-                "Insert item",
-                "The item is worked out at each cell from the items it names, and the totals take it in, as in Excel.",
-            )
+            (label, days)
         } else {
-            (
-                "Insert field",
-                "The formula works on the sums of the fields it names, as in Excel.",
-            )
+            let label = widgets::disabled_label("&Number of days:");
+            let days = widgets::disabled_spin("Number of days", text, dialog_field::SPIN_W);
+            (label, days)
         };
-        Some(
-            body.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .child(line(insert))
-                    .children(fields),
-            )
-            .child(div().text_color(colors::fg3()).child(note)),
-        )
+        ends.child(heading("By"))
+            .child(div().pl(px(INSET)).child(units))
+            .child(row().justify_end().child(label).child(days))
     }
+
+    /// Excel's Insert Calculated Field and Item: the name and formula,
+    /// with Add (Modify on one there is) and Delete beside them, over the
+    /// fields and items to put into the formula.
+    fn calc_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let d = self.pivots.fields.calc.as_ref()?;
+        let pivot = self.state.book.pivot_tables().get(d.index)?;
+        let of = match d.item_of {
+            Some(field) => Some(pivot.fields.get(field)?.shown_name().to_owned()),
+            None => None,
+        };
+        let named = d.existing_named().is_some();
+        let name_label = dialog::label("&Name:");
+        let name = self.pivot_text("Name", &d.texts[0], 0, window, cx);
+        let add = if named { "Modif&y" } else { "&Add" };
+        let add = dialog::button(add, cx, |this, _, cx| {
+            this.put_calculated(cx);
+        });
+        let formula_label = dialog::label("For&mula:");
+        let formula = self.pivot_text("Formula", &d.texts[1], 1, window, cx);
+        let delete = if named {
+            dialog::button("&Delete", cx, Self::delete_calculated)
+        } else {
+            dialog::disabled_button("&Delete")
+        };
+        let line = |label: Div, field: Stateful<Div>, button: Stateful<Div>| {
+            row()
+                .child(labelled(label, 44.))
+                .child(field.flex_1())
+                .child(button.w(px(controls::BUTTON_W)).flex_none())
+        };
+        let mut body = column()
+            .gap_2()
+            .child(line(name_label, name, add))
+            .child(line(formula_label, formula, delete));
+        // Excel drops these from the name's field.
+        if !d.existing.is_empty() {
+            let names: Vec<SharedString> =
+                d.existing.iter().map(|(n, _)| n.clone().into()).collect();
+            let at = d
+                .existing_named()
+                .and_then(|n| d.existing.iter().position(|(e, _)| e == n));
+            let label = dialog::label("E&xisting:");
+            let list = widgets::combo(
+                "Existing",
+                &names,
+                at,
+                &[],
+                CALC_LIST_W,
+                cx,
+                |this, at, _, cx| {
+                    this.edit_calc(cx, |d| {
+                        if let Some((name, formula)) = d.existing.get(at).cloned() {
+                            d.texts = [TextBuffer::new(name), TextBuffer::new(formula)];
+                            d.current = 1;
+                        }
+                    });
+                },
+            );
+            body = body.child(row().child(labelled(label, 44.)).child(list));
+        }
+        let list = |label: Div, list: Stateful<Div>, button: Stateful<Div>| {
+            column()
+                .gap_1()
+                .w(px(CALC_LIST_W))
+                .child(label)
+                .child(list)
+                .child(div().flex().justify_end().child(button))
+        };
+        let lists = if let Some(of) = &of {
+            // A calculated item takes the items of its own field alone.
+            let field = div()
+                .px_1()
+                .text_color(colors::fg_disabled())
+                .child(SharedString::from(of.clone()));
+            let own = list(
+                widgets::disabled_label("&Fields:"),
+                widgets::list_box("Fields", CALC_LIST_H).child(field),
+                dialog::disabled_button("Ins&ert Field"),
+            );
+            let label = dialog::label("&Items:");
+            let items = calc_names("Items", d, cx);
+            let button = dialog::button("Inser&t Item", cx, Self::insert_calculated_name);
+            row()
+                .justify_between()
+                .child(own)
+                .child(list(label, items, button))
+        } else {
+            let label = dialog::label("&Fields:");
+            let fields = calc_names("Fields", d, cx);
+            let button = dialog::button("Ins&ert Field", cx, Self::insert_calculated_name);
+            row().child(list(label, fields, button))
+        };
+        let body = body
+            .child(div().h(px(tokens::STROKE_THIN)).bg(colors::stroke1()))
+            .child(lists);
+        let frame = PivotPanel {
+            title: match &of {
+                Some(of) => format!("Insert Calculated Item in \"{of}\"").into(),
+                None => "Insert Calculated Field".into(),
+            },
+            width: CALC_W,
+            error: d.error.clone(),
+            ok: Self::apply_calculated_field,
+        };
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::apply_calculated_field),
+            dialog::button("Close", cx, Self::close_field_dialogs),
+        ]);
+        Some(self.pivot_panel(frame, body, buttons, window, cx))
+    }
+
+    /// Insert Field or Insert Item: the one picked goes into the formula
+    /// where it is being typed.
+    fn insert_calculated_name(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.edit_calc(cx, |d| {
+            if let Some(name) = d.fields.get(d.picked) {
+                let written = formula_name(name);
+                d.current = 1;
+                // The formula a new one starts with gives way to a name.
+                if d.texts[1].text() == "= 0" {
+                    d.texts[1] = TextBuffer::new("= ");
+                }
+                d.texts[1].insert(&written);
+            }
+        });
+    }
+}
+
+/// The list named `label` of what can go into a calculated field's or
+/// item's formula.
+fn calc_names(label: &'static str, d: &CalcDialog, cx: &mut Context<Workbook>) -> Stateful<Div> {
+    let list = widgets::list_box(label, CALC_LIST_H);
+    let rows: Vec<_> = d
+        .fields
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let on = i == d.picked;
+            widgets::row(i, name.clone(), on, false, cx, move |this, _, cx| {
+                this.edit_calc(cx, |d| d.picked = i);
+            })
+        })
+        .collect();
+    list.children(rows)
+}
+
+/// A field's items to tick, which go in one group: where Excel says
+/// "Cannot group that selection."
+fn group_items(d: &GroupDialog, cx: &mut Context<Workbook>) -> Div {
+    let label = dialog::label("&Items to group:");
+    let items: Vec<_> = d
+        .picked
+        .iter()
+        .take(MOST_ITEMS)
+        .enumerate()
+        .map(|(i, (item, on))| {
+            dialog::checkbox(item.clone(), *on, cx, move |this, _, cx| {
+                this.edit_group(cx, |d| d.picked[i].1 ^= true);
+            })
+        })
+        .collect();
+    let list = controls::list_box(dialog::list("Items to group"))
+        .max_h(px(220.))
+        .px_1()
+        .overflow_y_scroll()
+        .children(items);
+    column().gap_1().child(label).child(list)
 }
 
 #[cfg(test)]
@@ -1450,8 +1623,10 @@ mod tests {
             name: "P".to_owned(),
             field: 0,
             kind,
+            auto: texts.map(str::is_empty)[..2].try_into().unwrap(),
             texts: texts.map(TextBuffer::new),
             current: 0,
+            own: [String::new(), String::new()],
             units,
             picked: vec![("Apples".to_owned(), true), ("Figs".to_owned(), false)],
             error: None,
@@ -1496,6 +1671,8 @@ mod tests {
             texts: [TextBuffer::new(name), TextBuffer::new("=Apples*2")],
             current: 1,
             fields: vec!["Apples".to_owned(), "Big Figs".to_owned()],
+            picked: 0,
+            added: None,
             existing: vec![("Orchard".to_owned(), "=Product[Apples]".to_owned())],
             error: None,
         };

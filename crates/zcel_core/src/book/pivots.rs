@@ -909,6 +909,32 @@ impl PivotTable {
         None
     }
 
+    /// The cells above the table that show what each of its filters lets
+    /// through, each with its field.
+    pub fn filter_cells(&self) -> Vec<(CellRef, usize)> {
+        let (start, rows) = (self.range.start, self.page_rows);
+        // As last laid out: a filter not yet worked out has no cell.
+        if rows as usize != self.filters.len() || start.row < rows + 1 {
+            return Vec::new();
+        }
+        self.filters
+            .iter()
+            .enumerate()
+            .map(|(k, (field, _))| {
+                let row = start.row - rows - 1 + k as u32;
+                (CellRef::new(row, start.col + 1), *field)
+            })
+            .collect()
+    }
+
+    /// Whether the filter on `field` keeps any item out.
+    pub fn filters_out(&self, field: usize) -> bool {
+        self.filters
+            .iter()
+            .any(|(f, item)| *f == field && item.is_some())
+            || self.fields.get(field).is_some_and(|f| !f.hidden.is_empty())
+    }
+
     /// This table with the layout of `other`: its form, subtotals,
     /// repeated labels, blank lines, grand totals and the items its
     /// filters let through.
@@ -1460,7 +1486,17 @@ impl Book {
     /// The sheet and cells a pivot table's records are read from, the
     /// header row first.
     pub(super) fn pivot_source(&self, pivot: &PivotTable) -> Option<(SheetId, CellRange)> {
-        if let Some(name) = &pivot.source.name {
+        self.pivot_source_cells(&pivot.source, pivot.sheet)
+    }
+
+    /// The sheet and cells `source` names, for a pivot table on `on`: a
+    /// table's or a defined name's, or the range it gives.
+    pub fn pivot_source_cells(
+        &self,
+        source: &PivotSource,
+        on: SheetId,
+    ) -> Option<(SheetId, CellRange)> {
+        if let Some(name) = &source.name {
             if let Some(table) = self
                 .tables
                 .iter()
@@ -1468,13 +1504,13 @@ impl Book {
             {
                 return Some((table.sheet, table.range));
             }
-            return self.name_target(pivot.sheet, name);
+            return self.name_target(on, name);
         }
-        let sheet = match &pivot.source.sheet {
+        let sheet = match &source.sheet {
             Some(name) => self.sheet_by_name(name)?,
-            None => pivot.sheet,
+            None => on,
         };
-        Some((sheet, pivot.source.range?))
+        Some((sheet, source.range?))
     }
 
     /// What a pivot table shows, worked out from its source as it is now.

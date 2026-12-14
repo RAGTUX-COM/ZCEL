@@ -4,12 +4,47 @@
 //! are shown, and taking it away, each as one undoable step.
 
 use zcel_core::{
-    Aggregate, BaseItem, CellRange, CellRef, CellValue, DataField, FieldLayout, Grouping, PivotDim,
-    PivotField, PivotLayout, PivotLine, PivotSnapshot, PivotSource, PivotSubtotals, PivotTable,
-    ShowAs,
+    Aggregate, BaseItem, CellRange, CellRef, FieldLayout, Grouping, PivotDim, PivotField,
+    PivotLayout, PivotLine, PivotNumFmt, PivotSnapshot, PivotSource, PivotSubtotals, PivotTable,
+    SheetId, ShowAs,
 };
 
 use super::{Change, GridState};
+
+/// What Value Field Settings sets a value field to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValueSettings {
+    pub name: String,
+    pub function: Aggregate,
+    /// The calculation, its base field and its base item.
+    pub show_as: (ShowAs, usize, BaseItem),
+    /// The code of the number format chosen, if one was.
+    pub format: Option<String>,
+}
+
+/// What Excel calls a value field of `source` summed up by `function`,
+/// until it is given a name of its own: "Sum of Amount".
+pub fn value_field_name(function: Aggregate, source: &str) -> String {
+    format!("{} of {source}", function.label())
+}
+
+/// What a report filter lets through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilterChoice {
+    All,
+    One(String),
+    /// Every item but these ("Select Multiple Items").
+    Several {
+        hidden: Vec<String>,
+    },
+}
+
+/// A name of a pivot table: a field's, or a value field's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PivotName {
+    Field(usize),
+    Value(usize),
+}
 
 /// A change to how a pivot table is laid out, as Excel's PivotTable
 /// Design tab offers them.
@@ -122,89 +157,187 @@ impl GridState {
         self.refresh_pivots((0..self.book.pivot_tables().len()).collect())
     }
 
-    /// Makes a pivot table of the selected data (or the block of data
-    /// around the active cell) on a new sheet: its first column of text
-    /// down the side and its first column of numbers summed. One
-    /// undoable step, which leaves the new table selected.
-    pub fn insert_pivot_table(&mut self) -> Result<(), String> {
-        if !self.commit() {
-            return Ok(());
-        }
-        let source = if self.selection_is_cell() {
+    /// What Create PivotTable proposes: the table at the active cell by
+    /// name, or the cells selected (one cell stands for the block of data
+    /// around it). Nothing where there is no data.
+    pub fn pivot_source_text(&self) -> String {
+        let range = if self.selection_is_cell() {
+            if let Some(table) = self.active_table() {
+                return table.name.clone();
+            }
             self.data_region()
         } else {
             Some(self.selection())
-        }
-        .filter(|r| r.rows() >= 2)
-        .ok_or("Select the data to summarise, with its row of headings, first")?;
-        let source_sheet = self.sheet;
-        let header = |col: u32| {
-            self.book
-                .display(source_sheet, CellRef::new(source.start.row, col))
-                .unwrap_or_default()
         };
-        let fields: Vec<PivotField> = (source.start.col..=source.end.col)
+        range.map_or_else(String::new, |r| self.written_range(self.sheet, r))
+    }
+
+    /// `range` as a dialog writes it: `Sheet1!$A$1:$E$8`.
+    fn written_range(&self, sheet: SheetId, range: CellRange) -> String {
+        format!(
+            "{}!{}",
+            zcel_core::formula::quote_sheet_name(self.book.sheet_name(sheet)),
+            zcel_core::print::absolute_range(range)
+        )
+    }
+
+    /// Where Create PivotTable proposes an existing worksheet's table:
+    /// the active cell.
+    pub fn pivot_place_text(&self) -> String {
+        self.written_range(self.sheet, CellRange::single(self.active))
+    }
+
+    /// The sheet and cells `text` names, with or without its sheet.
+    fn range_named(&self, text: &str) -> Option<(SheetId, CellRange)> {
+        let text = text.trim().trim_start_matches('=').trim();
+        let (sheet, range) = match zcel_core::print::sheet_prefix(text) {
+            Some((name, rest)) => (self.book.sheet_by_name(&name)?, rest),
+            None => (self.sheet, text),
+        };
+        Some((sheet, zcel_core::print::parse_range(range)?))
+    }
+
+    /// Makes a pivot table with no fields on it yet, as Excel does, of
+    /// the data `source` names: a range, a table or a defined name. It
+    /// goes to the cell `place` names, or with none to a new sheet before
+    /// the one shown. One undoable step, which leaves the new table
+    /// selected.
+    pub fn create_pivot_table(&mut self, source: &str, place: Option<&str>) -> Result<(), String> {
+        self.make_pivot_table(source, place, |_| ())
+    }
+
+    /// [`Self::create_pivot_table`], the new table laid out by `arrange`.
+    fn make_pivot_table(
+        &mut self,
+        source: &str,
+        place: Option<&str>,
+        arrange: impl FnOnce(&mut PivotTable),
+    ) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        const BAD: &str = "Data source reference is not valid.";
+        let range = self.range_named(source);
+        let source = match range {
+            Some((sheet, range)) => PivotSource {
+                sheet: Some(self.book.sheet_name(sheet).to_owned()),
+                range: Some(range),
+                name: None,
+            },
+            None => PivotSource {
+                sheet: None,
+                range: None,
+                name: Some(source.trim().trim_start_matches('=').to_owned()),
+            },
+        };
+        let (data_sheet, data) = self
+            .book
+            .pivot_source_cells(&source, self.sheet)
+            .ok_or(BAD)?;
+        if data.rows() < 2 {
+            return Err("This command requires at least two rows of source data.".to_owned());
+        }
+        let fields: Vec<PivotField> = (data.start.col..=data.end.col)
             .map(|col| PivotField {
-                name: header(col),
+                name: self
+                    .book
+                    .display(data_sheet, CellRef::new(data.start.row, col))
+                    .unwrap_or_default(),
                 subtotal: true,
                 ..PivotField::default()
             })
             .collect();
-        if let Some(blank) = fields.iter().position(|f| f.name.trim().is_empty()) {
-            return Err(format!(
-                "Every column of the data needs a heading; the {} one has none",
-                ordinal(blank + 1)
-            ));
+        if fields.iter().any(|f| f.name.trim().is_empty()) {
+            return Err(
+                "The PivotTable field name is not valid. To create a PivotTable report, you must \
+                 use data that is organized as a list with labeled columns."
+                    .to_owned(),
+            );
         }
-        // What the first record holds says which columns are numbers.
-        let numeric = |col: u32| {
-            matches!(
-                self.book
-                    .get(source_sheet, CellRef::new(source.start.row + 1, col)),
-                Some(CellValue::Number(_))
-            )
+        let place = match place {
+            Some(text) => {
+                let (sheet, range) = self
+                    .range_named(text)
+                    .ok_or("The location of the PivotTable is not a cell.")?;
+                if self.book.active_protection(sheet).is_some() {
+                    return Err("The sheet the PivotTable goes to is protected.".to_owned());
+                }
+                Some((sheet, range.start))
+            }
+            None => None,
         };
-        let cols: Vec<u32> = (source.start.col..=source.end.col).collect();
-        let row_field = cols.iter().position(|c| !numeric(*c)).unwrap_or(0);
-        let data_field = cols
-            .iter()
-            .position(|c| numeric(*c))
-            .filter(|f| *f != row_field)
-            .ok_or("The data has no column of numbers to sum")?;
-        let source_name = self.book.sheet_name(source_sheet).to_owned();
 
         let snapshot = self.book.pivot_snapshot();
         let undo_len = self.undo.len();
-        self.add_sheet();
-        if self.undo.len() == undo_len {
-            return Err("A sheet for the PivotTable could not be added".to_owned());
-        }
-        let mut pivot =
-            PivotTable::new(self.book.fresh_pivot_name(), self.sheet, CellRef::new(2, 0));
-        pivot.source = PivotSource {
-            sheet: Some(source_name),
-            range: Some(source),
-            name: None,
+        let from = self.sheet;
+        let (sheet, at) = match place {
+            Some(place) => place,
+            None => {
+                self.add_sheet();
+                if self.undo.len() == undo_len {
+                    return Err("A sheet for the PivotTable could not be added".to_owned());
+                }
+                // Excel puts it before the sheet it was made from.
+                if let Some(at) = self.book.sheet_ids().iter().position(|s| *s == from) {
+                    self.book.move_sheet(self.sheet, at);
+                }
+                (self.sheet, CellRef::new(2, 0))
+            }
         };
-        pivot.data = vec![DataField {
-            field: data_field,
-            name: format!("Sum of {}", fields[data_field].name),
-            function: Aggregate::Sum,
-            num_fmt: None,
-            ..Default::default()
-        }];
-        pivot.rows = vec![row_field];
+        let mut pivot = PivotTable::new(self.book.fresh_pivot_name(), sheet, at);
+        pivot.source = source;
         pivot.fields = fields;
+        arrange(&mut pivot);
         let index = self.book.add_pivot_table(pivot);
-        let edits = self.book.refresh_pivot(index).map_err(|e| {
-            // The sheet goes with the table that could not be made.
-            self.book.restore_pivots(snapshot.clone());
-            self.undo();
-            e.to_string()
-        })?;
+        let edits = match self.book.refresh_pivot(index) {
+            Ok(edits) => edits,
+            Err(e) => {
+                self.book.restore_pivots(snapshot);
+                if place.is_none() {
+                    // The sheet goes with the table that could not be made.
+                    self.undo();
+                }
+                return Err(e.to_string());
+            }
+        };
+        self.switch_sheet(sheet);
         self.record_pivots(snapshot, edits, undo_len);
-        self.select(CellRef::new(2, 0), false);
+        self.select(at, false);
         Ok(())
+    }
+
+    /// A pivot table of the selected data (or the block around the active
+    /// cell) on a new sheet, its first column of text on the rows and its
+    /// first of numbers summed, for the tests that need one laid out.
+    #[cfg(test)]
+    pub fn insert_pivot_table(&mut self) -> Result<(), String> {
+        let source = self.pivot_source_text();
+        use zcel_core::{CellValue, DataField};
+        let numeric: Vec<bool> = match self.range_named(&source) {
+            Some((sheet, r)) => (r.start.col..=r.end.col)
+                .map(|col| {
+                    matches!(
+                        self.book.get(sheet, CellRef::new(r.start.row + 1, col)),
+                        Some(CellValue::Number(_))
+                    )
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let row = numeric.iter().position(|n| !n).unwrap_or(0);
+        let value = numeric.iter().enumerate().position(|(i, n)| *n && i != row);
+        self.make_pivot_table(&source, None, |p| {
+            p.rows = vec![row];
+            p.data = value
+                .map(|field| DataField {
+                    field,
+                    name: format!("Sum of {}", p.fields[field].name),
+                    function: Aggregate::Sum,
+                    ..Default::default()
+                })
+                .into_iter()
+                .collect();
+        })
     }
 
     /// Rearranges the pivot table `index` with `change` and works it out
@@ -471,16 +604,61 @@ impl GridState {
         })
     }
 
-    /// Sets value field `data` of pivot table `index` as Value Field
-    /// Settings does: how it sums up its records, and how it shows them,
-    /// by the base field and item where that needs them. A field named
-    /// for its function ("Sum of Amount") is named for the new one.
-    pub fn set_pivot_value_field(
+    /// The value field the active cell shows a value of, by table and by
+    /// place among its value fields; elsewhere in the table, its first.
+    pub fn active_pivot_value(&self) -> Option<(usize, usize)> {
+        let index = self.active_pivot()?;
+        let pivot = &self.book.pivot_tables()[index];
+        if pivot.data.is_empty() {
+            return None;
+        }
+        let start = pivot.range.start;
+        let body = zcel_core::formula::PivotBody {
+            lines: &pivot.lines,
+            columns: &pivot.columns,
+            line_keys: &pivot.line_keys,
+            column_keys: &pivot.column_keys,
+        };
+        let line = self.active.row.checked_sub(start.row + pivot.header_rows);
+        let column = self.active.col.checked_sub(start.col + pivot.label_cols);
+        let at = line.zip(column).and_then(|(l, c)| {
+            zcel_core::formula::pivot_data_at(pivot, &body, l as usize, c as usize)
+        });
+        Some((index, at.unwrap_or(0)))
+    }
+
+    /// Why `name` cannot be what pivot table `index` calls a field, when
+    /// another of its fields has that name already (`but` is the place
+    /// among them of the one being named).
+    fn pivot_name_taken(&self, index: usize, name: &str, but: PivotName) -> Result<(), String> {
+        let pivot = &self.book.pivot_tables()[index];
+        if name.trim().is_empty() {
+            return Err("The PivotTable field name is not valid.".to_owned());
+        }
+        let same = |other: &str| other.trim().eq_ignore_ascii_case(name.trim());
+        let field =
+            pivot.fields.iter().enumerate().any(|(i, f)| {
+                but != PivotName::Field(i) && (same(f.shown_name()) || same(&f.name))
+            });
+        let value = pivot
+            .data
+            .iter()
+            .enumerate()
+            .any(|(i, d)| but != PivotName::Value(i) && same(&d.name));
+        if field || value {
+            return Err("PivotTable field name already exists.".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Sets a value field up as Value Field Settings has it: its name,
+    /// how it sums up and shows its records, and the number format they
+    /// show in, in one step.
+    pub fn set_pivot_value(
         &mut self,
         index: usize,
         data: usize,
-        function: Aggregate,
-        show_as: (ShowAs, usize, BaseItem),
+        set: ValueSettings,
     ) -> Result<(), String> {
         let pivot = self
             .book
@@ -488,23 +666,91 @@ impl GridState {
             .get(index)
             .ok_or("There is no such PivotTable")?;
         let field = pivot.data.get(data).ok_or("There is no such value field")?;
-        let source = pivot
-            .fields
-            .get(field.field)
-            .map(|f| f.name.clone())
-            .unwrap_or_default();
-        if show_as.0.needs_field() && pivot.fields.get(show_as.1).is_none() {
+        if set.show_as.0.needs_field() && pivot.fields.get(set.show_as.1).is_none() {
             return Err("Pick the base field".to_owned());
         }
-        let named_for = |a: Aggregate| format!("{} of {source}", a.label());
-        let renamed = (field.name == named_for(field.function)).then(|| named_for(function));
+        let name = set.name.trim().to_owned();
+        if name != field.name {
+            self.pivot_name_taken(index, &name, PivotName::Value(data))?;
+        }
         self.arrange_pivot(index, |p| {
             let d = &mut p.data[data];
-            d.function = function;
-            if let Some(name) = renamed {
-                d.name = name;
+            d.function = set.function;
+            d.name = name;
+            let (show_as, base_field, base_item) = set.show_as;
+            d.set_show_as(show_as, base_field, base_item);
+            if let Some(code) = set.format {
+                let general = code.trim().is_empty() || code.eq_ignore_ascii_case("general");
+                // The file's own id for the code is found when it is saved.
+                d.num_fmt = (!general).then(|| PivotNumFmt {
+                    id: 164,
+                    code: Some(code),
+                });
             }
-            d.set_show_as(show_as.0, show_as.1, show_as.2);
+        })
+    }
+
+    /// Lets through filter field `field` of pivot table `index` what
+    /// `choice` says, as one undoable step.
+    pub fn set_pivot_filter(
+        &mut self,
+        index: usize,
+        field: usize,
+        choice: FilterChoice,
+    ) -> Result<(), String> {
+        let listed = self
+            .book
+            .pivot_tables()
+            .get(index)
+            .is_some_and(|p| p.filters.iter().any(|(f, _)| *f == field));
+        if !listed {
+            return Err("There is no such report filter".to_owned());
+        }
+        self.arrange_pivot(index, |p| {
+            let (item, multiple, hidden) = match choice {
+                FilterChoice::All => (None, false, Vec::new()),
+                FilterChoice::One(item) => (Some(item), false, Vec::new()),
+                FilterChoice::Several { hidden } => (None, true, hidden),
+            };
+            if let Some(filter) = p.filters.iter_mut().find(|(f, _)| *f == field) {
+                filter.1 = item;
+            }
+            let f = &mut p.fields[field];
+            (f.multiple, f.hidden) = (multiple, hidden);
+        })
+    }
+
+    /// PivotTable Options: the table's name and its grand totals, in one
+    /// step.
+    pub fn set_pivot_options(
+        &mut self,
+        index: usize,
+        name: &str,
+        (rows, cols): (bool, bool),
+    ) -> Result<(), String> {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err("PivotTable report name is not valid.".to_owned());
+        }
+        let tables = self.book.pivot_tables();
+        let sheet = tables
+            .get(index)
+            .ok_or("There is no such PivotTable")?
+            .sheet;
+        // A sheet's tables each have a name of their own, as in Excel.
+        let taken = tables
+            .iter()
+            .enumerate()
+            .any(|(i, p)| i != index && p.sheet == sheet && p.name.eq_ignore_ascii_case(&name));
+        if taken {
+            return Err(
+                "A PivotTable report with that name already exists on the destination sheet."
+                    .to_owned(),
+            );
+        }
+        self.arrange_pivot(index, |p| {
+            p.name = name;
+            (p.row_grand_totals, p.col_grand_totals) = (rows, cols);
         })
     }
 
@@ -568,6 +814,7 @@ impl GridState {
         &mut self,
         index: usize,
         field: usize,
+        name: Option<&str>,
         layout: FieldLayout,
     ) -> Result<(), String> {
         if self
@@ -578,7 +825,19 @@ impl GridState {
         {
             return Err("There is no such PivotTable field".to_owned());
         }
-        self.arrange_pivot(index, |p| p.fields[field].set_field_layout(layout))
+        let name = name.map(str::trim);
+        if let Some(name) = name
+            && name != self.book.pivot_tables()[index].fields[field].shown_name()
+        {
+            self.pivot_name_taken(index, name, PivotName::Field(field))?;
+        }
+        self.arrange_pivot(index, |p| {
+            let f = &mut p.fields[field];
+            if let Some(name) = name {
+                f.caption = (name != f.name).then(|| name.to_owned());
+            }
+            f.set_field_layout(layout);
+        })
     }
 
     /// Whether the pivot table at the active cell is laid out as `design`
@@ -631,19 +890,10 @@ impl GridState {
     }
 }
 
-fn ordinal(n: usize) -> String {
-    match n {
-        1 => "first".to_owned(),
-        2 => "second".to_owned(),
-        3 => "third".to_owned(),
-        n => format!("{n}th"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::{Book, DateUnit, PivotLayout};
+    use zcel_core::{Book, DataField, DateUnit, PivotLayout};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -892,7 +1142,7 @@ mod tests {
             repeat_labels: true,
             show_all: false,
         };
-        state.set_pivot_field_layout(0, 0, layout).unwrap();
+        state.set_pivot_field_layout(0, 0, None, layout).unwrap();
         let pivot = &state.book.pivot_tables()[0];
         assert_eq!(pivot.fields[0].field_layout(), layout);
         assert_eq!(
@@ -918,6 +1168,7 @@ mod tests {
             .set_pivot_field_layout(
                 0,
                 1,
+                None,
                 FieldLayout {
                     show_all: true,
                     ..state.book.pivot_tables()[0].fields[1].field_layout()
@@ -930,7 +1181,7 @@ mod tests {
         assert_eq!(column(&state, 'B', 8..=9), ["Apples", ""]);
         state.undo();
         assert_eq!(shown(&state, "A5"), "Apples");
-        assert!(state.set_pivot_field_layout(0, 9, layout).is_err());
+        assert!(state.set_pivot_field_layout(0, 9, None, layout).is_err());
     }
 
     #[test]
@@ -1141,36 +1392,64 @@ mod tests {
         let mut state = sales();
         // Amount as a share of the grand total, then as it was.
         state
-            .set_pivot_value_field(
+            .set_pivot_value(
                 0,
                 0,
-                Aggregate::Sum,
-                (ShowAs::PercentOfTotal, 0, BaseItem::default()),
+                ValueSettings {
+                    name: "Sum of Amount".to_owned(),
+                    function: Aggregate::Sum,
+                    show_as: (ShowAs::PercentOfTotal, 0, BaseItem::default()),
+                    format: None,
+                },
             )
             .unwrap();
         assert_eq!(shown(&state, "B4"), "85.71%");
         assert_eq!(column(&state, 'B', 9..=9), ["100.00%"]);
         // Counting renames the field; a base field must be there.
         state
-            .set_pivot_value_field(
+            .set_pivot_value(
                 0,
                 0,
-                Aggregate::Count,
-                (ShowAs::Normal, 0, BaseItem::default()),
+                ValueSettings {
+                    name: "Count of Amount".to_owned(),
+                    function: Aggregate::Count,
+                    show_as: (ShowAs::Normal, 0, BaseItem::default()),
+                    format: None,
+                },
             )
             .unwrap();
         assert_eq!(shown(&state, "B3"), "Count of Amount");
         assert_eq!(shown(&state, "B4"), "2");
         assert!(
             state
-                .set_pivot_value_field(
+                .set_pivot_value(
                     0,
                     0,
-                    Aggregate::Sum,
-                    (ShowAs::RunningTotal, 9, BaseItem::default())
+                    ValueSettings {
+                        name: "Sum of Amount".to_owned(),
+                        function: Aggregate::Sum,
+                        show_as: (ShowAs::RunningTotal, 9, BaseItem::default()),
+                        format: None,
+                    },
                 )
                 .is_err()
         );
+        // A name of its own and a number format; a name taken is refused.
+        let named = |name: &str| ValueSettings {
+            name: name.to_owned(),
+            function: Aggregate::Sum,
+            show_as: (ShowAs::Normal, 0, BaseItem::default()),
+            format: Some("0.00".to_owned()),
+        };
+        for taken in ["Region", "amount", " "] {
+            let refused = state.set_pivot_value(0, 0, named(taken)).unwrap_err();
+            assert!(refused.starts_with("PivotTable field name") || refused.contains("not valid"));
+        }
+        state.set_pivot_value(0, 0, named("Takings")).unwrap();
+        assert_eq!(shown(&state, "B3"), "Takings");
+        assert_eq!(shown(&state, "B4"), "30.00");
+        state.undo();
+        assert_eq!(shown(&state, "B3"), "Count of Amount");
         state.undo();
         assert_eq!(shown(&state, "B4"), "85.71%");
         state.undo();
@@ -1277,19 +1556,173 @@ mod tests {
     }
 
     #[test]
-    fn data_without_headings_or_numbers_is_refused() {
+    fn create_takes_a_range_a_table_or_a_name_and_makes_an_empty_table() {
         let mut state = state();
-        state.select(at("A1"), false);
-        state.type_text("");
-        state.commit();
-        state.select(at("A1"), false);
-        state.select(at("C4"), true);
-        let refused = state.insert_pivot_table().unwrap_err();
-        assert!(refused.contains("first"), "{refused}");
-        assert_eq!(state.book.sheet_count(), 1);
-        state.select(at("A2"), false);
-        state.select(at("A4"), true);
-        assert!(state.insert_pivot_table().unwrap_err().contains("numbers"));
+        let data = state.sheet();
+        // One cell of the data stands for its block.
+        state.select(at("B2"), false);
+        let source = state.pivot_source_text();
+        assert_eq!(source, "Sheet1!$A$1:$C$4");
+        state.create_pivot_table(&source, None).unwrap();
+        // On a sheet of its own, before the data's, with no fields yet.
+        assert_ne!(state.sheet(), data);
+        assert_eq!(state.book.sheet_ids()[0], state.sheet());
+        assert_eq!(state.active_pivot(), Some(0));
+        let pivot = &state.book.pivot_tables()[0];
+        assert!(pivot.has_no_fields());
+        assert_eq!(pivot.fields.len(), 3);
+        assert_eq!(pivot.range, CellRange::new(at("A3"), at("C20")));
+        // One step back, and forth.
+        state.undo();
+        assert_eq!((state.book.sheet_count(), state.sheet()), (1, data));
         assert!(state.book.pivot_tables().is_empty());
+        state.redo();
+        assert_eq!(state.book.pivot_tables().len(), 1);
+        assert_ne!(state.book.sheet_ids()[0], data);
+        state.undo();
+
+        // Beside the data, from a cell with none around it.
+        state.select(at("H3"), false);
+        assert_eq!(state.pivot_source_text(), "");
+        assert_eq!(state.pivot_place_text(), "Sheet1!$H$3");
+        let place = state.pivot_place_text();
+        state.create_pivot_table(" =a1:c4", Some(&place)).unwrap();
+        assert_eq!(state.book.sheet_count(), 1);
+        assert_eq!(state.book.pivot_tables()[0].range.start, at("H3"));
+        state.undo();
+        assert!(state.book.pivot_tables().is_empty());
+
+        // The table at the active cell goes by its name.
+        state.select(at("B2"), false);
+        let range = CellRange::new(at("A1"), at("C4"));
+        state.insert_table(range, true).unwrap();
+        let name = state.pivot_source_text();
+        assert_eq!(name, state.active_table().unwrap().name);
+        state.create_pivot_table(&name, None).unwrap();
+        assert_eq!(
+            state.book.pivot_tables()[0].source.name.as_deref(),
+            Some(name.as_str())
+        );
+    }
+
+    #[test]
+    fn create_refuses_what_is_no_list_and_changes_nothing() {
+        let mut state = state();
+        for (source, place, why) in [
+            ("", None, "Data source reference"),
+            ("NoSuchName", None, "Data source reference"),
+            ("Nowhere!A1:B4", None, "Data source reference"),
+            ("A1:C1", None, "two rows"),
+            ("A1:D4", None, "field name is not valid"),
+            ("A1:C4", Some("what"), "location"),
+            ("A1:C4", Some("B2"), "overwrite"),
+        ] {
+            let refused = state.create_pivot_table(source, place).unwrap_err();
+            assert!(refused.contains(why), "{source}: {refused}");
+            assert_eq!(state.book.sheet_count(), 1);
+            assert!(state.book.pivot_tables().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_field_is_renamed_a_filter_chosen_and_the_options_set_a_step_each() {
+        let mut state = sales();
+        let layout = state.book.pivot_tables()[0].fields[0].field_layout();
+        // A name of its own; another field's, or a value field's, is not.
+        for taken in ["Product", "Sum of Amount", ""] {
+            let refused = state.set_pivot_field_layout(0, 0, Some(taken), layout);
+            assert!(refused.is_err(), "{taken}");
+        }
+        state
+            .set_pivot_field_layout(0, 0, Some("Area"), layout)
+            .unwrap();
+        let field = &state.book.pivot_tables()[0].fields[0];
+        assert_eq!(
+            (field.name.as_str(), field.shown_name()),
+            ("Region", "Area")
+        );
+        state
+            .set_pivot_field_layout(0, 0, Some("Region"), layout)
+            .unwrap();
+        assert_eq!(state.book.pivot_tables()[0].fields[0].caption, None);
+        state.undo();
+
+        // Its region a report filter: one item, several, and all.
+        state
+            .arrange_pivot(0, |p| {
+                p.rows = vec![1];
+                p.filters = vec![(0, None)];
+            })
+            .unwrap();
+        let pivot = &state.book.pivot_tables()[0];
+        assert_eq!(pivot.filter_cells(), [(at("B1"), 0)]);
+        assert_eq!(shown(&state, "A1"), "Area");
+        let total = |state: &GridState| {
+            let end = state.book.pivot_tables()[0].range.end;
+            state.book.display(state.sheet(), end).unwrap()
+        };
+        assert_eq!(total(&state), "35");
+        for (choice, cell, sum) in [
+            (FilterChoice::One("North".into()), "North", "30"),
+            (
+                FilterChoice::Several {
+                    hidden: vec!["North".into()],
+                },
+                "South",
+                "5",
+            ),
+            (FilterChoice::All, "(All)", "35"),
+        ] {
+            let out = choice != FilterChoice::All;
+            state.set_pivot_filter(0, 0, choice).unwrap();
+            assert_eq!(
+                (shown(&state, "B1").as_str(), total(&state).as_str()),
+                (cell, sum)
+            );
+            assert_eq!(state.book.pivot_tables()[0].filters_out(0), out);
+        }
+        state.undo();
+        assert_eq!(total(&state), "5");
+        assert!(state.set_pivot_filter(0, 1, FilterChoice::All).is_err());
+
+        // PivotTable Options: the name and the grand totals together.
+        assert!(state.set_pivot_options(0, " ", (true, true)).is_err());
+        state
+            .set_pivot_options(0, "Takings", (true, false))
+            .unwrap();
+        let pivot = &state.book.pivot_tables()[0];
+        assert_eq!(pivot.name, "Takings");
+        assert!(pivot.row_grand_totals && !pivot.col_grand_totals);
+        state.undo();
+        assert_eq!(state.book.pivot_tables()[0].name, "PivotTable1");
+    }
+
+    #[test]
+    fn the_value_field_of_the_active_cell_is_found() {
+        let mut state = sales();
+        state
+            .arrange_pivot(0, |p| {
+                let mut count = p.data[0].clone();
+                count.name = "Count of Amount".to_owned();
+                count.function = Aggregate::Count;
+                p.data.push(count);
+            })
+            .unwrap();
+        for (cell, data) in [("A4", 0), ("B4", 0), ("C4", 1), ("C9", 1), ("B9", 0)] {
+            state.select(at(cell), false);
+            assert_eq!(state.active_pivot_value(), Some((0, data)), "{cell}");
+        }
+        // Down the rows, where a total has a line for each.
+        state
+            .arrange_pivot(0, |p| {
+                p.data_on_rows = true;
+                p.rows = vec![0];
+            })
+            .unwrap();
+        let end = state.book.pivot_tables()[0].range.end;
+        for (row, data) in [(end.row - 1, 0), (end.row, 1)] {
+            state.select(CellRef::new(row, end.col), false);
+            assert_eq!(state.active_pivot_value(), Some((0, data)), "row {row}");
+        }
     }
 }

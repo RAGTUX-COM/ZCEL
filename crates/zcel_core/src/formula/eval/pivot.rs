@@ -274,6 +274,41 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"\""))
 }
 
+/// The value field, by its place among the table's, whose values the
+/// cell at `line` and `column` of a table's body shows.
+pub fn pivot_data_at(
+    pivot: &PivotTable,
+    body: &PivotBody,
+    line: usize,
+    column: usize,
+) -> Option<usize> {
+    let (rows, cols) = (pivot.row_dims(), pivot.col_dims());
+    let (line_key, column_key) = (body.line_keys.get(line)?, body.column_keys.get(column)?);
+    let named = [(&rows, line_key), (&cols, column_key)]
+        .into_iter()
+        .flat_map(|(dims, key)| dims.iter().zip(key))
+        .filter(|(dim, _)| **dim == PivotDim::Values)
+        .find_map(|(_, item)| item.parse::<usize>().ok());
+    // A total where the value fields are a level inside what it totals:
+    // the nth of the lines that sum the same.
+    let nth_total = |kinds: &[PivotLine], keys: &[Vec<String>], dims: &[PivotDim], at: usize| {
+        let total = matches!(
+            kinds.get(at)?,
+            PivotLine::Grand | PivotLine::Subtotal { .. }
+        );
+        (dims.contains(&PivotDim::Values) && total).then(|| {
+            (0..at)
+                .filter(|&i| kinds[i] == kinds[at] && keys[i] == keys[at])
+                .count()
+        })
+    };
+    let data = named
+        .or_else(|| nth_total(body.lines, body.line_keys, &rows, line))
+        .or_else(|| nth_total(body.columns, body.column_keys, &cols, column))
+        .unwrap_or(0);
+    (data < pivot.data.len()).then_some(data)
+}
+
 /// The formula, without its `=`, that Excel writes when the value at
 /// `line` and `column` of a table's body is picked while a formula is
 /// typed: `GETPIVOTDATA("Amount",$A$3,"Region","East")`, the table named
@@ -295,41 +330,21 @@ pub fn pivot_data_formula(
     {
         return None;
     }
-    let mut data = None;
     let mut pairs = String::new();
     for (dims, key) in [(&rows, line_key), (&cols, column_key)] {
         for (dim, item) in dims.iter().zip(key) {
-            match dim {
-                PivotDim::Values => data = item.parse::<usize>().ok(),
-                PivotDim::Field(f) => {
-                    let field = pivot.fields.get(*f)?;
-                    // A number is written bare, as Excel writes it.
-                    let item = match item.parse::<f64>() {
-                        Ok(n) if crate::format_general(n) == *item => item.clone(),
-                        _ => quoted(item),
-                    };
-                    pairs.push_str(&format!(",{},{item}", quoted(&field.name)));
-                }
+            if let PivotDim::Field(f) = dim {
+                let field = pivot.fields.get(*f)?;
+                // A number is written bare, as Excel writes it.
+                let item = match item.parse::<f64>() {
+                    Ok(n) if crate::format_general(n) == *item => item.clone(),
+                    _ => quoted(item),
+                };
+                pairs.push_str(&format!(",{},{item}", quoted(&field.name)));
             }
         }
     }
-    // A total where the value fields are a level inside what it totals:
-    // the nth of the lines that sum the same.
-    let nth_total = |kinds: &[PivotLine], keys: &[Vec<String>], dims: &[PivotDim], at: usize| {
-        let total = matches!(
-            kinds.get(at)?,
-            PivotLine::Grand | PivotLine::Subtotal { .. }
-        );
-        (dims.contains(&PivotDim::Values) && total).then(|| {
-            (0..at)
-                .filter(|&i| kinds[i] == kinds[at] && keys[i] == keys[at])
-                .count()
-        })
-    };
-    let data = data
-        .or_else(|| nth_total(body.lines, body.line_keys, &rows, line))
-        .or_else(|| nth_total(body.columns, body.column_keys, &cols, column))
-        .unwrap_or(0);
+    let data = pivot_data_at(pivot, body, line, column)?;
     let field = pivot.data.get(data)?;
     // The source column's name where that names this value field, else
     // what the table calls it.

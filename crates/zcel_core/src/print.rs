@@ -419,7 +419,7 @@ pub fn parse_ranges(text: &str, on_sheet: impl Fn(&str) -> bool) -> Option<Vec<C
 
 /// A range part with its sheet name split off: `'My sheet'!$A$1` gives
 /// `My sheet` and `$A$1`.
-fn sheet_prefix(part: &str) -> Option<(String, &str)> {
+pub fn sheet_prefix(part: &str) -> Option<(String, &str)> {
     if let Some(rest) = part.strip_prefix('\'') {
         let mut name = String::new();
         let mut chars = rest.char_indices().peekable();

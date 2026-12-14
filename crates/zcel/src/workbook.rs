@@ -281,6 +281,8 @@ mod options;
 mod panes;
 mod pivot_dialogs;
 mod pivot_fields;
+mod pivot_filter;
+mod pivot_settings;
 mod pivots;
 mod plain;
 mod preview;
@@ -2061,7 +2063,8 @@ impl Workbook {
                     .children(cells)
                     .children(spills)
                     .children(self.border_lines(row, &cols))
-                    .children(self.filter_buttons(row, &cols, cx)),
+                    .children(self.filter_buttons(row, &cols, cx))
+                    .children(self.pivot_filter_buttons(row, &cols, cx)),
             );
         }
 
@@ -3271,6 +3274,10 @@ impl Workbook {
         entering(over, "motion: paste_special", DIALOG, || {
             dialog::scope(|| self.render_paste_special(window, cx))
         });
+        // Before Format Cells, which its Number Format opens over it.
+        entering(over, "motion: pivot_dialogs", DIALOG, || {
+            dialog::scope(|| self.render_pivot_dialogs(window, cx))
+        });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))
         });
@@ -3282,9 +3289,6 @@ impl Workbook {
         });
         entering(over, "motion: sort_dialog", DIALOG, || {
             dialog::scope(|| self.render_sort_dialog(window, cx))
-        });
-        entering(over, "motion: pivot_dialogs", DIALOG, || {
-            dialog::scope(|| self.render_pivot_dialogs(window, cx))
         });
         entering(over, "motion: calc_dialog", DIALOG, || {
             dialog::scope(|| self.render_calc_dialog(window, cx))
