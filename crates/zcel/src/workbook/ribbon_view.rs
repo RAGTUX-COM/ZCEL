@@ -96,6 +96,13 @@ const SMALL_BADGE_DOWN: f32 = 4.;
 const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
 const MISSING: &str = "Not available in zcel yet";
+/// The split buttons whose main half repeats what was last chosen from
+/// their menu: the two colours, then Borders.
+const REMEMBERS: [&str; 3] = [
+    "home.font.fill_color",
+    "home.font.font_color",
+    "home.font.borders",
+];
 
 /// A place the keyboard or a press can be on the ribbon, by the id of
 /// what is there, so that it stays the same place from frame to frame.
@@ -133,6 +140,9 @@ pub(super) struct RibbonUi {
     tips: Option<KeyTips>,
     /// A key sequence of Excel 2003's menus in progress (Alt+E, S).
     legacy: Option<Legacy>,
+    /// What was last chosen from the menu of a split button that keeps
+    /// it: its main half then does the same again.
+    last: Vec<(&'static str, Box<dyn Action>)>,
     /// Contexts shown whatever is selected (`ZCEL_RIBBON_CONTEXTS`).
     forced: Vec<crate::ribbon::model::Context>,
     /// The ribbon's top-left corner in the window, from the last frame:
@@ -179,6 +189,7 @@ impl RibbonUi {
         Self {
             tab,
             forced,
+            last: Vec::new(),
             display: Display::new(settings::ribbon_mode()),
             folded: None,
             keys: tips.is_some().then_some(Item::Tab(tab)),
@@ -520,6 +531,31 @@ impl Workbook {
         if self.ribbon.display.dismiss() || had || folded {
             cx.notify();
         }
+    }
+
+    /// An item was chosen from the menu the ribbon control `owner`
+    /// opened. Font Color, Fill Color and Borders keep what was chosen,
+    /// as Excel's do: the button then applies that colour or border.
+    pub(super) fn ribbon_chose(&mut self, owner: Option<&'static str>, action: &dyn Action) {
+        let Some(owner) = owner.filter(|o| REMEMBERS.contains(o)) else {
+            return;
+        };
+        // No Fill and Automatic leave the button's colour as it was.
+        if owner != REMEMBERS[2] && super::styling::applied_color(action).is_none() {
+            return;
+        }
+        self.ribbon.last.retain(|(id, _)| *id != owner);
+        self.ribbon.last.push((owner, action.boxed_clone()));
+    }
+
+    /// What the main half of the split button `id` runs in place of its
+    /// own command: what was last chosen from its menu.
+    fn remembered(&self, id: &str) -> Option<&dyn Action> {
+        self.ribbon
+            .last
+            .iter()
+            .find(|(owner, _)| *owner == id)
+            .map(|(_, action)| action.as_ref())
     }
 
     /// A press anywhere takes the keyboard off the ribbon.
@@ -1296,10 +1332,13 @@ impl Workbook {
                     return;
                 }
                 if let (Run::Action(action), true) = (control.run, state.enabled) {
+                    let action = self
+                        .remembered(control.id)
+                        .map_or_else(|| action(&frame.facts), |a| a.boxed_clone());
                     self.close_menu(cx);
                     self.ribbon_ran(cx);
                     window.focus(&self.focus, cx);
-                    window.dispatch_action(action(&frame.facts), cx);
+                    window.dispatch_action(action, cx);
                 }
             }
         }
@@ -1414,10 +1453,14 @@ impl Workbook {
             colors::fg_disabled()
         };
         // The bar of a colour button, in the colour its command applies.
-        let accent = match control.id {
-            "home.font.fill_color" => super::styling::color(zcel_core::Color::rgb(0xFFFF00)),
-            _ => super::styling::color(zcel_core::Color::rgb(0xFF0000)),
-        };
+        let accent = self
+            .remembered(control.id)
+            .and_then(super::styling::applied_color)
+            .unwrap_or(match control.id {
+                "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
+                _ => zcel_core::Color::rgb(0xFF0000),
+            });
+        let accent = super::styling::color(accent);
         let accent = if state.enabled { accent } else { icon_color };
         let access = |role: Role, label: SharedString| {
             let mut access = Access::new(role, label)

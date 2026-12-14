@@ -867,8 +867,13 @@ impl Workbook {
         };
         let root = self.focus.clone();
         let mut enabled = |item: &OwnedMenuItem| item_enabled(item, &root, window, cx);
+        let owner = self.menu.open.as_ref().and_then(|m| m.owner);
         let outcome = if self.menu.active() {
-            self.menu.key(key, &self.menu_bar, &mut enabled)
+            let outcome = self.menu.key(key, &self.menu_bar, &mut enabled);
+            if let Outcome::Run(action) = &outcome {
+                self.ribbon_chose(owner, action.as_ref());
+            }
+            outcome
         } else if let NavKey::Char(c) = key
             && keystroke.modifiers.alt
             && !keystroke.modifiers.shift
@@ -1252,6 +1257,8 @@ impl Workbook {
                         let action = action.boxed_clone();
                         Rc::new(move |this, window, cx| {
                             if enabled {
+                                let owner = this.menu.open.as_ref().and_then(|m| m.owner);
+                                this.ribbon_chose(owner, action.as_ref());
                                 this.close_menu(cx);
                                 window.focus(&this.focus, cx);
                                 window.dispatch_action(action.boxed_clone(), cx);

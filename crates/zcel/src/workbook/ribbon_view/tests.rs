@@ -448,6 +448,37 @@ fn alt_and_a_tabs_keytip_goes_to_that_tab(cx: &mut TestAppContext) {
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
 }
 
+#[gpui::test]
+fn the_colour_buttons_apply_the_colour_last_chosen_from_their_menus(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let fill = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            wb.state.style_at(wb.state.active()).shown_fill()
+        })
+    };
+    let button = Item::Control("home.font.fill_color");
+    press(&wb, vcx, button, Half::Main);
+    let yellow = fill(&wb, vcx);
+    assert!(yellow.is_some());
+    // Blue from the menu, by its access letter: the cell is blue, and
+    // the button gives blue from now on.
+    press(&wb, vcx, button, Half::Arrow);
+    wb.update(vcx, |wb, _| wb.show_menu_cues());
+    vcx.simulate_keystrokes("b");
+    let blue = fill(&wb, vcx);
+    assert!(blue.is_some() && blue != yellow);
+    vcx.simulate_keystrokes("down");
+    assert_eq!(fill(&wb, vcx), None);
+    press(&wb, vcx, button, Half::Main);
+    assert_eq!(fill(&wb, vcx), blue);
+    // No Fill clears the cell and leaves the button blue.
+    press(&wb, vcx, button, Half::Arrow);
+    vcx.simulate_keystrokes("n");
+    assert_eq!(fill(&wb, vcx), None);
+    press(&wb, vcx, button, Half::Main);
+    assert_eq!(fill(&wb, vcx), blue);
+}
+
 /// The keys of the KeyTip badges drawn.
 fn badges(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Vec<&'static str> {
     wb.update_in(vcx, |wb, window, cx| {
