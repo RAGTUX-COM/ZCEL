@@ -1468,12 +1468,14 @@ mod tests {
         assert!(focused().is_empty());
         let (kinds, current) = wb.read_with(vcx, |wb, _| wb.dialog_stops());
         assert_eq!(current, None);
-        // The two choices, the box and the two buttons: what is shown
-        // disabled is no stop.
-        assert_eq!(kinds.len(), 2 + 1 + 2);
+        // The two choices, the box, the two limits and the two buttons:
+        // what is shown disabled is no stop.
+        assert_eq!(kinds.len(), 2 + 1 + 2 + 2);
         let round = [
             "Automatic",
             "Enable iterative calculation",
+            "Maximum Iterations",
+            "Maximum Change",
             "OK",
             "Cancel",
             "Automatic",

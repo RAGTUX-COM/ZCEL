@@ -8,7 +8,7 @@ use zcel_core::{CalcSettings, TextBuffer};
 
 use super::dialog_field::{column, disabled_choice, error_line, heading, row};
 use super::text_input::TextTarget;
-use super::{Cancel, Confirm, Workbook, dialog, widgets};
+use super::{Cancel, Confirm, Workbook, dialog};
 
 actions!(
     zcel,
@@ -108,11 +108,11 @@ impl CalcUi {
         }
     }
 
-    /// The field typing goes to. The limits take none while iterative
-    /// calculation is off, as Excel greys them.
+    /// The field typing goes to. The limits are typed in whether or not
+    /// iterative calculation is on, as in Excel.
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
         let d = self.dialog.as_mut()?;
-        match d.field.filter(|_| d.settings.iterative)? {
+        match d.field? {
             Field::Iterations => Some(&mut d.iterations),
             Field::Change => Some(&mut d.change),
         }
@@ -120,7 +120,7 @@ impl CalcUi {
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
         let d = self.dialog.as_ref()?;
-        match d.field.filter(|_| d.settings.iterative)? {
+        match d.field? {
             Field::Iterations => Some(&d.iterations),
             Field::Change => Some(&d.change),
         }
@@ -210,7 +210,9 @@ impl Workbook {
         }
     }
 
-    /// One of the two limits: a field while iterative calculation is on.
+    /// One of the two limits. Excel keeps both enabled while iterative
+    /// calculation is off (read from its Options, Formulas page), and so
+    /// does zcel: what is typed is kept for when it is turned on.
     #[track_caller]
     fn calc_limit(
         &self,
@@ -223,10 +225,6 @@ impl Workbook {
             Field::Iterations => ("Maximum Iterations", &d.iterations),
             Field::Change => ("Maximum Change", &d.change),
         };
-        if !d.settings.iterative {
-            return super::dialog_field::disabled_field(name, buffer.text().to_owned())
-                .w(px(LIMIT_W));
-        }
         self.dialog_field(
             TextTarget::Calc,
             name,
@@ -286,14 +284,7 @@ impl Workbook {
             cx,
             |this, _, cx| this.edit_calc_dialog(cx, |d| d.iterative ^= true),
         );
-        let limit_label = |text: &'static str| {
-            let label = if settings.iterative {
-                dialog::label(text)
-            } else {
-                widgets::disabled_label(text)
-            };
-            label.w(px(LIMIT_LABEL_W))
-        };
+        let limit_label = |text: &'static str| dialog::label(text).w(px(LIMIT_LABEL_W));
         let iterations_label = limit_label("Ma&ximum Iterations");
         let iterations = self.calc_limit(Field::Iterations, d, window, cx);
         let change_label = limit_label("Maximum &Change");
@@ -379,9 +370,10 @@ mod tests {
         );
         assert!(of(Role::RadioButton, "Partial").disabled);
         assert!(of(Role::CheckBox, "Recalculate workbook before saving").disabled);
-        // The limits wait for iterative calculation, as Excel's do.
-        assert!(of(Role::TextInput, "Maximum Iterations").disabled);
-        assert!(of(Role::TextInput, "Maximum Change").disabled);
+        // The limits do not wait for iterative calculation: Excel keeps
+        // them enabled while it is off.
+        assert!(!of(Role::TextInput, "Maximum Iterations").disabled);
+        assert!(!of(Role::TextInput, "Maximum Change").disabled);
         vcx.simulate_keystrokes("alt-m alt-i");
         vcx.run_until_parked();
         let iterations = of(Role::TextInput, "Maximum Iterations");
