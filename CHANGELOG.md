@@ -160,9 +160,9 @@ ordinary code changes meet the optimised build before a tag.
   Italian, Dutch and Portuguese as Microsoft's reference in each language
   gives them (`#ÜBERLAUF!`, `#PROPAGATION!`, `#DESBORDAMIENTO!`, …), and
   `#CALC!` in Dutch; Brazilian Portuguese has its own `#DESPEJAR!`.
-- Swedish, Danish, Norwegian, Finnish and Czech function names were
-  checked against all of Microsoft's function reference in each language,
-  not only the part read before; Czech has many more localised names.
+- Czech function names come from all of Microsoft's Czech function
+  reference, not only the part read before: 146 functions have a Czech
+  name instead of 115 (`ZLEVA`, `NEBO`, `SOUČIN`, …).
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.

@@ -2480,11 +2480,77 @@ would do.
     language pack (Office UI, help and editing languages are en-US only),
     so the German and French check is still to be run where one is
     installed.
-  Left: that check; error values in the eight new languages (neither
-  source was read for them, so they stay English); the Microsoft
-  articles not yet read, Polish, Russian and Hungarian above all; list
-  items typed in a validation rule keep `,` between them; Find still
-  shows and takes the invariant form.
+  - Update 2026-12-14. Of the twelve languages that had English names
+    when this item was written, Swedish, Danish, Norwegian, Finnish,
+    Polish, Russian, Czech and Hungarian got names on 2026-11-15 and
+    error values in 0.3-C, and Japanese, Chinese and Korean keep the
+    English names as Excel does; all are in Formulas > Formula Language
+    and the system-language detection. What was done now:
+    - Turkish, the one language whose Excel localises function names
+      that zcel lacked, is added (`FormulaLocale::TrTr`, `tr-TR`, menu
+      and detection): 409 names from LibreOffice's translations and all
+      472 of Microsoft's Turkish articles, Microsoft's taken where they
+      differ (`KAÇINCI`, `FİLTRE`, `YADA` for OR, `S_SAYI_ÜRET`; Turkish
+      names may have `_`, `BAĞ_DEĞ_SAY`); `DOĞRU`/`YANLIŞ`; error values
+      from Microsoft's ERROR.TYPE and spill/calc articles (`#SAYI/0!`
+      where LibreOffice has `#BÖLÜ/0!`); decimal comma, `;` between
+      arguments, and array columns split by `;` and rows by `\`, as the
+      examples in Microsoft's Turkish articles on array constants and
+      FVSCHEDULE write them. Names are looked up as Turkish writes
+      capitals (`fold` in `locale.rs`): `indis`, `ındıs` and `İNDİS` are
+      all INDEX, in typing and in completion.
+    - Czech: the 85 Microsoft articles not read before were read; 146
+      functions have Czech names instead of 115.
+    - German, French, Spanish, Italian, Dutch and both Portuguese:
+      Microsoft's ERROR.TYPE and spill articles were read; the error
+      values zcel had match them, and `#SPILL!` and `#GETTING_DATA` (and
+      Dutch `#CALC!`) are now localised; Brazil has its own table
+      (`#DESPEJAR!`, `#GETTING_DATA` in English).
+    - `tools/formula_names/generate.py` writes
+      `tools/formula_names/disagreements.tsv`: every function name and
+      error value LibreOffice and Microsoft disagree on, with the one
+      taken (Microsoft's, except a heading taken for a slip, such as
+      Turkish IMSUB/IMSUM, whose headings are swapped), and how far each
+      language was checked. A heading is now a slip only when another
+      heading has its name, or LibreOffice gives that name to a function
+      Microsoft names no other way, or the two are swapped.
+      `microsoft.py` waits and asks again when refused, and records a
+      translated heading that keeps the English name (Czech `Funkce
+      XLOOKUP`, Turkish `LET`), which is taken over LibreOffice's.
+    - `tools/oracle/windows/formula-local.ps1` read the function list
+      from `editing.rs`, where it no longer is; it reads `catalog.rs`
+      and logs Excel's array separators. Run on this machine's English
+      Excel 365 (build 20625; 496 formulas) `matches_a_localised_excel`
+      passes.
+    Sources, language by language: Turkish, Czech, Polish, Russian and
+    Hungarian names were checked against all of Microsoft's reference;
+    Swedish (271 of 469 articles), Danish (229), Norwegian (280) and
+    Finnish (115) only in part, as on 2026-11-15, the rest being
+    LibreOffice's alone: the site refused requests again after about 40
+    each time, and the lead stopped the fetch, so they are marked "not
+    checked against Microsoft's reference" in `disagreements.tsv`; the
+    names of the first seven languages are LibreOffice's (with
+    `OVERRIDES`), not checked against Microsoft's reference, only their
+    error values. No language other than English was compared with
+    Excel itself: Excel's `FormulaLocal` gives only the installed
+    language, and this Excel has English alone. Microsoft's articles on
+    array constants were read in every language: their two-dimensional
+    examples agree with zcel's separators for French, Spanish, Dutch,
+    both Portuguese, Swedish, Danish, Finnish, Polish, Czech and
+    Hungarian, show English ones in German, Japanese and Chinese, and
+    differ for Italian and Norwegian (`.` between rows) and Russian (`;`
+    between columns, `:` between rows), against those articles' own
+    text; those three were left as they were. Tests:
+    `turkish`, `no_two_functions_share_a_name_in_any_language`,
+    `every_function_name_is_taken_in_lower_case`,
+    `spill_and_getting_data_are_written_in_the_first_languages_as_microsoft_writes_them`,
+    `the_other_european_languages` (Czech), and
+    `turkish_names_complete_whichever_i_is_typed` in the app.
+  Left: the check against a localised Excel (German and French first);
+  the rest of Microsoft's Swedish, Danish, Norwegian and Finnish
+  reference, and all of it for the function names of the first seven
+  languages; the array separators of Italian, Norwegian and Russian,
+  where Microsoft's examples and zcel disagree.
 
 ### 0.2-D. Platform and distribution
 
