@@ -68,6 +68,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- R1C1 reference style (engine): formulas written and read as
+  `R[-1]C`, `R2C3` and `C[1]`, as Excel's `FormulaR1C1` has them. The
+  option that shows them is not offered yet.
 - Precedents and dependents (engine): the cells a formula reads and
   the formulas that read a cell, directly or level by level, across
   sheets, names, tables and spilled arrays, as Excel's Trace

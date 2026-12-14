@@ -531,3 +531,43 @@ fn precedents_and_dependents_match_excel() {
     );
     assert!(compared >= 400, "only {compared} compared");
 }
+
+#[test]
+fn r1c1_matches_excel() {
+    use zcel_core::formula::{from_r1c1, to_r1c1};
+    let text = oracle("r1c1.txt");
+    let mut typed = false;
+    let (mut written, mut read) = (0, 0);
+    let mut wrong = Vec::new();
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        if line == "typed" {
+            typed = true;
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        let (cell, a1, r1c1) = (fields[0], fields[1], fields[2]);
+        let at: CellRef = cell.parse().unwrap();
+        if !typed {
+            written += 1;
+            let ours = to_r1c1(a1, at);
+            if ours != r1c1 {
+                wrong.push(format!("{cell} {a1}: Excel {r1c1}, zcel {ours}"));
+            }
+        }
+        // A LAMBDA's parameters called r and c cannot be told from the
+        // formula's row and column once they are written in R1C1.
+        if a1.contains("LAMBDA(r,c") {
+            continue;
+        }
+        read += 1;
+        let ours = from_r1c1(r1c1, at);
+        if ours != a1 {
+            wrong.push(format!("{cell} {r1c1}: Excel {a1}, zcel {ours}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+    assert!(written >= 300 && read >= 310, "{written} {read}");
+}

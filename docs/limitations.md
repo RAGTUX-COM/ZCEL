@@ -156,6 +156,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **R1C1 reference style** is in the engine only: no option turns it
+  on, a file's `refMode` is not read, and column headers are letters.
+  In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
+  formula's row or column.
 - **Precedents and dependents** are in the engine without the arrows.
   A table named without brackets (`=ROWS(Sales)`) is not understood by
   formulas at all yet, so it has no precedents either. References to

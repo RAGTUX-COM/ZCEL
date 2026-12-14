@@ -1,0 +1,356 @@
+//! Formula text in the R1C1 reference style, where a reference says how
+//! far it is from the formula's own cell: `R[-1]C` is the cell above,
+//! `RC[2]` two columns to the right, `R1C1` always A1, `C3` the whole of
+//! column C and `R[1]` the whole of the next row.
+//!
+//! Only references change between the two styles. Names, structured
+//! references, sheet prefixes, text, numbers and spacing stay as written,
+//! so [`to_r1c1`] and [`from_r1c1`] rewrite the text and leave the parser
+//! out of it: a formula the parser rejects converts too.
+
+use std::fmt::Write as _;
+
+use super::parse::{EndText, RangeText, rewrite_tokens};
+use crate::{CellRef, MAX_COLS, MAX_ROWS, column_name};
+
+/// How references are written in formulas: `B2`, or `R2C2`. The workbook
+/// keeps which one its formulas are shown and typed in (the file's
+/// `refMode`); the formulas mean the same either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RefStyle {
+    #[default]
+    A1,
+    R1C1,
+}
+
+/// Formula text in the A1 style (with or without its `=`) rewritten in
+/// R1C1 for a formula in `at`. Absolute parts (`$`) become plain numbers,
+/// relative parts offsets in brackets, none for the formula's own row or
+/// column. Whole columns and rows lose their repetition: `$A:$A` is `C1`.
+pub fn to_r1c1(src: &str, at: CellRef) -> String {
+    let tokens = rewrite_tokens(src);
+    let mut out = String::with_capacity(src.len() + 8);
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((reference, last)) = RangeText::at(&tokens, i) else {
+            i += 1;
+            continue;
+        };
+        out.push_str(&src[copied..tokens[i].1]);
+        let (first, second) = reference.ends();
+        write_end(&mut out, first, at);
+        match second {
+            // `A:A` is one column, written once.
+            Some(second) if second == first && !matches!(first, EndText::Cell(_)) => {}
+            Some(second) => {
+                out.push(':');
+                write_end(&mut out, second, at);
+            }
+            None => {}
+        }
+        copied = tokens[last].2;
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+fn write_end(out: &mut String, end: EndText, at: CellRef) {
+    let mut part = |letter: char, v: u32, abs: bool, own: u32| {
+        out.push(letter);
+        if abs {
+            let _ = write!(out, "{}", v + 1);
+        } else if v != own {
+            let _ = write!(out, "[{}]", i64::from(v) - i64::from(own));
+        }
+    };
+    match end {
+        EndText::Cell(r) => {
+            part('R', r.at.row, r.row_abs, at.row);
+            part('C', r.at.col, r.col_abs, at.col);
+        }
+        EndText::Col { col, abs } => part('C', col, abs, at.col),
+        EndText::Row { row, abs } => part('R', row, abs, at.row),
+    }
+}
+
+/// The row or the column of an R1C1 reference: a fixed line, counted from
+/// 1, or an offset from the formula's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Fixed(u32),
+    Offset(i64),
+}
+
+impl Part {
+    /// The line meant, from 0, for a formula on line `own` of `max`. An
+    /// offset past the edge of the sheet goes round it, as in Excel.
+    fn line(self, own: u32, max: u32) -> u32 {
+        match self {
+            Self::Fixed(n) => n - 1,
+            Self::Offset(d) => (i64::from(own) + d).rem_euclid(i64::from(max)) as u32,
+        }
+    }
+
+    fn dollar(self) -> &'static str {
+        match self {
+            Self::Fixed(_) => "$",
+            Self::Offset(_) => "",
+        }
+    }
+}
+
+/// One end of an R1C1 reference: a cell, or a whole row or column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct End {
+    row: Option<Part>,
+    col: Option<Part>,
+}
+
+/// What follows the `R` or `C` at `i`: a line number, an offset in
+/// brackets, or nothing (the formula's own line). With where it ends.
+fn part_at(s: &[u8], mut i: usize, max: u32) -> Option<(Part, usize)> {
+    let digits = |from: usize| {
+        s[from..]
+            .iter()
+            .take(8)
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    match s.get(i) {
+        Some(b'[') => {
+            i += 1;
+            let negative = s.get(i) == Some(&b'-');
+            if negative || s.get(i) == Some(&b'+') {
+                i += 1;
+            }
+            let n = digits(i);
+            if n == 0 || s.get(i + n) != Some(&b']') {
+                return None;
+            }
+            let d: i64 = std::str::from_utf8(&s[i..i + n]).ok()?.parse().ok()?;
+            (d < i64::from(max)).then_some((Part::Offset(if negative { -d } else { d }), i + n + 1))
+        }
+        Some(b) if b.is_ascii_digit() => {
+            let n = digits(i);
+            let v: u32 = std::str::from_utf8(&s[i..i + n]).ok()?.parse().ok()?;
+            (1..=max).contains(&v).then_some((Part::Fixed(v), i + n))
+        }
+        _ => Some((Part::Offset(0), i)),
+    }
+}
+
+/// Whether a name could go on with `b`, so that what came before it is
+/// not a reference by itself.
+fn continues_name(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(b, b'_' | b'.' | b'\\' | b'?' | b'(' | b'!' | b'[')
+        || b >= 0x80
+}
+
+/// The R1C1 reference end starting at `i`, with where it ends.
+fn end_at(s: &[u8], i: usize) -> Option<(End, usize)> {
+    let (end, next) = match s.get(i)?.to_ascii_uppercase() {
+        b'R' => {
+            let (row, next) = part_at(s, i + 1, MAX_ROWS)?;
+            if s.get(next).is_some_and(|b| b.eq_ignore_ascii_case(&b'C')) {
+                let (col, next) = part_at(s, next + 1, MAX_COLS)?;
+                (
+                    End {
+                        row: Some(row),
+                        col: Some(col),
+                    },
+                    next,
+                )
+            } else {
+                (
+                    End {
+                        row: Some(row),
+                        col: None,
+                    },
+                    next,
+                )
+            }
+        }
+        b'C' => {
+            let (col, next) = part_at(s, i + 1, MAX_COLS)?;
+            (
+                End {
+                    row: None,
+                    col: Some(col),
+                },
+                next,
+            )
+        }
+        _ => return None,
+    };
+    if s.get(next).is_some_and(|b| continues_name(*b)) {
+        return None;
+    }
+    Some((end, next))
+}
+
+fn write_a1(out: &mut String, end: End, at: CellRef) {
+    if let Some(col) = end.col {
+        out.push_str(col.dollar());
+        out.push_str(&column_name(col.line(at.col, MAX_COLS)));
+    }
+    if let Some(row) = end.row {
+        let _ = write!(out, "{}{}", row.dollar(), row.line(at.row, MAX_ROWS) + 1);
+    }
+}
+
+/// Formula text in the R1C1 style (with or without its `=`) rewritten in
+/// A1 for a formula in `at`: the opposite of [`to_r1c1`]. An offset that
+/// leaves the sheet goes round its edge. `R` and `C` are read in either
+/// case; everything that is not a reference is kept as written.
+pub fn from_r1c1(src: &str, at: CellRef) -> String {
+    let s = src.as_bytes();
+    let mut out = String::with_capacity(src.len() + 8);
+    let mut copied = 0;
+    let mut i = 0;
+    // Whether the character before could be part of a name or number.
+    let mut inside = false;
+    while i < s.len() {
+        let b = s[i];
+        match b {
+            // Text, and a quoted sheet name: to the closing quote, a
+            // doubled quote being one inside.
+            b'"' | b'\'' => {
+                i += 1;
+                while i < s.len() {
+                    if s[i] == b {
+                        if s.get(i + 1) == Some(&b) {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(s.len());
+                inside = false;
+            }
+            // A structured reference's brackets, or a book's index.
+            b'[' => {
+                let mut depth = 0u32;
+                while i < s.len() {
+                    match s[i] {
+                        b'\'' => i += 1,
+                        b'[' => depth += 1,
+                        b']' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(s.len());
+                inside = false;
+            }
+            _ if !inside && matches!(b.to_ascii_uppercase(), b'R' | b'C') => {
+                let Some((first, mut next)) = end_at(s, i) else {
+                    inside = true;
+                    i += 1;
+                    continue;
+                };
+                out.push_str(&src[copied..i]);
+                let second = (s.get(next) == Some(&b':'))
+                    .then(|| end_at(s, next + 1))
+                    .flatten()
+                    .filter(|(second, _)| {
+                        second.row.is_some() == first.row.is_some()
+                            && second.col.is_some() == first.col.is_some()
+                    });
+                write_a1(&mut out, first, at);
+                let whole_line = first.row.is_none() || first.col.is_none();
+                match second {
+                    Some((second, end)) => {
+                        out.push(':');
+                        write_a1(&mut out, second, at);
+                        next = end;
+                    }
+                    // A whole line is written twice in A1: `C1` is `$A:$A`.
+                    None if whole_line => {
+                        out.push(':');
+                        write_a1(&mut out, first, at);
+                    }
+                    None => {}
+                }
+                copied = next;
+                i = next;
+                inside = false;
+            }
+            _ => {
+                inside = b.is_ascii_alphanumeric()
+                    || matches!(b, b'_' | b'.' | b'\\' | b'?' | b'$')
+                    || b >= 0x80;
+                i += 1;
+            }
+        }
+    }
+    out.push_str(&src[copied.min(src.len())..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn references_are_written_from_the_formula_s_cell() {
+        let c3 = at("C3");
+        for (a1, r1c1) in [
+            ("=A1", "=R[-2]C[-2]"),
+            ("=$A$1+C3", "=R1C1+RC"),
+            ("=SUM(C1:C2)", "=SUM(R[-2]C:R[-1]C)"),
+            ("=$A1*A$1", "=R[-2]C1*R1C[-2]"),
+            ("=SUM($A:$A)+SUM(B:D)", "=SUM(C1)+SUM(C[-1]:C[1])"),
+            ("=SUM(3:3,$1:$2)", "=SUM(R,R1:R2)"),
+            (
+                "=Sheet2!B2&'R1C1'!D4&\"A1 R1C1\"",
+                "=Sheet2!R[-1]C[-1]&'R1C1'!R[1]C[1]&\"A1 R1C1\"",
+            ),
+            (
+                "=Sales[[#This Row],[Qty]]*Rate+A1#",
+                "=Sales[[#This Row],[Qty]]*Rate+R[-2]C[-2]#",
+            ),
+            ("=COUNT(A1) + RC1", "=COUNT(R[-2]C[-2]) + R[-2]C[468]"),
+        ] {
+            assert_eq!(to_r1c1(a1, c3), r1c1, "{a1}");
+            assert_eq!(from_r1c1(r1c1, c3), a1, "{r1c1}");
+        }
+    }
+
+    #[test]
+    fn offsets_go_round_the_sheet_and_names_are_not_references() {
+        assert_eq!(from_r1c1("=R[-1]C", at("A1")), "=A1048576");
+        assert_eq!(from_r1c1("=RC[-1]", at("A1")), "=XFD1");
+        assert_eq!(from_r1c1("=rc[1]+r2c2", at("A1")), "=B1+$B$2");
+        // Names and functions that begin like a reference.
+        for text in [
+            "=Rate*Cost",
+            "=COUNT(Total)",
+            "=R1C1x+C_1",
+            "=C.R",
+            "=#REF!+TRUE",
+        ] {
+            assert_eq!(from_r1c1(text, at("B2")), text);
+        }
+        assert_eq!(from_r1c1("=Rate*Cost", at("B2")), "=Rate*Cost");
+        assert_eq!(
+            from_r1c1("=Table1[C]+T[[R]:[C1]]", at("B2")),
+            "=Table1[C]+T[[R]:[C1]]"
+        );
+        assert_eq!(from_r1c1("=R1C1:R2C2", at("B2")), "=$A$1:$B$2");
+        assert_eq!(from_r1c1("=SUM(C:C[1],R2)", at("B2")), "=SUM(B:C,$2:$2)");
+    }
+}

@@ -15,6 +15,7 @@ use crate::{
 use crate::{CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
 mod protection;
+mod r1c1;
 mod rich;
 mod styles;
 mod table_edit;
@@ -550,6 +551,8 @@ pub struct Book {
     calc: calc::Calc,
     /// When and how formulas are recalculated.
     settings: calc::CalcSettings,
+    /// How formulas are shown and typed: `B2` or `R2C2`.
+    ref_style: crate::RefStyle,
     /// Which day the book's date serials count from.
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
@@ -616,6 +619,7 @@ impl Book {
             names: Vec::new(),
             calc: calc::Calc::default(),
             settings: calc::CalcSettings::default(),
+            ref_style: crate::RefStyle::A1,
             active_sheet: None,
             lookups: formula::LookupCache::new(),
             next_drawing: 0,

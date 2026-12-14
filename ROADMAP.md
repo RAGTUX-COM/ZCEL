@@ -5199,11 +5199,28 @@ need has its API in `zcel_core`, tested without a window.
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as
   Excel's does.
-- **M** R1C1 reference style: formulas written and read in R1C1 form
+- **M** ~~R1C1 reference style: formulas written and read in R1C1 form
   (`R[-1]C`, `R2C3`, `C[1]`), the option, and the column headers drawn as
   numbers. The engine part (the text) comes first. Done when every
   formula of the corpus written in R1C1 is what Excel's `FormulaR1C1`
-  gives, and reads back to the same formula.
+  gives, and reads back to the same formula.~~
+  Done 2026-12-14 for the engine part (the text):
+  `formula::to_r1c1` and `from_r1c1` (`formula/r1c1.rs`) rewrite the
+  references of formula text between the styles for a formula in a
+  given cell (cells, ranges, whole rows and columns, sheet prefixes
+  and runs of sheets, spills; names, structured references and text
+  untouched; offsets past the edge go round the sheet), and
+  `Book::reference_style`, `set_reference_style`, `input_r1c1`,
+  `set_input_r1c1`, `input_in_style` and `set_input_in_style`
+  (`book/r1c1.rs`) show and take a cell's formula in the workbook's
+  style. Held by `r1c1_matches_excel` (`tests/excel_calc.rs`): 82
+  formulas in four cells each written as Excel's `Formula2R1C1`
+  writes them and read back to Excel's `Formula2`, and 15 typed forms
+  (`tools/oracle/windows/make-r1c1.ps1`). Left: the option and the
+  column headers as numbers (interface); `refMode` read from and
+  written to the file (`zcel_io`, which should call
+  `set_reference_style`); names shown in R1C1 in the Name Manager
+  (`to_r1c1` of the definition for the active cell).
 - **M** Double-byte text: ASC, DBCS, JIS, PHONETIC, LENB, LEFTB, MIDB,
   RIGHTB, FINDB, SEARCHB and REPLACEB, with the byte rule following the
   default editing language as Excel's does. Done when Excel's results in

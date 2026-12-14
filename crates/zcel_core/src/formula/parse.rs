@@ -303,7 +303,7 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
 /// ends the tokens, the rest standing as it is. Formulas the parser
 /// rejects (kept from a file, see `KeptFormula`) still have their
 /// references rewritten this way, everything else in them left as written.
-fn rewrite_tokens(src: &str) -> Vec<Spanned> {
+pub(super) fn rewrite_tokens(src: &str) -> Vec<Spanned> {
     let mut tokens = Vec::new();
     let mut from = 0;
     while from < src.len() {
@@ -621,6 +621,11 @@ impl RangeText {
             },
             i + 2,
         ))
+    }
+
+    /// The two ends as written; the second is absent for a single cell.
+    pub(super) fn ends(&self) -> (EndText, Option<EndText>) {
+        (self.first, self.second)
     }
 
     pub(super) fn range(&self) -> CellRange {
