@@ -5208,6 +5208,35 @@ need has its API in `zcel_core`, tested without a window.
   are the oracle to reach it by. Done when forecasts, intervals,
   seasonality and statistics for a corpus of series match Excel's to
   nine digits.
+  Not done 2026-12-14; studied, and nothing shipped, because a forecast
+  that differs from Excel's is worse than `#NAME?`. What Excel was found
+  to do (cases in `tools/oracle/windows/function-cases/forecast-ets.txt`):
+  the seasonality argument 1 means detect and 0 none. Without
+  seasonality the level starts at the first value and the trend at the
+  least-squares slope of the values over their positions (for seven
+  points or more; a shorter series starts from another slope, which for
+  six points is that of the series with a seventh point put on the line
+  from the first value, and for four and five was not worked out). From
+  the second point, with e = y - (level + trend): level becomes level +
+  trend + alpha e, trend becomes trend + beta e. The forecast h steps
+  on is level + h trend; a target inside the history lies on that same
+  line run backwards, one between two steps is interpolated, one before
+  the first date is `#NUM!`. RMSE is the root of the squared errors over
+  the count of points (the first, with no error, counted), MAE the same
+  of the absolute errors, MASE that over the mean absolute step of the
+  values. With these, forecasts and both errors agree to all digits for
+  the short series tried once Excel's alpha and beta are given. Left:
+  how Excel chooses alpha, beta and gamma. They are not a minimum over a
+  fine grid: the values it reports are few (0.002, 0.1, 0.126, 0.25,
+  0.251, 0.5, 0.501, 0.751, 0.9, 0.998 for alpha; 0.001 and 0.099 for
+  beta; 0.001, 0.099, 0.125 for gamma, and 2.2E-16 without
+  seasonality), which looks like a few halvings between bounds from
+  fixed starts, and the search has to be reproduced step for step for
+  any digit to agree. Also left: the seasonal recursion and its start,
+  the detection of the season, the interval, SMAPE, the errors Excel
+  reported for a twenty-point series under detection (they did not
+  agree with the above though the trend did), and the handling of
+  dates, repeats and gaps.
 - **S** Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as

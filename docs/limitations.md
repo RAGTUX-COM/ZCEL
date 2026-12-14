@@ -168,6 +168,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ROUNDBAHTDOWN and ROUNDBAHTUP give `#VALUE!` for every argument, which
   is what Excel 365 in English gives; an Excel that computes them, if
   there is one, was not available to compare with. BAHTTEXT is computed.
+- **FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
+  FORECAST.ETS.STAT** are not there (`#NAME?`). Excel does not document
+  how it chooses the smoothing parameters, and zcel does not ship a
+  forecast that differs from Excel's; the roadmap records what is known.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives
