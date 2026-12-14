@@ -11,4 +11,5 @@ pub mod fold;
 pub mod keytips;
 pub mod model;
 pub mod steps;
+pub mod tabs;
 pub mod typing;

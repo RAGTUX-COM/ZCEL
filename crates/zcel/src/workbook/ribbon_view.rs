@@ -29,6 +29,7 @@ use crate::ribbon::facts::Facts;
 use crate::ribbon::fold::{self, GroupLayout, Layout, Measure, Metrics, Placed, Rect, Stage};
 use crate::ribbon::keytips::{self, KeyTips, Legacy, LegacyOutcome, Level};
 use crate::ribbon::model::{Control, ControlState, Form, Group, Icon, Kind, Run, Tab};
+use crate::ribbon::tabs::Tabs;
 use crate::ribbon::typing;
 use crate::workbook::tokens::{self, TokenStyle, TypeStyle};
 use zcel_core::{FontFamily, FontSize, NumberFormat, TextBuffer};
@@ -143,8 +144,8 @@ pub(super) enum Half {
 
 /// The ribbon's state in a window.
 pub(super) struct RibbonUi {
-    /// The id of the selected tab.
-    tab: &'static str,
+    /// The selected tab, and what it goes back to.
+    tabs: Tabs,
     display: Display,
     /// The folded group whose popup is open.
     folded: Option<&'static str>,
@@ -210,7 +211,7 @@ impl RibbonUi {
             })
             .unwrap_or_default();
         Self {
-            tab,
+            tabs: Tabs::new(tab),
             forced,
             last: Vec::new(),
             scroll: 0.,
@@ -857,7 +858,7 @@ impl Workbook {
         let tab = tabs
             .iter()
             .copied()
-            .find(|t| t.id == self.ribbon.tab)
+            .find(|t| t.id == self.ribbon.tabs.selected())
             .unwrap_or(&content::TABS[0]);
         let metrics = Metrics::default();
         let viewport_w = f32::from(window.viewport_size().width);
@@ -1073,7 +1074,7 @@ impl Workbook {
 
     /// Selects the tab `id`.
     fn select_tab(&mut self, id: &'static str) {
-        self.ribbon.tab = id;
+        self.ribbon.tabs.select(id);
     }
 
     /// Alt with a letter or a digit, the ribbon not having the keyboard:
@@ -2681,6 +2682,11 @@ impl Workbook {
         {
             window.toggle_fullscreen();
         }
+        // The contextual tabs follow the selection (`ribbon/tabs.rs`).
+        let facts = Facts::read(&self.state);
+        let mut contexts = facts.contexts.clone();
+        contexts.extend(self.ribbon.forced.iter().copied());
+        self.ribbon.tabs.sync(&contexts, facts.objects);
         self.ribbon.scroll = self.ribbon_frame(window, cx).scroll;
         // A box loses what was typed with the keyboard.
         if self.ribbon.typing.is_some() && !self.ribbon.type_focus.is_focused(window) {
@@ -2688,8 +2694,8 @@ impl Workbook {
         }
         // A tab that is gone leaves the selection on Home.
         let frame = self.ribbon_frame(window, cx);
-        if frame.tab.id != self.ribbon.tab {
-            self.ribbon.tab = frame.tab.id;
+        if frame.tab.id != self.ribbon.tabs.selected() {
+            self.ribbon.tabs.select(frame.tab.id);
         }
         if self.ribbon.folded.is_some() && self.open_popup(&frame).is_none() {
             self.ribbon.folded = None;

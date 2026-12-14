@@ -681,6 +681,45 @@ fn the_table_styles_gallery_shows_styles_and_a_press_applies_one(cx: &mut TestAp
     assert!(all(Role::Button).iter().any(|b| b.label == "More"));
 }
 
+#[gpui::test]
+fn contextual_tabs_come_with_the_selection_and_go_back_to_the_tab_before(cx: &mut TestAppContext) {
+    use zcel_core::{CellRange, CellRef};
+    let (wb, vcx) = open(cx, 2400.);
+    let selected = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        all(Role::TabPanel)[0].label.to_string()
+    };
+    let go = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext, row: u32| {
+        wb.update(vcx, |wb, cx| {
+            wb.state.select(CellRef::new(row, 0), false);
+            cx.notify();
+        });
+    };
+    press(&wb, vcx, Item::Tab("data"), Half::Main);
+    assert!(try_find(Role::Tab, "Table Design").is_none());
+    // A table just made selects Table Design.
+    wb.update(vcx, |wb, cx| {
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+        wb.state.insert_table(range, true).unwrap();
+        cx.notify();
+    });
+    assert_eq!(selected(vcx), "Table Design");
+    assert_eq!(find(Role::Tab, "Table Design").selected, Some(true));
+    // Out of the table the tab goes, and Data, selected before, is back.
+    go(&wb, vcx, 10);
+    assert_eq!(selected(vcx), "Data");
+    assert!(try_find(Role::Tab, "Table Design").is_none());
+    // Back in the table, Table Design is selected again; but once a tab
+    // was chosen meanwhile, the table only offers it.
+    go(&wb, vcx, 1);
+    assert_eq!(selected(vcx), "Table Design");
+    go(&wb, vcx, 10);
+    press(&wb, vcx, Item::Tab("view"), Half::Main);
+    go(&wb, vcx, 1);
+    assert_eq!(selected(vcx), "View");
+    assert_eq!(find(Role::Tab, "Table Design").selected, Some(false));
+}
+
 /// The keys of the KeyTip badges drawn.
 fn badges(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Vec<&'static str> {
     wb.update_in(vcx, |wb, window, cx| {
