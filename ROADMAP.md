@@ -3971,26 +3971,56 @@ The plan runs beside 0.3. Anything marked "Data-loss risk" in
 Exit: every decision below is written into `docs/design.md`, with the
 measurements behind it.
 
-- **S** The measurements: for each surface (title bar, ribbon tabs and
+- **S** ~~The measurements: for each surface (title bar, ribbon tabs and
   groups, formula bar, headers, grid, sheet tabs, status bar, a context
   menu, a dialog, a task pane), its sizes, colours, type and spacing in
-  the three themes.
-- **S** Tokens. Replace the fields of `Theme` with Fluent 2's tokens:
+  the three themes.~~ Done 2026-12-14: Excel 16.0.20625.20206 measured
+  at 175% in its White and Black themes through UI Automation and
+  captures by window handle; every surface is in `docs/design.md`
+  sections 1 and 3, with hover and pressed states of ribbon controls.
+  Docs only, so no test holds it. Left: nothing was measured at 100%,
+  150% or 200% (the display scale was not to be changed; section 9
+  derives what it can), no contrast theme was turned on (section 7 is
+  stated, not seen), and Excel for Windows has no single-line ribbon to
+  measure (section 3.4). Section 11 lists every gap.
+- **S** Tokens. ~~Replace the fields of `Theme` with Fluent 2's tokens:
   neutral and brand colour ramps (the brand ramp built on Excel's green,
   `#107C41`), the type ramp, the spacing scale, corner radii (4 px for
-  controls, 8 px for surfaces), stroke widths and shadows. Every view
+  controls, 8 px for surfaces), stroke widths and shadows.~~ Every view
   reads tokens; no view holds a colour or size of its own.
-- **S** Fonts. Segoe UI Variable for the interface on Windows; decide
+  Specification done 2026-12-14: `docs/design.md` section 2 names each
+  token with its light and dark value and says where Excel's measured
+  value replaces Fluent's; section 4 gives the tokens of each surface
+  and section 8 maps every field of today's `Theme` to its token.
+  Left: the code. `workbook/theme.rs` is unchanged, and the views still
+  hold sizes and some colours of their own.
+- **S** ~~Fonts. Segoe UI Variable for the interface on Windows; decide
   the nearest system font on macOS and Linux. Aptos Narrow, the default
   cell font of new Excel files, is used when installed and never
-  bundled; record the fallback and how far its widths differ.
+  bundled; record the fallback and how far its widths differ.~~ Done
+  2026-12-14 in `docs/design.md` section 5. Excel's interface text has
+  the metrics of static Segoe UI, so that is zcel's font on Windows,
+  not Segoe UI Variable; the system font on macOS; Selawik, Inter or
+  Noto Sans on Linux. Aptos Narrow is not a system font on the machine
+  measured (Office keeps it in its own cache). The fallback is Calibri,
+  then Carlito, whose widest digit (0.5068 em) and line height equal
+  Aptos Narrow's, so default columns and rows match; Arial-class fonts
+  are one pixel per digit wider. Left: the macOS and Linux statements
+  were not checked on those systems.
 - **S** Icons. Fluent UI System Icons (MIT) as SVG. List the commands
   that have no icon there, and decide whether icons are embedded in the
   binary. Excel's own icons are not used.
-- **S** Materials. Find out whether gpui-pre can give a window the Mica
+- **S** ~~Materials. Find out whether gpui-pre can give a window the Mica
   backdrop on Windows 11, and draw into the title bar while keeping the
   system's caption buttons and snap layouts. Record the solid colours to
-  fall back on.
+  fall back on.~~ Done 2026-12-14 in `docs/design.md` section 6, from
+  the gpui-pre 0.3.12 source. Mica is available
+  (`WindowBackgroundAppearance::MicaBackdrop`) but turns subpixel text
+  off for the window, so zcel stays opaque on `#F0F0F0` and `#0A0A0A`.
+  A title bar drawn by zcel is available; the system does not draw the
+  caption buttons then, zcel does, and snap layouts come from
+  `WindowControlArea::Max` answering `HTMAXBUTTON`. Left: none of this
+  was run in a window; it is read from the source.
 - **S** The ribbon: port or write. OpenSheet
   (`github.com/0xtlt/opensheet`, MIT or Apache-2.0, also Rust and GPUI)
   has a ribbon with contextual tabs and folding in `ribbon.rs` and

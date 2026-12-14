@@ -30,6 +30,8 @@ try to do.
   this before trusting zcel with a workbook.
 - [Architecture](docs/architecture.md): the crates, cell storage,
   recalculation and spilling, for contributors.
+- [Design](docs/design.md): measurements of Excel's interface and the
+  tokens zcel's interface is drawn from, for contributors.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release, and the
   versioning policy.
 
