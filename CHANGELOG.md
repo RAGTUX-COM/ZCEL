@@ -508,6 +508,21 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- What you type into a cell is read as Excel reads it: fractions
+  (`3 1/2`), times such as `12 PM` and `25:00:00`, amounts in parentheses
+  (`(5)`, `($5)`), euro amounts, dates with a month's name
+  (`15-Jan-2024`, `January 15, 2024`, `Jan 2024`) or without a year
+  (`1/15`), and `2/29/1900`. Each gets the number format Excel gives it,
+  so a date typed as `2024-01-15` now shows as `1/15/2024`. Numbers out of
+  Excel's range (`1E308`, `1E-320`) stay text. VALUE, DATEVALUE,
+  TIMEVALUE, NUMBERVALUE, FILTERXML, criteria and text used in arithmetic
+  follow, each with Excel's own differences.
+- The formula bar and F2 show a constant as Excel does: `5%`,
+  `1/15/2024`, `3:00:00 PM`, and the plain number for `$5` or `007`.
+- A number joined to text or taken by a text function is written in full
+  as Excel writes it: `=1.5E-10&""` is `0.00000000015`. TEXT with
+  `"General"` and CSV files show at most eleven characters, as Excel's do.
+- TEXTSPLIT returns text, as in Excel, not numbers.
 - A screen reader is told of one focus at a time: one part of the
   window (the question box, a dialog, the backstage view, a menu, a
   task pane, the search box, the Name Box, the ribbon, the title bar,

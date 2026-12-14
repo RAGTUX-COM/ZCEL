@@ -254,8 +254,8 @@ mod tests {
         s.confirm(true);
         let (value, format) = CellValue::parse_input_with_format(&date).unwrap();
         assert!(matches!(value, CellValue::Number(n) if n > 40_000.));
-        assert_eq!(format.unwrap().code(), "yyyy-mm-dd");
-        assert_eq!(s.format_at(at("A1")).unwrap().code(), "yyyy-mm-dd");
+        assert_eq!(format.unwrap().code(), "m/d/yyyy");
+        assert_eq!(s.format_at(at("A1")).unwrap().code(), "m/d/yyyy");
 
         s.insert_now(true);
         let time = s.editor().unwrap().buffer.text().to_owned();
@@ -335,7 +335,7 @@ mod tests {
         assert!(s.hyperlink_at(at("A1")).is_none());
         assert!(s.revision() > steps_before);
         s.undo();
-        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("100%"));
         assert!(s.style_at(at("A1")).bold);
         assert_eq!(s.format_at(at("A1")).unwrap().code(), "0%");
         assert!(s.note_at(at("A1")).is_some());

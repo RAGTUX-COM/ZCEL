@@ -39,29 +39,11 @@ $٣	typed format bar VALUE NUMBERVALUE +0 csv
 -12$	typed bar
 -12 $	typed bar
 -USD 5	typed
--USD5.5	typed
-+USD5.5	typed
-- USD5.5	typed
 -USD 5.5	typed
--EUR5.5	typed
-+EUR5.5	typed
--GBP5.5	typed
-+GBP5.5	typed
 -kr 5	typed
 -5kr	typed
 -5 kr	typed
--kr5.5	typed
-+kr5.5	typed
-- kr5.5	typed
 -kr 5.5	typed
--R$5.5	typed
-+R$5.5	typed
--CHF5.5	typed
-+CHF5.5	typed
--US$5.5	typed
-+US$5.5	typed
--C$5.5	typed
-+C$5.5	typed
 -($5)	typed
 -$5%	typed format bar
 +$5%	typed format bar
@@ -155,6 +137,25 @@ $٣	typed format bar VALUE NUMBERVALUE +0 csv
 ++	bar
 ---	bar
 +++	bar
+# a name with a point in it is a field of a data type in Excel (#FIELD!), and a name nobody defined in zcel (#NAME?)
+-USD5.5	typed
++USD5.5	typed
+- USD5.5	typed
+-EUR5.5	typed
++EUR5.5	typed
+-GBP5.5	typed
++GBP5.5	typed
+-kr5.5	typed
++kr5.5	typed
+- kr5.5	typed
+-R$5.5	typed
++R$5.5	typed
+-CHF5.5	typed
++CHF5.5	typed
+-US$5.5	typed
++US$5.5	typed
+-C$5.5	typed
++C$5.5	typed
 # numbers inside a formula are the formula parser's to read, which takes 1E308 and 1E-320 as numbers and does not take group separators, a fraction or a currency symbol
 -1e308	typed
 -1e-320	typed

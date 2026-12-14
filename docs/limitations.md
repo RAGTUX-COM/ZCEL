@@ -139,6 +139,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   UTF-16 and Windows-1252 are offered. Saving writes UTF-8, with or
   without a byte order mark, never the system code page Excel's plain
   CSV type writes. Fields are always loaded as data, never as formulas.
+- **Cell entry.** Typed numbers, dates and times are read as Excel 365
+  reads them in English (United States), whatever the computer's
+  settings. Where they still differ: digits of other scripts (`٣`) stay
+  text; an entry starting with a sign or `@` that is not a number
+  (`+A1`) stays text in the window, where Excel makes a formula of it,
+  and Excel's corrections of a mistyped formula (`=1,000`, `-5$`) are not
+  made; `#BUSY!`, `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar
+  may round a time that ends in exactly half a second to the other
+  second. Every known difference is in
+  `crates/zcel_core/src/entry/oracle/known.txt`.
 - **Fraction number formats by built-in id** (12, 13, 69, 70) show as
   General. Typing into a Text-format cell does not store the entry as
   text. A format's text section (`"ID "@`, the fourth section of an
@@ -174,9 +184,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   compared with results Excel 365 computed, case by case
   (`crates/zcel_core/src/formula/eval/tests/oracle/`). Where they still
   differ: MULTINOMIAL gives the whole number where Excel is off in the
-  last digits (1259.999999999999 for 2, 3 and 4). A number turned into
-  text by a function or `&` is written as a cell shows it (`1.5E-10`),
-  where Excel writes `0.00000000015`. AMORDEGRC with a period between 0
+  last digits (1259.999999999999 for 2, 3 and 4). AMORDEGRC with a period between 0
   and 1 gives the first period's amount; Excel returns whatever its
   previous calculation left in memory. The Bessel functions are
   computed the way Excel computes them and share its accuracy: about
@@ -204,11 +212,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   `#REF!`. Grouped fields, calculated items and values shown as a share
   were not compared with Excel. It is recalculated with every change, as
   NOW is, rather than only when its table changes.
-- **FILTERXML.** A node's text is read as text typed into a cell is, and
-  zcel does not yet read every form Excel does: a fraction (`3 1/2`), a
-  time past 24 hours, a negative in parentheses, a date with a month's
-  name. Such a node comes back as text where Excel gives a number. A
-  query is stopped with `#VALUE!` after fifty million node visits, which
+- **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which
   only one built to be slow reaches.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
