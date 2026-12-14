@@ -2108,6 +2108,8 @@ under `%TEMP%\excel-ribbon`) stays out of the repository.
 | `summarize.py` | Reduces a dump to rows of kind, size, label and KeyTip |
 | `fold2sum.py`, `foldmd.py` | Reduce the sweeps to the steps and the tables of "Folding, as measured" |
 | `mapping.py` | The hand-made part: for each control, the zcel action, the Fluent icon and a note |
+| `walk_zcel.ps1` | Walks the ribbon of a running zcel, given its process id, over UI Automation: a row an element (start zcel with `ZCEL_RIBBON_TAB` and `ZCEL_RIBBON_CONTEXTS` for each tab) |
+| `compare.py` | Compares that walk with one of Excel's ribbon, tab by tab: kinds that differ, controls only one has, enabled states that differ. Excel's walk is a file a tab of tab-separated rows under a header (depth, ControlType, LocalizedControlType, Name, AutomationId, ClassName, IsEnabled, IsKeyboardFocusable, AccessKey, AcceleratorKey, HelpText, Patterns, Group, X, Y, W, H) from the pane "Lower Ribbon" down. The script that wrote it for this comparison was a throwaway tied to its test workbook and is not here; `walk.ps1`'s dumps hold the same facts in another layout |
 | `gen.py` | Joins the dumps, `mapping.py` and the list of Fluent file names into the tables of "The mapping table", the counts and the list of icon files |
 
 To redo it after an Excel update: run `walk.ps1`, `fold.ps1`,
