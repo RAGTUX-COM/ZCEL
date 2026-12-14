@@ -41,7 +41,9 @@ use zcel_core::TextBuffer;
 use super::a11y_shell::{Access, Press, on_press, widget_id};
 use super::controls::{self, Button, Glyph};
 use super::dialog_keys::{self, Key, Kind, Outcome};
+use super::formula_aids::ToggleAbsolute;
 use super::text_input::TextTarget;
+use super::validation::ShowListChoices;
 use super::{
     Cancel, Confirm, MoveDown, MoveLeft, MoveRight, MoveUp, TabNext, TabPrev, Workbook, colors,
 };
@@ -806,6 +808,23 @@ impl Workbook {
         self.dialog_keys.moved.get(name).copied()
     }
 
+    /// Alt+Down or F4: chooses the lit item of the combo box whose list
+    /// is open, or opens the list of the focused combo box; whether there
+    /// was one.
+    fn drop_combo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.dialog_keys.combo.is_some() {
+            return self.combo_key(Key::Enter, window, cx);
+        }
+        let Some((dialog, at)) = self.dialog_keys.focused() else {
+            return false;
+        };
+        if self.dialog_keys.dialogs[dialog][at].kind != Kind::Combo {
+            return false;
+        }
+        self.press_stop(dialog, at, window, cx);
+        true
+    }
+
     /// Space typed while the focus is on a control that is not a text
     /// field: presses it, as Excel does.
     pub(super) fn dialog_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -843,6 +862,20 @@ fn keyed(panel: Stateful<Div>, dialog: usize, cx: &mut Context<Workbook>) -> Sta
         MoveRight => Key::Right,
         Confirm => Key::Enter,
     });
+    // Alt+Down and F4, which are the grid's list of choices and a
+    // reference's $ signs, open a combo box's list, and choose in it when
+    // it is open, as in Windows.
+    let panel = panel
+        .on_action(cx.listener(|this, _: &ShowListChoices, window, cx| {
+            if !this.drop_combo(window, cx) {
+                cx.propagate();
+            }
+        }))
+        .on_action(cx.listener(|this, _: &ToggleAbsolute, window, cx| {
+            if !this.drop_combo(window, cx) {
+                cx.propagate();
+            }
+        }));
     // Escape closes the list of a combo box before it cancels the dialog.
     let panel = panel.on_action(cx.listener(|this, _: &Cancel, _, cx| {
         if !this.close_combo(cx) {
@@ -1879,6 +1912,9 @@ mod tests {
             // And it is drawn in the brand colour: the frame lists a
             // default only for a button made by `default_button`.
             //
+            // The menus wait while it is open: Alt and a letter of no
+            // control of the dialog opens no menu behind it.
+            assert!(wb.read_with(vcx, |wb, _| wb.is_modal()), "{name}");
             // A click outside the dialog leaves it open, as Excel's
             // dialogs are modal.
             vcx.simulate_click(gpui::point(px(20.), px(500.)), gpui::Modifiers::none());

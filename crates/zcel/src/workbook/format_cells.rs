@@ -3006,12 +3006,25 @@ mod tests {
         assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Left);
         vcx.simulate_keystrokes("down down down");
         assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Justify);
-        // Its list opens with Alt+Down's stand-in, Space, and shows Fill
-        // disabled.
-        vcx.simulate_keystrokes("space");
-        assert!(of(Role::ListBoxOption, "Fill").disabled);
-        vcx.simulate_keystrokes("escape");
-        assert!(dialog(&wb, vcx, |_| true));
+        let listed = || {
+            seen::last_frame()
+                .iter()
+                .any(|a| a.role == Role::ListBoxOption && a.label == "Fill")
+        };
+        // Its list opens with Space, Alt+Down or F4, and shows Fill
+        // disabled; Alt+Down and F4 in the open list choose the lit item.
+        for key in ["space", "alt-down", "f4"] {
+            vcx.simulate_keystrokes(key);
+            assert!(of(Role::ListBoxOption, "Fill").disabled, "{key}");
+            vcx.simulate_keystrokes("escape");
+            assert!(!listed(), "{key}");
+            assert!(dialog(&wb, vcx, |_| true));
+        }
+        vcx.simulate_keystrokes("f4 up alt-down");
+        assert!(!listed());
+        assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Right);
+        vcx.simulate_keystrokes("f4 down f4");
+        assert_eq!(dialog(&wb, vcx, |d| d.style.h_align), HAlign::Justify);
         // Alt+W ticks Wrap text; the spin boxes step.
         vcx.simulate_keystrokes("alt-w");
         assert!(dialog(&wb, vcx, |d| d.style.wrap));
