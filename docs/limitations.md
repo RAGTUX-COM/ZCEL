@@ -347,6 +347,31 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   on macOS ("Reduce motion") and Linux it is not read, and
   `ZCEL_REDUCE_MOTION=1` turns animation off on every system.
 
+- Format Cells shows these of Excel's controls disabled, as zcel has
+  not what they set: Fill and Center Across Selection (horizontal),
+  Justify and Distributed (vertical), Justify distributed, Text
+  direction, Single and Double Accounting underlines, Superscript and
+  Subscript for a whole cell (they work on characters while a cell is
+  edited), the Inside preset and the Horizontal and Vertical inner
+  borders, Fill Effects, the Locale of dates and times, and Delete of a
+  custom format. The orientation has no dial: degrees are typed or
+  stepped. Where Excel opens More Colors the pages have a hex field.
+  The Font and Size lists have no box to type in, so a size outside the
+  list is set from the toolbar. The line style and colour of the Border
+  page apply to the lines drawn after they are chosen, as in Excel, and
+  the preview does not draw dashes or diagonals. Currency symbols are
+  none, $, the euro, the pound and the yen; dates and times in the Type
+  lists are the built-in ones without Excel's locale formats.
+- A dialog still closes on a click outside it, where Excel's stays.
+  Access keys are always underlined, not only while Alt is down. A
+  dragged dialog returns to its place the next time it opens.
+- The mini toolbar appears with the cell's context menu only, not after
+  a selection with the mouse, and closes with the menu once a tool is
+  used. Accounting Number Format, Comma Style and Format Painter are
+  shown on it disabled.
+- Dialogs other than Format Cells have the new frame, buttons and marks
+  but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
+
 ## Charts, drawings and pivot tables
 
 - **Charts** can be made from a selection (column, bar, line, pie,
