@@ -235,6 +235,7 @@ mod pivots;
 mod plain;
 mod preview;
 mod print;
+mod prompt;
 mod protection;
 mod recent;
 mod recovery;
@@ -265,6 +266,7 @@ use theme::colors;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
+pub use prompt::install as draw_prompts;
 pub use recovery::restore_all;
 
 pub const CONTEXT: &str = "Workbook";
