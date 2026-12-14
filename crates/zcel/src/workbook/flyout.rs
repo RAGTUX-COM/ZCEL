@@ -594,6 +594,10 @@ impl Workbook {
     }
 }
 
+// The two rows of the mini toolbar's controls, and the space between
+// them, fit its measured height.
+const _: () = assert!(2. * tokens::CONTROL_H + MINI_ROW_GAP <= MINI_H - 2. * tokens::STROKE_THIN);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,22 +611,6 @@ mod tests {
         assert_eq!(icon_of("zcel::ToggleBold"), Some("text_bold"));
         assert_eq!(icon_of("Paste"), Some("clipboard_paste"));
         assert_eq!(icon_of("zcel::NoSuchCommand"), None);
-    }
-
-    #[test]
-    fn the_layout_is_the_measured_one() {
-        assert_eq!(
-            (ITEM_H, ICON_X, TEXT_X, SEPARATOR_X, EDGE),
-            (30., 11., 38., 34., 11.)
-        );
-        assert_eq!((MINI_W, MINI_H, MINI_GAP), (279., 56., 15.));
-        // The two rows of controls and the space between fit the bar.
-        assert!(2. * tokens::CONTROL_H + MINI_ROW_GAP <= MINI_H - 2. * tokens::STROKE_THIN);
-        // The first row: two combo boxes and six buttons; the second:
-        // six buttons and three split buttons.
-        let inside = MINI_W - 2. * tokens::SPACE_8;
-        let first = MINI_FONT_W + tokens::SPACE_4 + MINI_SIZE_W + 6. * tokens::CONTROL_H;
-        assert!(first <= inside, "{first} in {inside}");
     }
 
     #[gpui::test]

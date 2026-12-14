@@ -539,14 +539,16 @@ mod tests {
         assert_eq!(dialog[0].label, "Format Cells");
         assert!(dialog[0].modal);
 
-        let general = of_role(Role::RadioButton)
+        vcx.run_until_parked();
+        let general = of_role(Role::ListBoxOption)
             .into_iter()
             .find(|a| a.label == "General")
             .unwrap();
-        assert_eq!(general.toggled, Some(Toggled::True));
-        let code = find("Format code");
-        assert_eq!((code.role, code.current), (Role::TextInput, true));
-        assert_eq!(code.value.as_deref(), Some(""));
+        assert_eq!(general.selected, Some(true));
+        // The focus starts on the tab of the page shown.
+        let page = find("Number");
+        assert_eq!((page.role, page.current), (Role::Tab, true));
+        assert_eq!(page.selected, Some(true));
         assert!(of_role(Role::Button).iter().any(|b| b.label == "OK"));
 
         // Escape closes it and gives the grid the keyboard back.
