@@ -217,6 +217,7 @@ mod command_search;
 mod conditional;
 mod controls;
 mod dialog;
+mod dialog_field;
 mod dialog_keys;
 mod document;
 mod drawings;

@@ -1411,7 +1411,6 @@ pub(super) fn field_name(label: &str) -> SharedString {
 
 #[cfg(test)]
 mod tests {
-    use gpui::accesskit::Toggled;
     use gpui::{Entity, TestAppContext, VisualTestContext};
     use zcel_core::Book;
 
@@ -1640,38 +1639,34 @@ mod tests {
         vcx.dispatch_action(SortDialog);
         vcx.run_until_parked();
         // A second level, whose controls are made where the first's are.
-        assert_eq!(after(vcx, "shift-tab"), "Cancel");
-        assert_eq!(after(vcx, "shift-tab"), "OK");
-        assert_eq!(after(vcx, "shift-tab"), "Add Level");
+        assert_eq!(after(vcx, "tab"), "Add Level");
         vcx.simulate_keystrokes("space");
         vcx.run_until_parked();
-        let descending: Vec<ElementId> = wb.read_with(vcx, |wb, _| {
+        let orders: Vec<ElementId> = wb.read_with(vcx, |wb, _| {
             wb.dialog_keys
                 .dialogs
                 .iter()
                 .flatten()
-                .filter(
-                    |s| matches!(&s.made, ElementId::NamedChild(_, label) if label == "Descending"),
-                )
+                .filter(|s| matches!(&s.made, ElementId::NamedChild(_, label) if label == "Order"))
                 .map(|s| s.id.clone())
                 .collect()
         });
-        assert_eq!(descending.len(), 2);
-        // A reader's SetFocus on the second level's Descending puts the
-        // focus there, and Space chooses it, not the first level's.
+        assert_eq!(orders.len(), 2);
+        // A reader's SetFocus on the second level's Order puts the focus
+        // there, and Down steps it, not the first level's.
         wb.update_in(vcx, |wb, window, cx| {
-            wb.focus_stop_by_id(&descending[1], window, cx)
+            wb.focus_stop_by_id(&orders[1], window, cx)
         });
         vcx.run_until_parked();
-        assert_eq!(focused(), ["Descending"]);
-        vcx.simulate_keystrokes("space");
+        assert_eq!(focused(), ["Order"]);
+        vcx.simulate_keystrokes("down");
         vcx.run_until_parked();
-        let chosen: Vec<Option<Toggled>> = seen::last_frame()
+        let chosen: Vec<Option<SharedString>> = seen::last_frame()
             .into_iter()
-            .filter(|a| a.role == Role::RadioButton && a.label.as_ref() == "Descending")
-            .map(|a| a.toggled)
+            .filter(|a| a.role == Role::ComboBox && a.label.as_ref() == "Order")
+            .map(|a| a.value)
             .collect();
-        assert_eq!(chosen, [Some(Toggled::False), Some(Toggled::True)]);
+        assert_eq!(chosen, [Some("A to Z".into()), Some("Z to A".into())]);
     }
 
     #[gpui::test]
