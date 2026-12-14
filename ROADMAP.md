@@ -5567,7 +5567,9 @@ need has its API in `zcel_core`, tested without a window.
   the value. TEXTSPLIT gives text, as Excel's does, where zcel gave
   numbers. Formulas entered with `+`, `-` or `@` in front are read by
   `Book::set_input` alone and not by `apply_inputs`, which also takes
-  data nobody typed.
+  data nobody typed. A CSV file gets all fifteen digits of a General
+  number, not the eleven characters Excel writes there, so that a save
+  loses none (`csv_keeps_the_fifteen_digits_of_a_plain_number`).
   Left: the window commits an entry through `apply_inputs`, so `+A1`
   there is still text until it asks `Book::signed_formula`; it draws
   General numbers in a narrow cell by its own rule and not

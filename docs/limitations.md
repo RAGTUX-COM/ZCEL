@@ -26,7 +26,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   only their values.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
-  other sheets, formulas, formatting and merges are not written.
+  other sheets, formulas, formatting and merges are not written. A number
+  with no format of its own is written with all its fifteen digits, where
+  Excel writes the eleven characters its cell shows.
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
   dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
   refused.

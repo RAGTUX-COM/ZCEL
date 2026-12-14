@@ -502,6 +502,10 @@ pub fn write_csv(book: &Book, sheet: SheetId) -> String {
 /// with CRLF line endings. Text that another program could take for a
 /// formula (`=`, `+`, `-`, `@`, or a leading tab or return) gets a
 /// quote in front, so a file zcel writes cannot carry a formula in.
+///
+/// A number in the General format is written with all fifteen of its
+/// digits. Excel writes the eleven characters a cell shows, which loses
+/// the rest for good; zcel does not follow it there.
 pub fn write_delimited(book: &Book, sheet: SheetId, delimiter: char) -> String {
     let Some(used) = book.used_range(sheet) else {
         return String::new();
@@ -510,8 +514,14 @@ pub fn write_delimited(book: &Book, sheet: SheetId, delimiter: char) -> String {
         (used.start.row..=used.end.row).map(|row| {
             (used.start.col..=used.end.col).map(move |col| {
                 let at = CellRef::new(row, col);
-                let shown = book.display(sheet, at).unwrap_or_default();
-                let is_text = matches!(book.get(sheet, at), Some(CellValue::Text(_)));
+                let value = book.get(sheet, at);
+                let shown = match value {
+                    Some(CellValue::Number(n)) if book.format_at(sheet, at).is_none() => {
+                        zcel_core::entry::general_edit(*n)
+                    }
+                    _ => book.display(sheet, at).unwrap_or_default(),
+                };
+                let is_text = matches!(value, Some(CellValue::Text(_)));
                 if is_text && shown.starts_with(['=', '+', '-', '@', '\t', '\r']) {
                     format!("'{shown}")
                 } else {
@@ -1958,6 +1968,35 @@ mod tests {
         );
         let empty = Book::new();
         assert_eq!(write_csv(&empty, empty.first_sheet()), "");
+    }
+
+    #[test]
+    fn csv_keeps_the_fifteen_digits_of_a_plain_number() {
+        let numbers = [
+            0.333333333333333,
+            -1234567.89012345,
+            123456789012345.,
+            1.23456789012345e20,
+            0.0000123456789012345,
+            -1.23456789012345e-10,
+            1.23456789012345e-200,
+            1.23456789012345e200,
+        ];
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (row, n) in (0..).zip(numbers) {
+            book.set_number(sheet, CellRef::new(row, 0), n);
+        }
+        // A format of its own still decides what is written.
+        book.set_input(sheet, at("B1"), "12.345%").unwrap();
+        let text = write_csv(&book, sheet);
+        assert!(text.starts_with("0.333333333333333,12.35%\r\n"), "{text}");
+        let read = read_csv(&text).unwrap();
+        for (row, n) in (0..).zip(numbers) {
+            let cell = CellRef::new(row, 0);
+            let got = read.get(read.first_sheet(), cell);
+            assert_eq!(got, Some(&CellValue::Number(n)), "{text}");
+        }
     }
 
     #[test]

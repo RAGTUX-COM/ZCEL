@@ -552,7 +552,9 @@ ordinary code changes meet the optimised build before a tag.
   `1/15/2024`, `3:00:00 PM`, and the plain number for `$5` or `007`.
 - A number joined to text or taken by a text function is written in full
   as Excel writes it: `=1.5E-10&""` is `0.00000000015`. TEXT with
-  `"General"` and CSV files show at most eleven characters, as Excel's do.
+  `"General"` shows at most eleven characters, as Excel's does. A CSV file
+  still gets all fifteen digits of a plain number, where Excel writes the
+  eleven characters.
 - TEXTSPLIT returns text, as in Excel, not numbers.
 - A screen reader is told of one focus at a time: one part of the
   window (the question box, a dialog, the backstage view, a menu, a

@@ -249,12 +249,15 @@ pub fn general_text(n: f64) -> String {
 }
 
 /// A number as a cell wide enough shows it in the General format, as
-/// TEXT with `"General"` gives it and as a CSV file gets it.
+/// TEXT with `"General"` gives it. Excel writes it so to a CSV file too;
+/// zcel keeps all fifteen digits there, see [`general_edit`].
 pub fn general_shown(n: f64) -> String {
     general_in(n, 11, false).unwrap_or_default()
 }
 
-/// A number as the formula bar shows it, and as it is edited.
+/// A number as the formula bar shows it, and as it is edited. It is also
+/// how zcel writes one to a CSV file, as it never drops a digit of the
+/// fifteen.
 pub fn general_edit(n: f64) -> String {
     general_in(n, 21, false).unwrap_or_default()
 }
