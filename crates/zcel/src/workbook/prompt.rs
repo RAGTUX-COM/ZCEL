@@ -339,7 +339,10 @@ mod tests {
         let (wb, vcx) = open(cx);
         // A menu open as the question comes is closed, and does not take
         // the keyboard back from it.
-        vcx.simulate_keystrokes("f10 down");
+        wb.update_in(vcx, |wb, _, cx| {
+            let items = vec![gpui::MenuItem::action("Cancel", crate::workbook::Cancel)];
+            wb.open_menu(items, gpui::point(gpui::px(40.), gpui::px(40.)), cx);
+        });
         vcx.run_until_parked();
         assert!(wb.read_with(vcx, |wb, _| wb.menu_open()));
         let mut answer = vcx.update(|window, cx| {

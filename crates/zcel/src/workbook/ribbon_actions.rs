@@ -22,7 +22,7 @@ pub use super::drawings::{
 };
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
-pub use super::links::{InsertHyperlink, RemoveHyperlink};
+pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
@@ -52,8 +52,10 @@ pub use super::tables::{
     ToggleBandedRows, ToggleFilterButtons, ToggleFirstColumn, ToggleHeaderRow, ToggleLastColumn,
     ToggleTotalRow,
 };
-pub use super::tabs::{HideSheet, UnhideSheets};
-pub use super::validation::{CircleInvalidData, ClearValidationCircles, ValidateData};
+pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
+pub use super::validation::{
+    CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
+};
 pub use super::windows::NewWindowOnBook;
 
 /// The items of the submenu called `name` among `items`.

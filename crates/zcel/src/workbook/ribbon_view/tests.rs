@@ -1,0 +1,560 @@
+use std::collections::BTreeSet;
+
+use gpui::accesskit::Toggled;
+use gpui::{Entity, TestAppContext, VisualTestContext, size};
+use zcel_core::Book;
+
+use super::*;
+use crate::ribbon::facts::SparklineFacts;
+use crate::ribbon::model::Context as Selection;
+use crate::workbook::a11y_shell::{RootFocus, seen};
+use crate::workbook::key_bindings;
+
+/// A workbook in a headless window `width` wide, its grid with the
+/// keyboard.
+fn open(cx: &mut TestAppContext, width: f32) -> (Entity<Workbook>, &mut VisualTestContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+    vcx.simulate_resize(size(px(width), px(800.)));
+    vcx.update(|window, cx| {
+        let focus = wb.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    vcx.run_until_parked();
+    (wb, vcx)
+}
+
+fn all(role: Role) -> Vec<Access> {
+    seen::last_frame()
+        .into_iter()
+        .filter(|a| a.role == role)
+        .collect()
+}
+
+/// What the window was last drawn with, by role and name.
+fn find(role: Role, name: &str) -> Access {
+    try_find(role, name).unwrap_or_else(|| {
+        let names: Vec<_> = all(role).iter().map(|a| a.label.to_string()).collect();
+        panic!("no {role:?} named {name:?} among {names:?}")
+    })
+}
+
+fn try_find(role: Role, name: &str) -> Option<Access> {
+    all(role).into_iter().find(|a| a.label == name)
+}
+
+fn press(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, item: Item, half: Half) {
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.ribbon_press(item, half, window, cx)
+    });
+    vcx.run_until_parked();
+}
+
+fn bold(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> bool {
+    wb.read_with(vcx, |wb, _| wb.state.style_at(wb.state.active()).bold)
+}
+
+fn root(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> RootFocus {
+    wb.read_with(vcx, |wb, _| wb.root_focus())
+}
+
+fn stops(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Vec<Item> {
+    wb.update_in(vcx, |wb, window, cx| {
+        let frame = wb.ribbon_frame(window, cx);
+        wb.ribbon_stops(&frame, window, cx)
+    })
+}
+
+fn stage(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, group: &str) -> Stage {
+    wb.update_in(vcx, |wb, window, cx| {
+        let frame = wb.ribbon_frame(window, cx);
+        let (index, _) = frame.group(group).unwrap();
+        frame.layout.groups[index].stage
+    })
+}
+
+#[gpui::test]
+fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
+    let (_wb, vcx) = open(cx, 1900.);
+    assert_eq!(all(Role::Pane)[0].label, "Ribbon");
+    assert_eq!(find(Role::TabList, "Ribbon Tabs").role, Role::TabList);
+    let file = find(Role::Button, "File Tab");
+    assert_eq!(
+        (file.popup, file.expanded),
+        (Some(HasPopup::Menu), Some(false))
+    );
+
+    let tabs: Vec<_> = all(Role::Tab)
+        .into_iter()
+        .filter(|t| t.label != "Sheet1")
+        .map(|t| (t.label.to_string(), t.selected, t.place))
+        .collect();
+    let labels: Vec<&str> = tabs.iter().map(|t| t.0.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Home",
+            "Insert",
+            "Page Layout",
+            "Formulas",
+            "Data",
+            "Review",
+            "View"
+        ]
+    );
+    assert_eq!(tabs[0], ("Home".into(), Some(true), Some((1, 7))));
+    assert_eq!(tabs[1].1, Some(false));
+    assert_eq!(
+        find(Role::Tab, "Home").access_key.as_deref(),
+        Some("Alt, H")
+    );
+    assert_eq!(all(Role::TabPanel)[0].label, "Home");
+
+    // Home's groups, in order, each with the key that opens it folded.
+    let home = content::tab("home").unwrap();
+    let groups: Vec<_> = all(Role::Group)
+        .into_iter()
+        .filter(|g| {
+            let key = g.access_key.as_deref().unwrap_or("");
+            key.starts_with("Alt, H, Z") && home.groups.iter().any(|h| g.label == h.label)
+        })
+        .map(|g| g.label.to_string())
+        .collect();
+    let wanted: Vec<_> = home.groups.iter().map(|g| g.label.to_owned()).collect();
+    assert_eq!(groups, wanted);
+
+    // A toggle says on or off, with its keys and what it does.
+    let b = find(Role::Button, "Bold");
+    assert_eq!(b.toggled, Some(Toggled::False));
+    assert_eq!(b.access_key.as_deref(), Some("Alt, H, 1"));
+    assert_eq!(b.shortcut.as_deref(), Some("Ctrl+B"));
+    assert!(b.description.is_some() && !b.disabled);
+    vcx.dispatch_action(crate::workbook::ribbon_actions::ToggleBold);
+    assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
+    assert_eq!(find(Role::Button, "Increase Decimal").toggled, None);
+
+    // A command zcel lacks is there, disabled, and says why.
+    let painter = find(Role::Button, "Format Painter");
+    assert!(painter.disabled);
+    assert_eq!(painter.description.as_deref(), Some(MISSING));
+
+    // A combo box reads its value; a cell in the workbook's own font
+    // reads the font's name.
+    let font = find(Role::ComboBox, "Font");
+    assert_eq!(
+        (font.value.as_deref(), font.popup, font.expanded),
+        (Some("Calibri"), Some(HasPopup::Listbox), Some(false))
+    );
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("11")
+    );
+    assert_eq!(
+        find(Role::ComboBox, "Number Format").value.as_deref(),
+        Some("General")
+    );
+    // A dropdown has a menu; a split button is a group of its command
+    // and the arrow that opens its menu; a launcher is a button.
+    let conditional = find(Role::Button, "Conditional Formatting");
+    assert_eq!(conditional.popup, Some(HasPopup::Menu));
+    assert_eq!(find(Role::Group, "Paste").role, Role::Group);
+    assert!(all(Role::Button).iter().any(|b| b.label == "More Options"));
+    assert!(find(Role::Button, "Format Cell Font").description.is_some());
+    let options = find(Role::Button, "Ribbon Display Options");
+    assert_eq!(options.popup, Some(HasPopup::Menu));
+}
+
+#[gpui::test]
+fn a_press_runs_the_command_or_opens_the_menu(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    assert!(!bold(&wb, vcx));
+    press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
+    assert!(bold(&wb, vcx));
+
+    // A combo box opens its list, and reads as expanded while it is open.
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.font")));
+    assert_eq!(find(Role::ComboBox, "Font").expanded, Some(true));
+    assert_eq!(find(Role::ComboBox, "Font Size").expanded, Some(false));
+    // Pressed again it closes.
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+
+    // A split button's arrow opens its menu; its main half runs.
+    press(&wb, vcx, Item::Control("home.font.fill_color"), Half::Arrow);
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.fill_color")));
+    press(&wb, vcx, Item::Control("home.font.fill_color"), Half::Arrow);
+    press(&wb, vcx, Item::Control("home.font.fill_color"), Half::Main);
+    let filled = wb.read_with(vcx, |wb, _| {
+        wb.state.style_at(wb.state.active()).shown_fill().is_some()
+    });
+    assert!(filled);
+
+    // A command zcel lacks does nothing; a launcher opens its dialog.
+    let painter = Item::Control("home.clipboard.format_painter");
+    press(&wb, vcx, painter, Half::Main);
+    assert!(!wb.read_with(vcx, |wb, _| wb.is_modal()));
+    press(&wb, vcx, Item::Launcher("home.font"), Half::Main);
+    assert!(wb.read_with(vcx, |wb, _| wb.format_cells.dialog.is_some()));
+    // Under a dialog the ribbon's commands wait.
+    assert!(find(Role::Button, "Bold").disabled);
+
+    // File opens the menu the menu bar had, and Exit.
+    vcx.simulate_keystrokes("escape");
+    press(&wb, vcx, Item::File, Half::Main);
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    assert_eq!(find(Role::Button, "File Tab").expanded, Some(true));
+}
+
+#[gpui::test]
+fn the_groups_fold_as_the_window_narrows_and_a_folded_group_opens(cx: &mut TestAppContext) {
+    // (The test window's font is not Segoe UI, so the widths at which
+    // the steps come are not Excel's here; `fold`'s own tests check
+    // those. This checks that the window follows the fold.)
+    let (wb, vcx) = open(cx, 2600.);
+    assert_eq!(stage(&wb, vcx, "home.clipboard"), Stage::Template(0));
+    assert_eq!(stage(&wb, vcx, "home.styles"), Stage::Template(0));
+    assert!(try_find(Role::Button, "Cut").is_some());
+
+    // Narrower, Styles gives way first and Clipboard folds near the end,
+    // and what is drawn fits the card.
+    let (mut styles_at, mut folded_at) = (None, None);
+    for width in (400..=2600).rev().step_by(25) {
+        vcx.simulate_resize(size(px(width as f32), px(800.)));
+        vcx.run_until_parked();
+        if styles_at.is_none() && stage(&wb, vcx, "home.styles") != Stage::Template(0) {
+            styles_at = Some(width);
+        }
+        if folded_at.is_none() && stage(&wb, vcx, "home.clipboard") == Stage::Folded {
+            folded_at = Some(width);
+            break;
+        }
+        let (groups, room) = wb.update_in(vcx, |wb, window, cx| {
+            let frame = wb.ribbon_frame(window, cx);
+            (frame.layout.width, frame.card_w() - OPTIONS_ROOM)
+        });
+        assert!(groups <= room, "{groups} in {room} at {width}");
+    }
+    let styles_at = styles_at.expect("Styles gives way");
+    let folded_at = folded_at.expect("Clipboard folds");
+    assert!(folded_at < styles_at - 500, "{folded_at} and {styles_at}");
+
+    // Folded, it is one button; its controls are not drawn until it opens.
+    let button = find(Role::Button, "Clipboard");
+    assert_eq!(
+        (button.popup, button.expanded),
+        (Some(HasPopup::Dialog), Some(false))
+    );
+    assert!(try_find(Role::Button, "Cut").is_none());
+    press(&wb, vcx, Item::Folded("home.clipboard"), Half::Main);
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(true));
+    assert!(try_find(Role::Button, "Cut").is_some());
+    assert_eq!(find(Role::Group, "Clipboard").role, Role::Group);
+
+    // A command from the popup runs and closes it.
+    press(&wb, vcx, Item::Control("home.clipboard.cut"), Half::Main);
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(false));
+    assert!(try_find(Role::Button, "Cut").is_none());
+}
+
+#[gpui::test]
+fn ctrl_f1_keeps_only_the_tabs_and_a_tab_shows_the_band_over_the_grid(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1400.);
+    let top = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| (wb.ribbon_height(), wb.grid_top()))
+    };
+    let (height, grid) = top(&wb, vcx);
+    assert_eq!(height, TAB_STRIP_H + BODY_H);
+    assert_eq!(all(Role::TabPanel).len(), 1);
+
+    vcx.simulate_keystrokes("ctrl-f1");
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.ribbon_mode()), Mode::TabsOnly);
+    assert_eq!(top(&wb, vcx), (TAB_STRIP_H, grid - BODY_H));
+    assert_eq!(find(Role::TabList, "Ribbon Tabs").role, Role::TabList);
+    assert!(all(Role::TabPanel).is_empty());
+
+    // A tab shows the band over the grid, which does not move.
+    press(&wb, vcx, Item::Tab("insert"), Half::Main);
+    assert_eq!(all(Role::TabPanel)[0].label, "Insert");
+    assert_eq!(top(&wb, vcx), (TAB_STRIP_H, grid - BODY_H));
+    // A command runs and the band goes.
+    press(&wb, vcx, Item::Tab("home"), Half::Main);
+    press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
+    assert!(bold(&wb, vcx));
+    assert!(all(Role::TabPanel).is_empty());
+    // So it does when the selected tab is pressed again.
+    press(&wb, vcx, Item::Tab("home"), Half::Main);
+    assert_eq!(all(Role::TabPanel).len(), 1);
+    press(&wb, vcx, Item::Tab("home"), Half::Main);
+    assert!(all(Role::TabPanel).is_empty());
+
+    // Ctrl+F1 again brings the band back into the window.
+    vcx.simulate_keystrokes("ctrl-f1");
+    assert_eq!(top(&wb, vcx), (height, grid));
+
+    // Ribbon Display Options lists Excel's three, the one in force ticked.
+    let names: Vec<(String, bool)> = options_menu(Mode::Always)
+        .into_iter()
+        .filter_map(|i| match i {
+            MenuItem::Action { name, checked, .. } => Some((name.to_string(), checked)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Full-screen mode".to_owned(), false),
+            ("Show tabs only".to_owned(), false),
+            ("Always show Ribbon".to_owned(), true),
+        ]
+    );
+    // Full-screen mode leaves a line; the keyboard shows tabs and band
+    // over the grid, and Escape puts them away.
+    vcx.dispatch_action(RibbonFullScreen);
+    assert_eq!(
+        wb.read_with(vcx, |wb, _| wb.ribbon_mode()),
+        Mode::FullScreen
+    );
+    assert_eq!(top(&wb, vcx).0, EDGE_H);
+    assert!(all(Role::TabList).iter().all(|t| t.label != "Ribbon Tabs"));
+    vcx.simulate_keystrokes("f6");
+    assert_eq!(all(Role::TabPanel).len(), 1);
+    assert!(find(Role::Tab, "Home").current);
+    assert_eq!(top(&wb, vcx).0, EDGE_H);
+    vcx.simulate_keystrokes("escape");
+    assert!(all(Role::TabPanel).is_empty());
+    vcx.dispatch_action(RibbonAlwaysShow);
+    assert_eq!(top(&wb, vcx), (height, grid));
+}
+
+#[gpui::test]
+fn the_keyboard_reaches_every_part_of_the_ribbon(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+
+    // F6 puts the keyboard on the selected tab; the arrows change tabs.
+    vcx.simulate_keystrokes("f6");
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    assert!(find(Role::Tab, "Home").current);
+    vcx.simulate_keystrokes("right");
+    let insert = find(Role::Tab, "Insert");
+    assert!(insert.current && insert.selected == Some(true));
+    assert_eq!(all(Role::TabPanel)[0].label, "Insert");
+    vcx.simulate_keystrokes("left left");
+    assert!(find(Role::Button, "File Tab").current);
+    vcx.simulate_keystrokes("right");
+    assert!(find(Role::Tab, "Home").current);
+
+    // Down goes into the band; Tab and the arrows move along it; Up
+    // goes back to the tab; End and Home go to the ends.
+    vcx.simulate_keystrokes("down");
+    assert!(find(Role::Button, "Paste").current);
+    vcx.simulate_keystrokes("tab");
+    assert!(find(Role::Button, "Cut").current);
+    vcx.simulate_keystrokes("shift-tab right right");
+    assert!(find(Role::Button, "Copy").current);
+    vcx.simulate_keystrokes("up");
+    assert!(find(Role::Tab, "Home").current);
+    vcx.simulate_keystrokes("end");
+    assert!(find(Role::Button, "Ribbon Display Options").current);
+    vcx.simulate_keystrokes("tab");
+    assert!(find(Role::Button, "File Tab").current, "Tab goes round");
+
+    // Every control of the tab is a stop, once.
+    let all_stops = stops(&wb, vcx);
+    let unique: BTreeSet<String> = all_stops.iter().map(|s| format!("{s:?}")).collect();
+    assert_eq!(unique.len(), all_stops.len(), "a stop is listed twice");
+    let home = content::tab("home").unwrap();
+    for group in home.groups {
+        for control in group.controls {
+            assert!(
+                all_stops.contains(&Item::Control(control.id)),
+                "{}",
+                control.id
+            );
+        }
+    }
+
+    // Enter on Bold runs it and gives the grid the keyboard.
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    vcx.simulate_keystrokes("f10 down");
+    let at = |item: Item| all_stops.iter().position(|s| *s == item).unwrap();
+    let to_bold = at(Item::Control("home.font.bold")) - at(Item::Control("home.clipboard.paste"));
+    for _ in 0..to_bold {
+        vcx.simulate_keystrokes("tab");
+    }
+    assert!(find(Role::Button, "Bold").current);
+    vcx.simulate_keystrokes("enter");
+    assert!(bold(&wb, vcx));
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    // Typing goes to the cell again.
+    vcx.simulate_input("7");
+    assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_some()));
+    vcx.simulate_keystrokes("escape");
+
+    // Down on a control with a menu opens it, and Escape comes back.
+    vcx.simulate_keystrokes("f6 down");
+    vcx.simulate_keystrokes("down");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.clipboard.paste")));
+    vcx.simulate_keystrokes("escape");
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    // A shortcut takes the keyboard back and runs.
+    vcx.simulate_keystrokes("ctrl-b");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    assert!(!bold(&wb, vcx));
+}
+
+#[gpui::test]
+fn a_folded_groups_popup_keeps_the_keyboard_among_its_controls(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 520.);
+    assert_eq!(stage(&wb, vcx, "home.clipboard"), Stage::Folded);
+    vcx.simulate_keystrokes("f6 down");
+    assert!(find(Role::Button, "Clipboard").current);
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(true));
+    assert!(find(Role::Button, "Paste").current);
+    let inside = stops(&wb, vcx);
+    assert!(inside.iter().all(|s| match s {
+        Item::Control(id) => id.starts_with("home.clipboard."),
+        Item::Launcher(id) => *id == "home.clipboard",
+        _ => false,
+    }));
+    // Escape closes the popup and stays on its button.
+    vcx.simulate_keystrokes("escape");
+    let button = find(Role::Button, "Clipboard");
+    assert!(button.current && button.expanded == Some(false));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn alt_and_a_tabs_keytip_goes_to_that_tab(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.simulate_keystrokes("alt-n");
+    let insert = find(Role::Tab, "Insert");
+    assert!(insert.current && insert.selected == Some(true));
+    vcx.simulate_keystrokes("alt-w");
+    assert!(find(Role::Tab, "View").current);
+    // Alt and F opens File's menu.
+    vcx.simulate_keystrokes("alt-f");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    vcx.simulate_keystrokes("escape escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    // A letter no tab has is left to its own binding.
+    vcx.simulate_keystrokes("alt-q");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+}
+
+/// The names of the actions `items` run, submenus included.
+fn names(items: &[MenuItem], path: &str, out: &mut Vec<(String, String)>) {
+    for item in items {
+        match item {
+            MenuItem::Action { name, action, .. } => {
+                out.push((action.name().to_owned(), format!("{path} > {name}")));
+            }
+            MenuItem::Submenu(menu) => {
+                names(&menu.items, &format!("{path} > {}", menu.name), out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The commands of the old menu bar whose new place is not the ribbon,
+/// one of its menus or a shortcut, with where each is
+/// (`docs/design-ribbon.md`, "Where the menu bar's commands go").
+const ELSEWHERE: &[(&str, &str)] = &[
+    ("zcel::ReplyToComment", "the cell's context menu"),
+    ("zcel::EditComment", "the cell's context menu"),
+    ("zcel::ResolveComment", "the cell's context menu"),
+    ("zcel::RemovePivot", "the PivotTable's context menu"),
+    ("zcel::PivotValueSettings", "the PivotTable's context menu"),
+];
+
+#[test]
+fn every_command_of_the_menu_bar_is_still_within_reach() {
+    let selections = [
+        Selection::Table,
+        Selection::PivotTable,
+        Selection::Chart,
+        Selection::Picture,
+        Selection::Sparkline,
+    ];
+    let full = Facts {
+        contexts: selections.to_vec(),
+        drawing: true,
+        table: Some(Default::default()),
+        sparkline: Some(SparklineFacts {
+            kind: zcel_core::SparklineKind::Line,
+            high: false,
+            low: false,
+            negative: false,
+            first: false,
+            last: false,
+            markers: false,
+        }),
+        ..Facts::default()
+    };
+    let locked = Facts {
+        sheet_protected: true,
+        workbook_protected: true,
+        split: true,
+        frozen: true,
+        ..full.clone()
+    };
+    let mut reach: Vec<(String, String)> = Vec::new();
+    for facts in [Facts::default(), full, locked] {
+        for tab in content::TABS {
+            for group in tab.groups {
+                for control in group.controls.iter().chain(&group.launcher) {
+                    let place = format!("{} > {}", tab.label, control.label);
+                    if let Run::Action(action) = control.run {
+                        reach.push((action(&facts).name().to_owned(), place.clone()));
+                    }
+                    match control.kind {
+                        Kind::Split { menu }
+                        | Kind::Dropdown { menu }
+                        | Kind::Combo { menu, .. } => names(&menu(&facts), &place, &mut reach),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    names(&file_menu(), "File", &mut reach);
+    names(
+        &options_menu(Mode::Always),
+        "Ribbon Display Options",
+        &mut reach,
+    );
+    for binding in key_bindings() {
+        reach.push((binding.action().name().to_owned(), "a shortcut".into()));
+    }
+    let reach: BTreeSet<&str> = reach.iter().map(|(name, _)| name.as_str()).collect();
+
+    let mut bar = Vec::new();
+    for menu in crate::workbook::menus() {
+        names(&menu.items, &menu.name, &mut bar);
+    }
+    assert!(bar.len() > 150, "the menu bar's commands were not read");
+    let lost: Vec<String> = bar
+        .iter()
+        .filter(|(name, _)| !reach.contains(name.as_str()))
+        .filter(|(name, _)| !ELSEWHERE.iter().any(|(e, _)| e == name))
+        .map(|(name, path)| format!("{path} ({name})"))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    assert!(
+        lost.is_empty(),
+        "on no ribbon tab, menu or shortcut:\n{}",
+        lost.join("\n")
+    );
+    // Nothing is excused that has a place after all.
+    for (name, why) in ELSEWHERE {
+        assert!(!reach.contains(name), "{name} ({why}) is within reach");
+    }
+}

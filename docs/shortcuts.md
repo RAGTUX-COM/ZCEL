@@ -61,7 +61,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Delete lines | <kbd>Ctrl</kbd>+<kbd>-</kbd> |
 | Toggle absolute | <kbd>F4</kbd> |
 | Show list choices | <kbd>Alt</kbd>+<kbd>↓</kbd> |
-| Focus menu bar | <kbd>Alt</kbd>, <kbd>F10</kbd> |
+| Focus ribbon | <kbd>F6</kbd>, <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
 ## zcel
 
@@ -110,6 +110,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Zoom In | <kbd>Ctrl</kbd>+<kbd>=</kbd> |
 | Zoom Out | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd> |
 | Show Formulas | <kbd>Ctrl</kbd>+<kbd>`</kbd> |
+| Collapse the Ribbon | <kbd>Ctrl</kbd>+<kbd>F1</kbd> |
 
 ## Formulas
 

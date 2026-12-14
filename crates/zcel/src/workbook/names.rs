@@ -303,7 +303,7 @@ impl Workbook {
                 })
                 .collect()
         };
-        let top = self.menu_bar_height() + self.toolbar_height() + super::BAR_H;
+        let top = self.menu_bar_height() + self.ribbon_height() + super::BAR_H;
         Some(
             div()
                 .absolute()
