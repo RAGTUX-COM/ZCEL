@@ -250,7 +250,7 @@ impl Workbook {
         // Taken out from the last, so the indices before stay good.
         let mut picked: Vec<(usize, Command)> = Vec::with_capacity(found.len());
         let mut order: Vec<(usize, usize)> = found.iter().copied().enumerate().collect();
-        order.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        order.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
         for (place, index) in order {
             picked.push((place, all.swap_remove(index)));
         }

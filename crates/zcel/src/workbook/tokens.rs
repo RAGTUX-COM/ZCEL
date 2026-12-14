@@ -376,8 +376,19 @@ pub trait TokenStyle: Styled + Sized {
     }
     /// One of the shadows, in the strength of the theme in force.
     fn elevation(self, shadow: Shadow) -> Self {
-        self.shadow(shadow.box_shadows(super::theme::current().dark))
+        self.shadow(shadows(shadow))
     }
+}
+
+/// The box shadows of `shadow` in the theme in force: twice as strong in
+/// a dark theme, none in a contrast theme, where a surface is told from
+/// its neighbour by its border (`docs/design.md` section 7).
+pub fn shadows(shadow: Shadow) -> Vec<BoxShadow> {
+    let theme = super::theme::current();
+    if theme.contrast {
+        return Vec::new();
+    }
+    shadow.box_shadows(theme.dark)
 }
 
 impl<E: Styled> TokenStyle for E {}

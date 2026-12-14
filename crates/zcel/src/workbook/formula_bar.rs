@@ -375,7 +375,7 @@ mod tests {
         // The boxes end 7 above the headers.
         assert_eq!(BAR_H - BOX_TOP - BOX_H, 7.);
         assert_eq!((NAME_W, GRIP_W, BUTTONS_W, FIELD_GAP), (101., 20., 85., 4.));
-        assert!(3. * BUTTON_W <= BUTTONS_W);
+        const { assert!(3. * BUTTON_W <= BUTTONS_W) };
     }
 
     #[test]
