@@ -839,7 +839,6 @@ impl Workbook {
         let at = menu.at;
         let left = self.state.header_width() + self.col_x(at.col);
         let top = self.bar_height()
-            + self.find.height()
             + self.conditional.height()
             + self.state.header_height()
             + self.row_y(at.row + 1);

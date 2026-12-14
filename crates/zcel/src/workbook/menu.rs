@@ -861,12 +861,14 @@ impl Workbook {
             && !keystroke.modifiers.shift
             && wants_menu_bar()
             && !self.is_modal()
+            && !self.dialog_has_keyboard(window)
         {
             self.menu.alt_letter(c, &self.menu_bar, &mut enabled)
         } else if let NavKey::Char(c) = key
             && keystroke.modifiers.alt
             && !keystroke.modifiers.shift
             && !wants_menu_bar()
+            && !self.dialog_has_keyboard(window)
         {
             // Alt with a tab's KeyTip goes to that tab of the ribbon.
             return self.ribbon_alt_letter(c, window, cx);

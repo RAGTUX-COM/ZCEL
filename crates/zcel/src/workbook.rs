@@ -591,7 +591,7 @@ pub struct Workbook {
     ribbon: ribbon_view::RibbonUi,
     /// The menus, for the in-window menu bar.
     menu_bar: Vec<gpui::OwnedMenu>,
-    find: find::FindBar,
+    find: find::FindDialog,
     /// The link bar.
     links: links::LinkBar,
     /// The note bar.
@@ -723,7 +723,7 @@ impl Workbook {
             menu: Default::default(),
             ribbon: ribbon_view::RibbonUi::new(),
             menu_bar: menu::owned_menus(menus()),
-            find: find::FindBar::new(cx),
+            find: find::FindDialog::new(cx),
             links: links::LinkBar::new(cx),
             notes: notes::NoteBar::new(cx),
             hover: None,
@@ -772,6 +772,16 @@ impl Workbook {
             || self.size_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.conditional.managing()
+    }
+
+    /// Whether a dialog that leaves the grid in reach has the keyboard:
+    /// Find and Replace, or the AutoFilter's menu and dialogs. Alt and a
+    /// letter is then an access key of the dialog, not a ribbon KeyTip.
+    fn dialog_has_keyboard(&self, window: &Window) -> bool {
+        self.find
+            .focus_handle(find::Field::Query)
+            .is_focused(window)
+            || self.filter_focus.is_focused(window)
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -1326,7 +1336,6 @@ impl Workbook {
     fn grid_top(&self) -> f32 {
         self.formula_bar_top()
             + self.bar_height()
-            + self.find.height()
             + self.links.height()
             + self.notes.height()
             + self.conditional.height()
@@ -1766,7 +1775,6 @@ impl Workbook {
             - STATUS_H
             - self.state.header_height()
             - tabs::TAB_BAR_H
-            - self.find.height()
             - self.links.height()
             - self.notes.height()
             - self.conditional.height();
@@ -2989,7 +2997,7 @@ impl Render for Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.edit_ranges_actions(root, cx);
-        let find_bar = self.render_find_bar(window, cx);
+        let find_dialog = self.render_find_dialog(window, cx);
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
         let rule_bar = self.render_rule_bar(window, cx);
@@ -3037,7 +3045,6 @@ impl Render for Workbook {
             .children(menu_bar)
             .child(ribbon)
             .child(self.render_formula_bar(window, cx))
-            .children(find_bar)
             .children(link_bar)
             .children(note_bar)
             .children(rule_bar)
@@ -3098,6 +3105,7 @@ impl Render for Workbook {
             .children(ribbon_popups)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
+            .children(find_dialog.map(|o| motion::enter(o, "motion: find_dialog", motion::DIALOG)))
             .children(window_edges)
             .children(grip_layer)
     }

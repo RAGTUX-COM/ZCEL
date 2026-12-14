@@ -2499,7 +2499,13 @@ mod tests {
             );
             assert!(has(Role::Button, "OK") && has(Role::Button, "Cancel"));
             vcx.simulate_input("2");
-            vcx.run_until_parked();
+            // Alt+O is Or and Alt+A is And: no tab of the ribbon takes
+            // the letter while the dialog has the keyboard.
+            keys(vcx, "alt-o");
+            assert_eq!(of(Role::RadioButton, "Or").toggled, Some(Toggled::True));
+            keys(vcx, "alt-a");
+            assert_eq!(of(Role::RadioButton, "And").toggled, Some(Toggled::True));
+            assert!(has(Role::Dialog, "Custom Autofilter"));
             keys(vcx, "enter");
             let hidden = wb.read_with(vcx, |wb, _| {
                 assert!(wb.filter_menu.is_none());
