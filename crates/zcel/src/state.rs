@@ -21,6 +21,8 @@ pub use find::Replaced;
 
 mod data;
 mod data_tables;
+mod outline;
+pub use outline::{BarRect, BarShape, OutlineBar};
 
 use data::DataStep;
 pub use data::FilterKind;
@@ -141,6 +143,8 @@ struct Change {
     pivots: Option<PivotStep>,
     /// Data tables, to put back.
     data_tables: Option<data_tables::DataTablesStep>,
+    /// Row and column groups, to put back.
+    outline: Option<outline::OutlineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
     /// put back.
     size: Option<SizeStep>,
@@ -167,6 +171,7 @@ impl Change {
             sparklines: None,
             pivots: None,
             data_tables: None,
+            outline: None,
             size: None,
             sheet: None,
             view,
@@ -2804,6 +2809,10 @@ impl GridState {
         let sparklines = change.sparklines.map(|step| step.restore(&mut self.book));
         let pivots = change.pivots.map(|step| step.restore(&mut self.book));
         let data_tables = change.data_tables.map(|step| step.restore(&mut self.book));
+        let outline = change.outline.map(|step| outline::OutlineStep {
+            undo: self.book.undo_outline(step.undo),
+            hid: step.hid,
+        });
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
@@ -2836,6 +2845,7 @@ impl GridState {
             sparklines,
             pivots,
             data_tables,
+            outline,
             size,
             sheet: sheet_step,
             view,

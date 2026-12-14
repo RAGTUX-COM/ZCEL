@@ -847,7 +847,7 @@ impl Workbook {
         let left = if custom {
             ((f32::from(viewport.width) - width) / 2.).max(0.)
         } else {
-            (self.state.header_width() + self.state.col_offset(col))
+            (self.grid_left() + self.state.header_width() + self.state.col_offset(col))
                 .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.))
         };
         // Below the bars above the grid, the column headers, and the

@@ -1,6 +1,6 @@
-//! The Data tab. Left out: Get & Transform Data, Forecast and Outline
-//! (zcel has none of their commands), Data Types and Analyze Data
-//! (online services).
+//! The Data tab. Left out: Get & Transform Data and Forecast (zcel has
+//! none of their commands), Data Types and Analyze Data (online
+//! services).
 
 use super::*;
 
@@ -265,6 +265,87 @@ pub const DATA: Tab = Tab {
                             Ico("data_model"),
                         ],
                     ),
+                ]),
+            ],
+        },
+        Group {
+            id: "data.outline",
+            label: "Outline",
+            keytip: "ZO",
+            icon: fluent("group"),
+            controls: &[
+                split(
+                    "data.outline.group",
+                    "Group...",
+                    "G",
+                    fluent("group"),
+                    act!(ra::GroupLines),
+                    |_| {
+                        vec![
+                            MenuItem::action("Group\u{2026}", ra::GroupLines),
+                            MenuItem::action("Auto Outline", ra::AutoOutline),
+                        ]
+                    },
+                )
+                .says("Group the selected rows or columns, so they can be hidden together."),
+                split(
+                    "data.outline.ungroup",
+                    "Ungroup...",
+                    "U",
+                    fluent("group_dismiss"),
+                    act!(ra::UngroupLines),
+                    |_| {
+                        vec![
+                            MenuItem::action("Ungroup\u{2026}", ra::UngroupLines),
+                            MenuItem::action("Clear Outline", ra::ClearOutline),
+                        ]
+                    },
+                )
+                .says("Take the selected rows or columns out of their group."),
+                button(
+                    "data.outline.subtotal",
+                    "Subtotal",
+                    "B",
+                    fluent("autosum"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "data.outline.show_detail",
+                    "Show Detail",
+                    "J",
+                    fluent("add_square"),
+                    act!(ra::ShowDetail),
+                )
+                .says("Show the rows or columns of a group that is hidden."),
+                button(
+                    "data.outline.hide_detail",
+                    "Hide Detail",
+                    "H",
+                    fluent("subtract_square"),
+                    act!(ra::HideDetail),
+                )
+                .says("Hide the rows or columns of a group."),
+            ],
+            launcher: Some(
+                launcher(
+                    "data.outline.launcher",
+                    "Group and Outline Settings",
+                    "L",
+                    act!(ra::OutlineSettings),
+                )
+                .says("Say which side of their groups summary rows and columns are on."),
+            ),
+            templates: &[
+                Template(&[
+                    Large("group"),
+                    Large("ungroup"),
+                    Large("subtotal"),
+                    Stack(3, &[Ico("show_detail"), Ico("hide_detail")]),
+                ]),
+                Template(&[
+                    Stack(3, &[Lab("group"), Lab("ungroup"), Lab("subtotal")]),
+                    Stack(3, &[Ico("show_detail"), Ico("hide_detail")]),
                 ]),
             ],
         },

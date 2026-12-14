@@ -251,11 +251,13 @@ impl Workbook {
         root.on_action(cx.listener(|this, _: &PivotValueSettings, window, cx| {
             this.open_value_settings(window, cx);
         }))
+        // Outside a PivotTable the keys group rows and columns
+        // (`outline.rs`).
         .on_action(cx.listener(|this, _: &PivotGroup, window, cx| {
-            this.group_pivot_selection(window, cx);
+            this.group_command(false, window, cx);
         }))
-        .on_action(cx.listener(|this, _: &PivotUngroup, _, cx| {
-            this.ungroup_pivot_selection(cx);
+        .on_action(cx.listener(|this, _: &PivotUngroup, window, cx| {
+            this.group_command(true, window, cx);
         }))
         .on_action(cx.listener(|this, _: &PivotCalculatedField, window, cx| {
             this.open_calculated_field(window, cx);
@@ -306,7 +308,7 @@ impl Workbook {
     /// where
     /// Excel says it cannot group the selection, since zcel selects one
     /// range at a time and items apart could not be picked otherwise.
-    fn group_pivot_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn group_pivot_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_modal() {
             return;
         }
@@ -321,7 +323,7 @@ impl Workbook {
 
     /// Ungroup (Alt+Shift+Left): the groups whose labels are selected
     /// come apart.
-    fn ungroup_pivot_selection(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn ungroup_pivot_selection(&mut self, cx: &mut Context<Self>) {
         if self.is_modal() {
             return;
         }

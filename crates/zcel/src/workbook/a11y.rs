@@ -339,7 +339,7 @@ impl Workbook {
         }
         let pane = self.state.pane_bounds(self.state.entered_pane());
         let top = self.grid_top() + pane.top + self.state.header_height();
-        let left = pane.left + self.state.header_width();
+        let left = self.grid_left() + pane.left + self.state.header_width();
         grid_nodes(&self.state, rows, cols, (left, top), window.scale_factor())
     }
 

@@ -161,6 +161,33 @@ pub fn header_px(digits: u32, digit: f32) -> f32 {
     digits as f32 * digit + col_padding(digit)
 }
 
+/// The space between the outline bar's buttons and its edges, in device
+/// pixels (`docs/design.md`, 3.7).
+pub const OUTLINE_MARGIN_D: f32 = 2.;
+
+/// How thick a bracket of the outline bar is and how wide a dot, in
+/// device pixels.
+pub const OUTLINE_LINE_D: f32 = 2.;
+
+/// How long the foot at the end of a bracket is, in device pixels.
+pub const OUTLINE_TICK_D: f32 = 6.;
+
+/// The side in device pixels of a button of the outline bar at `zoom` on
+/// a screen of `scale` device pixels to the logical one, where the column
+/// headers are `header` device pixels high: a face of 16.5 logical pixels
+/// that grows with the zoom, inside two lines of one device pixel on each
+/// side, and never taller than a header less a pixel. Measured in Excel
+/// at 175 %: 33 at 100 % zoom, 62 at 200 % and 16 at 50 %.
+pub fn outline_button_d(zoom: f32, scale: f32, header: f32) -> f32 {
+    (round(16.5 * zoom * scale) + 4.).min(header - 1.).max(5.)
+}
+
+/// How far into a button's square of `side` device pixels the bracket of
+/// its level runs: 13 of 33, 28 of 62, 5 of 16.
+pub fn outline_rail_d(side: f32) -> f32 {
+    ((side - 7.) / 2.).ceil().max(0.)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -429,6 +456,22 @@ mod tests {
         assert_eq!(height_px(14.4), 19.);
         assert_eq!(height_px(14.57), 19.);
         assert_eq!(px_to_points(20.), 15.);
+    }
+
+    #[test]
+    fn the_outline_bars_buttons_are_as_big_as_excel_draws_them() {
+        // Excel at 175 %, by zoom: the header's height, the button's side
+        // and where its level's bracket runs, in device pixels.
+        for (zoom, header, side, rail) in [
+            (1., 34., 33., 13.),
+            (2., 68., 62., 28.),
+            (0.5, 17., 16., 5.),
+        ] {
+            assert_eq!(outline_button_d(zoom, 1.75, header), side, "zoom {zoom}");
+            assert_eq!(outline_rail_d(side), rail, "zoom {zoom}");
+        }
+        // At 100 % scale the header's 20 pixels cap it at 19.
+        assert_eq!(outline_button_d(1., 1., 20.), 19.);
     }
 
     #[test]

@@ -177,7 +177,7 @@ impl Workbook {
             return true;
         }
         let (header_w, header_h) = self.header_size();
-        let x = f32::from(event.position.x) - header_w - SPLIT_BAR / 2.;
+        let x = f32::from(event.position.x) - self.grid_left() - header_w - SPLIT_BAR / 2.;
         let y = f32::from(event.position.y) - self.grid_top() - header_h - SPLIT_BAR / 2.;
         if down {
             self.state.move_split(Some(x), None);

@@ -69,7 +69,7 @@ impl Workbook {
             None => (at.row, at.col),
         };
         Some((
-            self.state.header_width() + self.col_x(col),
+            self.grid_left() + self.state.header_width() + self.col_x(col),
             self.grid_top()
                 + self.state.header_height()
                 + self.row_y(row)

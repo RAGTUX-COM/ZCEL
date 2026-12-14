@@ -28,6 +28,9 @@ pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
 pub use super::options::OpenOptions;
+pub use super::outline::{
+    AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
+};
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
 };

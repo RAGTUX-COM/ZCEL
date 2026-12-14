@@ -118,10 +118,16 @@ impl GridState {
             return Ok(());
         }
         let view = self.view();
-        for (line, _) in &changed {
-            self.book.set_line_hidden(self.sheet, axis, *line, true);
+        // Groups keep their collapsed marks in step with what is hidden.
+        let grouped = self.book.outline_depth(self.sheet, axis) > 0;
+        if grouped {
+            self.hide_grouped_lines(axis, start..=start + count - 1, true, view);
+        } else {
+            for (line, _) in &changed {
+                self.book.set_line_hidden(self.sheet, axis, *line, true);
+            }
+            self.revision += 1;
         }
-        self.revision += 1;
         let to = self
             .book
             .step_visible(self.sheet, axis, start + count - 1, 0);
@@ -132,7 +138,9 @@ impl GridState {
             _ => self.select(axis.with(self.active, to), false),
         }
         self.origin = self.clamp_origin(self.origin);
-        self.record_size_from(SizeStep::Hidden(axis, changed), view);
+        if !grouped {
+            self.record_size_from(SizeStep::Hidden(axis, changed), view);
+        }
         Ok(())
     }
 
@@ -153,17 +161,25 @@ impl GridState {
         if changed.is_empty() {
             return;
         }
-        for (line, _) in &changed {
-            self.book.set_line_hidden(self.sheet, axis, *line, false);
+        let grouped = self.book.outline_depth(self.sheet, axis) > 0;
+        if grouped {
+            let view = self.view();
+            self.hide_grouped_lines(axis, start..=start + count - 1, false, view);
+        } else {
+            for (line, _) in &changed {
+                self.book.set_line_hidden(self.sheet, axis, *line, false);
+            }
+            self.revision += 1;
         }
-        self.revision += 1;
         // Lines shown again just before the view scroll into it.
         let first = changed[0].0;
         if first < axis.of(self.origin) {
             self.origin = axis.with(self.origin, first);
         }
         self.origin = self.clamp_origin(self.origin);
-        self.record_size(SizeStep::Hidden(axis, changed));
+        if !grouped {
+            self.record_size(SizeStep::Hidden(axis, changed));
+        }
     }
 
     /// Puts lines back as they were hidden or shown, returning what puts

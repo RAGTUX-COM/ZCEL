@@ -285,7 +285,7 @@ impl Workbook {
         let run: Rc<[(u32, f32, f32)]> = run.into();
         // The run's edges are counted from the grid's left edge; a pane
         // right of a split bar has its grid that far into the window.
-        let shift = self.state.pane_bounds(self.state.entered_pane()).left;
+        let shift = self.state.pane_bounds(self.state.entered_pane()).left + self.grid_left();
         let cell_at = move |x: Pixels| {
             let x = f32::from(x) - shift;
             let col = run

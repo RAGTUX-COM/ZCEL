@@ -253,6 +253,7 @@ mod command_search;
 mod comments_pane;
 mod conditional;
 mod controls;
+mod data_tools;
 mod dialog;
 mod dialog_field;
 mod dialog_keys;
@@ -275,6 +276,8 @@ mod name_box;
 mod names;
 mod notes;
 mod options;
+mod outline;
+mod outline_bar;
 mod panes;
 mod pivot_dialogs;
 mod pivots;
@@ -650,6 +653,7 @@ pub struct Workbook {
     text_files: text_import::TextFiles,
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
+    data_ui: data_tools::DataUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
@@ -775,6 +779,7 @@ impl Workbook {
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
+            data_ui: data_tools::DataUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
@@ -808,6 +813,7 @@ impl Workbook {
             || self.protection.dialog.is_some()
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
+            || self.data_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.backstage_open()
             || self.options.dialog.is_some()
@@ -1081,7 +1087,8 @@ impl Workbook {
             return false;
         }
         let (dx, dy) = self.pane_shift();
-        let (x, y) = (f32::from(position.x) - dx, f32::from(position.y) - dy);
+        let x = f32::from(position.x) - dx - self.grid_left();
+        let y = f32::from(position.y) - dy;
         let (header_w, header_h) = self.header_size();
         let left = header_w + self.col_x(s.start.col);
         let right = header_w + self.col_x(s.end.col) + self.state.col_width(s.end.col);
@@ -1373,6 +1380,7 @@ impl Workbook {
             + self.links.height()
             + self.notes.height()
             + self.conditional.height()
+            + self.outline_gutter().1
     }
 
     /// A header of the grid, `width` by `height`: its label in the
@@ -1854,11 +1862,15 @@ impl Workbook {
             - self.links.height()
             - self.notes.height()
             - self.conditional.height();
+        // The outline bars, where the sheet has groups, lie outside the
+        // grid: left of the row headers and above the column headers.
+        let (bar_w, bar_h) = self.outline_gutter();
+        let grid_h = grid_h - bar_h;
         // The row headers are as wide as the last row on screen needs,
         // which the cell area's height decides, and take their width off
         // the cells'.
         // The sheet has the window's width less the task pane's.
-        let sheet_w = self.sheet_width(window);
+        let sheet_w = self.sheet_width(window) - bar_w;
         let grid_w = sheet_w - self.state.header_width() - SCROLL_BAR;
         self.state.set_viewport(grid_h, grid_w);
         self.state.fit_row_header();
@@ -1874,13 +1886,14 @@ impl Workbook {
                 })
             },
         );
-        match self.state.split() {
+        let grid = match self.state.split() {
             None => self
                 .render_grid_area(None, window, cx)
                 .flex_1()
                 .into_any_element(),
             Some(split) => self.render_split(split, window, cx).into_any_element(),
-        }
+        };
+        self.with_outline_bars(grid, cx)
     }
 
     /// The headers, cells and everything over them for the pane entered
@@ -3080,6 +3093,7 @@ impl Render for Workbook {
         let root = self.table_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
+        let root = self.data_tool_actions(root, cx);
         let root = self.edit_ranges_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
         let link_bar = self.render_link_bar(window, cx);
@@ -3121,6 +3135,7 @@ impl Render for Workbook {
         let protection_dialog = dialog::scope(|| self.render_protection_dialog(window, cx));
         let text_import = dialog::scope(|| self.render_text_import(window, cx));
         let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
+        let data_dialog = dialog::scope(|| self.render_data_dialog(window, cx));
         let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let options_dialog = dialog::scope(|| self.render_options(window, cx));
         let menu_bar = self.render_menu_bar(cx);
@@ -3199,6 +3214,7 @@ impl Render for Workbook {
             )
             .children(text_import.map(|o| motion::enter(o, "motion: text_import", motion::DIALOG)))
             .children(size_dialog.map(|o| motion::enter(o, "motion: size_dialog", motion::DIALOG)))
+            .children(data_dialog.map(|o| motion::enter(o, "motion: data_dialog", motion::DIALOG)))
             .children(
                 edit_ranges_dialog
                     .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
@@ -3355,6 +3371,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(print::key_bindings());
     bindings.extend(tables::key_bindings());
     bindings.extend(pivots::key_bindings(ctx));
+    bindings.extend(outline::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
