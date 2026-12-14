@@ -434,6 +434,20 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The window has a new look, drawn from the Fluent design tokens of
+  `docs/design.md`. The accent is Excel's green in place of the blue:
+  the selection's border and the fill handle are `#217346`, selected
+  cells are shaded grey over their own fills instead of tinted blue, and
+  ticked boxes are green. The bars, headers and sheet-tab bar take
+  Fluent's neutral greys, the toolbar is a lighter surface above them,
+  and menus, dropdowns and dialogs have Fluent's borders, corner radii
+  and shadows. Interface text is Segoe UI at 12 px on Windows (the
+  system's interface font on macOS; Selawik, Inter, Noto Sans, Cantarell
+  or DejaVu Sans on Linux, whichever is installed first), with the
+  status bar at 11 px and sheet tabs at 14 px. In the dark appearance
+  the sheet and the active sheet tab stay white with black text, as in
+  Excel's Black theme, where the cells used to darken with the window.
+  The sizes of rows, columns, bars and cell text are as they were.
 - On Windows and Linux zcel asks its questions (save before closing,
   reload a changed file, the alert for invalid data and the rest) in a
   box of its own inside the window instead of the system's. A screen

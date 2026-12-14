@@ -99,6 +99,9 @@ pub struct Theme {
     pub cell_bg: u32,
     /// Cell text with no colour of its own, on no fill.
     pub cell_text: u32,
+    /// Selected text in an entry typed in a cell, which is on the
+    /// white sheet in both themes.
+    pub cell_text_selection: u32,
     /// The text of the active sheet tab, which is `cell_bg` in both
     /// themes (section 3.8).
     pub sheet_tab_active_text: u32,
@@ -173,6 +176,7 @@ impl Theme {
         success_fg: opaque(0x0E700E),
         cell_bg: GREY_100,
         cell_text: GREY_0,
+        cell_text_selection: BRAND_150,
         sheet_tab_active_text: GREY_14,
         auto_border: GREY_0,
         paper: GREY_100,
@@ -238,12 +242,13 @@ impl Theme {
         success_fg: opaque(0x54B054),
         cell_bg: GREY_100,
         cell_text: GREY_0,
+        cell_text_selection: BRAND_150,
         sheet_tab_active_text: GREY_14,
         auto_border: GREY_0,
         paper: GREY_100,
         point: opaque(0x4CC26E),
         spill: opaque(0x5F87C9),
-        point_bg: opaque(0x243B2C),
+        point_bg: opaque(0xEAF6EC),
         text_selection: BRAND_60,
         note_bg: opaque(0x4A4830),
         thread_mark: opaque(0xA07CF0),
@@ -350,6 +355,7 @@ pub mod colors {
         success_fg,
         cell_bg,
         cell_text,
+        cell_text_selection,
         sheet_tab_active_text,
         auto_border,
         paper,
@@ -443,11 +449,12 @@ mod tests {
             ("cell_bg", 0xFFFFFF, 0xFFFFFF),
             ("cell_text", 0x000000, 0x000000),
             ("sheet_tab_active_text", 0x242424, 0x242424),
+            ("cell_text_selection", 0xCDEAD7, 0xCDEAD7),
             ("auto_border", 0x000000, 0x000000),
             ("paper", 0xFFFFFF, 0xFFFFFF),
             ("point", 0x1E8E3E, 0x4CC26E),
             ("spill", 0x7DA7EA, 0x5F87C9),
-            ("point_bg", 0xEAF6EC, 0x243B2C),
+            ("point_bg", 0xEAF6EC, 0xEAF6EC),
             ("text_selection", 0xCDEAD7, 0x0C5E31),
             ("note_bg", 0xFFFFE1, 0x4A4830),
             ("thread_mark", 0x7B3FD4, 0xA07CF0),
@@ -548,7 +555,8 @@ mod tests {
             4.5,
         );
         assert_contrast(&["grid_header_text"], &["bg4"], 4.5);
-        assert_contrast(&["fg1"], &["note_bg", "point_bg", "text_selection"], 4.5);
+        assert_contrast(&["fg1"], &["note_bg", "text_selection"], 4.5);
+        assert_contrast(&["cell_text"], &["point_bg"], 4.5);
     }
 
     /// What is not body text is held to what it is. Placeholders (`fg4`)
@@ -585,6 +593,7 @@ mod tests {
         // both themes.
         assert_contrast(&["auto_border", "cell_text"], &["cell_bg", "paper"], 21.);
         assert_contrast(&["sheet_tab_active_text"], &["cell_bg"], 4.5);
+        assert_contrast(&["cell_text"], &["cell_text_selection"], 4.5);
     }
 
     /// The fill of a selected range is black at 22%, which Excel shows
