@@ -382,7 +382,7 @@ impl Workbook {
         self.pivots.field_dialog.is_some() || self.pivots.fields.is_open()
     }
 
-    pub(super) fn render_pivot_fields(
+    pub(super) fn render_pivot_dialogs(
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,

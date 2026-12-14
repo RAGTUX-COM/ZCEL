@@ -33,7 +33,13 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "Field Settings",
                     "G",
                     zcel("pivot_field_settings"),
-                    act!(ra::PivotFieldSettings),
+                    Run::Action(|f| {
+                        if f.pivot_value {
+                            Box::new(ra::PivotValueSettings)
+                        } else {
+                            Box::new(ra::PivotFieldSettings)
+                        }
+                    }),
                 )
                 .with(st::pivot)
                 .says("Change how the field of the active cell is named and summarised."),

@@ -29,6 +29,7 @@ use super::a11y_shell::Access;
 use super::colors;
 use super::controls;
 use super::dialog_keys::{self, Kind};
+use super::keyboard::Part;
 use crate::workbook::tokens::{self, TokenStyle};
 
 /// Excel's message box is 361 wide, its text 264 wide from 66 and its
@@ -221,9 +222,13 @@ impl Render for Question {
         }
         // The box before its buttons, as a screen reader meets them.
         let panel = access.apply(div().id("question"));
-        let buttons: Vec<Stateful<Div>> = (0..self.buttons.len())
-            .map(|i| self.button(i, cx))
-            .collect();
+        // Drawn after the window's own parts, it holds the keyboard over
+        // them while it asks (`keyboard.rs`).
+        let buttons: Vec<Stateful<Div>> = super::keyboard::drawing(Part::Question, || {
+            (0..self.buttons.len())
+                .map(|i| self.button(i, cx))
+                .collect()
+        });
         let panel = panel
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))

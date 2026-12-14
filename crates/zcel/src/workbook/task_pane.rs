@@ -245,7 +245,7 @@ pub(super) struct DockUi {
     /// Area); PivotTable Fields has its own, with its search box.
     pub(super) focus: FocusHandle,
     /// A pane had the keyboard when the window was last drawn.
-    had_keyboard: bool,
+    pub(super) had_keyboard: bool,
     /// F6 has just reached the pane: the ring starts on its first
     /// control.
     pub(super) entering: bool,
@@ -349,7 +349,7 @@ impl Workbook {
     }
 
     /// The focus handle the pane shown takes the keyboard by.
-    fn task_pane_focus(&self) -> &FocusHandle {
+    pub(super) fn task_pane_focus(&self) -> &FocusHandle {
         match self.task_panes.dock.shown() {
             Some(PaneId::PivotFields) => &self.pivots.pane.focus,
             _ => &self.task_panes.focus,
@@ -436,30 +436,15 @@ impl Workbook {
 
     /// Brings the dock in step with what opens and closes by itself,
     /// before the frame is laid out: PivotTable Fields is in the dock
-    /// while the active cell is in a pivot table, and the ring leaves a
-    /// pane that has lost the keyboard. A ring put on one of its controls
-    /// while the keyboard is elsewhere (a screen reader's SetFocus, which
-    /// moves the ring alone) brings the keyboard into the pane: one or
-    /// the other, the grid's cell and the pane's control would both
-    /// claim the screen reader's focus.
+    /// while the active cell is in a pivot table. Where the keyboard goes
+    /// is `keyboard.rs`'s, but a pane that went from under it, or that
+    /// PivotTable Fields came over, leaves it to the grid.
     pub(super) fn sync_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sync_fields_pane(window) {
-            // The pane went from under the keyboard: the grid has it.
+        let had = self.task_pane_has_keyboard(window);
+        self.sync_fields_pane();
+        if had && !self.task_pane_has_keyboard(window) {
             window.focus(&self.focus, cx);
         }
-        let mut has = self.task_pane_has_keyboard(window);
-        if !has && !self.is_modal() {
-            if self.task_panes.had_keyboard {
-                self.dialog_keys.enter_field();
-                self.task_panes.reply_at = None;
-                self.pivots.pane.left();
-            } else if self.has_task_pane() && self.dialog_keys.on_control() {
-                let focus = self.task_pane_focus().clone();
-                window.focus(&focus, cx);
-                has = true;
-            }
-        }
-        self.task_panes.had_keyboard = has;
     }
 
     /// The pointer moved while the pane's edge is dragged. True if it

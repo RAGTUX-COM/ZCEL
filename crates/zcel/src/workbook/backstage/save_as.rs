@@ -168,11 +168,20 @@ pub(super) fn questions(has_macros: bool, format: SaveFormat, replaces: bool) ->
         .collect()
 }
 
+/// The longest full path Excel saves a workbook to, in characters: it
+/// refuses one of 256 (measured with Excel 365, which saves and opens
+/// one of 255).
+pub(super) const MAX_PATH_CHARS: usize = 255;
+
 /// The file that `name` typed for a file of `format` in `folder` is:
-/// the name with the type's extension, unless it already ends in it. An
-/// error when there is no name or it holds a character no file name may.
+/// the name with the type's extension, unless it already ends in it.
+/// Dots and spaces at its end are dropped first, as Windows drops them
+/// from a file's name: `foo.` is `foo.xlsx`, not `foo..xlsx`. An error
+/// when there is no name, it holds a character no file name may, or the
+/// whole path is longer than Excel saves to ([`MAX_PATH_CHARS`]), which
+/// also keeps it within what Windows programs open.
 pub(super) fn target(folder: &Path, name: &str, format: SaveFormat) -> Result<PathBuf, String> {
-    let name = name.trim();
+    let name = name.trim().trim_end_matches(['.', ' ']);
     if name.is_empty() {
         return Err("Type a name for the file.".to_owned());
     }
@@ -191,7 +200,17 @@ pub(super) fn target(folder: &Path, name: &str, format: SaveFormat) -> Result<Pa
     } else {
         format!("{name}.{ext}")
     };
-    Ok(folder.join(file))
+    let path = folder.join(file);
+    let chars = super::shown_folder(&path.display().to_string())
+        .encode_utf16()
+        .count();
+    if chars > MAX_PATH_CHARS {
+        return Err(format!(
+            "The file's path is {chars} characters long; Excel saves to a path of \
+             {MAX_PATH_CHARS} at most. Choose a shorter name or another folder."
+        ));
+    }
+    Ok(path)
 }
 
 /// The folders the page lists: the workbook's own first, then `known`

@@ -152,11 +152,15 @@ impl Eval<'_> {
             "format" => Value::Text(format_code(
                 self.cells.number_format_code(sheet, at).as_deref(),
             )),
+            // Only text typed into the cell has a prefix: a formula's
+            // text has none. Justified and distributed text count as
+            // left-aligned, and only Fill has the backslash.
             "prefix" => Value::Text(
                 match (value, self.cells.h_align(sheet, at)) {
+                    _ if self.cells.is_formula(sheet, at) => "",
                     (Value::Text(_), HAlign::Right) => "\"",
-                    (Value::Text(_), HAlign::Center) => "^",
-                    (Value::Text(_), HAlign::Justify | HAlign::Distributed) => "\\",
+                    (Value::Text(_), HAlign::Center | HAlign::CenterAcross) => "^",
+                    (Value::Text(_), HAlign::Fill) => "\\",
                     (Value::Text(_), _) => "'",
                     _ => "",
                 }

@@ -14,6 +14,10 @@ gpui_platform.workspace = true
 zcel_core.workspace = true
 zcel_io.workspace = true
 sys-locale.workspace = true
+# Whether two paths are one file, by the system's identity of each (a mapped
+# drive and its UNC path, a link and its target; `workbook/document.rs`):
+# already in the graph through walkdir, and safe, where `unsafe` is denied.
+same-file = "1.0.6"
 
 [target."cfg(windows)".dependencies]
 # Reads the contrast theme and the animation setting (`workbook/system.rs`):

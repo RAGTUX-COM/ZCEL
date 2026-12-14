@@ -1,8 +1,8 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, Context, CursorStyle, Div, ExternalPaths, FocusHandle, Focusable, Menu, MenuItem,
-    MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollEvent,
+    AnyElement, App, Context, CursorStyle, Div, ExternalPaths, FocusHandle, Focusable, Menu,
+    MenuItem, MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollEvent,
     SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use std::borrow::Cow;
@@ -269,6 +269,7 @@ mod frames;
 mod go_to;
 mod h_scroll;
 mod insert_chart;
+mod keyboard;
 mod links;
 mod menu;
 mod merges;
@@ -319,6 +320,7 @@ mod widgets;
 mod windows;
 
 use formula_aids::ToggleAbsolute;
+use keyboard::Part;
 use text_input::Surface;
 use theme::colors;
 use tokens::TokenStyle;
@@ -327,7 +329,7 @@ use tokens::TokenStyle;
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 pub use prompt::install as draw_prompts;
-pub use recovery::restore_all;
+pub use recovery::{guard_against_crashes, restore_all};
 
 pub const CONTEXT: &str = "Workbook";
 
@@ -612,6 +614,8 @@ pub struct Workbook {
     options: options::OptionsUi,
     /// The task panes docked at the right of the grid.
     task_panes: task_pane::DockUi,
+    /// What keeps the keyboard where it belongs (see `keyboard.rs`).
+    keyboard: keyboard::Keeper,
     /// View > Page Breaks, and the breaks it shows (see `breaks.rs`).
     page_breaks: breaks::PageBreaks,
     /// The other windows on this book, when there are any (see
@@ -756,6 +760,7 @@ impl Workbook {
             backstage: backstage::BackstageUi::new(cx),
             options: options::OptionsUi::new(cx),
             task_panes: task_pane::DockUi::new(cx),
+            keyboard: Default::default(),
             page_breaks: Default::default(),
             siblings: None,
             synced: (0, 0, 0, false),
@@ -798,15 +803,23 @@ impl Workbook {
 
     /// Whether a dialog is open over the grid, which then waits.
     fn is_modal(&self) -> bool {
-        self.loading.is_some()
-            || self.validation.is_modal()
+        self.loading.is_some() || self.backstage_open() || self.modal_dialog_open()
+    }
+
+    /// Whether a dialog that floats over the window is open: the modal
+    /// ones but the backstage view.
+    /// `keyboard.rs` keeps the keyboard in it.
+    fn modal_dialog_open(&self) -> bool {
+        self.validation.is_modal()
             || self.paste_special.dialog.is_some()
             || self.format_cells.dialog.is_some()
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
             || self.pivot_dialog_open()
             || self.calc_ui.dialog.is_some()
-            || self.print_ui.is_modal()
+            // The Print page of the backstage view shows the preview too.
+            || (self.print_ui.is_modal()
+                && (self.print_ui.dialog.is_some() || !self.backstage_open()))
             || self.tables.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
@@ -816,7 +829,6 @@ impl Workbook {
             || self.go_to_ui.dialog.is_some()
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
-            || self.backstage_open()
             || self.options.dialog.is_some()
             || self.conditional.managing()
             || self.links.is_modal()
@@ -2115,11 +2127,8 @@ impl Workbook {
             .line_height(px(styling::line_px(&CellStyle::default())))
             .role(gpui::Role::Grid)
             .aria_label(self.state.book.sheet_name(sheet).to_string())
-            // Unless the formula bar or the menu bar has it (`a11y_shell.rs`).
-            .when(
-                active && self.root_focus() == a11y_shell::RootFocus::Grid,
-                |d| d.aria_active_descendant(),
-            )
+            // While the grid holds the keyboard (`keyboard.rs`).
+            .when(active && keyboard::claim(), |d| d.aria_active_descendant())
             .a11y_synthetic_children(move |builder| {
                 *a11y_ids.borrow_mut() = cell_nodes.push(builder)
             })
@@ -2727,10 +2736,13 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
-        // Before the frame takes the ring from the keys: a pane or the
-        // backstage that has lost the keyboard gives its ring up first.
-        self.sync_backstage(window, cx);
-        self.sync_dock(window, cx);
+        // Who holds the keyboard, decided once before anything is drawn
+        // and before the frame takes the ring from the keys: only that
+        // part tells a screen reader it has the focus (`keyboard.rs`).
+        let owner = self.settle_focus(window, cx);
+        keyboard::begin_frame(owner);
+        // What a crash in this frame would cost is written by it.
+        self.keep_for_crash();
         dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
@@ -2753,21 +2765,114 @@ impl Render for Workbook {
         }
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
-        self.settle_search(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
         self.menu.bar_top = self.title_bar_height();
-        self.sync_menu_focus(window, cx);
         self.ask_range_password(window, cx);
         self.refresh_stats(window, cx);
         let started = std::time::Instant::now();
-        let grid = self.render_grid(window, cx);
+        let grid =
+            keyboard::drawing(Part::Grid, || self.render_grid(window, cx)).into_any_element();
         if frames::enabled() {
             self.frame_stats.frame(started.elapsed());
             self.state.scroll_by(1, 0);
             window.request_animation_frame();
         }
+        // Unoptimised, every element a function builds has its own room in
+        // the function's frame: what the window holds is built in functions
+        // of their own, so that no frame grows large on the main thread's
+        // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
+        let root = self.root_el(window, cx);
+        let root = Self::grid_handlers(root, cx);
+        let root = Self::early_handlers(root, cx);
+        let root = Self::command_handlers(root, cx);
+        let root = Self::file_handlers(root, cx);
+        let root = self.late_handlers(root, cx);
+        self.print_start_up(window, cx);
+        let mut layers = Layers::default();
+        self.render_bars(&mut layers, window, cx);
+        self.render_dialogs(&mut layers, window, cx);
+        self.render_shell(&mut layers, window, cx);
+        self.end_dialog_frame(window, cx);
+        let formula_bar = keyboard::drawing(Part::Entry, || self.render_formula_bar(window, cx))
+            .into_any_element();
+        let status_bar =
+            keyboard::drawing(Part::Shell, || self.render_status_bar(cx)).into_any_element();
+        layers.assemble(root, grid, formula_bar, status_bar)
+    }
+}
+
+/// What the window draws besides the grid, each part an element already:
+/// gathered in the order they are drawn, put together in the order they
+/// stand in the window.
+#[derive(Default)]
+struct Layers {
+    title_bar: Option<AnyElement>,
+    menu_bar: Option<AnyElement>,
+    ribbon: Option<AnyElement>,
+    /// The note and rule bars, under the formula bar.
+    bars: Vec<AnyElement>,
+    tabs: Option<AnyElement>,
+    dock: Option<AnyElement>,
+    system_bar_search: Option<AnyElement>,
+    /// What pops up and the dialogs, over the bars.
+    over: Vec<AnyElement>,
+    rules_panel: Option<AnyElement>,
+    /// Find and Replace and Insert Hyperlink, over the rules panel.
+    modeless: Vec<AnyElement>,
+    /// Over the dialogs: the ribbon's popups, its KeyTips, a menu.
+    top: Vec<AnyElement>,
+}
+
+impl Layers {
+    fn assemble(
+        self,
+        root: Div,
+        grid: AnyElement,
+        formula_bar: AnyElement,
+        status_bar: AnyElement,
+    ) -> Stateful<Div> {
+        let tabs = self.tabs.unwrap_or_else(|| div().into_any_element());
+        root
+            // The focus is here while the grid has the keyboard; with an id
+            // and a role it is in the accessibility tree, so the grid can
+            // hand the focus on to its active cell (see `a11y.rs`).
+            .id("workbook")
+            .role(gpui::Role::Group)
+            .children(self.title_bar)
+            .children(self.menu_bar)
+            .children(self.ribbon)
+            .child(formula_bar)
+            .children(self.bars)
+            .child(task_pane::beside(grid, tabs, self.dock))
+            .child(status_bar)
+            // Over the bars, and under what pops up and the dialogs.
+            .children(self.system_bar_search)
+            .children(self.over)
+            .children(self.top)
+    }
+}
+
+/// `draw`'s element, if it draws one.
+fn layer<E: IntoElement>(draw: impl FnOnce() -> Option<E>) -> Option<AnyElement> {
+    draw().map(IntoElement::into_any_element)
+}
+
+/// `draw`'s element, if it draws one, added to `to`, entering as
+/// `entrance` has it.
+fn entering<E: IntoElement>(
+    to: &mut Vec<AnyElement>,
+    id: &'static str,
+    entrance: motion::Entrance,
+    draw: impl FnOnce() -> Option<E>,
+) {
+    to.extend(draw().map(|o| motion::enter(o, id, entrance).into_any_element()));
+}
+
+impl Workbook {
+    /// The window's root, before its handlers.
+    fn root_el(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // The grid has the keyboard, or a menu opened over it, which runs
         // a shortcut pressed (and names the keys of its commands).
         let mut context = gpui::KeyContext::default();
@@ -2779,7 +2884,7 @@ impl Render for Workbook {
         {
             context.add(GRID);
         }
-        let root = div()
+        div()
             .relative()
             .key_context(context)
             .track_focus(&self.focus)
@@ -2818,9 +2923,11 @@ impl Render for Workbook {
             })
             .when(self.on_move_edge && self.drag == Drag::None, |d| {
                 d.cursor(CursorStyle::OpenHand)
-            });
+            })
+    }
 
-        let root = handlers!(root, cx, {
+    fn grid_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        handlers!(root, cx, {
             MoveLeft => |s| s.arrow(Direction::Left, false),
             MoveRight => |s| s.arrow(Direction::Right, false),
             SelectUp => |s| s.arrow(Direction::Up, true),
@@ -2874,8 +2981,10 @@ impl Render for Workbook {
             DecreaseDecimal => |s| s.change_decimals(-1),
             Undo => GridState::undo,
             Redo => GridState::redo,
-        });
+        })
+    }
 
+    fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
@@ -2883,8 +2992,11 @@ impl Render for Workbook {
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
-        let root = Self::on_pivot_pane_actions(root, cx);
-        let root = validation::on_actions(styling::on_actions(root, cx), cx)
+        Self::on_pivot_pane_actions(root, cx)
+    }
+
+    fn command_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);
             }))
@@ -2986,7 +3098,10 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &sort::SortDialog, window, cx| {
                 this.open_sort_dialog(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
+    }
+
+    fn file_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
             .on_action(
                 cx.listener(|this, action: &recent::OpenRecent, window, cx| {
                     this.open_path(action.path.clone(), window, cx);
@@ -3067,13 +3182,15 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
-            }));
+            }))
+    }
+
+    fn late_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_freeze_actions(root, cx);
         let root = Self::on_split_actions(root, cx);
         let root = Self::on_window_actions(root, cx);
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
-
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);
@@ -3087,7 +3204,6 @@ impl Render for Workbook {
         let root = self.backstage_actions(root, cx);
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
-        self.print_start_up(window, cx);
         let root = self.table_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
@@ -3096,133 +3212,149 @@ impl Render for Workbook {
         let root = root.on_action(
             cx.listener(|this, _: &FocusNameBox, window, cx| this.open_name_box(window, cx)),
         );
-        let root = self.edit_ranges_actions(root, cx);
-        let find_dialog = self.render_find_dialog(window, cx);
-        let link_dialog = self.render_link_dialog(window, cx);
-        let note_bar = self.render_note_bar(window, cx);
-        let rule_bar = self.render_rule_bar(window, cx);
-        let rules_panel = dialog::scope(|| self.render_rules_panel(window, cx));
-        let tabs = self.render_tabs(window, cx);
-        let filter_menu = self.render_filter_menu(window, cx);
-        let validation_popups = dialog::scope(|| self.render_validation_popups(window, cx));
-        let formula_popups = self.render_formula_popups(cx);
-        let paste_special = dialog::scope(|| self.render_paste_special(window, cx));
-        let format_cells = dialog::scope(|| self.render_format_cells(window, cx));
-        let name_dropdown = self.render_name_dropdown(cx);
-        let name_manager = dialog::scope(|| self.render_name_manager(window, cx));
-        let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
-        // The pivot table's dialogs; PivotTable Fields is a pane of the
-        // dock.
-        let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
-        let task_pane = dialog::scope(|| self.render_task_pane(window, cx));
-        let dock = task_pane.map(IntoElement::into_any_element);
-        let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
-        let backstage = dialog::scope(|| self.render_backstage(window, cx));
-        let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
-        let table_popups = dialog::scope(|| self.render_table_popups(window, cx));
-        let chart_dialog = dialog::scope(|| self.render_chart_dialog(window, cx));
-        let sparkline_dialog = dialog::scope(|| self.render_sparkline_dialog(window, cx));
-        let sparkline_edit = dialog::scope(|| {
-            self.render_sparkline_edit(window, cx)
-                .or_else(|| self.render_sparkline_styles(window, cx))
+        self.edit_ranges_actions(root, cx)
+    }
+
+    /// The bars under the formula bar, the sheet tabs, and the popups of
+    /// filters, validation and formulas.
+    fn render_bars(&mut self, l: &mut Layers, window: &mut Window, cx: &mut Context<Self>) {
+        // Find and Replace and Insert Hyperlink float over the grid, drawn
+        // above the menus (`render_shell`).
+        entering(
+            &mut l.modeless,
+            "motion: link_dialog",
+            motion::DIALOG,
+            || self.render_link_dialog(window, cx),
+        );
+        entering(
+            &mut l.modeless,
+            "motion: find_dialog",
+            motion::DIALOG,
+            || self.render_find_dialog(window, cx),
+        );
+        l.bars.extend(layer(|| self.render_note_bar(window, cx)));
+        l.bars.extend(layer(|| self.render_rule_bar(window, cx)));
+        l.rules_panel = layer(|| {
+            dialog::scope(|| self.render_rules_panel(window, cx))
+                .map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG))
         });
-        let protection_dialog = dialog::scope(|| self.render_protection_dialog(window, cx));
-        let text_import = dialog::scope(|| self.render_text_import(window, cx));
-        let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
-        let go_to = dialog::scope(|| self.render_go_to(window, cx));
-        let insert_chart = dialog::scope(|| self.render_insert_chart(window, cx));
-        let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
-        let options_dialog = dialog::scope(|| self.render_options(window, cx));
-        let menu_bar = self.render_menu_bar(cx);
-        let ribbon = self.render_ribbon(window, cx);
-        let ribbon_popups = self.render_ribbon_popups(window, cx);
-        let key_tips = self.render_key_tips(window, cx);
-        let popup_menu = self.render_menu(window, cx);
-        let title_bar = self.render_title_bar(window, cx);
-        let system_bar_search = self.system_bar_search(window, cx);
-        let window_edges = self.window_edges(window);
-        let grip_layer = self.name_box_grip_layer(cx);
-        self.end_dialog_frame(window, cx);
-        root
-            // The focus is here while the grid has the keyboard; with an id
-            // and a role it is in the accessibility tree, so the grid can
-            // hand the focus on to its active cell (see `a11y.rs`).
-            .id("workbook")
-            .role(gpui::Role::Group)
-            .children(title_bar)
-            .children(menu_bar)
-            .child(ribbon)
-            .child(self.render_formula_bar(window, cx))
-            .children(note_bar)
-            .children(rule_bar)
-            .child(task_pane::beside(grid, tabs, dock))
-            .child(self.render_status_bar(cx))
-            // Over the bars, and under what pops up and the dialogs.
-            .children(system_bar_search)
-            .children(filter_menu.map(|o| motion::enter(o, "motion: filter_menu", motion::FLYOUT)))
-            .children(formula_popups)
-            .children(
-                validation_popups.into_iter().enumerate().map(|(i, o)| {
-                    motion::enter(o, ("motion: validation_popups", i), motion::FLYOUT)
-                }),
-            )
-            .children(
-                paste_special.map(|o| motion::enter(o, "motion: paste_special", motion::DIALOG)),
-            )
-            .children(
-                format_cells.map(|o| motion::enter(o, "motion: format_cells", motion::DIALOG)),
-            )
-            .children(
-                name_dropdown.map(|o| motion::enter(o, "motion: name_dropdown", motion::FLYOUT)),
-            )
-            .children(
-                name_manager.map(|o| motion::enter(o, "motion: name_manager", motion::DIALOG)),
-            )
-            .children(sort_dialog.map(|o| motion::enter(o, "motion: sort_dialog", motion::DIALOG)))
-            .children(
-                pivot_fields.map(|o| motion::enter(o, "motion: pivot_fields", motion::DIALOG)),
-            )
-            .children(calc_dialog.map(|o| motion::enter(o, "motion: calc_dialog", motion::DIALOG)))
-            .children(backstage)
-            .children(page_setup.map(|o| motion::enter(o, "motion: page_setup", motion::DIALOG)))
-            .children(
-                table_popups.map(|o| motion::enter(o, "motion: table_popups", motion::DIALOG)),
-            )
-            .children(
-                chart_dialog.map(|o| motion::enter(o, "motion: chart_dialog", motion::DIALOG)),
-            )
-            .children(
-                sparkline_dialog
-                    .map(|o| motion::enter(o, "motion: sparkline_dialog", motion::DIALOG)),
-            )
-            .children(
-                sparkline_edit.map(|o| motion::enter(o, "motion: sparkline_edit", motion::DIALOG)),
-            )
-            .children(
-                protection_dialog
-                    .map(|o| motion::enter(o, "motion: protection_dialog", motion::DIALOG)),
-            )
-            .children(text_import.map(|o| motion::enter(o, "motion: text_import", motion::DIALOG)))
-            .children(size_dialog.map(|o| motion::enter(o, "motion: size_dialog", motion::DIALOG)))
-            .children(go_to.map(|o| motion::enter(o, "motion: go_to", motion::DIALOG)))
-            .children(
-                insert_chart.map(|o| motion::enter(o, "motion: insert_chart", motion::DIALOG)),
-            )
-            .children(
-                edit_ranges_dialog
-                    .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
-            )
-            .children(
-                options_dialog.map(|o| motion::enter(o, "motion: options_dialog", motion::DIALOG)),
-            )
-            .children(ribbon_popups)
-            .children(key_tips)
-            .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
-            .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
-            .children(link_dialog.map(|o| motion::enter(o, "motion: link_dialog", motion::DIALOG)))
-            .children(find_dialog.map(|o| motion::enter(o, "motion: find_dialog", motion::DIALOG)))
-            .children(window_edges)
-            .children(grip_layer)
+        l.tabs = Some(self.render_tabs(window, cx).into_any_element());
+        entering(&mut l.over, "motion: filter_menu", motion::FLYOUT, || {
+            self.render_filter_menu(window, cx)
+        });
+        let validation = self.validation_layers(window, cx);
+        l.over.extend(layer(|| self.render_formula_popups(cx)));
+        l.over.extend(validation);
+    }
+
+    fn validation_layers(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        dialog::scope(|| self.render_validation_popups(window, cx))
+            .into_iter()
+            .enumerate()
+            .map(|(i, o)| {
+                motion::enter(o, ("motion: validation_popups", i), motion::FLYOUT)
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// The dialogs, the backstage view and the dock's pane.
+    fn render_dialogs(&mut self, l: &mut Layers, window: &mut Window, cx: &mut Context<Self>) {
+        use motion::{DIALOG, FLYOUT};
+        // Made before the dialogs, which open over it.
+        l.dock = layer(|| dialog::scope_as(Part::TaskPane, || self.render_task_pane(window, cx)));
+        let over = &mut l.over;
+        entering(over, "motion: paste_special", DIALOG, || {
+            dialog::scope(|| self.render_paste_special(window, cx))
+        });
+        entering(over, "motion: format_cells", DIALOG, || {
+            dialog::scope(|| self.render_format_cells(window, cx))
+        });
+        entering(over, "motion: name_dropdown", FLYOUT, || {
+            self.render_name_dropdown(cx)
+        });
+        entering(over, "motion: name_manager", DIALOG, || {
+            dialog::scope(|| self.render_name_manager(window, cx))
+        });
+        entering(over, "motion: sort_dialog", DIALOG, || {
+            dialog::scope(|| self.render_sort_dialog(window, cx))
+        });
+        entering(over, "motion: pivot_dialogs", DIALOG, || {
+            dialog::scope(|| self.render_pivot_dialogs(window, cx))
+        });
+        entering(over, "motion: calc_dialog", DIALOG, || {
+            dialog::scope(|| self.render_calc_dialog(window, cx))
+        });
+        over.extend(layer(|| {
+            dialog::scope_as(Part::Backstage, || self.render_backstage(window, cx))
+        }));
+        entering(over, "motion: page_setup", DIALOG, || {
+            dialog::scope(|| self.render_page_setup(window, cx))
+        });
+        entering(over, "motion: table_popups", DIALOG, || {
+            dialog::scope(|| self.render_table_popups(window, cx))
+        });
+        entering(over, "motion: chart_dialog", DIALOG, || {
+            dialog::scope(|| self.render_chart_dialog(window, cx))
+        });
+        entering(over, "motion: sparkline_dialog", DIALOG, || {
+            dialog::scope(|| self.render_sparkline_dialog(window, cx))
+        });
+        entering(over, "motion: sparkline_edit", DIALOG, || {
+            dialog::scope(|| {
+                self.render_sparkline_edit(window, cx)
+                    .or_else(|| self.render_sparkline_styles(window, cx))
+            })
+        });
+        entering(over, "motion: protection_dialog", DIALOG, || {
+            dialog::scope(|| self.render_protection_dialog(window, cx))
+        });
+        entering(over, "motion: text_import", DIALOG, || {
+            dialog::scope(|| self.render_text_import(window, cx))
+        });
+        entering(over, "motion: size_dialog", DIALOG, || {
+            dialog::scope(|| self.render_size_dialog(window, cx))
+        });
+        entering(over, "motion: go_to", DIALOG, || {
+            dialog::scope(|| self.render_go_to(window, cx))
+        });
+        entering(over, "motion: insert_chart", DIALOG, || {
+            dialog::scope(|| self.render_insert_chart(window, cx))
+        });
+        entering(over, "motion: edit_ranges_dialog", DIALOG, || {
+            dialog::scope(|| self.render_edit_ranges_dialog(window, cx))
+        });
+        entering(over, "motion: options_dialog", DIALOG, || {
+            dialog::scope(|| self.render_options(window, cx))
+        });
+    }
+
+    /// The menu bar, the ribbon and what it opens, a menu, the title bar,
+    /// and the window's edges.
+    fn render_shell(&mut self, l: &mut Layers, window: &mut Window, cx: &mut Context<Self>) {
+        l.menu_bar = layer(|| keyboard::drawing(Part::MenuBar, || self.render_menu_bar(cx)));
+        let ribbon = keyboard::drawing(Part::Ribbon, || self.render_ribbon(window, cx));
+        l.ribbon = Some(ribbon.into_any_element());
+        l.top.extend(layer(|| {
+            keyboard::drawing(Part::Ribbon, || self.render_ribbon_popups(window, cx))
+        }));
+        l.top.extend(layer(|| {
+            keyboard::drawing(Part::Ribbon, || self.render_key_tips(window, cx))
+        }));
+        entering(&mut l.top, "motion: popup_menu", motion::FLYOUT, || {
+            keyboard::drawing(Part::Menu, || self.render_menu(window, cx))
+        });
+        l.top.extend(l.rules_panel.take());
+        l.top.append(&mut l.modeless);
+        l.title_bar =
+            layer(|| keyboard::drawing(Part::Shell, || self.render_title_bar(window, cx)));
+        l.system_bar_search = keyboard::drawing(Part::Shell, || self.system_bar_search(window, cx));
+        l.top.extend(self.window_edges(window));
+        l.top.extend(layer(|| self.name_box_grip_layer(cx)));
     }
 }
 

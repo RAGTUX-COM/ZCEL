@@ -67,9 +67,24 @@ impl Workbook {
             cx.notify();
             return;
         }
-        self.insert_chart_ui.dialog = Some(ChartType::Column);
+        // With a chart selected it is Change Chart Type, as Excel's
+        // Chart Design opens it: on the chart's own type.
+        let kind = self
+            .state
+            .selected_chart()
+            .and_then(|(_, c)| c.chart_type());
+        self.insert_chart_ui.dialog = Some(kind.unwrap_or(ChartType::Column));
         window.focus(&self.insert_chart_ui.focus, cx);
         cx.notify();
+    }
+
+    /// Excel's name for the dialog: Change Chart Type over a chart.
+    fn insert_chart_title(&self) -> &'static str {
+        if self.state.selected_chart().is_some() {
+            "Change Chart Type"
+        } else {
+            "Insert Chart"
+        }
     }
 
     fn close_insert_chart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -86,7 +101,17 @@ impl Workbook {
         };
         self.close_insert_chart(window, cx);
         let mut result = Ok(());
-        self.apply(cx, |s| result = s.insert_chart(kind));
+        if let Some((id, chart)) = self.state.selected_chart() {
+            let mut chart = (*chart).clone();
+            chart.set_type(kind);
+            self.apply(cx, |s| {
+                if !s.edit_chart(id, chart) {
+                    result = Err("The chart could not be changed");
+                }
+            });
+        } else {
+            self.apply(cx, |s| result = s.insert_chart(kind));
+        }
         if let Err(why) = result {
             self.notice = Some(Notice::error(why));
             cx.notify();
@@ -120,10 +145,8 @@ impl Workbook {
         let (_, _, subtype) = TYPES.into_iter().find(|(k, ..)| *k == kind)?;
         // Excel's dialog has a Recommended Charts tab before this one;
         // zcel recommends none.
-        let strip = widgets::tabs(
-            "Insert Chart",
-            [widgets::tab("All Charts", true, cx, |_, _, _| {})],
-        );
+        let title = self.insert_chart_title();
+        let strip = widgets::tabs(title, [widgets::tab("All Charts", true, cx, |_, _, _| {})]);
         let rows = TYPES.into_iter().enumerate().map(|(i, (k, name, _))| {
             let chosen = k == kind;
             widgets::row(i, name, chosen, chosen, cx, move |this, _, cx| {
@@ -187,34 +210,28 @@ impl Workbook {
             .child(div().type_body_strong().child(subtype))
             .child(preview);
         let body = row().gap_3().items_start().child(types).child(right);
-        let panel = dialog::panel(
-            "Insert Chart",
-            DIALOG_W,
-            self.bar_height() + 24.,
-            window,
-            cx,
-        )
-        .key_context(DIALOG_CONTEXT)
-        .track_focus(&self.insert_chart_ui.focus)
-        .child(strip)
-        .child(widgets::page().p_2p5().child(body))
-        .child(dialog::buttons([
-            dialog::default_button("OK", cx, Self::confirm_insert_chart),
-            dialog::button("Cancel", cx, Self::close_insert_chart),
-        ]))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                window.focus(&this.insert_chart_ui.focus, cx);
-            }),
-        )
-        .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-            this.confirm_insert_chart(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-            this.close_insert_chart(window, cx);
-        }));
+        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.insert_chart_ui.focus)
+            .child(strip)
+            .child(widgets::page().p_2p5().child(body))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::confirm_insert_chart),
+                dialog::button("Cancel", cx, Self::close_insert_chart),
+            ]))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.insert_chart_ui.focus, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.confirm_insert_chart(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_insert_chart(window, cx);
+            }));
         Some(
             div()
                 .absolute()
@@ -310,5 +327,63 @@ mod tests {
             wb.insert_chart_ui.dialog.is_none() && wb.state.selected_chart().is_none()
         });
         assert!(none);
+    }
+
+    /// Chart Design's Change Chart Type opens this dialog, as Excel's
+    /// does: on the selected chart's type, named Change Chart Type, and OK
+    /// changes that chart, as one step, rather than adding one.
+    #[gpui::test]
+    fn over_a_chart_it_changes_the_charts_type(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, _| {
+            for (r, (name, n)) in [("Item", "Qty"), ("pear", "3"), ("fig", "1")]
+                .iter()
+                .enumerate()
+            {
+                wb.state.set_cell(CellRef::new(r as u32, 0), name).unwrap();
+                wb.state.set_cell(CellRef::new(r as u32, 1), n).unwrap();
+            }
+            wb.state.select(CellRef::new(0, 0), false);
+            wb.state.insert_chart(ChartType::Line).unwrap();
+        });
+        let charts = |wb: &gpui::Entity<Workbook>, vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.state.drawings().count())
+        };
+        assert_eq!(charts(&wb, vcx), 1);
+        vcx.dispatch_action(InsertChartDialog);
+        vcx.run_until_parked();
+        let frame = seen::last_frame();
+        assert!(
+            frame
+                .iter()
+                .any(|a| a.role == Role::Dialog && a.label == "Change Chart Type")
+        );
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.insert_chart_ui.dialog),
+            Some(ChartType::Line)
+        );
+        wb.update(vcx, |wb, _| {
+            wb.insert_chart_ui.dialog = Some(ChartType::Pie)
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(charts(&wb, vcx), 1, "no chart added");
+        let kind = wb.read_with(vcx, |wb, _| {
+            wb.state.selected_chart().and_then(|(_, c)| c.chart_type())
+        });
+        assert_eq!(kind, Some(ChartType::Pie));
+        wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.undo()));
+        let kind = wb.read_with(vcx, |wb, _| {
+            wb.state.drawings().find_map(|d| match &d.kind {
+                zcel_core::DrawingKind::Chart(c) => c.chart_type(),
+                _ => None,
+            })
+        });
+        assert_eq!(kind, Some(ChartType::Line), "one step");
     }
 }

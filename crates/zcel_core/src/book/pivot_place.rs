@@ -86,7 +86,7 @@ impl Book {
                 Some(CellValue::Number(n)) => serial_to_datetime(*n),
                 _ => None,
             })
-            .map(|d| (d.year as i32, d.month as u32))
+            .map(|d| (d.year as i32, d.month))
             .collect();
         let Some(first) = months.first() else {
             return Vec::new();

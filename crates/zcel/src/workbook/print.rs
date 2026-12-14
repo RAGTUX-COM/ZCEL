@@ -693,6 +693,19 @@ impl Workbook {
                 self.open_task_pane(pane, window, cx);
             }
         }
+        // `ZCEL_TEST_CRASH=20`: a panic in the window 20 seconds on, to
+        // see a crash keep the unsaved changes (`recovery.rs`).
+        if let Some(secs) = std::env::var("ZCEL_TEST_CRASH")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+        {
+            let timer = cx.background_executor().clone();
+            cx.spawn_in(window, async move |this, cx| {
+                timer.timer(std::time::Duration::from_secs(secs)).await;
+                let _ = this.update(cx, |_, _| panic!("ZCEL_TEST_CRASH"));
+            })
+            .detach();
+        }
         // `ZCEL_PAGE_BREAKS=1`: View > Page Breaks on.
         if std::env::var_os("ZCEL_PAGE_BREAKS").is_some_and(|v| v == "1") {
             self.page_breaks.shown = true;

@@ -133,7 +133,7 @@ fn the_pane_shows_with_the_selection_and_leaves_the_grid_the_keyboard(cx: &mut T
             .as_deref(),
         Some("Alt+D")
     );
-    assert_eq!(find(Role::Button, "Update").disabled, true);
+    assert!(find(Role::Button, "Update").disabled);
     // Typing in the grid goes to the grid.
     wb.update_in(vcx, |wb, _, cx| wb.apply(cx, |s| s.select(at("F1"), false)));
     vcx.run_until_parked();
@@ -212,12 +212,9 @@ fn ticks_and_menus_change_the_table_a_step_each(cx: &mut TestAppContext) {
     ] {
         assert!(items.iter().any(|i| i == item), "{item} in {items:?}");
     }
-    assert_eq!(find(Role::MenuItem, "Move Up").disabled, true);
-    assert_eq!(find(Role::MenuItem, "Move to Row Labels").disabled, true);
-    assert_eq!(
-        find(Role::MenuItem, "Move to Column Labels").disabled,
-        false
-    );
+    assert!(find(Role::MenuItem, "Move Up").disabled);
+    assert!(find(Role::MenuItem, "Move to Row Labels").disabled);
+    assert!(!find(Role::MenuItem, "Move to Column Labels").disabled);
     vcx.dispatch_action(MovePivotField {
         area: FieldArea::Rows,
         at: 0,
@@ -296,7 +293,7 @@ fn defer_layout_update_holds_changes_for_update(cx: &mut TestAppContext) {
     // The pane shows what is held back; the table has none of it.
     assert_eq!(find(Role::CheckBox, "Region").toggled, Some(Toggled::True));
     find(Role::Button, "Sum of Qty");
-    assert_eq!(find(Role::Button, "Update").disabled, false);
+    assert!(!find(Role::Button, "Update").disabled);
     assert!(wb.read_with(vcx, |wb, _| wb.fields_pending()));
     assert_eq!(areas(&wb, vcx)[2], Vec::<String>::new());
     assert_eq!(shown(&wb, vcx, "H4"), "");
@@ -329,7 +326,7 @@ fn the_tools_menu_lays_the_pane_out_and_orders_the_list(cx: &mut TestAppContext)
         .toggled,
         Some(Toggled::True)
     );
-    assert_eq!(find(Role::MenuItem, "Expand All").disabled, true);
+    assert!(find(Role::MenuItem, "Expand All").disabled);
     vcx.dispatch_action(PivotPaneLayout {
         layout: PaneLayout::FieldsOnly,
     });

@@ -8,7 +8,8 @@
 //! its id and runs its action or opens its menu through `menu.rs`.
 //! Sizes are those measured in `docs/design.md`, sections 3.2 and 3.3.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::accesskit::{HasPopup, Role};
@@ -186,6 +187,16 @@ pub(super) struct RibbonUi {
     origin: Rc<Cell<Point<Pixels>>>,
     /// The window was made to match the mode it started in.
     started: bool,
+    /// The frame `render_ribbon` drew, for what the rest of the window
+    /// draws of the ribbon in the same frame: the popups, the badges and
+    /// the search box's room. Commands read the frame afresh.
+    drawn: Option<Rc<Frame>>,
+    /// The selected tab folded to a width: the same from frame to frame
+    /// until the tab or the width changes, so it is fitted once.
+    fitted: RefCell<Option<(&'static str, u32, Rc<Layout>)>>,
+    /// The keys of each control's command, as its tooltip names them,
+    /// for the commands that have keys.
+    shortcuts: RefCell<HashMap<&'static str, SharedString>>,
 }
 
 impl RibbonUi {
@@ -239,6 +250,9 @@ impl RibbonUi {
             legacy: None,
             origin: Rc::default(),
             started: false,
+            drawn: None,
+            fitted: RefCell::default(),
+            shortcuts: RefCell::default(),
         }
     }
 }
@@ -285,7 +299,7 @@ pub(super) struct Frame {
     facts: Facts,
     tabs: Vec<&'static Tab>,
     tab: &'static Tab,
-    layout: Layout,
+    layout: Rc<Layout>,
     metrics: Metrics,
     /// File and each tab: its place in the strip, from the ribbon's left.
     strip: Vec<(Item, f32, f32)>,
@@ -378,6 +392,155 @@ impl Tip {
             text.push_str(&self.body);
         }
         text.into()
+    }
+}
+
+/// A control as this frame draws it: what each of its forms needs.
+struct Drawn<'a> {
+    frame: &'a Frame,
+    control: &'static Control,
+    placed: &'a Placed,
+    state: ControlState,
+    item: Item,
+    /// The keyboard is on it.
+    current: bool,
+    caption: SharedString,
+    name: SharedString,
+    shortcut: Option<SharedString>,
+    description: &'static str,
+    menu_open: bool,
+    /// A toggle that is on.
+    on: bool,
+    split: bool,
+    fg: Rgba,
+    icon_color: Rgba,
+    /// The bar of a colour button, in the colour its command applies.
+    accent: Rgba,
+}
+
+impl<'a> Drawn<'a> {
+    fn new(
+        wb: &Workbook,
+        frame: &'a Frame,
+        control: &'static Control,
+        placed: &'a Placed,
+        window: &Window,
+        cx: &App,
+    ) -> Self {
+        let state = control.state_in(&frame.facts);
+        let caption = state.label.unwrap_or(control.caption()).into();
+        let name = state
+            .label
+            .unwrap_or(control.label.trim_end_matches("..."))
+            .into();
+        let shortcut = match control.run {
+            // Kept once found: before the window has the keyboard there
+            // may be none yet.
+            Run::Action(action) => {
+                let kept = wb.ribbon.shortcuts.borrow().get(control.id).cloned();
+                kept.or_else(|| {
+                    let keys = shortcut_of(action(&frame.facts).as_ref(), window, cx)?;
+                    wb.ribbon
+                        .shortcuts
+                        .borrow_mut()
+                        .insert(control.id, keys.clone());
+                    Some(keys)
+                })
+            }
+            _ => None,
+        };
+        let description = if matches!(control.run, Run::Missing) {
+            MISSING
+        } else {
+            control.tip
+        };
+        let (fg, icon_color) = if state.enabled {
+            (colors::fg1(), colors::fg2())
+        } else {
+            (colors::fg_disabled(), colors::fg_disabled())
+        };
+        let accent = wb
+            .remembered(control.id)
+            .and_then(super::styling::applied_color)
+            .unwrap_or(match control.id {
+                "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
+                _ => zcel_core::Color::rgb(0xFF0000),
+            });
+        let accent = if state.enabled {
+            super::styling::color(accent)
+        } else {
+            icon_color
+        };
+        let item = Item::Control(control.id);
+        Self {
+            frame,
+            control,
+            placed,
+            item,
+            current: wb.ribbon.keys == Some(item),
+            caption,
+            name,
+            shortcut,
+            description,
+            menu_open: wb.menu_from(control.id),
+            on: state.toggled == Some(true),
+            split: matches!(control.kind, Kind::Split { .. }),
+            fg,
+            icon_color,
+            accent,
+            state,
+        }
+    }
+
+    fn tip(&self) -> Tip {
+        Tip {
+            title: self.name.clone(),
+            shortcut: self.shortcut.clone(),
+            body: self.description.into(),
+        }
+    }
+
+    fn look(&self) -> Look {
+        Look {
+            enabled: self.state.enabled,
+            on: self.on,
+            current: self.current,
+            boxed: false,
+        }
+    }
+
+    /// What it tells a screen reader, in `role` and named `label`.
+    fn access(&self, role: Role, label: SharedString) -> Access {
+        let mut access = Access::new(role, label)
+            .shortcut(self.shortcut.clone())
+            .access_key(self.frame.access_key(self.control.keytip));
+        if !self.description.is_empty() {
+            access = access.description(self.description);
+        }
+        // A toggle says on or off though zcel lacks its command, so that
+        // it reads as the toggle it is in Excel.
+        let toggle = matches!(self.control.kind, Kind::Toggle).then_some(false);
+        if let Some(on) = self.state.toggled.or(toggle) {
+            access = access.toggled(on);
+        }
+        if let Some(value) = &self.state.value {
+            access = access.value(value.clone());
+        }
+        access
+    }
+
+    fn text(&self, s: SharedString) -> Div {
+        div().whitespace_nowrap().text_color(self.fg).child(s)
+    }
+
+    /// `d` where the fold put the control.
+    fn at(&self, d: Stateful<Div>) -> Stateful<Div> {
+        let r = self.placed.rect;
+        d.absolute()
+            .left(px(r.x))
+            .top(px(r.y))
+            .w(px(r.w))
+            .h(px(r.h))
     }
 }
 
@@ -595,6 +758,41 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &RibbonFullScreen, window, cx| {
             this.set_ribbon_mode(Mode::FullScreen, window, cx);
         }))
+        // What a paste, Undo or Redo brings back is not something made:
+        // its contextual tab is offered, not selected (`ribbon/tabs.rs`).
+        // Seen on the way down, before the command runs.
+        .capture_action(cx.listener(|this, _: &super::Paste, _, _| this.ribbon.tabs.restoring()))
+        .capture_action(
+            cx.listener(|this, _: &super::clipboard::PasteValues, _, _| {
+                this.ribbon.tabs.restoring();
+            }),
+        )
+        .capture_action(
+            cx.listener(|this, _: &super::clipboard::PasteFormats, _, _| {
+                this.ribbon.tabs.restoring();
+            }),
+        )
+        .capture_action(
+            cx.listener(|this, _: &super::clipboard::PasteTranspose, _, _| {
+                this.ribbon.tabs.restoring();
+            }),
+        )
+        .capture_action(cx.listener(|this, _: &super::Undo, _, _| this.ribbon.tabs.restoring()))
+        .capture_action(cx.listener(|this, _: &super::Redo, _, _| this.ribbon.tabs.restoring()))
+    }
+
+    /// The ribbon lets the keyboard go: its badges, an old menu's key
+    /// sequence and a folded group's popup go with it.
+    fn drop_ribbon_keys(&mut self, cx: &mut Context<Self>) {
+        let held = self.ribbon.keys.take().is_some()
+            | self.ribbon.tips.take().is_some()
+            | self.ribbon.legacy.take().is_some()
+            | self.ribbon.folded.take().is_some()
+            | std::mem::take(&mut self.ribbon.file_tips);
+        self.ribbon.tip_menu = None;
+        if held {
+            cx.notify();
+        }
     }
 
     /// Chooses a display mode: here, in the settings, and in the other
@@ -893,13 +1091,30 @@ impl Workbook {
         if !self.ribbon.display.tabs_in_window() {
             return None;
         }
-        let frame = self.ribbon_frame(window, cx);
+        let frame = self.drawn_frame(window, cx);
         let end = frame.strip.last().map_or(TABS_X, |(_, x, w)| x + w);
-        Some((frame.origin.1, frame.viewport_w - end))
+        // Where the ribbon was last laid out, which may be after the frame
+        // drawn was built (the title bar went, say).
+        let top = f32::from(self.ribbon.origin.get().y);
+        let width = f32::from(window.viewport_size().width);
+        Some((top, width - end))
     }
 
     /// What this frame shows.
     pub(super) fn ribbon_frame(&self, window: &Window, cx: &App) -> Frame {
+        self.ribbon_frame_of(self.ribbon_facts(), window, cx)
+    }
+
+    /// The frame `render_ribbon` drew, or a new one before it has.
+    fn drawn_frame(&self, window: &Window, cx: &App) -> Rc<Frame> {
+        self.ribbon
+            .drawn
+            .clone()
+            .unwrap_or_else(|| Rc::new(self.ribbon_frame(window, cx)))
+    }
+
+    /// The facts the ribbon shows, with what the view knows of them.
+    fn ribbon_facts(&self) -> Facts {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.fields_pane_shown();
@@ -909,6 +1124,11 @@ impl Workbook {
             }
         }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
+        facts
+    }
+
+    /// What a frame with `facts` shows.
+    fn ribbon_frame_of(&self, facts: Facts, window: &Window, cx: &App) -> Frame {
         let tabs: Vec<&'static Tab> = content::tabs_for(&facts).collect();
         // A contextual tab that went with the selection leaves Home.
         let tab = tabs
@@ -919,12 +1139,21 @@ impl Workbook {
         let metrics = Metrics::default();
         let viewport_w = f32::from(window.viewport_size().width);
         let available = viewport_w - 2. * CARD_X - OPTIONS_ROOM - FOLD_SLACK;
-        let layout = fold::fit(
-            tab,
-            available,
-            &metrics,
-            &Shaped::new(window, cx, tokens::TYPE_BODY),
-        );
+        let width = available.to_bits();
+        let fitted = self.ribbon.fitted.borrow().clone();
+        let layout = match fitted {
+            Some((id, w, layout)) if id == tab.id && w == width => layout,
+            _ => {
+                let layout = Rc::new(fold::fit(
+                    tab,
+                    available,
+                    &metrics,
+                    &Shaped::new(window, cx, tokens::TYPE_BODY),
+                ));
+                *self.ribbon.fitted.borrow_mut() = Some((tab.id, width, layout.clone()));
+                layout
+            }
+        };
         let text = Shaped::new(window, cx, tokens::TYPE_TAB_SELECTED);
         let mut strip = Vec::new();
         let mut x = TABS_X;
@@ -1090,7 +1319,10 @@ impl Workbook {
             cx.notify();
             return;
         }
-        if self.is_modal() {
+        // A dialog that leaves the grid in reach (Find and Replace) keeps
+        // Alt: it is its own window in Excel, where Alt shows its access
+        // keys and no KeyTips.
+        if self.is_modal() || (tips && self.dialog_has_keyboard(window)) {
             cx.propagate();
             return;
         }
@@ -1416,6 +1648,11 @@ impl Workbook {
                 _ => keytips::Key::Other,
             }
         };
+        // A dialog has the keys, though the ribbon had them when it opened.
+        if self.is_modal() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
+            self.drop_ribbon_keys(cx);
+            return None;
+        }
         // A sequence of the old menus has every key until it ends.
         if let Some(mut legacy) = self.ribbon.legacy.take() {
             cx.notify();
@@ -1661,10 +1898,17 @@ impl Workbook {
                 if half == Half::Arrow {
                     return;
                 }
-                if let (Run::Action(action), true) = (control.run, state.enabled) {
-                    let action = self
-                        .remembered(control.id)
-                        .map_or_else(|| action(&frame.facts), |a| a.boxed_clone());
+                // What was last chosen from its menu, else its own command:
+                // Borders, whose own (Bottom Border) zcel lacks, runs the
+                // border last chosen.
+                let action = self
+                    .remembered(control.id)
+                    .map(|a| a.boxed_clone())
+                    .or_else(|| match control.run {
+                        Run::Action(action) => Some(action(&frame.facts)),
+                        _ => None,
+                    });
+                if let (Some(action), true) = (action, state.enabled) {
                     self.close_menu(cx);
                     self.ribbon_ran(cx);
                     window.focus(&self.focus, cx);
@@ -1802,7 +2046,11 @@ impl Workbook {
         }
     }
 
-    /// A control where the fold put it, relative to its group.
+    /// A control where the fold put it, relative to its group. Each form
+    /// is drawn by a function of its own, and each part of a form that
+    /// builds many elements: unoptimised, every element a function builds
+    /// has room in the function's frame, and one function for them all
+    /// took a quarter of a megabyte of the main thread's stack.
     fn control_el(
         &self,
         frame: &Frame,
@@ -1811,540 +2059,529 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let control = &group.controls[placed.control];
-        let state: ControlState = control.state_in(&frame.facts);
-        let item = Item::Control(control.id);
-        let current = self.ribbon.keys == Some(item);
-        let caption: SharedString = state.label.unwrap_or(control.caption()).into();
-        let name: SharedString = state
-            .label
-            .unwrap_or(control.label.trim_end_matches("..."))
-            .into();
-        let missing = matches!(control.run, Run::Missing);
-        let action = match control.run {
-            Run::Action(action) => Some(action(&frame.facts)),
-            _ => None,
-        };
-        let shortcut = action
-            .as_ref()
-            .and_then(|a| shortcut_of(a.as_ref(), window, cx));
-        let split = matches!(control.kind, Kind::Split { .. });
-        let description = if missing { MISSING } else { control.tip };
-        let tip = Tip {
-            title: name.clone(),
-            shortcut: shortcut.clone(),
-            body: description.into(),
-        };
-        let menu_open = self.menu_from(control.id);
-        let on = state.toggled == Some(true);
-        let fg = if state.enabled {
-            colors::fg1()
-        } else {
-            colors::fg_disabled()
-        };
-        let icon_color = if state.enabled {
-            colors::fg2()
-        } else {
-            colors::fg_disabled()
-        };
-        // The bar of a colour button, in the colour its command applies.
-        let accent = self
-            .remembered(control.id)
-            .and_then(super::styling::applied_color)
-            .unwrap_or(match control.id {
-                "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
-                _ => zcel_core::Color::rgb(0xFF0000),
-            });
-        let accent = super::styling::color(accent);
-        let accent = if state.enabled { accent } else { icon_color };
-        let access = |role: Role, label: SharedString| {
-            let mut access = Access::new(role, label)
-                .shortcut(shortcut.clone())
-                .access_key(frame.access_key(control.keytip));
-            if !description.is_empty() {
-                access = access.description(description);
-            }
-            // A toggle says on or off though zcel lacks its command, so
-            // that it reads as the toggle it is in Excel.
-            let toggle = matches!(control.kind, Kind::Toggle).then_some(false);
-            if let Some(on) = state.toggled.or(toggle) {
-                access = access.toggled(on);
-            }
-            if let Some(value) = &state.value {
-                access = access.value(value.clone());
-            }
-            access
-        };
-        let look = Look {
-            enabled: state.enabled,
-            on,
-            current,
-            boxed: false,
-        };
-        let r = placed.rect;
-        let at = |d: Stateful<Div>| {
-            d.absolute()
-                .left(px(r.x))
-                .top(px(r.y))
-                .w(px(r.w))
-                .h(px(r.h))
-        };
-        let text = |s: SharedString| div().whitespace_nowrap().text_color(fg).child(s);
-        // The main half of a split button, and its arrow.
-        let more = |this: &Self, cx: &mut Context<Self>| {
-            let access = Access::new(Role::Button, "More Options")
-                .popup(HasPopup::Menu)
-                .expanded(menu_open);
-            let look = Look {
-                enabled: !frame.facts.modal,
-                on: menu_open,
-                current: false,
-                boxed: false,
-            };
-            this.part(
-                (control.id, 1usize),
-                access,
-                look,
-                Some(menu_open),
-                None,
-                presser(item, Half::Arrow),
-                cx,
-            )
-        };
-
-        // Each arm is a closure called at once: unoptimised, the arms'
-        // elements would otherwise all have room in this one frame, a
-        // quarter of a megabyte of the main thread's stack.
-        match (placed.form, control.kind) {
-            (Form::Large | Form::Collapsed, kind) => (|| {
-                let lines = fold::label_lines(
-                    control.caption(),
-                    control.has_arrow(),
-                    &frame.metrics,
-                    &Shaped::new(window, cx, tokens::TYPE_BODY),
-                );
-                let arrow = control.has_arrow();
-                let line = |s: &'static str, with_arrow: bool| {
-                    div()
-                        .h(px(tokens::TYPE_BODY.line))
-                        .flex()
-                        .items_center()
-                        .child(text(s.into()))
-                        .when(with_arrow, |d| d.child(chevron(icon_color)))
-                };
-                let label =
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .map(|d| match (state.label, lines) {
-                            (Some(label), _) => d.child(text(label.into())),
-                            (None, (one, None)) => d
-                                .child(line(one, false))
-                                .when(arrow, |d| d.child(chevron(icon_color))),
-                            (None, (a, Some(b))) => d.child(line(a, false)).child(line(b, arrow)),
-                        });
-                let icon = div().mt(px(7.)).h(px(LARGE_ICON)).children(icon_el(
-                    control.icon,
-                    LARGE_ICON,
-                    on,
-                    icon_color,
-                    accent,
-                ));
-                if split {
-                    let main = self
-                        .part(
-                            control.id,
-                            access(Role::Button, name.clone()),
-                            look,
-                            None,
-                            Some(tip),
-                            presser(item, Half::Main),
-                            cx,
-                        )
-                        .h(px(LARGE_TOP))
-                        .w_full()
-                        .flex_col()
-                        .justify_start()
-                        .child(icon);
-                    let arrow = more(self, cx)
-                        .flex_1()
-                        .w_full()
-                        .flex_col()
-                        .justify_start()
-                        .child(label);
-                    return at(Access::new(Role::Group, name).apply(div().id((control.id, 2usize))))
-                        .flex()
-                        .flex_col()
-                        .child(main)
-                        .child(arrow)
-                        .into_any_element();
-                }
-                let opens = matches!(control.kind, Kind::Dropdown { .. });
-                let role = access(Role::Button, name);
-                let role = if opens {
-                    role.popup(HasPopup::Menu).expanded(menu_open)
-                } else {
-                    role
-                };
-                let _ = kind;
-                at(self.part(
-                    control.id,
-                    role,
-                    Look {
-                        on: on || menu_open,
-                        ..look
-                    },
-                    opens.then_some(menu_open),
-                    Some(tip),
-                    presser(item, Half::Main),
-                    cx,
-                ))
-                .flex_col()
-                .justify_start()
-                .child(icon)
-                .child(div().mt(px(tokens::SPACE_2)).child(label))
-                .into_any_element()
-            })(),
+        let c = Drawn::new(
+            self,
+            frame,
+            &group.controls[placed.control],
+            placed,
+            window,
+            cx,
+        );
+        match (placed.form, c.control.kind) {
+            (Form::Large | Form::Collapsed, _) => self.large_el(&c, window, cx),
             // A field: a combo box, a spin box, a text field, or a
             // gallery's band.
             (Form::Narrow(_), _)
             | (Form::Labeled, Kind::Combo { .. } | Kind::Spin { .. } | Kind::TextField { .. }) => {
-                (|| {
-                    let (role, popup) = match control.kind {
-                        Kind::Combo { .. } => (Role::ComboBox, Some(HasPopup::Listbox)),
-                        Kind::Spin { .. } => (Role::SpinButton, None),
-                        Kind::Gallery { .. } => (Role::ListBox, None),
-                        _ => (Role::TextInput, None),
-                    };
-                    let mut role = access(role, name.clone());
-                    if let Some(popup) = popup {
-                        role = role.popup(popup).expanded(menu_open);
-                    }
-                    // A gallery with previews shows as many as the template
-                    // has columns, and a button that opens the rest.
-                    if let (
-                        Kind::Gallery {
-                            columns,
-                            item: item_w,
-                            ..
-                        },
-                        Form::Narrow(nth),
-                    ) = (control.kind, placed.form)
-                    {
-                        let shown = columns
-                            .get(usize::from(nth))
-                            .or(columns.last())
-                            .map_or(1, |n| usize::from(*n));
-                        let previews = self.gallery_previews(control.id, shown);
-                        if !previews.is_empty() {
-                            let count = previews.len();
-                            let cells: Vec<Stateful<Div>> = previews
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, preview)| {
-                                    let cell = self.wired(
-                                        (control.id, 10 + i),
-                                        Access::new(Role::ListBoxOption, preview.name.clone())
-                                            .selected(preview.selected)
-                                            .place(i, count),
-                                        look,
-                                        None,
-                                        None,
-                                        preview.pick,
-                                        cx,
-                                    );
-                                    controls::tooltip(
-                                        controls::gallery_cell(cell, preview.selected, false),
-                                        preview.name,
-                                    )
-                                    .w(px(item_w - 2.))
-                                    .mx(px(1.))
-                                    .h_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .overflow_hidden()
-                                    .when(!state.enabled, |d| d.opacity(0.5))
-                                    .child(preview.picture)
-                                })
-                                .collect();
-                            let rest = self
-                                .part(
-                                    (control.id, 1usize),
-                                    // Excel names the button that opens a
-                                    // gallery after the gallery.
-                                    Access::new(Role::Button, name.clone()).popup(HasPopup::Dialog),
-                                    look,
-                                    Some(false),
-                                    Some(tip),
-                                    presser(item, Half::Main),
-                                    cx,
-                                )
-                                .flex_1()
-                                .h_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(chevron(icon_color));
-                            let band =
-                                access(Role::ListBox, name.clone()).apply(div().id(control.id));
-                            return controls::focus_ring(at(band), current)
-                                .flex()
-                                .radius_medium()
-                                .border_1()
-                                .border_color(colors::stroke1())
-                                .children(cells)
-                                .child(rest)
-                                .into_any_element();
-                        }
-                    }
-                    let gallery = matches!(control.kind, Kind::Gallery { .. });
-                    let shown: SharedString = match (&state.value, gallery) {
-                        (Some(value), _) => value.clone(),
-                        (None, true) => caption.clone(),
-                        (None, false) => "".into(),
-                    };
-                    let disabled = !state.enabled;
-                    let typed = TYPED.contains(&control.id);
-                    let typing = self.typing_in(control.id);
-                    // While it is typed in, the box reads what is typed.
-                    let role = match self.ribbon_text().filter(|_| typing) {
-                        Some(text) => role.value(text.text().to_owned()),
-                        None => role,
-                    };
-                    let field = |this: &Self, cx: &mut Context<Self>| {
-                        // A box that is typed in is pressed to type; its list
-                        // opens from its arrow, for a screen reader too.
-                        let el = this.wired(
-                            control.id,
-                            role.clone(),
-                            look,
-                            popup.filter(|_| !typed).map(|_| menu_open),
-                            Some(tip.clone()),
-                            presser(item, Half::Main),
-                            cx,
-                        );
-                        if typed {
-                            on_expand(el, menu_open, cx, presser(item, Half::Arrow))
-                        } else {
-                            el
-                        }
-                    };
-                    let field = match control.kind {
-                        Kind::Combo { .. } if typing => {
-                            let value = self
-                                .text_view(
-                                    Surface::Field(TextTarget::Ribbon),
-                                    tokens::TYPE_BODY.line,
-                                    window,
-                                    cx,
-                                )
-                                .text_color(fg);
-                            let el = field(self, cx)
-                                .key_context(FIELD_CONTEXT)
-                                .track_focus(&self.ribbon.type_focus)
-                                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                                    this.ribbon_type_commit(window, cx);
-                                }))
-                                .on_action(cx.listener(|this, _: &TabNext, window, cx| {
-                                    this.ribbon_type_commit(window, cx);
-                                }))
-                                .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                                    this.ribbon_type_cancel(window, cx);
-                                }))
-                                .on_action(cx.listener(move |this, _: &MoveDown, window, cx| {
-                                    this.ribbon_press(item, Half::Arrow, window, cx);
-                                }));
-                            let el = self.text_field(el, TextTarget::Ribbon, cx);
-                            controls::combo_box_sized(el, value, true, true, false, COMBO_ARROW)
-                                .cursor_text()
-                        }
-                        Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
-                            field(self, cx),
-                            text(shown),
-                            current,
-                            menu_open,
-                            disabled,
-                            COMBO_ARROW,
-                        )
-                        .when(typed && !disabled, |d| d.cursor_text()),
-                        Kind::TextField { .. } => controls::focus_ring(
-                            controls::text_field(field(self, cx), false, disabled)
-                                .child(text(shown)),
-                            current,
-                        ),
-                        // A gallery without previews: its name, and the arrow
-                        // that opens it.
-                        _ => controls::focus_ring(
-                            controls::field_box(field(self, cx), false, disabled),
-                            current,
-                        )
-                        .flex()
-                        .items_center()
-                        .when(!disabled, |d| d.cursor_pointer())
-                        .child(div().flex_1().flex().justify_center().child(text(shown)))
-                        .child(div().mr(px(tokens::SPACE_4)).child(chevron(icon_color))),
-                    };
-                    if placed.form == Form::Labeled {
-                        // The label, a colon, and the field at the right.
-                        let width = match control.kind {
-                            Kind::Combo { widths, .. } => widths.first().copied().unwrap_or(r.w),
-                            Kind::Spin { width } | Kind::TextField { width } => width,
-                            _ => r.w,
-                        };
-                        return div()
-                            .absolute()
-                            .left(px(r.x))
-                            .top(px(r.y))
-                            .w(px(r.w))
-                            .h(px(r.h))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(text(format!("{caption}:").into()))
-                            .child(field.w(px(width)).h_full())
-                            .into_any_element();
-                    }
-                    // The arrow of a box that is typed in opens its list.
-                    let arrow = (typed && !disabled).then(|| {
-                        div()
-                            .absolute()
-                            .top_0()
-                            .right_0()
-                            .h_full()
-                            .w(px(COMBO_ARROW + 1.))
-                            .cursor_pointer()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.ribbon_press(item, Half::Arrow, window, cx);
-                                }),
-                            )
-                    });
-                    at(field).children(arrow).into_any_element()
-                })()
+                self.field_el(&c, window, cx)
             }
-            (Form::Labeled, Kind::CheckBox) => {
-                let row = self.wired(
-                    control.id,
-                    access(Role::CheckBox, name),
+            (Form::Labeled, Kind::CheckBox) => self.check_el(&c, cx),
+            _ => self.small_el(&c, cx),
+        }
+    }
+
+    /// The arrow half of a split button, which opens its menu: `dressed`
+    /// as a button of its own, or bare for the split button to dress.
+    fn more_el(&self, c: &Drawn, dressed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let access = Access::new(Role::Button, "More Options")
+            .popup(HasPopup::Menu)
+            .expanded(c.menu_open);
+        let look = Look {
+            enabled: !c.frame.facts.modal,
+            on: c.menu_open,
+            current: false,
+            boxed: false,
+        };
+        let press = presser(c.item, Half::Arrow);
+        let id = (c.control.id, 1usize);
+        if dressed {
+            self.part(id, access, look, Some(c.menu_open), None, press, cx)
+        } else {
+            self.wired(id, access, look, Some(c.menu_open), None, press, cx)
+        }
+    }
+
+    /// A large control: its icon over its label.
+    fn large_el(&self, c: &Drawn, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let control = c.control;
+        let label = self.large_label(c, window, cx);
+        let icon = div().mt(px(7.)).h(px(LARGE_ICON)).children(icon_el(
+            control.icon,
+            LARGE_ICON,
+            c.on,
+            c.icon_color,
+            c.accent,
+        ));
+        if c.split {
+            return self.large_split_el(c, icon, label, cx);
+        }
+        let opens = matches!(control.kind, Kind::Dropdown { .. });
+        let role = c.access(Role::Button, c.name.clone());
+        let role = if opens {
+            role.popup(HasPopup::Menu).expanded(c.menu_open)
+        } else {
+            role
+        };
+        c.at(self.part(
+            control.id,
+            role,
+            Look {
+                on: c.on || c.menu_open,
+                ..c.look()
+            },
+            opens.then_some(c.menu_open),
+            Some(c.tip()),
+            presser(c.item, Half::Main),
+            cx,
+        ))
+        .flex_col()
+        .justify_start()
+        .child(icon)
+        .child(div().mt(px(tokens::SPACE_2)).child(label))
+        .into_any_element()
+    }
+
+    /// A large control's label, on one line or two, with its arrow.
+    fn large_label(&self, c: &Drawn, window: &Window, cx: &App) -> Div {
+        let control = c.control;
+        let lines = fold::label_lines(
+            control.caption(),
+            control.has_arrow(),
+            &c.frame.metrics,
+            &Shaped::new(window, cx, tokens::TYPE_BODY),
+        );
+        let arrow = control.has_arrow();
+        let line = |s: &'static str, with_arrow: bool| {
+            div()
+                .h(px(tokens::TYPE_BODY.line))
+                .flex()
+                .items_center()
+                .child(c.text(s.into()))
+                .when(with_arrow, |d| d.child(chevron(c.icon_color)))
+        };
+        let label = div().flex().flex_col().items_center();
+        match (c.state.label, lines) {
+            (Some(label_text), _) => label.child(c.text(label_text.into())),
+            (None, (one, None)) => label
+                .child(line(one, false))
+                .when(arrow, |d| d.child(chevron(c.icon_color))),
+            (None, (a, Some(b))) => label.child(line(a, false)).child(line(b, arrow)),
+        }
+    }
+
+    /// A large split button: the icon's half runs the command, the
+    /// label's opens the menu.
+    fn large_split_el(
+        &self,
+        c: &Drawn,
+        icon: Div,
+        label: Div,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let control = c.control;
+        let main = self
+            .part(
+                control.id,
+                c.access(Role::Button, c.name.clone()),
+                self.main_look(c),
+                None,
+                Some(c.tip()),
+                presser(c.item, Half::Main),
+                cx,
+            )
+            .h(px(LARGE_TOP))
+            .w_full()
+            .flex_col()
+            .justify_start()
+            .child(icon);
+        let more = self
+            .more_el(c, true, cx)
+            .flex_1()
+            .w_full()
+            .flex_col()
+            .justify_start()
+            .child(label);
+        let group = Access::new(Role::Group, c.name.clone()).apply(div().id((control.id, 2usize)));
+        c.at(group)
+            .flex()
+            .flex_col()
+            .child(main)
+            .child(more)
+            .into_any_element()
+    }
+
+    /// A field: a combo box, a spin box, a text field, or a gallery's band.
+    fn field_el(&self, c: &Drawn, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(band) = self.gallery_band_el(c, cx) {
+            return band;
+        }
+        let control = c.control;
+        let r = c.placed.rect;
+        let field = self.field_box_el(c, window, cx);
+        if c.placed.form == Form::Labeled {
+            // The label, a colon, and the field at the right.
+            let width = match control.kind {
+                Kind::Combo { widths, .. } => widths.first().copied().unwrap_or(r.w),
+                Kind::Spin { width } | Kind::TextField { width } => width,
+                _ => r.w,
+            };
+            return div()
+                .absolute()
+                .left(px(r.x))
+                .top(px(r.y))
+                .w(px(r.w))
+                .h(px(r.h))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(c.text(format!("{}:", c.caption).into()))
+                .child(field.w(px(width)).h_full())
+                .into_any_element();
+        }
+        // The arrow of a box that is typed in opens its list.
+        let item = c.item;
+        let arrow = (TYPED.contains(&control.id) && c.state.enabled).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .h_full()
+                .w(px(COMBO_ARROW + 1.))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.ribbon_press(item, Half::Arrow, window, cx);
+                    }),
+                )
+        });
+        c.at(field).children(arrow).into_any_element()
+    }
+
+    /// A gallery with previews: as many as the template has columns, and
+    /// a button that opens the rest. `None` for a gallery zcel has no
+    /// previews for, and for any other field.
+    fn gallery_band_el(&self, c: &Drawn, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let control = c.control;
+        let (
+            Kind::Gallery {
+                columns,
+                item: item_w,
+                ..
+            },
+            Form::Narrow(nth),
+        ) = (control.kind, c.placed.form)
+        else {
+            return None;
+        };
+        let shown = columns
+            .get(usize::from(nth))
+            .or(columns.last())
+            .map_or(1, |n| usize::from(*n));
+        let previews = self.gallery_previews(control.id, shown);
+        if previews.is_empty() {
+            return None;
+        }
+        let count = previews.len();
+        let look = c.look();
+        let enabled = c.state.enabled;
+        let cells: Vec<Stateful<Div>> = previews
+            .into_iter()
+            .enumerate()
+            .map(|(i, preview)| {
+                let cell = self.wired(
+                    (control.id, 10 + i),
+                    Access::new(Role::ListBoxOption, preview.name.clone())
+                        .selected(preview.selected)
+                        .place(i, count),
                     look,
                     None,
-                    Some(tip),
-                    presser(item, Half::Main),
+                    None,
+                    preview.pick,
                     cx,
                 );
-                let mark = controls::check_mark_sized(on, !state.enabled, CHECK_BOX);
-                at(controls::marked(
-                    row,
-                    mark,
-                    text(caption),
-                    current,
-                    !state.enabled,
-                ))
-                .into_any_element()
-            }
-            (form, _) => (|| {
-                let labeled = form == Form::Labeled;
-                let icon = icon_el(control.icon, SMALL_ICON, on, icon_color, accent);
-                // A control without an icon shows the start of its name.
-                let stand_in = (icon.is_none() && !labeled).then(|| {
-                    let short: String = caption.chars().take(2).collect();
-                    text(short.into())
-                });
-                // Beside a label its room stays empty, as the fold counts it.
-                let room =
-                    (icon.is_none() && labeled).then(|| div().flex_none().size(px(SMALL_ICON)));
-                let body = div()
-                    .flex()
-                    .items_center()
-                    .when(labeled, |d| d.pl(px(3.)).gap(px(4.5)))
-                    // A split button's main half fills its side: full width
-                    // starts the label at the left whatever centres it.
-                    .when(labeled && split, |d| d.w_full())
-                    .when(!labeled, |d| d.justify_center())
-                    .children(icon)
-                    .children(stand_in)
-                    .children(room)
-                    .when(labeled, |d| d.child(text(caption.clone())));
-                if split {
-                    let main = self
-                        .wired(
-                            control.id,
-                            access(Role::Button, name.clone()),
-                            look,
-                            None,
-                            Some(tip),
-                            presser(item, Half::Main),
-                            cx,
-                        )
-                        .flex_1()
-                        .when(on, |d| d.bg(colors::bg1_selected()))
-                        .child(body);
-                    let more_look = Look {
-                        enabled: !frame.facts.modal,
-                        on: menu_open,
-                        current: false,
-                        boxed: false,
-                    };
-                    let arrow = self
-                        .wired(
-                            (control.id, 1usize),
-                            Access::new(Role::Button, "More Options")
-                                .popup(HasPopup::Menu)
-                                .expanded(menu_open),
-                            more_look,
-                            Some(menu_open),
-                            None,
-                            presser(item, Half::Arrow),
-                            cx,
-                        )
-                        .when(menu_open, |d| d.bg(colors::bg1_selected()));
-                    // The arrow's half is wider where the button has, in
-                    // some layout of its group, a label beside it.
-                    let arrow_w = if labeled {
-                        SPLIT_ARROW_WIDE
-                    } else {
-                        (r.w - frame.metrics.icon_w).clamp(SPLIT_ARROW, SPLIT_ARROW_WIDE)
-                    };
-                    let halves =
-                        controls::split_button_sized(main, arrow, frame.facts.modal, arrow_w);
-                    let group =
-                        Access::new(Role::Group, name).apply(div().id((control.id, 2usize)));
-                    return controls::focus_ring(at(group), current)
-                        .radius_medium()
-                        .child(halves.size_full())
-                        .into_any_element();
-                }
-                let opens = matches!(control.kind, Kind::Dropdown { .. } | Kind::Combo { .. });
-                let role = access(Role::Button, name);
-                let role = if opens {
-                    role.popup(HasPopup::Menu).expanded(menu_open)
-                } else {
-                    role
-                };
-                at(self.part(
-                    control.id,
-                    role,
-                    Look {
-                        on: on || menu_open,
-                        ..look
-                    },
-                    opens.then_some(menu_open),
-                    Some(tip),
-                    presser(item, Half::Main),
-                    cx,
-                ))
-                .when(labeled, |d| d.justify_start())
-                .child(body)
-                .when(control.has_arrow() || opens, |d| {
-                    d.child(div().ml(px(tokens::SPACE_2)).child(chevron(icon_color)))
-                })
-                .into_any_element()
-            })(),
+                controls::tooltip(
+                    controls::gallery_cell(cell, preview.selected, false),
+                    preview.name,
+                )
+                .w(px(item_w - 2.))
+                .mx(px(1.))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .when(!enabled, |d| d.opacity(0.5))
+                .child(preview.picture)
+            })
+            .collect();
+        let rest = self
+            .part(
+                (control.id, 1usize),
+                // Excel names the button that opens a gallery after the
+                // gallery.
+                Access::new(Role::Button, c.name.clone()).popup(HasPopup::Dialog),
+                look,
+                Some(false),
+                Some(c.tip()),
+                presser(c.item, Half::Main),
+                cx,
+            )
+            .flex_1()
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(chevron(c.icon_color));
+        let band = c
+            .access(Role::ListBox, c.name.clone())
+            .apply(div().id(control.id));
+        Some(
+            controls::focus_ring(c.at(band), c.current)
+                .flex()
+                .radius_medium()
+                .border_1()
+                .border_color(colors::stroke1())
+                .children(cells)
+                .child(rest)
+                .into_any_element(),
+        )
+    }
+
+    /// A field's box, dressed as its kind is.
+    fn field_box_el(&self, c: &Drawn, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let control = c.control;
+        let (role, popup) = match control.kind {
+            Kind::Combo { .. } => (Role::ComboBox, Some(HasPopup::Listbox)),
+            Kind::Spin { .. } => (Role::SpinButton, None),
+            Kind::Gallery { .. } => (Role::ListBox, None),
+            _ => (Role::TextInput, None),
+        };
+        let mut role = c.access(role, c.name.clone());
+        if let Some(popup) = popup {
+            role = role.popup(popup).expanded(c.menu_open);
         }
+        let gallery = matches!(control.kind, Kind::Gallery { .. });
+        let shown: SharedString = match (&c.state.value, gallery) {
+            (Some(value), _) => value.clone(),
+            (None, true) => c.caption.clone(),
+            (None, false) => "".into(),
+        };
+        let disabled = !c.state.enabled;
+        let typed = TYPED.contains(&control.id);
+        let typing = self.typing_in(control.id);
+        // While it is typed in, the box reads what is typed.
+        let role = match self.ribbon_text().filter(|_| typing) {
+            Some(text) => role.value(text.text().to_owned()),
+            None => role,
+        };
+        // A box that is typed in is pressed to type; its list opens from
+        // its arrow, for a screen reader too.
+        let el = self.wired(
+            control.id,
+            role,
+            c.look(),
+            popup.filter(|_| !typed).map(|_| c.menu_open),
+            Some(c.tip()),
+            presser(c.item, Half::Main),
+            cx,
+        );
+        let el = if typed {
+            on_expand(el, c.menu_open, cx, presser(c.item, Half::Arrow))
+        } else {
+            el
+        };
+        match control.kind {
+            Kind::Combo { .. } if typing => self.typing_box_el(c, el, window, cx),
+            Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
+                el,
+                c.text(shown),
+                c.current,
+                c.menu_open,
+                disabled,
+                COMBO_ARROW,
+            )
+            .when(typed && !disabled, |d| d.cursor_text()),
+            Kind::TextField { .. } => controls::focus_ring(
+                controls::text_field(el, false, disabled).child(c.text(shown)),
+                c.current,
+            ),
+            // A gallery without previews: its name, and the arrow that
+            // opens it.
+            _ => controls::focus_ring(controls::field_box(el, false, disabled), c.current)
+                .flex()
+                .items_center()
+                .when(!disabled, |d| d.cursor_pointer())
+                .child(div().flex_1().flex().justify_center().child(c.text(shown)))
+                .child(div().mr(px(tokens::SPACE_4)).child(chevron(c.icon_color))),
+        }
+    }
+
+    /// A combo box being typed in: the text being typed, and the keys
+    /// that finish it.
+    fn typing_box_el(
+        &self,
+        c: &Drawn,
+        el: Stateful<Div>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let item = c.item;
+        let value = self
+            .text_view(
+                Surface::Field(TextTarget::Ribbon),
+                tokens::TYPE_BODY.line,
+                window,
+                cx,
+            )
+            .text_color(c.fg);
+        let el = el
+            .key_context(FIELD_CONTEXT)
+            .track_focus(&self.ribbon.type_focus)
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.ribbon_type_commit(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &TabNext, window, cx| {
+                this.ribbon_type_commit(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.ribbon_type_cancel(window, cx);
+            }))
+            .on_action(cx.listener(move |this, _: &MoveDown, window, cx| {
+                this.ribbon_press(item, Half::Arrow, window, cx);
+            }));
+        let el = self.text_field(el, TextTarget::Ribbon, cx);
+        controls::combo_box_sized(el, value, true, true, false, COMBO_ARROW).cursor_text()
+    }
+
+    /// A check box and its label.
+    fn check_el(&self, c: &Drawn, cx: &mut Context<Self>) -> AnyElement {
+        let row = self.wired(
+            c.control.id,
+            c.access(Role::CheckBox, c.name.clone()),
+            c.look(),
+            None,
+            Some(c.tip()),
+            presser(c.item, Half::Main),
+            cx,
+        );
+        let disabled = !c.state.enabled;
+        let mark = controls::check_mark_sized(c.on, disabled, CHECK_BOX);
+        c.at(controls::marked(
+            row,
+            mark,
+            c.text(c.caption.clone()),
+            c.current,
+            disabled,
+        ))
+        .into_any_element()
+    }
+
+    /// A small control's icon, and its label beside it where it has one.
+    fn small_body(&self, c: &Drawn) -> Div {
+        let labeled = c.placed.form == Form::Labeled;
+        let icon = icon_el(c.control.icon, SMALL_ICON, c.on, c.icon_color, c.accent);
+        // A control without an icon shows the start of its name.
+        let stand_in = (icon.is_none() && !labeled).then(|| {
+            let short: String = c.caption.chars().take(2).collect();
+            c.text(short.into())
+        });
+        // Beside a label its room stays empty, as the fold counts it.
+        let room = (icon.is_none() && labeled).then(|| div().flex_none().size(px(SMALL_ICON)));
+        div()
+            .flex()
+            .items_center()
+            .when(labeled, |d| d.pl(px(3.)).gap(px(4.5)))
+            // A split button's main half fills its side: full width starts
+            // the label at the left whatever centres it.
+            .when(labeled && c.split, |d| d.w_full())
+            .when(!labeled, |d| d.justify_center())
+            .children(icon)
+            .children(stand_in)
+            .children(room)
+            .when(labeled, |d| d.child(c.text(c.caption.clone())))
+    }
+
+    /// A small button, its icon alone or with its label beside it.
+    fn small_el(&self, c: &Drawn, cx: &mut Context<Self>) -> AnyElement {
+        if c.split {
+            return self.small_split_el(c, cx);
+        }
+        let control = c.control;
+        let labeled = c.placed.form == Form::Labeled;
+        let opens = matches!(control.kind, Kind::Dropdown { .. } | Kind::Combo { .. });
+        let role = c.access(Role::Button, c.name.clone());
+        let role = if opens {
+            role.popup(HasPopup::Menu).expanded(c.menu_open)
+        } else {
+            role
+        };
+        let body = self.small_body(c);
+        c.at(self.part(
+            control.id,
+            role,
+            Look {
+                on: c.on || c.menu_open,
+                ..c.look()
+            },
+            opens.then_some(c.menu_open),
+            Some(c.tip()),
+            presser(c.item, Half::Main),
+            cx,
+        ))
+        .when(labeled, |d| d.justify_start())
+        .child(body)
+        .when(control.has_arrow() || opens, |d| {
+            d.child(div().ml(px(tokens::SPACE_2)).child(chevron(c.icon_color)))
+        })
+        .into_any_element()
+    }
+
+    /// How a split button's command half looks: disabled while there is
+    /// nothing for it to run (zcel lacks its command, and nothing was
+    /// chosen from its menu yet), though its arrow opens.
+    fn main_look(&self, c: &Drawn) -> Look {
+        let mut look = c.look();
+        look.enabled &=
+            matches!(c.control.run, Run::Action(_)) || self.remembered(c.control.id).is_some();
+        look
+    }
+
+    /// A small split button: its command's half and its arrow's.
+    fn small_split_el(&self, c: &Drawn, cx: &mut Context<Self>) -> AnyElement {
+        let control = c.control;
+        let labeled = c.placed.form == Form::Labeled;
+        let body = self.small_body(c);
+        let main = self
+            .wired(
+                control.id,
+                c.access(Role::Button, c.name.clone()),
+                self.main_look(c),
+                None,
+                Some(c.tip()),
+                presser(c.item, Half::Main),
+                cx,
+            )
+            .flex_1()
+            .when(c.on, |d| d.bg(colors::bg1_selected()))
+            .child(body);
+        let arrow = self
+            .more_el(c, false, cx)
+            .when(c.menu_open, |d| d.bg(colors::bg1_selected()));
+        // The arrow's half is wider where the button has, in some layout
+        // of its group, a label beside it.
+        let arrow_w = if labeled {
+            SPLIT_ARROW_WIDE
+        } else {
+            (c.placed.rect.w - c.frame.metrics.icon_w).clamp(SPLIT_ARROW, SPLIT_ARROW_WIDE)
+        };
+        let halves = controls::split_button_sized(main, arrow, c.frame.facts.modal, arrow_w);
+        let group = Access::new(Role::Group, c.name.clone()).apply(div().id((control.id, 2usize)));
+        controls::focus_ring(c.at(group), c.current)
+            .radius_medium()
+            .child(halves.size_full())
+            .into_any_element()
     }
 
     /// A group at a template: its controls, label and launcher.
@@ -2688,10 +2925,15 @@ impl Workbook {
         }
     }
 
-    /// The band: the card with the selected tab's groups.
-    fn band_el(&self, frame: &Frame, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The groups of the band, each with the line at its right edge.
+    fn band_groups(
+        &self,
+        frame: &Frame,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let last = frame.tab.groups.len().saturating_sub(1);
-        let groups: Vec<AnyElement> = frame
+        frame
             .tab
             .groups
             .iter()
@@ -2721,38 +2963,75 @@ impl Workbook {
                     })
                     .into_any_element()
             })
-            .collect();
+            .collect()
+    }
+
+    /// The Ribbon Display Options button, at the band's corner.
+    fn options_el(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let item = Item::Options;
         let open = self.menu_from(OPTIONS_MENU);
-        let options = self
-            .part(
-                "ribbon-options",
-                Access::new(Role::Button, "Ribbon Display Options")
-                    .popup(HasPopup::Menu)
-                    .expanded(open),
-                Look {
-                    enabled: true,
-                    on: open,
-                    current: self.ribbon.keys == Some(item),
-                    boxed: false,
-                },
-                Some(open),
-                Some(Tip {
-                    title: "Ribbon Display Options".into(),
-                    shortcut: None,
-                    body: "Choose how much of the ribbon stays in the window.".into(),
-                }),
-                presser(item, Half::Main),
-                cx,
-            )
+        self.part(
+            "ribbon-options",
+            Access::new(Role::Button, "Ribbon Display Options")
+                .popup(HasPopup::Menu)
+                .expanded(open),
+            Look {
+                enabled: true,
+                on: open,
+                current: self.ribbon.keys == Some(item),
+                boxed: false,
+            },
+            Some(open),
+            Some(Tip {
+                title: "Ribbon Display Options".into(),
+                shortcut: None,
+                body: "Choose how much of the ribbon stays in the window.".into(),
+            }),
+            presser(item, Half::Main),
+            cx,
+        )
+        .absolute()
+        .right(px(tokens::SPACE_2))
+        .bottom(px(tokens::SPACE_2))
+        .size(px(OPTIONS_W))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(chevron(colors::fg2()))
+    }
+
+    /// The part of the card the groups are seen through, scrolled, with
+    /// the arrows that scroll it.
+    fn groups_window_el(
+        &self,
+        frame: &Frame,
+        groups: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
             .absolute()
-            .right(px(tokens::SPACE_2))
-            .bottom(px(tokens::SPACE_2))
-            .size(px(OPTIONS_W))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(chevron(colors::fg2()));
+            .left_0()
+            .top(px(BODY_PAD))
+            .w(px(frame.room()))
+            .h(px(frame.metrics.group_h))
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(-frame.scroll))
+                    .top_0()
+                    .h_full()
+                    .flex()
+                    .children(groups),
+            )
+            .children(self.ribbon_scroll_arrow(frame, false, cx))
+            .children(self.ribbon_scroll_arrow(frame, true, cx))
+    }
+
+    /// The band: the card with the selected tab's groups.
+    fn band_el(&self, frame: &Frame, window: &Window, cx: &mut Context<Self>) -> Div {
+        let groups = self.band_groups(frame, window, cx);
+        let options = self.options_el(cx);
         let card = Access::new(Role::TabPanel, frame.tab.label)
             .apply(div().id("ribbon-band"))
             .relative()
@@ -2765,26 +3044,7 @@ impl Workbook {
             .when(super::theme::current().contrast, |d| {
                 d.border_1().border_color(colors::stroke1())
             })
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top(px(BODY_PAD))
-                    .w(px(frame.room()))
-                    .h(px(frame.metrics.group_h))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(-frame.scroll))
-                            .top_0()
-                            .h_full()
-                            .flex()
-                            .children(groups),
-                    )
-                    .children(self.ribbon_scroll_arrow(frame, false, cx))
-                    .children(self.ribbon_scroll_arrow(frame, true, cx)),
-            )
+            .child(self.groups_window_el(frame, groups, cx))
             .child(options)
             // A press on the card's own ground does not reach the grid.
             .on_mouse_down(
@@ -2810,24 +3070,39 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        if !std::mem::replace(&mut self.ribbon.started, true)
-            && self.ribbon.display.mode() == Mode::FullScreen
-            && !window.is_fullscreen()
-        {
-            window.toggle_fullscreen();
+        if !std::mem::replace(&mut self.ribbon.started, true) {
+            if self.ribbon.display.mode() == Mode::FullScreen && !window.is_fullscreen() {
+                window.toggle_fullscreen();
+            }
+            // Another window taking the keyboard (Alt+Tab, a click
+            // elsewhere) takes the badges away, as in Excel: back in the
+            // window the grid has the keyboard.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.drop_ribbon_keys(cx);
+                }
+            })
+            .detach();
+        }
+        // A dialog that opened while the ribbon had the keyboard (a
+        // question, a notice) takes it: the badges do not stay over it
+        // with the dialog's keys swallowed.
+        if self.is_modal() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
+            self.drop_ribbon_keys(cx);
         }
         // The contextual tabs follow the selection (`ribbon/tabs.rs`).
-        let facts = Facts::read(&self.state);
-        let mut contexts = facts.contexts.clone();
-        contexts.extend(self.ribbon.forced.iter().copied());
-        self.ribbon.tabs.sync(&contexts, facts.objects);
-        self.ribbon.scroll = self.ribbon_frame(window, cx).scroll;
+        let facts = self.ribbon_facts();
+        self.ribbon.tabs.sync(&facts.contexts, facts.objects);
         // A box loses what was typed with the keyboard.
         if self.ribbon.typing.is_some() && !self.ribbon.type_focus.is_focused(window) {
             self.ribbon.typing = None;
         }
+        // The facts are read and the tab fitted once a frame: what else
+        // draws the ribbon in this frame takes this one.
+        let frame = Rc::new(self.ribbon_frame_of(facts, window, cx));
+        self.ribbon.drawn = Some(frame.clone());
+        self.ribbon.scroll = frame.scroll;
         // A tab that is gone leaves the selection on Home.
-        let frame = self.ribbon_frame(window, cx);
         if frame.tab.id != self.ribbon.tabs.selected() {
             self.ribbon.tabs.select(frame.tab.id);
         }
@@ -2892,7 +3167,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let display = self.ribbon.display;
-        let frame = self.ribbon_frame(window, cx);
+        let frame = self.drawn_frame(window, cx);
         let popup = self.open_popup(&frame);
         if !display.band_over_grid() && popup.is_none() {
             return None;
@@ -2929,43 +3204,59 @@ impl Workbook {
                 }),
             );
         if display.band_over_grid() {
-            let stop = cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation());
-            layer = layer.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bg(colors::bg4())
-                    .elevation(tokens::SHADOW16)
-                    .on_mouse_down(MouseButton::Left, stop)
-                    .when(display.tabs_over_grid(), |d| {
-                        d.child(self.strip_el(&frame, cx))
-                    })
-                    .child(self.band_el(&frame, window, cx))
-                    .child(div().h(px(tokens::SPACE_4))),
-            );
+            layer = layer.child(self.band_over_grid_el(&frame, window, cx));
         }
         if let Some(index) = popup {
-            let group = &frame.tab.groups[index];
-            let (x, y, layout) = self.popup_place(&frame, index, window, cx);
-            let stop = cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation());
-            layer = layer.child(
-                div()
-                    .absolute()
-                    .left(px(x))
-                    .top(px(y - top))
-                    .py(px(POPUP_PAD))
-                    .bg(colors::bg1())
-                    .border_1()
-                    .border_color(colors::stroke1())
-                    .radius_medium()
-                    .elevation(tokens::SHADOW16)
-                    .on_mouse_down(MouseButton::Left, stop)
-                    .child(self.group_el(&frame, group, &layout, window, cx)),
-            );
+            layer = layer.child(self.popup_el(&frame, index, top, window, cx));
         }
         Some(layer)
+    }
+
+    /// The tabs, where they are not kept in the window, and the band,
+    /// shown over the grid.
+    fn band_over_grid_el(&self, frame: &Frame, window: &Window, cx: &mut Context<Self>) -> Div {
+        let display = self.ribbon.display;
+        let stop = cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation());
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .bg(colors::bg4())
+            .elevation(tokens::SHADOW16)
+            .on_mouse_down(MouseButton::Left, stop)
+            .when(display.tabs_over_grid(), |d| {
+                d.child(self.strip_el(frame, cx))
+            })
+            .child(self.band_el(frame, window, cx))
+            .child(div().h(px(tokens::SPACE_4)))
+    }
+
+    /// The popup of the folded group `index`, in a layer whose top is
+    /// `top` in the window.
+    fn popup_el(
+        &self,
+        frame: &Frame,
+        index: usize,
+        top: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let group = &frame.tab.groups[index];
+        let (x, y, layout) = self.popup_place(frame, index, window, cx);
+        let stop = cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation());
+        div()
+            .absolute()
+            .left(px(x))
+            .top(px(y - top))
+            .py(px(POPUP_PAD))
+            .bg(colors::bg1())
+            .border_1()
+            .border_color(colors::stroke1())
+            .radius_medium()
+            .elevation(tokens::SHADOW16)
+            .on_mouse_down(MouseButton::Left, stop)
+            .child(self.group_el(frame, group, &layout, window, cx))
     }
 
     /// The KeyTip badges, over everything else in the window, and the
@@ -2999,53 +3290,67 @@ impl Workbook {
         if legacy.is_none() && tips.is_none() {
             return None;
         }
-        let frame = self.ribbon_frame(window, cx);
+        let frame = self.drawn_frame(window, cx);
         let mut layer = div().absolute().top_0().left_0().size_full();
         if let Some(tips) = tips {
-            let badges = self.key_tips(&frame, tips.level(), window, cx);
-            layer = layer.children(
-                badges
-                    .into_iter()
-                    .filter(|(tip, _)| tips.shows(tip.keys))
-                    .map(|(tip, (x, y))| {
-                        // A box as wide as its keys, centred on `x`.
-                        div()
-                            .absolute()
-                            .left(px(x - BADGE_ROOM / 2.))
-                            .top(px(y.max(0.)))
-                            .w(px(BADGE_ROOM))
-                            .flex()
-                            .justify_center()
-                            .child(key_tip_badge(tip.keys, tip.enabled))
-                    }),
-            );
+            layer = layer.children(self.badges_el(&frame, &tips, window, cx));
         }
         if let Some(text) = legacy {
-            layer = layer.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .top(px(frame.origin.1 + tokens::SPACE_4))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .px(px(tokens::SPACE_8))
-                            .py(px(tokens::SPACE_4))
-                            .bg(colors::bg1())
-                            .border_1()
-                            .border_color(colors::stroke1())
-                            .radius_medium()
-                            .elevation(tokens::SHADOW8)
-                            .type_body()
-                            .text_color(colors::fg1())
-                            .child(format!("{text}\nContinue typing the menu key sequence from an earlier version of Excel, or press Esc to cancel.")),
-                    ),
-            );
+            layer = layer.child(legacy_el(&frame, &text));
         }
         Some(layer)
     }
+}
+
+impl Workbook {
+    /// The badges of the KeyTips' level, each in a box as wide as its
+    /// keys, centred where it goes.
+    fn badges_el(
+        &self,
+        frame: &Frame,
+        tips: &KeyTips,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        self.key_tips(frame, tips.level(), window, cx)
+            .into_iter()
+            .filter(|(tip, _)| tips.shows(tip.keys))
+            .map(|(tip, (x, y))| {
+                div()
+                    .absolute()
+                    .left(px(x - BADGE_ROOM / 2.))
+                    .top(px(y.max(0.)))
+                    .w(px(BADGE_ROOM))
+                    .flex()
+                    .justify_center()
+                    .child(key_tip_badge(tip.keys, tip.enabled))
+            })
+            .collect()
+    }
+}
+
+/// The box that says which keys of an old menu's sequence were typed.
+fn legacy_el(frame: &Frame, text: &str) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(frame.origin.1 + tokens::SPACE_4))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .px(px(tokens::SPACE_8))
+                .py(px(tokens::SPACE_4))
+                .bg(colors::bg1())
+                .border_1()
+                .border_color(colors::stroke1())
+                .radius_medium()
+                .elevation(tokens::SHADOW8)
+                .type_body()
+                .text_color(colors::fg1())
+                .child(format!("{text}\nContinue typing the menu key sequence from an earlier version of Excel, or press Esc to cancel.")),
+        )
 }
 
 /// A KeyTip's badge: its keys in a small dark box, dimmed on what

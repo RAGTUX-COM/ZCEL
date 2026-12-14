@@ -368,21 +368,17 @@ impl Workbook {
 
     /// Brings the pane in step with the selection before the window is
     /// drawn: it opens when the active cell comes into a pivot table and
-    /// closes when it leaves, unless the pane was closed by hand. True
-    /// when the pane closed while it had the keyboard.
-    pub(super) fn sync_fields_pane(&mut self, window: &Window) -> bool {
+    /// closes when it leaves, unless the pane was closed by hand.
+    pub(super) fn sync_fields_pane(&mut self) {
         let wanted = !self.pivots.pane.closed && self.state.active_pivot().is_some();
         let was = std::mem::replace(&mut self.pivots.pane.wanted, wanted);
         let dock = &mut self.task_panes.dock;
         if wanted && !was {
             dock.open(PaneId::PivotFields);
         } else if !wanted && dock.is_open(PaneId::PivotFields) {
-            let had = self.pivots.pane.focus.is_focused(window);
             dock.close(PaneId::PivotFields);
             self.pivots.pane.left();
-            return had;
         }
-        false
     }
 
     /// The table the pane is for and the layout it shows: the table's

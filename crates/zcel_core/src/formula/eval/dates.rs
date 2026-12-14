@@ -97,7 +97,9 @@ pub(super) fn year_fraction(from: f64, to: f64, basis: i64) -> Result<f64> {
             if last_of_february(&a) {
                 d1 = 30;
             }
-            if d2 == 31 && d1 >= 30 {
+            // The 31st stays the 31st after the end of a February: Excel
+            // looks at the first date's own day here.
+            if d2 == 31 && a.day >= 30 {
                 d2 = 30;
             }
             if d1 == 31 {
