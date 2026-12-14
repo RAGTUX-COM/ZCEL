@@ -163,12 +163,13 @@ pub(super) fn scope<T>(draw: impl FnOnce() -> T) -> T {
 /// Lists a control of the dialog being drawn: `press` is what a press of
 /// it runs and `home` whether the dialog itself holds it current. Returns
 /// whether the keyboard's focus is on it, for it to draw [`focus_ring`]
-/// and tell a screen reader. Outside a dialog nothing is listed.
-pub(super) fn stop(id: &ElementId, kind: Kind, home: bool, press: Press) -> bool {
+/// and tell a screen reader, and the id that tells it from the controls
+/// made alike. Outside a dialog nothing is listed.
+pub(super) fn stop(id: &ElementId, kind: Kind, home: bool, press: Press) -> (bool, ElementId) {
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
         let Some(&dialog) = f.open.last() else {
-            return false;
+            return (false, id.clone());
         };
         let kind = match kind {
             // The rows of a list follow one another.
@@ -192,13 +193,13 @@ pub(super) fn stop(id: &ElementId, kind: Kind, home: bool, press: Press) -> bool
         };
         let focused = f.focus.as_ref().is_some_and(|(focus, _)| *focus == id);
         f.dialogs[dialog].push(Stop {
-            id,
+            id: id.clone(),
             made,
             kind,
             press,
             home,
         });
-        focused
+        (focused, id)
     })
 }
 
@@ -298,7 +299,7 @@ impl Workbook {
         cx.notify();
     }
 
-    /// Puts the focus on the control whose element was made with `id`,
+    /// Puts the focus on the control `id` (as [`stop`] tells them apart),
     /// as a screen reader asks.
     fn focus_stop_by_id(&mut self, id: &ElementId, window: &mut Window, cx: &mut Context<Self>) {
         let found = self
@@ -306,7 +307,7 @@ impl Workbook {
             .dialogs
             .iter()
             .enumerate()
-            .find_map(|(d, stops)| Some((d, stops.iter().position(|s| s.made == *id)?)));
+            .find_map(|(d, stops)| Some((d, stops.iter().position(|s| s.id == *id)?)));
         if let Some((dialog, at)) = found {
             self.focus_stop(dialog, at, window, cx);
         }
@@ -493,11 +494,11 @@ pub(super) fn button(
     let label: SharedString = label.into();
     let press: Press = Rc::new(press);
     let id = widget_id(std::panic::Location::caller(), label.clone());
-    let focused = stop(&id, Kind::Button, false, press.clone());
+    let (focused, key) = stop(&id, Kind::Button, false, press.clone());
     let el = Access::new(Role::Button, label.clone())
         .current(focused)
-        .apply(div().id(id.clone()));
-    focus_ring(pressed(el, &id, cx, press), focused)
+        .apply(div().id(id));
+    focus_ring(pressed(el, &key, cx, press), focused)
         .px_3()
         .py(px(2.))
         .rounded_sm()
@@ -508,8 +509,9 @@ pub(super) fn button(
         .child(label)
 }
 
-/// `el`, the control `id`, run by a press of the mouse or a screen
-/// reader's Click, and given the keyboard's focus when a reader asks.
+/// `el`, the control `id` (as [`stop`] tells them apart), run by a press
+/// of the mouse or a screen reader's Click, and given the keyboard's
+/// focus when a reader asks.
 fn pressed(
     el: Stateful<Div>,
     id: &ElementId,
@@ -527,7 +529,7 @@ fn pressed(
 }
 
 /// Lets a screen reader put the keyboard's focus on `el`, the control
-/// `id` (UI Automation's SetFocus).
+/// `id` as [`stop`] tells them apart (UI Automation's SetFocus).
 fn focusable(el: Stateful<Div>, id: &ElementId, cx: &mut Context<Workbook>) -> Stateful<Div> {
     let id = id.clone();
     let focus = cx.listener(move |this, _: &(), window, cx| this.focus_stop_by_id(&id, window, cx));
@@ -554,12 +556,12 @@ pub(super) fn choice(
         chosen,
         group: None,
     };
-    let focused = stop(&id, kind, false, pick.clone());
+    let (focused, key) = stop(&id, kind, false, pick.clone());
     let el = Access::new(Role::RadioButton, label.clone())
         .toggled(chosen)
         .current(focused)
-        .apply(div().id(id.clone()));
-    focus_ring(pressed(el, &id, cx, pick), focused)
+        .apply(div().id(id));
+    focus_ring(pressed(el, &key, cx, pick), focused)
         .px_2()
         .py(px(2.))
         .rounded_sm()
@@ -621,7 +623,7 @@ pub(super) fn checkbox(
     let label: SharedString = label.into();
     let toggle: Press = Rc::new(toggle);
     let id = widget_id(std::panic::Location::caller(), label.clone());
-    let focused = stop(&id, Kind::Check, false, toggle.clone());
+    let (focused, key) = stop(&id, Kind::Check, false, toggle.clone());
     let tick = div()
         .size(px(12.))
         .flex_none()
@@ -643,8 +645,8 @@ pub(super) fn checkbox(
     let el = Access::new(Role::CheckBox, label.clone())
         .toggled(checked)
         .current(focused)
-        .apply(div().id(id.clone()));
-    focus_ring(pressed(el, &id, cx, toggle), focused)
+        .apply(div().id(id));
+    focus_ring(pressed(el, &key, cx, toggle), focused)
         .rounded_sm()
         .flex()
         .items_center()
@@ -672,7 +674,7 @@ pub(super) fn field(
 ) -> Stateful<Div> {
     let label = field_name(label);
     let id = widget_id(std::panic::Location::caller(), label.clone());
-    stop(&id, Kind::Field, current, Rc::new(enter));
+    let (_, key) = stop(&id, Kind::Field, current, Rc::new(enter));
     let access = if secret {
         Access::new(Role::PasswordInput, label)
     } else {
@@ -680,8 +682,8 @@ pub(super) fn field(
     };
     let el = access
         .current(current && !focus_on_control())
-        .apply(el.id(id.clone()));
-    focusable(el, &id, cx)
+        .apply(el.id(id));
+    focusable(el, &key, cx)
 }
 
 /// A list in a dialog, named `label`, whose rows are [`option`]s.
@@ -704,12 +706,12 @@ pub(super) fn option(
 ) -> Stateful<Div> {
     let id = ElementId::from(index);
     let kind = Kind::Row { selected, list: 0 };
-    let focused = stop(&id, kind, current, Rc::new(select));
+    let (focused, key) = stop(&id, kind, current, Rc::new(select));
     let el = Access::new(Role::ListBoxOption, name)
         .selected(selected)
         .current(focused || (current && !focus_on_control()))
-        .apply(el.id(id.clone()));
-    focus_ring(focusable(el, &id, cx), focused)
+        .apply(el.id(id));
+    focus_ring(focusable(el, &key, cx), focused)
 }
 
 /// A row's label as a field's name: "Refers to:" names the field "Refers
@@ -726,6 +728,7 @@ pub(super) fn field_name(label: &str) -> SharedString {
 
 #[cfg(test)]
 mod tests {
+    use gpui::accesskit::Toggled;
     use gpui::{Entity, TestAppContext, VisualTestContext};
     use zcel_core::Book;
 
@@ -735,6 +738,7 @@ mod tests {
     use crate::workbook::key_bindings;
     use crate::workbook::names::NameManager;
     use crate::workbook::sizes::RowHeightDialog;
+    use crate::workbook::sort::SortDialog;
 
     /// A workbook in a headless window, its grid with the keyboard.
     fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
@@ -935,6 +939,56 @@ mod tests {
         // selected row.
         assert_eq!(after(vcx, "tab"), "New\u{2026}");
         assert!(after(vcx, "shift-tab").starts_with("Beta"));
+    }
+
+    #[gpui::test]
+    fn a_screen_reader_focuses_the_one_of_controls_made_alike_it_asks_for(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (at, text) in [("A1", "Item"), ("B1", "Size"), ("A2", "x"), ("B2", "2")] {
+            book.set_input(sheet, at.parse().unwrap(), text).unwrap();
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(SortDialog);
+        vcx.run_until_parked();
+        // A second level, whose controls are made where the first's are.
+        assert_eq!(after(vcx, "shift-tab"), "OK");
+        assert_eq!(after(vcx, "shift-tab"), "Cancel");
+        assert_eq!(after(vcx, "shift-tab"), "Add Level");
+        vcx.simulate_keystrokes("space");
+        vcx.run_until_parked();
+        let descending: Vec<ElementId> = wb.read_with(vcx, |wb, _| {
+            wb.dialog_keys
+                .dialogs
+                .iter()
+                .flatten()
+                .filter(
+                    |s| matches!(&s.made, ElementId::NamedChild(_, label) if label == "Descending"),
+                )
+                .map(|s| s.id.clone())
+                .collect()
+        });
+        assert_eq!(descending.len(), 2);
+        // A reader's SetFocus on the second level's Descending puts the
+        // focus there, and Space chooses it, not the first level's.
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_stop_by_id(&descending[1], window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(focused(), ["Descending"]);
+        vcx.simulate_keystrokes("space");
+        vcx.run_until_parked();
+        let chosen: Vec<Option<Toggled>> = seen::last_frame()
+            .into_iter()
+            .filter(|a| a.role == Role::RadioButton && a.label.as_ref() == "Descending")
+            .map(|a| a.toggled)
+            .collect();
+        assert_eq!(chosen, [Some(Toggled::False), Some(Toggled::True)]);
     }
 
     #[gpui::test]
