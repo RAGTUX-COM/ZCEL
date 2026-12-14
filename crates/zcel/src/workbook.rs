@@ -243,6 +243,7 @@ mod formula_bar;
 mod frames;
 mod go_to;
 mod h_scroll;
+mod insert_chart;
 mod links;
 mod menu;
 mod merges;
@@ -619,6 +620,7 @@ pub struct Workbook {
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
     go_to_ui: go_to::GoToUi,
+    insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
@@ -741,6 +743,7 @@ impl Workbook {
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
+            insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
@@ -775,6 +778,7 @@ impl Workbook {
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
             || self.go_to_ui.dialog.is_some()
+            || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.conditional.managing()
             || self.links.is_modal()
@@ -2997,6 +3001,7 @@ impl Render for Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.go_to_actions(root, cx);
+        let root = self.insert_chart_actions(root, cx);
         let root = root.on_action(
             cx.listener(|this, _: &FocusNameBox, window, cx| this.open_name_box(window, cx)),
         );
@@ -3030,6 +3035,7 @@ impl Render for Workbook {
         let text_import = dialog::scope(|| self.render_text_import(window, cx));
         let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
         let go_to = dialog::scope(|| self.render_go_to(window, cx));
+        let insert_chart = dialog::scope(|| self.render_insert_chart(window, cx));
         let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let menu_bar = self.render_menu_bar(cx);
         let ribbon = self.render_ribbon(window, cx);
@@ -3103,6 +3109,9 @@ impl Render for Workbook {
             .children(text_import.map(|o| motion::enter(o, "motion: text_import", motion::DIALOG)))
             .children(size_dialog.map(|o| motion::enter(o, "motion: size_dialog", motion::DIALOG)))
             .children(go_to.map(|o| motion::enter(o, "motion: go_to", motion::DIALOG)))
+            .children(
+                insert_chart.map(|o| motion::enter(o, "motion: insert_chart", motion::DIALOG)),
+            )
             .children(
                 edit_ranges_dialog
                     .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),

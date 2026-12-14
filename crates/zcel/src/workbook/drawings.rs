@@ -597,7 +597,13 @@ impl Workbook {
 }
 
 /// One line of a chart's text, shaped at `size` pixels in `color`.
-fn chart_line(window: &Window, text: &str, size: f32, bold: bool, color: u32) -> gpui::ShapedLine {
+pub(super) fn chart_line(
+    window: &Window,
+    text: &str,
+    size: f32,
+    bold: bool,
+    color: u32,
+) -> gpui::ShapedLine {
     let mut font = window.text_style().font();
     if bold {
         font.weight = gpui::FontWeight::BOLD;
@@ -618,7 +624,7 @@ fn chart_line(window: &Window, text: &str, size: f32, bold: bool, color: u32) ->
 }
 
 /// The canvas that paints a chart's marks, `zoom` times their size.
-fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
+pub(super) fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, cx| {
