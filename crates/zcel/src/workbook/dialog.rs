@@ -1832,6 +1832,33 @@ mod tests {
     }
 
     #[gpui::test]
+    fn undo_typed_in_the_find_bar_leaves_the_sheet_as_it_is(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_input("5");
+        vcx.simulate_keystrokes("enter");
+        let a1 = "A1".parse().unwrap();
+        let shown = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.state.display(a1))
+        };
+        let undo = format!("{}", crate::workbook::primary("z"));
+        assert_eq!(shown(&wb, vcx).as_deref(), Some("5"));
+        vcx.dispatch_action(crate::workbook::Find);
+        vcx.run_until_parked();
+        vcx.simulate_input("x");
+        vcx.simulate_keystrokes(&undo);
+        vcx.run_until_parked();
+        assert_eq!(
+            shown(&wb, vcx).as_deref(),
+            Some("5"),
+            "Undo in the find bar undid the sheet"
+        );
+        vcx.simulate_keystrokes("escape");
+        vcx.simulate_keystrokes(&undo);
+        vcx.run_until_parked();
+        assert_ne!(shown(&wb, vcx).as_deref(), Some("5"));
+    }
+
+    #[gpui::test]
     fn a_screen_readers_press_reaches_nothing_behind_an_open_dialog(cx: &mut TestAppContext) {
         use std::cell::Cell;
 
