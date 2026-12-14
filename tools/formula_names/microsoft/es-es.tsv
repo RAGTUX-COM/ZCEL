@@ -1,0 +1,11 @@
+# Error values in Microsoft's es-es Excel reference that differ from
+# the English ones, written by tools/formula_names/microsoft.py --errors;
+# its function articles were not read.
+#DIV/0!	#¡DIV/0!
+#GETTING_DATA	#OBTENIENDO_DATOS
+#NAME?	#¿NOMBRE?
+#NULL!	#¡NULO!
+#NUM!	#¡NUM!
+#REF!	#¡REF!
+#SPILL!	#DESBORDAMIENTO!
+#VALUE!	#¡VALOR!

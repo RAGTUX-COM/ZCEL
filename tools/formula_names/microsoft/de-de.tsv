@@ -1,0 +1,9 @@
+# Error values in Microsoft's de-de Excel reference that differ from
+# the English ones, written by tools/formula_names/microsoft.py --errors;
+# its function articles were not read.
+#GETTING_DATA	#DATEN_ABRUFEN
+#N/A	#NV
+#NUM!	#ZAHL!
+#REF!	#BEZUG!
+#SPILL!	#ÜBERLAUF!
+#VALUE!	#WERT!
