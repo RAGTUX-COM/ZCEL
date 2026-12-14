@@ -211,7 +211,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   on, a file's `refMode` is not read, and column headers are letters.
   In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
   formula's row or column.
-- **Precedents and dependents** are in the engine without the arrows.
+- **Trace arrows** go when a formula, a name or the rows and columns
+  change, all of them at once. An arrow from or to another sheet has a
+  picture of one but no list to go there by, and double-clicking an
+  arrow does not follow it. One press draws at most 2,000 arrows. Trace
+  Error follows one path. The arrows' colours and sizes are zcel's, not
+  measured in Excel.
   A table named without brackets (`=ROWS(Sales)`) is not understood by
   formulas at all yet, so it has no precedents either. References to
   other workbooks are not listed.

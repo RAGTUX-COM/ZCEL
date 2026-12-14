@@ -334,6 +334,7 @@ mod text_to_columns;
 mod theme;
 mod title_bar;
 mod tokens;
+mod tracing;
 mod validation;
 mod what_if;
 mod widgets;
@@ -2265,6 +2266,7 @@ impl Workbook {
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.note_marks((grid_w, grid_h)))
+                    .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
                     .children(self.table_handles((grid_w, grid_h), cx))
                     .children(fill_handle),
@@ -3283,6 +3285,7 @@ impl Workbook {
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
+        let root = Self::on_tracing_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);

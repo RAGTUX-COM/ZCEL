@@ -70,6 +70,7 @@ pub use super::tables::{
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
 pub use super::task_pane::ShowComments;
 pub use super::text_to_columns::TextToColumnsWizard;
+pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };
@@ -149,6 +150,11 @@ pub fn function_menu(category: zcel_core::formula::Category) -> Vec<MenuItem> {
 
 pub fn recent_functions_menu() -> Vec<MenuItem> {
     super::function_dialogs::recent_menu()
+}
+
+/// The Remove Arrows button's list.
+pub fn remove_arrows_menu() -> Vec<MenuItem> {
+    super::tracing::menu_items()
 }
 
 /// The What-If Analysis button's list.

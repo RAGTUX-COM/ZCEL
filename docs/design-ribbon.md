@@ -1518,9 +1518,9 @@ KeyTip M.
 | 16 |  | Define Name | split | small | M, M | missing | disabled | `tag_add` 16 |
 | 17 |  | Use in Formula | dropdown | small | M, S | missing | disabled | compose: tag + math_formula |
 | 18 |  | Create from Selection... | button | small | M, C | missing | disabled | compose: tag + table |
-| 19 | Formula Auditing | Trace Precedents | button | small | M, P | missing | disabled | draw our own |
-| 20 |  | Trace Dependents | button | small | M, D | missing | disabled | draw our own |
-| 21 |  | Remove Arrows | split | small | M, A | missing | disabled | draw our own |
+| 19 | Formula Auditing | Trace Precedents | button | small | M, P | `tracing::TracePrecedents` | yes | `trace_precedents` (ours, 16) |
+| 20 |  | Trace Dependents | button | small | M, D | `tracing::TraceDependents` | yes | `trace_dependents` (ours, 16) |
+| 21 |  | Remove Arrows | split | small | M, A | `tracing::RemoveArrows`; menu: Remove Arrows, Remove Precedent Arrows (`RemovePrecedentArrows`), Remove Dependent Arrows (`RemoveDependentArrows`) | yes | `remove_arrows` (ours, 16) |
 | 22 |  | Show Formulas | toggle | small | M, H | `ToggleFormulas` | yes | text: fx, our own SVG (shared with Insert Function) |
 | 23 |  | Error Checking... | split | small | M, K | missing | disabled | compose: math_formula + warning |
 | 24 |  | Evaluate Formula | button | small | M, V | `evaluate::EvaluateFormula` | yes | `math_formula` |

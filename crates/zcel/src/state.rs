@@ -91,11 +91,13 @@ mod split;
 pub use split::{SPLIT_BAR, Split};
 mod shortcuts;
 mod stats;
+mod tracing;
 mod what_if;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use merges::MergeKind;
+pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
 pub use what_if::GoalSeekRefusal;
@@ -568,6 +570,8 @@ pub struct GridState {
     /// The data tables as they were before a cut moved them, for the
     /// step the cut is about to push.
     moving_data_tables: Option<data_tables::DataTablesStep>,
+    /// The arrows between formulas and what they read.
+    traces: tracing::Traces,
     /// An editable range whose password the window should ask for, and
     /// what to do once it is given (see `protection.rs`).
     unlock_asked: Option<String>,
@@ -653,6 +657,7 @@ impl GridState {
             refusal: None,
             refusals: 0,
             moving_data_tables: None,
+            traces: tracing::Traces::default(),
             unlock_asked: None,
             unlock_then: None,
         };
@@ -1094,6 +1099,7 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        self.settle_arrows(&change);
         self.undo.push(change);
         if self.undo.len() > MAX_UNDO {
             let excess = self.undo.len() - MAX_UNDO;
@@ -2840,6 +2846,7 @@ impl GridState {
         }
         if let Some(change) = self.undo.pop() {
             let change = self.revert(change);
+            self.settle_arrows(&change);
             self.redo.push(change);
         }
     }
@@ -2850,6 +2857,7 @@ impl GridState {
         }
         if let Some(change) = self.redo.pop() {
             let change = self.revert(change);
+            self.settle_arrows(&change);
             self.undo.push(change);
         }
     }

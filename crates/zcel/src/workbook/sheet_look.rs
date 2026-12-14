@@ -44,6 +44,26 @@ fn on_sheet(excel: u32, instead: fn() -> Rgba) -> Rgba {
     }
 }
 
+/// The arrows between a formula and what it reads: blue, red where an
+/// error comes that way, and black from or to another sheet. Picked by
+/// zcel, not measured.
+pub(super) fn trace_color(error: bool) -> Rgba {
+    if error {
+        on_sheet(0xFF0000, colors::danger_fg)
+    } else {
+        on_sheet(0x0000FF, colors::brand_fg)
+    }
+}
+
+pub(super) fn trace_elsewhere() -> Rgba {
+    on_sheet(0x000000, colors::fg1)
+}
+
+/// What the picture of another sheet is filled with.
+pub(super) fn trace_sheet_fill() -> Rgba {
+    on_sheet(0xFFFFFF, colors::bg1)
+}
+
 /// The colour of the `index`th reference of a formula: its border on the
 /// sheet and its text in the entry.
 pub(super) fn ref_color(index: usize) -> Rgba {

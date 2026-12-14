@@ -6104,7 +6104,9 @@ Exit: the Formula Auditing group runs in full.
   dashed with a sheet icon to other sheets and books, double-click to
   follow and a Go To list for off-sheet ones. Uses 0.4-A's precedents.
   Done when the arrows for a set of sheets join the cells Excel's
-  `ShowPrecedents` and `ShowDependents` join.
+  `ShowPrecedents` and `ShowDependents` join. The arrows and commands are
+  done (2026-12-14: `state/tracing.rs`, `workbook/tracing.rs`). Left:
+  following one by a double-click, the Go To list, the check in Excel.
 - **M** Error checking: green triangles on the cells 0.4-A's rules flag,
   the error's menu (its rule named, Convert to Number, Ignore Error,
   Edit in Formula Bar, Error Checking Options), the Error Checking
