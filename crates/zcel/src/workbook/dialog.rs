@@ -884,9 +884,10 @@ mod tests {
         vcx.simulate_keystrokes("backspace left delete");
         assert_eq!(text(&wb, vcx), "30");
         assert_eq!(after(vcx, "tab"), "Cancel");
+        // Back in the field, its text is selected and typing replaces it.
         assert_eq!(after(vcx, "tab"), "Row height");
         vcx.simulate_input("5");
-        assert_eq!(text(&wb, vcx), "305");
+        assert_eq!(text(&wb, vcx), "5");
         // Space on Cancel presses it.
         assert_eq!(after(vcx, "shift-tab"), "Cancel");
         vcx.simulate_keystrokes("space");
