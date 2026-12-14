@@ -3688,3 +3688,52 @@ mod scroll_repeat_tests {
         assert_eq!(lane_page(bar, 200., offset + thumb), Some(20));
     }
 }
+
+#[cfg(test)]
+mod split_click_tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, point};
+    use zcel_core::PaneId;
+
+    #[gpui::test]
+    fn a_click_in_a_pane_right_of_a_split_lands_on_the_cell_under_it(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        // Split at D6, so the right panes start at column D.
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.select(CellRef::new(5, 3), false);
+                s.split_view();
+            })
+        });
+        vcx.run_until_parked();
+        for (pane, target) in [
+            (PaneId::BottomRight, CellRef::new(8, 5)),
+            (PaneId::BottomLeft, CellRef::new(8, 1)),
+            (PaneId::TopRight, CellRef::new(2, 4)),
+        ] {
+            let at = wb.update(vcx, |wb, _| {
+                let active = wb.state.active_pane();
+                wb.state.enter_pane(pane);
+                let b = wb.state.pane_bounds(pane);
+                let (header_w, header_h) = wb.header_size();
+                let x =
+                    b.left + header_w + wb.col_x(target.col) + wb.state.col_width(target.col) / 2.;
+                let y = b.top
+                    + wb.grid_top()
+                    + header_h
+                    + wb.row_y(target.row)
+                    + wb.state.row_height(target.row) / 2.;
+                wb.state.enter_pane(active);
+                point(px(x), px(y))
+            });
+            vcx.simulate_click(at, Modifiers::none());
+            vcx.run_until_parked();
+            assert_eq!(
+                wb.read_with(vcx, |wb, _| wb.state.active()),
+                target,
+                "{pane:?}"
+            );
+        }
+    }
+}
