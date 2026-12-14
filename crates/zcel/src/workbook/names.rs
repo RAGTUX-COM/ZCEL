@@ -596,7 +596,7 @@ impl Workbook {
         .child(div().mt_1().child(list))
         .child(refers_to)
         .children(error_line(d.error.as_deref()))
-        .child(dialog::buttons([dialog::button(
+        .child(dialog::buttons([dialog::default_button(
             "Close",
             cx,
             Self::close_name_manager,
@@ -645,7 +645,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, |_, _, _| {}))
+                .child(dialog::modal_backdrop(cx))
                 .child(panel),
         )
     }

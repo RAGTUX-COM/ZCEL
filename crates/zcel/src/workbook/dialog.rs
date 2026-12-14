@@ -9,7 +9,8 @@
 //! runs ([`Stop`]); the workbook keeps the list of the frame last drawn
 //! and which control has the focus ([`Keys`]). The panel takes Tab,
 //! Shift+Tab, the arrows and Enter before the dialog's own handlers, and
-//! `dialog_keys.rs` says what each does; Space arrives as typing (see
+//! `dialog_keys.rs` says what each does; Enter never reaches the dialog's
+//! own handler of `Confirm`, nor the grid behind. Space arrives as typing (see
 //! `text_input.rs`). The focused control draws [`focus_ring`] and claims
 //! the focus for a screen reader. How a control looks is apart from all
 //! of this: a control takes part by calling [`stop`] with its id, and is
@@ -18,7 +19,9 @@
 //! The frame: [`panel`] gives every dialog its title row with the
 //! dialog's name and a close button, by which it is dragged about the
 //! window, and [`buttons`] its row of buttons, of which
-//! [`default_button`] is the one Enter presses. A control whose label
+//! [`default_button`] is the one Enter presses: it is drawn in the brand
+//! colour and listed as the default ([`Kind::Default`]) by that one call,
+//! so the button drawn and the button Enter presses are one. A control whose label
 //! has an access key (`&` before the letter, see [`label`]) is reached
 //! with Alt and that letter.
 
@@ -38,7 +41,9 @@ use zcel_core::TextBuffer;
 use super::a11y_shell::{Access, Press, on_press, widget_id};
 use super::controls::{self, Button, Glyph};
 use super::dialog_keys::{self, Key, Kind, Outcome};
+use super::formula_aids::ToggleAbsolute;
 use super::text_input::TextTarget;
+use super::validation::ShowListChoices;
 use super::{
     Cancel, Confirm, MoveDown, MoveLeft, MoveRight, MoveUp, TabNext, TabPrev, Workbook, colors,
 };
@@ -292,6 +297,8 @@ struct Frame {
     dragged: Option<SharedString>,
     /// The names of the dialogs the frame has drawn.
     drawn: Vec<SharedString>,
+    /// The height of the title bar zcel draws, which dialogs stay below.
+    title_bar: f32,
     /// The combo box whose list is open.
     combo: Option<OpenCombo>,
 }
@@ -313,10 +320,12 @@ thread_local! {
     static FRAME: RefCell<Frame> = RefCell::new(Frame::default());
 }
 
-/// Starts listing the controls of a frame of `keys`' window.
-pub(super) fn begin_frame(keys: &Keys) {
+/// Starts listing the controls of a frame of `keys`' window, whose own
+/// title bar is `title_bar` high.
+pub(super) fn begin_frame(keys: &Keys, title_bar: f32) {
     FRAME.with(|f| {
         *f.borrow_mut() = Frame {
+            title_bar,
             focus: keys.focus.clone(),
             reveal: keys.reveal,
             moved: keys.moved.clone(),
@@ -325,6 +334,11 @@ pub(super) fn begin_frame(keys: &Keys) {
             ..Frame::default()
         };
     });
+}
+
+/// Whether a dialog's controls are being made now: inside its panel.
+pub(super) fn drawing_dialog() -> bool {
+    FRAME.with(|f| !f.borrow().open.is_empty())
 }
 
 /// Makes the controls of a dialog's body that scrolls with `handle`, with
@@ -576,6 +590,14 @@ impl Workbook {
         {
             self.dialog_keys.combo = None;
         }
+        debug_assert!(
+            self.dialog_keys.dialogs.iter().all(|stops| stops
+                .iter()
+                .filter(|s| s.kind == Kind::Default)
+                .count()
+                <= 1),
+            "a dialog has one default button at most"
+        );
         if self.dialog_keys.focus.is_some() && self.dialog_keys.focused().is_none() {
             self.dialog_keys.focus = self.dialog_keys.successor(&before);
             cx.defer_in(window, |_, _, cx| cx.notify());
@@ -583,11 +605,12 @@ impl Workbook {
     }
 
     /// The kinds of the controls of the open dialog, in the order they
-    /// were made, and the place of the one the keys start from.
+    /// were made, and the place of the one the keys start from: of the
+    /// dialog on top, made last, where one opens over another.
     #[cfg(test)]
     pub(super) fn dialog_stops(&self) -> (Vec<Kind>, Option<usize>) {
         let dialogs = &self.dialog_keys.dialogs;
-        let Some(dialog) = dialogs.iter().position(|stops| !stops.is_empty()) else {
+        let Some(dialog) = dialogs.iter().rposition(|stops| !stops.is_empty()) else {
             return (Vec::new(), None);
         };
         let kinds = dialogs[dialog].iter().map(|s| s.kind).collect();
@@ -774,7 +797,7 @@ impl Workbook {
         // label names, a field or a list only takes the focus.
         let lone = matches!(kind, Kind::Radio { group: None, .. });
         let keyed = own && matches!(kind, Kind::Radio { .. });
-        if matches!(kind, Kind::Button | Kind::Check) || lone || keyed {
+        if matches!(kind, Kind::Button | Kind::Default | Kind::Check) || lone || keyed {
             self.press_stop(dialog, at, window, cx);
         }
         true
@@ -799,6 +822,23 @@ impl Workbook {
     #[cfg(test)]
     pub(super) fn dialog_moved(&self, name: &str) -> Option<Point<Pixels>> {
         self.dialog_keys.moved.get(name).copied()
+    }
+
+    /// Alt+Down or F4: chooses the lit item of the combo box whose list
+    /// is open, or opens the list of the focused combo box; whether there
+    /// was one.
+    fn drop_combo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.dialog_keys.combo.is_some() {
+            return self.combo_key(Key::Enter, window, cx);
+        }
+        let Some((dialog, at)) = self.dialog_keys.focused() else {
+            return false;
+        };
+        if self.dialog_keys.dialogs[dialog][at].kind != Kind::Combo {
+            return false;
+        }
+        self.press_stop(dialog, at, window, cx);
+        true
     }
 
     /// Space typed while the focus is on a control that is not a text
@@ -838,6 +878,20 @@ fn keyed(panel: Stateful<Div>, dialog: usize, cx: &mut Context<Workbook>) -> Sta
         MoveRight => Key::Right,
         Confirm => Key::Enter,
     });
+    // Alt+Down and F4, which are the grid's list of choices and a
+    // reference's $ signs, open a combo box's list, and choose in it when
+    // it is open, as in Windows.
+    let panel = panel
+        .on_action(cx.listener(|this, _: &ShowListChoices, window, cx| {
+            if !this.drop_combo(window, cx) {
+                cx.propagate();
+            }
+        }))
+        .on_action(cx.listener(|this, _: &ToggleAbsolute, window, cx| {
+            if !this.drop_combo(window, cx) {
+                cx.propagate();
+            }
+        }));
     // Escape closes the list of a combo box before it cancels the dialog.
     let panel = panel.on_action(cx.listener(|this, _: &Cancel, _, cx| {
         if !this.close_combo(cx) {
@@ -886,7 +940,16 @@ fn keyed(panel: Stateful<Div>, dialog: usize, cx: &mut Context<Workbook>) -> Sta
     panel.capture_any_mouse_down(move |event, window, cx: &mut App| unfocus(event, window, cx))
 }
 
-/// A full-window layer that swallows clicks, running `on_click`.
+/// The full-window layer under a dialog, which keeps clicks off the
+/// window behind it. A click outside the dialog does nothing, as Excel's
+/// dialogs are modal: only its buttons and keys close it.
+pub(super) fn modal_backdrop(cx: &mut Context<Workbook>) -> Div {
+    backdrop(cx, |_, _, _| {})
+}
+
+/// A full-window layer that swallows clicks, running `on_click`: under a
+/// popup that a click outside closes, such as a list. A dialog has a
+/// [`modal_backdrop`].
 pub(super) fn backdrop(
     cx: &mut Context<Workbook>,
     on_click: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
@@ -912,7 +975,8 @@ pub(super) fn backdrop(
 /// has the focus while it is open, and its controls share the keys (see
 /// the top of this file). It is drawn as `docs/design.md` 3.13 decides:
 /// `bg1`, radius 8, `shadow64`, and no scrim behind it. The title row
-/// drags it about the window, where it stays.
+/// drags it about the window, where it stays below zcel's title bar; in a
+/// window too low for it, it scrolls, so its buttons can still be reached.
 pub(super) fn panel(
     name: impl Into<SharedString>,
     width: f32,
@@ -923,24 +987,21 @@ pub(super) fn panel(
     let name: SharedString = name.into();
     let viewport = window.viewport_size();
     let (wide, high) = (f32::from(viewport.width), f32::from(viewport.height));
-    let left = ((wide - width) / 2.).max(0.);
-    let (moved, dragged) = FRAME.with(|f| {
+    let (moved, dragged, floor) = FRAME.with(|f| {
         let mut f = f.borrow_mut();
         f.drawn.push(name.clone());
         (
             f.moved.get(&name).copied().unwrap_or_default(),
             f.dragged.as_ref() == Some(&name),
+            f.title_bar,
         )
     });
-    // How far it can go each way with its title row still in the window.
-    let room = [
-        left,
-        top,
-        (wide - width - left).max(0.),
-        (high - controls::TITLE_H - top).max(0.),
-    ];
-    let x = (left + f32::from(moved.x)).clamp(0., (wide - width).max(0.));
-    let y = (top + f32::from(moved.y)).clamp(0., (high - controls::TITLE_H).max(0.));
+    let Placed {
+        x,
+        y,
+        room,
+        high: most,
+    } = place(wide, high, width, top, moved, floor);
     let panel = div().id(SharedString::from(format!("dialog: {name}")));
     let panel = match FRAME.with(|f| f.borrow().open.last().copied()) {
         Some(dialog) => keyed(panel, dialog, cx),
@@ -953,6 +1014,8 @@ pub(super) fn panel(
         .left(px(x))
         .top(px(y))
         .w(px(width))
+        .max_h(px(most))
+        .overflow_y_scroll()
         .px_3()
         .pb_3()
         .flex()
@@ -966,6 +1029,54 @@ pub(super) fn panel(
         .type_body()
         .text_color(colors::fg1())
         .child(title_row(name, moved, room, dragged, cx))
+}
+
+/// Where a dialog's panel goes, and how far it can be dragged.
+#[derive(Debug, PartialEq)]
+struct Placed {
+    x: f32,
+    y: f32,
+    /// How far it can go left, up, right and down from where it opens,
+    /// with its title row still in the window and below the title bar.
+    room: [f32; 4],
+    /// The most it can be high, to end at the window's bottom.
+    high: f32,
+}
+
+/// Places a panel `width` wide, which opens `top` from the top of a window
+/// `wide` by `high` and has been dragged by `moved`: centred, and below
+/// the title bar zcel draws, which is `floor` high.
+fn place(wide: f32, high: f32, width: f32, top: f32, moved: Point<Pixels>, floor: f32) -> Placed {
+    let left = ((wide - width) / 2.).max(0.);
+    let top = top.max(floor);
+    let lowest = (high - controls::TITLE_H).max(floor);
+    let room = [
+        left,
+        top - floor,
+        (wide - width - left).max(0.),
+        (lowest - top).max(0.),
+    ];
+    let x = (left + f32::from(moved.x)).clamp(0., (wide - width).max(0.));
+    let y = (top + f32::from(moved.y)).clamp(floor, lowest);
+    Placed {
+        x,
+        y,
+        room,
+        high: (high - y).max(controls::TITLE_H),
+    }
+}
+
+/// A surface that is no floating panel yet shares the dialogs' keyboard:
+/// the backstage view and a task pane. Drawn inside a [`scope`], the
+/// controls made in it are its own, and Tab, the arrows, Space, Enter and
+/// Alt with an access key move among them as in a [`panel`]; how it looks
+/// and where it lies is the caller's.
+pub(super) fn surface(id: impl Into<ElementId>, cx: &mut Context<Workbook>) -> Stateful<Div> {
+    let el = div().id(id.into());
+    match FRAME.with(|f| f.borrow().open.last().copied()) {
+        Some(dialog) => keyed(el, dialog, cx),
+        None => el,
+    }
 }
 
 /// The title row of a dialog: its name in `type_body_strong` and a close
@@ -1134,7 +1245,8 @@ pub(super) fn button(
 }
 
 /// The default button of a dialog, the one Enter presses, drawn in the
-/// brand colour. The dialog's own handler of Enter runs the same thing.
+/// brand colour: the one declaration of both (see [`Kind::Default`]). A
+/// dialog has one at most.
 #[track_caller]
 pub(super) fn default_button(
     label: impl Into<SharedString>,
@@ -1159,7 +1271,11 @@ fn push_button(
         access,
         adjust: None,
     };
-    let (focused, stop_id) = stop_with(&id, Kind::Button, false, press.clone(), extra);
+    let kind = match look {
+        Button::Brand => Kind::Default,
+        _ => Kind::Button,
+    };
+    let (focused, stop_id) = stop_with(&id, kind, false, press.clone(), extra);
     let el = Access::new(Role::Button, text.clone())
         .shortcut(access_shortcut(access))
         .current(focused)
@@ -1736,6 +1852,90 @@ mod tests {
     }
 
     #[gpui::test]
+    fn undo_typed_in_the_find_bar_leaves_the_sheet_as_it_is(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_input("5");
+        vcx.simulate_keystrokes("enter");
+        let a1 = "A1".parse().unwrap();
+        let shown = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.state.display(a1))
+        };
+        let undo = crate::workbook::primary("z");
+        assert_eq!(shown(&wb, vcx).as_deref(), Some("5"));
+        vcx.dispatch_action(crate::workbook::Find);
+        vcx.run_until_parked();
+        vcx.simulate_input("x");
+        vcx.simulate_keystrokes(undo);
+        vcx.run_until_parked();
+        assert_eq!(
+            shown(&wb, vcx).as_deref(),
+            Some("5"),
+            "Undo in the find bar undid the sheet"
+        );
+        vcx.simulate_keystrokes("escape");
+        vcx.simulate_keystrokes(undo);
+        vcx.run_until_parked();
+        assert_ne!(shown(&wb, vcx).as_deref(), Some("5"));
+    }
+
+    #[gpui::test]
+    fn a_screen_readers_press_reaches_nothing_behind_an_open_dialog(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        use crate::workbook::a11y_shell::{Press, guarded};
+        let (wb, vcx) = open(cx);
+        let ran = Rc::new(Cell::new(0));
+        let counter = |ran: &Rc<Cell<i32>>| -> Press {
+            let ran = ran.clone();
+            Rc::new(move |_, _, _| ran.set(ran.get() + 1))
+        };
+        // A control of the title bar, the ribbon or the status bar, and
+        // one of a dialog.
+        let behind = guarded(counter(&ran));
+        let inside = scope(|| guarded(counter(&ran)));
+        let press = |vcx: &mut VisualTestContext, p: &Press| {
+            let p = p.clone();
+            vcx.update(|window, cx| wb.update(cx, |wb, cx| p(wb, window, cx)));
+        };
+        press(vcx, &behind);
+        assert_eq!(ran.get(), 1);
+        vcx.dispatch_action(RowHeightDialog);
+        vcx.run_until_parked();
+        press(vcx, &behind);
+        assert_eq!(ran.get(), 1, "the press behind the dialog waits");
+        press(vcx, &inside);
+        assert_eq!(ran.get(), 2, "the dialog's own control is pressed");
+        vcx.simulate_keystrokes("escape");
+        press(vcx, &behind);
+        assert_eq!(ran.get(), 3);
+    }
+
+    #[test]
+    fn a_dialog_opens_and_is_dragged_below_the_title_bar_and_fits_a_low_window() {
+        let still = Point::default();
+        // Asked to open over the 49 px title bar, it opens below it, and
+        // cannot be dragged up over it.
+        let placed = place(1000., 700., 400., 46., still, 49.);
+        assert_eq!((placed.x, placed.y), (300., 49.));
+        assert_eq!(placed.room[1], 0.);
+        let up = place(1000., 700., 400., 100., point(px(0.), px(-500.)), 49.);
+        assert_eq!(up.y, 49.);
+        // Dragged down it keeps its title row in the window.
+        let down = place(1000., 700., 400., 100., point(px(0.), px(5000.)), 49.);
+        assert_eq!(down.y, 700. - controls::TITLE_H);
+        // In a window 171 high it is no higher than what is left below
+        // the title bar, and scrolls to its buttons.
+        let low = place(400., 171., 360., 62., still, 49.);
+        assert_eq!((low.y, low.high), (62., 109.));
+        // Where the system draws the title bar, the dialog may go to the
+        // top.
+        assert_eq!(
+            place(1000., 700., 400., 100., point(px(0.), px(-500.)), 0.).y,
+            0.
+        );
+    }
+
+    #[gpui::test]
     fn a_dialog_has_a_title_row_with_a_close_button_and_is_dragged_inside_the_window(
         cx: &mut TestAppContext,
     ) {
@@ -1792,6 +1992,215 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(moved(&wb, vcx), None);
         assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.drag.is_none()));
+    }
+
+    #[gpui::test]
+    fn every_dialog_draws_one_default_button_and_enter_presses_it(cx: &mut TestAppContext) {
+        use crate::workbook::{
+            calc, charts, clipboard, conditional, edit_ranges, format_cells, pivots, print,
+            protection, sizes, sparkline_dialog, sparkline_edit, tables, validation,
+        };
+        /// A step towards a dialog: an action, keys pressed in the
+        /// dialog open (for a dialog of a dialog), a change to the grid,
+        /// or a text file to import.
+        enum Open {
+            Act(Box<dyn gpui::Action>),
+            Press(&'static str),
+            Grid(fn(&mut crate::state::GridState)),
+            TextFile,
+        }
+        use Open::{Act, Grid, Press, TextFile};
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (at, text) in [
+            ("A1", "Item"),
+            ("B1", "Size"),
+            ("C1", "Cost"),
+            ("A2", "x"),
+            ("B2", "2"),
+            ("C2", "3"),
+            ("A3", "y"),
+            ("B3", "4"),
+            ("C3", "5"),
+        ] {
+            book.set_input(sheet, at.parse().unwrap(), text).unwrap();
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        fn select(s: &mut crate::state::GridState, from: &str, to: &str) {
+            s.select(from.parse().unwrap(), false);
+            s.select(to.parse().unwrap(), true);
+        }
+        let dialogs: Vec<(&str, Vec<Open>)> = vec![
+            (
+                "Calculation Options",
+                vec![Act(Box::new(calc::CalculationOptions))],
+            ),
+            (
+                "Format Cells",
+                vec![Act(Box::new(format_cells::FormatCells))],
+            ),
+            ("Name Manager", vec![Act(Box::new(NameManager))]),
+            ("New Name", vec![Act(Box::new(NameManager)), Press("alt-n")]),
+            ("Row Height", vec![Act(Box::new(RowHeightDialog))]),
+            (
+                "Column Width",
+                vec![Act(Box::new(sizes::ColumnWidthDialog))],
+            ),
+            ("Sort", vec![Act(Box::new(SortDialog))]),
+            (
+                "Sort Options",
+                vec![Act(Box::new(SortDialog)), Press("alt-o")],
+            ),
+            (
+                "Paste Special",
+                vec![Act(Box::new(clipboard::PasteSpecialDialog))],
+            ),
+            ("Page Setup", vec![Act(Box::new(print::OpenPageSetup))]),
+            (
+                "Header",
+                vec![
+                    Act(Box::new(print::PageSetupOn {
+                        page: print::Tab::HeaderFooter,
+                    })),
+                    Press("alt-c"),
+                ],
+            ),
+            (
+                "Protect Sheet",
+                vec![Act(Box::new(protection::ProtectSheet))],
+            ),
+            (
+                "Protect Workbook",
+                vec![Act(Box::new(protection::ProtectWorkbook))],
+            ),
+            (
+                "Allow Edit Ranges",
+                vec![Act(Box::new(edit_ranges::AllowEditRanges))],
+            ),
+            (
+                "Data Validation",
+                vec![Act(Box::new(validation::ValidateData))],
+            ),
+            (
+                "Rules Manager",
+                vec![Act(Box::new(conditional::ManageRules))],
+            ),
+            (
+                "Sparkline Options",
+                vec![
+                    Grid(|s| {
+                        select(s, "B2", "C3");
+                        s.insert_sparklines(zcel_core::SparklineKind::Line).unwrap();
+                        s.select("D2".parse().unwrap(), false);
+                    }),
+                    Act(Box::new(sparkline_dialog::SparklineOptions)),
+                ],
+            ),
+            (
+                "Edit Sparklines",
+                vec![Act(Box::new(sparkline_edit::EditSparklineData))],
+            ),
+            (
+                "Edit Chart",
+                vec![
+                    Grid(|s| {
+                        select(s, "A1", "B3");
+                        s.insert_chart(zcel_core::chart::ChartType::Column).unwrap();
+                    }),
+                    Act(Box::new(charts::EditChart)),
+                ],
+            ),
+            ("Text Import", vec![TextFile]),
+            (
+                "Create Table",
+                vec![
+                    Grid(|s| select(s, "A1", "C3")),
+                    Act(Box::new(tables::InsertTable)),
+                ],
+            ),
+            (
+                "Rename Table",
+                vec![
+                    Act(Box::new(tables::InsertTable)),
+                    Press("enter"),
+                    Act(Box::new(tables::RenameTable)),
+                ],
+            ),
+            ("Resize Table", vec![Act(Box::new(tables::ResizeTable))]),
+            // Last: it puts its table on a sheet of its own.
+            ("PivotTable", vec![Act(Box::new(pivots::InsertPivotTable))]),
+        ];
+        let count = dialogs.len();
+        let mut opened = Vec::new();
+        for (name, steps) in dialogs {
+            vcx.update(|window, cx| {
+                let focus = wb.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            });
+            wb.update(vcx, |wb, _| wb.dialog_keys = Keys::default());
+            for step in steps {
+                match step {
+                    Act(action) => vcx.update(|window, cx| window.dispatch_action(action, cx)),
+                    Press(keys) => vcx.simulate_keystrokes(keys),
+                    Grid(change) => wb.update(vcx, |wb, cx| wb.update(cx, change)),
+                    TextFile => wb.update_in(vcx, |wb, window, cx| {
+                        let bytes = b"a,b\n1,2\n".to_vec();
+                        wb.ask_text_import("data.csv".into(), bytes, window, cx)
+                    }),
+                }
+                vcx.run_until_parked();
+            }
+            let (kinds, current) = wb.read_with(vcx, |wb, _| wb.dialog_stops());
+            if kinds.is_empty() {
+                continue;
+            }
+            opened.push(name);
+            // The one button drawn as the default is the one Enter
+            // presses, from wherever the dialog starts and from every
+            // control but another button.
+            let defaults: Vec<usize> = (0..kinds.len())
+                .filter(|i| kinds[*i] == Kind::Default)
+                .collect();
+            assert_eq!(defaults.len(), 1, "{name} has one default button");
+            let default = defaults[0];
+            assert_eq!(
+                dialog_keys::press(&kinds, current, Key::Enter),
+                Outcome::Press(default),
+                "{name}"
+            );
+            for at in (0..kinds.len()).filter(|i| kinds[*i] != Kind::Button) {
+                assert_eq!(
+                    dialog_keys::press(&kinds, Some(at), Key::Enter),
+                    Outcome::Press(default),
+                    "{name}, from control {at}"
+                );
+            }
+            // And it is drawn in the brand colour: the frame lists a
+            // default only for a button made by `default_button`.
+            //
+            // The menus wait while it is open: Alt and a letter of no
+            // control of the dialog opens no menu behind it.
+            assert!(wb.read_with(vcx, |wb, _| wb.is_modal()), "{name}");
+            // A click outside the dialog, on the grid or the title bar,
+            // leaves it open, as Excel's dialogs are modal.
+            vcx.simulate_click(gpui::point(px(20.), px(500.)), gpui::Modifiers::none());
+            vcx.simulate_click(gpui::point(px(300.), px(20.)), gpui::Modifiers::none());
+            vcx.run_until_parked();
+            assert!(
+                !wb.read_with(vcx, |wb, _| wb.dialog_stops().0.is_empty()),
+                "{name} stays open after a click outside it"
+            );
+            vcx.simulate_keystrokes("escape");
+            vcx.run_until_parked();
+            for _ in 0..3 {
+                if !wb.read_with(vcx, |wb, _| wb.dialog_stops().0.is_empty()) {
+                    vcx.simulate_keystrokes("escape");
+                    vcx.run_until_parked();
+                }
+            }
+        }
+        assert_eq!(opened.len(), count, "dialogs walked: {opened:?}");
     }
 
     #[test]

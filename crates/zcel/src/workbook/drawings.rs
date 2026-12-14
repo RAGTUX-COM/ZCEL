@@ -466,6 +466,11 @@ impl Workbook {
         window.focus(&self.focus, cx);
         self.close_menu(cx);
         self.update(cx, |s| s.select_drawing(Some(id)));
+        // A double click selects the chart's or the picture's first tab
+        // of the ribbon, as Excel does.
+        if handle.is_none() && event.click_count == 2 {
+            self.ribbon_opened_drawing(cx);
+        }
         // A double click on a chart opens it for editing.
         if handle.is_none() && event.click_count == 2 && self.state.selected_chart().is_some() {
             self.open_chart_dialog(window, cx);

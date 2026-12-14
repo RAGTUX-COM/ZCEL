@@ -62,6 +62,8 @@ pub enum SortError {
     /// Merged cells in the range are not all the same size.
     MergedCells,
     NoSuchSheet,
+    /// The range holds results of a data table, which do not move.
+    DataTable,
 }
 
 impl SortError {
@@ -71,6 +73,7 @@ impl SortError {
             Self::KeyOutsideRange => "The sort column is outside the range being sorted",
             Self::MergedCells => "To sort, all the merged cells need to be the same size",
             Self::NoSuchSheet => "That sheet no longer exists",
+            Self::DataTable => crate::DataTableError::PartOfDataTable.message(),
         }
     }
 }
@@ -102,6 +105,9 @@ pub struct SortUndo {
     notes: Vec<(CellRef, Note)>,
     /// The sheet's links, as they were.
     links: Vec<(CellRange, super::Hyperlink)>,
+    /// The sheet's groups and hidden rows, as they were, when the sort
+    /// moved grouped rows.
+    lines: Option<Box<super::outline::SortedLines>>,
 }
 
 impl SortUndo {
@@ -198,6 +204,11 @@ impl Book {
     /// Rows that compare equal keep their order, and hidden rows (filtered
     /// out) stay where they are while the visible rows sort around them.
     ///
+    /// Grouped rows sort as Excel sorts an outline: each outermost group
+    /// moves as one with its summary row, hidden or not, placed by that
+    /// row's cells, and the rows inside it keep their order. The rows'
+    /// levels and hidden state move with them.
+    ///
     /// Cells move with their rows, along with their stored and applied
     /// number formats. As in other spreadsheets, a moved formula is
     /// rewritten as if copied to its new row: relative references shift by
@@ -219,12 +230,33 @@ impl Book {
         }
         let grid = self.grid(sheet).ok_or(SortError::NoSuchSheet)?;
         self.check_sort_merges(sheet, range)?;
-        let rows: Vec<u32> = (range.start.row..=range.end.row)
-            .filter(|r| !grid.hidden_rows.contains(r))
-            .collect();
-        let keyed: Vec<Vec<Option<SortValue>>> = rows
+        // A data table's results stay where its values and formulas are.
+        if grid
+            .data_tables
             .iter()
-            .map(|&row| {
+            .any(|t| t.range.intersection(&range).is_some())
+        {
+            return Err(SortError::DataTable);
+        }
+        let outlined = grid.outline.has_rows_in(range.start.row..=range.end.row);
+        let rows: Vec<u32> = (range.start.row..=range.end.row)
+            .filter(|r| !grid.hidden_rows.contains(r) || grid.outline.row_level(*r) > 0)
+            .collect();
+        // What sorts as one: each row, or each outermost group of rows.
+        let units = if outlined {
+            super::outline::sort_units(grid, &rows)
+        } else {
+            (0..rows.len())
+                .map(|i| super::outline::SortUnit {
+                    rows: i..i + 1,
+                    key: i,
+                })
+                .collect()
+        };
+        let keyed: Vec<Vec<Option<SortValue>>> = units
+            .iter()
+            .map(|unit| {
+                let row = rows[unit.key];
                 keys.iter()
                     .map(|k| {
                         let at = CellRef::new(row, k.col);
@@ -240,7 +272,7 @@ impl Book {
                     .collect()
             })
             .collect();
-        let mut order: Vec<usize> = (0..rows.len()).collect();
+        let mut order: Vec<usize> = (0..units.len()).collect();
         order.sort_by(|&a, &b| {
             keys.iter()
                 .enumerate()
@@ -251,9 +283,10 @@ impl Book {
         // Where each row that moves goes.
         let dest: HashMap<u32, u32> = order
             .iter()
+            .flat_map(|&unit| units[unit].rows.clone())
             .enumerate()
-            .filter(|(to, from)| to != *from)
-            .map(|(to, &from)| (rows[from], rows[to]))
+            .filter(|(to, from)| to != from)
+            .map(|(to, from)| (rows[from], rows[to]))
             .collect();
         let mut moved: Vec<u32> = dest.keys().copied().collect();
         moved.sort_unstable();
@@ -284,6 +317,7 @@ impl Book {
         cell_styles.sort_unstable_by_key(|(at, _)| *at);
         let validations = grid.validations.to_vec();
         let links = grid.links.to_vec();
+        let lines = outlined.then(|| Box::new(super::outline::SortedLines::of(grid)));
         let notes: Vec<(CellRef, Note)> = grid
             .notes
             .iter()
@@ -367,6 +401,9 @@ impl Book {
                 note.shape = note.shape.map(|b| b.moved_by(by, 0));
                 grid.notes.insert(CellRef::new(row, at.col), note);
             }
+            if outlined {
+                super::outline::sort_rows(grid, &dest);
+            }
         }
         touched.sort_unstable();
         touched.dedup();
@@ -384,6 +421,7 @@ impl Book {
             validations,
             notes,
             links,
+            lines,
         })
     }
 
@@ -403,6 +441,7 @@ impl Book {
             validations,
             notes,
             links,
+            lines,
         } = undo;
         let in_rows =
             |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
@@ -433,6 +472,9 @@ impl Book {
             grid.links = links.into();
             grid.notes.retain(|at, _| !in_rows(at));
             grid.notes.extend(notes);
+            if let Some(lines) = lines {
+                lines.restore(grid);
+            }
         }
         touched.sort_unstable();
         touched.dedup();

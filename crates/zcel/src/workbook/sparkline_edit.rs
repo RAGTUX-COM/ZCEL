@@ -301,7 +301,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_sparkline_edit))
+                .child(dialog::modal_backdrop(cx))
                 .child(self.text_keys(panel, TextTarget::Sparkline, cx)),
         )
     }
@@ -318,6 +318,43 @@ impl Workbook {
         self.sparkline_ui.styles = Some(None);
         window.focus(&self.sparkline_ui.focus, cx);
         cx.notify();
+    }
+
+    /// The bars the style gallery draws for style `index`, and whether
+    /// the selected sparklines have that style: for the ribbon's gallery.
+    pub(super) fn sparkline_style_bars(&self, index: usize) -> Option<(Div, bool)> {
+        let style = SPARKLINE_STYLES.get(index)?;
+        let theme = self.state.book.theme_colors();
+        let colors_of = style.apply(SparklineColors::default(), &theme);
+        let chosen = self.state.selected_sparkline_group().is_some_and(|g| {
+            SparklineColors {
+                axis: colors_of.axis,
+                ..g.colors
+            } == colors_of
+        });
+        let fills = [
+            colors_of.first,
+            colors_of.series,
+            colors_of.low,
+            colors_of.high,
+            colors_of.last,
+        ];
+        let bars = div()
+            .w(px(TILE.0))
+            .h(px(TILE.1))
+            .px(px(3.))
+            .py_0p5()
+            .flex()
+            .items_end()
+            .gap_0p5()
+            .bg(colors::cell_bg())
+            .children(PREVIEW.iter().zip(fills).map(|(v, fill)| {
+                div()
+                    .flex_1()
+                    .h(px((TILE.1 - 4.) * v))
+                    .bg(gpui::rgb(fill.to_rgb()))
+            }));
+        Some((bars, chosen))
     }
 
     /// Excel's sparkline style gallery: six rows of six, each tile a few
@@ -424,7 +461,11 @@ impl Workbook {
                         .text_color(colors::fg3())
                         .child(SharedString::from(shown)),
                 )
-                .child(dialog::button("Close", cx, Self::close_sparkline_edit)),
+                .child(dialog::default_button(
+                    "Close",
+                    cx,
+                    Self::close_sparkline_edit,
+                )),
         )
         .on_action(cx.listener(|this, _: &Cancel, window, cx| {
             this.close_sparkline_edit(window, cx);
@@ -435,7 +476,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_sparkline_edit))
+                .child(dialog::modal_backdrop(cx))
                 .child(panel),
         )
     }

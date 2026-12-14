@@ -65,7 +65,7 @@ const PAPER_W: f32 = 405.;
 const DIALOG_CONTEXT: &str = "PageSetup";
 /// The papers offered first; the sheet's own joins them when it is
 /// another.
-const OFFERED_PAPERS: [u32; 9] = [1, 5, 3, 7, 8, 9, 11, 12, 13];
+pub(super) const OFFERED_PAPERS: [u32; 9] = [1, 5, 3, 7, 8, 9, 11, 12, 13];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -529,8 +529,8 @@ fn strip_sheet(text: &str) -> Option<&str> {
 pub(super) struct PrintUi {
     pub(super) dialog: Option<PageSetupDialog>,
     pub(super) focus: FocusHandle,
+    /// The backstage's Print page, while it is shown (see `preview.rs`).
     pub(super) preview: Option<super::preview::Preview>,
-    pub(super) preview_focus: FocusHandle,
     /// Whether the start-up checks (`ZCEL_PRINT_PREVIEW`,
     /// `ZCEL_EXPORT_PDF`) have run.
     pub(super) started: bool,
@@ -544,7 +544,6 @@ impl PrintUi {
             dialog: None,
             focus: cx.focus_handle(),
             preview: None,
-            preview_focus: cx.focus_handle(),
             started: false,
             from_preview: false,
         }
@@ -657,6 +656,43 @@ impl Workbook {
                 _ => {}
             }
         }
+        // `ZCEL_BACKSTAGE=open` (an item of File's navigation, in lower
+        // case without spaces): the backstage view on that page.
+        if let Ok(word) = std::env::var("ZCEL_BACKSTAGE")
+            && let Some(item) = super::backstage::Item::from_word(&word)
+        {
+            self.backstage_press(item, window, cx);
+        }
+        // `ZCEL_OPTIONS=formulas`: the Options dialog on that category.
+        if let Ok(word) = std::env::var("ZCEL_OPTIONS") {
+            self.open_options_on(&word, window, cx);
+        }
+        // `ZCEL_TASK_PANE=comments` (or several, `comments,formatchartarea`):
+        // those panes docked at the right.
+        let panes = std::env::var("ZCEL_TASK_PANE").unwrap_or_default();
+        for pane in panes
+            .split(',')
+            .filter_map(super::task_pane::PaneId::from_word)
+        {
+            if pane == super::task_pane::PaneId::PivotFields {
+                // Its pane is the fields of the table the active cell is
+                // in: the first table of the sheet shown.
+                let sheet = self.state.sheet();
+                let at = self
+                    .state
+                    .book
+                    .pivot_tables()
+                    .iter()
+                    .find(|p| p.sheet == sheet)
+                    .map(|p| p.range.start);
+                if let Some(at) = at {
+                    self.apply(cx, |s| s.select(at, false));
+                    self.open_pivot_fields(window, cx);
+                }
+            } else {
+                self.open_task_pane(pane, window, cx);
+            }
+        }
         // `ZCEL_PAGE_BREAKS=1`: View > Page Breaks on.
         if std::env::var_os("ZCEL_PAGE_BREAKS").is_some_and(|v| v == "1") {
             self.page_breaks.shown = true;
@@ -700,8 +736,8 @@ impl Workbook {
 
     fn close_page_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.print_ui.dialog = None;
-        if self.print_ui.preview.is_some() {
-            window.focus(&self.print_ui.preview_focus, cx);
+        if self.backstage_open() {
+            window.focus(&self.backstage.focus, cx);
         } else {
             window.focus(&self.focus, cx);
         }
@@ -1504,7 +1540,7 @@ impl Workbook {
             .top_0()
             .left_0()
             .size_full()
-            .child(dialog::backdrop(cx, |_, _, _| {}))
+            .child(dialog::modal_backdrop(cx))
             .child(panel)
     }
 
@@ -1612,7 +1648,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, |_, _, _| {}))
+                .child(dialog::modal_backdrop(cx))
                 .child(panel)
                 .children(over.flatten()),
         )

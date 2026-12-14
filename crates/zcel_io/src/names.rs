@@ -157,7 +157,8 @@ pub(crate) fn read_date_system(archive: &Archive) -> DateSystem {
 }
 
 /// The calculation options the workbook part declares in `<calcPr>`:
-/// `calcMode="manual"`, `iterate="1"`, `iterateCount` and `iterateDelta`.
+/// `calcMode="manual"` or `"autoNoTable"`, `iterate="1"`, `iterateCount`
+/// and `iterateDelta`.
 /// `None` when the part has no `calcPr`.
 pub(crate) fn read_calc_settings(archive: &Archive) -> Option<CalcSettings> {
     let workbook = archive.read_entry("xl/workbook.xml")?;
@@ -168,8 +169,10 @@ pub(crate) fn read_calc_settings(archive: &Archive) -> Option<CalcSettings> {
                 let a = attributes(&e);
                 let flag = |v: Option<&String>| v.is_some_and(|v| v == "1" || v == "true");
                 let mut settings = CalcSettings::default();
-                if a.get("calcMode").map(String::as_str) == Some("manual") {
-                    settings.automatic = false;
+                match a.get("calcMode").map(String::as_str) {
+                    Some("manual") => settings.automatic = false,
+                    Some("autoNoTable") => settings.tables_on_request = true,
+                    _ => {}
                 }
                 settings.iterative = flag(a.get("iterate"));
                 if let Some(n) = a.get("iterateCount").and_then(|v| v.parse().ok()) {

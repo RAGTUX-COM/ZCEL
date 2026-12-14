@@ -555,7 +555,12 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_table_popups))
+                // A click outside the dialog does nothing; outside the
+                // gallery it closes the gallery.
+                .child(match self.tables.dialog {
+                    Some(_) => dialog::modal_backdrop(cx),
+                    None => dialog::backdrop(cx, Self::close_table_popups),
+                })
                 .child(panel),
         )
     }
@@ -641,6 +646,35 @@ impl Workbook {
                 this.close_table_popups(window, cx);
             }));
         Some(self.text_keys(panel, TextTarget::Table, cx))
+    }
+
+    /// The names of the built-in table styles, in the gallery's order,
+    /// and the style of the active cell's table, for the ribbon's
+    /// gallery.
+    pub(super) fn table_style_names(&self) -> (Vec<String>, Option<String>) {
+        let current = self
+            .state
+            .active_table()
+            .and_then(|t| t.style.as_ref())
+            .map(|s| s.name.clone());
+        (builtin_table_styles().map(str::to_owned).collect(), current)
+    }
+
+    /// The look the style `name` gives a small table, as the gallery
+    /// draws it: for the ribbon's gallery.
+    pub(super) fn table_style_swatch(&self, name: &str) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .children(preview(&self.state, name).into_iter().map(|row| {
+                div().flex().children(row.into_iter().map(|(fill, line)| {
+                    div()
+                        .w(px(SWATCH_CELL.0))
+                        .h(px(SWATCH_CELL.1))
+                        .bg(fill.map_or(colors::cell_bg(), styling::color))
+                        .when(line, |d| d.border_b_1().border_color(colors::fg3()))
+                }))
+            }))
     }
 
     fn render_table_gallery(
@@ -787,7 +821,11 @@ impl Workbook {
                                 .text_color(colors::fg3())
                                 .child(SharedString::from(shown)),
                         )
-                        .child(dialog::button("Close", cx, Self::close_table_popups)),
+                        .child(dialog::default_button(
+                            "Close",
+                            cx,
+                            Self::close_table_popups,
+                        )),
                 )
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                     this.close_table_popups(window, cx);

@@ -1,19 +1,28 @@
 //! Cell styles (font family, size, emphasis and colour, fill, alignment
-//! with wrapping, indent, rotation and shrinking, borders) read from an
-//! xlsx `styles.xml`, and turned back into writer formats.
+//! with wrapping, indent, rotation and shrinking, borders, the named
+//! style, checkboxes) read from an xlsx `styles.xml`, and turned back
+//! into writer formats. What the writer has no setting for, a cell's
+//! named style and a gradient fill, is put into the saved package
+//! afterwards ([`Marks`]).
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use rust_xlsxwriter::{
     Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatDiagonalBorder,
-    FormatPattern, FormatUnderline,
+    FormatPattern, FormatScript, FormatUnderline,
 };
+use std::collections::{HashMap, HashSet};
+use std::io::Cursor;
+
 use zcel_core::{
-    Border, BorderStyle, CellStyle, Color, Diagonal, FillPattern, FontFamily, FontSize, HAlign,
-    Rotation, Side, StylePatch, Underline, VAlign,
+    Border, BorderStyle, CellStyle, Color, Diagonal, FillPattern, FontFamily, FontSize, Gradient,
+    GradientFill, GradientKind, HAlign, ReadingOrder, Rotation, Script, Side, StyleName,
+    StylePatch, Underline, VAlign,
 };
 
+use crate::Error;
 use crate::layout::attributes;
+use crate::package::{Doc, Tag, children, split_element};
 
 /// The default palette behind `indexed` colours.
 const INDEXED: [u32; 64] = [
@@ -73,7 +82,15 @@ struct Font {
     italic: bool,
     underline: Underline,
     strikethrough: bool,
+    script: Script,
     color: Option<RawColor>,
+}
+
+/// A gradient fill as written.
+#[derive(Debug, Clone)]
+struct RawGradient {
+    kind: GradientKind,
+    stops: Vec<(f64, Option<RawColor>)>,
 }
 
 /// A fill as written: its pattern and the pattern's two colours.
@@ -89,8 +106,14 @@ struct Xf {
     font: usize,
     fill: usize,
     border: usize,
+    /// The number format's id, and for a cell format the named style's
+    /// (its index in `cellStyleXfs`).
+    num_fmt: u32,
+    xf_id: usize,
     h_align: HAlign,
     v_align: VAlign,
+    reading_order: ReadingOrder,
+    checkbox: bool,
     wrap: bool,
     shrink: bool,
     unlocked: bool,
@@ -124,8 +147,15 @@ enum Edge {
 struct Sheet {
     fonts: Vec<Font>,
     fills: Vec<Option<RawFill>>,
+    /// The gradient of each fill that is one, by the fill's index.
+    gradients: HashMap<usize, RawGradient>,
     borders: Vec<RawBorders>,
     xfs: Vec<Xf>,
+    /// The formats of the named styles (`cellStyleXfs`).
+    style_xfs: Vec<Xf>,
+    /// The named styles: each one's format (its index in `style_xfs`), its
+    /// name and whether it is the built-in Normal.
+    names: Vec<(usize, String, bool)>,
     palette: Vec<u32>,
 }
 
@@ -142,7 +172,9 @@ fn flag_value(value: &str) -> bool {
 /// The underline a `<u>` element sets: single unless it says otherwise.
 fn underline_of(a: &std::collections::HashMap<String, String>) -> Underline {
     match a.get("val").map(String::as_str) {
-        Some("double" | "doubleAccounting") => Underline::Double,
+        Some("double") => Underline::Double,
+        Some("singleAccounting") => Underline::SingleAccounting,
+        Some("doubleAccounting") => Underline::DoubleAccounting,
         Some(v) if !flag_value(v) => Underline::None,
         _ => Underline::Single,
     }
@@ -170,8 +202,9 @@ fn side_index(side: Side) -> usize {
 fn parse(xml: &str) -> Sheet {
     let mut reader = Reader::from_str(xml);
     let mut sheet = Sheet::default();
-    // The list being read: `fonts`, `fills`, `borders`, `cellXfs` or
-    // `indexedColors`. Fonts and fills inside `dxfs` are not cell styles.
+    // The list being read: `fonts`, `fills`, `borders`, `cellStyleXfs`,
+    // `cellXfs`, `cellStyles` or `indexedColors`. Fonts and fills inside
+    // `dxfs` are not cell styles.
     let mut section = String::new();
     let mut edge: Option<Edge> = None;
     let mut in_pattern = false;
@@ -198,7 +231,13 @@ fn parse(xml: &str) -> Sheet {
         let name = name.as_ref();
         if matches!(
             name,
-            "fonts" | "fills" | "borders" | "cellXfs" | "indexedColors"
+            "fonts"
+                | "fills"
+                | "borders"
+                | "cellStyleXfs"
+                | "cellXfs"
+                | "cellStyles"
+                | "indexedColors"
         ) {
             if !empty {
                 section = name.to_owned();
@@ -208,7 +247,7 @@ fn parse(xml: &str) -> Sheet {
         let a = attributes(&e);
         match (section.as_str(), name) {
             ("fonts", "font") => sheet.fonts.push(Font::default()),
-            ("fonts", "b" | "i" | "strike" | "u" | "color" | "name" | "sz") => {
+            ("fonts", "b" | "i" | "strike" | "u" | "vertAlign" | "color" | "name" | "sz") => {
                 let Some(font) = sheet.fonts.last_mut() else {
                     continue;
                 };
@@ -217,6 +256,13 @@ fn parse(xml: &str) -> Sheet {
                     "i" => font.italic = flag(&a),
                     "strike" => font.strikethrough = flag(&a),
                     "u" => font.underline = underline_of(&a),
+                    "vertAlign" => {
+                        font.script = match a.get("val").map(String::as_str) {
+                            Some("superscript") => Script::Superscript,
+                            Some("subscript") => Script::Subscript,
+                            _ => Script::None,
+                        };
+                    }
                     "name" => font.name = a.get("val").cloned(),
                     "sz" => {
                         font.size = a
@@ -249,6 +295,55 @@ fn parse(xml: &str) -> Sheet {
                     } else {
                         fill.bg = color;
                     }
+                }
+            }
+            ("fills", "gradientFill") => {
+                let number = |key: &str| {
+                    a.get(key)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(0.)
+                };
+                let kind = if a.get("type").map(String::as_str) == Some("path") {
+                    GradientKind::Path {
+                        left: number("left"),
+                        right: number("right"),
+                        top: number("top"),
+                        bottom: number("bottom"),
+                    }
+                } else {
+                    GradientKind::Linear {
+                        degree: number("degree"),
+                    }
+                };
+                if let Some(index) = sheet.fills.len().checked_sub(1) {
+                    sheet.gradients.insert(
+                        index,
+                        RawGradient {
+                            kind,
+                            stops: Vec::new(),
+                        },
+                    );
+                }
+            }
+            ("fills", "stop" | "color") => {
+                let Some(gradient) = sheet
+                    .fills
+                    .len()
+                    .checked_sub(1)
+                    .and_then(|i| sheet.gradients.get_mut(&i))
+                else {
+                    continue;
+                };
+                if name == "stop" {
+                    let at = a
+                        .get("position")
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(0.);
+                    gradient.stops.push((at, None));
+                } else if let Some(stop) = gradient.stops.last_mut() {
+                    stop.1 = RawColor::parse(&a);
                 }
             }
             ("borders", "border") => sheet.borders.push(RawBorders {
@@ -285,32 +380,72 @@ fn parse(xml: &str) -> Sheet {
                     }
                 }
             }
-            ("cellXfs", "xf") => {
+            ("cellXfs" | "cellStyleXfs", "xf") => {
                 let id = |key: &str| a.get(key).and_then(|v| v.parse().ok()).unwrap_or(0);
-                sheet.xfs.push(Xf {
+                let xf = Xf {
                     font: id("fontId"),
                     fill: id("fillId"),
                     border: id("borderId"),
+                    num_fmt: a.get("numFmtId").and_then(|v| v.parse().ok()).unwrap_or(0),
+                    xf_id: id("xfId"),
                     ..Xf::default()
-                });
+                };
+                if section == "cellXfs" {
+                    sheet.xfs.push(xf);
+                } else {
+                    sheet.style_xfs.push(xf);
+                }
             }
-            ("cellXfs", "protection") => {
+            ("cellStyles", "cellStyle") => {
+                if let (Some(xf), Some(name)) = (
+                    a.get("xfId").and_then(|v| v.parse().ok()),
+                    a.get("name").cloned(),
+                ) {
+                    let normal = a.get("builtinId").map(String::as_str) == Some("0");
+                    sheet.names.push((xf, name, normal));
+                }
+            }
+            // A cell made a checkbox (Insert > Checkbox): Excel writes one
+            // kind of complement, the checkbox.
+            ("cellXfs", "xfComplement") => {
                 if let Some(xf) = sheet.xfs.last_mut() {
+                    xf.checkbox = true;
+                }
+            }
+            ("cellXfs" | "cellStyleXfs", "protection") => {
+                let list = if section == "cellXfs" {
+                    &mut sheet.xfs
+                } else {
+                    &mut sheet.style_xfs
+                };
+                if let Some(xf) = list.last_mut() {
                     xf.unlocked = a.get("locked").is_some_and(|v| !flag_value(v));
                     xf.formula_hidden = a.get("hidden").is_some_and(|v| flag_value(v));
                 }
             }
-            ("cellXfs", "alignment") => {
-                let Some(xf) = sheet.xfs.last_mut() else {
+            ("cellXfs" | "cellStyleXfs", "alignment") => {
+                let list = if section == "cellXfs" {
+                    &mut sheet.xfs
+                } else {
+                    &mut sheet.style_xfs
+                };
+                let Some(xf) = list.last_mut() else {
                     continue;
                 };
                 xf.h_align = match a.get("horizontal").map(String::as_str) {
                     Some("left") => HAlign::Left,
-                    Some("center" | "centerContinuous") => HAlign::Center,
+                    Some("center") => HAlign::Center,
+                    Some("centerContinuous") => HAlign::CenterAcross,
+                    Some("fill") => HAlign::Fill,
                     Some("right") => HAlign::Right,
                     Some("justify") => HAlign::Justify,
                     Some("distributed") => HAlign::Distributed,
                     _ => HAlign::General,
+                };
+                xf.reading_order = match a.get("readingOrder").map(String::as_str) {
+                    Some("1") => ReadingOrder::LeftToRight,
+                    Some("2") => ReadingOrder::RightToLeft,
+                    _ => ReadingOrder::Context,
                 };
                 xf.v_align = match a.get("vertical").map(String::as_str) {
                     Some("top") => VAlign::Top,
@@ -469,14 +604,18 @@ pub fn default_format(font: &zcel_core::DefaultFont) -> XlsxFormat {
 pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
     let sheet = parse(styles);
     let palette = Palette::of(&sheet, theme);
+    looks(&sheet, &palette, &sheet.xfs, true)
+}
+
+/// The style each of `xfs` gives a cell. Cell formats (`cells`) name the
+/// style they are in; the formats of the styles themselves do not.
+fn looks(sheet: &Sheet, palette: &Palette, xfs: &[Xf], cells: bool) -> Vec<CellStyle> {
     let resolve = |c: RawColor| palette.resolve(c);
     // Text in the default font (the first one), its colour, family or
     // size, has none of its own.
     let default_font = sheet.fonts.first().cloned().unwrap_or_default();
     let default_text = default_font.color.and_then(resolve);
-    sheet
-        .xfs
-        .iter()
+    xfs.iter()
         .map(|xf| {
             let font = sheet.fonts.get(xf.font).cloned().unwrap_or_default();
             let mut borders = zcel_core::Borders::default();
@@ -512,6 +651,24 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
                 .filter(|f| f.pattern != FillPattern::Solid)
                 .and_then(|f| f.bg)
                 .and_then(resolve);
+            let gradient = sheet.gradients.get(&xf.fill).map(|raw| {
+                GradientFill::of(&Gradient {
+                    kind: raw.kind,
+                    // A stop with no colour, or the automatic one, is black.
+                    stops: raw
+                        .stops
+                        .iter()
+                        .map(|(at, c)| (*at, c.and_then(resolve).unwrap_or(Color::BLACK)))
+                        .collect(),
+                })
+            });
+            // The style the format is in, unless it is Normal.
+            let named_style = sheet
+                .names
+                .iter()
+                .find(|(id, _, _)| cells && *id == xf.xf_id)
+                .filter(|(_, _, normal)| !normal)
+                .map(|(_, name, _)| StyleName::named(name));
             CellStyle {
                 font_family: font
                     .name
@@ -529,8 +686,11 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
                 fill,
                 fill_pattern,
                 fill_background,
+                gradient,
+                script: font.script,
                 h_align: xf.h_align,
                 v_align: xf.v_align,
+                reading_order: xf.reading_order,
                 wrap: xf.wrap,
                 shrink: xf.shrink,
                 unlocked: xf.unlocked,
@@ -538,6 +698,8 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
                 indent: xf.indent,
                 rotation: xf.rotation,
                 borders,
+                named_style,
+                checkbox: cells && xf.checkbox,
             }
         })
         .collect()
@@ -775,6 +937,8 @@ fn underline_kind(underline: Underline) -> Option<FormatUnderline> {
         Underline::None => None,
         Underline::Single => Some(FormatUnderline::Single),
         Underline::Double => Some(FormatUnderline::Double),
+        Underline::SingleAccounting => Some(FormatUnderline::SingleAccounting),
+        Underline::DoubleAccounting => Some(FormatUnderline::DoubleAccounting),
     }
 }
 
@@ -822,7 +986,8 @@ fn border_kind(style: BorderStyle) -> FormatBorder {
 /// The writer format for a cell with number format `code` and `style`,
 /// from `base`, the format of the book's default font
 /// ([`default_format`]), which text with no family or size of its own is
-/// in.
+/// in. The style's named style and gradient fill are not in it: see
+/// [`Marks::format`].
 pub fn xlsx_format(code: Option<&str>, style: &CellStyle, base: &XlsxFormat) -> XlsxFormat {
     let color = |c: Color| XlsxColor::RGB(c.to_rgb());
     let mut f = base.clone();
@@ -847,10 +1012,15 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle, base: &XlsxFormat) -> 
     if style.strikethrough {
         f = f.set_font_strikethrough();
     }
+    f = match style.script {
+        Script::None => f,
+        Script::Superscript => f.set_font_script(FormatScript::Superscript),
+        Script::Subscript => f.set_font_script(FormatScript::Subscript),
+    };
     if let Some(c) = style.font_color {
         f = f.set_font_color(color(c));
     }
-    if let Some(c) = style.fill {
+    if let Some(c) = style.fill.filter(|_| style.gradient.is_none()) {
         if style.fill_pattern == FillPattern::Solid {
             f = f.set_background_color(color(c));
         } else {
@@ -869,7 +1039,17 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle, base: &XlsxFormat) -> 
         HAlign::Right => f.set_align(FormatAlign::Right),
         HAlign::Justify => f.set_align(FormatAlign::Justify),
         HAlign::Distributed => f.set_align(FormatAlign::Distributed),
+        HAlign::CenterAcross => f.set_align(FormatAlign::CenterAcross),
+        HAlign::Fill => f.set_align(FormatAlign::Fill),
     };
+    f = match style.reading_order {
+        ReadingOrder::Context => f,
+        ReadingOrder::LeftToRight => f.set_reading_direction(1),
+        ReadingOrder::RightToLeft => f.set_reading_direction(2),
+    };
+    if style.checkbox {
+        f = f.set_checkbox();
+    }
     f = match style.v_align {
         VAlign::Bottom => f,
         VAlign::Center => f.set_align(FormatAlign::VerticalCenter),
@@ -932,6 +1112,412 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle, base: &XlsxFormat) -> 
         }
     }
     f
+}
+
+// ---- What the writer has no setting for --------------------------------
+
+/// How many formats [`Marks`] can tell apart: a mark is a font character
+/// set from 1 to 255 and a font family from 3 to 255.
+const MOST_MARKS: usize = 255 * 253;
+
+const STYLES_PART: &str = "xl/styles.xml";
+const FEATURE_BAG_PART: &str = "xl/featurePropertyBag/featurePropertyBag.xml";
+const FEATURE_BAG_REL: &str =
+    "http://schemas.microsoft.com/office/2022/11/relationships/FeaturePropertyBag";
+const FEATURE_BAG_TYPE: &str = "application/vnd.ms-excel.featurepropertybag+xml";
+/// The feature property bag Excel writes for a book whose only cell
+/// controls are checkboxes, which complement 0 of a cell format names.
+const FEATURE_BAG: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<FeaturePropertyBags xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/featurepropertybag"><bag type="Checkbox"/><bag type="XFControls"><bagId k="CellControl">0</bagId></bag><bag type="XFComplement"><bagId k="XFControls">1</bagId></bag><bag type="XFComplements" extRef="XFComplementsMapperExtRef"><a k="MappedFeaturePropertyBags"><bagId>2</bagId></a></bag></FeaturePropertyBags>"#;
+
+/// The cell formats of a book being written that are in a named style or
+/// have a gradient fill, neither of which the writer can say. Each such
+/// format is written with a mark, a character set and family on its font
+/// that zcel writes on no other, and [`Marks::apply`] puts the style and
+/// the gradient into the saved package in the mark's place.
+#[derive(Debug, Default)]
+pub(crate) struct Marks {
+    marks: Vec<(Option<StyleName>, Option<GradientFill>)>,
+}
+
+impl Marks {
+    /// [`xlsx_format`], marked when `style` is in a named style or has a
+    /// gradient fill.
+    pub(crate) fn format(
+        &mut self,
+        code: Option<&str>,
+        style: &CellStyle,
+        base: &XlsxFormat,
+    ) -> XlsxFormat {
+        let format = xlsx_format(code, style, base);
+        let mark = (style.named_style, style.gradient);
+        if mark == (None, None) {
+            return format;
+        }
+        let index = match self.marks.iter().position(|m| *m == mark) {
+            Some(index) => index,
+            // More than the marks can number: these cells keep their look
+            // without the style or the gradient.
+            None if self.marks.len() >= MOST_MARKS => return format,
+            None => {
+                self.marks.push(mark);
+                self.marks.len() - 1
+            }
+        };
+        format
+            .set_font_charset((index % 255) as u8 + 1)
+            .set_font_family((index / 255) as u8 + 3)
+    }
+
+    /// The saved `package` with each marked format in its named style,
+    /// where the package has a style of that name, and filled with its
+    /// gradient, and with the part cell checkboxes need when the package
+    /// has checkboxes and not the part. Run on the finished package,
+    /// whose named styles are those of the file a book is saved into, if
+    /// it is saved into one (`package::merge` carries them over).
+    pub(crate) fn apply(&self, package: &[u8]) -> Result<Vec<u8>, Error> {
+        let zip_error = |e: zip::result::ZipError| Error::Xlsx(e.to_string());
+        let mut zip = zip::ZipArchive::new(Cursor::new(package)).map_err(zip_error)?;
+        let mut text = |name: &str| -> Option<String> {
+            let mut out = String::new();
+            std::io::Read::read_to_string(&mut zip.by_name(name).ok()?, &mut out).ok()?;
+            Some(out)
+        };
+        let Some(styles) = text(STYLES_PART) else {
+            return Ok(package.to_vec());
+        };
+        let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+        let mut added = Vec::new();
+        let mut finished = styles.clone();
+        if !self.marks.is_empty() {
+            let theme = text(crate::package::THEME);
+            if let Some(marked) = with_marks(&finished, theme.as_deref(), &self.marks) {
+                finished = marked;
+            }
+        }
+        if finished != styles {
+            replaced.insert(STYLES_PART.to_owned(), finished.into_bytes());
+        }
+        // A checkbox in a book saved into a file that had none: the part
+        // is the writer's, which the file's parts do not include.
+        if styles.contains("xfComplement") && text(FEATURE_BAG_PART).is_none() {
+            const RELS: &str = "xl/_rels/workbook.xml.rels";
+            const TYPES: &str = "[Content_Types].xml";
+            if let (Some(rels), Some(types)) = (text(RELS), text(TYPES))
+                && let (Some(rels_end), Some(types_end)) =
+                    (rels.rfind("</Relationships>"), types.rfind("</Types>"))
+            {
+                let mut n = 1;
+                while rels.contains(&format!("Id=\"rId{n}\"")) {
+                    n += 1;
+                }
+                let rel = format!(
+                    r#"<Relationship Id="rId{n}" Type="{FEATURE_BAG_REL}" Target="featurePropertyBag/featurePropertyBag.xml"/>"#
+                );
+                let kind = format!(
+                    r#"<Override PartName="/{FEATURE_BAG_PART}" ContentType="{FEATURE_BAG_TYPE}"/>"#
+                );
+                let insert = |xml: &str, at: usize, what: &str| {
+                    format!("{}{what}{}", &xml[..at], &xml[at..]).into_bytes()
+                };
+                replaced.insert(RELS.to_owned(), insert(&rels, rels_end, &rel));
+                if !types.contains(FEATURE_BAG_PART) {
+                    replaced.insert(TYPES.to_owned(), insert(&types, types_end, &kind));
+                }
+                added.push((FEATURE_BAG_PART.to_owned(), FEATURE_BAG.as_bytes().to_vec()));
+            }
+        }
+        if replaced.is_empty() && added.is_empty() {
+            return Ok(package.to_vec());
+        }
+        crate::package::rewrite_zip(&mut zip, replaced, &HashSet::new(), added)
+    }
+}
+
+/// The order the schema gives the stylesheet's children.
+const STYLES_ORDER: &[&str] = &[
+    "numFmts",
+    "fonts",
+    "fills",
+    "borders",
+    "cellStyleXfs",
+    "cellXfs",
+    "cellStyles",
+    "dxfs",
+    "tableStyles",
+    "colors",
+    "extLst",
+];
+
+/// The index of the mark a font carries, if it carries one.
+fn mark_of(font: &str) -> Option<usize> {
+    let value = |name: &str| -> Option<usize> {
+        children(font)
+            .iter()
+            .find(|c| c.name == name)
+            .and_then(|c| Tag::parse(&c.xml)?.get("val")?.parse().ok())
+    };
+    let (charset, family) = (value("charset")?, value("family")?);
+    (charset >= 1 && family >= 3).then(|| (family - 3) * 255 + charset - 1)
+}
+
+/// A marked font as the writer writes it unmarked: no character set, and
+/// the family it gives every font.
+fn without_mark(font: &str) -> String {
+    let Some((tag, _)) = split_element(font) else {
+        return font.to_owned();
+    };
+    let inner: String = children(font)
+        .into_iter()
+        .filter(|c| c.name != "charset")
+        .map(|c| {
+            if c.name == "family" {
+                r#"<family val="2"/>"#.to_owned()
+            } else {
+                c.xml
+            }
+        })
+        .collect();
+    tag.to_xml(&inner)
+}
+
+/// A colour as a `<color>` element names it: by theme where the colour
+/// remembers one.
+fn color_xml(color: Color) -> String {
+    match color.theme() {
+        Some((index, tint)) if tint != 0. => {
+            format!(r#"<color theme="{index}" tint="{tint}"/>"#)
+        }
+        Some((index, _)) => format!(r#"<color theme="{index}"/>"#),
+        None => format!(r#"<color rgb="FF{:06X}"/>"#, color.to_rgb()),
+    }
+}
+
+/// A gradient as a `<fill>` element, the way Excel writes one.
+fn gradient_xml(gradient: &Gradient) -> String {
+    let mut attrs = String::new();
+    match gradient.kind {
+        GradientKind::Linear { degree } => {
+            if degree != 0. {
+                attrs.push_str(&format!(r#" degree="{degree}""#));
+            }
+        }
+        GradientKind::Path {
+            left,
+            right,
+            top,
+            bottom,
+        } => {
+            attrs.push_str(r#" type="path""#);
+            for (name, value) in [
+                ("left", left),
+                ("right", right),
+                ("top", top),
+                ("bottom", bottom),
+            ] {
+                if value != 0. {
+                    attrs.push_str(&format!(r#" {name}="{value}""#));
+                }
+            }
+        }
+    }
+    let stops: String = gradient
+        .stops
+        .iter()
+        .map(|(at, color)| format!(r#"<stop position="{at}">{}</stop>"#, color_xml(*color)))
+        .collect();
+    format!("<fill><gradientFill{attrs}>{stops}</gradientFill></fill>")
+}
+
+/// `styles` (a `styles.xml`) with each cell format whose font carries a
+/// mark given the mark's named style and gradient fill and its font
+/// unmarked; `None` if the stylesheet cannot be read. A format in a named
+/// style says which of its parts are its own (`applyFont` and the rest)
+/// by where it differs from the style, as Excel does: what is the
+/// style's follows the style when Excel changes it.
+fn with_marks(
+    styles: &str,
+    theme: Option<&str>,
+    marks: &[(Option<StyleName>, Option<GradientFill>)],
+) -> Option<String> {
+    let doc = Doc::parse(styles)?;
+    let list = |name: &str| -> Vec<String> {
+        doc.child(name)
+            .map(|c| children(&c.xml).into_iter().map(|k| k.xml).collect())
+            .unwrap_or_default()
+    };
+    let (mut fonts, mut fills, mut xfs) = (list("fonts"), list("fills"), list("cellXfs"));
+    let style_xfs = list("cellStyleXfs");
+    let sheet = parse(styles);
+    let palette = Palette::of(&sheet, theme);
+    let cells = looks(&sheet, &palette, &sheet.xfs, false);
+    let named = looks(&sheet, &palette, &sheet.style_xfs, false);
+    // A number format by its code, so two ids for one code are the same.
+    let codes: HashMap<u32, String> = list("numFmts")
+        .iter()
+        .filter_map(|f| {
+            let tag = Tag::parse(f)?;
+            Some((tag.get("numFmtId")?.parse().ok()?, tag.get("formatCode")?))
+        })
+        .collect();
+    let code = |id: u32| codes.get(&id).cloned().unwrap_or_else(|| format!("#{id}"));
+
+    // Only the cell formats' fonts are the writer's, and so can be marked:
+    // a font of the file's named styles may have a character set of its
+    // own.
+    let font_of = |xf: &str| -> Option<usize> { Tag::parse(xf)?.get("fontId")?.parse().ok() };
+    let marked: HashMap<usize, usize> = xfs
+        .iter()
+        .filter_map(|xf| font_of(xf))
+        .collect::<HashSet<usize>>()
+        .into_iter()
+        .filter_map(|id| Some((id, mark_of(fonts.get(id)?)?)))
+        .filter(|(_, mark)| *mark < marks.len())
+        .collect();
+    if marked.is_empty() {
+        return Some(styles.to_owned());
+    }
+    for id in marked.keys() {
+        fonts[*id] = without_mark(&fonts[*id]);
+    }
+    for (i, xf) in xfs.iter_mut().enumerate() {
+        let Some((style, gradient)) = font_of(xf)
+            .and_then(|id| marked.get(&id))
+            .map(|mark| marks[*mark])
+        else {
+            continue;
+        };
+        let Some((mut tag, inner)) = split_element(xf) else {
+            continue;
+        };
+        if let Some(gradient) = gradient {
+            let fill = gradient_xml(gradient.gradient());
+            let id = fills.iter().position(|f| *f == fill).unwrap_or_else(|| {
+                fills.push(fill);
+                fills.len() - 1
+            });
+            tag.set("fillId", id.to_string());
+            tag.set("applyFill", "1");
+        }
+        let font = |s: &CellStyle| {
+            (
+                (s.font_family, s.font_size, s.bold, s.italic),
+                (s.underline, s.strikethrough, s.script, s.font_color),
+            )
+        };
+        // Text in the default font is in the first font, as it would be
+        // had its format not been marked.
+        if cells
+            .get(i)
+            .is_some_and(|cell| font(cell) == font(&CellStyle::default()))
+        {
+            tag.set("fontId", "0");
+            tag.attrs.retain(|(key, _)| key != "applyFont");
+        }
+        let style_xf = style.and_then(|style| {
+            sheet
+                .names
+                .iter()
+                .find(|(id, name, _)| name == style.name() && *id < named.len())
+                .map(|(id, _, _)| *id)
+        });
+        if let (Some(id), Some(cell)) = (style_xf, cells.get(i)) {
+            let cell = CellStyle { gradient, ..*cell };
+            let of = named[id];
+            let fill = |s: &CellStyle| (s.fill, s.fill_pattern, s.fill_background, s.gradient);
+            let alignment = |s: &CellStyle| {
+                (
+                    (s.h_align, s.v_align, s.reading_order, s.wrap),
+                    (s.shrink, s.indent, s.rotation),
+                )
+            };
+            let protection = |s: &CellStyle| (s.unlocked, s.formula_hidden);
+            let own = [
+                (
+                    "applyNumberFormat",
+                    code(sheet.xfs[i].num_fmt) != code(sheet.style_xfs[id].num_fmt),
+                ),
+                ("applyFont", font(&cell) != font(&of)),
+                ("applyFill", fill(&cell) != fill(&of)),
+                ("applyBorder", cell.borders != of.borders),
+                ("applyAlignment", alignment(&cell) != alignment(&of)),
+                ("applyProtection", protection(&cell) != protection(&of)),
+            ];
+            tag.set("xfId", id.to_string());
+            tag.attrs.retain(|(key, _)| !key.starts_with("apply"));
+            // What is the style's is the style's own record, not one like
+            // it: Excel takes a font that only looks the same (written
+            // without the theme's `scheme`, say) for the cell's own.
+            let of_style = style_xfs.get(id).and_then(|xf| Tag::parse(xf));
+            for ((key, differs), record) in own.into_iter().zip([
+                Some("numFmtId"),
+                Some("fontId"),
+                Some("fillId"),
+                Some("borderId"),
+                None,
+                None,
+            ]) {
+                if differs {
+                    tag.set(key, "1");
+                } else if let Some(record) = record
+                    && let Some(value) = of_style.as_ref().and_then(|t| t.get(record))
+                {
+                    tag.set(record, value);
+                }
+            }
+        }
+        *xf = tag.to_xml(inner);
+    }
+    // The fonts that were marked and that no format is left in go, and
+    // the fonts after them move up.
+    let mut style_xfs = style_xfs;
+    let used: HashSet<usize> = xfs
+        .iter()
+        .chain(&style_xfs)
+        .filter_map(|xf| font_of(xf))
+        .collect();
+    let mut moved: Vec<Option<usize>> = Vec::with_capacity(fonts.len());
+    let mut kept = Vec::with_capacity(fonts.len());
+    for (id, font) in fonts.into_iter().enumerate() {
+        if id > 0 && marked.contains_key(&id) && !used.contains(&id) {
+            moved.push(None);
+        } else {
+            moved.push(Some(kept.len()));
+            kept.push(font);
+        }
+    }
+    let fonts = kept;
+    for xf in xfs.iter_mut().chain(style_xfs.iter_mut()) {
+        let Some(new) = font_of(xf).and_then(|id| moved.get(id).copied().flatten()) else {
+            continue;
+        };
+        if font_of(xf) != Some(new)
+            && let Some((mut tag, inner)) = split_element(xf)
+        {
+            tag.set("fontId", new.to_string());
+            *xf = tag.to_xml(inner);
+        }
+    }
+    let wrap = |name: &str, items: &[String]| -> Vec<String> {
+        let tag = doc
+            .child(name)
+            .and_then(|c| Tag::parse(&c.xml))
+            .map(|mut tag| {
+                tag.set("count", items.len().to_string());
+                tag
+            });
+        tag.map(|tag| tag.to_xml(&items.concat()))
+            .into_iter()
+            .collect()
+    };
+    let mut replace: std::collections::BTreeMap<&str, Vec<String>> =
+        std::collections::BTreeMap::new();
+    replace.insert("fonts", wrap("fonts", &fonts));
+    replace.insert("fills", wrap("fills", &fills));
+    replace.insert("cellStyleXfs", wrap("cellStyleXfs", &style_xfs));
+    replace.insert("cellXfs", wrap("cellXfs", &xfs));
+    let body = crate::package::merge_children(&doc.children, &replace, STYLES_ORDER);
+    Some(format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat())))
 }
 
 #[cfg(test)]
@@ -1049,6 +1635,260 @@ mod tests {
         assert_eq!(styles[1].h_align, HAlign::Justify);
         assert_eq!(styles[2].h_align, HAlign::Distributed);
         assert!(styles[1].wraps() && styles[2].wraps());
+    }
+
+    #[test]
+    fn reads_named_styles_gradients_checkboxes_and_the_rarer_formats() {
+        let xml = r#"<styleSheet>
+            <fonts>
+              <font><sz val="11"/><name val="Calibri"/></font>
+              <font><u val="singleAccounting"/><sz val="11"/><name val="Calibri"/></font>
+              <font><u val="doubleAccounting"/><vertAlign val="superscript"/><sz val="11"/><name val="Calibri"/></font>
+              <font><vertAlign val="subscript"/><sz val="11"/><name val="Calibri"/></font>
+            </fonts>
+            <fills>
+              <fill><patternFill patternType="none"/></fill>
+              <fill><patternFill patternType="gray125"/></fill>
+              <fill><gradientFill degree="45"><stop position="0"><color rgb="FFFF0000"/></stop><stop position="0.25"><color theme="4" tint="-0.25"/></stop><stop position="1"><color auto="1"/></stop></gradientFill></fill>
+              <fill><gradientFill type="path" left="0.5" right="0.5" top="0.2" bottom="0.8"><stop position="0"><color rgb="FFFFFFFF"/></stop><stop position="1"><color rgb="FF0000FF"/></stop></gradientFill></fill>
+            </fills>
+            <cellStyleXfs>
+              <xf fontId="0"/>
+              <xf fontId="1"><alignment horizontal="fill"/></xf>
+              <xf fontId="0"/>
+            </cellStyleXfs>
+            <cellXfs>
+              <xf fontId="0" xfId="0"><alignment horizontal="centerContinuous" readingOrder="2"/></xf>
+              <xf fontId="1" fillId="2" xfId="1"><alignment horizontal="fill" readingOrder="1"/></xf>
+              <xf fontId="2" fillId="3" xfId="2"><extLst><ext uri="{C7286773-470A-42A8-94C5-96B5CB345126}" xmlns:xfpb="http://schemas.microsoft.com/office/spreadsheetml/2022/featurepropertybag"><xfpb:xfComplement i="0"/></ext></extLst></xf>
+              <xf fontId="3" xfId="7"/>
+            </cellXfs>
+            <cellStyles>
+              <cellStyle name="Standard" xfId="0" builtinId="0"/>
+              <cellStyle name="Totals &amp; sums" xfId="1"/>
+              <cellStyle name="Good" xfId="2" builtinId="26"/>
+            </cellStyles>
+            </styleSheet>"#;
+        let styles = cell_styles(xml, None);
+        assert_eq!(styles[0].h_align, HAlign::CenterAcross);
+        assert_eq!(styles[0].reading_order, ReadingOrder::RightToLeft);
+        assert_eq!(styles[0].named_style, None, "Normal, whatever it is called");
+        assert_eq!(styles[1].h_align, HAlign::Fill);
+        assert_eq!(styles[1].reading_order, ReadingOrder::LeftToRight);
+        assert_eq!(styles[1].underline, Underline::SingleAccounting);
+        assert_eq!(
+            styles[1].named_style.map(StyleName::name),
+            Some("Totals & sums")
+        );
+        assert_eq!(styles[2].underline, Underline::DoubleAccounting);
+        assert_eq!(styles[2].script, Script::Superscript);
+        assert_eq!(styles[2].named_style, Some(StyleName::named("Good")));
+        assert!(styles[2].checkbox && !styles[1].checkbox);
+        assert_eq!(styles[3].script, Script::Subscript);
+        assert_eq!(
+            styles[3].named_style, None,
+            "a style the file does not have"
+        );
+
+        let linear = styles[1].gradient.unwrap().gradient();
+        assert_eq!(linear.kind, GradientKind::Linear { degree: 45. });
+        assert_eq!(
+            linear.stops,
+            [
+                (0., Color::rgb(0xFF0000)),
+                (0.25, Color::themed(4, -0.25, 0x2F5597)),
+                (1., Color::BLACK),
+            ]
+        );
+        assert_eq!(styles[1].fill, None, "a gradient is not a colour");
+        assert_eq!(
+            styles[2].gradient.unwrap().gradient().kind,
+            GradientKind::Path {
+                left: 0.5,
+                right: 0.5,
+                top: 0.2,
+                bottom: 0.8
+            }
+        );
+        assert_eq!(styles[0].gradient, None);
+        // And written as Excel writes them.
+        assert_eq!(
+            gradient_xml(linear),
+            r#"<fill><gradientFill degree="45"><stop position="0"><color rgb="FFFF0000"/></stop><stop position="0.25"><color theme="4" tint="-0.25"/></stop><stop position="1"><color rgb="FF000000"/></stop></gradientFill></fill>"#
+        );
+        assert_eq!(
+            gradient_xml(styles[2].gradient.unwrap().gradient()),
+            r#"<fill><gradientFill type="path" left="0.5" right="0.5" top="0.2" bottom="0.8"><stop position="0"><color rgb="FFFFFFFF"/></stop><stop position="1"><color rgb="FF0000FF"/></stop></gradientFill></fill>"#
+        );
+    }
+
+    #[test]
+    fn writer_formats_say_what_the_writer_can_and_mark_the_rest() {
+        let base = XlsxFormat::new();
+        let style = CellStyle {
+            h_align: HAlign::CenterAcross,
+            underline: Underline::DoubleAccounting,
+            script: Script::Subscript,
+            reading_order: ReadingOrder::RightToLeft,
+            checkbox: true,
+            ..CellStyle::default()
+        };
+        assert_eq!(
+            xlsx_format(None, &style, &base),
+            XlsxFormat::new()
+                .set_underline(FormatUnderline::DoubleAccounting)
+                .set_font_script(FormatScript::Subscript)
+                .set_align(FormatAlign::CenterAcross)
+                .set_reading_direction(2)
+                .set_checkbox()
+        );
+        let fill = CellStyle {
+            h_align: HAlign::Fill,
+            ..CellStyle::default()
+        };
+        assert_eq!(
+            xlsx_format(None, &fill, &base),
+            XlsxFormat::new().set_align(FormatAlign::Fill)
+        );
+
+        // A named style and a gradient are a mark each pair, numbered in
+        // the order met; a format with neither is not marked.
+        let mut marks = Marks::default();
+        assert_eq!(
+            marks.format(None, &style, &base),
+            xlsx_format(None, &style, &base)
+        );
+        let good = CellStyle {
+            named_style: Some(StyleName::named("Good")),
+            ..CellStyle::default()
+        };
+        let gradient = GradientFill::of(&Gradient {
+            kind: GradientKind::Linear { degree: 90. },
+            stops: vec![(0., Color::BLACK), (1., Color::rgb(0xFFFFFF))],
+        });
+        let shaded = CellStyle {
+            gradient: Some(gradient),
+            bold: true,
+            ..good
+        };
+        assert_eq!(
+            marks.format(None, &good, &base),
+            XlsxFormat::new().set_font_charset(1).set_font_family(3)
+        );
+        assert_eq!(
+            marks.format(Some("0.0"), &shaded, &base),
+            XlsxFormat::new()
+                .set_num_format("0.0")
+                .set_bold()
+                .set_font_charset(2)
+                .set_font_family(3)
+        );
+        assert_eq!(
+            marks.format(
+                None,
+                &CellStyle {
+                    italic: true,
+                    ..good
+                },
+                &base
+            ),
+            XlsxFormat::new()
+                .set_italic()
+                .set_font_charset(1)
+                .set_font_family(3),
+            "the same mark for the same style"
+        );
+        assert_eq!(marks.marks.len(), 2);
+        assert_eq!(
+            mark_of(
+                r#"<font><sz val="11"/><name val="Calibri"/><family val="4"/><charset val="2"/></font>"#
+            ),
+            Some(256)
+        );
+        assert_eq!(
+            mark_of(
+                r#"<font><sz val="11"/><name val="Calibri"/><family val="2"/><charset val="128"/></font>"#
+            ),
+            None,
+            "a font's own character set"
+        );
+        assert_eq!(
+            mark_of(r#"<font><sz val="11"/><family val="3"/></font>"#),
+            None
+        );
+    }
+
+    /// A stylesheet as a save into a file leaves it before the marks are
+    /// applied: the writer's fonts and formats, two of them marked, with
+    /// the file's two named styles and their fonts after.
+    const MARKED: &str = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts><fonts count="6"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font><font><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="3"/><charset val="1"/></font><font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="3"/><charset val="1"/></font><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="3"/><charset val="2"/></font><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font><font><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/><charset val="1"/><scheme val="minor"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/><bgColor rgb="FFC6EFCE"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="2"><xf numFmtId="0" fontId="4" fillId="0" borderId="0"/><xf numFmtId="0" fontId="5" fillId="3" borderId="0" applyNumberFormat="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="2" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Good" xfId="1" builtinId="26"/></cellStyles></styleSheet>"#;
+
+    #[test]
+    fn marks_become_the_style_and_the_gradient() {
+        let gradient = GradientFill::of(&Gradient {
+            kind: GradientKind::Linear { degree: 90. },
+            stops: vec![(0., Color::BLACK), (1., Color::rgb(0xFFFFFF))],
+        });
+        let marks = [
+            (Some(StyleName::named("Good")), None),
+            (Some(StyleName::named("Gone")), Some(gradient)),
+        ];
+        let out = with_marks(MARKED, None, &marks).unwrap();
+        let doc = Doc::parse(&out).unwrap();
+        let list = |name: &str| -> Vec<String> {
+            children(&doc.child(name).unwrap().xml)
+                .into_iter()
+                .map(|c| c.xml)
+                .collect()
+        };
+        let xfs = list("cellXfs");
+        assert_eq!(
+            xfs[0],
+            r#"<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>"#
+        );
+        // Wholly Good's: the style's own font and fill, nothing its own.
+        assert_eq!(
+            xfs[1],
+            r#"<xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="1"/>"#
+        );
+        // Good made bold, centred and given a number format.
+        assert_eq!(
+            xfs[2],
+            r#"<xf numFmtId="164" fontId="1" fillId="3" borderId="0" xfId="1" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf>"#
+        );
+        // A style the file does not have: the look alone, in the default
+        // font again, with its gradient.
+        assert_eq!(
+            xfs[3],
+            r#"<xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/>"#
+        );
+        let fonts = list("fonts");
+        assert_eq!(fonts.len(), 4, "the marked fonts nothing is in are gone");
+        assert_eq!(
+            fonts[1],
+            r#"<font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/></font>"#
+        );
+        assert!(
+            fonts[3].contains(r#"<charset val="1"/>"#),
+            "a style's font keeps a character set of its own"
+        );
+        assert_eq!(
+            list("cellStyleXfs"),
+            [
+                r#"<xf numFmtId="0" fontId="2" fillId="0" borderId="0"/>"#,
+                r#"<xf numFmtId="0" fontId="3" fillId="3" borderId="0" applyNumberFormat="0"/>"#
+            ]
+        );
+        assert_eq!(list("fills")[4], gradient_xml(gradient.gradient()));
+        assert!(out.contains(r#"<fonts count="4">"#) && out.contains(r#"<fills count="5">"#));
+        // Nothing marked, nothing changed.
+        let plain = MARKED
+            .replace(r#"<charset val="1"/>"#, "")
+            .replace(r#"<charset val="2"/>"#, "");
+        assert_eq!(
+            with_marks(&plain, None, &marks).as_deref(),
+            Some(plain.as_str())
+        );
     }
 
     #[test]

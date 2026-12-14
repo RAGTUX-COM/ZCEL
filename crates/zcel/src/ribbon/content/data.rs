@@ -43,7 +43,7 @@ pub const DATA: Tab = Tab {
                     "data.queries_connections.properties",
                     "Properties",
                     "P1",
-                    Icon::None,
+                    fluent("document_settings"),
                     Run::Missing,
                 )
                 .missing(),
@@ -141,7 +141,7 @@ pub const DATA: Tab = Tab {
                     "data.sort_filter.advanced",
                     "Advanced...",
                     "Q",
-                    Icon::None,
+                    fluent("filter_add"),
                     Run::Missing,
                 )
                 .missing(),
@@ -174,7 +174,7 @@ pub const DATA: Tab = Tab {
                     "data.data_tools.text_to_columns",
                     "Text to Columns...",
                     "E",
-                    Icon::None,
+                    fluent("split_vertical"),
                     Run::Missing,
                 )
                 .missing(),
@@ -190,7 +190,7 @@ pub const DATA: Tab = Tab {
                     "data.data_tools.remove_duplicates",
                     "Remove Duplicates",
                     "M",
-                    Icon::None,
+                    fluent("table_dismiss"),
                     Run::Missing,
                 )
                 .missing(),
@@ -217,7 +217,7 @@ pub const DATA: Tab = Tab {
                     "data.data_tools.consolidate",
                     "Consolidate...",
                     "N",
-                    Icon::None,
+                    fluent("table_cells_merge"),
                     Run::Missing,
                 )
                 .missing(),

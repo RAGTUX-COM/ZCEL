@@ -2,8 +2,9 @@
 //! keys and menu items, and how styled cells draw.
 
 use gpui::{
-    AnyElement, Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem, PathBuilder, Rgba,
-    SharedString, Styled, UnderlineStyle, Window, actions, canvas, div, point, prelude::*, px, rgb,
+    AnyElement, Bounds, Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem,
+    PathBuilder, Pixels, Rgba, SharedString, Styled, UnderlineStyle, Window, actions, canvas, div,
+    point, prelude::*, px, rgb,
 };
 use zcel_core::{
     Border, CellRef, CellStyle, CellValue, Color, DefaultFont, FontFamily, FontSize, HAlign, Side,
@@ -372,10 +373,10 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     bindings
 }
 
-/// The styling part of the Format menu.
+/// The styling part of the Format menu, which is also the cells' context
+/// menu's Format submenu: it starts with an item, not a separator.
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
-        MenuItem::separator(),
         MenuItem::action("Bold", ToggleBold),
         MenuItem::action("Italic", ToggleItalic),
         MenuItem::action("Underline", ToggleUnderline),
@@ -462,6 +463,26 @@ fn size_label(points: f32) -> String {
     format!("{points}")
 }
 
+/// The colour `action` gives the text or the fill, if it is one of the
+/// colour commands that gives one (not Automatic, not No Fill): the
+/// ribbon's colour buttons show the colour last chosen.
+pub(super) fn applied_color(action: &dyn gpui::Action) -> Option<Color> {
+    let named = |a: &dyn gpui::Action| action.name() == a.name();
+    [
+        (&FontColorRed as &dyn gpui::Action, RED),
+        (&FontColorGreen, GREEN),
+        (&FontColorBlue, BLUE),
+        (&FontColorPurple, PURPLE),
+        (&FillYellow, FILL_YELLOW),
+        (&FillGreen, FILL_GREEN),
+        (&FillBlue, FILL_BLUE),
+        (&FillOrange, FILL_ORANGE),
+        (&FillGray, FILL_GRAY),
+    ]
+    .into_iter()
+    .find_map(|(a, colour)| named(a).then_some(colour))
+}
+
 pub(super) fn color(c: Color) -> Rgba {
     rgb(c.to_rgb())
 }
@@ -502,9 +523,12 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
     }
     match style.underline {
         Underline::None => {}
-        Underline::Single => el = el.underline(),
+        // An accounting underline is drawn lower and across the cell only
+        // for a cell the canvas paints (see `plain.rs`); here it is the
+        // plain line.
+        Underline::Single | Underline::SingleAccounting => el = el.underline(),
         // Drawn as one thick line: the text system draws no double lines.
-        Underline::Double => {
+        Underline::Double | Underline::DoubleAccounting => {
             el.text_style().underline = Some(UnderlineStyle {
                 thickness: px(2.),
                 ..Default::default()
@@ -514,7 +538,7 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
     if style.strikethrough {
         el = el.line_through();
     }
-    match (style.font_color, style.shown_fill()) {
+    match (style.font_color, ground_color(style)) {
         (Some(c), _) => el = el.text_color(color(c)),
         // Automatic text on a fill of the file's own stays readable
         // whatever the window's colours: dark on light fills, light on
@@ -523,6 +547,15 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
         (None, None) => {}
     }
     el
+}
+
+/// The colour behind a cell's text, when the file gave it one: its fill,
+/// or the middle of its gradient.
+pub(super) fn ground_color(style: &CellStyle) -> Option<Color> {
+    match style.gradient {
+        Some(gradient) => Some(gradient.gradient().color_at(0.5)),
+        None => style.shown_fill(),
+    }
 }
 
 /// Dark or light text for `fill`, by its luminance.
@@ -571,6 +604,8 @@ pub(super) fn paint_text_style(window: &Window, style: &CellStyle) -> gpui::Text
             thickness: px(2.),
             ..Default::default()
         }),
+        // Painted by the canvas, under the text's own line.
+        Underline::SingleAccounting | Underline::DoubleAccounting => None,
     };
     if style.strikethrough {
         text_style.strikethrough = Some(gpui::StrikethroughStyle {
@@ -647,10 +682,11 @@ pub(super) fn aligned(el: Div, style: &CellStyle, value: &CellValue) -> Div {
     // Justified text draws from the left and distributed text from the
     // middle: lines are not spread to both edges yet.
     let el = match (style.h_align, value) {
-        (HAlign::Left | HAlign::Justify, _) | (HAlign::General, CellValue::Text(_)) => {
+        (HAlign::Left | HAlign::Justify | HAlign::Fill, _)
+        | (HAlign::General, CellValue::Text(_)) => {
             el.pl(px(CELL_PAD + indent)).pr(px(CELL_PAD + GRIDLINE))
         }
-        (HAlign::Center | HAlign::Distributed, _)
+        (HAlign::Center | HAlign::Distributed | HAlign::CenterAcross, _)
         | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => el
             .justify_center()
             .pl(px(CELL_PAD))
@@ -686,8 +722,12 @@ pub(super) fn indent_px(style: &CellStyle) -> f32 {
 /// alignment, and centred text out of both sides equally.
 pub(super) fn text_x(style: &CellStyle, cell_width: f32, text_width: f32) -> f32 {
     match style.h_align {
-        HAlign::General | HAlign::Left | HAlign::Justify => CELL_PAD + indent_px(style),
-        HAlign::Center | HAlign::Distributed => (cell_width - GRIDLINE - text_width) / 2.,
+        HAlign::General | HAlign::Left | HAlign::Justify | HAlign::Fill => {
+            CELL_PAD + indent_px(style)
+        }
+        HAlign::Center | HAlign::Distributed | HAlign::CenterAcross => {
+            (cell_width - GRIDLINE - text_width) / 2.
+        }
         HAlign::Right => cell_width - GRIDLINE - CELL_PAD - indent_px(style) - text_width,
     }
 }
@@ -700,20 +740,85 @@ pub(super) fn wrapped_block(style: &CellStyle, value: &CellValue) -> Div {
     // Lines as far apart as [`wrapped_height`] measures them.
     let block = div().w_full().min_w_0().line_height(px(line_px(style)));
     match (style.h_align, value) {
-        (HAlign::Left | HAlign::Justify, _) | (HAlign::General, CellValue::Text(_)) => {
-            block.text_left()
-        }
-        (HAlign::Center | HAlign::Distributed, _)
+        (HAlign::Left | HAlign::Justify | HAlign::Fill, _)
+        | (HAlign::General, CellValue::Text(_)) => block.text_left(),
+        (HAlign::Center | HAlign::Distributed | HAlign::CenterAcross, _)
         | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => block.text_center(),
         (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => block.text_right(),
     }
 }
 
 /// Whether long text in a cell styled `style` runs on into the empty
-/// cells beside it. Wrapped text stays in its cell, and shrunk text
-/// shrinks to its cell instead.
+/// cells beside it. Wrapped text stays in its cell, shrunk text shrinks
+/// to its cell instead, and text with the Fill alignment is cut at its
+/// cell's edge, as in Excel.
 pub(super) fn spills(style: &CellStyle) -> bool {
-    !style.wraps() && !style.shrink
+    !style.wraps() && !style.shrink && style.h_align != HAlign::Fill
+}
+
+/// How many times a cell `cell_width` pixels wide with the Fill
+/// alignment shows its text: as many whole times as fit between its
+/// paddings, and once when it does not fit at all (it is then cut at the
+/// cell's edge). Excel shows `12` (14.9 pixels of Calibri 11) four times
+/// in a column of 64 pixels and five times in one of 79.
+pub(super) fn fill_repeats(text_width: f32, cell_width: f32) -> usize {
+    if text_width <= 0. {
+        return 1;
+    }
+    (((cell_width - 2. * CELL_PAD) / text_width).floor() as usize).max(1)
+}
+
+/// Where the lines of an accounting underline lie under text drawn in a
+/// font `font_px` tall, as (top, thickness) pairs in pixels from the
+/// text's baseline, at a window scale of `scale`. Excel draws them
+/// lower than a plain underline: under Calibri 11 at 175% (a font of 26
+/// pixels) a single line covers the 7th and 8th pixel below the
+/// baseline, and a double one the 7th and the 9th.
+pub(super) fn accounting_lines(double: bool, font_px: f32, scale: f32) -> Vec<(f32, f32)> {
+    let device = |css: f32| (css * scale).round().max(1.) / scale;
+    let top = device(font_px * 0.27);
+    if double {
+        let thin = device(font_px * 0.04);
+        vec![(top, thin), (top + 2. * thin, thin)]
+    } else {
+        vec![(top, device(font_px * 0.07))]
+    }
+}
+
+/// Paints `gradient` over `bounds`.
+pub(super) fn paint_gradient(
+    gradient: &zcel_core::Gradient,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    // Bands are counted in device pixels, so a slanted gradient's rows
+    // are one pixel of the screen high.
+    let scale = window.scale_factor();
+    let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    for band in gradient.bands(width * scale, height * scale) {
+        let at = point(
+            bounds.origin.x + px(band.x / scale),
+            bounds.origin.y + px(band.y / scale),
+        );
+        // A hair over, so that no line of the ground shows between two
+        // bands that do not end on a device pixel.
+        let end = point(
+            (at.x + px((band.width + 0.5) / scale)).min(bounds.origin.x + bounds.size.width),
+            (at.y + px((band.height + 0.5) / scale)).min(bounds.origin.y + bounds.size.height),
+        );
+        let (from, to) = (color(band.from), color(band.to));
+        let background = if band.from == band.to {
+            gpui::Background::from(from)
+        } else {
+            // 180 degrees runs from the top down, 90 from the left across.
+            gpui::linear_gradient(
+                if band.down { 180. } else { 90. },
+                gpui::linear_color_stop(from, 0.),
+                gpui::linear_color_stop(to, 1.),
+            )
+        };
+        window.paint_quad(gpui::fill(Bounds::from_corners(at, end), background));
+    }
 }
 
 impl Workbook {
@@ -797,6 +902,67 @@ impl Workbook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fill_alignment_repeats_text_as_many_whole_times_as_fit() {
+        // Excel, `12` in Calibri 11: four times in a default column, five
+        // in one ten characters wide.
+        assert_eq!(fill_repeats(14.87, 64.), 4);
+        assert_eq!(fill_repeats(14.87, 79.43), 5);
+        assert_eq!(fill_repeats(30., 64.), 2);
+        // Text that does not fit once is still shown once, and not run
+        // over the next cell.
+        assert_eq!(fill_repeats(200., 64.), 1);
+        assert_eq!(fill_repeats(0., 64.), 1);
+        let fill = CellStyle {
+            h_align: HAlign::Fill,
+            ..CellStyle::default()
+        };
+        assert!(!spills(&fill) && spills(&CellStyle::default()));
+    }
+
+    #[test]
+    fn accounting_underlines_lie_lower_than_plain_ones() {
+        // Excel's picture of Calibri 11 at 175%: a font of 25.67 device
+        // pixels, the single line on the 7th and 8th pixel below the
+        // baseline, the double one on the 7th and the 9th.
+        let device = |lines: Vec<(f32, f32)>| -> Vec<(f32, f32)> {
+            lines
+                .into_iter()
+                .map(|(top, thick)| ((top * 1.75).round(), (thick * 1.75).round()))
+                .collect()
+        };
+        let font = 14.67;
+        assert_eq!(device(accounting_lines(false, font, 1.75)), [(7., 2.)]);
+        assert_eq!(
+            device(accounting_lines(true, font, 1.75)),
+            [(7., 1.), (9., 1.)]
+        );
+        // At 100% each line is a pixel, the double one a pixel apart.
+        assert_eq!(accounting_lines(false, font, 1.), [(4., 1.)]);
+        assert_eq!(accounting_lines(true, font, 1.), [(4., 1.), (6., 1.)]);
+    }
+
+    #[test]
+    fn automatic_text_is_read_against_a_gradient_as_against_a_fill() {
+        let gradient = zcel_core::Gradient {
+            kind: zcel_core::GradientKind::Linear { degree: 0. },
+            stops: vec![(0., Color::rgb(0x000000)), (1., Color::rgb(0x202020))],
+        };
+        let style = CellStyle {
+            gradient: Some(zcel_core::GradientFill::of(&gradient)),
+            ..CellStyle::default()
+        };
+        assert_eq!(ground_color(&style), Some(Color::rgb(0x101010)));
+        assert_eq!(ground_color(&CellStyle::default()), None);
+    }
+
+    #[test]
+    fn the_format_submenu_starts_and_ends_with_an_item() {
+        let items = menu_items();
+        assert!(matches!(items.first(), Some(MenuItem::Action { name, .. }) if name == "Bold"));
+        assert!(!matches!(items.last(), Some(MenuItem::Separator)));
+    }
 
     #[test]
     fn cells_without_a_font_of_their_own_draw_in_the_books_default() {

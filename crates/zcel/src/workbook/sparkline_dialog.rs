@@ -666,7 +666,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_sparkline_dialog))
+                .child(dialog::modal_backdrop(cx))
                 .child(self.text_keys(panel, TextTarget::Sparkline, cx)),
         )
     }

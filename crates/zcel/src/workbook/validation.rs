@@ -524,7 +524,7 @@ impl Workbook {
             TextTarget::Validation,
             cx,
         );
-        Some(dialog::backdrop(cx, |_, _, _| {}).child(panel))
+        Some(dialog::modal_backdrop(cx).child(panel))
     }
 
     /// The Settings page: what is allowed, how it is compared, and the

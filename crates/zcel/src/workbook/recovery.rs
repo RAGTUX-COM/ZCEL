@@ -12,13 +12,16 @@ use gpui::{App, Context, Window};
 use super::document::Notice;
 use super::{Workbook, recent};
 
-/// How often unsaved changes are written to the recovery copy, unless
-/// `ZCEL_AUTOSAVE_SECS` in the environment says otherwise.
-fn autosave_every() -> Duration {
-    std::env::var("ZCEL_AUTOSAVE_SECS")
+/// How often unsaved changes are written to the recovery copy, and
+/// whether they are: AutoRecover as Options > Save has it, unless
+/// `ZCEL_AUTOSAVE_SECS` in the environment says otherwise. Read at every
+/// turn: a new interval counts from the next wait, AutoRecover turned
+/// off from the end of this one.
+fn autosave_every() -> (Duration, bool) {
+    let env = std::env::var("ZCEL_AUTOSAVE_SECS")
         .ok()
-        .and_then(|s| s.parse().ok())
-        .map_or(Duration::from_secs(60), Duration::from_secs)
+        .and_then(|s| s.parse().ok());
+    super::settings::resolve_autosave(env, super::settings::autorecover())
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
@@ -95,13 +98,19 @@ impl Workbook {
         recovery_dir().map(|d| d.join(format!("{:016x}.xlsx", self.recovery_id)))
     }
 
-    /// Starts writing unsaved changes to the recovery copy every minute.
+    /// Starts writing unsaved changes to the recovery copy every so
+    /// often.
     pub(super) fn start_autosave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let timer = cx.background_executor().clone();
         self.autosave = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
-                timer.timer(autosave_every()).await;
-                let _ = this.update(cx, |wb, cx| wb.autosave_now(cx));
+                let (wait, _) = autosave_every();
+                timer.timer(wait).await;
+                // Whether to write is asked when the time comes: AutoRecover
+                // turned off during the wait writes nothing more.
+                if autosave_every().1 {
+                    let _ = this.update(cx, |wb, cx| wb.autosave_now(cx));
+                }
             }
         }));
     }

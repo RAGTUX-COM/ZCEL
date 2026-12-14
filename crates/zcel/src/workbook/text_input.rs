@@ -15,9 +15,10 @@ use zcel_core::{CellStyle, Direction, TextBuffer, VertAlign};
 
 use super::{
     Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
-    JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, SelectAll, SelectEnd,
-    SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
-    Workbook, colors, conditional, edit_ranges, filter, find, links, rich, styling,
+    JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, Redo, SelectAll,
+    SelectEnd, SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, Undo,
+    WordLeft, WordRight, Workbook, colors, conditional, edit_ranges, filter, find, links, rich,
+    styling,
 };
 use crate::state::GridState;
 use crate::workbook::tokens;
@@ -30,6 +31,8 @@ pub(super) enum TextTarget {
     NameBox,
     /// The search box of the title bar.
     Search,
+    /// The box of the ribbon being typed in (Font, Font Size).
+    Ribbon,
     /// A sheet tab being renamed.
     Rename,
     Find(find::Field),
@@ -65,6 +68,12 @@ pub(super) enum TextTarget {
     /// The current field of the Grouping or Insert Calculated Field
     /// dialog.
     Pivot,
+    /// The file name of the backstage's Save As page.
+    Backstage,
+    /// The Options dialog's current field.
+    Options,
+    /// The reply box of a card of the Comments pane.
+    CommentReply,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -144,6 +153,7 @@ impl Workbook {
             TextTarget::Cell,
             TextTarget::NameBox,
             TextTarget::Search,
+            TextTarget::Ribbon,
             TextTarget::Rename,
             TextTarget::Find(find::Field::Query),
             TextTarget::Find(find::Field::Replacement),
@@ -177,6 +187,9 @@ impl Workbook {
             TextTarget::EditRanges(edit_ranges::Field::Password),
             TextTarget::EditRanges(edit_ranges::Field::Confirm),
             TextTarget::Pivot,
+            TextTarget::Backstage,
+            TextTarget::Options,
+            TextTarget::CommentReply,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -188,6 +201,7 @@ impl Workbook {
             TextTarget::Cell => &self.focus,
             TextTarget::NameBox => &self.name_box_focus,
             TextTarget::Search => &self.search.focus,
+            TextTarget::Ribbon => self.ribbon_text_focus(),
             TextTarget::Rename => &self.rename_focus,
             TextTarget::Find(field) => self.find.focus_handle(field),
             TextTarget::Link(field) => self.links.focus_handle(field),
@@ -207,6 +221,9 @@ impl Workbook {
             TextTarget::Calc => &self.calc_ui.focus,
             TextTarget::EditRanges(_) => &self.edit_ranges.focus,
             TextTarget::Pivot => &self.pivots.focus,
+            TextTarget::Backstage => &self.backstage.focus,
+            TextTarget::Options => &self.options.focus,
+            TextTarget::CommentReply => &self.task_panes.focus,
         }
     }
 
@@ -217,6 +234,7 @@ impl Workbook {
             TextTarget::Cell => self.state.editor().map(|e| &e.buffer),
             TextTarget::NameBox => self.name_box.as_ref(),
             TextTarget::Search => Some(&self.search.text),
+            TextTarget::Ribbon => self.ribbon_text(),
             TextTarget::Rename => self.renaming.as_ref(),
             TextTarget::Find(field) => Some(self.find.buffer_ref(field)),
             TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
@@ -244,6 +262,9 @@ impl Workbook {
             TextTarget::Calc => self.calc_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
+            TextTarget::Backstage => self.backstage.buffer_ref(),
+            TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
+            TextTarget::CommentReply => self.reply_buffer_ref(),
         }
     }
 
@@ -268,6 +289,7 @@ impl Workbook {
                     f(b);
                 }
             }
+            TextTarget::Ribbon => self.edit_ribbon_text(f),
             TextTarget::Search => {
                 // What is typed changes the results: back to the first.
                 f(&mut self.search.text);
@@ -344,6 +366,22 @@ impl Workbook {
             }
             TextTarget::Pivot => {
                 if let Some(b) = self.pivots.fields.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Backstage => {
+                if let Some(b) = self.backstage.buffer() {
+                    f(b);
+                }
+                self.backstage.save.error = None;
+            }
+            TextTarget::Options => {
+                if let Some(b) = self.options.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
+                }
+            }
+            TextTarget::CommentReply => {
+                if let Some(b) = self.reply_buffer() {
                     f(b);
                 }
             }
@@ -806,6 +844,11 @@ impl Workbook {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
         }))
+        // Undo and Redo typed in a field are not the sheet's: they would
+        // undo an edit of the grid behind the field. A field has no undo
+        // of its own yet, so they do nothing here.
+        .on_action(cx.listener(|_, _: &Undo, _, _| {}))
+        .on_action(cx.listener(|_, _: &Redo, _, _| {}))
     }
 
     /// Copies the selected text of `target` to the clipboard, and with

@@ -42,6 +42,7 @@ pub use book::{
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
+pub use book::{AdvancedFilter, AdvancedFilterUndo};
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
     GroupBy, Grouping, PivotArea, PivotAreaKind, PivotAxis, PivotDim, PivotError, PivotField,
@@ -59,13 +60,15 @@ pub use book::{
     sparkline_layout, theme_palette_tints,
 };
 pub use book::{CalcSettings, ConditionalEval, RuleError};
+pub use book::{DataTable, DataTableError, DataTableInput};
+pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
     IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,
     ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
-pub use format::{DateSystem, NumberFormat, Rendered};
+pub use format::{DateSystem, NumberFormat, Rendered, canonical as canonical_format};
 pub use formula::{FormulaError, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
 pub use panes::{Frozen, PaneId, PaneSplit};
@@ -75,7 +78,8 @@ pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder
 pub use sheet_id::SheetId;
 pub use style::{
     Border, BorderStyle, Borders, CellStyle, Color, DefaultColWidth, DefaultFont, Diagonal,
-    FillPattern, FontFamily, FontSize, HAlign, Rotation, Side, StylePatch, Underline, VAlign,
+    FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,
+    ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, Underline, VAlign,
 };
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};

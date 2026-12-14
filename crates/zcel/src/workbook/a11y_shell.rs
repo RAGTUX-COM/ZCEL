@@ -243,12 +243,16 @@ pub(super) fn widget_id(
 pub(super) type Press = Rc<dyn Fn(&mut Workbook, &mut Window, &mut Context<Workbook>)>;
 
 /// Lets a screen reader press `el` (UI Automation's Invoke and Toggle,
-/// VoiceOver's press) as a click does, running `press`.
+/// VoiceOver's press) as a click does, running `press`. While a dialog
+/// is open, only its own controls take a press, as only they take a
+/// click; while the question box is open, none of these do (see
+/// [`Workbook::press_waits`]).
 pub(super) fn on_press<E: StatefulInteractiveElement>(
     el: E,
     cx: &mut Context<Workbook>,
     press: Press,
 ) -> E {
+    let press = guarded(press);
     let listener = cx.listener(move |this, _: &(), window, cx| press(this, window, cx));
     el.on_a11y_action(A11yAction::Click, move |_, window, cx: &mut App| {
         listener(&(), window, cx)
@@ -266,6 +270,7 @@ pub(super) fn on_expand<E: StatefulInteractiveElement>(
     toggle: Press,
 ) -> E {
     let el = on_press(el, cx, toggle.clone());
+    let toggle = guarded(toggle);
     let listener = cx.listener(move |this, _: &(), window, cx| toggle(this, window, cx));
     let listener = Rc::new(listener);
     let (open, close) = (listener.clone(), listener);
@@ -279,6 +284,27 @@ pub(super) fn on_expand<E: StatefulInteractiveElement>(
             close(&(), window, cx)
         }
     })
+}
+
+/// `press`, which waits while a dialog that it is not part of, or the
+/// question box, is open: a screen reader's press reaches no control
+/// that a click cannot reach.
+pub(super) fn guarded(press: Press) -> Press {
+    let in_dialog = super::dialog::drawing_dialog();
+    Rc::new(move |this, window, cx| {
+        if !this.press_waits(in_dialog, window) {
+            press(this, window, cx);
+        }
+    })
+}
+
+impl Workbook {
+    /// Whether a press of a control waits: one outside the dialogs while
+    /// a dialog is open (`in_dialog` says where it is), and any while
+    /// the question box asks.
+    pub(super) fn press_waits(&self, in_dialog: bool, window: &Window) -> bool {
+        window.has_active_prompt() || (!in_dialog && self.is_modal())
+    }
 }
 
 /// In tests, every [`Access`] put on an element as the window is drawn,
