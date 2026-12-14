@@ -742,6 +742,15 @@ impl PivotTable {
     }
 
     /// The fields on the rows, in order.
+    /// Whether the table has no field on it at all, as it is made before
+    /// the first is added: Excel draws a frame around its room.
+    pub fn has_no_fields(&self) -> bool {
+        self.rows.is_empty()
+            && self.cols.is_empty()
+            && self.data.is_empty()
+            && self.filters.is_empty()
+    }
+
     fn row_fields(&self) -> impl Iterator<Item = &PivotField> {
         self.rows.iter().filter_map(|f| self.fields.get(*f))
     }
@@ -773,7 +782,7 @@ impl PivotTable {
 
     /// Whether the labels of `dim` are in the compact form. The values
     /// follow the table's `compactData` and `outlineData`.
-    fn dim_is_compact(&self, dim: PivotDim) -> bool {
+    pub(super) fn dim_is_compact(&self, dim: PivotDim) -> bool {
         match dim {
             PivotDim::Field(f) => self.fields.get(f).is_some_and(PivotField::is_compact),
             PivotDim::Values => self.compact_data && self.outline_data,
@@ -2508,6 +2517,7 @@ impl Book {
         }
         pivot.refreshed = true;
         self.lay_pivot_formats(index, old);
+        self.frame_empty_pivot(index);
         Ok(before)
     }
 
@@ -2545,6 +2555,9 @@ impl Book {
             // goes with them.
             let (sheet, range, after) = (pivot.sheet, pivot.range, pivot.formats.clone());
             self.clear_dropped_formats(sheet, range, &before.formats, &after);
+            if before.has_no_fields() && !self.pivots[index].has_no_fields() {
+                self.unframe(before.sheet, before.range);
+            }
         }
     }
 
@@ -2557,7 +2570,11 @@ impl Book {
     /// Takes a pivot table out of the book, leaving its cells as plain
     /// cells.
     pub fn remove_pivot_table(&mut self, index: usize) -> Option<PivotTable> {
-        (index < self.pivots.len()).then(|| self.pivots.remove(index))
+        let pivot = (index < self.pivots.len()).then(|| self.pivots.remove(index))?;
+        if pivot.has_no_fields() {
+            self.unframe(pivot.sheet, pivot.range);
+        }
+        Some(pivot)
     }
 
     /// A name no pivot table has: "PivotTable1", "PivotTable2"...

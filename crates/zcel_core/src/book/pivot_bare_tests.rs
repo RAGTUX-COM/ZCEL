@@ -367,3 +367,41 @@ fn text_in_the_values_is_counted() {
         )
     );
 }
+
+#[test]
+fn a_table_with_no_fields_has_excels_frame_until_one_comes() {
+    use crate::{Border, BorderStyle, Color};
+    let line = |rgb| {
+        Some(Border {
+            style: BorderStyle::Thin,
+            color: Some(Color::rgb(rgb)),
+        })
+    };
+    let (grey, white) = (line(0xABABAB), line(0xFFFFFF));
+    let (mut book, index) = book();
+    let sheet = book.first_sheet();
+    let before = book.pivot_snapshot();
+    book.refresh_pivot(index).unwrap();
+    let of = |book: &Book, cell: &str| {
+        let b = book.style_at(sheet, at(cell)).borders;
+        [b.left, b.right, b.top, b.bottom]
+    };
+    assert_eq!(of(&book, "H3"), [grey, None, grey, None]);
+    assert_eq!(of(&book, "I10"), [white, None, white, None]);
+    assert_eq!(of(&book, "J20"), [white, grey, white, grey]);
+    // Emptied of nothing new, the frame is not laid twice.
+    let layers = book.style_layers(sheet).len();
+    book.refresh_pivot(index).unwrap();
+    assert_eq!(book.style_layers(sheet).len(), layers);
+    // A field on the table takes it away, and taken off brings it back.
+    let framed = book.pivot_snapshot();
+    book.arrange_pivot(index, |p| p.rows = vec![0]);
+    book.refresh_pivot(index).unwrap();
+    for cell in ["H3", "I10", "J20"] {
+        assert_eq!(of(&book, cell), [None; 4], "{cell}");
+    }
+    book.restore_pivots(framed);
+    assert_eq!(of(&book, "J20"), [white, grey, white, grey]);
+    book.restore_pivots(before);
+    assert_eq!(of(&book, "J20"), [None; 4]);
+}

@@ -28,7 +28,9 @@
 
 use super::Book;
 use super::pivots::{PivotDim, PivotLine, PivotTable};
-use crate::{CellRange, CellRef, CellStyle, ConditionalRule, SheetId, StylePatch};
+use crate::{
+    Border, BorderStyle, CellRange, CellRef, CellStyle, Color, ConditionalRule, SheetId, StylePatch,
+};
 
 /// Formatting Excel applied to part of a pivot table.
 #[derive(Debug, Clone, PartialEq)]
@@ -639,6 +641,84 @@ impl Book {
         }
     }
 
+    /// Draws the frame Excel puts around the room of a table with no
+    /// fields: grey lines outside, and white ones inside that hide the
+    /// gridlines. The lines are the cells' own borders, as in Excel.
+    pub(super) fn frame_empty_pivot(&mut self, index: usize) {
+        let pivot = &self.pivots[index];
+        if !pivot.has_no_fields() {
+            return;
+        }
+        let (sheet, CellRange { start, end }) = (pivot.sheet, pivot.range);
+        let line = |rgb| {
+            Some(Some(Border {
+                style: BorderStyle::Thin,
+                color: Some(Color::rgb(rgb)),
+            }))
+        };
+        let (grey, white) = (line(0xABABAB), line(0xFFFFFF));
+        let within = StylePatch {
+            left: white,
+            top: white,
+            right: Some(None),
+            bottom: Some(None),
+            ..StylePatch::default()
+        };
+        if self.style_at(sheet, start).borders.left == grey.flatten() {
+            // Framed already, by the file or the refresh before.
+            return;
+        }
+        for (from, to, patch) in [
+            (start, end, within),
+            (
+                start,
+                CellRef::new(end.row, start.col),
+                StylePatch {
+                    left: grey,
+                    ..StylePatch::default()
+                },
+            ),
+            (
+                start,
+                CellRef::new(start.row, end.col),
+                StylePatch {
+                    top: grey,
+                    ..StylePatch::default()
+                },
+            ),
+            (
+                CellRef::new(start.row, end.col),
+                end,
+                StylePatch {
+                    right: grey,
+                    ..StylePatch::default()
+                },
+            ),
+            (
+                CellRef::new(end.row, start.col),
+                end,
+                StylePatch {
+                    bottom: grey,
+                    ..StylePatch::default()
+                },
+            ),
+        ] {
+            self.set_style(sheet, CellRange::new(from, to), patch);
+        }
+    }
+
+    /// Takes the frame of a table with no fields off `range`.
+    pub(super) fn unframe(&mut self, sheet: SheetId, range: CellRange) {
+        let none = StylePatch {
+            left: Some(None),
+            right: Some(None),
+            top: Some(None),
+            bottom: Some(None),
+            ..StylePatch::default()
+        };
+        self.set_style(sheet, range, none);
+    }
+
     /// Clears from `range` on `sheet` what the formats among `before` that
     /// are not among `after` (taken off with their fields) gave its cells.
     pub(super) fn clear_dropped_formats(
@@ -660,14 +740,10 @@ impl Book {
     }
 
     /// The style layers and conditional rules of each sheet with a pivot
-    /// table that has formats, which a refresh changes.
+    /// table, which a refresh changes for the table's formats and for the
+    /// frame of one with no fields.
     pub(super) fn pivot_format_state(&self) -> Vec<FormatUndo> {
-        let mut sheets: Vec<SheetId> = self
-            .pivots
-            .iter()
-            .filter(|p| !p.formats.is_empty())
-            .map(|p| p.sheet)
-            .collect();
+        let mut sheets: Vec<SheetId> = self.pivots.iter().map(|p| p.sheet).collect();
         sheets.sort_unstable();
         sheets.dedup();
         sheets
