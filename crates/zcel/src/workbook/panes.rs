@@ -19,8 +19,13 @@ fn split_color() -> Rgba {
 /// How a rectangle around a range of cells is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outline {
-    /// A line one pixel thick on the gridlines around the range.
-    Thin,
+    /// A spill range's: a line one device pixel thick on the gridlines
+    /// around the range, with a soft shadow outside it.
+    Spill,
+    /// The `index`th reference of a formula being edited: a border like
+    /// the selection's, a device pixel of white inside it, the range
+    /// tinted with its colour, and a small square on each corner.
+    Reference(usize),
     /// The selection's border: two device pixels, on the gridlines that
     /// bound the range and one device pixel outside them on every side
     /// (`docs/design.md`, 3.7).
@@ -52,11 +57,19 @@ pub(super) fn outline_box(
 ) -> ([f32; 4], f32) {
     match outline {
         // On the gridline before the range and on its own last one.
-        Outline::Thin => ([x0 - 1., y0 - 1., x1 - x0 + 1., y1 - y0 + 1.], 1.),
+        Outline::Spill => (
+            [
+                x0 - hairline,
+                y0 - hairline,
+                x1 - x0 + hairline,
+                y1 - y0 + hairline,
+            ],
+            hairline,
+        ),
         // The gridline before the range is the device pixel before its
         // edge and the one after it its own last pixel; the border takes
         // those and one more outside each.
-        Outline::Frame | Outline::Dashed => {
+        Outline::Frame | Outline::Dashed | Outline::Reference(_) => {
             let border = SELECTION_BORDER * hairline;
             (
                 [
@@ -272,16 +285,81 @@ impl Workbook {
                         .when(outline == Outline::Dashed, |d| {
                             d.child(frame().border_color(super::colors::cell_bg()))
                         })
+                        .when(outline == Outline::Spill, |d| {
+                            d.children(super::sheet_look::spill_shadow([
+                                x + over,
+                                y + over,
+                                width,
+                                height,
+                            ]))
+                        })
+                        .when_some(
+                            match outline {
+                                Outline::Reference(index) => Some(index),
+                                _ => None,
+                            },
+                            |d, index| {
+                                d.children(reference_inside(
+                                    index,
+                                    [x + over, y + over, width, height],
+                                    border,
+                                    hairline,
+                                ))
+                            },
+                        )
                         .child(
                             frame()
                                 .when(outline == Outline::Dashed, |d| d.border_dashed())
                                 .border_color(color),
-                        ),
+                        )
+                        .when(matches!(outline, Outline::Reference(_)), |d| {
+                            d.children(reference_corners(
+                                color,
+                                [x + over, y + over, width, height],
+                                border,
+                                hairline,
+                            ))
+                        }),
                 );
             }
         }
         out
     }
+}
+
+/// Inside a reference's border `x, y, w, h` (the border `border` thick):
+/// a device pixel of white, then the range tinted with the reference's
+/// colour.
+fn reference_inside(index: usize, [x, y, w, h]: [f32; 4], border: f32, hairline: f32) -> [Div; 1] {
+    let inset = border;
+    [bordered(div(), hairline)
+        .absolute()
+        .left(px(x + inset))
+        .top(px(y + inset))
+        .w(px((w - 2. * inset).max(0.)))
+        .h(px((h - 2. * inset).max(0.)))
+        .border_color(super::colors::cell_bg())
+        .bg(super::sheet_look::ref_tint(index))]
+}
+
+/// The squares on a reference's corners, five device pixels in its colour
+/// ringed by one of white, centred on the middle of its border.
+fn reference_corners(color: Rgba, [x, y, w, h]: [f32; 4], border: f32, hairline: f32) -> Vec<Div> {
+    let side = 7. * hairline;
+    let (left, right) = (x + border / 2., x + w - border / 2.);
+    let (top, bottom) = (y + border / 2., y + h - border / 2.);
+    [(left, top), (right, top), (left, bottom), (right, bottom)]
+        .into_iter()
+        .map(|(cx, cy)| {
+            bordered(div(), hairline)
+                .absolute()
+                .left(px(((cx - side / 2.) / hairline).round() * hairline))
+                .top(px(((cy - side / 2.) / hairline).round() * hairline))
+                .size(px(side))
+                .border_color(super::colors::cell_bg())
+                .bg(color)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -311,8 +389,13 @@ mod tests {
         let (at_100, border) = outline_box(Outline::Frame, (64., 192.), (20., 60.), 1.);
         assert_eq!((at_100, border), ([62., 18., 131., 43.], 2.));
         assert_eq!(
-            outline_box(Outline::Thin, (64., 192.), (20., 60.), d).0,
+            outline_box(Outline::Spill, (64., 192.), (20., 60.), 1.).0,
             [63., 19., 129., 41.]
+        );
+        // A reference lies where the selection's border does.
+        assert_eq!(
+            outline_box(Outline::Reference(3), (64., 192.), (20., 60.), d),
+            outline_box(Outline::Frame, (64., 192.), (20., 60.), d)
         );
     }
 

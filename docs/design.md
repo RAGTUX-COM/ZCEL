@@ -491,6 +491,27 @@ same line height (1.221 em) as Calibri, whose values at 100% are the
 well-known 64 px and 20 px. The 175% figures agree with the rule: the
 digit is 13 d, padding 9 d, 8 x 13 + 9 = 113, rounded up to 120.
 
+A sheet can set its own default width (`sheetFormatPr`). Measured at
+175% with a 13 d digit: `baseColWidth` of 10, 5 and 12 digits gives 144,
+80 and 168 d, the base's digits plus the padding rounded up to 8 d as
+the default eight are; `defaultColWidth` is a stored width (12 gives
+156 d, 12.5 gives 162, Excel for Mac's 8.83203125 gives 115) and wins
+over the base (12 with a width of 9 gives 117).
+
+What Excel draws over the cells, measured at 175% on the white sheet
+(the same in the White and Black themes):
+
+| Mark | Value |
+| --- | --- |
+| Filter button | 29 x 29 d; border 1 d `#A6ACB3`; fill a vertical gradient `#FEFEFF` to `#EFF2F6`; a triangle 11 d wide and 5 tall, `#838588` to `#545557` (drawn `#636466`), centred; its right side against the cell's right gridline, its bottom 1 d above the bottom gridline. Filtered: a funnel and a small triangle (shape not measured) |
+| Validation list button | the same button, just right of the active cell's right gridline (over the outer pixel of the selection's border), its bottom 1 d above the bottom gridline |
+| Note mark | a right triangle, legs 10 d, `#FF0000`, its right angle in the cell's top-right corner inside the gridlines |
+| Threaded comment mark | `#BD67C9`: a 14 x 7 d flag in the top-right corner, with a right triangle 7 d tall under its right half. Resolved: grey (not measured) |
+| Error mark | a green `#008000` triangle, 10 d, in the top-left corner (not drawn by zcel) |
+| Spill border | 1 d solid, `#2D60B5` at the top to `#326AC7` at the bottom (drawn `#3067C1`), on the gridlines round the range, with a soft grey shadow outside, about `#E8E8E8` fading to white over 12 d; shown while a cell of the range is selected |
+| Edited formula's references | in turn `#326AC7`, `#C0353E`, `#8157B7`, `#007C20`, `#B03E84`, `#B64900`, `#267392`, the same in the entry's text; a 2 d border where the selection's lies, 1 d of white inside it, the range tinted with the colour at a tenth (`#EBF0F9`, `#F9EBEC`, `#F2EEF8`, `#E6F2E9`, `#F7ECF3`, `#F8EDE6`, `#E9F1F4` over white), and on each corner a 5 x 5 d square of the colour ringed by 1 d of white, centred on the border's corner |
+| Held scroll arrow | a line at once, again after 500 ms, then a line every 62 ms (timed in Excel 365) |
+
 ### 3.8 Sheet tabs
 
 Bar 32 high, background `bg4`, with a one-device-pixel `stroke2` line
@@ -1050,7 +1071,7 @@ old field maps as follows.
 | `error` | `#C62828`, `#F07070` | `danger_fg` | `#B10E1C`, `#DE6D77` | Fluent; the dark one lightened (2.3) |
 | `warning` | `#9A6700`, `#E0B443` | `warning_fg` | `#BC4B09`, `#FAA06B` | Fluent |
 | `text_selection` | `#B4D5FE`, `#3B5F99` | `text_selection` (kept) | `#CDEAD7`, `#0C5E31` | `BRAND_150`, `BRAND_60`; not measured |
-| `note_bg` | `#FFFFE1`, `#4A4830` | `note_bg` (kept) | unchanged | not measured |
+| `note_bg` | `#FFFFE1`, `#4A4830` | `note_bg` (kept) | `#FFFFE1`, `#FFFFE1` | a note stays yellow on the white sheet (decision 31) |
 | `thread_mark` | `#7B3FD4`, `#A07CF0` | `thread_mark` (kept) | unchanged | not measured |
 | `tooltip_bg` | `#FFFBE6`, `#3D3A2A` | `bg1` with `stroke1` and `shadow8` | | Fluent tooltip |
 | `split_line` | `#A8A8A8`, `#6A6D74` | `grid_freeze_line` | `#9B9B9B`, `#9B9B9B` | hairline; dark not measured |
@@ -1146,15 +1167,15 @@ with `ZCEL_APPEARANCE=contrast`.
 
 Found, needing a change in a view rather than a token:
 
-- A note's box is `note_bg` with `fg1` text, so it is dark olive in the
-  dark theme; Excel's note is a drawing on the white sheet. Drawing its
-  text in `cell_text` would let `note_bg` be `#FFFFE1` in both themes.
-- A note's mark is `danger_fg`, a chrome colour, on the white sheet; it
-  is lighter in the dark theme than in the light one.
-- The filter and validation buttons on the sheet are dark squares in
-  both themes (F3).
-- The label of the Comment bar wraps ("Comme nt"); a width, not a
-  colour, so presumably in both themes.
+- A note's box was `note_bg` with `fg1` text, dark olive in the dark
+  theme. Fixed in F3: its text is `cell_text` and `note_bg` is
+  `#FFFFE1` in both themes (decision 31).
+- A note's mark was `danger_fg`, a chrome colour. Fixed in F3: Excel's
+  red, the same in both themes.
+- The filter and validation buttons on the sheet were dark squares in
+  both themes. Fixed in F3: Excel's light buttons (3.7).
+- The label of the Comment bar wrapped ("Comme nt"). Fixed in F3: the
+  bars' labels do not wrap.
 - In a contrast theme the toolbar's buttons have no border of their
   own (7), and hovered items keep their text colour (7.1).
 
@@ -1279,10 +1300,14 @@ Each is made here and can be reversed by whoever disagrees.
     a file names it and it is installed.
 17. Dashed outlines (copy, pointing, fill target) lie where the
     selection's border does, over a line of the sheet's colour.
-18. Until the sheet-tab bar holds it, the horizontal scroll bar lies
-    under the cells (3.9). Its place in the bar is the element
+18. The horizontal scroll bar is in the sheet-tab bar, in the element
     `sheet-tabs-rest` at the end of `render_tabs` (`workbook/tabs.rs`),
-    which takes what the tabs leave.
+    right-aligned and ending under the vertical bar (3.8, 3.9). The tabs
+    have `TabRatio` (0.6) of the bar beside the corner, as a new Excel
+    window gives them, and the grip between moves it; the ratio is the
+    window's and is not saved with the file. With panes side by side the
+    bar is cut into one per band of columns, each as wide as its share of
+    the cells, where Excel cuts its bar at the split bar's place.
 19. The dark danger red is Fluent's lightened to `#DE6D77`, the least
     that reads at 4.5 to 1 on the dark `bg1`; there is no Excel value
     to follow (2.3). F4.
@@ -1325,6 +1350,17 @@ Each is made here and can be reversed by whoever disagrees.
 30. The system menu on Windows is asked for with one Win32 call, in a
     module that allows `unsafe` for it as `single_instance.rs` does
     (6.2).
+31. What Excel draws on its sheet (3.7, the marks) keeps Excel's colours
+    in every theme but a contrast one, as the sheet itself stays white:
+    they are constants of `workbook/sheet_look.rs`, like a document's
+    colours, not theme tokens. A contrast theme gives them the window's
+    colours. A note's box is `note_bg` (`#FFFFE1` in both themes) with
+    `cell_text`; a threaded comment's card is the window's (`bg1`,
+    `fg1`), light or dark with the theme, as Excel's card is. F3.
+32. The row Excel gives the smallest Calibri sizes (7, 10 and 11 pixels
+    to the em) is a pixel off the rule of `state/metrics.rs`; zcel keeps
+    the rule there rather than a table of exceptions (8 points at 96
+    dpi is 15 pixels, Excel's 14). F3.
 
 ## 11. Not verified
 

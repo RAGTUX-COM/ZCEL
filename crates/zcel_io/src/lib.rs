@@ -1054,6 +1054,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                         .default_row_height
                         .filter(|_| layout.custom_default_height),
                 );
+                book.set_default_col_width(sheet, layout.default_col_width);
                 book.set_frozen(sheet, layout.frozen);
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
@@ -1326,6 +1327,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
     // Package entries of the sheets that show formulas, which the writer
     // cannot mark; see `patched`.
     let mut formula_sheets = Vec::new();
+    // Package entries of the sheets whose columns have a default width of
+    // their own, which the writer has no setting for; see `patched`.
+    let mut col_default_sheets: Vec<(String, zcel_core::DefaultColWidth)> = Vec::new();
     // Package entries of the sheets with shared formulas, and those
     // formulas; see `shared_formulas`.
     let mut shared_sheets: Vec<(String, Vec<shared_formulas::Run>)> = Vec::new();
@@ -1337,6 +1341,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
         }
         if book.show_formulas(sheet) {
             formula_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
+        }
+        let col_default = book.default_col_width(sheet);
+        if col_default != zcel_core::DefaultColWidth::default() {
+            col_default_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), col_default));
         }
         worksheet.set_name(book.sheet_name(sheet))?;
         match book.sheet_visibility(sheet) {
@@ -1601,13 +1609,41 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, r)| r);
+        let col_default = col_default_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, d)| *d);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
-            None if shows => xml.to_owned(),
+            None if shows || col_default.is_some() => xml.to_owned(),
             None => return None,
         };
-        Some(if shows { with_show_formulas(&xml) } else { xml })
+        let xml = if shows { with_show_formulas(&xml) } else { xml };
+        Some(match col_default {
+            Some(width) => with_default_col_width(&xml, width),
+            None => xml,
+        })
     })
+}
+
+/// A worksheet's XML with the default width of its columns on its
+/// `sheetFormatPr`, which the writer always writes and never with them:
+/// `baseColWidth` before `defaultColWidth`, both before the row height,
+/// as Excel orders them.
+fn with_default_col_width(xml: &str, width: zcel_core::DefaultColWidth) -> String {
+    let Some(at) = xml.find("<sheetFormatPr") else {
+        return xml.to_owned();
+    };
+    let at = at + "<sheetFormatPr".len();
+    let mut attrs = String::new();
+    if let Some(base) = width.base {
+        attrs.push_str(&format!(" baseColWidth=\"{base}\""));
+    }
+    // Widths are stored to a 256th, which `f64` prints in full.
+    if let Some(width) = width.width {
+        attrs.push_str(&format!(" defaultColWidth=\"{}\"", f64::from(width)));
+    }
+    format!("{}{attrs}{}", &xml[..at], &xml[at..])
 }
 
 /// The package with the entries `patch` rewrites (given each entry's name
