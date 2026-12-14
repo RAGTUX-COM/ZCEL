@@ -1270,12 +1270,19 @@ impl Workbook {
         }
         let header = filter?.header_row();
         let menu = self.filter_menu.as_ref()?;
+        // All three hold the keyboard with the flyout's focus, as a menu
+        // does (`keyboard.rs`).
+        let part = super::keyboard::Part::Menu;
         match menu.pane {
-            Pane::Values => Some(self.render_filter_flyout(menu, header, window, cx)),
-            Pane::Custom => Some(dialog::scope(|| {
+            Pane::Values => Some(super::keyboard::drawing(part, || {
+                self.render_filter_flyout(menu, header, window, cx)
+            })),
+            Pane::Custom => Some(dialog::scope_as(part, || {
                 self.render_filter_custom(menu, window, cx)
             })),
-            Pane::Top => Some(dialog::scope(|| self.render_filter_top(menu, window, cx))),
+            Pane::Top => Some(dialog::scope_as(part, || {
+                self.render_filter_top(menu, window, cx)
+            })),
         }
     }
 

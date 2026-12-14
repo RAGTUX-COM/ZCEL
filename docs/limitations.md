@@ -433,10 +433,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   three properties, not Excel's Check for Issues, Version History or
   the editable properties. The arrows move over the navigation and
   Enter shows a page, where Excel shows it as the ring arrives. The
-  view starts under the title bar, which keeps its search box. A file
-  the recent list names is not opened twice, but one opened through
-  Browse, the command line or Explorer is, when a window has it open
-  already. In a small window the Save As form does not scroll
+  view starts under the title bar, which keeps its search box. In a
+  small window the Save As form does not scroll
   sideways and the navigation does not scroll, so part of them can be
   out of reach.
 - **Printing from the backstage.** The Print page leaves copies, the
@@ -465,15 +463,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   are those of Save, Undo and Redo (1, 2, 3; Excel numbers AutoSave
   first and has badges on the search box and the file name too);
   Ribbon Display Options has its badge (Z R) among a tab's commands,
-  where its button is. A menu opened by a KeyTip underlines its own
-  access letters where Excel puts further badges on the items, so the
-  keys after Alt, H, B are not Excel's. Of the Excel 2003 menu
+  where its button is. A menu opened by a KeyTip underlines access
+  letters where Excel puts further badges on the items; on the Home
+  tab's menus they are Excel's letters, on the other tabs' menus the
+  menus' own, which may not be. Of the Excel 2003 menu
   sequences zcel takes those of commands it has (Alt+E, S; Alt+D, S;
   Alt+D, F, F; Alt+I, R; Alt+O, E; Alt+T, O and their like); Alt+V, Z
   is not among them, zcel having no Zoom dialog. While a cell is edited zcel leaves
-  Cut, Copy, Paste and the font commands enabled; Excel also leaves
-  Format, AutoSum, Clear, Find & Select, Sheet Options and, in a
-  formula, the function library. There are no KeyTips on macOS. The
+  Cut, Copy, Paste, the font commands, Clear, Find & Select, Format and
+  Switch Windows enabled, as Excel does; Excel also leaves AutoSum, the
+  function library and Arrange All, which zcel lacks, and Clear All in
+  Clear's menu, which zcel disables since it does nothing during an
+  entry. Borders' command half applies the border last chosen from its
+  menu, and is disabled until one is; Excel's applies Bottom Border,
+  which zcel lacks. There are no KeyTips on macOS. The
   badge is the one of Excel's light theme in both themes. Contextual
   tabs: a picture inserted selects Picture Format, which was not
   tried in Excel. The Font box takes any name typed, installed or
@@ -562,8 +565,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     Date Range.
   - *Charts.* Insert Chart has Excel's All Charts page with the six
     types zcel draws, one subtype each, and one preview; it has no
-    Recommended Charts tab, no Recent or Templates, and no ribbon
-    control opens it yet. Edit Chart is zcel's own arrangement; the
+    Recommended Charts tab, no Recent or Templates. Over a selected
+    chart it is Change Chart Type, without Excel's subtypes. Edit Chart is zcel's own arrangement; the
     chart types in its gallery are named, not pictured.
   - *AutoFilter.* The flyout is Excel's in content and width. Sort by
     Color and Sheet View are shown disabled; the flyout has no resize
@@ -608,7 +611,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   checked by program on Windows only; nobody has listened with Narrator
   or VoiceOver yet. The window itself is announced as a "region"
   (waiting on GPUI and AccessKit), keyboard shortcuts are not told, and
-  a text field's caret and selection are not.
+  a text field's caret and selection are not. A press of a control
+  behind an open dialog, or of a task pane behind the backstage view,
+  does nothing, where Excel's screen reader cannot reach it at all.
+- **Opening a file a window has open.** The window comes forward, and
+  asks before reading the file again if it has changes, as Excel does;
+  Excel also refuses to open a different file of the same name, which
+  zcel opens.
+- **After a crash.** Unsaved changes are written to the recovery copy
+  only with AutoRecover on, and as the window last drew them: a change
+  made by the command that crashed is lost. zcel does not tell the
+  crash to anyone, and does not offer Excel's Document Recovery pane:
+  each recovered workbook opens in a window with a notice.
 - **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
 - **Themes.** Office Theme offers Excel's Use system setting, White and
