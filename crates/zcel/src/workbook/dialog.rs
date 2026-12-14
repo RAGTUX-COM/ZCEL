@@ -93,6 +93,32 @@ impl Keys {
             _ => home,
         }
     }
+
+    /// Where the focus goes when the control that had it, in `before`
+    /// (the controls of the frame before), is no longer drawn but its
+    /// dialog is: a button the press took away, as Delete of the Name
+    /// Manager once nothing is selected. The dialog's current field or
+    /// row takes it when there is one; otherwise the next control still
+    /// there that Tab stops at, or else the one before.
+    fn successor(&self, before: &[Vec<Stop>]) -> Option<(ElementId, bool)> {
+        let (id, _) = self.focus.as_ref()?;
+        let (dialog, at) = before.iter().enumerate().find_map(|(d, stops)| {
+            let at = stops.iter().position(|s| s.id == *id)?;
+            Some((d, at))
+        })?;
+        let now = self.dialogs.get(dialog)?;
+        if now.is_empty() || now.iter().any(|s| s.home) {
+            return None;
+        }
+        let kinds: Vec<Kind> = now.iter().map(|s| s.kind).collect();
+        let old = &before[dialog];
+        old[at + 1..]
+            .iter()
+            .chain(old[..at].iter().rev())
+            .filter_map(|s| now.iter().position(|n| n.id == s.id))
+            .find(|i| dialog_keys::is_tab_stop(&kinds, *i))
+            .map(|i| (now[i].id.clone(), now[i].kind == Kind::Field))
+    }
 }
 
 /// The controls being listed for the frame being drawn.
@@ -227,13 +253,15 @@ pub(super) fn focus_ring<E: Styled>(el: E, focused: bool) -> E {
 
 impl Workbook {
     /// Ends the frame: keeps its dialogs' controls for the keys, and
-    /// drops a focus whose control is gone (its dialog closed, or what it
-    /// did took it away), drawing once more so the dialog's own current
-    /// field has the focus again.
+    /// moves a focus whose control is gone: dropped when its dialog
+    /// closed, so the dialog's own current field has it again, or passed
+    /// on to a control still there (see [`Keys::successor`]). Either way
+    /// the window is drawn once more to show it.
     pub(super) fn end_dialog_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.dialog_keys.dialogs = FRAME.with(|f| std::mem::take(&mut f.borrow_mut().dialogs));
+        let drawn = FRAME.with(|f| std::mem::take(&mut f.borrow_mut().dialogs));
+        let before = std::mem::replace(&mut self.dialog_keys.dialogs, drawn);
         if self.dialog_keys.focus.is_some() && self.dialog_keys.focused().is_none() {
-            self.dialog_keys.focus = None;
+            self.dialog_keys.focus = self.dialog_keys.successor(&before);
             cx.defer_in(window, |_, _, cx| cx.notify());
         }
     }
@@ -907,6 +935,34 @@ mod tests {
         // selected row.
         assert_eq!(after(vcx, "tab"), "New\u{2026}");
         assert!(after(vcx, "shift-tab").starts_with("Beta"));
+    }
+
+    #[gpui::test]
+    fn a_button_its_press_takes_away_passes_the_focus_on(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        for (name, at) in [("Alpha", "A1"), ("Beta", "B2")] {
+            wb.update(vcx, |wb, cx| {
+                wb.apply(cx, |s| {
+                    s.define_name(name, None, &format!("=Sheet1!{at}")).unwrap();
+                });
+            });
+        }
+        vcx.dispatch_action(NameManager);
+        vcx.run_until_parked();
+        assert!(after(vcx, "tab").starts_with("Alpha"));
+        assert_eq!(after(vcx, "tab"), "New\u{2026}");
+        assert_eq!(after(vcx, "tab"), "Edit\u{2026}");
+        assert_eq!(after(vcx, "tab"), "Delete");
+        // Delete leaves nothing selected, so Edit and Delete go; the focus
+        // goes on to Close rather than to nothing.
+        vcx.simulate_keystrokes("space");
+        vcx.run_until_parked();
+        let names = wb.read_with(vcx, |wb, _| wb.state.book.names().len());
+        assert_eq!(names, 1);
+        assert_eq!(focused(), ["Close"]);
+        assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.on_control()));
+        // And the keys go on from there.
+        assert!(after(vcx, "tab").starts_with("Beta"));
     }
 
     #[gpui::test]

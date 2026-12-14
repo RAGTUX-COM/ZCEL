@@ -85,7 +85,7 @@ fn members(kinds: &[Kind], at: usize) -> Vec<usize> {
 
 /// Whether Tab stops at `at`: every control by itself does, and of a set
 /// its chosen control, or its first when none is chosen.
-fn is_tab_stop(kinds: &[Kind], at: usize) -> bool {
+pub(super) fn is_tab_stop(kinds: &[Kind], at: usize) -> bool {
     let members = members(kinds, at);
     let stop = members
         .iter()
