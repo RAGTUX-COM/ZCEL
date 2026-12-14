@@ -6,10 +6,11 @@
 //!
 //! On Windows the system keeps the window's behaviour through the hit
 //! test: the bar is a drag area (`HTCAPTION`: dragging, double-click to
-//! maximize, the system menu on a right click) and the three buttons are
+//! maximize) and the three buttons are
 //! the Min, Max and Close areas, which is what shows the snap layouts
 //! over Maximize; the system carries out their clicks. The buttons and
-//! the search box lie over the drag area and block it.
+//! the search box lie over the drag area and block it. Only the system
+//! menu has to be asked for (`system_menu.rs`).
 //!
 //! On macOS the traffic lights and the menu bar stay the system's; the
 //! bar leaves them their room and has no icon and no buttons of its own.
@@ -522,11 +523,16 @@ impl Workbook {
                         .child(self.render_search_box((width, SEARCH_H), window, cx)),
                 )
             });
-        let drag = if cfg!(target_os = "windows") {
-            drag.window_control_area(WindowControlArea::Drag)
-        } else {
-            self.moves_window(drag, chrome, cx)
-        };
+        // The system moves the window by the drag area; its menu on a
+        // right click is asked for (see `system_menu.rs`).
+        #[cfg(target_os = "windows")]
+        let drag = drag
+            .window_control_area(WindowControlArea::Drag)
+            .on_mouse_up(MouseButton::Right, |_, _, _| {
+                super::system_menu::show_at_pointer();
+            });
+        #[cfg(not(target_os = "windows"))]
+        let drag = self.moves_window(drag, chrome, cx);
 
         Some(
             Access::new(Role::TitleBar, self.window_title())
@@ -549,6 +555,7 @@ impl Workbook {
     /// a hit test: a press that the pointer then moves starts the move, a
     /// double click zooms the window as the system would, and on Linux a
     /// right click opens the window's menu.
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     fn moves_window(
         &self,
         bar: Stateful<Div>,

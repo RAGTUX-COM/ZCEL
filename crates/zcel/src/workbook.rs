@@ -254,6 +254,8 @@ mod sparkline_edit;
 mod split;
 mod status;
 mod styling;
+#[cfg(target_os = "windows")]
+mod system_menu;
 mod tables;
 mod tabs;
 mod text_import;
