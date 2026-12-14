@@ -127,7 +127,7 @@ pub const CHART_DESIGN: Tab = Tab {
                 "Change Chart Type...",
                 "C",
                 zcel("change_chart_type"),
-                act!(ra::EditChart),
+                act!(ra::InsertChartDialog),
             )
             .with(st::chart)
             .says("Draw the chart as another kind.")],

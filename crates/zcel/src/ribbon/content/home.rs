@@ -616,6 +616,7 @@ pub const HOME: Tab = Tab {
                     fluent("table_settings"),
                     format_menu,
                 )
+                .with(st::fonts)
                 .says("Size and hide rows and columns; rename, colour and protect the sheet."),
             ],
             launcher: None,
@@ -658,15 +659,19 @@ pub const HOME: Tab = Tab {
                     },
                 )
                 .says("Copy the first cell of the selection into the rest."),
-                dropdown("home.editing.clear", "Clear", "E", fluent("eraser"), |_| {
-                    vec![
+                dropdown("home.editing.clear", "Clear", "E", fluent("eraser"), |f| {
+                    // Excel leaves Clear All enabled during an entry; zcel's
+                    // does nothing then, so it is disabled.
+                    let items = vec![
                         MenuItem::action("Clear All", wb::ClearAll),
                         MenuItem::action("Clear Formats", ra::ClearFormatting),
                         MenuItem::action("Clear Contents", wb::ClearContents),
                         ra::missing_item("Clear Comments and Notes"),
                         MenuItem::action("Clear Hyperlinks", ra::RemoveHyperlink),
-                    ]
+                    ];
+                    during_entry(f, items, &[])
                 })
+                .with(st::always)
                 .says("Take away the contents, the formats or both."),
                 dropdown(
                     "home.editing.sort_filter",
@@ -691,15 +696,18 @@ pub const HOME: Tab = Tab {
                     "Find & Select",
                     "FD",
                     fluent("search"),
-                    |_| {
-                        vec![
+                    |f| {
+                        let items = vec![
                             MenuItem::action("Find\u{2026}", wb::Find),
                             MenuItem::action("Replace\u{2026}", wb::Replace),
                             MenuItem::action("Go To\u{2026}", wb::GoTo),
                             ra::missing_item("Go To Special\u{2026}"),
-                        ]
+                        ];
+                        // Find and Replace end the entry, as Ctrl+F does.
+                        during_entry(f, items, &["Find\u{2026}", "Replace\u{2026}"])
                     },
                 )
+                .with(st::always)
                 .says("Find text, replace it, or go to a cell."),
             ],
             launcher: None,
@@ -730,7 +738,31 @@ pub const HOME: Tab = Tab {
 };
 
 /// Home > Cells > Format.
+/// The Format menu. During an entry Excel leaves only Format Cells
+/// enabled, which then opens on the Font page, as the Font group's
+/// launcher does.
 fn format_menu(f: &Facts) -> Vec<MenuItem> {
+    if f.editing {
+        let items = format_items(f)
+            .into_iter()
+            .map(|item| match item {
+                MenuItem::Action { ref name, .. } if name.as_ref() == "Format Cells\u{2026}" => {
+                    MenuItem::action(
+                        "Format Cells\u{2026}",
+                        ra::FormatCellsOn {
+                            page: ra::FormatCellsPage::Font,
+                        },
+                    )
+                }
+                other => other,
+            })
+            .collect();
+        return during_entry(f, items, &["Format Cells\u{2026}"]);
+    }
+    format_items(f)
+}
+
+fn format_items(f: &Facts) -> Vec<MenuItem> {
     vec![
         MenuItem::action("Row Height\u{2026}", ra::RowHeightDialog),
         ra::missing_item("AutoFit Row Height"),

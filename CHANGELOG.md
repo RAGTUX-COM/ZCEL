@@ -527,9 +527,54 @@ ordinary code changes meet the optimised build before a tag.
   choices.
 - The questions zcel asks in its window are drawn as Excel's message
   box on the dialogs' frame.
+- The ribbon's Recommended Charts and the Charts group's launcher open
+  the Insert Chart dialog, and Chart Design's Change Chart Type opens it
+  as Change Chart Type, changing the selected chart. Field Settings on a
+  PivotTable's value opens Value Field Settings.
+- The Home tab's menus opened by a KeyTip use Excel's letters (Alt, H,
+  E, A is Clear All).
+- During a cell entry, Clear, Find & Select, Format and Switch Windows
+  stay enabled, as in Excel, with their menus narrowed to what Excel
+  keeps (Find, Replace, Format Cells on its Font page).
 
 ### Fixed
 
+- A screen reader is told of one focus at a time: one part of the
+  window (the question box, a dialog, the backstage view, a menu, a
+  task pane, the search box, the Name Box, the ribbon, the title bar,
+  the formula bar or the grid) owns the keyboard in each frame, and
+  only it may claim the reader's focus. Debug builds no longer panic
+  with two claims after a title-bar button under the backstage view, a
+  click on the grid behind PivotTable Fields, a pane's ring after a
+  click on a cell or a sheet tab, a SetFocus on a pane's control while
+  the grid had the keys, a SetFocus on the window under a dialog, or a
+  menu closing over the backstage view. A press of a control behind a
+  dialog now waits, as one behind the backstage view did.
+- A crash no longer loses unsaved work: each window's changes, as last
+  drawn, are written to its recovery copy before the process ends
+  (with AutoRecover on), and the next launch opens them.
+- A file a window has open is not opened a second time through Browse,
+  the Open dialog, the command line, Explorer or a drop, however its
+  path is spelt (case, `.` and `..`, a mapped drive or its UNC path, a
+  symbolic link): the window comes forward, and asks, as Excel does,
+  before reading the file again over unsaved changes.
+- Save As names a file `foo.xlsx` for `foo.`, where it wrote
+  `foo..xlsx`, and refuses a path longer than Excel saves to (255
+  characters) rather than writing it. Ctrl+S in the backstage view
+  saves and closes the view, as Excel does.
+- zcel no longer comes close to running out of stack while drawing its
+  first frame on Windows (a debug build used 864 KB of 1 MB); the main
+  thread now has 8 MB, as on macOS and Linux.
+- The ribbon is laid out once per tab and width rather than four times a
+  frame.
+- Something pasted, or brought back by Undo or Redo, no longer selects
+  its contextual tab; Excel stays on the tab it was on.
+- The KeyTips go away when another window takes the keyboard or a dialog
+  opens over them; before, they stayed and swallowed the dialog's keys.
+  Alt in Find and Replace no longer shows them.
+- Borders' button did nothing until a border was chosen from its menu,
+  and then still nothing; it now applies the border last chosen and is
+  disabled before.
 - Calculation Options keeps Maximum Iterations and Maximum Change
   enabled while iteration is off, as Excel does.
 - Protect Sheet's list of allowances scrolls to the checkbox the
