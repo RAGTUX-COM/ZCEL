@@ -2872,6 +2872,35 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_merge_from_the_dialog_says_what_it_discarded(cx: &mut TestAppContext) {
+        let (wb, vcx) = open_on(cx, Some("1"), "General");
+        vcx.simulate_keystrokes("escape");
+        wb.update(vcx, |wb, cx| {
+            let b1 = "B1".parse().unwrap();
+            wb.update(cx, |s| {
+                s.set_cell(b1, "2").unwrap();
+                s.select(b1, true);
+            });
+        });
+        vcx.dispatch_action(FormatCells);
+        vcx.run_until_parked();
+        wb.update(vcx, |wb, cx| wb.edit_format_cells(cx, |d| d.merged = true));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let notice = wb.read_with(vcx, |wb, _| wb.notice.as_ref().map(|n| n.text.clone()));
+        assert!(
+            notice
+                .as_deref()
+                .is_some_and(|n| n.contains("1 other value was discarded")),
+            "{notice:?}"
+        );
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.state.display("B1".parse().unwrap())),
+            None
+        );
+    }
+
+    #[gpui::test]
     fn the_sample_of_an_empty_cell_is_empty_as_in_excel(cx: &mut TestAppContext) {
         let (wb, vcx) = open_on(cx, None, "0.00");
         vcx.update(|_, cx| assert_eq!(wb.read(cx).number_sample("0.00"), ""));
@@ -3116,6 +3145,20 @@ mod tests {
         });
         assert_eq!(sides, [Some(BorderStyle::Medium); 4]);
         assert_eq!(of(Role::CheckBox, "Top").toggled, Some(Toggled::True));
+        // As in Excel, a line style chosen afterwards is for the lines
+        // drawn from then on: those drawn keep theirs.
+        vcx.simulate_keystrokes("alt-s up");
+        let top = |vcx: &mut VisualTestContext| {
+            dialog(&wb, vcx, |d| {
+                d.style.borders.get(Side::Top).map(|b| b.style)
+            })
+        };
+        assert_ne!(
+            dialog(&wb, vcx, |d| d.border_style),
+            Some(BorderStyle::Medium)
+        );
+        assert_eq!(top(vcx), Some(BorderStyle::Medium));
+        vcx.simulate_keystrokes("down");
         vcx.simulate_keystrokes("alt-l alt-u");
         dialog(&wb, vcx, |d| {
             assert_eq!(d.style.borders.get(Side::Left), None);
