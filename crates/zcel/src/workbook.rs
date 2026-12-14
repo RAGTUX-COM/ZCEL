@@ -81,6 +81,15 @@ enum Drag {
     /// Dragging the grip between the sheet tabs and the horizontal
     /// scroll bar.
     TabSplit,
+    /// Holding a scroll bar's arrow button down, or its lane: scrolling
+    /// `by` lines along `axis` again and again. For the lane, `lane` is
+    /// where it starts and how long it is, and where the pointer is in
+    /// the window, so paging stops once the thumb reaches the pointer.
+    Repeat {
+        axis: Axis,
+        by: i64,
+        lane: Option<(f32, f32, f32)>,
+    },
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
         line: Line,
@@ -363,6 +372,27 @@ const THUMB_MIN: f32 = 24.;
 fn scroll_lane(track: (f32, f32)) -> (f32, f32) {
     (track.0 + SCROLL_BAR, (track.1 - 2. * SCROLL_BAR).max(0.))
 }
+
+/// How long a scroll bar's button or lane is held before it scrolls
+/// again, and how often it scrolls after that: as Excel 365 does,
+/// measured on Windows 11.
+const REPEAT_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+const REPEAT_EVERY: std::time::Duration = std::time::Duration::from_millis(62);
+
+/// The lines a press `at` pixels into a lane `len` long pages by, back
+/// (negative) when before the thumb and on when after it; none on the
+/// thumb, which is where paging stops while the lane is held.
+fn lane_page(bar: ScrollBar, len: f32, at: f32) -> Option<i64> {
+    let (offset, thumb) = bar.thumb(len, THUMB_MIN);
+    let lines = i64::from(bar.visible.max(1));
+    if at < offset {
+        Some(-lines)
+    } else if at >= offset + thumb {
+        Some(lines)
+    } else {
+        None
+    }
+}
 /// The most lines the formula bar grows to for a multi-line entry.
 const MAX_BAR_LINES: usize = 5;
 use status::STATUS_H;
@@ -595,6 +625,8 @@ pub struct Workbook {
     on_move_edge: bool,
     /// The first sheet tab shown when the tabs outgrow the bar.
     tab_scroll: usize,
+    /// Scrolls again while a scroll bar's button or lane is held.
+    scroll_repeat: Option<gpui::Task<()>>,
     /// The share of the sheet-tab bar the tabs have, the rest being the
     /// horizontal scroll bar's (Excel's `TabRatio`).
     tab_ratio: f32,
@@ -657,6 +689,7 @@ impl Workbook {
             title: String::new(),
             on_move_edge: false,
             tab_scroll: 0,
+            scroll_repeat: None,
             tab_ratio: h_scroll::TAB_RATIO,
             stats_shown: status::default_stats(),
             stats_due: None,
@@ -1027,6 +1060,7 @@ impl Workbook {
     /// resize becomes one undo step; other drags just end. `control` and
     /// `alt` are the modifiers held at release, which decide copying.
     fn end_drag(&mut self, (control, alt): (bool, bool), cx: &mut Context<Self>) {
+        self.scroll_repeat = None;
         match std::mem::replace(&mut self.drag, Drag::None) {
             Drag::Fill { target, copy } => {
                 let series = !(copy || control);
@@ -2109,23 +2143,18 @@ impl Workbook {
             .flex_none()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    // Clicking the lane pages towards the click.
+                    // Pressing the lane pages towards the press, and goes
+                    // on paging while held until the thumb gets there.
                     let pointer = match axis {
                         Axis::Rows => f32::from(event.position.y),
                         Axis::Cols => f32::from(event.position.x),
                     };
-                    let lines = i64::from(bar.visible.max(1));
-                    let by = if pointer - lane_track.0 < offset {
-                        -lines
-                    } else {
-                        lines
-                    };
-                    this.update(cx, |s| match axis {
-                        Axis::Rows => s.scroll_by(by, 0),
-                        Axis::Cols => s.scroll_by(0, by),
-                    });
+                    if let Some(by) = lane_page(bar, lane_track.1, pointer - lane_track.0) {
+                        let lane = Some((lane_track.0, lane_track.1, pointer));
+                        this.start_scroll_repeat(axis, by, lane, window, cx);
+                    }
                 }),
             )
             .child(groove)
@@ -2148,6 +2177,16 @@ impl Workbook {
             .flex_none()
             .bg(colors::bg4())
             .occlude()
+            // Occluding, the bar keeps the root's move and release from
+            // what is under it: take them here, so a held button stops and
+            // a thumb follows the pointer along the bar.
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                    this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
+                }),
+            )
             .child(self.scroll_arrow(axis, false, back, at_start, cx))
             .child(lane)
             .child(self.scroll_arrow(axis, true, forth, false, cx));
@@ -2206,15 +2245,59 @@ impl Workbook {
             .child(mark)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     let by = if forth { 1 } else { -1 };
-                    this.update(cx, |s| match axis {
-                        Axis::Rows => s.scroll_by(by, 0),
-                        Axis::Cols => s.scroll_by(0, by),
-                    });
+                    this.start_scroll_repeat(axis, by, None, window, cx);
                 }),
             )
+    }
+
+    /// Scrolls `by` lines along `axis` now and, while the press lasts
+    /// (see [`Drag::Repeat`]), again after [`REPEAT_DELAY`] and every
+    /// [`REPEAT_EVERY`] after that.
+    fn start_scroll_repeat(
+        &mut self,
+        axis: Axis,
+        by: i64,
+        lane: Option<(f32, f32, f32)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drag = Drag::Repeat { axis, by, lane };
+        self.repeat_scroll(cx);
+        let timer = cx.background_executor().clone();
+        // Replacing the task drops, and so stops, one before it.
+        self.scroll_repeat = Some(cx.spawn_in(window, async move |this, cx| {
+            timer.timer(REPEAT_DELAY).await;
+            while this
+                .update(cx, |wb, cx| wb.repeat_scroll(cx))
+                .unwrap_or(false)
+            {
+                timer.timer(REPEAT_EVERY).await;
+            }
+        }));
+    }
+
+    /// One step of a held scroll bar: false once the press is over, the
+    /// thumb has reached the pointer in the lane, or the view cannot go
+    /// further.
+    fn repeat_scroll(&mut self, cx: &mut Context<Self>) -> bool {
+        let Drag::Repeat { axis, by, lane } = self.drag else {
+            return false;
+        };
+        if let Some((start, len, pointer)) = lane {
+            let bar = self.state.scroll_bar(axis);
+            if lane_page(bar, len, pointer - start).map(i64::signum) != Some(by.signum()) {
+                return false;
+            }
+        }
+        let before = self.state.origin();
+        self.update(cx, |s| match axis {
+            Axis::Rows => s.scroll_by(by, 0),
+            Axis::Cols => s.scroll_by(0, by),
+        });
+        self.state.origin() != before
     }
 
     /// The small square at the selection's bottom-right corner, dragged to
@@ -3483,5 +3566,96 @@ mod tests {
             spill_span(0, &WIDTHS, 999., HAlign::Center, |_| true),
             (0, 4)
         );
+    }
+}
+
+#[cfg(test)]
+mod scroll_repeat_tests {
+    use super::*;
+    use gpui::{Entity, TestAppContext, VisualTestContext};
+
+    fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    fn top(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> u32 {
+        wb.read_with(vcx, |wb, _| wb.state.origin().row)
+    }
+
+    fn wait(vcx: &mut VisualTestContext, ms: u64) {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(ms));
+        vcx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_held_arrow_scrolls_again_after_half_a_second_then_steadily(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.start_scroll_repeat(Axis::Rows, 1, None, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(top(&wb, vcx), 1, "a line at once");
+        wait(vcx, 490);
+        assert_eq!(top(&wb, vcx), 1, "then nothing for half a second");
+        wait(vcx, 10);
+        assert_eq!(top(&wb, vcx), 2);
+        wait(vcx, 62 * 4);
+        assert_eq!(top(&wb, vcx), 6, "then a line every 62 ms");
+        // Let go, it stops.
+        wb.update(vcx, |wb, cx| wb.end_drag((false, false), cx));
+        wait(vcx, 1000);
+        assert_eq!(top(&wb, vcx), 6);
+        // Up at the top, it has nowhere to go and stops by itself.
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.scroll_by(-10, 0)));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.start_scroll_repeat(Axis::Rows, -1, None, window, cx);
+        });
+        wait(vcx, 2000);
+        assert_eq!(top(&wb, vcx), 0);
+        assert!(wb.read_with(vcx, |wb, _| wb.scroll_repeat.is_some()));
+    }
+
+    #[gpui::test]
+    fn a_held_lane_pages_until_the_thumb_reaches_the_pointer(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let (bar, page) = wb.read_with(vcx, |wb, _| {
+            let bar = wb.state.scroll_bar(Axis::Rows);
+            (bar, i64::from(bar.visible))
+        });
+        // A lane 400 pixels long from y = 100, pressed 300 pixels down.
+        let (start, len, at) = (100., 400., 300.);
+        let by = lane_page(bar, len, at).unwrap();
+        assert_eq!(by, page, "below the thumb, a page down");
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.start_scroll_repeat(Axis::Rows, by, Some((start, len, start + at)), window, cx);
+        });
+        wait(vcx, 5000);
+        let (bar, origin) = wb.read_with(vcx, |wb, _| {
+            (wb.state.scroll_bar(Axis::Rows), wb.state.origin().row)
+        });
+        assert!(origin >= page as u32, "it paged more than once: {origin}");
+        assert_eq!(
+            lane_page(bar, len, at),
+            None,
+            "and stopped with the thumb under it"
+        );
+    }
+
+    #[test]
+    fn the_lane_pages_towards_the_press() {
+        let bar = ScrollBar {
+            first: 0,
+            end: 100,
+            origin: 40,
+            visible: 20,
+        };
+        let (offset, thumb) = bar.thumb(200., THUMB_MIN);
+        assert_eq!(lane_page(bar, 200., offset - 1.), Some(-20));
+        assert_eq!(lane_page(bar, 200., offset), None);
+        assert_eq!(lane_page(bar, 200., offset + thumb - 1.), None);
+        assert_eq!(lane_page(bar, 200., offset + thumb), Some(20));
     }
 }
