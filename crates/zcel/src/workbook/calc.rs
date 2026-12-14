@@ -267,7 +267,7 @@ impl Workbook {
                 dialog::choice("&Automatic", settings.automatic, cx, |this, _, cx| {
                     this.edit_calc_dialog(cx, |d| d.automatic = true);
                 }),
-                disabled_choice("Automatic except for &data tables", false),
+                disabled_choice("&Partial", false),
                 dialog::choice("&Manual", !settings.automatic, cx, |this, _, cx| {
                     this.edit_calc_dialog(cx, |d| d.automatic = false);
                 }),
@@ -294,9 +294,9 @@ impl Workbook {
             };
             label.w(px(LIMIT_LABEL_W))
         };
-        let iterations_label = limit_label("Ma&ximum Iterations:");
+        let iterations_label = limit_label("Ma&ximum Iterations");
         let iterations = self.calc_limit(Field::Iterations, d, window, cx);
-        let change_label = limit_label("Maximum &Change:");
+        let change_label = limit_label("Maximum &Change");
         let change = self.calc_limit(Field::Change, d, window, cx);
         let left = column()
             .w(px(COLUMN_W))
@@ -377,7 +377,7 @@ mod tests {
             of(Role::RadioButton, "Manual").shortcut.as_deref(),
             Some("Alt+M")
         );
-        assert!(of(Role::RadioButton, "Automatic except for data tables").disabled);
+        assert!(of(Role::RadioButton, "Partial").disabled);
         assert!(of(Role::CheckBox, "Recalculate workbook before saving").disabled);
         // The limits wait for iterative calculation, as Excel's do.
         assert!(of(Role::TextInput, "Maximum Iterations").disabled);
