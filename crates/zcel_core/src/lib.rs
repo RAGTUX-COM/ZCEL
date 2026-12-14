@@ -20,6 +20,7 @@ pub mod print;
 mod range;
 pub mod rich;
 mod search;
+pub mod series;
 mod sheet_id;
 pub mod style;
 pub mod validation;

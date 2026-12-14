@@ -68,6 +68,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Fill Up, Fill Left and Fill > Series. The Series dialog is Excel's:
+  series in rows or columns; linear, growth, date (by day, weekday,
+  month or year) or AutoFill; a step and a stop value; Trend, which
+  fits a line or a growth curve to the numbers there. Each row or
+  column is filled from its first cell with the numbers Excel writes.
 - Format Painter. Home > Format Painter (and the mini toolbar's) picks
   up the selection's formats and paints them on the cells selected
   next with the mouse; a double-click keeps painting until Escape.

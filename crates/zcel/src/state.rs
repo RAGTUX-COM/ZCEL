@@ -6,7 +6,9 @@
 mod autosum;
 mod fill;
 mod format_painter;
+mod series;
 pub use format_painter::Painter;
+pub use series::SeriesRequest;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

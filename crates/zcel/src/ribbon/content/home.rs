@@ -649,10 +649,10 @@ pub const HOME: Tab = Tab {
                         vec![
                             MenuItem::action("Down", wb::FillDown),
                             MenuItem::action("Right", wb::FillRight),
-                            ra::missing_item("Up"),
-                            ra::missing_item("Left"),
+                            MenuItem::action("Up", ra::FillUp),
+                            MenuItem::action("Left", ra::FillLeft),
                             ra::missing_item("Across Worksheets\u{2026}"),
-                            ra::missing_item("Series\u{2026}"),
+                            MenuItem::action("Series\u{2026}", ra::FillSeries),
                             ra::missing_item("Justify"),
                             ra::missing_item("Flash Fill"),
                         ]

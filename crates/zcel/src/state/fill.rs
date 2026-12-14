@@ -25,13 +25,13 @@ use super::{Change, GridState, MAX_TILED_EDITS};
 /// A fill from `source` into `dest`, which lies beside it along the fill
 /// direction and spans the same rows (or columns) across it.
 #[derive(Debug, Clone, Copy)]
-struct Fill {
-    source: CellRange,
-    dest: CellRange,
+pub(super) struct Fill {
+    pub(super) source: CellRange,
+    pub(super) dest: CellRange,
     /// Filling down or up, rather than right or left.
-    vertical: bool,
+    pub(super) vertical: bool,
     /// Continue series (the fill handle) rather than only copy.
-    series: bool,
+    pub(super) series: bool,
 }
 
 impl Fill {
@@ -89,20 +89,35 @@ impl GridState {
     /// Fill Down: copies the selection's top row into the rest of it, or
     /// with a single row selected, the row above into it.
     pub fn fill_down(&mut self) {
-        self.fill_selection(true);
+        self.fill_selection(true, false);
     }
 
     /// Fill Right: copies the selection's left column into the rest of it,
     /// or with a single column selected, the column to its left into it.
     pub fn fill_right(&mut self) {
-        self.fill_selection(false);
+        self.fill_selection(false, false);
     }
 
-    fn fill_selection(&mut self, vertical: bool) {
+    /// Fill Up: copies the selection's bottom row into the rest of it, or
+    /// with a single row selected, the row below into it.
+    pub fn fill_up(&mut self) {
+        self.fill_selection(true, true);
+    }
+
+    /// Fill Left: copies the selection's right column into the rest of
+    /// it, or with a single column selected, the column to its right.
+    pub fn fill_left(&mut self) {
+        self.fill_selection(false, true);
+    }
+
+    fn fill_selection(&mut self, vertical: bool, back: bool) {
         if !self.commit() {
             return;
         }
         let sel = self.selection();
+        if back {
+            return self.fill_selection_back(sel, vertical);
+        }
         let (start, end, max) = if vertical {
             (sel.start.row, sel.end.row, MAX_ROWS)
         } else {
@@ -135,6 +150,40 @@ impl GridState {
                 return;
             }
             (span(start, start), span(start + 1, end))
+        };
+        self.fill(Fill {
+            source,
+            dest,
+            vertical,
+            series: false,
+        });
+    }
+
+    /// Fill Up and Fill Left: the last row (or column) of `sel` copied
+    /// into the rest, or the line after a single one into it.
+    fn fill_selection_back(&mut self, sel: CellRange, vertical: bool) {
+        let (start, end, max) = if vertical {
+            (sel.start.row, sel.end.row, MAX_ROWS)
+        } else {
+            (sel.start.col, sel.end.col, MAX_COLS)
+        };
+        let span = |a: u32, b: u32| {
+            if vertical {
+                CellRange::new(CellRef::new(a, sel.start.col), CellRef::new(b, sel.end.col))
+            } else {
+                CellRange::new(CellRef::new(sel.start.row, a), CellRef::new(sel.end.row, b))
+            }
+        };
+        let (source, dest) = if start == end {
+            if end + 1 >= max {
+                return;
+            }
+            (span(end + 1, end + 1), sel)
+        } else if end == max - 1 {
+            // Whole rows or columns: their last line holds nothing to copy.
+            return;
+        } else {
+            (span(end, end), span(start, end - 1))
         };
         self.fill(Fill {
             source,
@@ -295,13 +344,19 @@ impl GridState {
     /// hyperlinks, as one undoable step. Notes stay where they are, as in
     /// Excel.
     fn fill(&mut self, fill: Fill) {
+        self.fill_with(fill, None);
+    }
+
+    /// [`Self::fill`], the one source cell continued with `values` when
+    /// given (Fill > Series; see [`Series::values`]).
+    pub(super) fn fill_with(&mut self, fill: Fill, values: Option<&[f64]>) {
         if self.fill_meets_merges(fill.source, fill.dest) {
             return;
         }
         let validation = self.fill_validations(fill.source, fill.dest, fill.vertical);
         let (sparklines, undo_len) = (self.book.sparkline_snapshot(), self.undo.len());
         let refusals = self.refusal_count();
-        self.fill_cells(fill);
+        self.fill_cells(fill, values);
         if self.refusal_count() == refusals {
             self.book
                 .fill_sparklines(self.sheet, fill.source, fill.dest, fill.vertical);
@@ -341,7 +396,7 @@ impl GridState {
         self.record_links(before, undo_len);
     }
 
-    fn fill_cells(&mut self, fill: Fill) {
+    fn fill_cells(&mut self, fill: Fill, values: Option<&[f64]>) {
         let sheet = self.sheet;
         let book = &self.book;
         let (source_start, source_len) = fill.source_span();
@@ -392,7 +447,9 @@ impl GridState {
         // as (first, last, lane, style).
         let mut style_runs: Vec<(u32, u32, u32, CellStyle)> = Vec::new();
         for (across, cells, seeds) in lanes {
-            let series = if fill.series {
+            let series = if let (Some(values), [seed]) = (values, seeds.as_slice()) {
+                Series::values(seed.clone(), values.to_vec())
+            } else if fill.series {
                 Series::with_lists(seeds, book.date_system(), &self.custom_lists)
             } else {
                 Series::repeat(seeds)

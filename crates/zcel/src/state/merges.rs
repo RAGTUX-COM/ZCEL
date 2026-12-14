@@ -321,7 +321,7 @@ impl GridState {
 
     /// Whether merged cells keep a fill over `region` from happening: fills
     /// do not cross merged cells.
-    fn check_fill(&self, region: CellRange) -> Result<(), MergeError> {
+    pub(super) fn check_fill(&self, region: CellRange) -> Result<(), MergeError> {
         match self.book.merges_in(self.sheet, region).next() {
             Some(_) => Err(MergeError::DifferentSizes),
             None => Ok(()),

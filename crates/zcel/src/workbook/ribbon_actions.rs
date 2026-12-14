@@ -38,6 +38,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
+pub use super::series_dialog::{FillLeft, FillSeries, FillUp};
 pub use super::sizes::{ColumnWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;

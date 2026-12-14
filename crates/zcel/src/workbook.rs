@@ -265,6 +265,7 @@ mod find;
 mod flyout;
 mod format_cells;
 mod format_painter;
+mod forms;
 mod formula_aids;
 mod formula_bar;
 mod frames;
@@ -292,6 +293,7 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
+mod series_dialog;
 mod settings;
 mod sheet_look;
 mod shell_keys;
@@ -657,6 +659,8 @@ pub struct Workbook {
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
     go_to_ui: go_to::GoToUi,
+    /// The editing dialog open, if any (`forms.rs`).
+    forms: forms::FormsUi,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -784,6 +788,7 @@ impl Workbook {
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
+            forms: forms::FormsUi::new(cx),
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -819,6 +824,7 @@ impl Workbook {
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
             || self.go_to_ui.dialog.is_some()
+            || self.forms.dialog.is_some()
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.backstage_open()
@@ -3090,6 +3096,7 @@ impl Render for Workbook {
         let root = Self::on_merge_actions(root, cx);
         let root = Self::on_autosum_actions(root, cx);
         let root = Self::on_format_painter_actions(root, cx);
+        let root = Self::on_series_actions(root, cx);
 
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
@@ -3154,6 +3161,7 @@ impl Render for Workbook {
         let text_import = dialog::scope(|| self.render_text_import(window, cx));
         let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
         let go_to = dialog::scope(|| self.render_go_to(window, cx));
+        let form = dialog::scope(|| self.render_form(window, cx));
         let insert_chart = dialog::scope(|| self.render_insert_chart(window, cx));
         let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let options_dialog = dialog::scope(|| self.render_options(window, cx));
@@ -3229,6 +3237,7 @@ impl Render for Workbook {
             .children(text_import.map(|o| motion::enter(o, "motion: text_import", motion::DIALOG)))
             .children(size_dialog.map(|o| motion::enter(o, "motion: size_dialog", motion::DIALOG)))
             .children(go_to.map(|o| motion::enter(o, "motion: go_to", motion::DIALOG)))
+            .children(form.map(|o| motion::enter(o, "motion: form", motion::DIALOG)))
             .children(
                 insert_chart.map(|o| motion::enter(o, "motion: insert_chart", motion::DIALOG)),
             )
@@ -3474,6 +3483,9 @@ pub fn menus() -> Vec<gpui::Menu> {
             .chain(vec![
                 MenuItem::action("Fill Down", FillDown),
                 MenuItem::action("Fill Right", FillRight),
+                MenuItem::action("Fill Up", series_dialog::FillUp),
+                MenuItem::action("Fill Left", series_dialog::FillLeft),
+                MenuItem::action("Fill Series…", series_dialog::FillSeries),
                 MenuItem::submenu(Menu {
                     disabled: false,
                     name: "AutoSum".into(),

@@ -133,6 +133,7 @@ pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-format
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
+pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
 ```
 
