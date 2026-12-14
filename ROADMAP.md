@@ -5441,9 +5441,7 @@ found") come back from zcel's save with nothing dropped, and
   (`write_files_for_excel` there, run by `resave-check.ps1`). Decided:
   `Book::set_lines_hidden` stays the plain setter the loader, the filter
   and undo use, and the marks are kept up by `hide_lines`.
-  Left, for 0.4-D with the outline bar: the window's Hide and Unhide
-  still call the plain setter, so they do not update the marks; no
-  command reaches the group operations yet.
+  The window's commands over them came with 0.4-D's outline bar.
 - **M** ~~Each cell's named style kept: `xfId` and the style records
   (`cellStyleXfs`, `cellStyles`) carried with each cell format, through
   copying, filling and Format Cells (which keeps the style and overrides
@@ -5700,14 +5698,24 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   Text, Date in an order, Skip), and a destination; the same per-column
   types are offered by CSV import, closing its limitation. Done when
   `Range.TextToColumns` with each option gives the same cells.
-- **L** Group and Outline: rows and columns grouped to eight levels,
+- **L** ~~Group and Outline: rows and columns grouped to eight levels,
   the outline bar beside the headers with level buttons and +/-, Group
   and Ungroup (Alt+Shift+Right and Left), Show and Hide Detail, Auto
   Outline, Clear Outline, and the settings (summary rows below,
   columns right, automatic styles). Needs the groups kept by 0.4-B.
   Done when the outlines Excel makes with `Group`, `AutoOutline` and
   `ShowLevels` are what zcel makes and draws, and collapsing hides the
-  rows Excel hides.
+  rows Excel hides.~~ Done 2026-12-14: the groups' operations are 0.4-B's
+  (`zcel_core/src/book/outline.rs`), with what Hide Detail and Show
+  Detail do over a selection and the marks the bar draws
+  (`Book::outline_marks`) beside them, and Auto Outline in
+  `book/auto_outline.rs`, held by 79 cases run through
+  `Range.AutoOutline` (`tests/fixtures/outline-auto.txt`). The grid's
+  commands are in `state/outline.rs`, each one undo step, the bar in
+  `workbook/outline_bar.rs` (measured, `docs/design.md`, 3.18), the Group
+  and Settings dialogs and their tests in `workbook/outline.rs`. Hide and
+  Unhide keep the marks up where lines are grouped. Left: the outline's
+  automatic styles (`docs/limitations.md`).
 - **M** Subtotal: at each change in a column, a function over chosen
   columns as SUBTOTAL rows, a grand total, the outline, replacing
   current subtotals, page breaks between groups, summary below or

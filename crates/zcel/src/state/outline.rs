@@ -93,7 +93,7 @@ pub enum BarShape {
 
 impl OutlineBar {
     /// What the bar draws beside the lines given, each with its mark,
-    /// where it starts and its size (`docs/design.md`, 3.7): at each
+    /// where it starts and its size (`docs/design.md`, 3.18): at each
     /// level a line is grouped at, a stretch of that group's bracket,
     /// with a foot where the group ends; at the next level the button of
     /// the group the line summarises, joined to that group's bracket

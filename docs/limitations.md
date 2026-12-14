@@ -48,21 +48,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and the side the summary lines are on. They move with inserted and
   deleted rows and columns, a sort moves each outermost group with its
   summary row as Excel's does, and a copied sheet takes them along. The
-  engine has Group, Ungroup, Show Detail, Hide Detail, Clear Outline and
-  the level buttons' effect, each checked against Excel, but the window
-  has no outline bar and no Group commands yet, so a collapsed group is
-  opened by selecting across it and choosing Unhide. Hiding or showing
-  rows by hand in the window does not update the collapsed marks (Excel
-  marks a group collapsed when its last row is hidden), which changes
-  only which of plus and minus Excel shows. zcel's marks differ from
+  Data tab's Outline group and the outline bar beside the headers work
+  them as Excel's do. zcel's collapsed marks differ from
   Excel's in three cases: a sort moves a mark with its row, where Excel
   leaves it on the row number; after a row is inserted into a collapsed
   group, Excel marks some of the hidden groups inside it and zcel does
   not; and Excel leaves one column unmarked after showing level 1 and
-  then level 2. The levels and hidden lines agree in all of them. Auto
-  Outline, Subtotal, the outline's automatic styles (`applyStyles`) and
-  the "show outline symbols" setting are not modelled; the last two are
-  kept from the file.
+  then level 2. The levels and hidden lines agree in all of them. The
+  outline's automatic styles (`applyStyles`) are kept from the file and
+  not applied: Automatic Styles and Apply Styles are disabled in the
+  Settings dialog.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and not computed: a table's results show the values
   the file had until Excel recalculates them, and do not follow a change

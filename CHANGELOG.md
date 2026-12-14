@@ -83,9 +83,16 @@ ordinary code changes meet the optimised build before a tag.
   Excel) used to lose their levels and collapsed marks on a save; they
   are now read, moved with inserted, deleted and sorted rows and
   columns as Excel moves them, and written back, with summary rows
-  above or below. The engine can group, ungroup, show and hide detail,
-  show levels and clear the outline; the outline bar and the Group
-  commands come later.
+  above or below.
+- The outline bar, and the Data tab's Outline group. A sheet with
+  grouped rows or columns has Excel's bar beside its headers: numbered
+  buttons that show the sheet down to a level, a bracket along each
+  group, and a plus or minus that shows or hides it, through frozen
+  panes, splits and zoom. Group and Ungroup (Alt+Shift+Right and Left;
+  for a range of cells Excel's question, rows or columns), Auto Outline,
+  Clear Outline, Show Detail, Hide Detail and the Settings dialog are
+  each one undo step, and Ctrl+8 hides and shows the bar. Hiding or
+  showing rows by hand keeps the groups' marks right.
 - The grid draws five cell formats it showed plain: Center Across
   Selection (text centred over the cell and the empty cells after it
   that have the alignment), Fill alignment (the text repeated across

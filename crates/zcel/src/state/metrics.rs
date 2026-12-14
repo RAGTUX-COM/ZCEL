@@ -162,7 +162,7 @@ pub fn header_px(digits: u32, digit: f32) -> f32 {
 }
 
 /// The space between the outline bar's buttons and its edges, in device
-/// pixels (`docs/design.md`, 3.7).
+/// pixels (`docs/design.md`, 3.18).
 pub const OUTLINE_MARGIN_D: f32 = 2.;
 
 /// How thick a bracket of the outline bar is and how wide a dot, in

@@ -1,6 +1,6 @@
 //! The outline bar: the band left of the row headers and above the column
 //! headers of a sheet with grouped rows or columns, as Excel draws it
-//! (`docs/design.md`, 3.7). At the corner end of each band, a numbered
+//! (`docs/design.md`, 3.18). At the corner end of each band, a numbered
 //! button for each level shows the sheet down to that level; beside the
 //! lines, a bracket runs along each group to the button on its summary
 //! line, a minus that hides the group or a plus that shows it, and a dot
