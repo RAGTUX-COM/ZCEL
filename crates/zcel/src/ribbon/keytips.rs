@@ -168,12 +168,17 @@ pub type Command = fn() -> Box<dyn Action>;
 /// The key sequences of Excel 2003's menus that Excel still takes after
 /// Alt with the menu's letter: the keys after it, and the command they
 /// run. (Excel shows a box, "Office access key: ALT, E,", and waits for
-/// the rest.) Only sequences whose command zcel has are listed.
+/// the rest.) Only sequences whose command zcel has are listed. Tried
+/// in Excel 365: Alt+E, S; Alt+E, A, A; Alt+D, S; Alt+D, F, F; Alt+I,
+/// R; Alt+O, E (and Alt+T, O and Alt+V, Z, whose dialogs zcel lacks).
+/// The others are the same menus' keys, not tried.
 pub const LEGACY: &[(char, &str, Command)] = &[
     ('E', "S", || Box::new(ra::PasteSpecialDialog)),
     ('E', "F", || Box::new(wb::Find)),
     ('E', "E", || Box::new(wb::Replace)),
     ('E', "G", || Box::new(wb::GoTo)),
+    ('E', "AA", || Box::new(wb::ClearAll)),
+    ('E', "AC", || Box::new(wb::ClearContents)),
     ('D', "S", || Box::new(ra::SortDialog)),
     ('D', "FF", || Box::new(wb::ToggleFilter)),
     ('D', "L", || Box::new(ra::ValidateData)),
@@ -187,7 +192,6 @@ pub const LEGACY: &[(char, &str, Command)] = &[
     ('O', "CW", || Box::new(ra::ColumnWidthDialog)),
     ('O', "RE", || Box::new(ra::RowHeightDialog)),
     ('T', "PP", || Box::new(ra::ProtectSheet)),
-    ('V', "Z", || Box::new(ra::ZoomActual)),
 ];
 
 /// A legacy sequence in progress: the menu's letter and the keys typed

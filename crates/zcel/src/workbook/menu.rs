@@ -919,6 +919,7 @@ impl Workbook {
             }
             Outcome::Closed => {
                 window.focus(&self.focus, cx);
+                self.ribbon_menu_escaped();
                 cx.notify();
                 true
             }

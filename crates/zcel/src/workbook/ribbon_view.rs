@@ -158,6 +158,9 @@ pub(super) struct RibbonUi {
     display: Display,
     /// The folded group whose popup is open.
     folded: Option<&'static str>,
+    /// The KeyTips' level a menu was opened from by its KeyTip: Escape
+    /// in the menu shows that level's badges again.
+    tip_menu: Option<Level>,
     /// Where the keyboard is, when the ribbon has it.
     keys: Option<Item>,
     /// The KeyTip badges shown, while the ribbon has the keyboard.
@@ -229,6 +232,7 @@ impl RibbonUi {
             fonts: Vec::new(),
             display: Display::new(settings::ribbon_mode()),
             folded: None,
+            tip_menu: None,
             keys: tips.is_some().then_some(Item::Tab(tab)),
             tips,
             legacy: None,
@@ -618,10 +622,21 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Escape closed a menu: if a KeyTip had opened it, the badges it
+    /// was among show again, as in Excel.
+    pub(super) fn ribbon_menu_escaped(&mut self) {
+        if let Some(level) = self.ribbon.tip_menu.take()
+            && self.ribbon.keys.is_some()
+        {
+            self.ribbon.tips = Some(KeyTips::at(level));
+        }
+    }
+
     /// A command ran from the ribbon or from one of its menus: the
     /// keyboard goes back to the grid, and what was shown over it goes.
     pub(super) fn ribbon_ran(&mut self, cx: &mut Context<Self>) {
         self.ribbon.tips = None;
+        self.ribbon.tip_menu = None;
         let had = self.ribbon.keys.take().is_some();
         let folded = self.ribbon.folded.take().is_some();
         if self.ribbon.display.dismiss() || had || folded {
@@ -1312,6 +1327,7 @@ impl Workbook {
                     self.ribbon.keys = Some(item);
                     self.ribbon_press(item, Half::Main, window, cx);
                     self.show_menu_cues();
+                    self.ribbon.tip_menu = self.menu_open().then_some(tips.level());
                 }
                 Item::Control(_) | Item::Launcher(_) => {
                     // The keys of a split button open its menu, as Excel's
@@ -1323,6 +1339,7 @@ impl Workbook {
                     self.ribbon.keys = Some(item);
                     self.ribbon_press(item, half, window, cx);
                     self.show_menu_cues();
+                    self.ribbon.tip_menu = self.menu_open().then_some(tips.level());
                 }
             },
         }
@@ -1512,6 +1529,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ribbon.tip_menu = None;
         let frame = self.ribbon_frame(window, cx);
         let (ox, oy) = frame.origin;
         match item {

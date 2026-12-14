@@ -820,14 +820,22 @@ fn a_keytip_opens_a_menu_with_its_access_keys_or_a_folded_group(cx: &mut TestApp
     vcx.simulate_keystrokes("alt-h h");
     assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.fill_color")));
     assert!(badges(&wb, vcx).is_empty());
+    // Escape closes the menu and shows the commands' badges again, the
+    // keyboard on the button; then the tabs', then the grid.
     vcx.simulate_keystrokes("escape");
     assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
     assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    assert!(badges(&wb, vcx).contains(&"FF"));
     vcx.simulate_keystrokes("escape");
-    // Alt, F opens File.
+    assert!(badges(&wb, vcx).contains(&"N"));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    // Alt, F opens File; Escape goes back to the tabs' badges.
     vcx.simulate_keystrokes("f10 f");
     assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
-    vcx.simulate_keystrokes("escape escape");
+    vcx.simulate_keystrokes("escape");
+    assert!(badges(&wb, vcx).contains(&"H"));
+    vcx.simulate_keystrokes("escape");
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
 
     // A folded group's KeyTip opens it and shows its commands' KeyTips.
