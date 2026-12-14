@@ -634,14 +634,13 @@ impl Workbook {
                 "The headers must stay in the same row, and the new range must overlap the table.",
             )
         });
-        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::confirm_table_dialog),
             dialog::button("Cancel", cx, Self::close_table_popups),
-            dialog::button("OK", cx, Self::confirm_table_dialog),
         ]);
         let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.tables.focus)
-            .child(dialog::title(title))
             .child(div().mt_2().child(label))
             .child(div().mt_1().flex().child(field))
             .children(headers)
@@ -765,8 +764,7 @@ impl Workbook {
             cx,
         )
         .key_context(DIALOG_CONTEXT)
-        .track_focus(&self.tables.focus)
-        .child(dialog::title("Table Style"));
+        .track_focus(&self.tables.focus);
         for (group, names) in groups {
             panel = panel.child(dialog::section(group));
             let mut rows: Vec<Div> = Vec::new();

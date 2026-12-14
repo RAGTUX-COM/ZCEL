@@ -25,7 +25,7 @@ use zcel_core::{SheetId, TextBuffer};
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, primary};
-use crate::workbook::tokens::{self, TokenStyle};
+use crate::workbook::tokens;
 
 actions!(
     zcel,
@@ -1234,19 +1234,13 @@ impl Workbook {
                     }
                 }))
             })
-            .child(dialog::button("Cancel", cx, Self::close_page_setup))
-            .child(dialog::button("OK", cx, Self::apply_page_setup));
+            .child(dialog::default_button("OK", cx, Self::apply_page_setup))
+            .child(dialog::button("Cancel", cx, Self::close_page_setup));
         let title = format!("Page Setup \u{2013} {}", d.sheet_name);
         let panel = self.text_keys(
-            dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window, cx)
+            dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.print_ui.focus)
-                .child(
-                    div()
-                        .type_body()
-                        .semibold()
-                        .child(SharedString::from(title)),
-                )
                 .child(dialog::group("Pages", tabs).mt_2())
                 .child(div().mt_3().min_h(px(250.)).child(body))
                 .children(d.error.clone().map(|e| {

@@ -22,6 +22,30 @@ pub(super) enum Kind {
     /// A row of the list `list`. Tab goes to a list once, to its selected
     /// row; Up and Down move the selection.
     Row { selected: bool, list: usize },
+    /// A combo box, closed: the arrows step its value and Space opens its
+    /// list.
+    Combo,
+    /// A slider: the arrows step its value.
+    Slider,
+    /// A text field with a pair of arrows: Up and Down step its value,
+    /// and everything else is the text's.
+    Spin,
+    /// A cell of the grid `grid`, which is `columns` wide: a colour
+    /// swatch, a style of a gallery. Tab goes to a grid once, to its
+    /// chosen cell; the arrows move the focus over it without choosing,
+    /// and Space chooses.
+    Cell {
+        chosen: bool,
+        grid: usize,
+        columns: usize,
+    },
+}
+
+impl Kind {
+    /// Whether the control takes typing: a text field or a spin box.
+    pub(super) fn is_field(self) -> bool {
+        matches!(self, Self::Field | Self::Spin)
+    }
 }
 
 /// A key the dialog's controls answer together.
@@ -47,6 +71,9 @@ pub(super) enum Outcome {
     Choose(usize),
     /// This control, which has the focus, is pressed.
     Press(usize),
+    /// This control's value steps, forward (the next item of a combo box,
+    /// more of a spin box or a slider) or back.
+    Adjust(usize, bool),
     /// The key is the dialog's own: Enter presses its default button, and
     /// a key in a text field edits the text.
     Pass,
@@ -54,13 +81,22 @@ pub(super) enum Outcome {
     Nothing,
 }
 
+/// What a set of controls that share one tab stop is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Set {
+    Radios,
+    List,
+    Grid,
+}
+
 /// The set a control belongs to, when it shares one tab stop with others.
-fn set_of(kind: Kind) -> Option<(bool, usize)> {
+fn set_of(kind: Kind) -> Option<(Set, usize)> {
     match kind {
         Kind::Radio {
             group: Some(group), ..
-        } => Some((false, group)),
-        Kind::Row { list, .. } => Some((true, list)),
+        } => Some((Set::Radios, group)),
+        Kind::Row { list, .. } => Some((Set::List, list)),
+        Kind::Cell { grid, .. } => Some((Set::Grid, grid)),
         _ => None,
     }
 }
@@ -69,7 +105,9 @@ fn set_of(kind: Kind) -> Option<(bool, usize)> {
 fn is_chosen(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Radio { chosen: true, .. } | Kind::Row { selected: true, .. }
+        Kind::Radio { chosen: true, .. }
+            | Kind::Row { selected: true, .. }
+            | Kind::Cell { chosen: true, .. }
     )
 }
 
@@ -121,17 +159,36 @@ pub(super) fn tab(kinds: &[Kind], current: Option<usize>, forward: bool) -> Opti
 /// its set. Radio buttons go round, as Windows has them; a list stops at
 /// its ends.
 fn arrow(kinds: &[Kind], current: usize, forward: bool) -> Option<usize> {
-    let (list, _) = set_of(kinds[current])?;
+    let (set, _) = set_of(kinds[current])?;
     let members = members(kinds, current);
     let at = members.iter().position(|i| *i == current)?;
     let count = members.len();
-    let to = match (forward, list) {
-        (true, true) => (at + 1).min(count - 1),
-        (false, true) => at.saturating_sub(1),
-        (true, false) => (at + 1) % count,
-        (false, false) => (at + count - 1) % count,
+    let to = match (forward, set == Set::Radios) {
+        (true, false) => (at + 1).min(count - 1),
+        (false, false) => at.saturating_sub(1),
+        (true, true) => (at + 1) % count,
+        (false, true) => (at + count - 1) % count,
     };
     (to != at).then(|| members[to])
+}
+
+/// Where an arrow goes from the cell `current` of a grid: one cell along
+/// its row, or one row up or down in its column. It stops at the edges.
+fn grid_arrow(kinds: &[Kind], current: usize, key: Key) -> Option<usize> {
+    let Kind::Cell { columns, .. } = kinds[current] else {
+        return None;
+    };
+    let columns = columns.max(1);
+    let members = members(kinds, current);
+    let at = members.iter().position(|i| *i == current)?;
+    let to = match key {
+        Key::Left if at % columns > 0 => at - 1,
+        Key::Right if at % columns + 1 < columns && at + 1 < members.len() => at + 1,
+        Key::Up if at >= columns => at - columns,
+        Key::Down if at + columns < members.len() => at + columns,
+        _ => return None,
+    };
+    Some(members[to])
 }
 
 /// What `key` does in a dialog whose controls are `kinds`, the focus on
@@ -162,6 +219,25 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
         },
         Key::Up | Key::Down | Key::Left | Key::Right => match (current, kind) {
             (None, _) | (_, Some(Kind::Field)) => Outcome::Pass,
+            // A spin box steps with Up and Down; Left and Right move its
+            // caret.
+            (Some(c), Some(Kind::Spin)) => match key {
+                Key::Up => Outcome::Adjust(c, true),
+                Key::Down => Outcome::Adjust(c, false),
+                _ => Outcome::Pass,
+            },
+            // A combo box goes down its list; a slider grows to the right
+            // and upwards.
+            (Some(c), Some(Kind::Combo)) => {
+                Outcome::Adjust(c, matches!(key, Key::Down | Key::Right))
+            }
+            (Some(c), Some(Kind::Slider)) => {
+                Outcome::Adjust(c, matches!(key, Key::Up | Key::Right))
+            }
+            (Some(c), Some(Kind::Cell { .. })) => match grid_arrow(kinds, c, key) {
+                Some(to) => Outcome::Focus(to),
+                None => Outcome::Nothing,
+            },
             // A list takes Up and Down; Left and Right do nothing in it.
             (Some(_), Some(Kind::Row { .. })) if matches!(key, Key::Left | Key::Right) => {
                 Outcome::Nothing
@@ -172,8 +248,8 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
             },
         },
         Key::Space => match (current, kind) {
-            (None, _) | (_, Some(Kind::Field)) => Outcome::Pass,
-            (Some(_), Some(Kind::Row { .. })) => Outcome::Nothing,
+            (None, _) | (_, Some(Kind::Field | Kind::Spin)) => Outcome::Pass,
+            (Some(_), Some(Kind::Row { .. } | Kind::Slider)) => Outcome::Nothing,
             (Some(c), _) => Outcome::Press(c),
         },
         Key::Enter => match (current, kind) {
@@ -336,6 +412,67 @@ mod tests {
         }
         assert_eq!(press(&kinds, Some(6), Key::Tab), Outcome::Focus(8));
         assert_eq!(press(&kinds, Some(6), Key::BackTab), Outcome::Focus(4));
+    }
+
+    #[test]
+    fn a_combo_box_a_slider_and_a_spin_box_step_with_the_arrows() {
+        let kinds = [Kind::Combo, Kind::Slider, Kind::Spin, Kind::Button];
+        assert_eq!(walk(&kinds, None, true), [0, 1, 2, 3]);
+        // A combo box goes down its list with Down or Right.
+        assert_eq!(press(&kinds, Some(0), Key::Down), Outcome::Adjust(0, true));
+        assert_eq!(press(&kinds, Some(0), Key::Right), Outcome::Adjust(0, true));
+        assert_eq!(press(&kinds, Some(0), Key::Up), Outcome::Adjust(0, false));
+        assert_eq!(press(&kinds, Some(0), Key::Left), Outcome::Adjust(0, false));
+        // Space opens its list; Enter is the default button's.
+        assert_eq!(press(&kinds, Some(0), Key::Space), Outcome::Press(0));
+        assert_eq!(press(&kinds, Some(0), Key::Enter), Outcome::Pass);
+        // A slider grows with Up or Right and takes no Space.
+        assert_eq!(press(&kinds, Some(1), Key::Up), Outcome::Adjust(1, true));
+        assert_eq!(press(&kinds, Some(1), Key::Right), Outcome::Adjust(1, true));
+        assert_eq!(press(&kinds, Some(1), Key::Down), Outcome::Adjust(1, false));
+        assert_eq!(press(&kinds, Some(1), Key::Space), Outcome::Nothing);
+        // A spin box steps with Up and Down and is a text field otherwise.
+        assert_eq!(press(&kinds, Some(2), Key::Up), Outcome::Adjust(2, true));
+        assert_eq!(press(&kinds, Some(2), Key::Down), Outcome::Adjust(2, false));
+        for key in [Key::Left, Key::Right, Key::Space, Key::Enter] {
+            assert_eq!(press(&kinds, Some(2), key), Outcome::Pass);
+        }
+        assert!(Kind::Spin.is_field() && Kind::Field.is_field());
+        assert!(!Kind::Combo.is_field());
+    }
+
+    #[test]
+    fn the_arrows_move_over_a_grid_of_cells_without_choosing() {
+        let cell = |chosen| Kind::Cell {
+            chosen,
+            grid: 0,
+            columns: 3,
+        };
+        // A button, then seven cells three to a row, the fifth chosen:
+        //   1 2 3
+        //   4 5 6
+        //   7
+        let mut kinds = vec![Kind::Button];
+        kinds.extend((0..7).map(|i| cell(i == 4)));
+        kinds.push(Kind::Check);
+        // Tab goes to the grid once, at its chosen cell.
+        assert_eq!(walk(&kinds, None, true), [0, 5, 8]);
+        assert_eq!(press(&kinds, Some(5), Key::Left), Outcome::Focus(4));
+        assert_eq!(press(&kinds, Some(5), Key::Right), Outcome::Focus(6));
+        assert_eq!(press(&kinds, Some(5), Key::Up), Outcome::Focus(2));
+        // Nothing is under the fifth cell, and the rows do not wrap.
+        assert_eq!(press(&kinds, Some(5), Key::Down), Outcome::Nothing);
+        assert_eq!(press(&kinds, Some(4), Key::Down), Outcome::Focus(7));
+        assert_eq!(press(&kinds, Some(6), Key::Right), Outcome::Nothing);
+        assert_eq!(press(&kinds, Some(4), Key::Left), Outcome::Nothing);
+        assert_eq!(press(&kinds, Some(1), Key::Up), Outcome::Nothing);
+        assert_eq!(press(&kinds, Some(7), Key::Right), Outcome::Nothing);
+        // Space chooses the cell with the focus; Enter is the dialog's.
+        assert_eq!(press(&kinds, Some(2), Key::Space), Outcome::Press(2));
+        assert_eq!(press(&kinds, Some(2), Key::Enter), Outcome::Pass);
+        // Tab leaves the grid from any of its cells.
+        assert_eq!(press(&kinds, Some(2), Key::Tab), Outcome::Focus(8));
+        assert_eq!(press(&kinds, Some(7), Key::BackTab), Outcome::Focus(0));
     }
 
     #[test]

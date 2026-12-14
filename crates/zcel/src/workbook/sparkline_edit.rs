@@ -282,9 +282,9 @@ impl Workbook {
         // them in.
         let data = row("Data Range", 0, cx);
         let location = (!d.single).then(|| row("Location Range", 1, cx));
-        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::confirm_sparkline_edit),
             dialog::button("Cancel", cx, Self::close_sparkline_edit),
-            dialog::button("OK", cx, Self::confirm_sparkline_edit),
         ]);
         let title = if d.single {
             "Edit Sparkline Data"
@@ -294,7 +294,6 @@ impl Workbook {
         let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sparkline_ui.focus)
-            .child(dialog::title(title))
             .child(dialog::section("Choose the data that you want"))
             .child(data);
         if let Some(location) = location {
@@ -435,7 +434,6 @@ impl Workbook {
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.sparkline_ui.focus)
-        .child(dialog::title("Sparkline Style"))
         .child(div().mt_2().flex().flex_col().gap_1().children(rows))
         .child(
             div()

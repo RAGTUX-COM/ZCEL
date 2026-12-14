@@ -231,13 +231,10 @@ impl Workbook {
                         |this, _, cx| this.edit_paste_special(cx, |d| d.transpose ^= true),
                     )),
             );
-        let buttons = div()
-            .mt_3()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .child(dialog::button("Cancel", cx, Self::close_paste_special))
-            .child(dialog::button("OK", cx, Self::apply_paste_special));
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::apply_paste_special),
+            dialog::button("Cancel", cx, Self::close_paste_special),
+        ]);
         let panel = dialog::panel(
             "Paste Special",
             DIALOG_W,
@@ -247,7 +244,6 @@ impl Workbook {
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.paste_special.focus)
-        .child(dialog::title("Paste Special"))
         .child(body)
         .child(buttons)
         .on_action(

@@ -791,13 +791,10 @@ impl Workbook {
                 cx,
                 |this, _, cx| this.edit_pivot_fields(cx, |d| d.col_totals ^= true),
             ));
-        let buttons = div()
-            .mt_3()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .child(dialog::button("Cancel", cx, Self::close_pivot_fields))
-            .child(dialog::button("OK", cx, Self::apply_pivot_fields));
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::apply_pivot_fields),
+            dialog::button("Cancel", cx, Self::close_pivot_fields),
+        ]);
         let panel = dialog::panel(
             "PivotTable Fields",
             DIALOG_W,
@@ -807,7 +804,6 @@ impl Workbook {
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.pivots.focus)
-        .child(dialog::title("PivotTable Fields"))
         .child(
             div()
                 .mt_1()
@@ -964,13 +960,10 @@ impl Workbook {
                         set(|l| l.show_all ^= true),
                     )),
             );
-        let buttons = div()
-            .mt_3()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .child(dialog::button("Cancel", cx, Self::close_field_settings))
-            .child(dialog::button("OK", cx, Self::apply_field_settings));
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::apply_field_settings),
+            dialog::button("Cancel", cx, Self::close_field_settings),
+        ]);
         let panel = dialog::panel(
             "Field Settings",
             DIALOG_W,
@@ -980,7 +973,6 @@ impl Workbook {
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.pivots.focus)
-        .child(dialog::title("Field Settings"))
         .child(
             div()
                 .mt_1()

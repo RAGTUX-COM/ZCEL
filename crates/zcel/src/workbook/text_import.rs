@@ -246,9 +246,9 @@ impl Workbook {
             .bg(colors::bg4())
             .overflow_hidden()
             .children(preview_rows);
-        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+        let buttons = dialog::buttons([
+            dialog::default_button("Load", cx, Self::accept_text_import),
             dialog::button("Cancel", cx, Self::cancel_text_import),
-            dialog::button("Load", cx, Self::accept_text_import),
         ]);
         let name = d
             .path
@@ -259,7 +259,6 @@ impl Workbook {
         let panel = dialog::panel("Text Import", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.text_files.focus)
-            .child(dialog::title("Text Import"))
             .child(
                 div()
                     .text_color(colors::fg3())

@@ -1209,7 +1209,7 @@ impl Workbook {
                     .child(dialog::button("Cancel", cx, |this, window, cx| {
                         this.end_chart_pick(false, window, cx);
                     }))
-                    .child(dialog::button("Done", cx, |this, window, cx| {
+                    .child(dialog::default_button("Done", cx, |this, window, cx| {
                         this.end_chart_pick(true, window, cx);
                     })),
             )
@@ -1367,14 +1367,13 @@ impl Workbook {
             }
             body
         });
-        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+        let buttons = dialog::buttons([
+            dialog::default_button("OK", cx, Self::confirm_chart_dialog),
             dialog::button("Cancel", cx, Self::close_chart_dialog),
-            dialog::button("OK", cx, Self::confirm_chart_dialog),
         ]);
         let panel = dialog::panel("Edit Chart", DIALOG_W, top, window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.charts.focus)
-            .child(dialog::title("Edit Chart"))
             .child(body)
             .children(d.error.clone().map(|e| {
                 div()

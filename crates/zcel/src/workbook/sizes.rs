@@ -128,7 +128,6 @@ impl Workbook {
         let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.size_ui.focus)
-            .child(dialog::title(title))
             .child(
                 div()
                     .mt_2()
@@ -144,8 +143,8 @@ impl Workbook {
                     .text_color(colors::danger_fg())
                     .child(gpui::SharedString::from(e))
             }))
-            .child(div().mt_3().flex().justify_end().gap_2().children([
-                dialog::button("OK", cx, Self::confirm_size_dialog),
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::confirm_size_dialog),
                 dialog::button("Cancel", cx, Self::close_size_dialog),
             ]))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {

@@ -329,7 +329,6 @@ impl Workbook {
         let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.protection.focus)
-            .child(dialog::title(title))
             .when(d.kind == Kind::UnlockRange, |panel| {
                 panel.child(
                     div()
@@ -384,9 +383,9 @@ impl Workbook {
                     .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
-            .child(div().mt_3().flex().justify_end().gap_2().children([
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::confirm_protection),
                 dialog::button("Cancel", cx, Self::close_protection),
-                dialog::button("OK", cx, Self::confirm_protection),
             ]))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                 this.confirm_protection(window, cx);
