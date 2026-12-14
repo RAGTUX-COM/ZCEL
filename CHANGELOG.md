@@ -82,6 +82,9 @@ ordinary code changes meet the optimised build before a tag.
   array, row and column differences, the last cell, visible cells,
   conditional formats and data validation. Where the cells are several
   areas, one is selected and the status bar says how many there are.
+- Paste Special: Comments and Notes, All using Source theme, All except
+  borders, All merging conditional formats and Paste Link, which writes
+  formulas reading the copied cells.
 - Custom lists: Options > Advanced > Edit Custom Lists has Excel's dialog,
   with the built-in days and months, your own lists typed a line to an
   entry, and Import from cells. Fills step through them; they are kept in
@@ -546,6 +549,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Paste brings the conditional formats of the copied cells and the
+  formats of blank ones, and Transpose turns each reference, rule and
+  validation as Excel does (`=B9` in B2 read the wrong cell). An operation
+  of Paste Special makes a formula where either side is one
+  (`=9+(A1*2)`), counts a blank as 0 and leaves text alone. Text pasted
+  from another application no longer clears the cells' formats.
+- Sorting cells that hold a data table's results says why it cannot.
 - A screen reader is told of one focus at a time: one part of the
   window (the question box, a dialog, the backstage view, a menu, a
   task pane, the search box, the Name Box, the ribbon, the title bar,

@@ -383,8 +383,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   allowed. Protecting clears the undo history, as in Excel.
 - **Tables.** Where a table is to move down for its header row and a
   merged cell lies across its columns below, zcel refuses where Excel
-  unmerges it. A paste under a table keeps the conditional formats where
-  it lands (Excel replaces them). Custom table styles cannot be edited.
+  unmerges it. Custom table styles cannot be edited.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
   cells are left unformatted (Excel takes the format of the cells above or
@@ -562,9 +561,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     are disabled. A header's sections are typed on one line each, with
     Excel's codes shown as codes. The margins' picture does not show
     the margins moving.
-  - *Paste Special.* Comments and Notes, All using Source theme, All
-    except borders, All merging conditional formats and Paste Link are
-    disabled.
+  - *Paste Special.* Paste Link is for cells copied in the same
+    workbook. A copy from another window brings no merged cells.
   - *Name Manager.* The list has no Value column and no Filter; a
     name's comment is shown and not edited; what a name refers to is
     changed in Edit Name, not in the box under the list.

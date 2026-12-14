@@ -48,6 +48,12 @@ impl CellRange {
         self.start.col == 0 && self.end.col == MAX_COLS - 1
     }
 
+    /// The range with rows and columns changed over round `origin`, which
+    /// is above and left of it or its corner.
+    pub fn transposed(&self, origin: CellRef) -> Self {
+        Self::new(self.start.transposed(origin), self.end.transposed(origin))
+    }
+
     /// The cells two ranges share, if any.
     pub fn intersection(&self, other: &Self) -> Option<Self> {
         let start = CellRef::new(

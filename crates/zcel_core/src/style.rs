@@ -1031,6 +1031,13 @@ impl StylePatch {
         Self::from_style(CellStyle::default())
     }
 
+    /// This patch, leaving every border as it is.
+    pub fn without_borders(mut self) -> Self {
+        (self.left, self.right, self.top, self.bottom) = (None, None, None, None);
+        self.diagonal = None;
+        self
+    }
+
     /// A patch that sets the borders on every side (`None` removes them).
     pub fn borders(border: Option<Border>) -> Self {
         Self::default().with_border(&Side::ALL, border)

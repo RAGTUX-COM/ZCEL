@@ -13,8 +13,8 @@
 //! since undoing them is the grid's.
 
 use crate::{
-    Book, CellRange, CellRef, CellStyle, MAX_COLS, MAX_ROWS, MergeError, NumberFormat, SheetId,
-    StylePatch,
+    Book, CellRange, CellRef, CellStyle, ConditionalRule, MAX_COLS, MAX_ROWS, MergeError,
+    NumberFormat, SheetId, StylePatch,
 };
 
 /// The most cells of a source read one by one, and the most pieces one
@@ -99,7 +99,81 @@ pub fn line_sources(source: (u32, u32), dest: (u32, u32)) -> impl Iterator<Item 
     (dest.0..=dest.1).map(move |line| (line, source.0 + (line - dest.0) % n))
 }
 
+/// The formats of a block of cells as they were when it was copied, to
+/// be painted any number of times ([`Book::copied_formats`]).
+#[derive(Debug, Clone)]
+pub struct CopiedFormats {
+    source: CellRange,
+    blocks: Vec<Block>,
+    merges: Vec<CellRange>,
+    rules: Vec<ConditionalRule>,
+}
+
+impl CopiedFormats {
+    /// Whether any of the cells had conditional formats.
+    pub fn has_conditional(&self) -> bool {
+        !self.rules.is_empty()
+    }
+
+    /// The same with rows and columns changed over.
+    pub fn transposed(&self) -> Self {
+        let origin = self.source.start;
+        let flipped = |r: CellRange| r.transposed(origin);
+        Self {
+            source: flipped(self.source),
+            blocks: self
+                .blocks
+                .iter()
+                .map(|b| Block {
+                    range: flipped(b.range),
+                    ..b.clone()
+                })
+                .collect(),
+            merges: self.merges.iter().copied().map(flipped).collect(),
+            rules: self
+                .rules
+                .iter()
+                .filter_map(|r| crate::book::transposed_rule(r, self.source))
+                .collect(),
+        }
+    }
+}
+
+/// What of the copied formats is painted. Number formats always are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaintOptions {
+    pub styles: bool,
+    /// Borders with the styles; without them the cells painted keep
+    /// their own.
+    pub borders: bool,
+    /// Merged cells: those of the cells painted go, the source's come.
+    pub merges: bool,
+    pub conditional: PaintConditional,
+}
+
+/// What happens to the conditional formats of the cells painted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaintConditional {
+    /// They stay, and none come.
+    Leave,
+    /// The source's take their place.
+    Replace,
+    /// The source's come above them.
+    Merge,
+}
+
+impl PaintOptions {
+    /// Everything, as the Format Painter paints.
+    pub const ALL: Self = Self {
+        styles: true,
+        borders: true,
+        merges: true,
+        conditional: PaintConditional::Replace,
+    };
+}
+
 /// A block of the source with one style and number format.
+#[derive(Debug, Clone)]
 struct Block {
     range: CellRange,
     style: CellStyle,
@@ -207,6 +281,25 @@ impl Book {
         done
     }
 
+    /// The formats of `source`, to paint later: styles, number formats,
+    /// the merged cells inside it and conditional formats.
+    pub fn copied_formats(&self, sheet: SheetId, source: CellRange) -> CopiedFormats {
+        let merges = self.merges(sheet).iter();
+        let rules = self.conditional_rules(sheet).iter();
+        CopiedFormats {
+            source,
+            blocks: self.format_blocks(sheet, source),
+            merges: merges
+                .filter(|m| source.intersection(m) == Some(**m))
+                .copied()
+                .collect(),
+            rules: rules
+                .filter(|r| r.ranges.iter().any(|r| r.intersection(&source).is_some()))
+                .cloned()
+                .collect(),
+        }
+    }
+
     /// Paints the formats of `source` on sheet `from` over `dest` on
     /// sheet `to` (see [`painted_range`]): styles, number formats, merged
     /// cells and conditional formats, replacing those `dest` had. Refused,
@@ -218,54 +311,77 @@ impl Book {
         to: SheetId,
         dest: CellRange,
     ) -> Result<(), MergeError> {
-        if !self.contains_sheet(from) || !self.contains_sheet(to) {
+        if !self.contains_sheet(from) {
             return Err(MergeError::NoSuchSheet);
-        }
-        let encloses =
-            |outer: &CellRange, inner: &CellRange| outer.intersection(inner) == Some(*inner);
-        let mut merges: Vec<CellRange> = Vec::new();
-        for m in self.merges(to) {
-            match dest.intersection(m) {
-                None => merges.push(*m),
-                Some(_) if encloses(&dest, m) => {}
-                Some(_) => return Err(MergeError::PartOfMerge),
-            }
         }
         // Read everything of the source before anything is written: the
         // two may overlap.
-        let blocks = self.format_blocks(from, source);
-        let source_merges: Vec<CellRange> = self
-            .merges(from)
-            .iter()
-            .filter(|m| encloses(&source, m))
-            .copied()
-            .collect();
-        self.set_style(to, dest, StylePatch::clear());
+        let copied = self.copied_formats(from, source);
+        self.paint_copied(&copied, to, dest, PaintOptions::ALL)
+    }
+
+    /// Paints formats copied before over `dest` on sheet `to`, as
+    /// [`Book::paint_formats`] does.
+    pub fn paint_copied(
+        &mut self,
+        copied: &CopiedFormats,
+        to: SheetId,
+        dest: CellRange,
+        options: PaintOptions,
+    ) -> Result<(), MergeError> {
+        if !self.contains_sheet(to) {
+            return Err(MergeError::NoSuchSheet);
+        }
+        let source = copied.source;
+        let mut merges: Vec<CellRange> = Vec::new();
+        if options.merges {
+            for m in self.merges(to) {
+                match dest.intersection(m) {
+                    None => merges.push(*m),
+                    Some(part) if part == *m => {}
+                    Some(_) => return Err(MergeError::PartOfMerge),
+                }
+            }
+        }
+        let patch = |mut patch: StylePatch| {
+            if !options.borders {
+                patch = patch.without_borders();
+            }
+            patch
+        };
+        if options.styles {
+            self.set_style(to, dest, patch(StylePatch::clear()));
+        }
         self.set_format(to, dest, NumberFormat::general());
-        for block in blocks {
+        for block in &copied.blocks {
             let plain = block.style.is_default();
             for range in images(source, dest, block.range) {
-                if !plain {
-                    self.set_style(to, range, StylePatch::from_style(block.style));
+                if options.styles && !plain {
+                    self.set_style(to, range, patch(StylePatch::from_style(block.style)));
                 }
                 if let Some(format) = &block.format {
                     self.set_format(to, range, format.clone());
                 }
             }
         }
-        for m in source_merges {
-            for image in pieces(source, dest, m, false) {
-                // A merged cell cut off by the edge is left out.
-                if image.rows() == m.rows() && image.cols() == m.cols() {
-                    merges.push(image);
+        if options.merges {
+            for m in &copied.merges {
+                for image in pieces(source, dest, *m, false) {
+                    // A merged cell cut off by the edge is left out.
+                    if image.rows() == m.rows() && image.cols() == m.cols() {
+                        merges.push(image);
+                    }
                 }
             }
+            merges.sort_by_key(|m| (m.start.row, m.start.col));
+            if merges != self.merges(to) {
+                self.set_merges(to, merges);
+            }
         }
-        merges.sort_by_key(|m| (m.start.row, m.start.col));
-        if merges != self.merges(to) {
-            self.set_merges(to, merges);
+        if options.conditional != PaintConditional::Leave {
+            let keep = options.conditional == PaintConditional::Merge;
+            self.place_conditional_rules(&copied.rules, source, to, dest, keep);
         }
-        self.copy_conditional_rules(from, source, to, dest);
         Ok(())
     }
 }

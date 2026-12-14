@@ -49,6 +49,15 @@ impl CellRef {
         )
     }
 
+    /// The cell with rows and columns changed over round `origin`, which
+    /// stays. May lie past the sheet's last column.
+    pub fn transposed(self, origin: Self) -> Self {
+        Self::new(
+            origin.row + (self.col - origin.col),
+            origin.col + (self.row - origin.row),
+        )
+    }
+
     /// The neighbouring cell in `dir`, or `None` at the sheet edge.
     pub fn step(self, dir: Direction) -> Option<Self> {
         let (dr, dc) = dir.delta();

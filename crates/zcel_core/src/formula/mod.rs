@@ -36,7 +36,7 @@ pub use parse::{
     map_external_books, move_references, move_series_references, optional_params_from_file,
     params_to_file, parse, parse_spanned, parse_with, quote_sheet_name, relative_offsets,
     rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
-    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
+    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};

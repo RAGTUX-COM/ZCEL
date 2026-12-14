@@ -122,8 +122,8 @@ impl FunctionInfo {
         let mut names: Vec<String> = Vec::new();
         let mut last: Vec<String> = Vec::new();
         let mut more = false;
-        for arg in self.arg_list() {
-            let arg = arg.trim_matches(['[', ']', ',']);
+        for arg in self.box_arguments() {
+            let arg = bare(&arg);
             if arg == "…" {
                 more = true;
             } else if more {
@@ -170,15 +170,59 @@ impl FunctionInfo {
 
     /// The kind of value box `index` takes.
     pub fn argument_kind(&self, index: usize) -> ArgumentKind {
-        let _ = index;
-        ArgumentKind::Any
+        let mut words = KINDS.split_whitespace();
+        let Some(kinds) = words.find(|w| *w == self.name).and_then(|_| words.next()) else {
+            return ArgumentKind::Any;
+        };
+        let letter = kinds.chars().nth(index).or_else(|| {
+            // Excel was asked for the first of the arguments that repeat.
+            let group = self.repeating()?;
+            let at = group.start + (index.checked_sub(group.start)?) % group.len();
+            kinds.chars().nth(at)
+        });
+        match letter {
+            Some('n') => ArgumentKind::Number,
+            Some('t') => ArgumentKind::Text,
+            Some('l') => ArgumentKind::Logical,
+            Some('r') => ArgumentKind::Reference,
+            Some('y') => ArgumentKind::Array,
+            _ => ArgumentKind::Any,
+        }
+    }
+
+    /// Which of the boxes are the first group of those that repeat.
+    fn repeating(&self) -> Option<Range<usize>> {
+        let args = self.box_arguments();
+        let more = args.iter().position(|a| a == "…")?;
+        let names: Vec<&str> = args[..more].iter().map(|a| bare(a)).collect();
+        let first = names.iter().position(|n| stem(n) != *n)?;
+        let ones = names[first..].iter().filter(|n| n.ends_with('1')).count();
+        (ones > 0).then(|| first..first + ones)
+    }
+
+    /// The arguments, one to a box: a LAMBDA to be given is one argument,
+    /// which Excel calls Function.
+    fn box_arguments(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut open = false;
+        for arg in self.arg_list() {
+            if open {
+                open = !arg.contains(')');
+            } else if arg.starts_with("lambda(") {
+                out.push("function".to_owned());
+                open = !arg.contains(')');
+            } else {
+                out.push(arg.to_owned());
+            }
+        }
+        out
     }
 
     /// Whether the argument in box `index` must be given.
     pub fn argument_required(&self, index: usize) -> bool {
-        self.arg_list()
+        self.box_arguments()
             .get(index)
-            .is_some_and(|a| !a.starts_with('[') && *a != "…")
+            .is_some_and(|a| !a.starts_with('[') && a != "…")
     }
 }
 
@@ -191,6 +235,7 @@ pub enum ArgumentKind {
     Text,
     Logical,
     Reference,
+    Array,
 }
 
 impl ArgumentKind {
@@ -202,6 +247,7 @@ impl ArgumentKind {
             Self::Text => "text",
             Self::Logical => "logical",
             Self::Reference => "reference",
+            Self::Array => "array",
         }
     }
 
@@ -213,12 +259,78 @@ impl ArgumentKind {
             Self::Text => "Text, a formula that gives it, or the cells that hold it.",
             Self::Logical => "TRUE or FALSE, or a condition that gives one of them.",
             Self::Reference => "The cells to work on, or a name for them.",
+            Self::Array => "Cells, or a formula or list that gives several values.",
         }
     }
 }
 
 /// How many arguments a function takes at most.
 const MAX_ARGS: usize = 255;
+
+/// The kind of value each function's arguments take, where any is not
+/// `a`ny: `n`umber, `t`ext, `l`ogical, `r`eference or arra`y`. These are
+/// the words Excel's Function Arguments showed beside the empty boxes of
+/// each function. It shows five boxes at once, so a sixth argument on, and
+/// the functions it first asks the form of (AGGREGATE, INDEX, LOOKUP), are
+/// given by what the argument is.
+const KINDS: &str = "\
+    ABS n  ACOS n  ACOSH n  ACOT n  ACOTH n  ADDRESS nnnlt  AGGREGATE nnr  AND ll  ARABIC t \
+    AREAS r  ARRAYTOTEXT yn  ASIN n  ASINH n  ATAN n  ATAN2 nn  ATANH n  AVEDEV nn \
+    AVERAGE nn  AVERAGEA nn  AVERAGEIF rar  AVERAGEIFS rr  BAHTTEXT n  BASE nnn \
+    BETA.DIST nnnlnn  BETA.INV nnnnn  BETADIST nnnnn  BETAINV nnnnn  BINOM.DIST nnnl \
+    BINOM.DIST.RANGE nnnn  BINOM.INV nnn  BINOMDIST nnnl  BITAND nn  BITLSHIFT nn  BITOR nn \
+    BITRSHIFT nn  BITXOR nn  BYCOL ra  BYROW ra  CEILING nn  CEILING.MATH nnn  CELL tr \
+    CHAR n  CHIDIST nn  CHIINV nn  CHISQ.DIST nnl  CHISQ.DIST.RT nn  CHISQ.INV nn \
+    CHISQ.INV.RT nn  CHISQ.TEST yy  CHITEST yy  CHOOSE naa  CHOOSECOLS rnn  CHOOSEROWS rnn \
+    CLEAN t  CODE t  COLUMN r  COLUMNS r  COMBIN nn  COMBINA nn  CONCAT tt  CONCATENATE tt \
+    CONFIDENCE nnn  CONFIDENCE.NORM nnn  CONFIDENCE.T nnn  CORREL yy  COS n  COSH n  COT n \
+    COTH n  COUNT nn  COUNTA nn  COUNTBLANK r  COUNTIF ra  COUNTIFS ra  COVAR yy \
+    COVARIANCE.P yy  COVARIANCE.S yy  CRITBINOM nnn  CSC n  CSCH n  DATE nnn  DATEVALUE n \
+    DAVERAGE rnt  DAY n  DAYS nn  DAYS360 nnl  DB nnnnn  DCOUNT rnt  DCOUNTA rnt  DDB nnnnn \
+    DECIMAL tn  DEGREES n  DEVSQ nn  DGET rnt  DMAX rnt  DMIN rnt  DOLLAR nn  DPRODUCT rnt \
+    DROP rnn  DSTDEV rnt  DSTDEVP rnt  DSUM rnt  DVAR rnt  DVARP rnt  ENCODEURL t  EVEN n \
+    EXACT tt  EXP n  EXPAND ynna  EXPON.DIST nnl  EXPONDIST nnl  F.DIST nnnl  F.DIST.RT nnn \
+    F.INV nnn  F.INV.RT nnn  F.TEST yy  FACT n  FDIST nnn  FILTER rra  FILTERXML tt \
+    FIND ttn  FINV nnn  FISHER n  FISHERINV n  FIXED nnl  FLOOR nn  FLOOR.MATH nnn \
+    FORECAST nyy  FORECAST.LINEAR nyy  FORMULATEXT r  FREQUENCY rr  FTEST yy  FV nnnnn \
+    GAMMA n  GAMMA.DIST nnnl  GAMMA.INV nnn  GAMMADIST nnnl  GAMMAINV nnn  GAMMALN n \
+    GAMMALN.PRECISE n  GAUSS n  GEOMEAN nn  GETPIVOTDATA tt  GROUPBY ryynnnrn  GROWTH rrrl \
+    HARMEAN nn  HLOOKUP annl  HOUR n  HSTACK rr  HYPERLINK ta  HYPGEOM.DIST nnnnl \
+    HYPGEOMDIST nnnn  IF laa  IFS la  INDEX rnnn  INDIRECT tl  INFO t  INT n  INTERCEPT yy \
+    IPMT nnnnnn  IRR rn  ISFORMULA r  ISOWEEKNUM n  ISPMT nnnn  KURT nn  LARGE nn  LEFT tn \
+    LEN t  LINEST rrll  LN n  LOG nn  LOG10 n  LOGEST rrll  LOGINV nnn  LOGNORM.DIST nnnl \
+    LOGNORM.INV nnn  LOGNORMDIST nnn  LOOKUP arr  LOWER t  MAKEARRAY nna  MAP ra  MATCH ann \
+    MAX nn  MAXA nn  MAXIFS rr  MDETERM y  MEDIAN nn  MID tnn  MIN nn  MINA nn  MINIFS rr \
+    MINUTE n  MINVERSE y  MIRR rnn  MMULT yy  MOD nn  MODE yy  MODE.MULT yy  MODE.SNGL yy \
+    MONTH n  MUNIT n  NEGBINOM.DIST nnnl  NEGBINOMDIST nnn  NETWORKDAYS.INTL aana \
+    NORM.DIST nnnl  NORM.INV nnn  NORM.S.DIST nl  NORM.S.INV n  NORMDIST nnnl  NORMINV nnn \
+    NORMSDIST n  NORMSINV n  NOT l  NPER nnnnn  NPV nnn  NUMBERVALUE ttt  ODD n \
+    OFFSET rnnnn  OR ll  PDURATION nnn  PEARSON yy  PERCENTILE nn  PERCENTILE.EXC nn \
+    PERCENTILE.INC nn  PERCENTOF nn  PERCENTRANK nnn  PERCENTRANK.EXC nnn \
+    PERCENTRANK.INC nnn  PERMUT nn  PERMUTATIONA nn  PHI n  PIVOTBY rryynnnnnrn  PMT nnnnn \
+    POISSON nnl  POISSON.DIST nnl  POWER nn  PPMT nnnnnn  PROB yynn  PRODUCT nn  PROPER t \
+    PV nnnnn  QUARTILE nn  QUARTILE.EXC nn  QUARTILE.INC nn  RADIANS n  RANDARRAY nnnnl \
+    RANK nrl  RANK.AVG nrl  RANK.EQ nrl  RATE nnnnnn  REDUCE ara  REGEXEXTRACT ttnn \
+    REGEXREPLACE tttnn  REGEXTEST ttn  REPLACE tnnt  REPT tn  RIGHT tn  ROMAN nn  ROUND nn \
+    ROUNDDOWN nn  ROUNDUP nn  ROW r  ROWS r  RRI nnn  RSQ yy  SCAN ara  SEARCH ttn  SEC n \
+    SECH n  SECOND n  SEQUENCE nnnn  SHEET t  SHEETS r  SIGN n  SIN n  SINH n  SKEW nn \
+    SKEW.P nn  SLN nnn  SLOPE yy  SMALL nn  SORT yyyl  SORTBY yy  SQRT n  STANDARDIZE nnn \
+    STDEV nn  STDEV.P nn  STDEV.S nn  STDEVA nn  STDEVP nn  STDEVPA nn  STEYX yy \
+    SUBSTITUTE tttt  SUBTOTAL nr  SUM nn  SUMIF rar  SUMIFS rr  SUMPRODUCT yyy  SUMSQ nn \
+    SUMX2MY2 yy  SUMX2PY2 yy  SUMXMY2 yy  SYD nnnn  T.DIST nnl  T.DIST.2T nn  T.DIST.RT nn \
+    T.INV nn  T.INV.2T nn  T.TEST yynn  TAKE rnn  TAN n  TANH n  TDIST nnn  TEXT at \
+    TEXTAFTER ttnnn  TEXTBEFORE ttnnn  TEXTJOIN tlt  TEXTSPLIT tttln  TIME nnn  TIMEVALUE n \
+    TINV nn  TOCOL rnl  TOROW rnl  TREND rrrl  TRIM t  TRIMMEAN nn  TRIMRANGE rnn  TRUNC nn \
+    TTEST yynn  UNICHAR n  UNICODE t  UNIQUE yll  UPPER t  VALUETOTEXT an  VAR nn  VAR.P nn \
+    VAR.S nn  VARA nn  VARP nn  VARPA nn  VDB nnnnnnl  VLOOKUP annl  VSTACK rr  WEEKDAY nn \
+    WEIBULL nnnl  WEIBULL.DIST nnnl  WORKDAY.INTL aana  WRAPCOLS yna  WRAPROWS yna \
+    XLOOKUP arrann  XMATCH arnn  XOR ll  YEAR n  Z.TEST nnn  ZTEST nnn \
+";
+
+/// An argument's name without what marks it as optional.
+fn bare(arg: &str) -> &str {
+    arg.trim_matches(['[', ']', ','])
+}
 
 fn capitalised(name: &str) -> String {
     let mut chars = name.chars();
@@ -287,6 +399,43 @@ mod tests {
             unique.dedup();
             assert_eq!(unique.len(), names.len(), "{}: {names:?}", f.name);
         }
+    }
+
+    /// The words beside the empty boxes of Excel's dialog.
+    #[test]
+    fn arguments_take_the_kinds_excels_dialog_says() {
+        let kinds = |name: &str, n: usize| {
+            let f = function_info(name).unwrap();
+            (0..n)
+                .map(|i| f.argument_kind(i).word())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(kinds("IF", 3), "logical any any");
+        assert_eq!(kinds("VLOOKUP", 4), "any number number logical");
+        assert_eq!(kinds("LEFT", 2), "text number");
+        assert_eq!(kinds("SUBTOTAL", 4), "number reference reference reference");
+        assert_eq!(kinds("SUM", 30), ["number"; 30].join(" "));
+        assert_eq!(kinds("SUMPRODUCT", 4), "array array array array");
+        assert_eq!(kinds("TEXTJOIN", 5), "text logical text text text");
+        assert_eq!(kinds("COUNTIFS", 4), "reference any reference any");
+        assert_eq!(kinds("IFS", 4), "logical any logical any");
+        // Every function in the table is one zcel has, with no more kinds
+        // than it has arguments.
+        let words: Vec<&str> = KINDS.split_whitespace().collect();
+        for pair in words.chunks(2) {
+            let f = function_info(pair[0]).unwrap_or_else(|| panic!("no {}", pair[0]));
+            let boxes = f.argument_boxes(pair[1].len()).len();
+            assert!(pair[1].len() <= boxes, "{}", pair[0]);
+        }
+    }
+
+    #[test]
+    fn a_lambda_to_be_given_has_one_box() {
+        let boxes = |name: &str| function_info(name).unwrap().argument_boxes(1);
+        assert_eq!(boxes("REDUCE"), ["Initial_value", "Array", "Function"]);
+        assert_eq!(boxes("MAKEARRAY"), ["Rows", "Columns", "Function"]);
+        assert_eq!(boxes("BYROW"), ["Array", "Function"]);
     }
 
     #[test]

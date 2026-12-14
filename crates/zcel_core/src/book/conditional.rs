@@ -425,8 +425,22 @@ impl Book {
         to: SheetId,
         dest: CellRange,
     ) -> bool {
+        let rules = self.conditional_rules(from).to_vec();
+        self.place_conditional_rules(&rules, source, to, dest, false)
+    }
+
+    /// [`Self::copy_conditional_rules`] for `rules` read from their sheet
+    /// before. With `keep`, those `dest` had stay, under the copies.
+    pub(crate) fn place_conditional_rules(
+        &mut self,
+        rules: &[ConditionalRule],
+        source: CellRange,
+        to: SheetId,
+        dest: CellRange,
+        keep: bool,
+    ) -> bool {
         let mut copies = Vec::new();
-        for rule in self.conditional_rules(from) {
+        for rule in rules {
             if rule.pivot.is_some() {
                 continue;
             }
@@ -459,7 +473,7 @@ impl Book {
             copy.ranges = ranges;
             copies.push(copy);
         }
-        let cleared = self.clear_conditional_rules(to, Some(dest));
+        let cleared = !keep && self.clear_conditional_rules(to, Some(dest));
         let Some(grid) = self.grid_mut(to) else {
             return cleared;
         };
@@ -836,6 +850,29 @@ fn shifted(text: &str, from: CellRef, to: CellRef) -> String {
     } else {
         formula::shift_references(text, dr, dc)
     }
+}
+
+/// The part of `rule` inside `source` with its cells turned round the
+/// source's corner, rows for columns, its formulas reading what they did
+/// from its first cell, as Excel's transposed paste brings it.
+pub(crate) fn transposed_rule(
+    rule: &ConditionalRule,
+    source: CellRange,
+) -> Option<ConditionalRule> {
+    let parts: Vec<CellRange> = rule
+        .ranges
+        .iter()
+        .filter_map(|r| r.intersection(&source))
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let mut turned = rule.clone();
+    let corner = anchor_of(&parts);
+    rebase(&mut turned, rule.anchor(), corner);
+    rebase(&mut turned, corner, corner.transposed(source.start));
+    turned.ranges = parts.iter().map(|r| r.transposed(source.start)).collect();
+    Some(turned)
 }
 
 /// Rewrites a rule's formulas, written for `from`, for `to`.

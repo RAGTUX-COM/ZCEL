@@ -5675,9 +5675,7 @@ Names groups runs; none is shown disabled.
   offers no custom cursors); cells selected with the keyboard are not
   painted (Excel paints on Shift+arrows then Enter); whether Excel's
   painter carries data validation was not established (zcel carries
-  none); Paste Special's Formats still pastes by the older rules of
-  `state/clipboard.rs` and should move to `Book::paint_formats` with
-  the rest of Paste Special.
+  none).
 - **M** Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
   (Top, Middle and Bottom Align, Orientation, indents, Accounting and
@@ -5754,10 +5752,21 @@ Names groups runs; none is shown disabled.
   several areas can be selected; Objects; Precedents and Dependents,
   which wait for the calculation lane's search; Select Objects and the
   Selection Pane.
-- **M** Paste Special's rest: Paste Link, Comments and Notes, All Except
+- **M** ~~Paste Special's rest: Paste Link, Comments and Notes, All Except
   Borders, All Using Source Theme, Picture and Linked Picture, and Copy
   as Picture. Done when Excel's pastes of the same copies, by
-  `PasteSpecial`, give the same cells.
+  `PasteSpecial`, give the same cells.~~ Done 2026-12-14 but for the
+  pictures: every choice of the dialog works, and Paste Link. A paste
+  puts its formats on as the Format Painter does
+  (`Book::copied_formats` and `Book::paint_copied` in
+  `zcel_core/src/paint.rs`), so Paste now brings conditional formats and
+  the formats of blank cells. `state/clipboard.rs` holds what
+  `Range.PasteSpecial` gave for each kind, each operation on each kind of
+  cell, and the formulas of Paste Link; `transpose_references` what
+  Transpose made of fifteen references. Left: Copy as Picture, Picture
+  and Linked Picture, which need a picture of cells; links to another
+  window's workbook; a cut leaves its formats and conditional formats
+  behind.
 - **M** Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
   when Excel's sorts with those keys give the same rows or columns.

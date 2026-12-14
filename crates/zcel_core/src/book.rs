@@ -67,6 +67,7 @@ mod views;
 pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
 pub use arguments::ArgumentValue;
 pub use calc::CalcSettings;
+pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{

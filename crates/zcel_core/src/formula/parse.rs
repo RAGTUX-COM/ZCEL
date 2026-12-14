@@ -654,6 +654,60 @@ impl RangeText {
         self.map(|e| e.shifted(rows, cols))
     }
 
+    /// See [`transpose_references`].
+    fn transposed(self, from: CellRef, to: CellRef) -> Option<Self> {
+        // Whole lines are the cells at their ends.
+        let cell = |e: EndText, last: bool| match e {
+            EndText::Cell(r) => r,
+            EndText::Col { col, abs } => RefText {
+                at: CellRef::new(if last { MAX_ROWS - 1 } else { 0 }, col),
+                col_abs: abs,
+                row_abs: true,
+            },
+            EndText::Row { row, abs } => RefText {
+                at: CellRef::new(row, if last { MAX_COLS - 1 } else { 0 }),
+                col_abs: true,
+                row_abs: abs,
+            },
+        };
+        let first = cell(self.first, false);
+        let second = self.second.map(|e| cell(e, true));
+        let lines = !matches!(self.first, EndText::Cell(_));
+        let stays = match second {
+            None => first.col_abs || first.row_abs,
+            Some(_) if lines => !self.is_relative(),
+            Some(second) => first.row_abs && second.row_abs,
+        };
+        if stays {
+            return Some(self);
+        }
+        let turn = |r: RefText| {
+            let row = i64::from(to.row) + i64::from(r.at.col) - i64::from(from.col);
+            let col = i64::from(to.col) + i64::from(r.at.row) - i64::from(from.row);
+            // The sheet's far edge stays its far edge.
+            let row = match lines && r.at.col == MAX_COLS - 1 {
+                true => MAX_ROWS - 1,
+                false => u32::try_from(row).ok().filter(|v| *v < MAX_ROWS)?,
+            };
+            let col = match lines && r.at.row == MAX_ROWS - 1 {
+                true => MAX_COLS - 1,
+                false => u32::try_from(col).ok().filter(|v| *v < MAX_COLS)?,
+            };
+            Some(EndText::Cell(RefText {
+                at: CellRef::new(row, col),
+                col_abs: r.row_abs,
+                row_abs: r.col_abs,
+            }))
+        };
+        Some(Self {
+            first: turn(first)?,
+            second: match second {
+                Some(second) => Some(turn(second)?),
+                None => None,
+            },
+        })
+    }
+
     /// Moves the relative parts by `(rows, cols)` round the sheet's edges.
     fn shifted_wrapping(self, rows: i64, cols: i64) -> Self {
         self.map(|e| Some(e.shifted_wrapping(rows, cols)))
@@ -1282,6 +1336,34 @@ pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
         // A range shifts as a whole: if either end leaves the sheet, so does it.
         let text = reference
             .shifted(rows, cols)
+            .map_or_else(|| CellError::Ref.to_string(), |r| r.to_string());
+        out.push_str(&src[copied..tokens[i].1]);
+        out.push_str(&text);
+        copied = tokens[last].2;
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Rewrites formula text (without its `=`) for a copy from `from` to `to`
+/// with rows and columns changed over, as Excel's Paste Special >
+/// Transpose does: a reference so many rows down is that many columns
+/// across, and the other way round. In a range the `$` markers turn too.
+/// A single cell with a `$`, and a range whose rows are both `$`, stay as
+/// they are, as in Excel.
+pub fn transpose_references(src: &str, from: CellRef, to: CellRef) -> String {
+    let tokens = rewrite_tokens(src);
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((reference, last)) = RangeText::at(&tokens, i) else {
+            i += 1;
+            continue;
+        };
+        let text = reference
+            .transposed(from, to)
             .map_or_else(|| CellError::Ref.to_string(), |r| r.to_string());
         out.push_str(&src[copied..tokens[i].1]);
         out.push_str(&text);
@@ -3047,5 +3129,31 @@ mod tests {
             spill_refs_from_file("ANCHORARRAY(A1)+anchorarray(Data!B2)"),
             "A1#+Data!B2#"
         );
+    }
+
+    /// What Excel's Paste Special > Transpose gave for a formula in C4 of
+    /// B2:D4 pasted at H12, where it lands in J13.
+    #[test]
+    fn transposed_references_turn_as_excels_do() {
+        let at = |s: &str| s.parse::<CellRef>().unwrap();
+        for (src, expected) in [
+            ("$A3", "$A3"),
+            ("C$1", "C$1"),
+            ("$A$1", "$A$1"),
+            ("D1:F2", "G14:H16"),
+            ("SUM($A1:$B2)", "SUM(G$11:H$12)"),
+            ("SUM(D$1:E$2)", "SUM(D$1:E$2)"),
+            ("SUM($D$1:$E$2)", "SUM($D$1:$E$2)"),
+            ("SUM($A2:C2)", "SUM(H$11:H13)"),
+            ("SUM(A1:$C$3)", "SUM(G11:$I$13)"),
+            ("SUM(A:A)", "SUM($G11:$XFD11)"),
+            ("SUM(5:6)", "SUM(K$11:L$1048576)"),
+            ("SUM($A:$A)", "SUM($A:$A)"),
+            ("Sheet1!E2", "Sheet1!H15"),
+            ("SUM(A1,E5)", "SUM(G11,K15)"),
+            ("B9+C2048", "O12+BZZ13"),
+        ] {
+            assert_eq!(transpose_references(src, at("C4"), at("J13")), expected);
+        }
     }
 }
