@@ -21,6 +21,7 @@ mod table_edit;
 mod table_presets;
 mod table_styles;
 mod tables;
+mod trace;
 pub use styles::StyleEdit;
 
 mod calc;

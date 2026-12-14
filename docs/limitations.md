@@ -99,6 +99,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **Precedents and dependents** are in the engine without the arrows.
+  A table named without brackets (`=ROWS(Sales)`) is not understood by
+  formulas at all yet, so it has no precedents either. References to
+  other workbooks are not listed.
 - **Goal Seek** is in the engine without a command. Of 60 searches
   checked against Excel under 20 pairs of limits each, 52 end on
   Excel's value to 13 digits. In the others zcel's steps part from

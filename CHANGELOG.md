@@ -67,6 +67,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Precedents and dependents (engine): the cells a formula reads and
+  the formulas that read a cell, directly or level by level, across
+  sheets, names, tables and spilled arrays, as Excel's Trace
+  Precedents and Trace Dependents find them. No command draws them
+  yet.
 - Goal Seek's search (engine): the value of one cell for which a
   formula reaches a target, found as Excel finds it, with the
   workbook's maximum iterations and maximum change. Checked against

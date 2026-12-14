@@ -331,3 +331,203 @@ fn goal_seek_matches_excel() {
         "{found} {failed} {refused} {other_path}"
     );
 }
+
+/// `Sheet1!A1:B2`, `Sheet1!E:E` or `Sheet1!20:20` as a sheet and a range.
+fn area_of(book: &Book, text: &str) -> (SheetId, CellRange) {
+    let (sheet, range) = text.split_once('!').expect("sheet!range");
+    let sheet = book.sheet_by_name(sheet).unwrap();
+    let (a, b) = range.split_once(':').unwrap_or((range, range));
+    let whole_columns = a.bytes().all(|c| c.is_ascii_alphabetic());
+    let whole_rows = a.bytes().all(|c| c.is_ascii_digit());
+    let range = if whole_columns {
+        let col = |s: &str| format!("{s}1").parse::<CellRef>().unwrap().col;
+        CellRange::columns(col(a), col(b))
+    } else if whole_rows {
+        let row = |s: &str| s.parse::<u32>().unwrap() - 1;
+        CellRange::rows_span(row(a), row(b))
+    } else {
+        range_of(range)
+    };
+    (sheet, range)
+}
+
+/// What is left of `range` outside `other`, as up to four ranges.
+fn outside(range: CellRange, other: CellRange) -> Vec<CellRange> {
+    let Some(shared) = range.intersection(&other) else {
+        return vec![range];
+    };
+    let mut out = Vec::new();
+    let (s, e) = (range.start, range.end);
+    if shared.start.row > s.row {
+        out.push(CellRange::new(s, CellRef::new(shared.start.row - 1, e.col)));
+    }
+    if shared.end.row < e.row {
+        out.push(CellRange::new(CellRef::new(shared.end.row + 1, s.col), e));
+    }
+    if shared.start.col > s.col {
+        out.push(CellRange::new(
+            CellRef::new(shared.start.row, s.col),
+            CellRef::new(shared.end.row, shared.start.col - 1),
+        ));
+    }
+    if shared.end.col < e.col {
+        out.push(CellRange::new(
+            CellRef::new(shared.start.row, shared.end.col + 1),
+            CellRef::new(shared.end.row, e.col),
+        ));
+    }
+    out
+}
+
+/// Whether the areas of `a` all lie within those of `b`.
+fn within(a: &[(SheetId, CellRange)], b: &[(SheetId, CellRange)]) -> bool {
+    a.iter().all(|(sheet, range)| {
+        let mut left = vec![*range];
+        for (_, other) in b.iter().filter(|(s, _)| s == sheet) {
+            left = left.into_iter().flat_map(|r| outside(r, *other)).collect();
+        }
+        left.is_empty()
+    })
+}
+
+fn same_cells(a: &[(SheetId, CellRange)], b: &[(SheetId, CellRange)]) -> bool {
+    within(a, b) && within(b, a)
+}
+
+fn show_areas(book: &Book, areas: &[(SheetId, CellRange)]) -> String {
+    let words: Vec<String> = areas
+        .iter()
+        .map(|(s, r)| format!("{}!{r}", book.sheet_name(*s)))
+        .collect();
+    words.join(" ")
+}
+
+/// Every level of `levels` that lies on `sheet`, reached without leaving
+/// it: what Excel's `Range.Precedents` and `Range.Dependents` list.
+fn on_own_sheet(
+    sheet: SheetId,
+    start: CellRef,
+    direct: &dyn Fn(CellRef) -> Vec<(SheetId, CellRange)>,
+    cells_in: &dyn Fn(CellRange) -> Vec<CellRef>,
+) -> Vec<(SheetId, CellRange)> {
+    let mut all: Vec<(SheetId, CellRange)> = Vec::new();
+    let mut seen = vec![start];
+    let mut todo = vec![start];
+    while let Some(cell) = todo.pop() {
+        for (on, range) in direct(cell) {
+            if on != sheet {
+                continue;
+            }
+            if !all.contains(&(on, range)) {
+                all.push((on, range));
+            }
+            for next in cells_in(range) {
+                if !seen.contains(&next) {
+                    seen.push(next);
+                    todo.push(next);
+                }
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn precedents_and_dependents_match_excel() {
+    let text = oracle("precedents.txt");
+    let mut book = Book::new();
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let fields: Vec<&str> = line.split('\t').collect();
+        match fields[0] {
+            "sheet" => {
+                book.add_sheet(Some(fields[1]), None).unwrap();
+            }
+            "set" => {
+                let (sheet, range) = place(&book, fields[1]);
+                book.set_input(sheet, range.start, fields[2]).unwrap();
+            }
+            "name" => {
+                book.define_name(fields[1], None, fields[2]).unwrap();
+            }
+            "list" => {
+                let (sheet, range) = place(&book, fields[1]);
+                let columns = (range.start.col..=range.end.col)
+                    .map(|col| zcel_core::TableColumn {
+                        name: book
+                            .get(sheet, CellRef::new(range.start.row, col))
+                            .map(ToString::to_string)
+                            .unwrap_or_default(),
+                        ..Default::default()
+                    })
+                    .collect();
+                book.add_table(zcel_core::Table::new(sheet, fields[2], range, columns))
+                    .unwrap();
+            }
+            kind => {
+                let (sheet, range) = place(&book, fields[1]);
+                let at = range.start;
+                let excel: Vec<(SheetId, CellRange)> = fields
+                    .get(2)
+                    .copied()
+                    .unwrap_or("")
+                    .split(' ')
+                    .filter(|w| !w.is_empty())
+                    .map(|w| area_of(&book, w))
+                    .collect();
+                let formulas_in = |range: CellRange| -> Vec<CellRef> {
+                    let Some(used) = book.used_range(sheet) else {
+                        return Vec::new();
+                    };
+                    let Some(shared) = range.intersection(&used) else {
+                        return Vec::new();
+                    };
+                    let mut cells = Vec::new();
+                    for row in shared.start.row..=shared.end.row {
+                        for col in shared.start.col..=shared.end.col {
+                            cells.push(CellRef::new(row, col));
+                        }
+                    }
+                    cells
+                };
+                let zcel = match kind {
+                    "direct-precedents" => book.direct_precedents(sheet, at),
+                    "direct-dependents" => book.direct_dependents(sheet, at),
+                    "precedents" => on_own_sheet(
+                        sheet,
+                        at,
+                        &|c| book.direct_precedents(sheet, c),
+                        &formulas_in,
+                    ),
+                    "dependents" => on_own_sheet(
+                        sheet,
+                        at,
+                        &|c| book.direct_dependents(sheet, c),
+                        &formulas_in,
+                    ),
+                    other => panic!("unknown line {other}"),
+                };
+                compared += 1;
+                if !same_cells(&excel, &zcel) {
+                    wrong.push(format!(
+                        "{kind} of {}: Excel [{}], zcel [{}]",
+                        fields[1],
+                        show_areas(&book, &excel),
+                        show_areas(&book, &zcel)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared} differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert!(compared >= 400, "only {compared} compared");
+}

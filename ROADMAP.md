@@ -5070,11 +5070,27 @@ need has its API in `zcel_core`, tested without a window.
   named in the test zcel takes another path to an answer within the
   maximum change (or to none, as Excel). Left: the dialog and its
   status box (0.4-F); those eight paths.
-- **S** Direct precedents and dependents of a cell: the cells, ranges,
+- **S** ~~Direct precedents and dependents of a cell: the cells, ranges,
   names and other sheets' cells a formula reads, and the formulas that
   read a cell, level by level, as the arrows of 0.4-F draw them. Done
   when they agree with Excel's `Range.DirectPrecedents` and
-  `DirectDependents` over the corpus.
+  `DirectDependents` over the corpus.~~
+  Done 2026-12-14 in the engine: `book/trace.rs` has
+  `Book::direct_precedents`, `direct_dependents`, `precedent_levels`
+  and `dependent_levels`, queries that change nothing: cells and
+  ranges on any sheet, runs of sheets, names (what the definition
+  reads), structured references (the cells covered now), spilled
+  arrays (`A1#`, and a cell an array spills into answers for the
+  array's formula), intersections, and only the written references of
+  OFFSET, INDEX and INDIRECT, as Excel. Held by
+  `precedents_and_dependents_match_excel` (`tests/excel_calc.rs`): for
+  each of 103 cells of a workbook of three sheets, Excel's
+  `DirectPrecedents`, `Precedents`, `DirectDependents` and
+  `Dependents`, with the other sheets' cells read from the arrows
+  (`ShowPrecedents`, `NavigateArrow`), by
+  `tools/oracle/windows/make-precedents.ps1`. As Excel has it, a
+  spill reference to another sheet counts as its first cell alone.
+  Left: the arrows and Go To Special (0.4-F).
 - **M** Error-checking rules: the background rules of Excel's Options
   (formulas resulting in errors, numbers stored as text, inconsistent
   formulas and the rest), each switchable, run over the cells drawn, with `ignoredErrors` honoured.
