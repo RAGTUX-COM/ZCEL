@@ -4583,7 +4583,29 @@ within a pixel at 100%, in light and dark.
   drawn icons in place of the 25 stand-ins and for the commands zcel
   lacks, the last colours kept between runs, hover and pressed states
   compared with Excel by eye, 100% scale, macOS and Linux looked at,
-  and the File tab, which is F2's backstage.
+  and the File tab, which is F2's backstage. Reviewed 2026-12-14
+  (branch `f1/ribbon-review`): every enabled control of the seven tabs
+  pressed over UI Automation and its effect read back, and every
+  command and menu item of all 14 tabs run in a test
+  (`every_command_of_every_tab_runs_without_a_panic`, 268 in all): no
+  panic. Wrong and fixed: Borders' command half was enabled and did
+  nothing (it now runs the border last chosen, and reads disabled
+  before). The first frame drew within 160 KB of the end of the main
+  thread's 1 MB stack in a debug build; `Workbook::render` and the
+  ribbon's drawing were split into small functions (start 864 KB to
+  312 KB) and `build.rs` reserves 8 MB on Windows, as macOS and Linux
+  give; a test draws every tab, a dialog, the backstage, a task pane
+  and a folded popup on a 512 KB thread. The tab is fitted once per
+  tab and width and drawn from one frame (a debug frame at 2400 px from
+  about 25 ms to 15 ms). During an entry Clear, Find & Select, Format
+  and Switch Windows are enabled, as in Excel, with their menus
+  narrowed to what Excel keeps. Recommended Charts, the Charts
+  launcher and Change Chart Type open the Insert Chart dialog; Field
+  Settings on a value cell opens Value Field Settings. Left: Excel's
+  Bottom Border as Borders' first command; AutoSum, the Formulas
+  function library and Arrange All, which Excel also leaves enabled
+  during an entry; a Create Sparklines dialog for Sparklines with one
+  cell selected (zcel says what to select in the status bar).
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
@@ -4627,7 +4649,10 @@ within a pixel at 100%, in light and dark.
   `contextual_tabs_come_with_the_selection_and_leave_home_selected`.
   Left: inserting a picture through Excel's file dialog was not tried,
   so Picture Format after it is assumed; Excel's Shape Format tab
-  (zcel has no shapes).
+  (zcel has no shapes). Changed 2026-12-14: what Paste, Undo or Redo
+  brings back (a chart pasted, a cut chart's Undo, a table pasted)
+  no longer selects its tab, as Excel stays where it was; nor does
+  another sheet with more charts or sparklines.
 - **M** ~~KeyTips: Alt shows the access keys of tabs and then of commands,
   as `menu.rs` does for menus now.~~ Done 2026-12-14: Alt or F10 shows
   badges on File, the tabs and the title bar's Save, Undo and Redo (1,
@@ -4647,9 +4672,15 @@ within a pixel at 100%, in light and dark.
   free of the window. Looked at in a debug build at 175% on each of
   the 14 tabs in light and on Home in dark, and driven with real Alt
   presses (Alt, N; Alt+H, 1; Alt, H, F, F and a font's name).
-  Tests: `ribbon::keytips` and seven in `ribbon_view/tests.rs`. Left:
-  Excel's badges on the items of a menu opened by a KeyTip (zcel
-  underlines the menus' own letters, which are not Excel's keys);
+  Tests: `ribbon::keytips` and seven in `ribbon_view/tests.rs`.
+  Reviewed 2026-12-14: the badges go when another window takes the
+  keyboard (Alt+Tab, a click elsewhere) and when a dialog opens over
+  them, which before left them over it swallowing its letters; Alt
+  stays with Find and Replace while it has the keyboard; Alt+Enter,
+  Alt+Down and Alt+= keep their own meaning; the Home tab's menus
+  opened by a KeyTip carry Excel's letters, read from Excel over UI
+  Automation (`ribbon/letters.rs`; Alt, H, E, A is Clear All). Left:
+  Excel's letters for the other tabs' menus;
   the title bar's other badges (the search box, the file name);
   Excel's dark-theme badge was not looked at; most of what Excel
   leaves enabled during an entry beyond the clipboard and the fonts;
