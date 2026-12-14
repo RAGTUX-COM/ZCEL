@@ -268,6 +268,19 @@ pub use recovery::restore_all;
 
 pub const CONTEXT: &str = "Workbook";
 
+/// What the workbook's key context also says while the grid itself (or a
+/// menu over it) has the keyboard, with no entry open and no dialog: the
+/// keys of commands on cells (Excel's Group, Alt+Shift+Right) that
+/// elsewhere move a caret are bound to it.
+pub const GRID: &str = "grid";
+
+/// The grid has the keyboard (see [`GRID`]).
+pub const GRID_CONTEXT: &str = "Workbook && grid";
+
+/// Text is typed, in a cell, a field or a dialog: anything but
+/// [`GRID_CONTEXT`].
+pub const TEXT_CONTEXT: &str = "Workbook && !grid";
+
 /// The key most commands are bound with: Cmd on macOS, Ctrl elsewhere.
 /// Ctrl is not bound on macOS, where Ctrl+arrows belong to Mission
 /// Control and Ctrl+click is a right click.
@@ -2375,9 +2388,20 @@ impl Render for Workbook {
             self.state.scroll_by(1, 0);
             window.request_animation_frame();
         }
+        // The grid has the keyboard, or a menu opened over it, which runs
+        // a shortcut pressed (and names the keys of its commands).
+        let mut context = gpui::KeyContext::default();
+        context.add(CONTEXT);
+        let menus = self.menu.focus.as_ref();
+        if (self.focus.is_focused(window) || menus.is_some_and(|f| f.is_focused(window)))
+            && self.state.editor().is_none()
+            && !self.is_modal()
+        {
+            context.add(GRID);
+        }
         let root = div()
             .relative()
-            .key_context(CONTEXT)
+            .key_context(context)
             .track_focus(&self.focus)
             .size_full()
             .flex()
@@ -2781,8 +2805,10 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("shift-f10", ContextMenu, ctx),
         KeyBinding::new("alt-left", WordLeft, ctx),
         KeyBinding::new("alt-right", WordRight, ctx),
-        KeyBinding::new("alt-shift-left", SelectWordLeft, ctx),
-        KeyBinding::new("alt-shift-right", SelectWordRight, ctx),
+        // Where text is typed; on the grid they are Excel's Ungroup and
+        // Group (`pivots::key_bindings`).
+        KeyBinding::new("alt-shift-left", SelectWordLeft, Some(TEXT_CONTEXT)),
+        KeyBinding::new("alt-shift-right", SelectWordRight, Some(TEXT_CONTEXT)),
         KeyBinding::new("alt-enter", NewLine, ctx),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
@@ -3091,14 +3117,26 @@ mod tests {
 
     /// The action the workbook's keymap runs for `keys`.
     fn bound_to(keys: &'static str) -> Option<&'static str> {
+        bound_in(keys, &[super::CONTEXT]).first().copied()
+    }
+
+    /// The actions the workbook's keymap tries for `keys`, first first,
+    /// with the focus in `contexts` (outermost first).
+    fn bound_in(keys: &'static str, contexts: &[&str]) -> Vec<&'static str> {
         let keymap = gpui::Keymap::new(super::key_bindings());
-        let context = [gpui::KeyContext::parse(super::CONTEXT).unwrap()];
+        let contexts: Vec<_> = contexts
+            .iter()
+            .map(|c| gpui::KeyContext::parse(c).unwrap())
+            .collect();
         let input: Vec<_> = keys
             .split(' ')
             .map(|k| gpui::Keystroke::parse(k).unwrap())
             .collect();
-        let (matched, _) = keymap.bindings_for_input(&input, &context);
-        matched.first().map(|b| b.action().name())
+        let (matched, _) = keymap.bindings_for_input(&input, &contexts);
+        matched
+            .iter()
+            .map(|b| b.action().name().rsplit("::").next().unwrap())
+            .collect()
     }
 
     #[test]
@@ -3113,13 +3151,10 @@ mod tests {
                 .map(|k| k.unparse(gpui::OperatingSystem::Windows))
                 .collect();
             let action = binding.action().name();
-            // Alt+Shift+Left and Right are Excel's Ungroup and Group, and
-            // where text is typed select by word: the later bindings'
-            // handlers pass the keys on to the earlier ones then
-            // (`Workbook::group_pivot_selection`).
+            // Alt+Shift+Left and Right are Excel's Ungroup and Group on the
+            // grid, and select by word where text is typed: contexts
+            // apart (`alt_shift_arrows_group_on_the_grid_alone`).
             if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
-                let earlier: &str = seen.get(&keys).copied().unwrap_or_default();
-                assert!(earlier.contains("SelectWord"), "{keys:?}: {earlier}");
                 continue;
             }
             if let Some(earlier) = seen.insert(keys.clone(), action) {
@@ -3132,12 +3167,19 @@ mod tests {
     }
 
     #[test]
-    fn alt_shift_arrows_group_and_ungroup_first() {
-        // Excel's keys; their handlers pass them on to the selection by
-        // word where text is typed.
-        let short = |keys| bound_to(keys).map(|n| n.rsplit("::").next().unwrap());
-        assert_eq!(short("alt-shift-right"), Some("PivotGroup"));
-        assert_eq!(short("alt-shift-left"), Some("PivotUngroup"));
+    fn alt_shift_arrows_group_on_the_grid_alone() {
+        // Excel's Group and Ungroup where the grid has the keyboard, and
+        // nothing else; selecting by word in a cell's entry or a field
+        // (the Name Box), and nothing else.
+        let grid = format!("{} {}", super::CONTEXT, super::GRID);
+        for (keys, pivot, word) in [
+            ("alt-shift-right", "PivotGroup", "SelectWordRight"),
+            ("alt-shift-left", "PivotUngroup", "SelectWordLeft"),
+        ] {
+            assert_eq!(bound_in(keys, &[&grid]), [pivot]);
+            assert_eq!(bound_in(keys, &[super::CONTEXT]), [word]);
+            assert_eq!(bound_in(keys, &[super::CONTEXT, "NameBox"]), [word]);
+        }
     }
 
     #[test]

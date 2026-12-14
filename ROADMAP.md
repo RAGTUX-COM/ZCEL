@@ -3759,9 +3759,13 @@ something zcel does (as opposed to a format that cannot hold it).
   field of dates or numbers opens the Grouping dialog as in Excel, and
   several of them are grouped by hand ("Units2"), as Excel does. Group
   and Ungroup are Alt+Shift+Right and Alt+Shift+Left, which go on
-  selecting by word where text is typed (the two bindings share the
-  keys, the later handler passing them on; `no_shortcut_shadows_another`
-  names the pair). Each is one undo step. Decisions: zcel selects one
+  selecting by word where text is typed (the workbook's key context
+  says `grid` while the grid or a menu over it has the keyboard with no
+  entry open and no dialog, and the two pairs are bound on either side
+  of it, so they never compete: `alt_shift_arrows_group_on_the_grid_alone`,
+  and pressed in a headless window
+  `alt_shift_arrows_group_on_the_grid_and_select_by_word_where_text_is_typed`).
+  Each is one undo step. Decisions: zcel selects one
   range at a time, so Group on one label of a field of items opens the
   Grouping dialog listing the field's items to tick, where Excel says
   "Cannot group that selection."; a name another item has is refused

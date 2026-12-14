@@ -284,11 +284,10 @@ pub(super) fn key_bindings(ctx: Option<&'static str>) -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("alt-f5", RefreshPivot, ctx),
         KeyBinding::new("ctrl-alt-f5", RefreshAllPivots, ctx),
-        // Excel's Group and Ungroup. The keys also select by word where
-        // text is typed (bound earlier, so tried after these): the two
-        // handlers pass them on then.
-        KeyBinding::new("alt-shift-right", PivotGroup, ctx),
-        KeyBinding::new("alt-shift-left", PivotUngroup, ctx),
+        // Excel's Group and Ungroup, on the grid alone: where text is
+        // typed the keys select by word.
+        KeyBinding::new("alt-shift-right", PivotGroup, Some(super::GRID_CONTEXT)),
+        KeyBinding::new("alt-shift-left", PivotUngroup, Some(super::GRID_CONTEXT)),
     ]
 }
 
