@@ -11,8 +11,8 @@ use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, dialog, function_dialogs,
-    series_dialog, special_dialog,
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, dialog, error_checking,
+    function_dialogs, series_dialog, special_dialog, what_if,
 };
 
 /// The dialog that is open.
@@ -22,6 +22,11 @@ pub(super) enum Form {
     InsertFunction(function_dialogs::InsertFunctionDialog),
     Arguments(Box<function_dialogs::ArgumentsDialog>),
     Special(special_dialog::SpecialDialog),
+    GoalSeek(what_if::GoalSeekDialog),
+    GoalStatus(what_if::GoalStatus),
+    DataTable(what_if::DataTableDialog),
+    Evaluate(Box<zcel_core::FormulaSteps>),
+    Error(error_checking::ErrorDialog),
 }
 
 pub(super) struct FormsUi {
@@ -56,7 +61,9 @@ impl FormsUi {
             Form::CustomLists(d) => d.buffer(),
             Form::InsertFunction(d) => d.buffer(),
             Form::Arguments(d) => d.buffer(),
-            Form::Special(_) => None,
+            Form::GoalSeek(d) => Some(d.buffer()),
+            Form::DataTable(d) => Some(d.buffer()),
+            Form::Special(_) | Form::GoalStatus(_) | Form::Evaluate(_) | Form::Error(_) => None,
         }
     }
 
@@ -66,7 +73,9 @@ impl FormsUi {
             Form::CustomLists(d) => d.buffer_ref(),
             Form::InsertFunction(d) => d.buffer_ref(),
             Form::Arguments(d) => d.buffer_ref(),
-            Form::Special(_) => None,
+            Form::GoalSeek(d) => Some(d.buffer_ref()),
+            Form::DataTable(d) => Some(d.buffer_ref()),
+            Form::Special(_) | Form::GoalStatus(_) | Form::Evaluate(_) | Form::Error(_) => None,
         }
     }
 
@@ -184,11 +193,17 @@ impl Workbook {
             Form::InsertFunction(d) => self.insert_function_panel(d, window, cx),
             Form::Arguments(d) => self.arguments_panel(d, window, cx),
             Form::Special(d) => self.special_panel(d, window, cx),
+            Form::GoalSeek(d) => self.goal_seek_panel(d, window, cx),
+            Form::GoalStatus(d) => self.goal_status_panel(d, window, cx),
+            Form::DataTable(d) => self.data_table_panel(d, window, cx),
+            Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
+            Form::Error(d) => self.error_panel(d, window, cx),
         };
         let panel = self.text_keys(panel, TextTarget::Form, cx);
-        // Function Arguments leaves the grid in reach, for the cells
-        // pointed at; the rest of the window waits (`press_waits`).
-        if self.arguments_open() {
+        // Function Arguments and the What-If dialogs leave the grid in
+        // reach, for the cells pointed at; the rest of the window waits
+        // (`press_waits`).
+        if self.arguments_open() || self.what_if_takes_cells() {
             return Some(div().child(panel));
         }
         Some(

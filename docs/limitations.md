@@ -186,16 +186,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
-- **Evaluate Formula** is in the engine only: there is no dialog yet.
+- **Evaluate Formula** does not show the newest result in italics.
   Its steps follow what Excel's dialog showed for 86 formulas. A LET
   is worked out in one step, where Excel shows the steps of its
   calculation; and for functions outside those tried, whether a cell
   reference in an argument is replaced by its value first is decided
   from a list, so a step may be shown that Excel does not show, or
   the other way round. The values are always the cell's own.
-- **Error checking** is in the engine only: no cell shows a green
-  corner yet, and a file's ignored errors are kept through a save but
-  not read into the rules. The rules follow what Excel's
+- **Error checking** has no button beside a marked cell: its fixes are
+  in the Error Checking dialog, which has none for a formula that omits
+  cells, a table column's odd cell or a misleading number format.
+  Ignoring a misleading number format is not saved in the file. Circular
+  References is disabled in the button's list. The rules follow what
+  Excel's
   `Range.Errors` reported for 201 cells; beyond those cases, "formulas
   which omit cells" looks only at a formula with one range along a
   row or a column of typed numbers, "misleading number formats" only
@@ -211,11 +214,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   on, a file's `refMode` is not read, and column headers are letters.
   In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
   formula's row or column.
-- **Precedents and dependents** are in the engine without the arrows.
+- **Trace arrows** go when a formula, a name or the rows and columns
+  change, all of them at once. An arrow from or to another sheet has a
+  picture of one but no list to go there by, and double-clicking an
+  arrow does not follow it. One press draws at most 2,000 arrows. Trace
+  Error follows one path. The arrows' colours and sizes are zcel's, not
+  measured in Excel.
   A table named without brackets (`=ROWS(Sales)`) is not understood by
   formulas at all yet, so it has no precedents either. References to
   other workbooks are not listed.
-- **Goal Seek** is in the engine without a command. Of 60 searches
+- **Goal Seek** has no Step and Pause in its status, as a search is done
+  before it shows. Of 60 searches
   checked against Excel under 20 pairs of limits each, 52 end on
   Excel's value to 13 digits. In the others zcel's steps part from
   Excel's on the way: both end within the maximum change of the

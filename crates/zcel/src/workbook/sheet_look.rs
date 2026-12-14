@@ -44,6 +44,26 @@ fn on_sheet(excel: u32, instead: fn() -> Rgba) -> Rgba {
     }
 }
 
+/// The arrows between a formula and what it reads: blue, red where an
+/// error comes that way, and black from or to another sheet. Picked by
+/// zcel, not measured.
+pub(super) fn trace_color(error: bool) -> Rgba {
+    if error {
+        on_sheet(0xFF0000, colors::danger_fg)
+    } else {
+        on_sheet(0x0000FF, colors::brand_fg)
+    }
+}
+
+pub(super) fn trace_elsewhere() -> Rgba {
+    on_sheet(0x000000, colors::fg1)
+}
+
+/// What the picture of another sheet is filled with.
+pub(super) fn trace_sheet_fill() -> Rgba {
+    on_sheet(0xFFFFFF, colors::bg1)
+}
+
 /// The colour of the `index`th reference of a formula: its border on the
 /// sheet and its text in the entry.
 pub(super) fn ref_color(index: usize) -> Rgba {
@@ -191,6 +211,38 @@ fn paint_glyph(b: gpui::Bounds<gpui::Pixels>, look: Dropdown, color: Rgba, windo
             triangle(window, (x0 + side * 0.78, y0 + side * 0.66), side * 0.26);
         }
     }
+}
+
+/// The green triangle in the top-left corner, at `(left, top)`, of a
+/// cell error checking marks: as large as a note's. Its green is picked
+/// by zcel, not measured.
+pub(super) fn error_mark((left, top): (f32, f32), zoom: f32) -> Div {
+    let color = on_sheet(0x1E7B34, colors::fg1);
+    let side = NOTE_MARK * zoom;
+    let corner = canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            let s = window.scale_factor();
+            let dev = |v: f32| (v * s).round() / s;
+            let (x, y) = (dev(f32::from(b.origin.x)), dev(f32::from(b.origin.y)));
+            let w = dev(f32::from(b.size.width));
+            let at = |x: f32, y: f32| gpui::point(px(x), px(y));
+            let mut path = gpui::PathBuilder::fill();
+            path.move_to(at(x, y));
+            path.line_to(at(x + w, y));
+            path.line_to(at(x, y + w));
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    );
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .size(px(side))
+        .child(corner.size_full())
 }
 
 /// The mark in the top-right corner of a cell with a note (a red

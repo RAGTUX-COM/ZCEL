@@ -14,6 +14,7 @@ mod compare;
 mod conditional;
 mod data_tables;
 pub mod delimited;
+mod ignored_errors;
 mod layout;
 mod merges;
 mod metadata;
@@ -953,6 +954,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     merges::read_merges(&archive, &parts, &mut book, &mut report);
     // After the cells, so each sheet's part is read without them.
     protection::read(&archive, &mut book, &sheet_named);
+    ignored_errors::read(&archive, &mut book, &sheet_named);
     let print_names = print::load(&archive, &mut book, &named);
     report.not_understood(NotUnderstood::Names, None, print_names);
     validation::load(&archive, &mut book, &named, &mut report);
@@ -1674,6 +1676,7 @@ fn write_xlsx(
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
+    let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;

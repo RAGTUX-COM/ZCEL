@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 
 use super::{Addr, Book, Cell, cells_of};
 use crate::formula::Expr;
-use crate::{CellRange, CellRef, SheetId};
+use crate::{CellRange, CellRef, CellValue, SheetId};
 
 /// How many names deep a definition is followed, as when evaluating.
 const MAX_NAME_DEPTH: u8 = 32;
@@ -63,6 +63,25 @@ impl Book {
                     .any(|(s, r)| *s == sheet && r.contains(at))
             })
             .map(|reader| (reader.sheet, self.shown_area(reader)))
+            .collect()
+    }
+
+    /// The cells of the formulas that show in `range`: those in it, and
+    /// those of the arrays that spill into it.
+    pub fn formulas_shown_in(&self, sheet: SheetId, range: CellRange) -> Vec<CellRef> {
+        let formulas = self.formula_cells_in(sheet, range);
+        formulas.into_iter().map(|formula| formula.at).collect()
+    }
+
+    /// The cells of `range` that show an error, in order.
+    pub fn error_cells_in(&self, sheet: SheetId, range: CellRange) -> Vec<CellRef> {
+        let Some(grid) = self.grid(sheet) else {
+            return Vec::new();
+        };
+        grid.cells
+            .range(range)
+            .filter(|(_, cell)| matches!(cell.value(), CellValue::Error(_)))
+            .map(|(at, _)| at)
             .collect()
     }
 

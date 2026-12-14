@@ -6018,13 +6018,16 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
   criteria.
-- **S** Goal Seek's dialog and its status (Set cell, To value, By
+- **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
-  search as one undo step.
+  search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
+  `state/what_if.rs`. The dialogs' texts are from memory, not read from
+  Excel.
 - **S** Data Table's dialog: row and column input cells over a
   selection, writing the block's `TABLE`, and edits inside a table
   refused with Excel's message. Done when Excel opens zcel's table and
-  computes the same values.
+  computes the same values. The dialog is done (2026-12-14, the same
+  files). Left: opening a table made by the dialog in Excel.
 - **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
@@ -6101,16 +6104,21 @@ Exit: the Formula Auditing group runs in full.
   dashed with a sheet icon to other sheets and books, double-click to
   follow and a Go To list for off-sheet ones. Uses 0.4-A's precedents.
   Done when the arrows for a set of sheets join the cells Excel's
-  `ShowPrecedents` and `ShowDependents` join.
+  `ShowPrecedents` and `ShowDependents` join. The arrows and commands are
+  done (2026-12-14: `state/tracing.rs`, `workbook/tracing.rs`). Left:
+  following one by a double-click, the Go To list, the check in Excel.
 - **M** Error checking: green triangles on the cells 0.4-A's rules flag,
   the error's menu (its rule named, Convert to Number, Ignore Error,
   Edit in Formula Bar, Error Checking Options), the Error Checking
   dialog walking them, the rules switched in Options, `ignoredErrors`
   read and written. Done when ignoring an error in zcel writes what
-  Excel writes and Excel's ignored errors stay ignored.
-- **M** Evaluate Formula: the dialog over 0.4-A's step evaluation, with
+  Excel writes and Excel's ignored errors stay ignored. All but the menu
+  beside the cell is done (2026-12-14: `state/error_checks.rs`,
+  `workbook/error_checking.rs`, `zcel_io/src/ignored_errors.rs`). Left:
+  that menu, and the check against files Excel saved.
+- **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
-  0.4-A's tests hold.
+  0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.
 - **M** Watch Window: a pane of watched cells (book, sheet, name, cell,
   value, formula) updated as they change, `cellWatches` read and
   written. After F2's panes. Done when Excel's watches round-trip.

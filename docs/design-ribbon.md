@@ -1518,12 +1518,12 @@ KeyTip M.
 | 16 |  | Define Name | split | small | M, M | missing | disabled | `tag_add` 16 |
 | 17 |  | Use in Formula | dropdown | small | M, S | missing | disabled | compose: tag + math_formula |
 | 18 |  | Create from Selection... | button | small | M, C | missing | disabled | compose: tag + table |
-| 19 | Formula Auditing | Trace Precedents | button | small | M, P | missing | disabled | draw our own |
-| 20 |  | Trace Dependents | button | small | M, D | missing | disabled | draw our own |
-| 21 |  | Remove Arrows | split | small | M, A | missing | disabled | draw our own |
+| 19 | Formula Auditing | Trace Precedents | button | small | M, P | `tracing::TracePrecedents` | yes | `trace_precedents` (ours, 16) |
+| 20 |  | Trace Dependents | button | small | M, D | `tracing::TraceDependents` | yes | `trace_dependents` (ours, 16) |
+| 21 |  | Remove Arrows | split | small | M, A | `tracing::RemoveArrows`; menu: Remove Arrows, Remove Precedent Arrows (`RemovePrecedentArrows`), Remove Dependent Arrows (`RemoveDependentArrows`) | yes | `remove_arrows` (ours, 16) |
 | 22 |  | Show Formulas | toggle | small | M, H | `ToggleFormulas` | yes | text: fx, our own SVG (shared with Insert Function) |
-| 23 |  | Error Checking... | split | small | M, K | missing | disabled | compose: math_formula + warning |
-| 24 |  | Evaluate Formula | button | small | M, V | missing | disabled | compose: math_formula + search |
+| 23 |  | Error Checking... | split | small | M, K | `error_checking::ErrorChecking`; menu: Error Checking, Trace Error (`tracing::TraceError`), Circular References missing as an item | yes | `error_circle` |
+| 24 |  | Evaluate Formula | button | small | M, V | `evaluate::EvaluateFormula` | yes | `math_formula` |
 | 25 |  | Watch Window | toggle | large | M, W | missing | disabled | compose: window + eye |
 | 26 | Calculation | Calculation Options | dropdown | large | M, X | menu: Automatic, Automatic Except for Data Tables, Manual missing as items; Calculation Options (`calc::CalculationOptions`) opens zcel's dialog | yes | `calculator` 24→32/16 |
 | 27 |  | Calculate Now | button | small | M, B | `calc::CalculateNow` | yes | `calculator_arrow_clockwise` 20→16 |
@@ -1561,8 +1561,8 @@ KeyTip A.
 | 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
-| 27 | Forecast | What-If Analysis | dropdown | large | A, W | missing | left out | draw our own |
-| 28 |  | Forecast Sheet | button | large | A, F C | missing | left out | `data_trending` 32/16 |
+| 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager missing as an item; Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
+| 28 |  | Forecast Sheet | button | large | A, F C | missing | disabled | `data_trending` 32/16 |
 | 29 | Outline | Group... | split | large | A, G | `outline::GroupLines`; menu: Group (`GroupLines`), Auto Outline (`AutoOutline`) | yes | `group` 24→32/20→16 |
 | 30 |  | Ungroup... | split | large | A, U | `outline::UngroupLines`; menu: Ungroup (`UngroupLines`), Clear Outline (`ClearOutline`) | yes | `group_dismiss` 20→32/20→16 |
 | 31 |  | Subtotal | button | large | A, B | `subtotal::SubtotalDialog` | yes | `autosum` 24→32/16 |

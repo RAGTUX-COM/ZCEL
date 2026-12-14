@@ -230,27 +230,27 @@ pub const FORMULAS: Tab = Tab {
                     "formulas.formula_auditing.trace_precedents",
                     "Trace Precedents",
                     "P",
-                    Icon::None,
-                    Run::Missing,
+                    zcel("trace_precedents"),
+                    act!(ra::TracePrecedents),
                 )
-                .missing(),
+                .says("Draw arrows from the cells this formula reads."),
                 button(
                     "formulas.formula_auditing.trace_dependents",
                     "Trace Dependents",
                     "D",
-                    Icon::None,
-                    Run::Missing,
+                    zcel("trace_dependents"),
+                    act!(ra::TraceDependents),
                 )
-                .missing(),
+                .says("Draw arrows to the formulas that read this cell."),
                 split(
                     "formulas.formula_auditing.remove_arrows",
                     "Remove Arrows",
                     "A",
-                    Icon::None,
-                    Run::Missing,
-                    no_menu,
+                    zcel("remove_arrows"),
+                    act!(ra::RemoveArrows),
+                    |_| ra::remove_arrows_menu(),
                 )
-                .missing(),
+                .says("Take the arrows off the sheet."),
                 toggle(
                     "formulas.formula_auditing.show_formulas",
                     "Show Formulas",
@@ -265,18 +265,18 @@ pub const FORMULAS: Tab = Tab {
                     "Error Checking...",
                     "K",
                     fluent("error_circle"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::ErrorChecking),
+                    |_| ra::error_checking_menu(),
                 )
-                .missing(),
+                .says("Go through the cells that may hold an error."),
                 button(
                     "formulas.formula_auditing.evaluate_formula",
                     "Evaluate Formula",
                     "V",
                     fluent("math_formula"),
-                    Run::Missing,
+                    act!(ra::EvaluateFormula),
                 )
-                .missing(),
+                .says("Work out the cell's formula one part at a time."),
                 toggle(
                     "formulas.formula_auditing.watch_window",
                     "Watch Window",

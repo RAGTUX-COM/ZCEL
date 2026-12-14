@@ -1,6 +1,5 @@
-//! The Data tab. Left out: Get & Transform Data and Forecast (zcel has
-//! none of their commands), Data Types and Analyze Data (online
-//! services).
+//! The Data tab. Left out: Get & Transform Data (zcel has none of its
+//! commands), Data Types and Analyze Data (online services).
 
 use super::*;
 
@@ -269,6 +268,36 @@ pub const DATA: Tab = Tab {
                     ),
                 ]),
             ],
+        },
+        Group {
+            id: "data.forecast",
+            label: "Forecast",
+            keytip: "ZF",
+            icon: zcel("what_if"),
+            controls: &[
+                dropdown(
+                    "data.forecast.what_if_analysis",
+                    "What-If Analysis",
+                    "W",
+                    zcel("what_if"),
+                    |_| ra::what_if_menu(),
+                )
+                .with(st::data_tool)
+                .says("Find the input that gives a result, or try many values at once."),
+                button(
+                    "data.forecast.forecast_sheet",
+                    "Forecast Sheet",
+                    "FC",
+                    fluent("data_trending"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("what_if_analysis"),
+                Large("forecast_sheet"),
+            ])],
         },
         Group {
             id: "data.outline",

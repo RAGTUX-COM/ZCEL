@@ -25,6 +25,8 @@ pub use super::drawings::{
 };
 pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
+pub use super::error_checking::ErrorChecking;
+pub use super::evaluate::EvaluateFormula;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
 pub use super::function_dialogs::InsertFunction;
@@ -69,6 +71,7 @@ pub use super::tables::{
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
 pub use super::task_pane::ShowComments;
 pub use super::text_to_columns::TextToColumnsWizard;
+pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };
@@ -148,6 +151,21 @@ pub fn function_menu(category: zcel_core::formula::Category) -> Vec<MenuItem> {
 
 pub fn recent_functions_menu() -> Vec<MenuItem> {
     super::function_dialogs::recent_menu()
+}
+
+/// The Error Checking button's list.
+pub fn error_checking_menu() -> Vec<MenuItem> {
+    super::error_checking::menu_items()
+}
+
+/// The Remove Arrows button's list.
+pub fn remove_arrows_menu() -> Vec<MenuItem> {
+    super::tracing::menu_items()
+}
+
+/// The What-If Analysis button's list.
+pub fn what_if_menu() -> Vec<MenuItem> {
+    super::what_if::menu_items()
 }
 
 pub fn conditional_menu() -> Vec<MenuItem> {

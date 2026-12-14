@@ -265,6 +265,8 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod error_checking;
+mod evaluate;
 mod filter;
 mod find;
 mod flyout;
@@ -333,7 +335,9 @@ mod text_to_columns;
 mod theme;
 mod title_bar;
 mod tokens;
+mod tracing;
 mod validation;
+mod what_if;
 mod widgets;
 mod windows;
 
@@ -740,6 +744,7 @@ impl Workbook {
                 let mut state = GridState::new(book);
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
+                state.set_error_options(settings::error_checks());
                 state
             },
             user_lists: settings::custom_lists(),
@@ -986,7 +991,7 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() || self.arguments_open() {
+            if self.charts.picking() || self.arguments_open() || self.what_if_takes_cells() {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -1010,6 +1015,11 @@ impl Workbook {
         // Function Arguments takes the cells pressed into its box.
         if self.arguments_open() {
             self.point_argument(cell, event.modifiers.shift, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
+        if self.what_if_takes_cells() {
+            self.point_what_if(cell, window, cx);
             self.drag = Drag::Cells;
             return;
         }
@@ -1113,6 +1123,11 @@ impl Workbook {
         }
         if self.arguments_open() {
             self.point_argument(cell, true, window, cx);
+            return;
+        }
+        // The What-If dialogs take one cell: the one the pointer is on.
+        if self.what_if_takes_cells() {
+            self.point_what_if(cell, window, cx);
             return;
         }
         if self.state.drag_to(cell) {
@@ -2252,7 +2267,9 @@ impl Workbook {
                     .children(break_lines)
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
+                    .children(self.error_marks((grid_w, grid_h)))
                     .children(self.note_marks((grid_w, grid_h)))
+                    .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
                     .children(self.table_handles((grid_w, grid_h), cx))
                     .children(fill_handle),
@@ -3269,6 +3286,10 @@ impl Workbook {
         let root = Self::on_custom_list_actions(root, cx);
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
+        let root = Self::on_what_if_actions(root, cx);
+        let root = Self::on_evaluate_actions(root, cx);
+        let root = Self::on_tracing_actions(root, cx);
+        let root = Self::on_error_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);

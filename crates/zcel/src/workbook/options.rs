@@ -2,7 +2,8 @@
 //! categories at the left and the chosen category's page beside it,
 //! holding every setting zcel has, each bound to the setting it always
 //! was: the Office Theme and the ribbon's display under General; the
-//! workbook's calculation and the formula language under Formulas;
+//! workbook's calculation, the formula language and error checking under
+//! Formulas;
 //! AutoRecover under Save; and how the sheet shown is displayed under
 //! Advanced. OK puts them all in force and Cancel none, as in Excel.
 //!
@@ -16,7 +17,7 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 use zcel_core::formula::FormulaLocale;
-use zcel_core::{CalcSettings, TextBuffer};
+use zcel_core::{CalcSettings, ErrorCheck, ErrorCheckOptions, TextBuffer};
 
 use super::settings::{self, AutoRecover};
 use super::text_input::{Surface, TextTarget};
@@ -105,6 +106,9 @@ pub(super) struct OptionsDialog {
     pub(super) change: TextBuffer,
     pub(super) autorecover: bool,
     pub(super) minutes: TextBuffer,
+    pub(super) errors: ErrorCheckOptions,
+    /// Reset Ignored Errors was pressed.
+    pub(super) reset_ignored: bool,
     pub(super) show_formulas: bool,
     pub(super) page_breaks: bool,
     pub(super) gridlines: bool,
@@ -296,6 +300,8 @@ impl Workbook {
             change: TextBuffer::new(zcel_core::format_general(calc.max_change)),
             autorecover: recover.on,
             minutes: TextBuffer::new(recover.minutes.to_string()),
+            errors: self.state.error_options(),
+            reset_ignored: false,
             show_formulas: self.state.show_formulas(),
             page_breaks: self.page_breaks.shown,
             gridlines: self.state.show_gridlines(),
@@ -379,6 +385,10 @@ impl Workbook {
         if recover != settings::autorecover() {
             settings::set_autorecover(recover);
         }
+        if d.errors != self.state.error_options() {
+            self.state.set_error_options(d.errors);
+            settings::set_error_checks(d.errors, cx);
+        }
         self.page_breaks.shown = d.page_breaks;
         let calc = CalcSettings {
             automatic: d.automatic,
@@ -391,6 +401,9 @@ impl Workbook {
         };
         self.apply(cx, |s| {
             s.set_calc_settings(calc);
+            if d.reset_ignored {
+                s.reset_ignored_errors();
+            }
             if s.show_formulas() != d.show_formulas {
                 s.toggle_show_formulas();
             }
@@ -616,6 +629,61 @@ impl Workbook {
                         .child("The language function names and separators are typed and shown in. Files keep formulas in one form whatever it is."),
                 ),
             ]))
+            .child(dialog::section("Error Checking"))
+            .child(self.options_error_checking(d, cx))
+            .child(dialog::section("Error checking rules"))
+            .child(Self::options_error_rules(d, cx))
+    }
+
+    fn options_error_checking(&self, d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+        let background = dialog::checkbox(
+            "Enable &background error checking",
+            d.errors.background,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.errors.background ^= true),
+        );
+        let any = !self
+            .state
+            .book
+            .ignored_errors(self.state.sheet())
+            .is_empty();
+        let reset = if any && !d.reset_ignored {
+            dialog::button("Reset I&gnored Errors", cx, |this, _, cx| {
+                this.edit_options(cx, |d| d.reset_ignored = true);
+            })
+        } else {
+            dialog::disabled_button("Reset I&gnored Errors")
+        };
+        Self::options_section([Self::options_line(
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(background)
+                .child(reset),
+        )])
+    }
+
+    /// A checkbox for each rule zcel has. Excel's "Data entered in a
+    /// table is invalid" is left out: the engine marks nothing by it.
+    fn options_error_rules(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+        let rules = ErrorCheck::ALL
+            .into_iter()
+            .filter(|check| *check != ErrorCheck::TableValidation)
+            .map(|check| {
+                let on = d.errors.checks(check);
+                Self::options_line(dialog::checkbox(
+                    check.label(),
+                    on,
+                    cx,
+                    move |this, _, cx| {
+                        this.edit_options(cx, |d| d.errors.set(check, !on));
+                    },
+                ))
+            })
+            .collect::<Vec<_>>();
+        Self::options_section(rules)
     }
 
     fn options_save(&self, d: &OptionsDialog, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -842,6 +910,8 @@ mod tests {
             change: TextBuffer::new("0.001"),
             autorecover: true,
             minutes: TextBuffer::new("10"),
+            errors: ErrorCheckOptions::default(),
+            reset_ignored: false,
             show_formulas: false,
             page_breaks: false,
             gridlines: true,

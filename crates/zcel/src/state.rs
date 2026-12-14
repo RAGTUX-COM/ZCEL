@@ -89,14 +89,19 @@ mod print;
 mod shared;
 mod split;
 pub use split::{SPLIT_BAR, Split};
+mod error_checks;
 mod shortcuts;
 mod stats;
+mod tracing;
+mod what_if;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use merges::MergeKind;
+pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
+pub use what_if::GoalSeekRefusal;
 
 use styling::FormatLayers;
 pub use styling::{DEFAULT_FONT_POINTS, Edges, FontToggle, Line, Zone};
@@ -156,6 +161,10 @@ struct Change {
     data_tables: Option<data_tables::DataTablesStep>,
     /// What a data tool did (Subtotal), to reverse.
     batch: Option<zcel_core::BatchUndo>,
+    /// A data table made, with what its results wrote over, to reverse.
+    table_made: Option<zcel_core::DataTableEdit>,
+    /// The errors a sheet ignored, to put back.
+    ignored: Option<(SheetId, Vec<zcel_core::IgnoredError>)>,
     /// Row and column groups, to put back.
     outline: Option<outline::OutlineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
@@ -185,6 +194,8 @@ impl Change {
             pivots: None,
             data_tables: None,
             batch: None,
+            table_made: None,
+            ignored: None,
             outline: None,
             size: None,
             sheet: None,
@@ -563,6 +574,11 @@ pub struct GridState {
     /// The data tables as they were before a cut moved them, for the
     /// step the cut is about to push.
     moving_data_tables: Option<data_tables::DataTablesStep>,
+    /// The arrows between formulas and what they read.
+    traces: tracing::Traces,
+    /// The rules of error checking switched on, and the cells they mark.
+    error_options: zcel_core::ErrorCheckOptions,
+    error_marks: std::cell::RefCell<error_checks::MarkCache>,
     /// An editable range whose password the window should ask for, and
     /// what to do once it is given (see `protection.rs`).
     unlock_asked: Option<String>,
@@ -648,6 +664,9 @@ impl GridState {
             refusal: None,
             refusals: 0,
             moving_data_tables: None,
+            traces: tracing::Traces::default(),
+            error_options: zcel_core::ErrorCheckOptions::default(),
+            error_marks: Default::default(),
             unlock_asked: None,
             unlock_then: None,
         };
@@ -1089,6 +1108,7 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        self.settle_arrows(&change);
         self.undo.push(change);
         if self.undo.len() > MAX_UNDO {
             let excess = self.undo.len() - MAX_UNDO;
@@ -2835,6 +2855,7 @@ impl GridState {
         }
         if let Some(change) = self.undo.pop() {
             let change = self.revert(change);
+            self.settle_arrows(&change);
             self.redo.push(change);
         }
     }
@@ -2845,6 +2866,7 @@ impl GridState {
         }
         if let Some(change) = self.redo.pop() {
             let change = self.revert(change);
+            self.settle_arrows(&change);
             self.undo.push(change);
         }
     }
@@ -2884,6 +2906,12 @@ impl GridState {
         let pivots = change.pivots.map(|step| step.restore(&mut self.book));
         let data_tables = change.data_tables.map(|step| step.restore(&mut self.book));
         let batch = change.batch.map(|undo| self.revert_batch(undo));
+        let table_made = change
+            .table_made
+            .map(|edit| self.book.undo_data_table(edit));
+        let ignored = change
+            .ignored
+            .map(|(sheet, before)| (sheet, self.book.set_ignored_errors(sheet, before)));
         let outline = change.outline.map(|step| outline::OutlineStep {
             undo: self.book.undo_outline(step.undo),
             hid: step.hid,
@@ -2921,6 +2949,8 @@ impl GridState {
             pivots,
             data_tables,
             batch,
+            table_made,
+            ignored,
             outline,
             size,
             sheet: sheet_step,
