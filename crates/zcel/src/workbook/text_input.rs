@@ -59,6 +59,8 @@ pub(super) enum TextTarget {
     Sparkline,
     /// The Row Height or Column Width dialog's number.
     Size,
+    /// The Go To dialog's Reference.
+    GoTo,
     /// The Calculation Options dialog's current limit.
     Calc,
     /// The current field of a dialog of the Data tab's tools.
@@ -180,6 +182,7 @@ impl Workbook {
             TextTarget::Chart,
             TextTarget::Sparkline,
             TextTarget::Size,
+            TextTarget::GoTo,
             TextTarget::Calc,
             TextTarget::DataTool,
             TextTarget::EditRanges(edit_ranges::Field::Title),
@@ -217,6 +220,7 @@ impl Workbook {
             TextTarget::Chart => &self.charts.focus,
             TextTarget::Sparkline => &self.sparkline_ui.focus,
             TextTarget::Size => &self.size_ui.focus,
+            TextTarget::GoTo => &self.go_to_ui.focus,
             TextTarget::Calc => &self.calc_ui.focus,
             TextTarget::DataTool => &self.data_ui.focus,
             TextTarget::EditRanges(_) => &self.edit_ranges.focus,
@@ -258,6 +262,7 @@ impl Workbook {
             TextTarget::Chart => self.charts.buffer_ref(),
             TextTarget::Sparkline => self.sparkline_ui.buffer_ref(),
             TextTarget::Size => self.size_ui.buffer_ref(),
+            TextTarget::GoTo => self.go_to_ui.buffer_ref(),
             TextTarget::Calc => self.calc_ui.buffer_ref(),
             TextTarget::DataTool => self.data_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
@@ -346,6 +351,11 @@ impl Workbook {
             }
             TextTarget::Size => {
                 if let Some(b) = self.size_ui.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::GoTo => {
+                if let Some(b) = self.go_to_ui.buffer() {
                     f(b);
                 }
             }

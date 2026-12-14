@@ -158,7 +158,8 @@ impl Eval<'_> {
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
         let opt = |i: usize, default: f64| self.opt_number(args, i, default);
         Ok(Value::number(match name {
-            "CEILING" | "FLOOR" => {
+            // ECMA.CEILING is CEILING under the name ISO/IEC 29500 gives it.
+            "CEILING" | "FLOOR" | "ECMA.CEILING" => {
                 let (n, step) = (num(0)?, num(1)?);
                 if step == 0. {
                     if name == "FLOOR" && n != 0. {
@@ -170,14 +171,10 @@ impl Eval<'_> {
                     return Err(CellError::Num);
                 }
                 let q = trim(n / step);
-                let q = if name == "CEILING" {
-                    q.ceil()
-                } else {
-                    q.floor()
-                };
+                let q = if name != "FLOOR" { q.ceil() } else { q.floor() };
                 q * step + 0.
             }
-            "CEILING.MATH" | "FLOOR.MATH" | "CEILING.PRECISE" | "FLOOR.PRECISE" => {
+            "CEILING.MATH" | "FLOOR.MATH" | "CEILING.PRECISE" | "FLOOR.PRECISE" | "ISO.CEILING" => {
                 let n = num(0)?;
                 let step = opt(1, 1.)?.abs();
                 let mode = if name.ends_with("MATH") {
@@ -190,7 +187,7 @@ impl Eval<'_> {
                 }
                 let q = trim(n / step);
                 // For negative numbers a mode other than 0 flips the direction.
-                let up = name.starts_with("CEILING") != (n < 0. && mode != 0.);
+                let up = name.contains("CEILING") != (n < 0. && mode != 0.);
                 let q = if up { q.ceil() } else { q.floor() };
                 q * step + 0.
             }

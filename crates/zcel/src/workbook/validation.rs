@@ -840,7 +840,6 @@ impl Workbook {
         let (bar_w, bar_h) = self.outline_gutter();
         let left = bar_w + self.state.header_width() + self.col_x(at.col);
         let top = self.bar_height()
-            + self.find.height()
             + self.conditional.height()
             + bar_h
             + self.state.header_height()

@@ -42,6 +42,7 @@ use super::a11y_shell::{Access, Press, on_press, widget_id};
 use super::controls::{self, Button, Glyph};
 use super::dialog_keys::{self, Key, Kind, Outcome};
 use super::formula_aids::ToggleAbsolute;
+use super::keyboard::{self, Part};
 use super::text_input::TextTarget;
 use super::validation::ShowListChoices;
 use super::{
@@ -336,11 +337,6 @@ pub(super) fn begin_frame(keys: &Keys, title_bar: f32) {
     });
 }
 
-/// Whether a dialog's controls are being made now: inside its panel.
-pub(super) fn drawing_dialog() -> bool {
-    FRAME.with(|f| !f.borrow().open.is_empty())
-}
-
 /// Makes the controls of a dialog's body that scrolls with `handle`, with
 /// `build`: the one a key moves the focus to is scrolled into view.
 pub(super) fn scrolled<T>(handle: &ScrollHandle, build: impl FnOnce() -> T) -> T {
@@ -389,13 +385,20 @@ fn scroll_into_view(scroll: &ScrollHandle, control: Bounds<Pixels>, window: &mut
 /// Draws one dialog with `draw`: the controls made meanwhile are that
 /// dialog's, and its panel's keys move among them.
 pub(super) fn scope<T>(draw: impl FnOnce() -> T) -> T {
+    scope_as(Part::Dialog, draw)
+}
+
+/// [`scope`] for a surface that shares the dialogs' keys but is another
+/// part of the window to the keyboard (`keyboard.rs`): the backstage
+/// view, a task pane.
+pub(super) fn scope_as<T>(part: Part, draw: impl FnOnce() -> T) -> T {
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
         let index = f.dialogs.len();
         f.dialogs.push(Vec::new());
         f.open.push(index);
     });
-    let drawn = draw();
+    let drawn = keyboard::drawing(part, draw);
     FRAME.with(|f| f.borrow_mut().open.pop());
     drawn
 }
@@ -662,6 +665,14 @@ impl Workbook {
         if let Some((dialog, at)) = found {
             self.focus_stop(dialog, at, window, cx);
         }
+    }
+
+    /// Every control of every dialog the last frame drew, for a test to
+    /// put the focus on as a screen reader does.
+    #[cfg(test)]
+    pub(super) fn stop_ids(&self) -> Vec<ElementId> {
+        let dialogs = self.dialog_keys.dialogs.iter();
+        dialogs.flatten().map(|s| s.id.clone()).collect()
     }
 
     /// Runs what a press of the control `at` of `dialog` runs.
@@ -1584,12 +1595,14 @@ mod tests {
         assert!(focused().is_empty());
         let (kinds, current) = wb.read_with(vcx, |wb, _| wb.dialog_stops());
         assert_eq!(current, None);
-        // The two choices, the box and the two buttons: what is shown
-        // disabled is no stop.
-        assert_eq!(kinds.len(), 2 + 1 + 2);
+        // The two choices, the box, the two limits and the two buttons:
+        // what is shown disabled is no stop.
+        assert_eq!(kinds.len(), 2 + 1 + 2 + 2);
         let round = [
             "Automatic",
             "Enable iterative calculation",
+            "Maximum Iterations",
+            "Maximum Change",
             "OK",
             "Cancel",
             "Automatic",

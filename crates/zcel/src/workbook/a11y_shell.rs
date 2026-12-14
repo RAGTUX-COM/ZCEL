@@ -24,6 +24,7 @@ use gpui::accesskit::{Action as A11yAction, HasPopup, Node, Role, Toggled};
 use gpui::{App, Context, ElementId, SharedString, Window, prelude::*};
 
 use super::Workbook;
+use super::keyboard::{self, Part};
 
 /// What a widget tells a screen reader about itself.
 #[derive(Debug, Clone, PartialEq)]
@@ -179,8 +180,11 @@ impl Access {
         node
     }
 
-    /// Puts this on `el`, which must have an id to be in the tree.
-    pub fn apply<E: StatefulInteractiveElement>(self, el: E) -> E {
+    /// Puts this on `el`, which must have an id to be in the tree. Being
+    /// current is asked of the part that holds the keyboard
+    /// (`keyboard.rs`), which grants it to one control a frame.
+    pub fn apply<E: StatefulInteractiveElement>(mut self, el: E) -> E {
+        self.current = self.current && keyboard::claim();
         #[cfg(test)]
         seen::record(&self);
         let el = el.role(self.role);
@@ -253,6 +257,8 @@ pub(super) fn on_press<E: StatefulInteractiveElement>(
     press: Press,
 ) -> E {
     let press = guarded(press);
+    #[cfg(test)]
+    seen::record_press(&press);
     let listener = cx.listener(move |this, _: &(), window, cx| press(this, window, cx));
     el.on_a11y_action(A11yAction::Click, move |_, window, cx: &mut App| {
         listener(&(), window, cx)
@@ -286,24 +292,27 @@ pub(super) fn on_expand<E: StatefulInteractiveElement>(
     })
 }
 
-/// `press`, which waits while a dialog that it is not part of, or the
-/// question box, is open: a screen reader's press reaches no control
-/// that a click cannot reach.
+/// `press`, which waits while a part of the window above the one it is
+/// made in is open (`keyboard.rs`), or the question box: a screen
+/// reader's press reaches no control that a click cannot reach.
 pub(super) fn guarded(press: Press) -> Press {
-    let in_dialog = super::dialog::drawing_dialog();
+    let part = keyboard::part_drawn();
     Rc::new(move |this, window, cx| {
-        if !this.press_waits(in_dialog, window) {
+        if !this.press_waits(part, window) {
             press(this, window, cx);
         }
     })
 }
 
 impl Workbook {
-    /// Whether a press of a control waits: one outside the dialogs while
-    /// a dialog is open (`in_dialog` says where it is), and any while
-    /// the question box asks.
-    pub(super) fn press_waits(&self, in_dialog: bool, window: &Window) -> bool {
-        window.has_active_prompt() || (!in_dialog && self.is_modal())
+    /// Whether a press of a control made in `part` waits: while a part
+    /// above it is open (a dialog over the backstage view or a pane, any
+    /// of them over the bars and the grid), while a file is read (as
+    /// PivotTable Fields holds the bars and the grid), and any while the
+    /// question box asks.
+    pub(super) fn press_waits(&self, part: Option<Part>, window: &Window) -> bool {
+        let reading = self.loading.is_some().then_some(Part::TaskPane);
+        keyboard::press_waits(part, self.modal_part(window).or(reading))
     }
 }
 
@@ -315,19 +324,42 @@ impl Workbook {
 pub(super) mod seen {
     use std::cell::RefCell;
 
-    use super::Access;
+    use gpui::SharedString;
+
+    use super::{Access, Press};
 
     thread_local! {
         static SEEN: RefCell<Vec<Access>> = const { RefCell::new(Vec::new()) };
+    }
+
+    thread_local! {
+        static PRESSES: RefCell<Vec<(SharedString, Press)>> = const { RefCell::new(Vec::new()) };
     }
 
     pub fn record(access: &Access) {
         SEEN.with(|s| s.borrow_mut().push(access.clone()));
     }
 
+    /// Keeps what a screen reader's press of the control just named
+    /// runs, waiting as it waits.
+    pub fn record_press(press: &Press) {
+        let label = SEEN.with(|s| s.borrow().last().map(|a| a.label.clone()));
+        PRESSES.with(|p| {
+            p.borrow_mut()
+                .push((label.unwrap_or_default(), press.clone()))
+        });
+    }
+
+    /// What a screen reader could press in the last frame drawn, each by
+    /// the name of the control made last before it.
+    pub fn presses() -> Vec<(SharedString, Press)> {
+        PRESSES.with(|p| p.borrow().clone())
+    }
+
     /// Forgets the last frame's, as the workbook starts drawing another.
     pub fn begin_frame() {
         SEEN.with(|s| s.borrow_mut().clear());
+        PRESSES.with(|p| p.borrow_mut().clear());
     }
 
     /// What the last frame drawn put on its elements, in order.
@@ -460,8 +492,8 @@ mod tests {
         vcx.simulate_keystrokes("up");
         assert_eq!(find("Formula Bar").value.as_deref(), Some("=1+2"));
 
-        // F5 opens the name box, which then has the keyboard.
-        vcx.simulate_keystrokes("f5");
+        // Alt+F3 opens the name box, which then has the keyboard.
+        vcx.simulate_keystrokes("alt-f3");
         assert!(focused(vcx, &wb, |wb| wb.name_box_focus.clone()));
         assert_eq!(find("Name Box").value.as_deref(), Some("A1"));
         vcx.simulate_input("C3");

@@ -1504,6 +1504,17 @@ Decisions taken while building, for whoever would take them otherwise:
   Its tools and their order are from memory of Excel's and want checking
   against Excel.
 
+The AutoFilter flyout (`filter.rs`) is a menu and a form in one
+surface, so it keeps a keyboard of its own instead of the dialog's
+stops: a place (a menu row, the search box, a row of the checked list,
+OK or Cancel) that Tab moves between the parts and the arrows move
+within, as read from Excel's. Typing reaches the search box only while
+the place is there; elsewhere a letter is a row's access key. Find and
+Replace and the AutoFilter's two dialogs are not modal: while one has
+the keyboard, Alt and a letter is its access key and the ribbon's
+KeyTips wait. The message box (`prompt.rs`) is a view of its own and
+draws the dialog's frame from the same tokens and the shared button.
+
 ## 9. Other scales
 
 Only 175% was measured. What follows is derived and marked so.
@@ -1676,6 +1687,42 @@ Each is made here and can be reversed by whoever disagrees.
     the edge coming last, and Escape gives the grid the keyboard and
     leaves the pane open. A width given to a pane is kept for the run,
     for every window; which panes are open is each window's own. F2.
+40. One part owns the keyboard in a frame, decided by `keyboard.rs`
+    before anything is drawn, in this order: the question box; an open
+    menu; the backstage view while it has the focus; a task pane; the
+    search box; the Name Box; a ribbon field; then the window's own
+    focus, which is the grid, the cell editor, the menu bar, the ribbon
+    or the title bar as `RootFocus` says; anything else is a dialog.
+    The modal part open (question, dialog, backstage, PivotTable
+    Fields, in that order) takes GPUI's focus back when a click, a
+    title-bar button or a screen reader puts it behind (the title
+    bar's search box under a dialog included), or a dialog closing
+    leaves it on the dialog's own handle; a dialog's focus is kept
+    under the question box too. Only that
+    part's first claim of the screen reader's focus is granted. A press
+    of a control behind a modal part waits, as Excel's modal windows
+    hold every click behind them: a dialog holds the backstage and the
+    panes, the backstage holds the panes. F2.
+41. A file a window has open is not read again, however its path is
+    spelt: one open function (`document.rs`, `open_file`) serves
+    Browse, the system dialog, the recent list, a drop, the command
+    line and a launch from Explorer, compares files by the system's
+    identity of each (`same-file`), brings the window forward, and,
+    when it has changes, asks Excel's question: "X is already open.
+    Reopening will cause any changes you made to be discarded. Do you
+    want to reopen X?" Yes reads the file again. F2.
+42. Save As drops dots and spaces at the end of a name before adding
+    the extension, as Windows and Excel do (`foo.` is `foo.xlsx`), and
+    refuses a full path over 255 characters, Excel's measured limit
+    (it saves 255 and fails at 256). Ctrl+S in the backstage view is
+    the navigation's Save: the view closes and the workbook is saved,
+    or Save As shows for one with no file. F2.
+43. A panic writes each window's unsaved changes, as last drawn, to
+    its recovery copy before the process ends, when AutoRecover is on,
+    and appends the panic to `crash.log` beside the copies; the next
+    launch opens them as it opens AutoRecover's. GPUI's accessibility
+    checks (two active descendants, a claim on the focused node) panic
+    in debug builds only; a release build logs them. F2.
 
 ## 11. Not verified
 

@@ -363,7 +363,7 @@ impl Workbook {
                             workbook
                                 .update(cx, |this, cx| {
                                     // The grid waits behind a dialog.
-                                    if this.press_waits(false, window) {
+                                    if this.press_waits(Some(super::keyboard::Part::Grid), window) {
                                         return;
                                     }
                                     window.focus(&this.focus, cx);

@@ -23,6 +23,7 @@ pub use super::drawings::{
 };
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
+pub use super::insert_chart::InsertChartDialog;
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;
@@ -32,7 +33,7 @@ pub use super::outline::{
     AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
 };
 pub use super::pivot_dialogs::{
-    PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
+    PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup, PivotValueSettings,
 };
 pub use super::pivots::{
     InsertPivotTable, PivotFieldSettings, PivotFields, RefreshAllPivots, RefreshPivot,

@@ -124,9 +124,9 @@ pub const INSERT: Tab = Tab {
                     "Recommended Charts",
                     "R",
                     fluent("data_trending"),
-                    Run::Missing,
+                    act!(ra::InsertChartDialog),
                 )
-                .missing(),
+                .says("Choose a chart for the selection from every kind, each shown with it."),
                 dropdown(
                     "insert.charts.column",
                     "Insert Column or Bar Chart",
@@ -226,9 +226,9 @@ pub const INSERT: Tab = Tab {
                     "insert.charts.launcher",
                     "Recommended Charts",
                     "K",
-                    Run::Missing,
+                    act!(ra::InsertChartDialog),
                 )
-                .missing(),
+                .says("Choose a chart for the selection from every kind, each shown with it."),
             ),
             templates: &[Template(&[
                 Large("recommended_charts"),

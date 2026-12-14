@@ -200,6 +200,7 @@ pub const VIEW: Tab = Tab {
                     fluent("window_multiple"),
                     |_| ra::window_menu(),
                 )
+                .with(st::always)
                 .says("Go to another window."),
             ],
             launcher: None,
