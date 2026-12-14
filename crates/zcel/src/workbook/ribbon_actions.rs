@@ -21,6 +21,7 @@ pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,
 };
+pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::insert_chart::InsertChartDialog;
@@ -29,6 +30,9 @@ pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
 pub use super::options::OpenOptions;
+pub use super::outline::{
+    AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
+};
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup, PivotValueSettings,
 };
@@ -50,6 +54,7 @@ pub use super::styling::{
     AlignCenter, AlignLeft, AlignRight, ClearFormatting, DecreaseFontSize, FillYellow,
     FontColorRed, IncreaseFontSize, ToggleBold, ToggleItalic, ToggleUnderline, ToggleWrap,
 };
+pub use super::subtotal::SubtotalDialog;
 pub use super::tables::{
     ConvertToRange, InsertTable, RenameTable, ResizeTable, TableStyles, ToggleBandedColumns,
     ToggleBandedRows, ToggleFilterButtons, ToggleFirstColumn, ToggleHeaderRow, ToggleLastColumn,
@@ -57,6 +62,7 @@ pub use super::tables::{
 };
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
 pub use super::task_pane::ShowComments;
+pub use super::text_to_columns::TextToColumnsWizard;
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };

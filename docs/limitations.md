@@ -50,21 +50,36 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and the side the summary lines are on. They move with inserted and
   deleted rows and columns, a sort moves each outermost group with its
   summary row as Excel's does, and a copied sheet takes them along. The
-  engine has Group, Ungroup, Show Detail, Hide Detail, Clear Outline and
-  the level buttons' effect, each checked against Excel, but the window
-  has no outline bar and no Group commands yet, so a collapsed group is
-  opened by selecting across it and choosing Unhide. Hiding or showing
-  rows by hand in the window does not update the collapsed marks (Excel
-  marks a group collapsed when its last row is hidden), which changes
-  only which of plus and minus Excel shows. zcel's marks differ from
+  Data tab's Outline group and the outline bar beside the headers work
+  them as Excel's do. zcel's collapsed marks differ from
   Excel's in three cases: a sort moves a mark with its row, where Excel
   leaves it on the row number; after a row is inserted into a collapsed
   group, Excel marks some of the hidden groups inside it and zcel does
   not; and Excel leaves one column unmarked after showing level 1 and
-  then level 2. The levels and hidden lines agree in all of them. Auto
-  Outline, Subtotal, the outline's automatic styles (`applyStyles`) and
-  the "show outline symbols" setting are not modelled; the last two are
-  kept from the file.
+  then level 2. The levels and hidden lines agree in all of them. The
+  outline's automatic styles (`applyStyles`) are kept from the file and
+  not applied: Automatic Styles and Apply Styles are disabled in the
+  Settings dialog.
+- **Text to Columns** takes the destination typed, not picked on the
+  grid, and on the current sheet only; its Advanced settings (other
+  decimal and thousands separators) are disabled; a column break is put
+  in and taken away with a click or Space, not dragged; and it starts
+  from Tab each time, not from the last delimiters used. A General piece
+  is read as zcel reads typing, which keeps as text some entries Excel
+  takes as numbers: `(5)`, `1 1/2`, `5-Jan-24`. A date without its year
+  (`1/2`) is not read in the order chosen.
+- **Remove Duplicates** compares text as Windows does for case and for
+  the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
+  final sigma); other letters Windows takes for one another, and accents
+  written as separate characters, count as different here.
+- **Subtotal** (Data > Subtotal) gives Excel's rows, formulas and
+  outline, but puts its rows in one at a time, each a pass over the
+  sheet, so its time grows with the rows times the groups: on a list of
+  five columns, 5,000 rows in 500 groups took 0.6 seconds and 20,000
+  rows in 2,000 groups 19 seconds (release build, 2026-12-14), and the
+  window waits meanwhile. Undo takes as long. Where subtotals by a
+  second column are added above their rows and the two sets of groups
+  cross, Excel puts some rows a level deeper and zcel does not.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and computed: a table's results show the values the
   file had until something they depend on changes or a calculation is

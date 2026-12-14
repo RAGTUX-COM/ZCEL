@@ -722,6 +722,33 @@ pub(super) fn swatches(
         .children(cells)
 }
 
+/// A cell of a row or grid `columns` wide, named `name`, that the caller
+/// draws: a column's heading, a place between two characters. The arrows
+/// reach it, and Space or a press runs `pick`.
+#[track_caller]
+pub(super) fn text_cell(
+    name: impl Into<SharedString>,
+    selected: bool,
+    columns: usize,
+    cx: &mut Context<Workbook>,
+    pick: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let name: SharedString = name.into();
+    let pick: Press = Rc::new(pick);
+    let id = widget_id(std::panic::Location::caller(), name.clone());
+    let kind = Kind::Cell {
+        chosen: selected,
+        grid: 0,
+        columns,
+    };
+    let (focused, key) = stop_with(&id, kind, false, pick.clone(), Extra::default());
+    let el = Access::new(Role::ListBoxOption, name)
+        .selected(selected)
+        .current(focused)
+        .apply(div().id(id));
+    controls::focus_ring(revealed(pressed(el, &key, cx, pick), focused), focused).cursor_pointer()
+}
+
 /// A cell of a gallery `columns` wide, named `name`, showing `content`
 /// (a preview of a style): a cell the arrows reach, which Space or a
 /// press chooses with `pick`.

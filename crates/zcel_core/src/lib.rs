@@ -60,12 +60,16 @@ pub use book::{
     SparklineKind, SparklineRangeError, SparklineSnapshot, SparklineStyle, Sparklines, StyleColor,
     sparkline_layout, theme_palette_tints,
 };
+pub use book::{BatchError, BatchUndo, SheetEdit};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
+pub use book::{ColumnType, DateFields, TextSplit, TextToColumns, TextToColumnsError};
 pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
+pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
-pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
+pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
     IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,

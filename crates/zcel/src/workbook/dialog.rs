@@ -1424,9 +1424,30 @@ pub(super) fn checkbox(
     toggle: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
-    let (text, key) = controls::access_label(&label);
+    checkbox_of(controls::access_label(&label), checked, cx, Rc::new(toggle))
+}
+
+/// A checkbox whose label is the document's own words, a column's
+/// heading: an `&` in it is itself.
+#[track_caller]
+pub(super) fn plain_checkbox(
+    label: impl Into<SharedString>,
+    checked: bool,
+    cx: &mut Context<Workbook>,
+    toggle: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    checkbox_of((label.to_string(), None), checked, cx, Rc::new(toggle))
+}
+
+#[track_caller]
+fn checkbox_of(
+    (text, key): (String, Option<usize>),
+    checked: bool,
+    cx: &mut Context<Workbook>,
+    toggle: Press,
+) -> Stateful<Div> {
     let access = controls::access_key(&text, key);
-    let toggle: Press = Rc::new(toggle);
     let id = widget_id(std::panic::Location::caller(), text.clone());
     let extra = Extra {
         access,

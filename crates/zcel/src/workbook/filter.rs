@@ -1426,7 +1426,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         let viewport = window.viewport_size();
-        let left = (self.state.header_width() + self.state.col_offset(menu.col))
+        let left = (self.grid_left() + self.state.header_width() + self.state.col_offset(menu.col))
             .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.));
         // Below the bars above the grid, the column headers, and the
         // heading row, wherever frozen and hidden rows put it.

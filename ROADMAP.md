@@ -5618,9 +5618,7 @@ found") come back from zcel's save with nothing dropped, and
   (`write_files_for_excel` there, run by `resave-check.ps1`). Decided:
   `Book::set_lines_hidden` stays the plain setter the loader, the filter
   and undo use, and the marks are kept up by `hide_lines`.
-  Left, for 0.4-D with the outline bar: the window's Hide and Unhide
-  still call the plain setter, so they do not update the marks; no
-  command reaches the group operations yet.
+  The window's commands over them came with 0.4-D's outline bar.
 - **M** ~~Each cell's named style kept: `xfId` and the style records
   (`cellStyleXfs`, `cellStyles`) carried with each cell format, through
   copying, filling and Format Cells (which keeps the style and overrides
@@ -5867,29 +5865,56 @@ Names groups runs; none is shown disabled.
 Exit: every command of the Data tab's Sort & Filter, Data Tools,
 Forecast and Outline groups and its What-If Analysis menu runs.
 
-- **S** Remove Duplicates, from Data and Table Design: the columns to
+- **S** ~~Remove Duplicates, from Data and Table Design: the columns to
   compare, with headers, Excel's comparison (case ignored, values as
   shown), and its message of how many were removed and remain. Done
   when `Range.RemoveDuplicates` over a set of ranges leaves the rows
-  zcel leaves.
+  zcel leaves.~~ Done 2026-12-14: `zcel_core/src/book/duplicates.rs`,
+  held by 36 cases run in Excel (`tests/fixtures/remove-duplicates.txt`),
+  with tables, filters, links, notes and formats as looked up in Excel
+  by hand. Excel's comparison is not of the values as shown alone: two
+  numbers are alike when both the value and the text shown are. The
+  dialog is `workbook/duplicates.rs`.
 - **M** Text to Columns: delimited (with consecutive delimiters as one
   and a text qualifier) or fixed widths, a type per column (General,
   Text, Date in an order, Skip), and a destination; the same per-column
   types are offered by CSV import, closing its limitation. Done when
-  `Range.TextToColumns` with each option gives the same cells.
-- **L** Group and Outline: rows and columns grouped to eight levels,
+  `Range.TextToColumns` with each option gives the same cells. The
+  wizard is done (2026-12-14): `zcel_core/src/book/text_to_columns.rs`,
+  held by 47 cases run in Excel (`tests/fixtures/text-to-columns.txt`),
+  and `workbook/text_to_columns.rs`. Left: the types per column in CSV
+  import (`ColumnType` is there for it), the Advanced settings, and
+  picking the destination on the grid.
+- **L** ~~Group and Outline: rows and columns grouped to eight levels,
   the outline bar beside the headers with level buttons and +/-, Group
   and Ungroup (Alt+Shift+Right and Left), Show and Hide Detail, Auto
   Outline, Clear Outline, and the settings (summary rows below,
   columns right, automatic styles). Needs the groups kept by 0.4-B.
   Done when the outlines Excel makes with `Group`, `AutoOutline` and
   `ShowLevels` are what zcel makes and draws, and collapsing hides the
-  rows Excel hides.
-- **M** Subtotal: at each change in a column, a function over chosen
+  rows Excel hides.~~ Done 2026-12-14: the groups' operations are 0.4-B's
+  (`zcel_core/src/book/outline.rs`), with what Hide Detail and Show
+  Detail do over a selection and the marks the bar draws
+  (`Book::outline_marks`) beside them, and Auto Outline in
+  `book/auto_outline.rs`, held by 79 cases run through
+  `Range.AutoOutline` (`tests/fixtures/outline-auto.txt`). The grid's
+  commands are in `state/outline.rs`, each one undo step, the bar in
+  `workbook/outline_bar.rs` (measured, `docs/design.md`, 3.18), the Group
+  and Settings dialogs and their tests in `workbook/outline.rs`. Hide and
+  Unhide keep the marks up where lines are grouped. Left: the outline's
+  automatic styles (`docs/limitations.md`).
+- **M** ~~Subtotal: at each change in a column, a function over chosen
   columns as SUBTOTAL rows, a grand total, the outline, replacing
   current subtotals, page breaks between groups, summary below or
   above; Remove All. Done when `Range.Subtotal` and `RemoveSubtotal`
-  give the same cells, formulas and outline.
+  give the same cells, formulas and outline.~~ Done 2026-12-14:
+  `zcel_core/src/book/subtotal.rs` plans the edits, held by 80 cases run
+  in Excel (`tests/fixtures/subtotal.txt`, recorded by
+  `tools/oracle/windows/data-tools.ps1`), and `book/batch.rs` makes them
+  as one step, all or none. The dialog is `workbook/subtotal.rs`, its
+  step in the grid `state/data_tools.rs`. Left: a long list with many
+  groups is slow, since each row goes in by itself
+  (`docs/limitations.md`).
 - **M** Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique

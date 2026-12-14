@@ -21,6 +21,9 @@ pub use find::Replaced;
 
 mod data;
 mod data_tables;
+mod data_tools;
+mod outline;
+pub use outline::{BarRect, BarShape, OutlineBar};
 
 use data::DataStep;
 pub use data::FilterKind;
@@ -141,6 +144,10 @@ struct Change {
     pivots: Option<PivotStep>,
     /// Data tables, to put back.
     data_tables: Option<data_tables::DataTablesStep>,
+    /// What a data tool did (Subtotal), to reverse.
+    batch: Option<zcel_core::BatchUndo>,
+    /// Row and column groups, to put back.
+    outline: Option<outline::OutlineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
     /// put back.
     size: Option<SizeStep>,
@@ -167,6 +174,8 @@ impl Change {
             sparklines: None,
             pivots: None,
             data_tables: None,
+            batch: None,
+            outline: None,
             size: None,
             sheet: None,
             view,
@@ -2805,6 +2814,11 @@ impl GridState {
         let sparklines = change.sparklines.map(|step| step.restore(&mut self.book));
         let pivots = change.pivots.map(|step| step.restore(&mut self.book));
         let data_tables = change.data_tables.map(|step| step.restore(&mut self.book));
+        let batch = change.batch.map(|undo| self.revert_batch(undo));
+        let outline = change.outline.map(|step| outline::OutlineStep {
+            undo: self.book.undo_outline(step.undo),
+            hid: step.hid,
+        });
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
@@ -2837,6 +2851,8 @@ impl GridState {
             sparklines,
             pivots,
             data_tables,
+            batch,
+            outline,
             size,
             sheet: sheet_step,
             view,

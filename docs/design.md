@@ -915,6 +915,29 @@ with the cell, Resolve or Reopen, Delete, the comments and a Reply box;
 the author's picture, Edit and the filter are not there. Format Chart
 Area is the frame alone.
 
+### 3.18 Outline bar
+
+Excel's bar of a sheet with groups, measured at 175 %, in device pixels
+(px) unless said; the zoom changes it and the display scale does too.
+
+| Part | Excel |
+|---|---|
+| Where | the rows' bar left of the row headers, the columns' above the column headers, each outside the headers' own width; the corner between them is empty |
+| Thickness | 2 px, then a square for each level of group and one more, then 2 px |
+| Button | 33 px square at 100 % zoom, 62 at 200 %, 16 at 50 %, and never taller than a header less a pixel: a line of `#828790`, a line of white, a face of `#E4E4E4` |
+| Sign | a minus 8 px long and 2 thick at every zoom, crossed for a plus, in `#646464` |
+| Numbered buttons | beside the corner header, a digit about 5 d high at every zoom |
+| Bracket | 2 px of `#ABABAB`, 13 px into its level's square (28 at 200 %, 5 at 50 %), from the group's first line to its button, with a foot of 6 px at the far end |
+| Dot | 2 px square, at the bracket's place in the next level's square, beside each grouped line that has no button there |
+| Ground | white |
+
+A collapsed group shows its plus alone. With summary lines before their
+groups the bracket runs the other way. In the dark and contrast themes,
+which were not measured, the ground is `bg1`, the marks `fg4`, the
+buttons' line `stroke_control`, their face `bg1_hover` and the signs
+`fg2`. zcel draws this in `workbook/outline_bar.rs` from the shapes
+`state/outline.rs` works out.
+
 ## 4. Which token each surface uses
 
 Sections 3.1 to 3.14 name the token beside each property. In summary:

@@ -1554,21 +1554,21 @@ KeyTip A.
 | 17 |  | Clear | button | small | A, C | missing | disabled | `filter_dismiss` 16 |
 | 18 |  | Reapply | button | small | A, Y | missing | disabled | `filter_sync` 16 |
 | 19 |  | Advanced... | button | small | A, Q | missing | disabled | compose: filter + settings |
-| 20 | Data Tools | Text to Columns... | button | large | A, E | missing | disabled | draw our own |
+| 20 | Data Tools | Text to Columns... | button | large | A, E | `text_to_columns::TextToColumnsWizard` | yes | draw our own |
 | 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
-| 22 |  | Remove Duplicates | button | large | A, M | missing | disabled | compose: table + dismiss |
+| 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
 | 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
 | 27 | Forecast | What-If Analysis | dropdown | large | A, W | missing | left out | draw our own |
 | 28 |  | Forecast Sheet | button | large | A, F C | missing | left out | `data_trending` 32/16 |
-| 29 | Outline | Group... | split | large | A, G | missing | left out | draw our own |
-| 30 |  | Ungroup... | split | large | A, U | missing | left out | draw our own |
-| 31 |  | Subtotal | button | large | A, B | missing | left out | draw our own |
-| 32 |  | Show Detail | button | small | A, J | missing | left out | `add_square` 16 |
-| 33 |  | Hide Detail | button | small | A, H | missing | left out | `subtract_square` 16 |
-| 34 |  | Group and Outline Settings | launcher | small | A, L | missing | left out | `launcher` (ours, 16) |
+| 29 | Outline | Group... | split | large | A, G | `outline::GroupLines`; menu: Group (`GroupLines`), Auto Outline (`AutoOutline`) | yes | `group` 24→32/20→16 |
+| 30 |  | Ungroup... | split | large | A, U | `outline::UngroupLines`; menu: Ungroup (`UngroupLines`), Clear Outline (`ClearOutline`) | yes | `group_dismiss` 20→32/20→16 |
+| 31 |  | Subtotal | button | large | A, B | `subtotal::SubtotalDialog` | yes | `autosum` 24→32/16 |
+| 32 |  | Show Detail | button | small | A, J | `outline::ShowDetail` | yes | `add_square` 16 |
+| 33 |  | Hide Detail | button | small | A, H | `outline::HideDetail` | yes | `subtract_square` 16 |
+| 34 |  | Group and Outline Settings | launcher | small | A, L | `outline::OutlineSettings` | yes | `launcher` (ours, 16) |
 
 ### Review
 
@@ -1641,7 +1641,7 @@ KeyTip J T. Shown while the selection is a cell of a table.
 | 1 | Properties | Table Name | textbox | small | J T, A | `tables::RenameTable` (a text field later; the dialog until then) | yes | none (field) |
 | 2 |  | Resize Table | button | small | J T, I | `tables::ResizeTable` | yes | `table_resize_column` 16 |
 | 3 | Tools | Summarize with PivotTable | button | small | J T, V | `pivots::InsertPivotTable` | yes | compose: table + arrow_rotate_clockwise (PivotTable's) |
-| 4 |  | Remove Duplicates | button | small | J T, M | missing | disabled | compose: table + dismiss (Data's) |
+| 4 |  | Remove Duplicates | button | small | J T, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss (Data's) |
 | 5 |  | Convert to Range | button | small | J T, G | `tables::ConvertToRange` | yes | `table_dismiss` 16 |
 | 6 |  | Insert Slicer... | button | large | J T, E | missing | disabled | draw our own (Insert's Slicer) |
 | 7 | External Table Data | Export | dropdown | large | J T, X | missing | left out | `arrow_export` 24→32/16 |

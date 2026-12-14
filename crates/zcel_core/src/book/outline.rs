@@ -41,6 +41,8 @@ pub(super) struct AxisOutline {
 pub(super) struct Outline {
     rows: AxisOutline,
     cols: AxisOutline,
+    /// The outline bar is not shown (`showOutlineSymbols="0"`, Ctrl+8).
+    symbols_hidden: bool,
 }
 
 impl Outline {
@@ -77,6 +79,8 @@ pub enum OutlineError {
     TooDeep,
     /// None of the lines chosen is in a group, or summarises one.
     NotGrouped,
+    /// Auto Outline found no formula that summarises rows or columns.
+    NoOutline,
 }
 
 impl OutlineError {
@@ -85,6 +89,7 @@ impl OutlineError {
             Self::NoSuchSheet => "That sheet no longer exists",
             Self::TooDeep => "Rows and columns can be in at most seven groups",
             Self::NotGrouped => "There is no group here",
+            Self::NoOutline => "Cannot create an outline.",
         }
     }
 }
@@ -126,6 +131,24 @@ pub struct OutlineGroup {
     pub summary: Option<u32>,
     /// Every line of it is hidden, so its button shows a plus.
     pub collapsed: bool,
+}
+
+/// What the outline bar draws beside one row or column on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutlineMark {
+    pub line: u32,
+    /// How many groups the line is in: a bracket passes it at each of
+    /// those levels, and a dot stands at the next unless a button does.
+    pub level: u8,
+    /// Bit `d - 1` is set when the bracket of the line's group at depth
+    /// `d` ends here, at the end away from the summary line: the first
+    /// line of the group on screen, or the last when summaries come
+    /// before.
+    pub ends: u8,
+    /// The line summarises a group, so a button stands at the level after
+    /// its own: `Some(true)` a plus (the group is all hidden),
+    /// `Some(false)` a minus.
+    pub button: Option<bool>,
 }
 
 /// One axis of a sheet's outline with the lines hidden along it, which
@@ -375,6 +398,115 @@ impl Lines<'_> {
         }
     }
 
+    /// The lines of `range` that show, with their levels (0 for a line in
+    /// no group), in order. Only lines in a group, and the line beside
+    /// each one that may summarise it, are listed.
+    fn showing_in(&self, range: &RangeInclusive<u32>) -> Vec<(u32, u8)> {
+        let mut found: Vec<(u32, u8)> = Vec::new();
+        let push = |found: &mut Vec<(u32, u8)>, line: u32, level: u8| {
+            if range.contains(&line)
+                && !self.hidden.contains(&line)
+                && found.last().is_none_or(|(l, _)| *l < line)
+            {
+                found.push((line, level));
+            }
+        };
+        let first = range.start().saturating_sub(1);
+        let last = range.end().saturating_add(1).min(self.size - 1);
+        for (&line, &level) in self.outline.levels.range(first..=last) {
+            // The line before a group shows up before the group does.
+            if let Some(before) = line.checked_sub(1)
+                && self.outline.level(before) == 0
+            {
+                push(&mut found, before, 0);
+            }
+            push(&mut found, line, level);
+            if line < last && self.outline.level(line + 1) == 0 {
+                push(&mut found, line + 1, 0);
+            }
+        }
+        found
+    }
+
+    /// The ribbon's Hide Detail over a selection of lines, as Excel does
+    /// it (found by running the command over selections of two outlines,
+    /// see the tests): one line hides the group it summarises or else the
+    /// innermost one it is in; of several, those at the deepest level
+    /// among them do that, and so does a summary line whose group's last
+    /// line is selected with it and summarises nothing itself.
+    fn hide_detail_in(&mut self, range: RangeInclusive<u32>) -> Result<(), OutlineError> {
+        let lines = self.showing_in(&range);
+        let single = range.start() == range.end();
+        let deepest = lines.iter().map(|(_, level)| *level).max().unwrap_or(0);
+        let mut acting = Vec::new();
+        for (i, &(line, level)) in lines.iter().enumerate() {
+            let own = self.outline.own_group(line, self.size).is_some();
+            if single || (deepest > 0 && level == deepest) {
+                acting.push(line);
+                continue;
+            }
+            // The line its group ends on, at the side away from this one.
+            let beside = if self.outline.summary_before {
+                lines.get(i + 1).filter(|(l, _)| *l == line + 1)
+            } else {
+                i.checked_sub(1)
+                    .map(|k| &lines[k])
+                    .filter(|(l, _)| *l + 1 == line)
+            };
+            if own
+                && beside.is_some_and(|&(b, l)| {
+                    l == level + 1 && self.outline.own_group(b, self.size).is_none()
+                })
+            {
+                acting.push(line);
+            }
+        }
+        let mut done = false;
+        for line in acting {
+            // A line an earlier one hid has nothing left to hide.
+            if !self.hidden.contains(&line) {
+                done |= self.hide_detail(line).is_ok();
+            }
+        }
+        if done {
+            Ok(())
+        } else {
+            Err(OutlineError::NotGrouped)
+        }
+    }
+
+    /// The ribbon's Show Detail over a selection of lines: each summary
+    /// line that shows opens its group, or when that is open already, the
+    /// collapsed groups just inside it.
+    fn show_detail_in(&mut self, range: RangeInclusive<u32>) -> Result<(), OutlineError> {
+        let mut done = false;
+        for (line, level) in self.showing_in(&range) {
+            let Some(group) = self.outline.own_group(line, self.size) else {
+                continue;
+            };
+            if self.all_hidden(group) {
+                done |= self.show_detail(line).is_ok();
+                continue;
+            }
+            let inside: Vec<u32> = (group.0..=group.1)
+                .filter(|l| !self.hidden.contains(l) && self.outline.level(*l) == level + 1)
+                .filter(|l| {
+                    self.outline
+                        .own_group(*l, self.size)
+                        .is_some_and(|g| self.all_hidden(g))
+                })
+                .collect();
+            for summary in inside {
+                done |= self.show_detail(summary).is_ok();
+            }
+        }
+        if done {
+            Ok(())
+        } else {
+            Err(OutlineError::NotGrouped)
+        }
+    }
+
     /// Shows the lines above level `levels` and hides the rest, as the
     /// numbered buttons do: 1 shows only the lines in no group.
     fn show_levels(&mut self, levels: u8) {
@@ -555,6 +687,89 @@ impl Book {
         groups
     }
 
+    /// What the outline bar draws beside each of `lines`, the rows or
+    /// columns on screen (none of them hidden). The work is in proportion
+    /// to the lines given and the hidden ones beside them, not to the
+    /// sheet's groups.
+    pub fn outline_marks(&self, sheet: SheetId, axis: Axis, lines: &[u32]) -> Vec<OutlineMark> {
+        let Some(grid) = self.grid(sheet) else {
+            return Vec::new();
+        };
+        let outline = grid.outline.axis(axis);
+        let hidden = match axis {
+            Axis::Rows => &grid.hidden_rows,
+            Axis::Cols => &grid.hidden_cols,
+        };
+        let size = axis.size();
+        // The shallowest level among the lines strictly between two lines.
+        let between = |a: u32, b: u32| -> u8 {
+            if b <= a + 1 {
+                return MAX_OUTLINE_LEVEL;
+            }
+            let span = b - a - 1;
+            let mut count = 0;
+            let mut least = MAX_OUTLINE_LEVEL;
+            for (_, &level) in outline.levels.range(a + 1..b) {
+                count += 1;
+                least = least.min(level);
+            }
+            if count < span { 0 } else { least }
+        };
+        // The nearest line that shows, at the end away from the summary:
+        // on the sheet, not on screen, so a group scrolled half out of
+        // view does not end at the edge.
+        let outer_of = |line: u32| -> Option<u32> {
+            let mut at = line;
+            loop {
+                at = if outline.summary_before {
+                    Some(at + 1).filter(|l| *l < size)?
+                } else {
+                    at.checked_sub(1)?
+                };
+                if !hidden.contains(&at) {
+                    return Some(at);
+                }
+            }
+        };
+        lines
+            .iter()
+            .map(|&line| {
+                let level = outline.level(line);
+                let outer = if level > 0 { outer_of(line) } else { None };
+                let mut ends = 0;
+                for depth in 1..=level {
+                    let joined = outer.is_some_and(|o| {
+                        outline.level(o) >= depth && between(o.min(line), o.max(line)) >= depth
+                    });
+                    if !joined {
+                        ends |= 1 << (depth - 1);
+                    }
+                }
+                let button = outline.own_group(line, size).map(|(first, last)| {
+                    hidden.range(first..=last).count() as u64 == u64::from(last - first) + 1
+                });
+                OutlineMark {
+                    line,
+                    level,
+                    ends,
+                    button,
+                }
+            })
+            .collect()
+    }
+
+    /// Whether the sheet shows its outline bar beside the headers when it
+    /// has groups (`showOutlineSymbols`). Sheets do unless told not to.
+    pub fn show_outline_symbols(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.outline.symbols_hidden)
+    }
+
+    pub fn set_show_outline_symbols(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.outline.symbols_hidden = !show;
+        }
+    }
+
     /// Puts a file's groups on a sheet as the file has them, replacing any
     /// the axis had: each grouped line's level, the lines marked
     /// collapsed, and the side the summary lines are on. Nothing is
@@ -654,6 +869,35 @@ impl Book {
         self.edit_outline(sheet, axis, |l| l.show_detail(line))
     }
 
+    /// Data > Hide Detail over the rows or columns `lines` of a
+    /// selection: one line as [`Book::hide_detail`], several by Excel's
+    /// rule for a range (the lines at the deepest level among them, and
+    /// the summary lines selected with the end of their groups). Refused
+    /// when nothing of them can be hidden.
+    pub fn hide_detail_in(
+        &mut self,
+        sheet: SheetId,
+        axis: Axis,
+        lines: RangeInclusive<u32>,
+    ) -> Result<OutlineUndo, OutlineError> {
+        let lines = *lines.start()..=(*lines.end()).min(axis.size() - 1);
+        self.edit_outline(sheet, axis, |l| l.hide_detail_in(lines))
+    }
+
+    /// Data > Show Detail over the rows or columns `lines` of a
+    /// selection: every summary line among them that shows opens its
+    /// group, or the collapsed groups just inside one that is open.
+    /// Refused when there is nothing to open.
+    pub fn show_detail_in(
+        &mut self,
+        sheet: SheetId,
+        axis: Axis,
+        lines: RangeInclusive<u32>,
+    ) -> Result<OutlineUndo, OutlineError> {
+        let lines = *lines.start()..=(*lines.end()).min(axis.size() - 1);
+        self.edit_outline(sheet, axis, |l| l.show_detail_in(lines))
+    }
+
     /// The numbered level buttons: shows the lines of an axis that are in
     /// fewer than `levels` groups and hides the others, so 1 leaves only
     /// the lines in no group and 8 shows everything. Lines in no group
@@ -690,6 +934,67 @@ impl Book {
             Ok(())
         })?;
         Ok(undo)
+    }
+
+    /// Auto Outline: groups the rows and the columns that the formulas
+    /// of `range` summarise (of the whole sheet, given none), as Excel
+    /// works them out (see `auto_outline.rs`). An axis the formulas give
+    /// groups to loses the groups it had, there or on the whole sheet,
+    /// and its summary lines go to the side the formulas put them; the
+    /// other axis is left alone. Refused when no formula summarises
+    /// anything.
+    pub fn auto_outline(
+        &mut self,
+        sheet: SheetId,
+        range: Option<CellRange>,
+    ) -> Result<OutlineUndo, OutlineError> {
+        let plans = self.plan_auto_outline(sheet, range);
+        if plans.iter().all(Option::is_none) {
+            return Err(OutlineError::NoOutline);
+        }
+        let mut undo = None;
+        for (axis, plan) in [Axis::Rows, Axis::Cols].into_iter().zip(plans) {
+            let Some(plan) = plan else { continue };
+            let within = range.map_or(0..=axis.size() - 1, |r| axis.of(r.start)..=axis.of(r.end));
+            let step = self.edit_outline(sheet, axis, |l| {
+                l.clear(within);
+                l.outline.summary_before = plan.summary_before;
+                l.outline.levels.extend(plan.levels);
+                Ok(())
+            })?;
+            undo.get_or_insert(step);
+        }
+        undo.ok_or(OutlineError::NoOutline)
+    }
+
+    /// Sets groups outright, for a tool that builds an outline: the
+    /// lines of `clear` leave every group, each line of `levels` is put
+    /// in that many groups (seven at most), and summary lines go before
+    /// or after their groups when `summary_before` says.
+    pub(super) fn set_outline(
+        &mut self,
+        sheet: SheetId,
+        axis: Axis,
+        clear: Option<RangeInclusive<u32>>,
+        levels: &[(u32, u8)],
+        summary_before: Option<bool>,
+    ) -> Result<OutlineUndo, OutlineError> {
+        self.edit_outline(sheet, axis, |l| {
+            if let Some(range) = clear {
+                l.clear(range);
+            }
+            for &(line, level) in levels {
+                if level == 0 {
+                    l.outline.levels.remove(&line);
+                } else {
+                    l.outline.levels.insert(line, level.min(MAX_OUTLINE_LEVEL));
+                }
+            }
+            if let Some(before) = summary_before {
+                l.outline.summary_before = before;
+            }
+            Ok(())
+        })
     }
 
     /// Hides or shows rows or columns by hand, keeping the groups'
@@ -741,12 +1046,15 @@ impl Book {
             };
         };
         let rows_changed = grid.hidden_rows != hidden_rows;
+        // Whether the bar shows is the view's, and no command's to undo.
+        let symbols_hidden = grid.outline.symbols_hidden;
         let redo = OutlineUndo {
             sheet,
             outline: std::mem::replace(&mut grid.outline, outline),
             hidden_rows: std::mem::replace(&mut grid.hidden_rows, hidden_rows),
             hidden_cols: std::mem::replace(&mut grid.hidden_cols, hidden_cols),
         };
+        grid.outline.symbols_hidden = symbols_hidden;
         if rows_changed {
             self.hidden_rows_changed();
         }
@@ -894,7 +1202,9 @@ impl SortedLines {
     }
 
     pub(super) fn restore(self, grid: &mut Grid) {
+        let symbols_hidden = grid.outline.symbols_hidden;
         grid.outline = self.outline;
+        grid.outline.symbols_hidden = symbols_hidden;
         grid.hidden_rows = self.hidden_rows;
     }
 }
@@ -1118,6 +1428,198 @@ mod tests {
             ]
         );
         assert!(book.outline_groups(S, Axis::Cols).is_empty());
+    }
+
+    /// The rows hidden, counted from 1.
+    fn hidden(book: &Book) -> Vec<u32> {
+        book.hidden_rows(S).map(|r| r + 1).collect()
+    }
+
+    /// Rows `outer` grouped with `inner` inside them, counted from 1.
+    fn two_levels(outer: RangeInclusive<u32>, inner: RangeInclusive<u32>) -> Book {
+        let mut book = Book::new();
+        let zero = |r: RangeInclusive<u32>| r.start() - 1..=r.end() - 1;
+        book.group_lines(S, Axis::Rows, zero(outer)).unwrap();
+        book.group_lines(S, Axis::Rows, zero(inner)).unwrap();
+        book
+    }
+
+    #[test]
+    fn hide_detail_over_a_selection_hides_what_excel_hides() {
+        // What Excel 365 hid when Data > Hide Detail ran over each
+        // selection of rows (`CommandBars.ExecuteMso("OutlineHideDetail")`,
+        // 2026-12-14). Rows 2:9 with 3:5 inside: row 6 summarises the
+        // inner group, 7:9 follow it, row 10 summarises the outer one.
+        let inner: &[u32] = &[3, 4, 5];
+        let outer: &[u32] = &[2, 3, 4, 5, 6, 7, 8, 9];
+        let none: &[u32] = &[];
+        let tail = [
+            ((4, 4), inner),
+            ((6, 6), inner),
+            ((10, 10), outer),
+            ((12, 12), none),
+            ((7, 7), outer),
+            ((2, 2), outer),
+            ((4, 7), inner),
+            ((3, 12), outer),
+            ((1, 20), outer),
+            ((6, 10), outer),
+            ((2, 10), outer),
+            ((7, 10), outer),
+            ((5, 6), inner),
+            ((3, 9), inner),
+            ((9, 10), outer),
+            ((8, 9), outer),
+            ((2, 3), inner),
+            ((10, 11), none),
+            ((5, 8), inner),
+            ((9, 12), outer),
+            ((6, 9), outer),
+            ((1, 9), inner),
+        ];
+        for ((first, last), expected) in tail {
+            let mut book = two_levels(2..=9, 3..=5);
+            let result = book.hide_detail_in(S, Axis::Rows, first - 1..=last - 1);
+            assert_eq!(hidden(&book), expected, "rows {first}:{last}");
+            assert_eq!(result.is_ok(), !expected.is_empty(), "rows {first}:{last}");
+        }
+        // Rows 2:5 with 3:4 inside: row 5 summarises the inner group and
+        // row 6, right after it, the outer one.
+        let inner: &[u32] = &[3, 4];
+        let outer: &[u32] = &[2, 3, 4, 5];
+        let close = [
+            ((6, 6), outer),
+            ((5, 5), inner),
+            ((2, 2), outer),
+            ((6, 7), none),
+            ((1, 6), inner),
+            ((6, 20), none),
+            ((2, 5), inner),
+            ((1, 20), inner),
+            ((2, 6), inner),
+            ((5, 6), inner),
+            ((4, 5), inner),
+            ((2, 3), inner),
+            ((3, 5), inner),
+        ];
+        for ((first, last), expected) in close {
+            let mut book = two_levels(2..=5, 3..=4);
+            let _ = book.hide_detail_in(S, Axis::Rows, first - 1..=last - 1);
+            assert_eq!(hidden(&book), expected, "rows {first}:{last}");
+        }
+        // Rows already hidden do not count: with the inner group shut,
+        // rows 2:9 are all at one level and hide the outer group.
+        let mut book = two_levels(2..=9, 3..=5);
+        book.hide_detail(S, Axis::Rows, 5).unwrap();
+        let undo = book.hide_detail_in(S, Axis::Rows, 1..=8).unwrap();
+        assert_eq!(hidden(&book), [2, 3, 4, 5, 6, 7, 8, 9]);
+        book.undo_outline(undo);
+        assert_eq!(hidden(&book), [3, 4, 5]);
+    }
+
+    #[test]
+    fn show_detail_over_a_selection_shows_what_excel_shows() {
+        // As above, with `OutlineShowDetail`, after `ShowLevels(levels)`.
+        let inner: &[u32] = &[3, 4, 5];
+        let outer: &[u32] = &[2, 3, 4, 5, 6, 7, 8, 9];
+        let none: &[u32] = &[];
+        let cases = [
+            (1, (10, 10), none),
+            (1, (1, 20), none),
+            (1, (10, 11), none),
+            (1, (1, 1), outer),
+            (1, (6, 10), none),
+            (1, (1, 10), none),
+            (2, (6, 6), none),
+            (2, (1, 20), none),
+            (2, (2, 6), none),
+            (2, (7, 7), inner),
+            (2, (2, 2), inner),
+            (2, (6, 7), none),
+            // The outer group is open: its summary row opens the one inside.
+            (2, (10, 10), none),
+            (2, (2, 9), none),
+            (2, (5, 6), none),
+        ];
+        for (levels, (first, last), expected) in cases {
+            let mut book = two_levels(2..=9, 3..=5);
+            book.show_outline_levels(S, Axis::Rows, levels).unwrap();
+            let _ = book.show_detail_in(S, Axis::Rows, first - 1..=last - 1);
+            assert_eq!(
+                hidden(&book),
+                expected,
+                "levels {levels}, rows {first}:{last}"
+            );
+        }
+        // Both groups hidden one after the other: the outer one opened
+        // again leaves the inner one shut.
+        let mut book = two_levels(2..=9, 3..=5);
+        book.hide_detail(S, Axis::Rows, 5).unwrap();
+        book.hide_detail(S, Axis::Rows, 9).unwrap();
+        book.show_detail_in(S, Axis::Rows, 1..=11).unwrap();
+        assert_eq!(hidden(&book), inner);
+        assert_eq!(
+            book.show_detail_in(S, Axis::Rows, 6..=6).unwrap_err(),
+            OutlineError::NotGrouped
+        );
+    }
+
+    #[test]
+    fn each_line_on_screen_gets_its_marks_for_the_outline_bar() {
+        let mut book = nested();
+        let marks = |book: &Book, lines: &[u32]| -> String {
+            book.outline_marks(S, Axis::Rows, lines)
+                .iter()
+                .map(|m| {
+                    let button = match m.button {
+                        Some(true) => "+",
+                        Some(false) => "-",
+                        None => "",
+                    };
+                    format!("{}:{}e{}{button}", m.line + 1, m.level, m.ends)
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let all: Vec<u32> = (0..11).collect();
+        // Rows 2:9 with 3:5 inside: each bracket ends on its first row,
+        // row 6 has the inner group's button and row 10 the outer one's.
+        assert_eq!(
+            marks(&book, &all),
+            "1:0e0 2:1e1 3:2e2 4:2e0 5:2e0 6:1e0- 7:1e0 8:1e0 9:1e0 10:0e0- 11:0e0"
+        );
+        // Scrolled into a group, the first row on screen ends no bracket:
+        // they run on past the edge.
+        assert_eq!(marks(&book, &[3, 4, 5]), "4:2e0 5:2e0 6:1e0-");
+        // Collapsed, the inner group leaves a plus; the rows around it
+        // are still one group at level 1.
+        book.hide_detail(S, Axis::Rows, 5).unwrap();
+        assert_eq!(
+            marks(&book, &[0, 1, 5, 6, 7, 8, 9]),
+            "1:0e0 2:1e1 6:1e0+ 7:1e0 8:1e0 9:1e0 10:0e0-"
+        );
+        book.show_detail(S, Axis::Rows, 5).unwrap();
+        // A row hidden by hand at the start of a group: the bracket ends
+        // on the first row that shows.
+        book.set_row_hidden(S, 1, true);
+        assert_eq!(marks(&book, &[0, 2, 3]), "1:0e0 3:2e3 4:2e0");
+        book.set_row_hidden(S, 1, false);
+        // Summaries above: brackets end on their last rows.
+        book.set_outline_summary_before(S, Axis::Rows, true)
+            .unwrap();
+        assert_eq!(
+            marks(&book, &all),
+            "1:0e0- 2:1e0- 3:2e0 4:2e0 5:2e2 6:1e0 7:1e0 8:1e0 9:1e1 10:0e0 11:0e0"
+        );
+        // Two groups side by side at one level are two brackets.
+        let mut book = Book::new();
+        book.group_lines(S, Axis::Rows, 0..=1).unwrap();
+        book.group_lines(S, Axis::Rows, 3..=4).unwrap();
+        book.set_row_hidden(S, 2, true);
+        assert_eq!(marks(&book, &[0, 1, 3, 4]), "1:1e1 2:1e0 4:1e1 5:1e0");
+        assert!(book.show_outline_symbols(S));
+        book.set_show_outline_symbols(S, false);
+        assert!(!book.show_outline_symbols(S));
     }
 
     #[test]

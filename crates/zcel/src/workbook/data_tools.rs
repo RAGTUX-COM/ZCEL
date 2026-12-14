@@ -1,0 +1,162 @@
+//! The dialogs of the Data tab's tools (Outline, Data Tools, Forecast):
+//! one at a time is open, and they share one place in the window: one
+//! focus handle, one text target for the field being typed in, one
+//! entry in the list of dialogs the grid waits for. Each dialog's own
+//! file has its state, what it draws and what it does.
+
+use gpui::accesskit::Role;
+use gpui::{
+    Context, Div, FocusHandle, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px,
+};
+use zcel_core::TextBuffer;
+
+use super::a11y_shell::Access;
+use super::text_input::TextTarget;
+use super::{Workbook, controls, dialog, duplicates, outline, subtotal, text_to_columns};
+
+/// The key context of every dialog here.
+pub(super) const DIALOG_CONTEXT: &str = "DataToolDialog";
+
+/// The dialog that is open.
+pub(super) enum DataDialog {
+    Group(outline::GroupDialog),
+    OutlineSettings(outline::SettingsDialog),
+    Subtotal(subtotal::SubtotalForm),
+    Duplicates(duplicates::DuplicatesForm),
+    TextToColumns(Box<text_to_columns::Wizard>),
+}
+
+pub(super) struct DataUi {
+    pub(super) dialog: Option<DataDialog>,
+    pub(super) focus: FocusHandle,
+    /// What the Subtotal dialog was last confirmed with.
+    pub(super) subtotal: Option<subtotal::SubtotalForm>,
+}
+
+impl DataUi {
+    pub(super) fn new(cx: &gpui::App) -> Self {
+        Self {
+            dialog: None,
+            focus: cx.focus_handle(),
+            subtotal: None,
+        }
+    }
+
+    /// The field being typed in, when the open dialog has one.
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        match self.dialog.as_mut()? {
+            DataDialog::Group(_)
+            | DataDialog::OutlineSettings(_)
+            | DataDialog::Subtotal(_)
+            | DataDialog::Duplicates(_) => None,
+            DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
+        }
+    }
+
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        match self.dialog.as_ref()? {
+            DataDialog::Group(_)
+            | DataDialog::OutlineSettings(_)
+            | DataDialog::Subtotal(_)
+            | DataDialog::Duplicates(_) => None,
+            DataDialog::TextToColumns(d) => Some(d.buffer()),
+        }
+    }
+}
+
+impl Workbook {
+    pub(super) fn data_tool_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        let root = Self::on_outline_actions(root, cx);
+        let root = Self::on_subtotal_actions(root, cx);
+        let root = Self::on_duplicates_actions(root, cx);
+        Self::on_text_to_columns_actions(root, cx)
+    }
+
+    /// Opens `dialog`, unless another dialog is open or the entry being
+    /// typed cannot be taken.
+    pub(super) fn open_data_dialog(
+        &mut self,
+        dialog: DataDialog,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        self.data_ui.dialog = Some(dialog);
+        window.focus(&self.data_ui.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_data_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.data_ui.dialog = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// A dialog's panel over the backdrop that keeps the grid waiting,
+    /// with the keys text takes.
+    pub(super) fn data_dialog_layer(&self, panel: Stateful<Div>, cx: &mut Context<Self>) -> Div {
+        let panel = panel
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.data_ui.focus);
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(dialog::modal_backdrop(cx))
+            .child(self.text_keys(panel, TextTarget::DataTool, cx))
+    }
+
+    pub(super) fn render_data_dialog(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        match self.data_ui.dialog.as_ref()? {
+            DataDialog::Group(d) => Some(self.render_group_dialog(*d, window, cx)),
+            DataDialog::OutlineSettings(d) => Some(self.render_outline_settings(*d, window, cx)),
+            DataDialog::Subtotal(d) => Some(self.render_subtotal(d, window, cx)),
+            DataDialog::Duplicates(d) => Some(self.render_duplicates(d, window, cx)),
+            DataDialog::TextToColumns(d) => Some(self.render_text_to_columns(d, window, cx)),
+        }
+    }
+}
+
+/// A list named `label`, `height` high, of `names` with a checkbox each:
+/// a list's columns. `toggle` runs with the place of the one pressed.
+#[track_caller]
+pub(super) fn tick_list(
+    label: &'static str,
+    height: f32,
+    names: &[SharedString],
+    ticked: &[bool],
+    scroll: &ScrollHandle,
+    cx: &mut Context<Workbook>,
+    toggle: impl Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>) + Clone + 'static,
+) -> Stateful<Div> {
+    let rows = dialog::scrolled(scroll, || {
+        names
+            .iter()
+            .zip(ticked)
+            .enumerate()
+            .map(|(i, (name, ticked))| {
+                let toggle = toggle.clone();
+                // A heading's own `&` is no access key.
+                dialog::plain_checkbox(name.clone(), *ticked, cx, move |this, window, cx| {
+                    toggle(this, i, window, cx);
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    let list = Access::new(Role::Group, label).apply(div().id(label));
+    controls::list_box(list)
+        .h(px(height))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .flex()
+        .flex_col()
+        .children(rows)
+}

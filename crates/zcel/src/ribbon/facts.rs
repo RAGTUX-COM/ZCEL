@@ -309,6 +309,17 @@ pub fn always(f: &Facts) -> ControlState {
     ControlState::enabled(!f.modal)
 }
 
+/// A data tool over any cells, which Excel greys on a protected sheet.
+pub fn data_tool(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.sheet_protected)
+}
+
+/// A data tool that puts rows in or takes them out, which Excel greys
+/// on a protected sheet and in a table.
+pub fn list_tool(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.sheet_protected && f.table.is_none())
+}
+
 /// A command zcel lacks.
 pub fn missing(_: &Facts) -> ControlState {
     ControlState::enabled(false)

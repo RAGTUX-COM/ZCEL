@@ -20,14 +20,20 @@ mod protection;
 mod r1c1;
 mod rich;
 mod styles;
+mod subtotal;
 mod table_edit;
 mod table_presets;
 mod table_styles;
 mod tables;
+mod text_to_columns;
+#[cfg(test)]
+mod tool_cases;
 mod trace;
 pub use styles::StyleEdit;
 
 mod advanced_filter;
+mod auto_outline;
+mod batch;
 mod calc;
 mod cells;
 mod conditional;
@@ -41,6 +47,7 @@ use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
 mod drawings;
+mod duplicates;
 mod filter;
 mod goal_seek;
 mod hidden;
@@ -71,6 +78,7 @@ mod validation;
 mod views;
 
 pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
+pub use batch::{BatchError, BatchUndo, SheetEdit};
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
@@ -79,6 +87,7 @@ pub use drawings::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
+pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
 pub use evaluate::{FormulaSteps, StepPlace};
 pub use filter::{
@@ -94,7 +103,7 @@ pub use notes::{
     BoxCorner, CommentMeta, Mention, NO_PROVIDER, Note, NoteBox, NoteSnapshot, Person, Reply,
     comment_time_now, comment_time_shown, new_comment_id,
 };
-pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
+pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
@@ -115,6 +124,7 @@ pub use sparklines::{
     AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
     SparklineRangeError, SparklineSnapshot, Sparklines, layout as sparkline_layout,
 };
+pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
@@ -123,6 +133,7 @@ pub use table_styles::{
     table_cell_look, under_table_look,
 };
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
+pub use text_to_columns::{ColumnType, DateFields, TextSplit, TextToColumns, TextToColumnsError};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 

@@ -63,6 +63,8 @@ pub(super) enum TextTarget {
     GoTo,
     /// The Calculation Options dialog's current limit.
     Calc,
+    /// The current field of a dialog of the Data tab's tools.
+    DataTool,
     /// A field of the Allow Edit Ranges dialog's range form.
     EditRanges(edit_ranges::Field),
     /// The current field of the Grouping or Insert Calculated Field
@@ -182,6 +184,7 @@ impl Workbook {
             TextTarget::Size,
             TextTarget::GoTo,
             TextTarget::Calc,
+            TextTarget::DataTool,
             TextTarget::EditRanges(edit_ranges::Field::Title),
             TextTarget::EditRanges(edit_ranges::Field::Cells),
             TextTarget::EditRanges(edit_ranges::Field::Password),
@@ -219,6 +222,7 @@ impl Workbook {
             TextTarget::Size => &self.size_ui.focus,
             TextTarget::GoTo => &self.go_to_ui.focus,
             TextTarget::Calc => &self.calc_ui.focus,
+            TextTarget::DataTool => &self.data_ui.focus,
             TextTarget::EditRanges(_) => &self.edit_ranges.focus,
             TextTarget::Pivot => &self.pivots.focus,
             TextTarget::Backstage => &self.backstage.focus,
@@ -260,6 +264,7 @@ impl Workbook {
             TextTarget::Size => self.size_ui.buffer_ref(),
             TextTarget::GoTo => self.go_to_ui.buffer_ref(),
             TextTarget::Calc => self.calc_ui.buffer_ref(),
+            TextTarget::DataTool => self.data_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
             TextTarget::Backstage => self.backstage.buffer_ref(),
@@ -356,6 +361,11 @@ impl Workbook {
             }
             TextTarget::Calc => {
                 if let Some(b) = self.calc_ui.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::DataTool => {
+                if let Some(b) = self.data_ui.buffer() {
                     f(b);
                 }
             }

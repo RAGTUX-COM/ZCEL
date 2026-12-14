@@ -1,0 +1,313 @@
+//! Several edits of one sheet made and undone as one: what a data tool
+//! does (Subtotal inserts rows, writes labels and formulas, groups the
+//! rows; Remove Duplicates moves rows up; Text to Columns writes cells).
+//! A tool works out its edits as a list of [`SheetEdit`]s, each written
+//! for the sheet as the edits before it leave it, and
+//! [`Book::apply_batch`] makes them in order. Should one be refused (rows
+//! that would push data off the sheet), those made before it are taken
+//! back and the book is as it was.
+
+use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
+
+use super::duplicates::KeepUndo;
+use super::outline::{OutlineError, OutlineUndo};
+use super::{Book, CellInput, StyleEdit};
+use crate::print::PageSetup;
+use crate::{
+    Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, NumberFormat, SheetId, StylePatch,
+};
+
+/// One edit of a sheet in a batch.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SheetEdit {
+    /// Rows or columns inserted or deleted.
+    Lines(LineEdit),
+    /// Cells typed, as [`Book::apply`] takes them: `""` empties a cell.
+    Inputs(Vec<(CellRef, String)>),
+    /// A style laid over a range.
+    Style(CellRange, StylePatch),
+    /// A number format laid over a range.
+    Format(CellRange, NumberFormat),
+    /// The groups along an axis: the lines of `clear` leave their groups,
+    /// then each line of `levels` is put in that many, and summary lines
+    /// are put before or after their groups when `summary_before` says.
+    Outline {
+        axis: Axis,
+        clear: Option<RangeInclusive<u32>>,
+        levels: Vec<(u32, u8)>,
+        summary_before: Option<bool>,
+    },
+    /// Rows hidden or shown, the groups' marks following.
+    HideRows(RangeInclusive<u32>, bool),
+    /// The rows of `keep` (in order) move up to the top of `rows`, within
+    /// its columns, and the cells of the others go: see `duplicates.rs`.
+    KeepRows { rows: CellRange, keep: Vec<u32> },
+    /// Manual page breaks above rows, taken away and put in.
+    RowBreaks { remove: Vec<u32>, add: Vec<u32> },
+}
+
+/// What undoes one edit, or makes it again.
+#[derive(Debug, Clone)]
+enum Step {
+    LinesUndo(Box<LinesUndo>),
+    LinesRedo(LineEdit),
+    Inputs(Vec<(SheetId, CellRef, CellInput)>),
+    StyleUndo(Box<StyleEdit>),
+    StyleRedo(CellRange, StylePatch),
+    /// The sheet's number formats, to put in place of what it has.
+    Formats(Vec<(CellRange, NumberFormat)>),
+    Outline(Box<OutlineUndo>),
+    Page(Box<PageSetup>),
+    KeepUndo(Box<KeepUndo>),
+    KeepRedo(CellRange, Vec<u32>),
+}
+
+/// What [`Book::apply_batch`] did, for [`Book::undo_batch`] to take back;
+/// and what that returns, to make it again.
+#[derive(Debug, Clone)]
+pub struct BatchUndo {
+    sheet: SheetId,
+    /// In the order to run them.
+    steps: Vec<Step>,
+}
+
+impl BatchUndo {
+    pub fn sheet(&self) -> SheetId {
+        self.sheet
+    }
+}
+
+/// Why a batch was not made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchError {
+    Lines(LinesError),
+    Outline(OutlineError),
+}
+
+impl std::fmt::Display for BatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Lines(e) => e.fmt(f),
+            Self::Outline(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for BatchError {}
+
+impl Book {
+    /// Makes `edits` on `sheet` in order, or none of them.
+    pub fn apply_batch(
+        &mut self,
+        sheet: SheetId,
+        edits: Vec<SheetEdit>,
+    ) -> Result<BatchUndo, BatchError> {
+        let mut steps = Vec::with_capacity(edits.len());
+        for edit in edits {
+            match self.apply_edit(sheet, edit) {
+                Ok(step) => steps.push(step),
+                Err(e) => {
+                    steps.reverse();
+                    self.undo_batch(BatchUndo { sheet, steps });
+                    return Err(e);
+                }
+            }
+        }
+        steps.reverse();
+        Ok(BatchUndo { sheet, steps })
+    }
+
+    /// Takes back what a batch did (or makes again what was taken back),
+    /// returning what reverses that.
+    pub fn undo_batch(&mut self, undo: BatchUndo) -> BatchUndo {
+        let sheet = undo.sheet;
+        let mut steps: Vec<Step> = undo
+            .steps
+            .into_iter()
+            .filter_map(|step| self.revert_step(sheet, step))
+            .collect();
+        steps.reverse();
+        BatchUndo { sheet, steps }
+    }
+
+    fn apply_edit(&mut self, sheet: SheetId, edit: SheetEdit) -> Result<Step, BatchError> {
+        Ok(match edit {
+            SheetEdit::Lines(edit) => Step::LinesUndo(Box::new(
+                self.edit_lines(sheet, edit).map_err(BatchError::Lines)?,
+            )),
+            SheetEdit::Inputs(cells) => {
+                let cells: Vec<_> = cells
+                    .into_iter()
+                    .map(|(at, text)| (sheet, at, text))
+                    .collect();
+                Step::Inputs(self.apply(&cells))
+            }
+            SheetEdit::Style(range, patch) => {
+                Step::StyleUndo(Box::new(self.set_style(sheet, range, patch)))
+            }
+            SheetEdit::Format(range, format) => {
+                let before = self.format_layers(sheet).to_vec();
+                self.set_format(sheet, range, format);
+                Step::Formats(before)
+            }
+            SheetEdit::Outline {
+                axis,
+                clear,
+                levels,
+                summary_before,
+            } => Step::Outline(Box::new(
+                self.set_outline(sheet, axis, clear, &levels, summary_before)
+                    .map_err(BatchError::Outline)?,
+            )),
+            SheetEdit::HideRows(rows, hidden) => Step::Outline(Box::new(
+                self.hide_lines(sheet, Axis::Rows, rows, hidden)
+                    .map_err(BatchError::Outline)?,
+            )),
+            SheetEdit::KeepRows { rows, keep } => {
+                Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
+            }
+            SheetEdit::RowBreaks { remove, add } => {
+                let before = self.page_setup(sheet).clone();
+                let mut setup = before.clone();
+                let mut breaks: BTreeSet<u32> = setup.row_breaks.iter().copied().collect();
+                for row in remove {
+                    breaks.remove(&row);
+                }
+                breaks.extend(add);
+                setup.row_breaks = breaks.into_iter().collect();
+                self.set_page_setup(sheet, setup);
+                Step::Page(Box::new(before))
+            }
+        })
+    }
+
+    /// Reverses one step, returning the step that reverses that. `None`
+    /// for an edit that cannot be made again, which the book being as it
+    /// was when the edit first worked rules out.
+    fn revert_step(&mut self, sheet: SheetId, step: Step) -> Option<Step> {
+        Some(match step {
+            Step::LinesUndo(undo) => {
+                let (_, edit) = self.undo_lines(*undo);
+                Step::LinesRedo(edit)
+            }
+            Step::LinesRedo(edit) => Step::LinesUndo(Box::new(self.edit_lines(sheet, edit).ok()?)),
+            Step::Inputs(cells) => Step::Inputs(self.apply_inputs(&cells)),
+            Step::StyleUndo(edit) => {
+                let (range, patch) = (edit.range(), edit.patch());
+                self.undo_style(*edit);
+                Step::StyleRedo(range, patch)
+            }
+            Step::StyleRedo(range, patch) => {
+                Step::StyleUndo(Box::new(self.set_style(sheet, range, patch)))
+            }
+            Step::Formats(layers) => {
+                let now = self.format_layers(sheet).to_vec();
+                self.set_format_layers(sheet, layers);
+                Step::Formats(now)
+            }
+            Step::Outline(undo) => Step::Outline(Box::new(self.undo_outline(*undo))),
+            Step::KeepUndo(undo) => {
+                let (rows, keep) = self.undo_keep_rows(sheet, *undo);
+                Step::KeepRedo(rows, keep)
+            }
+            Step::KeepRedo(rows, keep) => {
+                Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
+            }
+            Step::Page(setup) => {
+                let now = self.page_setup(sheet).clone();
+                self.set_page_setup(sheet, *setup);
+                Step::Page(Box::new(now))
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const S: SheetId = SheetId(0);
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn cells(book: &Book) -> String {
+        let Some(used) = book.used_range(S) else {
+            return String::new();
+        };
+        (used.start.row..=used.end.row)
+            .flat_map(|row| (used.start.col..=used.end.col).map(move |col| CellRef::new(row, col)))
+            .filter_map(|c| Some(format!("{c}={}", book.input(S, c)?)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn a_batch_is_made_undone_and_made_again_as_one() {
+        let mut book = Book::new();
+        for (cell, input) in [("A1", "1"), ("A2", "2"), ("B2", "=A1+A2")] {
+            book.set_input(S, at(cell), input).unwrap();
+        }
+        let before = cells(&book);
+        let edits = vec![
+            SheetEdit::Lines(LineEdit::insert(Axis::Rows, 1, 1)),
+            SheetEdit::Inputs(vec![(at("A2"), "mid".into()), (at("C1"), "=B3".into())]),
+            SheetEdit::Style(
+                CellRange::new(at("A2"), at("A2")),
+                StylePatch {
+                    bold: Some(true),
+                    ..StylePatch::default()
+                },
+            ),
+            SheetEdit::Outline {
+                axis: Axis::Rows,
+                clear: None,
+                levels: vec![(0, 1), (1, 1)],
+                summary_before: Some(true),
+            },
+            SheetEdit::RowBreaks {
+                remove: vec![],
+                add: vec![2],
+            },
+        ];
+        let undo = book.apply_batch(S, edits).unwrap();
+        let after = cells(&book);
+        assert_eq!(after, "A1=1 C1==B3 A2=mid A3=2 B3==A1+A3");
+        assert!(book.style_at(S, at("A2")).bold);
+        assert_eq!(book.outline_level(S, Axis::Rows, 1), 1);
+        assert!(book.outline_summary_before(S, Axis::Rows));
+        assert_eq!(book.page_setup(S).row_breaks, [2].into());
+        let redo = book.undo_batch(undo);
+        assert_eq!(cells(&book), before);
+        assert!(!book.style_at(S, at("A2")).bold);
+        assert_eq!(book.outline_level(S, Axis::Rows, 1), 0);
+        assert!(!book.outline_summary_before(S, Axis::Rows));
+        assert!(book.page_setup(S).row_breaks.is_empty());
+        let undo = book.undo_batch(redo);
+        assert_eq!(cells(&book), after);
+        assert!(book.style_at(S, at("A2")).bold);
+        assert_eq!(book.page_setup(S).row_breaks, [2].into());
+        book.undo_batch(undo);
+        assert_eq!(cells(&book), before);
+    }
+
+    #[test]
+    fn a_batch_one_of_whose_edits_is_refused_changes_nothing() {
+        let mut book = Book::new();
+        book.set_input(S, at("A1"), "top").unwrap();
+        let last = CellRef::new(crate::MAX_ROWS - 1, 0);
+        book.set_input(S, last, "end").unwrap();
+        let edits = vec![
+            SheetEdit::Inputs(vec![(at("B1"), "written".into())]),
+            SheetEdit::Lines(LineEdit::insert(Axis::Rows, 1, 1)),
+        ];
+        assert_eq!(
+            book.apply_batch(S, edits).unwrap_err(),
+            BatchError::Lines(LinesError::WouldPushOff(Axis::Rows))
+        );
+        assert_eq!(book.input(S, at("B1")), None);
+        assert_eq!(book.input(S, last).as_deref(), Some("end"));
+    }
+}

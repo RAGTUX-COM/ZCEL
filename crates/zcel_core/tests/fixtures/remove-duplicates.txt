@@ -1,0 +1,531 @@
+case first of each is kept, case ignored
+set A1 Name
+set A2 apple
+set A3 Apple
+set A4 pear
+set A5 APPLE
+set A6 pear
+set A7 plum
+do A1:A7 RemoveDuplicates 1 1
+= A1 Name
+= A2 apple
+= A3 pear
+= A4 plum
+
+case without a header
+set A1 x
+set A2 X
+set A3 y
+do A1:A3 RemoveDuplicates 1 2
+= A1 x
+= A2 y
+
+case a header guessed, text over numbers
+set A1 n
+set A2 1
+set A3 1
+set A4 2
+do A1:A4 RemoveDuplicates 1 0
+= A1 n
+= A2 1
+= A3 2
+
+case a header guessed, all text
+set A1 x
+set A2 x
+set A3 y
+do A1:A3 RemoveDuplicates 1 0
+= A1 x
+= A2 y
+
+case two columns compared, the third goes along
+set A1 a
+set B1 1
+set C1 first
+set A2 a
+set B2 1
+set C2 second
+set A3 a
+set B3 2
+set C3 third
+set A4 b
+set B4 1
+set C4 fourth
+do A1:C4 RemoveDuplicates 1,2 2
+= A1 a
+= B1 1
+= C1 first
+= A2 a
+= B2 2
+= C2 third
+= A3 b
+= B3 1
+= C3 fourth
+
+case cells beside and below stay
+set A1 a
+set B1 1
+set C1 c1
+set A2 a
+set B2 2
+set C2 c2
+set A3 b
+set B3 3
+set C3 c3
+set A4 c
+set C4 c4
+set A5 under
+set C5 c5
+do A1:B4 RemoveDuplicates 1 2
+= A1 a
+= B1 1
+= C1 c1
+= A2 b
+= B2 3
+= C2 c2
+= A3 c
+= C3 c3
+= C4 c4
+= A5 under
+= C5 c5
+
+case spaces count
+set A1 a
+set A2 'a 
+set A3 ' a
+set A4 'a  b
+set A5 'a b
+do A1:A5 RemoveDuplicates 1 2
+= A1 a
+= A2 a 
+= A3  a
+= A4 a  b
+= A5 a b
+~ A2 @
+~ A3 @
+~ A4 @
+~ A5 @
+
+case a number and the same as text
+set A1 1
+set A2 '1
+set A3 '1.0
+set A4 TRUE
+set A5 'TRUE
+set A6 'true
+do A1:A6 RemoveDuplicates 1 2
+= A1 1
+= A2 1
+= A3 1.0
+= A4 TRUE
+~ A2 @
+~ A3 @
+
+case numbers as shown
+fmt A1:A2 0.00
+set A1 1.001
+set A2 1.002
+set A3 1.001
+set A4 1.002
+fmt A5 0.00
+set A5 1
+set A6 1
+fmt A7 0%
+set A7 1
+do A1:A7 RemoveDuplicates 1 2
+= A1 1.001
+= A2 1.002
+= A3 1.001
+= A4 1.002
+= A5 1
+= A6 1
+= A7 1
+~ A1 0.00
+~ A2 0.00
+~ A5 0.00
+~ A7 0%
+
+case the same value in two formats
+set A1 1
+fmt A2 0.00
+set A2 1
+fmt A3 0.00
+set A3 1
+do A1:A3 RemoveDuplicates 1 2
+= A1 1
+= A2 1
+~ A2 0.00
+
+case a date and its number
+fmt A1:A2 yyyy-mm-dd
+set A1 45000
+set A2 45000.5
+set A3 45000
+do A1:A3 RemoveDuplicates 1 2
+= A1 45000
+= A2 45000.5
+= A3 45000
+~ A1 yyyy-mm-dd
+~ A2 yyyy-mm-dd
+
+case text that reads as the number is shown
+fmt A1 0.00
+set A1 1
+set A2 '1.00
+do A1:A2 RemoveDuplicates 1 2
+= A1 1
+= A2 1.00
+~ A1 0.00
+~ A2 @
+
+case empty cells are one value
+set A1 a
+set B1 1
+set B2 2
+set B3 3
+set A4 b
+set B4 4
+do A1:B4 RemoveDuplicates 1 2
+= A1 a
+= B1 1
+= B2 2
+= A3 b
+= B3 4
+
+case an empty text and an empty cell
+set A1 =""
+set B1 1
+set B2 2
+set A3 '
+set B3 3
+do A1:B3 RemoveDuplicates 1 2
+= A1 =""
+= B1 1
+= B2 2
+
+case errors and booleans
+set A1 =1/0
+set A2 =1/0
+set A3 =NA()
+set A4 =TRUE
+set A5 TRUE
+set A6 '#N/A
+do A1:A6 RemoveDuplicates 1 2
+= A1 =1/0
+= A2 =NA()
+= A3 =TRUE
+= A4 #N/A
+~ A4 @
+
+case formulas move up as a sort moves them
+set A1 a
+set B1 =C1*2
+set C1 1
+set A2 a
+set B2 =C2*2
+set C2 2
+set A3 b
+set B3 =C3*2
+set C3 3
+set A4 c
+set B4 =$C$4*2
+set C4 4
+set E1 =A3
+set E2 =SUM(C1:C4)
+set E3 =B2
+set E4 =C4
+do A1:C4 RemoveDuplicates 1 2
+= A1 a
+= B1 =C1*2
+= C1 1
+= E1 =A3
+= A2 b
+= B2 =C2*2
+= C2 3
+= E2 =SUM(C1:C4)
+= A3 c
+= B3 =$C$4*2
+= C3 4
+= E3 =B2
+= E4 =C4
+
+case formulas that read the row above and outside
+set A1 a
+set B1 1
+set A2 a
+set B2 =B1+1
+set A3 b
+set B3 =B2+1
+set A4 c
+set B4 =B3+D4
+set D3 10
+set D4 20
+do A1:B4 RemoveDuplicates 1 2
+= A1 a
+= B1 1
+= A2 b
+= B2 =B1+1
+= A3 c
+= B3 =B2+D3
+= D3 10
+= D4 20
+
+case formats go along
+set A1 a
+set B1 1
+fmt B2 0.0
+set A2 a
+set B2 2
+fmt B3 0.00
+set A3 b
+set B3 3
+fmt B4 0.000
+set A4 c
+set B4 4
+do A1:B4 RemoveDuplicates 1 2
+= A1 a
+= B1 1
+= A2 b
+= B2 3
+= A3 c
+= B3 4
+~ B2 0.00
+~ B3 0.000
+
+case hidden rows take part
+set A1 a
+set A2 b
+set A3 a
+set A4 c
+do A2:A3 Hide
+do A1:A4 RemoveDuplicates 1 2
+= A1 a
+= A2 b
+= A3 c
+hidden 2 3
+
+case no duplicates
+set A1 a
+set A2 b
+do A1:A2 RemoveDuplicates 1 2
+= A1 a
+= A2 b
+
+case one cell is the whole region
+set A1 a
+set B1 1
+set A2 a
+set B2 1
+set A3 b
+set B3 2
+do B2 RemoveDuplicates 1,2 2
+error Value does not fall within the expected range.
+= A1 a
+= B1 1
+= A2 a
+= B2 1
+= A3 b
+= B3 2
+
+case accents and wide letters
+set A1 cafe
+set A2 café
+set A3 CAFÉ
+set A4 ａ
+set A5 a
+set A6 straße
+set A7 strasse
+set A8 İ
+set A9 i
+do A1:A9 RemoveDuplicates 1 2
+= A1 cafe
+= A2 café
+= A3 ａ
+= A4 a
+= A5 straße
+= A6 İ
+= A7 i
+
+case wildcards and operators are text
+set A1 a*
+set A2 ab
+set A3 '=ab
+set A4 '>1
+set A5 '>1
+do A1:A5 RemoveDuplicates 1 2
+= A1 a*
+= A2 ab
+= A3 =ab
+= A4 >1
+~ A3 @
+~ A4 @
+
+case long numbers
+set A1 0.1
+set A2 =0.3-0.2
+set A3 1234567890123
+set A4 1234567890124
+set A5 123456789012
+set A6 123456789012.4
+do A1:A6 RemoveDuplicates 1 2
+= A1 0.1
+= A2 =0.3-0.2
+= A3 1234567890123
+= A4 1234567890124
+= A5 123456789012
+= A6 123456789012.4
+
+case a range cut short of its list
+set A1 a
+set A2 a
+set A3 b
+set A4 a
+set A5 b
+do A1:A3 RemoveDuplicates 1 2
+= A1 a
+= A2 b
+= A4 a
+= A5 b
+
+case same value, formats that show it alike
+fmt A1 0
+set A1 1
+fmt A2 #,##0
+set A2 1
+set A3 1
+fmt A4 0_)
+set A4 1
+do A1:A4 RemoveDuplicates 1 2
+= A1 1
+= A2 1
+~ A1 0
+~ A2 0_)
+
+case same value, formats apart only in colour
+fmt A1 0.00
+set A1 1
+fmt A2 [Red]0.00
+set A2 1
+do A1:A2 RemoveDuplicates 1 2
+= A1 1
+~ A1 0.00
+
+case text in two formats
+set A1 a
+set A2 'a
+do A1:A2 RemoveDuplicates 1 2
+= A1 a
+
+case booleans in formats
+set A1 TRUE
+fmt A2 0.00
+set A2 TRUE
+do A1:A2 RemoveDuplicates 1 2
+= A1 TRUE
+
+case boolean after text
+set A1 'true
+set A2 TRUE
+set A3 'false
+set A4 FALSE
+do A1:A4 RemoveDuplicates 1 2
+= A1 true
+= A2 false
+~ A1 @
+~ A2 @
+
+case error after its text
+set A1 '#N/A
+set A2 =NA()
+set A3 =NA()
+do A1:A3 RemoveDuplicates 1 2
+= A1 #N/A
+= A2 =NA()
+~ A1 @
+
+case letters
+set A1 é
+set A2 é
+set A3 æ
+set A4 ae
+set A5 œ
+set A6 oe
+set A7 co-op
+set A8 coop
+set A9 σ
+set A10 ς
+set A11 Σ
+set A12 ı
+set A13 i
+set A14 I
+set A15 ﬁ
+set A16 fi
+set A17 Я
+set A18 я
+set A19 ²
+set A20 2a
+set A21 2A
+set A22 ß
+set A23 ẞ
+set A24 ss
+set A25 it's
+set A26 its
+set A27 か
+set A28 カ
+set A29 ｶ
+do A1:A29 RemoveDuplicates 1 2
+= A1 é
+= A2 æ
+= A3 œ
+= A4 co-op
+= A5 coop
+= A6 σ
+= A7 ı
+= A8 i
+= A9 ﬁ
+= A10 Я
+= A11 ²
+= A12 2a
+= A13 ß
+= A14 it's
+= A15 its
+= A16 か
+= A17 カ
+= A18 ｶ
+
+case both blank rows between
+set A1 a
+set A4 b
+set A7 b
+do A1:A7 RemoveDuplicates 1 2
+= A1 a
+= A3 b
+
+case styles beside values
+set A1 a
+set A2 a
+fmt A3 0.0
+set A4 b
+do A1:A4 RemoveDuplicates 1 2
+= A1 a
+= A3 b
+~ A2 0.0
+
+case header 0 numbers under numbers
+set A1 1
+set A2 1
+set A3 2
+do A1:A3 RemoveDuplicates 1 0
+= A1 1
+= A2 2
+
+case a group in the list
+set A1 a
+set A2 a
+do 1:2 Group
+do A1:A2 RemoveDuplicates 1 2
+error You cannot remove duplicate information when the range has an outline. To remove duplicates, clear the outline and perform the remove duplicates operation again.
+= A1 a
+= A2 a
+rows 1:1 2:1
+
