@@ -227,6 +227,7 @@ mod frames;
 mod links;
 mod menu;
 mod merges;
+mod motion;
 mod name_box;
 mod names;
 mod notes;
@@ -252,6 +253,7 @@ mod sparkline_edit;
 mod split;
 mod status;
 mod styling;
+mod system;
 mod tables;
 mod tabs;
 mod text_import;
@@ -2953,6 +2955,9 @@ impl Render for Workbook {
                     settings::set_formula_language(action.tag, cx);
                 }),
             )
+            .on_action(cx.listener(|_, action: &settings::SetOfficeTheme, _, cx| {
+                settings::set_office_theme(action.theme, cx);
+            }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 this.save(false, window, cx).detach();
@@ -3089,29 +3094,60 @@ impl Render for Workbook {
             .child(grid)
             .child(tabs)
             .child(self.render_status_bar(cx))
-            .children(filter_menu)
-            .children(filter_presets)
+            .children(filter_menu.map(|o| motion::enter(o, "motion: filter_menu", motion::FLYOUT)))
+            .children(
+                filter_presets.map(|o| motion::enter(o, "motion: filter_presets", motion::FLYOUT)),
+            )
             .children(formula_popups)
-            .children(validation_popups)
-            .children(paste_special)
-            .children(format_cells)
-            .children(name_dropdown)
-            .children(name_manager)
-            .children(sort_dialog)
-            .children(pivot_fields)
-            .children(calc_dialog)
+            .children(
+                validation_popups.into_iter().enumerate().map(|(i, o)| {
+                    motion::enter(o, ("motion: validation_popups", i), motion::FLYOUT)
+                }),
+            )
+            .children(
+                paste_special.map(|o| motion::enter(o, "motion: paste_special", motion::DIALOG)),
+            )
+            .children(
+                format_cells.map(|o| motion::enter(o, "motion: format_cells", motion::DIALOG)),
+            )
+            .children(
+                name_dropdown.map(|o| motion::enter(o, "motion: name_dropdown", motion::FLYOUT)),
+            )
+            .children(
+                name_manager.map(|o| motion::enter(o, "motion: name_manager", motion::DIALOG)),
+            )
+            .children(sort_dialog.map(|o| motion::enter(o, "motion: sort_dialog", motion::DIALOG)))
+            .children(
+                pivot_fields.map(|o| motion::enter(o, "motion: pivot_fields", motion::DIALOG)),
+            )
+            .children(calc_dialog.map(|o| motion::enter(o, "motion: calc_dialog", motion::DIALOG)))
             .children(preview)
-            .children(page_setup)
-            .children(table_popups)
-            .children(chart_dialog)
-            .children(sparkline_dialog)
-            .children(sparkline_edit)
-            .children(protection_dialog)
-            .children(text_import)
-            .children(size_dialog)
-            .children(edit_ranges_dialog)
-            .children(popup_menu)
-            .children(rules_panel)
+            .children(page_setup.map(|o| motion::enter(o, "motion: page_setup", motion::DIALOG)))
+            .children(
+                table_popups.map(|o| motion::enter(o, "motion: table_popups", motion::DIALOG)),
+            )
+            .children(
+                chart_dialog.map(|o| motion::enter(o, "motion: chart_dialog", motion::DIALOG)),
+            )
+            .children(
+                sparkline_dialog
+                    .map(|o| motion::enter(o, "motion: sparkline_dialog", motion::DIALOG)),
+            )
+            .children(
+                sparkline_edit.map(|o| motion::enter(o, "motion: sparkline_edit", motion::DIALOG)),
+            )
+            .children(
+                protection_dialog
+                    .map(|o| motion::enter(o, "motion: protection_dialog", motion::DIALOG)),
+            )
+            .children(text_import.map(|o| motion::enter(o, "motion: text_import", motion::DIALOG)))
+            .children(size_dialog.map(|o| motion::enter(o, "motion: size_dialog", motion::DIALOG)))
+            .children(
+                edit_ranges_dialog
+                    .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
+            )
+            .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
+            .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
     }
 }
 
@@ -3309,6 +3345,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             ]
             .into_iter()
             .chain(print::menu_items())
+            .chain([MenuItem::separator(), settings::office_theme_menu()])
             .collect(),
         },
         Menu {
