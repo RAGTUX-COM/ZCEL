@@ -112,6 +112,62 @@ pub(super) fn formats(has_macros: bool) -> Vec<SaveFormat> {
         .collect()
 }
 
+/// What Save on the page asks before it writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Question {
+    /// The workbook has macros and the type keeps none: Excel asks
+    /// whether to go on without them.
+    DropMacros,
+    /// Another file has the name.
+    Replace,
+}
+
+impl Question {
+    /// Puts the question; resolves to whether the answer is to go on.
+    fn ask(
+        self,
+        name: &str,
+        format: SaveFormat,
+        window: &mut Window,
+        cx: &mut Context<Workbook>,
+    ) -> impl std::future::Future<Output = bool> + use<> {
+        let answer = match self {
+            Self::DropMacros => window.prompt(
+                PromptLevel::Warning,
+                &format!(
+                    "The macros of this workbook can\u{2019}t be saved in \u{201c}{name}\u{201d}."
+                ),
+                Some(&format!(
+                    "{} keeps no macros. To keep them, choose {}. To go on without them, save.",
+                    format.label(),
+                    SaveFormat::Xlsm.label()
+                )),
+                &["Save Without Macros", "Cancel"],
+                cx,
+            ),
+            Self::Replace => window.prompt(
+                PromptLevel::Warning,
+                &format!("\u{201c}{name}\u{201d} already exists. Do you want to replace it?"),
+                Some("Replacing it overwrites what it holds now."),
+                &["Replace", "Cancel"],
+                cx,
+            ),
+        };
+        async move { answer.await == Ok(0) }
+    }
+}
+
+/// The questions Save asks, in order, for a workbook that `has_macros`
+/// saved as `format` over another file or not (`replaces`). A PDF is
+/// pages, not the workbook: it leaves nothing behind.
+pub(super) fn questions(has_macros: bool, format: SaveFormat, replaces: bool) -> Vec<Question> {
+    let drops = has_macros && !matches!(format, SaveFormat::Xlsm | SaveFormat::Pdf);
+    [(drops, Question::DropMacros), (replaces, Question::Replace)]
+        .into_iter()
+        .filter_map(|(asked, q)| asked.then_some(q))
+        .collect()
+}
+
 /// The file that `name` typed for a file of `format` in `folder` is:
 /// the name with the type's extension, unless it already ends in it. An
 /// error when there is no name or it holds a character no file name may.
@@ -231,7 +287,8 @@ impl Workbook {
     }
 
     /// Save on the page, and Enter in its file name: writes the file the
-    /// form names, asking first before it replaces another.
+    /// form names, asking first what Excel asks ([`questions`]): before
+    /// the macros are left behind, and before another file is replaced.
     pub(in crate::workbook) fn save_from_backstage(
         &mut self,
         window: &mut Window,
@@ -248,30 +305,36 @@ impl Workbook {
         };
         let format = form.format;
         let replaces = path.exists() && self.path.as_deref() != Some(path.as_path());
-        if !replaces {
+        let asks = questions(self.has_macros(), format, replaces);
+        if asks.is_empty() {
             self.write_from_backstage(path, format, window, cx);
             return;
         }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &format!("\u{201c}{name}\u{201d} already exists. Do you want to replace it?"),
-            Some("Replacing it overwrites what it holds now."),
-            &["Replace", "Cancel"],
-            cx,
-        );
         cx.spawn_in(window, async move |this, cx| {
-            if answer.await == Ok(0) {
-                let _ = this.update_in(cx, |wb, window, cx| {
-                    wb.write_from_backstage(path, format, window, cx);
-                });
+            for question in asks {
+                let Ok(answer) =
+                    this.update_in(cx, |_, window, cx| question.ask(&name, format, window, cx))
+                else {
+                    return;
+                };
+                if !answer.await {
+                    return;
+                }
             }
+            let _ = this.update_in(cx, |wb, window, cx| {
+                wb.write_from_backstage(path, format, window, cx);
+            });
         })
         .detach();
     }
 
+    /// Writes the file. While the workbook is being read or written the
+    /// page says so and stays: a second write could finish first. A
+    /// delimited type's byte order mark is the workbook's from now on,
+    /// unless the write fails.
     fn write_from_backstage(
         &mut self,
         path: PathBuf,
@@ -279,15 +342,28 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_busy() {
+            self.backstage.save.error =
+                Some("The workbook is being read or saved. Save again when that is done.".into());
+            cx.notify();
+            return;
+        }
         self.close_backstage(window, cx);
         if format == SaveFormat::Pdf {
             self.export_to(path, false, window, cx);
             return;
         }
+        let before = self.text_files.bom;
         if let Some(mark) = format.mark() {
             self.text_files.bom = mark;
         }
-        self.save_to(path, window, cx).detach();
+        let saving = self.save_to(path, window, cx);
+        cx.spawn(async move |this, cx| {
+            if !saving.await {
+                let _ = this.update(cx, |wb, _| wb.text_files.bom = before);
+            }
+        })
+        .detach();
     }
 
     fn edit_save_form(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Form)) {

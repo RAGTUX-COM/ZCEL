@@ -4,7 +4,7 @@ use gpui::accesskit::Role;
 use gpui::{Entity, MenuItem, TestAppContext, VisualTestContext, px, size};
 use zcel_core::Book;
 
-use super::save_as::{SaveFormat, folders, formats, target};
+use super::save_as::{Question, SaveFormat, folders, formats, questions, target};
 use super::*;
 use crate::workbook::a11y_shell::{Access as Seen, seen};
 use crate::workbook::key_bindings;
@@ -430,6 +430,26 @@ fn info_says_whether_the_sheet_is_protected(cx: &mut TestAppContext) {
     });
     show(&wb, vcx, Item::Info);
     assert_eq!(find(Role::Button, "Unprotect Sheet…").role, Role::Button);
+}
+
+#[test]
+fn save_asks_before_it_leaves_macros_behind_or_replaces_a_file() {
+    use Question::{DropMacros, Replace};
+    assert_eq!(questions(false, SaveFormat::Xlsx, false), []);
+    assert_eq!(questions(false, SaveFormat::Xlsx, true), [Replace]);
+    // A workbook with macros keeps them only as a macro-enabled one.
+    for format in [
+        SaveFormat::Xlsx,
+        SaveFormat::CsvUtf8,
+        SaveFormat::Csv,
+        SaveFormat::Tsv,
+    ] {
+        assert_eq!(questions(true, format, false), [DropMacros]);
+        assert_eq!(questions(true, format, true), [DropMacros, Replace]);
+    }
+    assert_eq!(questions(true, SaveFormat::Xlsm, true), [Replace]);
+    // A PDF is the pages; the workbook keeps its macros.
+    assert_eq!(questions(true, SaveFormat::Pdf, false), []);
 }
 
 #[test]
