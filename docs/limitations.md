@@ -272,6 +272,34 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.
+- **Title bar.** zcel draws its own. On Windows a screen reader's press
+  on Restore does not restore the window (a click does; GPUI can only
+  maximize), and the snap layouts over Maximize rest on the hit test
+  Windows asks, which is answered, though the flyout itself was not
+  watched appearing. The macOS and Linux title bars were written from
+  GPUI's source and have not been run: on Linux the window has no
+  shadow or rounded corners, and where the compositor keeps its own
+  title bar the search box sits at the right end of the menu bar.
+  `ZCEL_SYSTEM_TITLE_BAR` in the environment gives the system's title
+  bar back. There are no Undo and Redo history lists, no AutoSave
+  switch and no account control.
+- **Search.** The search box finds commands by name, among those the
+  menus hold; it does not search the sheet (that is Find), the help or
+  recent files, and it has no suggestions before something is typed.
+- **Views.** Page Layout and Page Break Preview are not built; their
+  status bar buttons are shown disabled. Zoom goes from 25% to 400%
+  (Excel: 10% to 400%). The status bar has no Accessibility item and no
+  resize grip.
+- **Formula bar.** Insert Function starts a formula with "=" and opens
+  no dialog. The bar grows with an entry of several lines even when it
+  is not expanded, which Excel's does not, and has no scroll arrows.
+- **Sheet tabs.** The horizontal scroll bar lies under the cells, not
+  in the tab bar, so nothing divides the two. The tab scroll buttons
+  move one tab; Ctrl+click and right-click on them do nothing.
+- **Panes by keyboard.** F6 goes round the grid, the status bar, the
+  title bar and the menu bar; the order was not checked against
+  Excel's, and the toolbar, the formula bar and the sheet tabs are not
+  stops. Split panes are not stops either.
 - **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
   access letters, arrows) is tested on its state, not by keys pressed in
   a window.
@@ -292,6 +320,32 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a text field's caret and selection are not.
 - **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
+- **Themes.** Office Theme offers Excel's Use system setting, White and
+  Black; Colorful and Dark Gray are not offered, and the dark-cells
+  option of Excel's Black theme is not there, so the sheet stays white.
+  A note's box is dark in the Black theme, where Excel keeps notes the
+  pale yellow of a drawing on the sheet.
+- **Contrast themes.** Only Windows' contrast themes are followed, read
+  from the registry; nobody has turned one on to compare zcel with
+  Excel (the mapping is `docs/design.md` section 7, and
+  `ZCEL_APPEARANCE=contrast` shows it with Night sky's colours). zcel
+  learns of a contrast theme turned on or off while it runs when its
+  window is next activated, not at the moment of the change. An item
+  under the pointer or selected is drawn in the highlight colour mixed
+  into the window colour, as far as the window text still reads on it,
+  where Excel draws it in the full highlight colour with the
+  highlight text colour. Buttons have no border of their own in the
+  window text colour, and button faces are the window colour rather
+  than the system's button face. On macOS "Increase contrast" and on
+  Linux the desktop's contrast setting are not read (GPUI exposes
+  neither), so zcel draws its light or dark theme there.
+- **Motion.** Menus, dropdowns, dialogs and panes animate as they
+  open but close at once, hover and pressed colours change at once
+  rather than over 100 ms, and a submenu opening inside a menu that is
+  already open does not animate (waiting on GPUI; see the roadmap).
+  Reduced motion is read from Windows' Animation effects setting only;
+  on macOS ("Reduce motion") and Linux it is not read, and
+  `ZCEL_REDUCE_MOTION=1` turns animation off on every system.
 
 ## Charts, drawings and pivot tables
 

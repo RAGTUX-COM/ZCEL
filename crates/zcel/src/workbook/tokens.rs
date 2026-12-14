@@ -353,6 +353,19 @@ pub trait TokenStyle: Styled + Sized {
     fn radius_medium(self) -> Self {
         self.rounded(px(RADIUS_MEDIUM))
     }
+    /// The bottom corners alone, as a control's: the active sheet tab.
+    fn radius_medium_bottom(self) -> Self {
+        self.rounded_b(px(RADIUS_MEDIUM))
+    }
+    /// A border of one device pixel on every side: the boxes of the
+    /// formula bar.
+    fn hairline(self, window: &Window) -> Self {
+        let width = stroke_hairline(window);
+        self.border_t(width)
+            .border_r(width)
+            .border_b(width)
+            .border_l(width)
+    }
     /// The corners of a surface: a dialog, the ribbon body.
     fn radius_xlarge(self) -> Self {
         self.rounded(px(RADIUS_XLARGE))
@@ -363,8 +376,19 @@ pub trait TokenStyle: Styled + Sized {
     }
     /// One of the shadows, in the strength of the theme in force.
     fn elevation(self, shadow: Shadow) -> Self {
-        self.shadow(shadow.box_shadows(super::theme::current().dark))
+        self.shadow(shadows(shadow))
     }
+}
+
+/// The box shadows of `shadow` in the theme in force: twice as strong in
+/// a dark theme, none in a contrast theme, where a surface is told from
+/// its neighbour by its border (`docs/design.md` section 7).
+pub fn shadows(shadow: Shadow) -> Vec<BoxShadow> {
+    let theme = super::theme::current();
+    if theme.contrast {
+        return Vec::new();
+    }
+    shadow.box_shadows(theme.dark)
 }
 
 impl<E: Styled> TokenStyle for E {}

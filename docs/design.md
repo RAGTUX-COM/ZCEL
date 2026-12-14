@@ -169,10 +169,13 @@ for states that were not captured.
 Status colours are Fluent's and were not measured in Excel: danger
 foreground `#B10E1C` light and `#DC626D` dark, warning foreground
 `#BC4B09` and `#FAA06B`, success foreground `#0E700E` and `#54B054`.
-The dark danger foreground is 4.16 to 1 on the dark `bg1`, under the
-4.5 to 1 of body text; every other text token reaches 4.5 on the
-backgrounds it is drawn on (`workbook/theme.rs` tests this). It is kept
-as Fluent has it until someone picks a lighter red.
+Fluent's dark danger foreground is 4.16 to 1 on the dark `bg1`, under
+the 4.5 to 1 of body text. Decided 2026-12-14 (F4): there is no Excel
+value to follow, since no danger text was measured in Excel's Black
+theme, so zcel lightens Fluent's red toward white by the least that
+reaches 4.5 on `bg1`: 7%, `#DE6D77`, 4.54 to 1 (5.1 on `bg2`, 5.5 on
+`bg_pane`). The hue stays Fluent's. Every text token now reaches 4.5 on
+the backgrounds it is drawn on (`workbook/theme.rs` tests this).
 
 The cells are not chrome. A cell with no fill is white and its text
 black in both themes, as the file says; Excel's Black theme leaves the
@@ -270,6 +273,36 @@ in `duration_fast` with `curve_decelerate_mid`. A pane enters in
 `duration_gentle`. All are skipped when reduced motion is on;
 `App::reduce_motion()` exists in gpui-pre (`src/app.rs:1405`) but nothing
 sets it from the system, so zcel must read the system setting itself.
+
+As built (F4, 2026-12-14, `workbook/motion.rs`): a menu, a dropdown
+(the filter, validation, name box and toolbar lists) and the cell menu
+fade in from transparent and drop 10 px into place over `duration_fast`;
+a dialog, the conditional-format rules panel and the question box fade
+in and rise 20 px into place over `duration_gentle`; both follow
+`curve_decelerate_mid`. Fluent does not give a dialog its own duration,
+so it takes a pane's. Each is gpui-pre's `with_animation` on a layer
+over the window that holds the surface, keyed by the surface, so it
+runs each time the surface appears. gpui-pre skips any such animation
+to its end when `App::reduce_motion` is set, and zcel sets it from the
+system: on Windows from "Animation effects" (Settings > Accessibility >
+Visual effects), which is `SPI_GETCLIENTAREAANIMATION`. No safe call
+reads it, but its value is bit 33 of the binary `UserPreferencesMask`
+under `HKCU\Control Panel\Desktop`: the booleans of
+`SystemParametersInfo` from `0x1000` are kept as bits of that value,
+index `(SPI - 0x1000) / 2`. That rule was checked on this machine for
+all 43 of them from `0x1000` to `0x1054` against what
+`SystemParametersInfo` returns; the setting itself was not switched off
+to watch the bit change. zcel also takes reduced motion when bit 31
+(`SPI_GETUIEFFECTS`, every interface effect) is clear.
+`ZCEL_REDUCE_MOTION=1` or `0` overrides the system everywhere.
+
+What gpui-pre cannot do is left out: an element that goes is removed at
+once, so nothing leaves on `curve_accelerate_mid`; `hover()` and
+`active()` styles switch at once, with no transition, so hover and
+pressed colours do not change over `duration_faster`; and a submenu
+opened inside a menu that is already open appears at once, because the
+menus are one surface whose list of open submenus belongs to the menu
+code (`workbook/menu.rs`) and could be keyed by it when it is rebuilt.
 
 ## 3. Surfaces
 
@@ -753,10 +786,19 @@ is `HTCAPTION`, `Close` is `HTCLOSE`, `Min` is `HTMINBUTTON`, and `Max`
 is `HTMAXBUTTON` (`events.rs:982`), which is what makes Windows 11 show
 the snap-layouts flyout when the pointer rests on the maximize button.
 Clicks on the three areas are carried out by the backend
-(`events.rs:1089-1165`). Dragging, double-click to maximize and the
-system menu on right-click come from `HTCAPTION` reaching the system's
-default handler when no element takes the event. The top resize strip is
-kept (`events.rs:1800-1813`).
+(`events.rs:1089-1165`). Dragging and double-click to maximize come from
+`HTCAPTION` reaching the system's default handler when no element takes
+the event. The top resize strip is kept (`events.rs:1800-1813`).
+
+The system menu on a right click does not come that way, which the first
+run in a window showed (2026-12-14): the default handler decides where a
+context-menu request fell from the window's own frame, not from the hit
+test, and the frame has no caption left; `Window::show_window_menu` does
+nothing on Windows. zcel therefore posts the window the message Windows
+uses to pop the system menu up at a point (`WM_POPUPSYSTEMMENU`, 0x313,
+which is not in the headers) from a right mouse-up on the drag area
+(`workbook/system_menu.rs`, the one place in the views with a Win32
+call). Alt+Space opens the same menu with no help.
 
 So: title bar drawn by zcel, yes; snap layouts, yes by the source; the
 system's drawing of the caption buttons, no. zcel draws Minimize,
@@ -768,6 +810,28 @@ area.
 
 There is no constant for title bar height or button size in gpui-pre;
 they are zcel's (48, and 48 x 48).
+
+As built (`workbook/title_bar.rs`), and checked in a window of the debug
+build on Windows 11 by UI Automation and by window messages: the hit
+test answers `HTCAPTION` on the bar either side of the search box,
+`HTCLIENT` on the Quick Access buttons and the search box, `HTMINBUTTON`,
+`HTMAXBUTTON` and `HTCLOSE` on the three buttons and `HTTOP` along the
+top edge, over the buttons too; a click on Maximize maximizes and on
+Restore restores, a double click on the bar does the same, Minimize
+minimizes, a drag of the bar with the mouse moves the window, a right
+click shows the system menu, and Close with unsaved changes asks. The
+hit test reads the areas under the pointer as of the last mouse move
+GPUI saw, not the point in the message. `HTMAXBUTTON` under the pointer
+is what Windows 11 needs for the snap layouts; the flyout itself was not
+seen, since the check could not hold the pointer still on a shared
+desktop. Two things GPUI does not offer on Windows: `zoom_window` only
+maximizes, so a screen reader's press on Restore cannot restore (a click
+does), and the buttons must have no mouse handlers of their own, since a
+handled click is not passed on to the system.
+
+`ZCEL_SYSTEM_TITLE_BAR` in the environment gives the system's title bar
+back on every platform, with the search box at the right end of the menu
+bar.
 
 ### 6.3 macOS
 
@@ -786,6 +850,11 @@ Decision: on macOS the title bar is zcel's, 48 high as on Windows, with
 the traffic lights at the left (position 16, 16), the app icon omitted,
 the content starting 78 from the left, and no caption buttons at the
 right. The window is `Opaque` with `bg4`. The system menu bar stays.
+
+As built: written from the source and never run. A press on the bar that
+the pointer then moves calls `start_window_move`; a double click calls
+`titlebar_double_click`; in full screen, where the traffic lights are
+hidden, the content starts 16 from the left.
 
 ### 6.4 Linux
 
@@ -809,6 +878,16 @@ around the window when it is not tiled or maximized. If the compositor
 answers `Decorations::Server`, zcel keeps the system's title bar and
 starts its own layout at the tab strip, with the search box moved to the
 right end of the tab strip. The window is `Opaque`.
+
+As built: written from the source and never run. Changed 2026-12-14: no
+corner radius and no shadow. Both need a transparent window with the
+content inset from its edges, and zcel places its popups and reads the
+pointer in window coordinates in many views; the window stays opaque and
+square, and strips 4 px wide just inside its edges (10 px squares at the
+corners) start the resize, unless the window is tiled, maximized or full
+screen. A right click on the bar calls `show_window_menu`, a double
+click `zoom_window`. Until the ribbon is drawn, "the tab strip" above is
+the menu bar.
 
 ### 6.5 Popups
 
@@ -882,6 +961,65 @@ portal's `contrast` setting; for both, zcel keeps its light or dark
 tokens and replaces `stroke1` and `stroke2` by `stroke_accessible`.
 Neither is exposed by gpui-pre today.
 
+### 7.1 As built
+
+Built for F4 on 2026-12-14, still without turning a contrast theme on
+(other work was measuring colours on the same screen):
+
+- `workbook/system.rs` reads `Flags` and the eight colours as above,
+  through `windows-registry` 0.6 (MIT or Apache-2.0), now a direct
+  dependency of the app on Windows. A colour that cannot be read drops
+  the whole set and zcel draws its light or dark theme. The reader takes
+  its values through a trait, and the tests feed it the values Windows'
+  own theme files give (below) and this machine's.
+- `Theme::contrast` in `workbook/theme.rs` maps them as the table says,
+  with these choices: `stroke_control` is ButtonText, since it is the
+  border of buttons and fields; `stroke_control_hover` is Highlight;
+  `danger_fg`, `warning_fg` and `success_fg` are WindowText;
+  `caption_*`, `status_selected` and `status_hover` are treated as hover;
+  `spill` is HotLight and `point` and `thread_mark` Highlight; `paper`
+  stays white, since the print preview shows what prints. ButtonFace is
+  read but not used: zcel has no token for a button's face apart from
+  `bg1`, so buttons are the window colour.
+- Hover and selection. Excel draws a hovered or selected item in
+  Highlight with HighlightText. zcel's views keep an item's text colour
+  when its background changes, so `bg1_hover`, `bg1_pressed`,
+  `bg1_selected`, `text_selection`, `cell_text_selection` and `point_bg`
+  are Highlight mixed into Window, in tenths, as far as WindowText still
+  reads on it at 4.5 to 1 (all of it when WindowText reads on Highlight
+  as it is). With Night sky that is 60% of its lilac; with Desert, whose
+  brown highlight takes dark text, 40%. Drawing the full Highlight needs
+  each view to switch its text to HighlightText on hover and selection.
+- `Theme::resolve` decides the set: `ZCEL_APPEARANCE=contrast` draws
+  Night sky; otherwise a contrast theme of the system wins over the
+  Office Theme setting, which then waits, as Excel's does.
+- The system is asked again when a window is activated and when gpui-pre
+  reports the system's light or dark mode changed. gpui-pre relays only
+  `ImmersiveColorSet` changes, and only when the light or dark mode
+  differs, not `WM_SYSCOLORCHANGE` or `SPI_SETHIGHCONTRAST`; and
+  `windows-registry` offers no safe watch (`RegNotifyChangeKeyValue`
+  needs `unsafe`). Someone who turns a contrast theme on does it in
+  Settings and comes back, which activates the window.
+- No shadow is drawn (`tokens::shadows`). The `dark` flag of the set is
+  whether WindowText is lighter than Window.
+
+The four contrast themes of Windows 11, from their theme files in
+`C:\Windows\Resources\Ease of Access Themes` (values `R G B` as the
+registry holds them; Window, WindowText, Hilight, HilightText,
+ButtonFace, ButtonText, GrayText, HotTrackingColor):
+
+| Theme | File | Window | WindowText | Hilight | HilightText | ButtonFace | ButtonText | GrayText | HotTracking |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Aquatic | `hcblack` | `#202020` | `#FFFFFF` | `#8EE3F0` | `#263B50` | `#202020` | `#FFFFFF` | `#A6A6A6` | `#75E9FC` |
+| Desert | `hcwhite` | `#FFFAEF` | `#3D3D3D` | `#903909` | `#FFF5E3` | `#FFFAEF` | `#202020` | `#676767` | `#1C5E75` |
+| Dusk | `hc1` | `#2D3236` | `#FFFFFF` | `#A1BFDE` | `#212D3B` | `#2D3236` | `#B6F6F0` | `#A6A6A6` | `#70EBDE` |
+| Night sky | `hc2` | `#000000` | `#FFFFFF` | `#D6B4FD` | `#2B2B2B` | `#000000` | `#FFEE32` | `#A6A6A6` | `#8080FF` |
+
+The tests hold every text token to 4.5 to 1 and every control border
+to 3 to 1 on its backgrounds in all four, as in the light and dark sets.
+That the registry holds exactly these values while a theme is on was
+not seen.
+
 ## 8. Migrating `Theme`
 
 `crates/zcel/src/workbook/theme.rs` has one struct of 26 colours and a
@@ -909,7 +1047,7 @@ old field maps as follows.
 | `point` | `#1E8E3E`, `#4CC26E` | `point` (kept) | unchanged | formula point mode; not measured |
 | `spill` | `#7DA7EA`, `#5F87C9` | `spill` (kept) | unchanged | not measured |
 | `point_bg` | `#EAF6EC`, `#243B2C` | `point_bg` (kept) | unchanged | |
-| `error` | `#C62828`, `#F07070` | `danger_fg` | `#B10E1C`, `#DC626D` | Fluent |
+| `error` | `#C62828`, `#F07070` | `danger_fg` | `#B10E1C`, `#DE6D77` | Fluent; the dark one lightened (2.3) |
 | `warning` | `#9A6700`, `#E0B443` | `warning_fg` | `#BC4B09`, `#FAA06B` | Fluent |
 | `text_selection` | `#B4D5FE`, `#3B5F99` | `text_selection` (kept) | `#CDEAD7`, `#0C5E31` | `BRAND_150`, `BRAND_60`; not measured |
 | `note_bg` | `#FFFFE1`, `#4A4830` | `note_bg` (kept) | unchanged | not measured |
@@ -933,6 +1071,10 @@ colours, not chrome, and stay where they are.
 `Theme::for_appearance` keeps its shape; it gains the contrast case of
 section 7 and, in F4, the Office Theme setting (Use system setting,
 Light, Dark).
+
+Done in F4: `Theme::for_appearance` now calls `Theme::resolve` with
+the Office Theme in force (`settings::office_theme`) and what the
+system says about contrast (`system::look`); see 7.1.
 
 ### 8.1 As built
 
@@ -982,6 +1124,39 @@ the colour tokens in `workbook/theme.rs`. What was decided on the way:
   size back for the cells, which the Grid metrics item of F3 owns.
 - Semibold is asked for as weight 600; a family without one is matched
   to its bold by the system's font matching, not by zcel.
+
+### 8.2 Dark, surface by surface (F4)
+
+On 2026-12-14 the debug build was opened with `ZCEL_APPEARANCE=dark`
+on a workbook with a table, conditional formats, a chart, a note and a
+validation list, and each surface was captured by its window handle and
+looked at: every menu of the bar and a submenu, the cell menu, the
+toolbar's dropdowns (font colour, chart), the name box list, Format
+Cells, Paste Special, the Find, Link, Note and Comment
+bars, Calculation Options, Protect Sheet, Protect Workbook, Allow Users
+to Edit Ranges, Sort, Data Validation, Create Table, Row Height, Page
+Setup, the print preview, Insert PivotTable's message, the filter
+dropdown, the validation list and its input message, a note on hover,
+function completion and the argument hint, a cell being edited with
+part of its text selected (in the cell and in the formula bar), the
+question box, the conditional-format rules panel and the rule bar, and
+a menu item under the pointer. All read; nothing needed a token
+changed except the danger red (2.3). The same surfaces were also seen
+with `ZCEL_APPEARANCE=contrast`.
+
+Found, needing a change in a view rather than a token:
+
+- A note's box is `note_bg` with `fg1` text, so it is dark olive in the
+  dark theme; Excel's note is a drawing on the white sheet. Drawing its
+  text in `cell_text` would let `note_bg` be `#FFFFE1` in both themes.
+- A note's mark is `danger_fg`, a chrome colour, on the white sheet; it
+  is lighter in the dark theme than in the light one.
+- The filter and validation buttons on the sheet are dark squares in
+  both themes (F3).
+- The label of the Comment bar wraps ("Comme nt"); a width, not a
+  colour, so presumably in both themes.
+- In a contrast theme the toolbar's buttons have no border of their
+  own (7), and hovered items keep their text colour (7.1).
 
 ## 9. Other scales
 
@@ -1060,14 +1235,62 @@ Each is made here and can be reversed by whoever disagrees.
 17. Dashed outlines (copy, pointing, fill target) lie where the
     selection's border does, over a line of the sheet's colour.
 18. Until the sheet-tab bar holds it, the horizontal scroll bar lies
-    under the cells (3.9).
+    under the cells (3.9). Its place in the bar is the element
+    `sheet-tabs-rest` at the end of `render_tabs` (`workbook/tabs.rs`),
+    which takes what the tabs leave.
+19. The dark danger red is Fluent's lightened to `#DE6D77`, the least
+    that reads at 4.5 to 1 on the dark `bg1`; there is no Excel value
+    to follow (2.3). F4.
+20. File > Office Theme names its choices as Excel's Office Theme does:
+    Use system setting, White and Black; `settings.txt` keeps them as
+    `system`, `light` and `dark` (1, 2.3). F4.
+21. In a contrast theme, a hovered or selected item is Highlight mixed
+    into Window as far as WindowText reads on it, not Highlight with
+    HighlightText, until the views switch text colour on hover (7.1).
+    F4.
+22. Reduced motion on Windows is read from `UserPreferencesMask` in the
+    registry, because `SystemParametersInfo` needs `unsafe` (2.7). A
+    contrast theme turned on while zcel runs is noticed when the window
+    is activated, for want of a safe registry watch (7.1). F4.
+23. The title bar's search box finds commands only: the actions of the
+    menus by name, with the menu each is in beside it (3.1). It does not
+    search the sheet, the help or the files, as Excel's does.
+24. After the file name the title bar says "Saved to this PC" for a
+    saved file ("Saved to my Mac" on macOS), "Edited" for unsaved
+    changes and "Saving…" during a save, and nothing for a new book.
+    Excel says nothing about unsaved changes there without AutoSave;
+    "Edited" is what zcel's window title has always said.
+25. F6 goes grid, status bar, title bar, menu bar (the ribbon's place)
+    and round, Shift+F6 back. The order is Office's as recalled, not
+    checked against Excel on this machine. Inside the title bar and the
+    status bar the keyboard's focus stays on the window and the control
+    with the ring claims it for a screen reader, as the menu bar does.
+26. Normal is the status bar's current view; Page Layout and Page Break
+    Preview are drawn disabled, because zcel has neither view (its Page
+    Breaks command draws the breaks in the normal view).
+27. The zoom slider has 100% at its middle tick, as Excel's has: the
+    left half runs evenly from 25% (zcel's least; Excel's is 10%) to
+    100%, the right half from 100% to 400%.
+28. The formula bar's Insert Function button starts an entry with "=";
+    there is no Insert Function dialog. Its chevron (Ctrl+Shift+U)
+    keeps the bar three lines tall; the bar still grows with an entry
+    of several lines without it, which Excel's does not.
+29. A disabled sheet-tab scroll button is `fg_disabled`, not the
+    measured `#979797`, so that no view holds a colour (3.8).
+30. The system menu on Windows is asked for with one Win32 call, in a
+    module that allows `unsafe` for it as `single_instance.rs` does
+    (6.2).
 
 ## 11. Not verified
 
 - Nothing was measured at 100%, 150% or 200%. Logical values are the
   175% values divided by 1.75; the 100% row height and column width are
   derived from font metrics.
-- Colorful and Dark Gray themes; any contrast theme; Mica.
+- Colorful and Dark Gray themes; any contrast theme; Mica. The
+  contrast set of F4 (7.1) was seen only through
+  `ZCEL_APPEARANCE=contrast`, never with Windows' own contrast theme on,
+  and Windows' Animation effects were never switched off to see the bit
+  of `UserPreferencesMask` change (2.7).
 - Hover on ribbon tabs, sheet tabs and headers showed no change in the
   captures; a text-only change would have been missed.
 - Pressed and hover colours of the brand button, focus rings outside a

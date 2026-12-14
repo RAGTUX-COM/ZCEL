@@ -4232,6 +4232,20 @@ Not scheduled; check each again at the start of 0.3.
   (`gpui-pre-windows-0.3.12/src/window.rs:723`). zcel draws its own
   questions instead (`workbook/prompt.rs`); if GPUI's becomes readable
   the system's box could come back. Found 2026-12-14.
+- Motion that GPUI cannot run (F4). gpui-pre 0.3.12 animates an
+  element only while it is drawn (`elements/animation.rs`,
+  `AnimationExt::with_animation`): an element a view stops drawing goes
+  at once, so a menu or dialog cannot leave on Fluent's
+  `curve_accelerate_mid`, unless each view keeps a closing surface
+  alive itself. Its `hover()` and `active()` styles are refinements
+  applied or not on each frame (`styled.rs`, `elements/div.rs`) with no
+  transition, so hover and pressed colours cannot change over
+  `duration_faster`. Nor does gpui-pre read the system's reduced-motion,
+  contrast or colour settings on any platform, and on Windows it
+  passes on `WM_SETTINGCHANGE` only for `ImmersiveColorSet` when the
+  light or dark mode flips (`gpui-pre-windows-0.3.12/src/events.rs`), so
+  zcel reads the registry itself and asks again on activation. Found
+  2026-12-14.
 
 ## The Fluent plan
 
@@ -4364,8 +4378,43 @@ Exit: beside Excel at the same window size, the title bar, ribbon,
 formula bar, sheet tabs and status bar agree with the measurements to
 within a pixel at 100%, in light and dark.
 
-- **M** The title bar: drawn by zcel, with the file name and saved
-  state, the search box, and the system's caption buttons.
+- **M** ~~The title bar: drawn by zcel, with the file name and saved
+  state, the search box, and the system's caption buttons.~~ Done
+  2026-12-14: zcel draws the 48 px title bar (`workbook/title_bar.rs`):
+  its icon, Save, Undo and Redo bound to the menu's actions and greyed
+  when there is nothing to undo or redo, the file name with "Saved to
+  this PC", "Edited" or "Saving…", the search box, and its own Minimize,
+  Maximize or Restore and Close at 48 x 48, which on Windows are the
+  system's hit-test areas (`docs/design.md`, 6.2). The search box
+  (Alt+Q, `workbook/command_search.rs`) lists the menus' commands that
+  match what is typed, best first, with the menu each is in, and Enter
+  or a click runs the one chosen; a command that cannot run now is
+  listed greyed. F6 and Shift+F6 move the keyboard between the grid, the
+  status bar, the title bar and the menu bar
+  (`workbook/shell_keys.rs`); Tab and the arrows move among a bar's
+  controls, Enter or Space presses one, Escape goes back to the grid.
+  Checked in a window of the debug build on Windows 11, over UI
+  Automation and by window messages: the hit test over every part of
+  the bar and along the top edge, maximize and restore by the button
+  and by a double click, minimize, a drag of the bar with the mouse,
+  the system menu on a right click (`workbook/system_menu.rs`), and
+  Close with unsaved changes asking. Tests: `title_bar` (the layout to
+  the measurements, the search box moving aside, narrowing and going as
+  the window narrows, the saved state, the desktop's button layout, the
+  resize edges, the bar's names and states in a window),
+  `command_search` (the commands and their paths, the ranking, every
+  command of the real menus found by its name, Alt+Q then Enter making
+  a cell bold in a window), `shell_keys` (the pane order, Tab past
+  disabled controls, every key in a window). Left: the snap-layouts
+  flyout was not seen (the hit test it needs is answered); macOS (the
+  bar beside the traffic lights) and Linux (client-side decorations
+  with the desktop's button layout, resize strips at the edges, the
+  system's title bar when the compositor keeps it) are written from the
+  GPUI source and were never run; a screen reader's press on Restore
+  does not restore on Windows, since GPUI's `zoom_window` only
+  maximizes; the Undo and Redo history dropdowns, AutoSave and the
+  account control are not built; the search box does not search the
+  sheet or the help; the F6 order was not checked against Excel.
 - **L** The ribbon: File, Home, Insert, Page Layout, Formulas, Data,
   Review and View, with groups, large and small buttons, split buttons,
   galleries and dropdowns, each bound to the action the menu has now. It
@@ -4399,9 +4448,34 @@ within a pixel at 100%, in light and dark.
   and the rest appear with the selection.
 - **M** KeyTips: Alt shows the access keys of tabs and then of commands,
   as `menu.rs` does for menus now.
-- **S** The formula bar, name box, sheet tabs and status bar restyled
+- **S** ~~The formula bar, name box, sheet tabs and status bar restyled
   from tokens; the zoom slider and the view buttons at the right of the
-  status bar.
+  status bar.~~ Done 2026-12-14: the formula bar is a 38 px band of
+  three rounded boxes 23 high (`workbook/formula_bar.rs`): the name box
+  (101 wide, with a grip after it that drags it wider), Cancel, Enter
+  and Insert Function (the first two greyed outside an entry), and the
+  formula field with a chevron that keeps the bar three lines tall
+  (Ctrl+Shift+U); the band still grows with an entry of several lines.
+  The sheet tab bar is 32 px (`workbook/tabs.rs`): two scroll buttons
+  always there and greyed when there is nothing to scroll, the first tab
+  at 105, the active tab white in both themes with semibold text over
+  the brand underline, a line between inactive tabs, the New Sheet
+  button. The status bar is 22 px (`workbook/status.rs`): Normal as the
+  current view with Page Layout and Page Break Preview disabled, Zoom
+  Out, the slider (100 wide, a 5 x 11 thumb, 100% at its middle tick),
+  Zoom In and the percentage, which goes back to 100%. Every control
+  has its role, name and state. Tests: `formula_bar` (the sizes, the
+  lines shown, the grip's limits, the buttons' states and the chevron
+  in a window), `status` (the sizes, the slider's two halves and their
+  inverse, the views and the zoom as a screen reader has them),
+  `shell_keys` (the status bar by keyboard). Left: the horizontal
+  scroll bar in the tab bar (its place is the element `sheet-tabs-rest`
+  in `render_tabs`; the grid draws it under the cells until then) and
+  the grip that divides the two; the Page Layout and Page Break Preview
+  views themselves; an Insert Function dialog; the status bar's
+  Accessibility item and resize grip; a comparison beside Excel to the
+  pixel (the sizes are the measured ones, the result was looked at, not
+  laid over a capture).
 - **M** Accessibility of all of it through the tree 0.2-E built: roles,
   names and states for tabs, groups and each kind of button.
 
@@ -4494,12 +4568,56 @@ only where fonts differ.
 Exit: zcel follows the system's theme and contrast setting as Excel
 does, and each theme passes the same comparisons.
 
-- **M** Dark, as Excel's dark theme draws it (dark chrome; cells keep
-  their file's colours unless the dark-cells option is on).
-- **M** The contrast themes of Windows, read from the system's colours.
-- **S** Office Theme under Options: Use system setting, Light, Dark.
-- **S** Motion: Fluent's durations and curves for flyouts and panes, off
-  when the system asks for reduced motion.
+- **M** ~~Dark, as Excel's dark theme draws it (dark chrome; cells keep
+  their file's colours unless the dark-cells option is on).~~ Done
+  2026-12-14: every dialog, menu, dropdown, bar, popup and the print
+  preview was opened in the debug build with `ZCEL_APPEARANCE=dark`,
+  captured by its window handle and looked at (`docs/design.md` 8.2).
+  All read; the one token changed is the dark danger red, lightened from
+  Fluent's `#DC626D` (4.16 to 1) to `#DE6D77` (4.54), decision 19. The
+  sheet stays white, as in Excel's Black theme. `workbook/theme.rs`
+  tests hold every text token to 4.5 to 1 on its backgrounds, the danger
+  red included. Left: the dark-cells option is not built; a note's box
+  is dark where Excel's stays yellow, a note's mark takes the chrome's
+  red, and the sheet's filter buttons are dark in both themes, which
+  need view changes (8.2).
+- **M** ~~The contrast themes of Windows, read from the system's
+  colours.~~ Done 2026-12-14: `workbook/system.rs` reads the contrast
+  flag and the eight system colours from the registry through
+  `windows-registry` (now a direct dependency on Windows), and
+  `Theme::contrast` maps them onto every token as `docs/design.md`
+  section 7 says (7.1 for what was decided on the way); no shadows are
+  drawn. The system is asked again when a window is activated or the
+  system's mode changes. `ZCEL_APPEARANCE=contrast` draws Windows' Night
+  sky palette. Tests feed the reader fake registry values (Night sky's,
+  a broken colour, the flag off), check the mapping, and hold the four
+  contrast themes of Windows 11 to the same contrast checks as light and
+  dark. Left: no contrast theme was turned on (seen only through the
+  override); a hovered item is Highlight mixed into Window rather than
+  Highlight with HighlightText, and buttons get no border of their own,
+  which need the views to change; macOS's Increase Contrast and Linux's
+  contrast setting are not read (`docs/limitations.md`).
+- **S** ~~Office Theme under Options: Use system setting, Light, Dark.~~
+  Done 2026-12-14 as File > Office Theme (the backstage's Options page
+  does not exist yet), with Excel's names: Use system setting, White,
+  Black. Kept as `office-theme` in `settings.txt` beside
+  `formula-language`, applied at once to every window;
+  `ZCEL_APPEARANCE` overrides it at startup and a pick overrides that.
+  A contrast theme of the system wins over it, as in Excel. Tests in
+  `workbook/settings.rs` (the file, the precedence, the menu) and
+  `workbook/theme.rs` (`the_choice_and_the_system_decide_the_set`).
+  Left: moving it to the backstage's Options when F2 builds it.
+- **S** ~~Motion: Fluent's durations and curves for flyouts and panes,
+  off when the system asks for reduced motion.~~ Done 2026-12-14:
+  `workbook/motion.rs` fades and slides menus and dropdowns in over 150
+  ms and dialogs, panes and the question box over 250 ms on
+  `curve_decelerate_mid`, through gpui-pre's `with_animation`, which
+  stops when `App::reduce_motion` is set. zcel sets that from Windows'
+  Animation effects, read from bit 33 of `UserPreferencesMask` in the
+  registry (`docs/design.md` 2.7), or from `ZCEL_REDUCE_MOTION`. Tests
+  in `motion.rs` and `system.rs`. Left: leaving animations, hover and
+  pressed transitions (waiting on GPUI, below), submenus inside an open
+  menu, and reduced motion on macOS and Linux.
 
 ## Compatibility testing
 

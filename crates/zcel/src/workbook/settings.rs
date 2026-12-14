@@ -1,18 +1,33 @@
 //! Preferences kept between runs, in `settings.txt` in the configuration
-//! directory: one `key = value` per line. The only one so far is the
-//! language formulas are shown and typed in (Formulas > Formula
-//! Language), `formula-language = de-DE`, or `auto` to follow the
-//! system's language. `ZCEL_FORMULA_LOCALE` in the environment overrides
-//! it at startup; a pick from the menu then takes over for the rest of
-//! the run (see `resolve_choice`).
+//! directory: one `key = value` per line. There are two:
+//!
+//! - the language formulas are shown and typed in (Formulas > Formula
+//!   Language), `formula-language = de-DE`, or `auto` to follow the
+//!   system's language. `ZCEL_FORMULA_LOCALE` in the environment
+//!   overrides it at startup; a pick from the menu then takes over for
+//!   the rest of the run (see `resolve_choice`);
+//! - the Office Theme (File > Office Theme), `office-theme = system`,
+//!   `light` (Excel's White) or `dark` (Excel's Black).
+//!   `ZCEL_APPEARANCE=light|dark|system|contrast` overrides it at startup
+//!   the same way, `contrast` drawing Windows' Night sky contrast theme.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use gpui::{Action, App, Menu, MenuItem};
 use zcel_core::formula::FormulaLocale;
 
 use super::recent::config_dir;
+use super::theme::Choice;
+
+/// Sets the Office Theme.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct SetOfficeTheme {
+    pub theme: Choice,
+}
+
+const OFFICE_THEME: &str = "office-theme";
 
 /// Sets the formula language: a tag such as `de-DE`, or `None` to follow
 /// the system's.
@@ -175,7 +190,9 @@ pub fn set_formula_language(tag: Option<&str>, cx: &mut App) {
             });
         }
     }
-    super::refresh_menus(cx);
+    // Deferred: the window whose menu made the pick is being updated
+    // now, and could not have its own menu bar rebuilt until it is done.
+    cx.defer(super::refresh_menus);
 }
 
 /// Formulas > Formula Language: the system's language and each one zcel
@@ -206,9 +223,143 @@ pub fn formula_language_menu() -> MenuItem {
     })
 }
 
+/// The Office Theme a settings file chooses, `None` when it has none or
+/// one zcel does not know. Contrast is not a setting: it is the system's.
+fn theme_in(settings: Vec<(String, String)>) -> Option<Choice> {
+    settings
+        .into_iter()
+        .rev()
+        .find(|(k, _)| k == OFFICE_THEME)
+        .and_then(|(_, v)| Choice::from_word(&v))
+        .filter(|c| *c != Choice::Contrast)
+}
+
+/// The Office Theme in `settings.txt`, read once: the theme is asked for
+/// on every frame.
+fn saved_office_theme() -> Option<Choice> {
+    static SAVED: OnceLock<Option<Choice>> = OnceLock::new();
+    *SAVED.get_or_init(|| theme_in(read_settings(settings_file())))
+}
+
+/// What `ZCEL_APPEARANCE` asks for, if it names a theme.
+fn env_office_theme() -> Option<Choice> {
+    static ENV: OnceLock<Option<Choice>> = OnceLock::new();
+    *ENV.get_or_init(|| {
+        std::env::var("ZCEL_APPEARANCE")
+            .ok()
+            .and_then(|v| Choice::from_word(&v))
+    })
+}
+
+/// The Office Theme picked from the menu in this run.
+static THEME_SESSION: Mutex<Option<Choice>> = Mutex::new(None);
+
+/// Which theme is in force, highest first: a pick from File > Office
+/// Theme in this run, `ZCEL_APPEARANCE`, `office-theme` in
+/// `settings.txt`, and "Use system setting".
+fn resolve_theme(session: Option<Choice>, env: Option<Choice>, saved: Option<Choice>) -> Choice {
+    session.or(env).or(saved).unwrap_or_default()
+}
+
+/// The Office Theme in force; see [`resolve_theme`].
+pub fn office_theme() -> Choice {
+    let session = *THEME_SESSION.lock().unwrap_or_else(|e| e.into_inner());
+    resolve_theme(session, env_office_theme(), saved_office_theme())
+}
+
+/// Keeps `theme` as the Office Theme and puts it in force in every
+/// window at once, over `ZCEL_APPEARANCE` for the rest of the run.
+pub fn set_office_theme(theme: Choice, cx: &mut App) {
+    write_setting(settings_file(), OFFICE_THEME, theme.word());
+    *THEME_SESSION.lock().unwrap_or_else(|e| e.into_inner()) = Some(theme);
+    cx.refresh_windows();
+    // Deferred: the window whose menu made the pick is being updated
+    // now, and could not have its own menu bar rebuilt until it is done.
+    cx.defer(super::refresh_menus);
+}
+
+/// File > Office Theme: Excel's "Use system setting", White and Black,
+/// the one in force marked. Under a contrast theme of the system the
+/// choice is kept but not drawn, as in Excel.
+pub fn office_theme_menu() -> MenuItem {
+    let chosen = office_theme();
+    let mark = |on: bool| if on { "✓ " } else { "" };
+    let items = [
+        ("Use system setting", Choice::System),
+        ("White", Choice::Light),
+        ("Black", Choice::Dark),
+    ]
+    .into_iter()
+    .map(|(name, theme)| {
+        MenuItem::action(
+            format!("{}{name}", mark(chosen == theme)),
+            SetOfficeTheme { theme },
+        )
+    })
+    .collect();
+    MenuItem::submenu(Menu {
+        disabled: false,
+        name: "Office Theme".into(),
+        items,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_office_theme_round_trips_through_the_file() {
+        let dir = std::env::temp_dir().join(format!("zcel-theme-{}", std::process::id()));
+        let file = || Some(dir.join("settings.txt"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(theme_in(read_settings(file())), None);
+        write_setting(file(), FORMULA_LANGUAGE, "de-DE");
+        for theme in [Choice::Dark, Choice::Light, Choice::System] {
+            write_setting(file(), OFFICE_THEME, theme.word());
+            assert_eq!(theme_in(read_settings(file())), Some(theme));
+        }
+        assert_eq!(chosen_in(read_settings(file())), Some(FormulaLocale::DeDe));
+        let text = std::fs::read_to_string(dir.join("settings.txt")).unwrap();
+        assert_eq!(text, "formula-language = de-DE\noffice-theme = system\n");
+        // Contrast and unknown words are not settings.
+        for word in ["contrast", "blue"] {
+            write_setting(file(), OFFICE_THEME, word);
+            assert_eq!(theme_in(read_settings(file())), None);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_theme_picked_beats_the_environment_which_beats_the_file() {
+        use Choice::{Contrast, Dark, Light, System};
+        assert_eq!(resolve_theme(None, None, None), System);
+        assert_eq!(resolve_theme(None, None, Some(Dark)), Dark);
+        assert_eq!(resolve_theme(None, Some(Light), Some(Dark)), Light);
+        assert_eq!(resolve_theme(None, Some(Contrast), Some(Dark)), Contrast);
+        assert_eq!(resolve_theme(Some(System), Some(Light), Some(Dark)), System);
+    }
+
+    #[test]
+    fn the_menu_offers_excels_three_and_marks_the_one_in_force() {
+        let MenuItem::Submenu(menu) = office_theme_menu() else {
+            panic!("a submenu");
+        };
+        assert_eq!(menu.name.as_ref(), "Office Theme");
+        let names: Vec<String> = menu
+            .items
+            .iter()
+            .map(|i| match i {
+                MenuItem::Action { name, .. } => name.to_string(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(names.len(), 3);
+        assert_eq!(names.iter().filter(|n| n.starts_with('✓')).count(), 1);
+        for (name, word) in names.iter().zip(["Use system setting", "White", "Black"]) {
+            assert!(name.ends_with(word), "{name}");
+        }
+    }
 
     #[test]
     fn the_setting_round_trips_through_the_file() {

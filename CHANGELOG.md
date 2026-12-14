@@ -20,8 +20,13 @@ and their files can rely on.
     and blocks the release until it is fixed;
   - the command-line arguments (the files to open);
   - keyboard shortcuts and menu commands;
-  - settings and environment overrides: `ZCEL_APPEARANCE`,
-    `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
+  - settings and environment overrides: the settings kept in
+    `settings.txt` in the configuration directory, `formula-language`
+    (a language tag or `auto`) and `office-theme` (`system`, `light` or
+    `dark`: File > Office Theme's Use system setting, White and Black);
+    `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
+    Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
+    `0`), `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
     `ZCEL_MENU_BAR` and `ZCEL_SINGLE_INSTANCE` in the app, `ZCEL_CODESIGN` and
     `ZCEL_CODESIGN_IDENTITY` for the macOS bundle script, `ZCEL_ISCC`
     for the Windows installer script, and `ZCEL_APPIMAGETOOL` for the
@@ -62,6 +67,44 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- zcel draws its own title bar, as Excel does: its icon, Save, Undo and
+  Redo, the file name with whether it is saved, a search box, and the
+  Minimize, Maximize and Close buttons. On Windows the window still
+  drags by the bar, maximizes on a double click, shows the system menu
+  on a right click and offers the snap layouts over Maximize. On macOS
+  the traffic lights and the menu bar stay the system's; on Linux zcel
+  draws the buttons where the desktop puts them, or keeps the system's
+  title bar where the compositor insists on it. `ZCEL_SYSTEM_TITLE_BAR`
+  in the environment gives the system's title bar back.
+- Search (Alt+Q, on macOS Cmd+Ctrl+U) finds a command by its name:
+  type a few letters in the title bar's box, choose among the matches
+  with the arrow keys, and Enter runs it. Each match shows the menu it
+  is in.
+- F6 and Shift+F6 move the keyboard between the grid, the status bar,
+  the title bar and the menu bar. Tab and the arrow keys move among a
+  bar's controls, Enter or Space presses one, Up and Down move the zoom
+  slider, Escape returns to the grid.
+- The status bar has Excel's three view buttons (Normal is the view
+  zcel has; Page Layout and Page Break Preview are shown disabled), and
+  the formula bar has an Insert Function button, which starts a formula,
+  and a chevron (Ctrl+Shift+U) that keeps it three lines tall. The name
+  box is dragged wider by the grip beside it.
+- File > Office Theme chooses the colours of the window as Excel's
+  Office Theme does: Use system setting (the default, light or dark as
+  the system is), White or Black. The choice applies at once to every
+  open window and is kept in `settings.txt` as `office-theme`;
+  `ZCEL_APPEARANCE` still overrides it at startup.
+- zcel follows Windows' contrast themes: when one is on, every surface
+  is drawn in the system's colours (window, text, highlight, link and
+  disabled colours), without shadows, and the choice of Office Theme
+  waits until the contrast theme is turned off, as in Excel. A change
+  made while zcel runs shows when its window is next activated.
+  `ZCEL_APPEARANCE=contrast` shows Windows' Night sky palette without
+  turning a contrast theme on.
+- Menus, dropdowns, dialogs, panes and the question box come in with
+  Fluent's motion: a short fade and slide, decelerating. Nothing moves
+  when Windows' Animation effects are off, or with
+  `ZCEL_REDUCE_MOTION=1`.
 - Pivot table items are grouped by hand from the labels selected, as
   Excel's Group Selection groups them: Group in the PivotTable menu and
   the cell menu, or Alt+Shift+Right, puts the items selected into
@@ -260,6 +303,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A pick from Formulas > Formula Language is marked in the menu of the
+  window it was made in at once; it was marked only in the other
+  windows until something rebuilt the menus.
 - The toolbar's Font box shows the workbook's font by name ("Calibri")
   for a cell with no font of its own, where it said "Default".
 - A screen reader can open a submenu (Format > Row, Edit > Chart): the
@@ -450,6 +496,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The formula bar, the sheet tabs and the status bar are drawn to
+  Excel's sizes: the formula bar as three rounded boxes (the name box,
+  the Cancel, Enter and Insert Function buttons, the formula), the
+  active sheet tab white over a green underline with the tab scroll
+  buttons always at the left, and the zoom slider with 100% at its
+  middle.
+- In the dark theme, red text (errors, warnings in dialogs and the
+  status bar) is a little lighter, `#DE6D77`, so that it reads at 4.5
+  to 1 on the dark surfaces.
 - The grid has Excel's sizes. A column is counted in the widest digit of
   the workbook's default font at its own size and a row is as tall as a
   line of that font, so a new sheet has cells of 64 by 20 pixels (they

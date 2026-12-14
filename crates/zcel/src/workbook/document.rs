@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{
-    App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
+    App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task, Window,
+    WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
 use std::sync::Arc;
 use zcel_core::Book;
@@ -82,15 +82,14 @@ const APP_ID: &str = "org.zcel.zcel";
 /// How every workbook window opens: centred, 1200 by 800.
 fn window_options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-    WindowOptions {
+    let mut options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("zcel".into()),
-            ..Default::default()
-        }),
         app_id: Some(APP_ID.into()),
         ..Default::default()
-    }
+    };
+    // zcel draws the title bar (see `title_bar.rs`).
+    super::title_bar::window_options(&mut options);
+    options
 }
 
 /// Opens a window for `book`, which came from `path` if it was loaded.
@@ -109,9 +108,9 @@ pub(super) fn open_window_with(
 ) {
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
-            // Redraw in the other colours when the system switches modes.
-            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                .detach();
+            // Redraw in the other colours when the system switches modes
+            // or contrast themes, and move as it asks.
+            super::system::follow_system(window, cx);
             make(cx)
         });
         window.focus(&view.focus_handle(cx), cx);
@@ -139,8 +138,7 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
     let super::recovery::Recovered { copy, original } = recovered;
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
-            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                .detach();
+            super::system::follow_system(window, cx);
             Workbook::new(Book::new(), None, None, cx)
         });
         window.focus(&view.focus_handle(cx), cx);
@@ -211,8 +209,7 @@ fn open_path_window(cx: &mut App, path: PathBuf) -> Option<WindowHandle<Workbook
     let notice = Notice::info(format!("Opening {}\u{2026}", file_name(&path)));
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
-            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                .detach();
+            super::system::follow_system(window, cx);
             Workbook::new(Book::new(), None, Some(notice), cx)
         });
         window.focus(&view.focus_handle(cx), cx);
