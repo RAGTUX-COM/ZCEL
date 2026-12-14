@@ -8,7 +8,10 @@
 # starts with three `=` and its name; a `C` line puts an input in a cell
 # of the block's sheet as if typed (columns A to X); an `H` line gives a
 # cell a horizontal alignment by its name in the file format (`fill`,
-# `centerContinuous`); an `F` line is a formula without its `=`. The results go to
+# `centerContinuous`); a `P` line makes a PivotTable (its top-left cell,
+# source range, row fields, column fields, `Sum:Field` value fields and
+# options: `tabular`, `outline`, `nosub`, `nogrand`, `datarows`,
+# `page:Field=Item`; `-` for none); an `F` line is a formula without its `=`. The results go to
 # crates/zcel_core/src/formula/eval/tests/oracle/<family>.txt: the same
 # lines, each `F` line followed by what Excel gave, which the test
 # `functions_agree_with_excel` compares with zcel.
@@ -94,6 +97,37 @@ try {
                     justify = -4130; centerContinuous = 7; distributed = -4117
                 }
                 $ws.Range($parts[1]).HorizontalAlignment = $alignments[$parts[2]]
+                $result.Add($line)
+            } elseif ($parts[0] -eq 'P' -and $parts.Count -ge 7) {
+                # A PivotTable: where, source, row fields, column fields,
+                # value fields (function:field) and options.
+                $cache = $wb.PivotCaches().Create(1, $ws.Range($parts[2]))
+                $pt = $cache.CreatePivotTable($ws.Range($parts[1]), "PivotTable$($count + $result.Count)")
+                $options = $parts[6] -split ','
+                foreach ($f in ($parts[3] -split ',')) { if ($f -ne '-') { $pt.PivotFields($f).Orientation = 1 } }
+                foreach ($f in ($parts[4] -split ',')) { if ($f -ne '-') { $pt.PivotFields($f).Orientation = 2 } }
+                $functions = @{ Sum = -4157; Count = -4112; Average = -4106; Max = -4136; Min = -4139 }
+                foreach ($d in ($parts[5] -split ',')) {
+                    $fn, $f = $d -split ':'
+                    [void]$pt.AddDataField($pt.PivotFields($f), "$fn of $f", $functions[$fn])
+                }
+                if ($options -contains 'tabular') { $pt.RowAxisLayout(1) }
+                if ($options -contains 'outline') { $pt.RowAxisLayout(2) }
+                if ($options -contains 'nosub') {
+                    foreach ($f in (($parts[3] -split ',') + ($parts[4] -split ','))) {
+                        if ($f -ne '-') { $pt.PivotFields($f).Subtotals(1) = $false }
+                    }
+                }
+                if ($options -contains 'nogrand') { $pt.RowGrand = $false; $pt.ColumnGrand = $false }
+                if ($options -contains 'datarows') { $pt.DataPivotField.Orientation = 1 }
+                foreach ($o in $options) {
+                    # page:Field filters by a field, page:Field=Item to one item.
+                    if ($o -like 'page:*') {
+                        $f, $item = $o.Substring(5) -split '=', 2
+                        $pt.PivotFields($f).Orientation = 3
+                        if ($item) { $pt.PivotFields($f).CurrentPage = $item }
+                    }
+                }
                 $result.Add($line)
             } elseif ($parts[0] -eq 'F' -and $parts.Count -ge 2) {
                 $cell = $ws.Range('Z1')

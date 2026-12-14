@@ -444,6 +444,10 @@ ordinary code changes meet the optimised build before a tag.
 - BAHTTEXT, which writes an amount in Thai words, and USDOLLAR. The ten
   Thai functions (THAIDIGIT, THAIYEAR, ROUNDBAHTUP and the others) are
   known and give `#VALUE!`, as they do in Excel 365.
+- GETPIVOTDATA, in both forms of its arguments: the value a PivotTable
+  shows for a value field and items of its fields, `#REF!` where the
+  table does not show it, following a refresh. The engine can also write
+  the formula for a value of a PivotTable, for picking one while typing.
 - FILTERXML, with all of XPath 1.0: the nodes an expression selects from
   XML text, spilled down a column, each read as Excel reads it.
 - The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and

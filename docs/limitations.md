@@ -168,6 +168,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ROUNDBAHTDOWN and ROUNDBAHTUP give `#VALUE!` for every argument, which
   is what Excel 365 in English gives; an Excel that computes them, if
   there is one, was not available to compare with. BAHTTEXT is computed.
+- **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
+  so it has the limits of zcel's PivotTables: a table with fields only
+  across the top, or with no field at all, is not refreshed and gives
+  `#REF!`. Grouped fields, calculated items and values shown as a share
+  were not compared with Excel. It is recalculated with every change, as
+  NOW is, rather than only when its table changes.
 - **FILTERXML.** A node's text is read as text typed into a cell is, and
   zcel does not yet read every form Excel does: a fraction (`3 1/2`), a
   time past 24 hours, a negative in parentheses, a date with a month's

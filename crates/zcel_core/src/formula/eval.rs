@@ -30,6 +30,7 @@ mod info;
 mod lambda;
 mod math;
 mod matrix;
+mod pivot;
 mod ranges;
 mod reference;
 mod regex;
@@ -42,6 +43,7 @@ mod xpath;
 
 pub(crate) use criteria::wildcard_span;
 pub use index::LookupCache;
+pub use pivot::{PivotBody, pivot_data_formula, pivot_data_place, pivot_data_place_by_names};
 
 /// Read access to cell values during evaluation.
 pub trait CellSource {
@@ -103,6 +105,18 @@ pub trait CellSource {
     /// The code of the number format a cell shows with; `None` is General.
     fn number_format_code(&self, sheet: SheetId, at: CellRef) -> Option<String> {
         let _ = (sheet, at);
+        None
+    }
+
+    /// The book's PivotTables, for GETPIVOTDATA.
+    fn pivot_tables(&self) -> &[crate::PivotTable] {
+        &[]
+    }
+
+    /// What a PivotTable would show if refreshed now, for GETPIVOTDATA
+    /// over a table a file left without what its lines sum.
+    fn pivot_worked(&self, index: usize) -> Option<crate::PivotOutput> {
+        let _ = index;
         None
     }
 
@@ -1254,6 +1268,7 @@ impl Eval<'_> {
             "REGEXTEST" | "REGEXEXTRACT" | "REGEXREPLACE" => return self.regex(name, args),
             "INFO" => return self.info(args),
             "FILTERXML" => return self.filter_xml(args),
+            "GETPIVOTDATA" => return self.get_pivot_data(args),
             "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
                 return self.higher_order(name, args);
             }
@@ -1884,6 +1899,7 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD"
         | "ODDLPRICE" | "ODDLYIELD" => true,
         "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" | "USDOLLAR" | "FILTERXML" => true,
+        "GETPIVOTDATA" => i != 1,
         "BAHTTEXT" | "THAIDAYOFWEEK" | "THAIDIGIT" | "THAIMONTHOFYEAR" | "THAINUMSOUND"
         | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT" | "ROUNDBAHTDOWN"
         | "ROUNDBAHTUP" => true,

@@ -2,13 +2,13 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 513 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 514 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 - [Financial](#financial) (55)
 - [Date & Time](#date--time) (28)
 - [Math & Trig](#math--trig) (83)
 - [Statistical](#statistical) (107)
-- [Lookup & Reference](#lookup--reference) (39)
+- [Lookup & Reference](#lookup--reference) (40)
 - [Database](#database) (12)
 - [Text](#text) (53)
 - [Logical](#logical) (19)
@@ -326,6 +326,7 @@ zcel evaluates the 513 worksheet functions below, grouped by category as Excel's
 | `EXPAND` | array, rows, [columns], [pad\_with] | An array padded out to the given rows and columns. |
 | `FILTER` | array, include, [if\_empty] | The rows or columns of an array that meet a condition. |
 | `FORMULATEXT` | reference | The formula in a cell, as text. |
+| `GETPIVOTDATA` | data\_field, pivot\_table, [field1], [item1], … | Returns the value a PivotTable shows for a value field and items of its fields. |
 | `GROUPBY` | row\_fields, values, function, [field\_headers], [total\_depth], [sort\_order], [filter\_array], [field\_relationship] | Groups rows by fields and summarises the values of each group. |
 | `HLOOKUP` | lookup\_value, table\_array, row\_index\_num, [range\_lookup] | Finds a value in a table's top row and returns one from the same column. |
 | `HSTACK` | array1, [array2], … | Joins arrays side by side. |

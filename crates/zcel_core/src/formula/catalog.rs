@@ -1246,6 +1246,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "1 when a number is at least the step, otherwise 0.",
     ),
     f(
+        "GETPIVOTDATA",
+        LookupReference,
+        "data_field, pivot_table, [field1], [item1], …",
+        "Returns the value a PivotTable shows for a value field and items of its fields.",
+    ),
+    f(
         "GROUPBY",
         LookupReference,
         "row_fields, values, function, [field_headers], [total_depth], [sort_order], [filter_array], [field_relationship]",

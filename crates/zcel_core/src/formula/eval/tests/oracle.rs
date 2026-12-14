@@ -5,8 +5,12 @@
 //! functions; each test here enters a file's formulas in a book and
 //! compares what they give.
 
+use crate::formula::CellSource;
 use crate::style::{HAlign, StylePatch};
-use crate::{Book, CellRange, CellRef, CellValue, SheetId};
+use crate::{
+    Aggregate, Book, CellRange, CellRef, CellValue, DataField, PivotField, PivotLayout,
+    PivotSource, PivotSubtotals, PivotTable, SheetId,
+};
 
 /// How far a number may be from Excel's, relative to the larger of the
 /// two: the tolerance `zcel_io`'s comparison with Excel's saved values
@@ -92,6 +96,86 @@ fn shown(book: &Book, s: SheetId) -> Vec<String> {
     }
 }
 
+/// Makes the PivotTable a `P` line describes: its top-left cell, source,
+/// row fields, column fields, value fields and options.
+fn pivot(book: &mut Book, s: SheetId, parts: [&str; 6]) {
+    let [cell, source, rows, cols, data, options] = parts;
+    let (first, last) = source.split_once(':').expect("a range");
+    let source = CellRange::new(at(first), at(last));
+    let names: Vec<String> = (source.start.col..=source.end.col)
+        .map(|c| {
+            book.display(s, CellRef::new(source.start.row, c))
+                .unwrap_or_default()
+        })
+        .collect();
+    let index = |name: &str| {
+        names
+            .iter()
+            .position(|n| n == name)
+            .unwrap_or_else(|| panic!("field {name:?}"))
+    };
+    let list =
+        |text: &str| -> Vec<usize> { text.split(',').filter(|f| *f != "-").map(index).collect() };
+    let options: Vec<&str> = options.split(',').collect();
+    let mut table = PivotTable {
+        source: PivotSource {
+            sheet: None,
+            range: Some(source),
+            name: None,
+        },
+        fields: names
+            .iter()
+            .map(|name| PivotField {
+                name: name.clone(),
+                ..PivotField::default()
+            })
+            .collect(),
+        rows: list(rows),
+        cols: list(cols),
+        data: data
+            .split(',')
+            .map(|d| {
+                let (function, field) = d.split_once(':').expect("function:field");
+                DataField {
+                    field: index(field),
+                    name: format!("{function} of {field}"),
+                    function: Aggregate::from_file(&function.to_lowercase()).expect("a function"),
+                    ..DataField::default()
+                }
+            })
+            .collect(),
+        ..PivotTable::new("PivotTable1", s, at(cell))
+    };
+    if options.contains(&"tabular") {
+        table.set_layout(PivotLayout::Tabular);
+    }
+    if options.contains(&"outline") {
+        table.set_layout(PivotLayout::Outline);
+    }
+    if options.contains(&"nosub") {
+        table.set_subtotals(PivotSubtotals::Hidden);
+    }
+    if options.contains(&"nogrand") {
+        table.row_grand_totals = false;
+        table.col_grand_totals = false;
+    }
+    if options.contains(&"datarows") {
+        table.data_on_rows = true;
+    }
+    for o in &options {
+        if let Some(page) = o.strip_prefix("page:") {
+            let (field, item) = match page.split_once('=') {
+                Some((field, item)) => (field, Some(item.to_owned())),
+                None => (page, None),
+            };
+            table.filters.push((index(field), item));
+        }
+    }
+    let made = book.add_pivot_table(table);
+    book.refresh_pivot(made)
+        .unwrap_or_else(|e| panic!("pivot at {cell}: {e}"));
+}
+
 /// Enters every formula of an oracle file and compares its result with
 /// Excel's. `known` lists the formulas zcel still answers differently,
 /// each with the reason; one of them agreeing fails the test too, so the
@@ -128,6 +212,9 @@ pub(super) fn run(file: &str, close: Close, known: &[(&str, &str)]) -> usize {
                         ..StylePatch::default()
                     };
                     book.set_style(s, CellRange::single(at(cell)), patch);
+                }
+                ["P", cell, source, rows, cols, data, options] => {
+                    pivot(&mut book, s, [cell, source, rows, cols, data, options]);
                 }
                 ["F", formula, ref want @ ..] => {
                     count += 1;
@@ -274,4 +361,134 @@ fn filterxml_agrees_with_excel() {
 fn cell_prefix_agrees_with_excel() {
     let n = run(include_str!("oracle/cell-prefix.txt"), Close::USUAL, &[]);
     assert!(n >= 64, "{n} cases");
+}
+
+#[test]
+fn getpivotdata_agrees_with_excel() {
+    let n = run(include_str!("oracle/getpivotdata.txt"), Close::USUAL, &[]);
+    assert!(n >= 600, "{n} cases");
+    let n = run(
+        include_str!("oracle/getpivotdata-more.txt"),
+        Close::USUAL,
+        &[],
+    );
+    assert!(n >= 420, "{n} cases");
+}
+
+/// The formula written for each value of a table finds that value again,
+/// and follows a refresh.
+#[test]
+fn a_pivot_cell_picked_writes_a_formula_that_finds_it() {
+    use crate::formula::{PivotBody, pivot_data_formula};
+    let layouts = [
+        ["H3", "A1:C7", "Region,Product", "-", "Sum:Amount", "-"],
+        ["H3", "A1:C7", "Region", "Product", "Sum:Amount", "tabular"],
+        [
+            "H3",
+            "A1:C7",
+            "Region",
+            "Product",
+            "Sum:Amount,Count:Amount",
+            "-",
+        ],
+        [
+            "H3",
+            "A1:C7",
+            "Region,Product",
+            "-",
+            "Sum:Amount,Max:Amount",
+            "datarows",
+        ],
+    ];
+    let records = [
+        ["Region", "Product", "Amount"],
+        ["East", "Apple", "10"],
+        ["East", "7", "20"],
+        ["West", "Apple", "30"],
+        ["West", "Say \"hi\"", "40"],
+        ["East", "Apple", "50"],
+        ["West", "7", "60"],
+    ];
+    for layout in layouts {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (r, record) in records.iter().enumerate() {
+            for (c, text) in record.iter().enumerate() {
+                book.set_input(s, CellRef::new(r as u32, c as u32), text)
+                    .unwrap();
+            }
+        }
+        pivot(&mut book, s, layout);
+        let table = book.pivot_tables()[0].clone();
+        let body = PivotBody {
+            lines: &table.lines,
+            columns: &table.columns,
+            line_keys: &table.line_keys,
+            column_keys: &table.column_keys,
+        };
+        let mut written = 0;
+        for line in 0..table.lines.len() {
+            for column in 0..table.columns.len() {
+                let cell = CellRef::new(
+                    table.range.start.row + table.header_rows + line as u32,
+                    table.range.start.col + table.label_cols + column as u32,
+                );
+                let Some(shown) = book.value(s, cell).cloned() else {
+                    continue;
+                };
+                let formula = pivot_data_formula(&table, &body, line, column, None)
+                    .unwrap_or_else(|| panic!("no formula for {cell}"));
+                assert!(formula.starts_with("GETPIVOTDATA(\""), "{formula}");
+                assert!(formula.contains(",$H$3"), "{formula}");
+                book.set_input(s, at("W1"), &format!("={formula}")).unwrap();
+                assert_eq!(
+                    book.value(s, at("W1")),
+                    Some(&shown),
+                    "{layout:?} {cell} {formula}"
+                );
+                written += 1;
+            }
+        }
+        assert!(written >= 6, "{layout:?}: {written}");
+    }
+    // One written out in full, a number bare and a quote doubled.
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    for (r, record) in records.iter().enumerate() {
+        for (c, text) in record.iter().enumerate() {
+            book.set_input(s, CellRef::new(r as u32, c as u32), text)
+                .unwrap();
+        }
+    }
+    pivot(&mut book, s, layouts[1]);
+    let table = book.pivot_tables()[0].clone();
+    let body = PivotBody {
+        lines: &table.lines,
+        columns: &table.columns,
+        line_keys: &table.line_keys,
+        column_keys: &table.column_keys,
+    };
+    let all: Vec<String> = (0..table.columns.len())
+        .filter_map(|c| pivot_data_formula(&table, &body, 0, c, Some("'My Sheet'")))
+        .collect();
+    assert_eq!(
+        all,
+        [
+            r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East","Product","Apple")"#,
+            r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East","Product",7)"#,
+            r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East","Product","Say ""hi""")"#,
+            r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East")"#,
+        ]
+    );
+    // A change to the source reaches the formula with the refresh.
+    book.set_input(
+        s,
+        at("W1"),
+        "=GETPIVOTDATA(\"Amount\",H3,\"Region\",\"East\")",
+    )
+    .unwrap();
+    assert_eq!(book.value(s, at("W1")), Some(&CellValue::Number(80.)));
+    book.set_input(s, at("C2"), "15").unwrap();
+    book.refresh_pivot(0).unwrap();
+    assert_eq!(book.value(s, at("W1")), Some(&CellValue::Number(85.)));
 }

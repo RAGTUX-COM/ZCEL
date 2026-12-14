@@ -17,7 +17,7 @@
 //! sorted by the English name; functions missing from a table keep
 //! their English name in that language.
 
-/// de: 399 of 513 functions have a localised name.
+/// de: 400 of 514 functions have a localised name.
 pub(super) const DE: &[(&str, &str)] = &[
     ("ACCRINT", "AUFGELZINS"),
     ("ACCRINTM", "AUFGELZINSF"),
@@ -177,6 +177,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("GCD", "GGT"),
     ("GEOMEAN", "GEOMITTEL"),
     ("GESTEP", "GGANZZAHL"),
+    ("GETPIVOTDATA", "PIVOTDATENZUORDNEN"),
     ("GROWTH", "VARIATION"),
     ("HARMEAN", "HARMITTEL"),
     ("HEX2BIN", "HEXINBIN"),
@@ -420,7 +421,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ZTEST", "GTEST"),
 ];
 
-/// fr: 387 of 513 functions have a localised name.
+/// fr: 388 of 514 functions have a localised name.
 pub(super) const FR: &[(&str, &str)] = &[
     ("ACCRINT", "INTERET.ACC"),
     ("ACCRINTM", "INTERET.ACC.MAT"),
@@ -559,6 +560,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("GCD", "PGCD"),
     ("GEOMEAN", "MOYENNE.GEOMETRIQUE"),
     ("GESTEP", "SUP.SEUIL"),
+    ("GETPIVOTDATA", "EXTRAIRE.DONNEES.PILOTE"),
     ("GROWTH", "CROISSANCE"),
     ("HARMEAN", "MOYENNE.HARMONIQUE"),
     ("HEX2BIN", "HEXBIN"),
@@ -811,7 +813,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// es: 412 of 513 functions have a localised name.
+/// es: 413 of 514 functions have a localised name.
 pub(super) const ES: &[(&str, &str)] = &[
     ("ACCRINT", "INT.ACUM"),
     ("ACCRINTM", "INT.ACUM.V"),
@@ -965,6 +967,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("GCD", "M.C.D"),
     ("GEOMEAN", "MEDIA.GEOM"),
     ("GESTEP", "MAYOR.O.IGUAL"),
+    ("GETPIVOTDATA", "IMPORTARDATOSDINAMICOS"),
     ("GROWTH", "CRECIMIENTO"),
     ("HARMEAN", "MEDIA.ARMO"),
     ("HEX2BIN", "HEX.A.BIN"),
@@ -1227,7 +1230,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ZTEST", "PRUEBA.Z"),
 ];
 
-/// it: 442 of 513 functions have a localised name.
+/// it: 442 of 514 functions have a localised name.
 pub(super) const IT: &[(&str, &str)] = &[
     ("ABS", "ASS"),
     ("ACCRINT", "INT.MATURATO.PER"),
@@ -1673,7 +1676,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// nl: 401 of 513 functions have a localised name.
+/// nl: 402 of 514 functions have a localised name.
 pub(super) const NL: &[(&str, &str)] = &[
     ("ACCRINT", "SAMENG.RENTE"),
     ("ACCRINTM", "SAMENG.RENTE.V"),
@@ -1836,6 +1839,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("GCD", "GGD"),
     ("GEOMEAN", "MEETK.GEM"),
     ("GESTEP", "GROTER.DAN"),
+    ("GETPIVOTDATA", "DRAAITABEL.OPHALEN"),
     ("GROWTH", "GROEI"),
     ("HARMEAN", "HARM.GEM"),
     ("HEX2BIN", "HEX.N.BIN"),
@@ -2078,7 +2082,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ZTEST", "Z.TOETS"),
 ];
 
-/// pt: 380 of 513 functions have a localised name.
+/// pt: 381 of 514 functions have a localised name.
 pub(super) const PT: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2228,6 +2232,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("GCD", "MDC"),
     ("GEOMEAN", "MÉDIA.GEOMÉTRICA"),
     ("GESTEP", "DEGRAU"),
+    ("GETPIVOTDATA", "OBTERDADOSDIN"),
     ("GROWTH", "CRESCIMENTO"),
     ("HARMEAN", "MÉDIA.HARMÓNICA"),
     ("HEX2BIN", "HEXABIN"),
@@ -2462,7 +2467,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// pt-BR: 410 of 513 functions have a localised name.
+/// pt-BR: 411 of 514 functions have a localised name.
 pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2619,6 +2624,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("GCD", "MDC"),
     ("GEOMEAN", "MÉDIA.GEOMÉTRICA"),
     ("GESTEP", "DEGRAU"),
+    ("GETPIVOTDATA", "INFODADOSTABELADINÂMICA"),
     ("GROWTH", "CRESCIMENTO"),
     ("HARMEAN", "MÉDIA.HARMÔNICA"),
     ("HEX2BIN", "HEXABIN"),
@@ -2876,7 +2882,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// sv: 366 of 513 functions have a localised name.
+/// sv: 366 of 514 functions have a localised name.
 pub(super) const SV: &[(&str, &str)] = &[
     ("ACCRINT", "UPPLRÄNTA"),
     ("ACCRINTM", "UPPLOBLRÄNTA"),
@@ -3246,7 +3252,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("YIELDMAT", "NOMAVKFÖRF"),
 ];
 
-/// da: 399 of 513 functions have a localised name.
+/// da: 399 of 514 functions have a localised name.
 pub(super) const DA: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØBRENTE"),
     ("ACCRINTM", "PÅLØBRENTE.UDLØB"),
@@ -3649,7 +3655,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("YIELDMAT", "AFKAST.UDLØBSDATO"),
 ];
 
-/// nb: 382 of 513 functions have a localised name.
+/// nb: 383 of 514 functions have a localised name.
 pub(super) const NB: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØPT.PERIODISK.RENTE"),
     ("ACCRINTM", "PÅLØPT.FORFALLSRENTE"),
@@ -3798,6 +3804,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("GCD", "SFF"),
     ("GEOMEAN", "GJENNOMSNITT.GEOMETRISK"),
     ("GESTEP", "GRENSEVERDI"),
+    ("GETPIVOTDATA", "HENTPIVOTDATA"),
     ("GROWTH", "VEKST"),
     ("HARMEAN", "GJENNOMSNITT.HARMONISK"),
     ("HEX2BIN", "HEKSTILBIN"),
@@ -4035,7 +4042,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("YIELDMAT", "AVKAST.FORFALL"),
 ];
 
-/// fi: 419 of 513 functions have a localised name.
+/// fi: 420 of 514 functions have a localised name.
 pub(super) const FI: &[(&str, &str)] = &[
     ("ABS", "ITSEISARVO"),
     ("ACCRINT", "KERTYNYT.KORKO"),
@@ -4199,6 +4206,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("GCD", "SUURIN.YHT.TEKIJÄ"),
     ("GEOMEAN", "KESKIARVO.GEOM"),
     ("GESTEP", "RAJA"),
+    ("GETPIVOTDATA", "NOUDA.PIVOT.TIEDOT"),
     ("GROWTH", "KASVU"),
     ("HARMEAN", "KESKIARVO.HARM"),
     ("HEX2BIN", "HEKSABIN"),
@@ -4458,7 +4466,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ZTEST", "ZTESTI"),
 ];
 
-/// pl: 432 of 513 functions have a localised name.
+/// pl: 433 of 514 functions have a localised name.
 pub(super) const PL: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),
     ("ACCRINT", "NAL.ODS"),
@@ -4625,6 +4633,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("GCD", "NAJW.WSP.DZIEL"),
     ("GEOMEAN", "ŚREDNIA.GEOMETRYCZNA"),
     ("GESTEP", "SPRAWDŹ.PRÓG"),
+    ("GETPIVOTDATA", "WEŹDANETABELI"),
     ("GROWTH", "REGEXPW"),
     ("HARMEAN", "ŚREDNIA.HARMONICZNA"),
     ("HEX2BIN", "SZESN.NA.DWÓJK"),
@@ -4894,7 +4903,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ZTEST", "TEST.Z"),
 ];
 
-/// ru: 461 of 513 functions have a localised name.
+/// ru: 462 of 514 functions have a localised name.
 pub(super) const RU: &[(&str, &str)] = &[
     ("ACCRINT", "НАКОПДОХОД"),
     ("ACCRINTM", "НАКОПДОХОДПОГАШ"),
@@ -5065,6 +5074,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("GCD", "НОД"),
     ("GEOMEAN", "СРГЕОМ"),
     ("GESTEP", "ПОРОГ"),
+    ("GETPIVOTDATA", "ДСВТ"),
     ("GROUPBY", "ГРУПППО"),
     ("GROWTH", "РОСТ"),
     ("HARMEAN", "СРГАРМ"),
@@ -5359,7 +5369,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("ZTEST", "ZТЕСТ"),
 ];
 
-/// cs: 146 of 513 functions have a localised name.
+/// cs: 146 of 514 functions have a localised name.
 pub(super) const CS: &[(&str, &str)] = &[
     ("ACOS", "ARCCOS"),
     ("ACOSH", "ARCCOSH"),
@@ -5509,7 +5519,7 @@ pub(super) const CS: &[(&str, &str)] = &[
     ("YEAR", "ROK"),
 ];
 
-/// hu: 436 of 513 functions have a localised name.
+/// hu: 437 of 514 functions have a localised name.
 pub(super) const HU: &[(&str, &str)] = &[
     ("ACCRINT", "IDŐSZAKI.KAMAT"),
     ("ACCRINTM", "LEJÁRATI.KAMAT"),
@@ -5674,6 +5684,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("GCD", "LKO"),
     ("GEOMEAN", "MÉRTANI.KÖZÉP"),
     ("GESTEP", "KÜSZÖBNÉL.NAGYOBB"),
+    ("GETPIVOTDATA", "KIMUTATÁSADATOT.VESZ"),
     ("GROWTH", "NÖV"),
     ("HARMEAN", "HARM.KÖZÉP"),
     ("HEX2BIN", "HEX.BIN"),
@@ -5949,7 +5960,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ZTEST", "Z.PRÓBA"),
 ];
 
-/// tr: 421 of 513 functions have a localised name.
+/// tr: 422 of 514 functions have a localised name.
 pub(super) const TR: &[(&str, &str)] = &[
     ("ABS", "MUTLAK"),
     ("ACCRINT", "GERÇEKFAİZ"),
@@ -6104,6 +6115,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("GCD", "OBEB"),
     ("GEOMEAN", "GEOORT"),
     ("GESTEP", "BESINIR"),
+    ("GETPIVOTDATA", "ÖZETVERİAL"),
     ("GROUPBY", "GRUPLAÖLÇÜT"),
     ("GROWTH", "BÜYÜME"),
     ("HARMEAN", "HARORT"),

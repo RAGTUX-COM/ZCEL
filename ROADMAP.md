@@ -5078,12 +5078,28 @@ alphabetical list that is in scope (`docs/excel-gaps.md`, "Functions"),
 each checked against Excel; every calculation feature the later groups
 need has its API in `zcel_core`, tested without a window.
 
-- **M** GETPIVOTDATA: the value a PivotTable shows for a data field and
+- **M** ~~GETPIVOTDATA: the value a PivotTable shows for a data field and
   pairs of field and item, from the table's laid-out lines
   (`book/pivots.rs`), `#REF!` where the table does not show it, and
   recalculated when the table is refreshed or rearranged. Done when
   Excel's results for a corpus of tables (every layout, subtotals, grand
-  totals, grouped and calculated items, dates) match.
+  totals, grouped and calculated items, dates) match.~~ Done 2026-12-14:
+  both forms of the arguments (field and item pairs, and the older
+  `GETPIVOTDATA(table, "East Apple")`), over 1,032 cases Excel computed
+  on sixteen tables: compact, outline and tabular, subtotals and grand
+  totals on and off, one and two value fields across and down, a filter
+  set to one item and left open, numbers and dates as items. All agree.
+  The function is volatile, which is how it follows a refresh without a
+  dependency on the table; that is one recalculation of each such
+  formula for every change, and a dependency in `deps.rs` would be
+  better (decision of the functions lane, which leaves `deps.rs` to the
+  calculation lane). `formula::pivot_data_formula` writes the formula
+  for a value picked while typing, for 0.4-E; Excel's own text for it
+  cannot be read over COM, so it is checked only by finding the value
+  again. Left: tables with fields only across the top or with no field,
+  which zcel does not refresh, so their cases (134) could not be run;
+  grouped fields, calculated items, hidden items, values shown as a
+  share and fields with a caption were not compared with Excel.
 - **M** Data tables computed: a `TABLE(row_input, col_input)` block of
   one or two variables is filled by putting each input into its cell and
   recalculating its dependents, without changing the sheet; "Automatic

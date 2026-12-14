@@ -2341,6 +2341,14 @@ impl CellSource for Book {
         Book::is_formula(self, sheet, at)
     }
 
+    fn pivot_tables(&self) -> &[PivotTable] {
+        &self.pivots
+    }
+
+    fn pivot_worked(&self, index: usize) -> Option<PivotOutput> {
+        self.pivot_output(index).ok()
+    }
+
     fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
         self.calc.spills.active_area(Addr { sheet, at })
     }
