@@ -289,11 +289,23 @@ fn put_field(
     if !takes_axis(target) {
         return false;
     }
+    // A field that comes onto the table lists its items as Excel first
+    // lists them, A to Z, whatever order the data or a file's cache has
+    // them in; one that only moves keeps the order it has.
+    let fresh = !placed(pivot, field);
     take_off(pivot, field);
-    // Its items as Excel first lists them, A to Z.
     let f = &mut pivot.fields[field];
-    if f.items.is_empty() && f.group.is_none() {
-        f.items = book.pivot_field_first_items(index, field);
+    if fresh && f.group.is_none() {
+        let mut items = book.pivot_field_first_items(index, field);
+        // Items it has that the data has not (calculated ones) stay.
+        let others: Vec<String> = f
+            .items
+            .iter()
+            .filter(|i| !items.contains(i))
+            .cloned()
+            .collect();
+        items.extend(others);
+        f.items = items;
     }
     if area == FieldArea::Filters {
         let at = at.unwrap_or(pivot.filters.len()).min(pivot.filters.len());

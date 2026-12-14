@@ -304,15 +304,36 @@ impl Workbook {
             self.field_notice("Select a cell in a PivotTable first", cx);
             return;
         };
-        let pivot = &self.state.book.pivot_tables()[index];
-        let Some(first) = pivot.data.first() else {
+        if self.state.book.pivot_tables()[index].data.is_empty() {
             self.field_notice("The PivotTable has no value fields", cx);
+            return;
+        }
+        self.open_value_settings_for(index, 0, window, cx);
+    }
+
+    /// Value Field Settings for value field `data` of pivot table
+    /// `index`.
+    pub(super) fn open_value_settings_for(
+        &mut self,
+        index: usize,
+        data: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let Some(pivot) = self.state.book.pivot_tables().get(index) else {
+            return;
+        };
+        let Some(first) = pivot.data.get(data) else {
             return;
         };
         self.pivots.fields.value = Some(ValueDialog {
             index,
             name: pivot.name.clone(),
-            data: 0,
+            data,
             function: first.function,
             show_as: first.show_as,
             base_field: first.base_field,

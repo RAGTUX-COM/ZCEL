@@ -841,6 +841,12 @@ impl Workbook {
         true
     }
 
+    /// What the control with the keyboard's focus is, if one has it.
+    pub(super) fn focused_stop_kind(&self) -> Option<Kind> {
+        let (dialog, at) = self.dialog_keys.focused()?;
+        Some(self.dialog_keys.dialogs.get(dialog)?.get(at)?.kind)
+    }
+
     /// Space typed while the focus is on a control that is not a text
     /// field: presses it, as Excel does.
     pub(super) fn dialog_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {

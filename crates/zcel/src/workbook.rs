@@ -279,6 +279,7 @@ mod notes;
 mod options;
 mod panes;
 mod pivot_dialogs;
+mod pivot_fields;
 mod pivots;
 mod plain;
 mod preview;
@@ -2882,6 +2883,7 @@ impl Render for Workbook {
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
+        let root = Self::on_pivot_pane_actions(root, cx);
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);
@@ -3109,18 +3111,11 @@ impl Render for Workbook {
         let name_dropdown = self.render_name_dropdown(cx);
         let name_manager = dialog::scope(|| self.render_name_manager(window, cx));
         let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
+        // The pivot table's dialogs; PivotTable Fields is a pane of the
+        // dock.
         let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
-        // PivotTable Fields is a pane of the dock; its other dialogs
-        // float.
-        let (pivot_pane, pivot_fields) = if self.pivot_fields_docked() {
-            (pivot_fields, None)
-        } else {
-            (None, pivot_fields)
-        };
         let task_pane = dialog::scope(|| self.render_task_pane(window, cx));
-        let dock = pivot_pane
-            .map(IntoElement::into_any_element)
-            .or(task_pane.map(IntoElement::into_any_element));
+        let dock = task_pane.map(IntoElement::into_any_element);
         let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
         let backstage = dialog::scope(|| self.render_backstage(window, cx));
         let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
