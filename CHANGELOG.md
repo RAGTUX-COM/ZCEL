@@ -171,8 +171,10 @@ ordinary code changes meet the optimised build before a tag.
   the cell menu, or Alt+Shift+Right, puts the items selected into
   "Group1" in a new field above theirs ("City2"), more groups into the
   same field ("Group2"), and groups into a field above that ("City3");
-  on one label of a field of dates or numbers it opens the Grouping
-  dialog (starting at, ending at, by). Ungroup, or Alt+Shift+Left, takes
+  three fields deep, the group goes where Excel puts it. On one label of
+  a field of dates or numbers, or of one grouping them ("Jan"), it opens
+  the Grouping dialog (starting at, ending at, by) showing how they are
+  grouped. Ungroup, or Alt+Shift+Left, takes
   the groups selected apart, and the field goes with its last group. A
   name typed over an item's label is what the table shows for it from
   then on (a group "Group1" as "Coast"). Each is one undo step, and all
@@ -385,6 +387,15 @@ ordinary code changes meet the optimised build before a tag.
   through an open dialog.
 - A workbook of hundreds of sheets no longer measures every sheet's tab
   each time the window is drawn.
+- Two pivot tables reading the same data (one pivot cache) stay
+  together: a group made, dates or numbers grouped or ungrouped, or a
+  calculated field or item added in one is put in the other as well, as
+  Excel does, in the same undo step. Saved, such a file opened in Excel
+  only after repair, or not at all.
+- A pivot table's format on a field (a bold group label) stays on it
+  when fields before it are taken away, ungrouping dates for one; it
+  was dropped, or saved naming the wrong field so that Excel would not
+  open the file.
 - A pick from Formulas > Formula Language is marked in the menu of the
   window it was made in at once; it was marked only in the other
   windows until something rebuilt the menus.

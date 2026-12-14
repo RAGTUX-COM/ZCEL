@@ -483,8 +483,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the PivotTable Fields dialog,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; 88 tables Excel for Windows made are compared
-  cell for cell. The classic layout and external sources are shown and
+  and calculated items; the tables of 102 files Excel for Windows made
+  are compared cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. The dialog offers a field's first 40
   items. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
@@ -497,10 +497,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Two or more labels of a field that is already grouped by dates or in
   ranges are not grouped by hand on top of it, nor those of a field with
   calculated items, which Excel groups (each calculated item a group of
-  its own). Where items are grouped by hand three fields deep and the
-  labels selected would split a group of a field between the labels'
-  field and the topmost, Excel groups them in that field between and
-  zcel says "Cannot group that selection."
+  its own). Where two tables read one cache, a field added to it or
+  taken from it in one is put in the other as Excel does, but Change
+  Data Source on one changes the source of both (Excel gives that table
+  a cache of its own), and Refresh refreshes only the table it is on.
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming
