@@ -1265,12 +1265,38 @@ impl GridState {
     /// screen, in any pane, as Excel widens them while the sheet scrolls
     /// down. Called once the cell area's height is known.
     pub fn fit_row_header(&mut self) {
-        let shown = self.rows_on_screen(self.viewport_height).len() as u32;
-        let first = self
-            .split()
-            .map_or(self.origin.row, |s| s.rows[0].max(s.rows[1]));
-        let last = first.max(self.origin.row).saturating_add(shown);
-        self.header_digits = metrics::header_digits(last.min(MAX_ROWS));
+        // The last row drawn, hidden rows skipped, below the frozen ones;
+        // with a split, the lower of the two bands' last rows.
+        let below = |from: u32, height: f32| self.last_row_from(from, height);
+        let last = match self.split() {
+            Some(s) if s.y > 0 => {
+                let top = self.pane_bounds(zcel_core::PaneId::TopLeft).height;
+                let bottom = self.pane_bounds(zcel_core::PaneId::BottomLeft).height;
+                below(s.rows[0], top).max(below(s.rows[1], bottom))
+            }
+            _ => below(
+                self.origin.row,
+                (self.viewport_height - self.frozen_height()).max(0.),
+            )
+            .max(self.frozen().rows.saturating_sub(1)),
+        };
+        self.header_digits = metrics::header_digits((last + 1).min(MAX_ROWS));
+    }
+
+    /// The last row drawn in `height` pixels from row `from` down, hidden
+    /// rows skipped, as [`GridState::rows_on_screen`] draws them.
+    fn last_row_from(&self, from: u32, height: f32) -> u32 {
+        let mut row = self.book.step_visible_rows(self.sheet, from, 0);
+        let mut filled = self.row_height(row);
+        while filled < height {
+            let next = self.book.step_visible_rows(self.sheet, row, 1);
+            if next == row {
+                break;
+            }
+            row = next;
+            filled += self.row_height(row);
+        }
+        row
     }
 
     /// How much larger than natural the cells are drawn: 1 is 100%.
@@ -3791,6 +3817,35 @@ mod tests {
         s.scroll_by(-i64::from(MAX_ROWS), 0);
         s.fit_row_header();
         assert_eq!(s.header_width(), 26.);
+    }
+
+    #[test]
+    fn row_headers_fit_the_last_row_drawn_past_hidden_and_frozen_rows() {
+        let mut s = GridState::new(Book::new());
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        let sheet = s.sheet();
+        s.set_viewport(10. * DEFAULT_ROW_H, 5. * 64.);
+        // Rows 991 to 995 hidden: from row 990 the screen shows rows 990
+        // and 996 to 1004, so the headers need four digits.
+        for row in 990..995 {
+            s.book.set_row_hidden(sheet, row, true);
+        }
+        s.scroll_by(989, 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 33.);
+        // Three frozen rows take three of the ten rows' room: from row
+        // 990 the scrolling ones end at 996, three digits.
+        for row in 990..995 {
+            s.book.set_row_hidden(sheet, row, false);
+        }
+        s.book.set_frozen(sheet, zcel_core::Frozen { rows: 3, cols: 0 });
+        s.fit_row_header();
+        assert_eq!(s.origin().row, 989);
+        assert_eq!(s.header_width(), 26.);
+        // From row 994 they end at 1000.
+        s.scroll_by(4, 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 33.);
     }
 
     #[test]
