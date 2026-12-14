@@ -138,8 +138,7 @@ pub fn tab_color_item() -> MenuItem {
     super::tabs::color_menu()
 }
 
-/// The number formats the Number Format box lists. (The toolbar has the
-/// same list until the ribbon takes its place.)
+/// The number formats the Number Format box lists.
 pub fn number_format_menu() -> Vec<MenuItem> {
     vec![
         MenuItem::action("General", FormatGeneral),

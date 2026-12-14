@@ -1288,13 +1288,20 @@ impl Workbook {
                     let short: String = caption.chars().take(2).collect();
                     text(short.into())
                 });
+                // Beside a label its room stays empty, as the fold counts it.
+                let room =
+                    (icon.is_none() && labeled).then(|| div().flex_none().size(px(SMALL_ICON)));
                 let body = div()
                     .flex()
                     .items_center()
                     .when(labeled, |d| d.pl(px(3.)).gap(px(4.5)))
+                    // A split button's main half fills its side: full width
+                    // starts the label at the left whatever centres it.
+                    .when(labeled && split, |d| d.w_full())
                     .when(!labeled, |d| d.justify_center())
                     .children(icon)
                     .children(stand_in)
+                    .children(room)
                     .when(labeled, |d| d.child(text(caption.clone())));
                 if split {
                     let main = self
