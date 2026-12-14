@@ -3667,6 +3667,58 @@ mod tests {
     }
 
     #[test]
+    fn a_label_of_grouped_dates_is_grouped_as_the_dates_are() {
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![5], vec![]));
+        let by = Grouping::Dates {
+            units: vec![DateUnit::Months, DateUnit::Years],
+            start: Some(crate::format::date_serial(2024, 3, 1)),
+            end: None,
+            days: 1.,
+        };
+        book.group_pivot_field(index, 5, &by).unwrap();
+        // "Jan" is a label of "Months (Date)": Excel's Grouping dialog
+        // opens on Date, showing how it is grouped.
+        assert_eq!(book.pivot_tables()[index].fields[6].name, "Months (Date)");
+        assert_eq!(book.pivot_grouped_field(index, 6), 5);
+        assert_eq!(book.pivot_grouped_field(index, 7), 5);
+        assert_eq!(book.pivot_grouped_field(index, 0), 0);
+        assert_eq!(book.pivot_field_grouping(index, 5), Some(by));
+        assert_eq!(book.pivot_field_grouping(index, 0), None);
+        // Grouped again, by quarters: the months and years make way.
+        let quarters = Grouping::Dates {
+            units: vec![DateUnit::Quarters],
+            start: None,
+            end: None,
+            days: 1.,
+        };
+        book.group_pivot_field(index, 5, &quarters).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.fields.len(), 7);
+        assert_eq!(pivot.fields[6].name, "Quarters (Date)");
+        assert_eq!(pivot.rows, [6]);
+        assert_eq!(book.pivot_field_grouping(index, 5), Some(quarters));
+        // Numbers grouped in place are their own field's, and grouped
+        // again in place.
+        book.arrange_pivot(index, |p| p.rows = vec![4]);
+        let tens = Grouping::Numbers {
+            start: Some(0.),
+            end: None,
+            by: 10.,
+        };
+        book.group_pivot_field(index, 4, &tens).unwrap();
+        assert_eq!(book.pivot_grouped_field(index, 4), 4);
+        let fives = Grouping::Numbers {
+            start: None,
+            end: Some(50.),
+            by: 5.,
+        };
+        book.group_pivot_field(index, 4, &fives).unwrap();
+        assert_eq!(book.pivot_field_grouping(index, 4), Some(fives));
+        book.refresh_pivot(index).unwrap();
+    }
+
+    #[test]
     fn a_date_field_left_ungrouped_shows_its_items_as_dates() {
         let (mut book, _, index) = dated();
         book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![5], vec![]));

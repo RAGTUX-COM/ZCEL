@@ -317,7 +317,8 @@ impl GridState {
     /// are selected go into a group, as one undoable step. With one label
     /// or none there is nothing to put together: the table and the field
     /// at the active cell are handed back for the Grouping dialog, which
-    /// groups dates and numbers by what it asks.
+    /// groups dates and numbers by what it asks; for a field grouping
+    /// dates or numbers, the field of the dates or numbers.
     pub fn group_pivot_selection(&mut self) -> Result<Option<(usize, usize)>, String> {
         if !self.commit() {
             return Ok(None);
@@ -327,9 +328,11 @@ impl GridState {
         };
         if picks.len() < 2 {
             let field = picks.first().map(|(f, _)| *f);
+            // A label of a field grouping dates or numbers ("Jan") opens
+            // the dialog on the dates or numbers, as Excel's does.
             return field
                 .or_else(|| self.active_pivot_field().map(|(_, f)| f))
-                .map(|f| Some((index, f)))
+                .map(|f| Some((index, self.book.pivot_grouped_field(index, f))))
                 .ok_or_else(|| "Select labels of a PivotTable to group them".to_owned());
         }
         self.change_pivot(index, |book| book.group_pivot_items(index, &picks))?;
@@ -640,7 +643,7 @@ fn ordinal(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::{Book, PivotLayout};
+    use zcel_core::{Book, DateUnit, PivotLayout};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -1005,6 +1008,69 @@ mod tests {
         state.select(at("H9"), false);
         assert!(state.group_pivot_selection().is_err());
         assert!(state.ungroup_pivot_selection().is_err());
+    }
+
+    /// Amounts by date, in a table by Date grouped by months and years.
+    fn by_months() -> GridState {
+        let mut state = GridState::new(Book::new());
+        let rows = [
+            ["Region", "Amount", "Date"],
+            ["North", "10", "1/15/2024"],
+            ["North", "20", "2/20/2024"],
+            ["South", "5", "1/9/2025"],
+        ];
+        for (r, line) in rows.iter().enumerate() {
+            for (c, text) in line.iter().enumerate() {
+                state.select(CellRef::new(r as u32, c as u32), false);
+                state.type_text(text);
+                state.commit();
+            }
+        }
+        state.select(at("A2"), false);
+        state.insert_pivot_table().unwrap();
+        state.arrange_pivot(0, |p| p.rows = vec![2]).unwrap();
+        let by = Grouping::Dates {
+            units: vec![DateUnit::Months, DateUnit::Years],
+            start: None,
+            end: None,
+            days: 1.,
+        };
+        state.group_pivot_field(0, 2, &by).unwrap();
+        state
+    }
+
+    #[test]
+    fn one_label_of_grouped_dates_opens_the_grouping_of_the_dates() {
+        let mut state = by_months();
+        assert_eq!(
+            column(&state, 'A', 4..=8),
+            ["2024", "Jan", "Feb", "2025", "Jan"]
+        );
+        // "Jan", of "Months (Date)": the Grouping dialog is the dates'.
+        state.select(at("A5"), false);
+        assert_eq!(
+            state.selected_pivot_labels(),
+            Some((0, vec![(3, "Jan".to_owned())]))
+        );
+        assert_eq!(state.group_pivot_selection(), Ok(Some((0, 2))));
+        // "2024", of "Years (Date)", too.
+        state.select(at("A4"), false);
+        assert_eq!(state.group_pivot_selection(), Ok(Some((0, 2))));
+        // Grouped again from there, by quarters: one step, the months and
+        // years making way.
+        let steps = state.undo.len();
+        let quarters = Grouping::Dates {
+            units: vec![DateUnit::Quarters],
+            start: None,
+            end: None,
+            days: 1.,
+        };
+        state.group_pivot_field(0, 2, &quarters).unwrap();
+        assert_eq!(state.undo.len(), steps + 1);
+        assert_eq!(column(&state, 'A', 4..=5), ["Qtr1", "Grand Total"]);
+        assert_eq!(state.book.pivot_tables()[0].fields.len(), 4);
+        state.undo();
+        assert_eq!(shown(&state, "A5"), "Jan");
     }
 
     #[test]
