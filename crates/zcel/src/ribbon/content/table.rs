@@ -65,10 +65,11 @@ pub const TABLE_DESIGN: Tab = Tab {
                     "table_design.tools.remove_duplicates",
                     "Remove Duplicates",
                     "M",
-                    Icon::None,
-                    Run::Missing,
+                    fluent("table_dismiss"),
+                    act!(ra::RemoveDuplicatesDialog),
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Take out the rows that repeat an earlier row."),
                 button(
                     "table_design.tools.convert_to_range",
                     "Convert to Range",

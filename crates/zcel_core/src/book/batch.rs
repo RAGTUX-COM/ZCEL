@@ -1,6 +1,6 @@
 //! Several edits of one sheet made and undone as one: what a data tool
 //! does (Subtotal inserts rows, writes labels and formulas, groups the
-//! rows; Remove Duplicates deletes rows; Text to Columns writes cells).
+//! rows; Remove Duplicates moves rows up; Text to Columns writes cells).
 //! A tool works out its edits as a list of [`SheetEdit`]s, each written
 //! for the sheet as the edits before it leave it, and
 //! [`Book::apply_batch`] makes them in order. Should one be refused (rows
@@ -10,6 +10,7 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
+use super::duplicates::KeepUndo;
 use super::outline::{OutlineError, OutlineUndo};
 use super::{Book, CellInput, StyleEdit};
 use crate::print::PageSetup;
@@ -35,6 +36,9 @@ pub enum SheetEdit {
     },
     /// Rows hidden or shown, the groups' marks following.
     HideRows(RangeInclusive<u32>, bool),
+    /// The rows of `keep` (in order) move up to the top of `rows`, within
+    /// its columns, and the cells of the others go: see `duplicates.rs`.
+    KeepRows { rows: CellRange, keep: Vec<u32> },
     /// Manual page breaks above rows, taken away and put in.
     RowBreaks { remove: Vec<u32>, add: Vec<u32> },
 }
@@ -49,6 +53,8 @@ enum Step {
     StyleRedo(CellRange, StylePatch),
     Outline(Box<OutlineUndo>),
     Page(Box<PageSetup>),
+    KeepUndo(Box<KeepUndo>),
+    KeepRedo(CellRange, Vec<u32>),
 }
 
 /// What [`Book::apply_batch`] did, for [`Book::undo_batch`] to take back;
@@ -147,6 +153,9 @@ impl Book {
                 self.hide_lines(sheet, Axis::Rows, rows, hidden)
                     .map_err(BatchError::Outline)?,
             )),
+            SheetEdit::KeepRows { rows, keep } => {
+                Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
+            }
             SheetEdit::RowBreaks { remove, add } => {
                 let before = self.page_setup(sheet).clone();
                 let mut setup = before.clone();
@@ -182,6 +191,13 @@ impl Book {
                 Step::StyleUndo(Box::new(self.set_style(sheet, range, patch)))
             }
             Step::Outline(undo) => Step::Outline(Box::new(self.undo_outline(*undo))),
+            Step::KeepUndo(undo) => {
+                let (rows, keep) = self.undo_keep_rows(sheet, *undo);
+                Step::KeepRedo(rows, keep)
+            }
+            Step::KeepRedo(rows, keep) => {
+                Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
+            }
             Step::Page(setup) => {
                 let now = self.page_setup(sheet).clone();
                 self.set_page_setup(sheet, *setup);

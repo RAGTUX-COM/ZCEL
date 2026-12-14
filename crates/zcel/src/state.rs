@@ -145,7 +145,7 @@ struct Change {
     /// Data tables, to put back.
     data_tables: Option<data_tables::DataTablesStep>,
     /// What a data tool did (Subtotal), to reverse.
-    batch: Option<Box<zcel_core::BatchUndo>>,
+    batch: Option<zcel_core::BatchUndo>,
     /// Row and column groups, to put back.
     outline: Option<outline::OutlineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to

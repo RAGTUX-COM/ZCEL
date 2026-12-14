@@ -3,6 +3,7 @@
 
 use zcel_core::{BatchUndo, CellRange, CellRef, CellValue, SheetEdit, Subtotal, SubtotalError};
 
+use super::protection::DATA_TOOL;
 use super::{Change, GridState};
 
 /// What Excel says where a tool needs a list and the selection has none.
@@ -74,10 +75,45 @@ impl GridState {
         self.run_batch(edits)
     }
 
+    /// The list Remove Duplicates would work on (a table without its total
+    /// row, whichever of its cells are selected), and whether its first
+    /// row reads as headings.
+    pub fn duplicates_list(&self) -> Result<(CellRange, bool), &'static str> {
+        if let Some(table) = self.book.table_at(self.sheet, self.active) {
+            return Ok((table.filter_range(), table.header_rows > 0));
+        }
+        let list = self.tool_list();
+        if self.book.inputs_in(self.sheet, list).is_empty() {
+            return Err(NO_LIST);
+        }
+        let headed = self.book.has_header_row(self.sheet, list, list.start.col);
+        Ok((list, headed))
+    }
+
+    /// Data > Remove Duplicates over `list`: how many rows went, and how
+    /// many remain.
+    pub fn remove_duplicates(
+        &mut self,
+        list: CellRange,
+        columns: &[u32],
+        headed: bool,
+    ) -> Result<(u32, u32), String> {
+        let found = self
+            .book
+            .remove_duplicates_edits(self.sheet, list, columns, headed)
+            .map_err(|e| e.to_string())?;
+        self.run_batch(found.edits)?;
+        Ok((found.removed, found.remain))
+    }
+
     /// Makes `edits` on the current sheet as one step, or none of them.
     pub(super) fn run_batch(&mut self, edits: Vec<SheetEdit>) -> Result<(), String> {
         if edits.is_empty() || !self.commit() {
             return Ok(());
+        }
+        // Refused before it is made, so the caller's dialog can say why.
+        if self.sheet_protection().is_some() {
+            return Err(DATA_TOOL.to_owned());
         }
         let view = self.view();
         let frozen = self.frozen();
@@ -90,14 +126,14 @@ impl GridState {
         self.active = self.merge_anchor(self.active);
         self.clip = None;
         self.push_change(Change {
-            batch: Some(Box::new(undo)),
+            batch: Some(undo),
             ..Change::at(view)
         });
         Ok(())
     }
 
-    pub(super) fn revert_batch(&mut self, undo: Box<BatchUndo>) -> Box<BatchUndo> {
-        Box::new(self.book.undo_batch(*undo))
+    pub(super) fn revert_batch(&mut self, undo: BatchUndo) -> BatchUndo {
+        self.book.undo_batch(undo)
     }
 }
 
@@ -163,6 +199,31 @@ mod tests {
         s.remove_subtotals(list).unwrap();
         assert_eq!(s.display(at("A4")).as_deref(), Some("West"));
         assert_eq!(s.display(at("A5")), None);
+    }
+
+    #[test]
+    fn removed_duplicates_come_back_with_one_undo() {
+        let mut s = state();
+        s.select(at("A2"), false);
+        let (list, headed) = s.duplicates_list().unwrap();
+        assert_eq!((list.to_string().as_str(), headed), ("A1:B4", true));
+        assert_eq!(s.remove_duplicates(list, &[0], headed), Ok((1, 2)));
+        assert_eq!(s.display(at("B3")).as_deref(), Some("4"));
+        assert_eq!(s.display(at("A4")), None);
+        assert_eq!(s.remove_duplicates(list, &[0], headed), Ok((0, 3)));
+        s.undo();
+        assert_eq!(s.display(at("B4")).as_deref(), Some("4"));
+        assert!(!s.can_undo(), "finding none is no step");
+    }
+
+    #[test]
+    fn a_protected_sheet_keeps_its_rows() {
+        let mut s = state();
+        let (list, headed) = s.duplicates_list().unwrap();
+        s.protect_sheet(Default::default(), "");
+        assert!(s.remove_duplicates(list, &[0], headed).is_err());
+        assert_eq!(s.display(at("A3")).as_deref(), Some("East"));
+        assert_eq!(s.display(at("B4")).as_deref(), Some("4"));
     }
 
     #[test]

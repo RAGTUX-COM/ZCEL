@@ -7,16 +7,27 @@
 #
 # A case, apart from the next by an empty line, is
 #   case <name>
-#   set <cell> <input>     one line per cell, in order
+#   set <cell> <input>     one line per cell, in order; \t and \n in it are
+#                          a tab and a line break
+#   fmt <range> <format>   the number format of some cells
 #   do <range> <command>   the command run on the range, as one of
 #     Subtotal <column> <function> <column,...> <replace> <breaks> <below>
 #     RemoveSubtotal
 #     Group                  the range's rows (2:3) or columns (E:F)
 #     ClearOutline           the whole sheet's
 #     PageBreak              a manual one above the range
+#     Hide                   the range's rows
+#     RemoveDuplicates <column,...> <header>    1 yes, 2 no, 0 guess
+#     TextToColumns <destination> delimited <qualifier> <consecutive>
+#         <delimiter,...> [<column>:<type>,...]
+#     TextToColumns <destination> fixed <offset>:<type>,...
+#                            a qualifier is double, single or none; a
+#                            delimiter tab, semicolon, comma, space or one
+#                            other character; a type XlColumnDataType's
 # and is printed back followed by what Excel left:
 #   error <message>        when the command raised one
 #   = <cell> <formula>     each cell that is not empty, by rows
+#   ~ <cell> <format>      each number format that is not General
 #   rows <row>:<level> ... the rows in a group, from 1
 #   cols <col>:<level> ... the columns
 #   hidden <row> ...       the hidden rows
@@ -27,12 +38,15 @@
 # PowerShell 7 and a desktop Excel.
 param([Parameter(Mandatory)][string] $Cases)
 $ErrorActionPreference = 'Stop'
+# The cases hold more than the console's code page does.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -Namespace DataTools -Name User32 -MemberDefinition '
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 $text = Get-Content $Cases -Raw
 
-$Commands = 'Subtotal', 'RemoveSubtotal', 'Group', 'ClearOutline', 'PageBreak'
+$Commands = 'Subtotal', 'RemoveSubtotal', 'Group', 'ClearOutline', 'PageBreak', 'Hide',
+    'RemoveDuplicates', 'TextToColumns'
 
 # Runs one line of a case on the sheet.
 function Invoke-Tool($ws, [string] $on, [string] $name, [string[]] $with) {
@@ -47,6 +61,30 @@ function Invoke-Tool($ws, [string] $on, [string] $name, [string[]] $with) {
         'Group' { [void]$range.Group() }
         'ClearOutline' { [void]$ws.Cells.ClearOutline() }
         'PageBreak' { [void]$ws.HPageBreaks.Add($range) }
+        'Hide' { $range.EntireRow.Hidden = $true }
+        'RemoveDuplicates' {
+            $columns = [object[]]@($with[0] -split ',' | ForEach-Object { [int]$_ })
+            [void]$range.RemoveDuplicates($columns, [int]$with[1])
+        }
+        'TextToColumns' {
+            $none = [Type]::Missing
+            $to = $ws.Range($with[0])
+            $types = $with[$with.Count - 1]
+            $info = if ($types -match '^\d+:\d') {
+                [object[]]@($types -split ',' | ForEach-Object { , [object[]]@($_ -split ':' | ForEach-Object { [int]$_ }) })
+            } else { $none }
+            if ($with[1] -eq 'fixed') {
+                [void]$range.TextToColumns($to, 2, $none, $none, $none, $none, $none, $none,
+                    $none, $none, $info)
+            } else {
+                $qualifier = @{ double = 1; single = 2; none = -4142 }[$with[2]]
+                $by = @($with[4] -split ',')
+                $other = @($by | Where-Object { $_.Length -eq 1 })
+                [void]$range.TextToColumns($to, 1, $qualifier, $with[3] -eq 'true',
+                    'tab' -in $by, 'semicolon' -in $by, 'comma' -in $by, 'space' -in $by,
+                    $other.Count -gt 0, $(if ($other) { $other[0] } else { $none }), $info)
+            }
+        }
     }
 }
 
@@ -67,8 +105,11 @@ try {
             $out += $line
             if ($line -match '^set (\S+) (.*)$') {
                 $cell = $ws.Range($Matches[1])
-                if ($Matches[2].StartsWith("'")) { $cell.NumberFormat = '@'; $cell.Value2 = $Matches[2].Substring(1) }
-                else { $cell.Formula = $Matches[2] }
+                $entry = $Matches[2] -creplace '\\t', "`t" -creplace '\\n', "`n"
+                if ($entry.StartsWith("'")) { $cell.NumberFormat = '@'; $cell.Value2 = $entry.Substring(1) }
+                else { $cell.Formula = $entry }
+            } elseif ($line -match '^fmt (\S+) (.*)$') {
+                $ws.Range($Matches[1]).NumberFormat = $Matches[2]
             } elseif ($line -match '^do (\S+) (\w+) ?(.*)$') {
                 $on, $name, $with = $Matches[1], $Matches[2], ($Matches[3] -split ' ')
                 if ($name -cnotin $Commands) { throw "no command $name" }
@@ -86,7 +127,18 @@ try {
             for ($c = $c0; $c -lt $c0 + $nc; $c++) {
                 $cell = $ws.Cells.Item($r, $c)
                 $f = [string]$cell.Formula
-                if ($f -ne '') { $out += '= {0} {1}' -f $cell.Address($false, $false), $f }
+                if ($f -ne '') {
+                    $f = $f -replace "`t", '\t' -replace "`n", '\n'
+                    $out += '= {0} {1}' -f $cell.Address($false, $false), $f
+                }
+            }
+        }
+        for ($r = $r0; $r -lt $r0 + $nr; $r++) {
+            for ($c = $c0; $c -lt $c0 + $nc; $c++) {
+                $cell = $ws.Cells.Item($r, $c)
+                if ($cell.NumberFormat -ne 'General') {
+                    $out += '~ {0} {1}' -f $cell.Address($false, $false), $cell.NumberFormat
+                }
             }
         }
         $last = [Math]::Max($r0 + $nr + 2, 30)

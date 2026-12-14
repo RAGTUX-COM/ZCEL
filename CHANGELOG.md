@@ -84,6 +84,10 @@ ordinary code changes meet the optimised build before a tag.
   are now read, moved with inserted, deleted and sorted rows and
   columns as Excel moves them, and written back, with summary rows
   above or below.
+- Remove Duplicates, on the Data and Table Design tabs: the rows that
+  repeat an earlier one in the columns chosen go, with Excel's
+  comparison, and a message says how many went and how many remain. A
+  table or a filtered list ends sooner, and nothing else moves.
 - Data > Subtotal. At each change in a column it totals the columns
   chosen, with Excel's eleven functions, a grand total, the outline
   beside it, page breaks between the groups and the totals below or

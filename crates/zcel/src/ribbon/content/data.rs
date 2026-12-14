@@ -191,9 +191,10 @@ pub const DATA: Tab = Tab {
                     "Remove Duplicates",
                     "M",
                     fluent("table_dismiss"),
-                    Run::Missing,
+                    act!(ra::RemoveDuplicatesDialog),
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Take out the rows that repeat an earlier row."),
                 split(
                     "data.data_tools.data_validation",
                     "Data Validation...",

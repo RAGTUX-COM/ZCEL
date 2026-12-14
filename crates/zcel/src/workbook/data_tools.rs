@@ -12,7 +12,7 @@ use zcel_core::TextBuffer;
 
 use super::a11y_shell::Access;
 use super::text_input::TextTarget;
-use super::{Workbook, controls, dialog, outline, subtotal};
+use super::{Workbook, controls, dialog, duplicates, outline, subtotal};
 
 /// The key context of every dialog here.
 pub(super) const DIALOG_CONTEXT: &str = "DataToolDialog";
@@ -22,6 +22,7 @@ pub(super) enum DataDialog {
     Group(outline::GroupDialog),
     OutlineSettings(outline::SettingsDialog),
     Subtotal(subtotal::SubtotalForm),
+    Duplicates(duplicates::DuplicatesForm),
 }
 
 pub(super) struct DataUi {
@@ -43,13 +44,19 @@ impl DataUi {
     /// The field being typed in, when the open dialog has one.
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
         match self.dialog.as_mut()? {
-            DataDialog::Group(_) | DataDialog::OutlineSettings(_) | DataDialog::Subtotal(_) => None,
+            DataDialog::Group(_)
+            | DataDialog::OutlineSettings(_)
+            | DataDialog::Subtotal(_)
+            | DataDialog::Duplicates(_) => None,
         }
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
         match self.dialog.as_ref()? {
-            DataDialog::Group(_) | DataDialog::OutlineSettings(_) | DataDialog::Subtotal(_) => None,
+            DataDialog::Group(_)
+            | DataDialog::OutlineSettings(_)
+            | DataDialog::Subtotal(_)
+            | DataDialog::Duplicates(_) => None,
         }
     }
 }
@@ -57,7 +64,8 @@ impl DataUi {
 impl Workbook {
     pub(super) fn data_tool_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_outline_actions(root, cx);
-        Self::on_subtotal_actions(root, cx)
+        let root = Self::on_subtotal_actions(root, cx);
+        Self::on_duplicates_actions(root, cx)
     }
 
     /// Opens `dialog`, unless another dialog is open or the entry being
@@ -107,6 +115,7 @@ impl Workbook {
             DataDialog::Group(d) => Some(self.render_group_dialog(*d, window, cx)),
             DataDialog::OutlineSettings(d) => Some(self.render_outline_settings(*d, window, cx)),
             DataDialog::Subtotal(d) => Some(self.render_subtotal(d, window, cx)),
+            DataDialog::Duplicates(d) => Some(self.render_duplicates(d, window, cx)),
         }
     }
 }

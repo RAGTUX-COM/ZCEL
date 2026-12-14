@@ -259,6 +259,7 @@ mod dialog_field;
 mod dialog_keys;
 mod document;
 mod drawings;
+mod duplicates;
 mod edit_ranges;
 mod filter;
 mod find;

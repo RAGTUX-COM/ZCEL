@@ -2179,6 +2179,7 @@ do A1:C5 Subtotal 1 -4157 3 true false 1
 = C7 =SUBTOTAL(9,C5:C6)
 = A8 Grand Total
 = C8 =SUBTOTAL(9,C2:C6)
+~ A3 @
 rows 2:2 3:2 4:1 5:2 6:2 7:1
 
 case replace keeps user outline
@@ -3358,3 +3359,4 @@ do A1 Subtotal 2 -4136 3 false false 1
 = A15 Grand Total
 = C15 =SUBTOTAL(9,C2:C11)
 rows 2:3 3:2 4:1 5:3 6:2 7:3 8:2 9:1 10:3 11:3 12:2 13:1
+

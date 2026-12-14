@@ -1556,7 +1556,7 @@ KeyTip A.
 | 19 |  | Advanced... | button | small | A, Q | missing | disabled | compose: filter + settings |
 | 20 | Data Tools | Text to Columns... | button | large | A, E | missing | disabled | draw our own |
 | 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
-| 22 |  | Remove Duplicates | button | large | A, M | missing | disabled | compose: table + dismiss |
+| 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
 | 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
@@ -1641,7 +1641,7 @@ KeyTip J T. Shown while the selection is a cell of a table.
 | 1 | Properties | Table Name | textbox | small | J T, A | `tables::RenameTable` (a text field later; the dialog until then) | yes | none (field) |
 | 2 |  | Resize Table | button | small | J T, I | `tables::ResizeTable` | yes | `table_resize_column` 16 |
 | 3 | Tools | Summarize with PivotTable | button | small | J T, V | `pivots::InsertPivotTable` | yes | compose: table + arrow_rotate_clockwise (PivotTable's) |
-| 4 |  | Remove Duplicates | button | small | J T, M | missing | disabled | compose: table + dismiss (Data's) |
+| 4 |  | Remove Duplicates | button | small | J T, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss (Data's) |
 | 5 |  | Convert to Range | button | small | J T, G | `tables::ConvertToRange` | yes | `table_dismiss` 16 |
 | 6 |  | Insert Slicer... | button | large | J T, E | missing | disabled | draw our own (Insert's Slicer) |
 | 7 | External Table Data | Export | dropdown | large | J T, X | missing | left out | `arrow_export` 24→32/16 |

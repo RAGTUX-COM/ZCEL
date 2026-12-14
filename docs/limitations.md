@@ -58,6 +58,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   outline's automatic styles (`applyStyles`) are kept from the file and
   not applied: Automatic Styles and Apply Styles are disabled in the
   Settings dialog.
+- **Remove Duplicates** compares text as Windows does for case and for
+  the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
+  final sigma); other letters Windows takes for one another, and accents
+  written as separate characters, count as different here.
 - **Subtotal** (Data > Subtotal) gives Excel's rows, formulas and
   outline, but puts its rows in one at a time, each a pass over the
   sheet, so its time grows with the rows times the groups: on a list of

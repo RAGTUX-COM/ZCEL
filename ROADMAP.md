@@ -5688,11 +5688,16 @@ Names groups runs; none is shown disabled.
 Exit: every command of the Data tab's Sort & Filter, Data Tools,
 Forecast and Outline groups and its What-If Analysis menu runs.
 
-- **S** Remove Duplicates, from Data and Table Design: the columns to
+- **S** ~~Remove Duplicates, from Data and Table Design: the columns to
   compare, with headers, Excel's comparison (case ignored, values as
   shown), and its message of how many were removed and remain. Done
   when `Range.RemoveDuplicates` over a set of ranges leaves the rows
-  zcel leaves.
+  zcel leaves.~~ Done 2026-12-14: `zcel_core/src/book/duplicates.rs`,
+  held by 36 cases run in Excel (`tests/fixtures/remove-duplicates.txt`),
+  with tables, filters, links, notes and formats as looked up in Excel
+  by hand. Excel's comparison is not of the values as shown alone: two
+  numbers are alike when both the value and the text shown are. The
+  dialog is `workbook/duplicates.rs`.
 - **M** Text to Columns: delimited (with consecutive delimiters as one
   and a text qualifier) or fixed widths, a type per column (General,
   Text, Date in an order, Skip), and a destination; the same per-column

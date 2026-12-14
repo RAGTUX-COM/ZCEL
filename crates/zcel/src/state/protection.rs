@@ -33,7 +33,7 @@ const LINKS: &str = "Hyperlinks can't be inserted on this protected sheet.";
 const OBJECTS: &str = "Notes, pictures, charts and sparklines can't be changed on this \
                        protected sheet.";
 const OUTLINE: &str = "Groups can't be changed, hidden or shown on a protected sheet.";
-const DATA_TOOL: &str = "The data tools can't be used on a protected sheet.";
+pub(super) const DATA_TOOL: &str = "The data tools can't be used on a protected sheet.";
 const ROWS: &str = "Rows can't be resized, hidden or shown on this protected sheet.";
 const COLUMNS: &str = "Columns can't be resized, hidden or shown on this protected sheet.";
 const WRONG_RANGE_PASSWORD: &str = "The password you supplied is not correct. Passwords are \

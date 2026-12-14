@@ -22,6 +22,8 @@ mod table_edit;
 mod table_presets;
 mod table_styles;
 mod tables;
+#[cfg(test)]
+mod tool_cases;
 pub use styles::StyleEdit;
 
 mod advanced_filter;
@@ -37,6 +39,7 @@ use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
 mod drawings;
+mod duplicates;
 mod filter;
 mod hidden;
 mod insert_cells;
@@ -74,6 +77,7 @@ pub use drawings::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
+pub use duplicates::{Duplicates, DuplicatesError};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,

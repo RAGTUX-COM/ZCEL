@@ -62,6 +62,7 @@ pub use book::{
 pub use book::{BatchError, BatchUndo, SheetEdit};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{DataTable, DataTableError, DataTableInput};
+pub use book::{Duplicates, DuplicatesError};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{

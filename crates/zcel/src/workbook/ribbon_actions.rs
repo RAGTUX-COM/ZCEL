@@ -21,6 +21,7 @@ pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,
 };
+pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::insert_chart::InsertChartDialog;

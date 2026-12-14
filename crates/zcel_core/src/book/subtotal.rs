@@ -552,9 +552,8 @@ impl Book {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tool_cases::{S, check, range};
     use super::*;
-
-    const S: SheetId = SheetId(0);
 
     /// `Range.Subtotal`'s numbers for the functions.
     fn function(number: &str) -> SubtotalFunction {
@@ -574,151 +573,39 @@ mod tests {
         }
     }
 
-    /// The sheet as the fixture writes what Excel left.
-    fn dump(book: &Book) -> Vec<String> {
-        let mut out = Vec::new();
-        if let Some(used) = book.used_range(S) {
-            for row in used.start.row..=used.end.row {
-                for col in used.start.col..=used.end.col {
-                    let at = CellRef::new(row, col);
-                    if let Some(input) = book.input(S, at) {
-                        // Text kept as text has no mark in `Range.Formula`.
-                        let input = input.strip_prefix('\'').unwrap_or(&input);
-                        out.push(format!("= {at} {input}"));
-                    }
-                }
-            }
-        }
-        let rows: Vec<String> = (0..40)
-            .map(|row| (row, book.outline_level(S, Axis::Rows, row)))
-            .filter(|(_, level)| *level > 0)
-            .map(|(row, level)| format!("{}:{level}", row + 1))
-            .collect();
-        if !rows.is_empty() {
-            out.push(format!("rows {}", rows.join(" ")));
-        }
-        let cols: Vec<String> = (0..30)
-            .map(|col| (col, book.outline_level(S, Axis::Cols, col)))
-            .filter(|(_, level)| *level > 0)
-            .map(|(col, level)| format!("{}:{level}", col + 1))
-            .collect();
-        if !cols.is_empty() {
-            out.push(format!("cols {}", cols.join(" ")));
-        }
-        let breaks: Vec<String> = book
-            .page_setup(S)
-            .row_breaks
-            .iter()
-            .map(|row| (row + 1).to_string())
-            .collect();
-        if !breaks.is_empty() {
-            out.push(format!("breaks {}", breaks.join(" ")));
-        }
-        out
-    }
-
     /// Runs a `do` line, returning what undoes it or Excel's refusal.
-    fn run(book: &mut Book, line: &str) -> Result<Option<crate::BatchUndo>, String> {
-        let words: Vec<&str> = line.split(' ').collect();
-        let ends = words[0].split_once(':');
-        match words[1] {
-            "Group" => {
-                let (a, b) = ends.unwrap();
-                let (axis, a, b) = match (a.parse::<u32>(), b.parse::<u32>()) {
-                    (Ok(a), Ok(b)) => (Axis::Rows, a - 1, b - 1),
-                    _ => {
-                        let col = |s: &str| format!("{s}1").parse::<CellRef>().unwrap().col;
-                        (Axis::Cols, col(a), col(b))
-                    }
-                };
-                book.group_lines(S, axis, a..=b).unwrap();
-                return Ok(None);
-            }
-            "ClearOutline" => {
-                book.clear_outline(S, None).unwrap();
-                return Ok(None);
-            }
-            "PageBreak" => {
-                let row = words[0].parse::<CellRef>().unwrap().row;
-                let add = SheetEdit::RowBreaks {
-                    remove: vec![],
-                    add: vec![row],
-                };
-                return Ok(Some(book.apply_batch(S, vec![add]).unwrap()));
-            }
-            _ => {}
-        }
-        let list = match ends {
-            Some((a, b)) => CellRange::new(a.parse().unwrap(), b.parse().unwrap()),
-            None => book.current_region(S, words[0].parse().unwrap()),
+    fn run(book: &mut Book, on: &str, words: &[&str]) -> Result<crate::BatchUndo, String> {
+        let list = if on.contains(':') {
+            range(on)
+        } else {
+            book.current_region(S, on.parse().unwrap())
         };
-        let edits = match words[1] {
+        let edits = match words[0] {
             "RemoveSubtotal" => book.remove_subtotal_edits(S, list),
             "Subtotal" => {
                 let options = Subtotal {
-                    group_by: words[2].parse::<u32>().unwrap() - 1,
-                    function: function(words[3]),
-                    totals: words[4]
+                    group_by: words[1].parse::<u32>().unwrap() - 1,
+                    function: function(words[2]),
+                    totals: words[3]
                         .split(',')
                         .map(|c| c.parse::<u32>().unwrap() - 1)
                         .collect(),
-                    replace: words[5] == "true",
-                    page_breaks: words[6] == "true",
-                    below: words[7] == "1",
+                    replace: words[4] == "true",
+                    page_breaks: words[5] == "true",
+                    below: words[6] == "1",
                 };
                 book.subtotal_edits(S, list, &options)
                     .map_err(|e| e.to_string())?
             }
             other => panic!("command {other}"),
         };
-        Ok(Some(book.apply_batch(S, edits).unwrap()))
+        Ok(book.apply_batch(S, edits).unwrap())
     }
 
     #[test]
     fn subtotals_are_the_rows_formulas_and_groups_excel_makes() {
-        let fixture = include_str!("../../tests/fixtures/subtotal.txt").replace('\r', "");
-        let mut wrong = Vec::new();
-        let mut cases = 0;
-        for case in fixture.split("\n\n").filter(|c| !c.trim().is_empty()) {
-            let mut book = Book::new();
-            let mut name = "";
-            let mut expected = Vec::new();
-            let mut got = Vec::new();
-            for line in case.trim_matches('\n').split('\n') {
-                let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
-                match word {
-                    "case" => name = rest,
-                    "set" => {
-                        let (cell, input) = rest.split_once(' ').unwrap();
-                        book.set_input(S, cell.parse().unwrap(), input).unwrap();
-                    }
-                    "do" => {
-                        let before = dump(&book);
-                        match run(&mut book, rest) {
-                            Err(refusal) => got.push(format!("error {refusal}")),
-                            Ok(None) => {}
-                            // Undone the sheet is as it was, and the
-                            // command made again gives the same.
-                            Ok(Some(undo)) => {
-                                let after = dump(&book);
-                                let redo = book.undo_batch(undo);
-                                assert_eq!(dump(&book), before, "{name}, undone");
-                                book.undo_batch(redo);
-                                assert_eq!(dump(&book), after, "{name}, made again");
-                            }
-                        }
-                    }
-                    _ => expected.push(line.to_owned()),
-                }
-            }
-            got.extend(dump(&book));
-            if got != expected {
-                wrong.push(format!("{name}\n  zcel  {got:?}\n  Excel {expected:?}"));
-            }
-            cases += 1;
-        }
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-        assert_eq!(cases, 80);
+        let fixture = include_str!("../../tests/fixtures/subtotal.txt");
+        assert_eq!(check(fixture, run), 80);
     }
 
     #[test]

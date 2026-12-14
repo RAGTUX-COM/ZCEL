@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
 
-use super::{Addr, Book, Cell, Note};
+use super::{Addr, Book, Cell, Grid, Note};
 use crate::formula;
 use crate::{
     CellRange, CellRef, CellStyle, CellValue, Color, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
@@ -288,8 +288,26 @@ impl Book {
             .filter(|(to, from)| to != from)
             .map(|(to, from)| (rows[from], rows[to]))
             .collect();
+        Ok(self.move_rows(sheet, range, keys, &dest, outlined, true))
+    }
+
+    /// Moves the cells of `range` in each row of `dest` to the row it
+    /// gives, with what goes along with them: `outlined` the rows' groups,
+    /// `rules` their data validation. The rows only trade places: `dest`
+    /// gives each of its rows once. [`Book::undo_sort`] puts them back.
+    pub(super) fn move_rows(
+        &mut self,
+        sheet: SheetId,
+        range: CellRange,
+        keys: &[SortKey],
+        dest: &HashMap<u32, u32>,
+        outlined: bool,
+        rules: bool,
+    ) -> SortUndo {
         let mut moved: Vec<u32> = dest.keys().copied().collect();
         moved.sort_unstable();
+        let empty = Grid::default();
+        let grid = self.grid(sheet).unwrap_or(&empty);
 
         let in_moved = |at: &CellRef| range.contains_col(at.col) && dest.contains_key(&at.row);
         let mut cells: Vec<CellRef> = grid
@@ -368,7 +386,7 @@ impl Book {
                 .into_iter()
                 .flat_map(|(layer, f)| {
                     let parts =
-                        permute_layer(layer, cols, &moved, &dest).unwrap_or_else(|| vec![layer]);
+                        permute_layer(layer, cols, &moved, dest).unwrap_or_else(|| vec![layer]);
                     parts.into_iter().map(move |r| (r, f.clone()))
                 })
                 .collect();
@@ -383,12 +401,14 @@ impl Book {
                 .into_iter()
                 .flat_map(|(layer, patch)| {
                     let parts =
-                        permute_layer(layer, cols, &moved, &dest).unwrap_or_else(|| vec![layer]);
+                        permute_layer(layer, cols, &moved, dest).unwrap_or_else(|| vec![layer]);
                     parts.into_iter().map(move |r| (r, patch))
                 })
                 .collect();
-            super::validation::sort_rows(grid, cols, &moved, &dest);
-            super::links::sort_rows(grid, cols, &dest);
+            if rules {
+                super::validation::sort_rows(grid, cols, &moved, dest);
+            }
+            super::links::sort_rows(grid, cols, dest);
             // Notes move with their cells, as in Excel; sparklines stay
             // where they are, reading the same cells, as in Excel too.
             for (at, _) in &notes {
@@ -402,13 +422,13 @@ impl Book {
                 grid.notes.insert(CellRef::new(row, at.col), note);
             }
             if outlined {
-                super::outline::sort_rows(grid, &dest);
+                super::outline::sort_rows(grid, dest);
             }
         }
         touched.sort_unstable();
         touched.dedup();
         self.recalculate(&touched);
-        Ok(SortUndo {
+        SortUndo {
             sheet,
             range,
             keys: keys.to_vec(),
@@ -422,7 +442,7 @@ impl Book {
             notes,
             links,
             lines,
-        })
+        }
     }
 
     /// Reverses a [`Book::sort`]. Returns the sheet, range and keys that
