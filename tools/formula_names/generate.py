@@ -13,27 +13,34 @@ differs (checked against Microsoft's function reference in that language).
 
 Where tools/formula_names/microsoft/<lang>.tsv exists (written by
 microsoft.py from the headings of Microsoft's function reference in that
-language), its names are taken over LibreOffice's, and fill in functions
-LibreOffice leaves in English; OVERRIDES still has the last word. A
-LibreOffice name Excel could not have (lower-case letters, `_`) is left
-out. Czech has no LibreOffice names, so its table is Microsoft's alone.
-Japanese, Chinese and Korean are not listed: Excel keeps the English
-names there, as LibreOffice and Microsoft's reference in those languages
-do.
+language), its names are taken over LibreOffice's, since Excel is the
+oracle, and fill in functions LibreOffice leaves in English; a translated
+heading that keeps the English name takes it over LibreOffice's
+translation. A heading that gives another function's name is taken for a
+slip. OVERRIDES still has the last word. A LibreOffice name Excel could
+not have (lower-case letters, or `_` outside Turkish) is left out. Czech
+has no LibreOffice names, so its table is Microsoft's alone. Japanese,
+Chinese and Korean are not listed: Excel keeps the English names there,
+as LibreOffice and Microsoft's reference in those languages do.
 
     python3 tools/formula_names/generate.py <dir> \
         > crates/zcel_core/src/formula/locale_names.rs
 
 where <dir> holds one folder per language (`de`, `fr`, `es`, `it`, `nl`,
-`pt`, `pt-BR`, `sv`, `da`, `nb`, `fi`, `pl`, `ru`, `cs`, `hu`), each with that language's `formula/messages.po` saved as
-`messages.po` and `scaddins/messages.po` saved as `scaddins.po`. Only functions
-zcel knows (the list in crates/zcel_core/src/formula/catalog.rs) are
-written, and only names that differ from the English one. Names that
-would make translation ambiguous (two functions with one localised name,
-or a localised name that is another function's English name) are left
-out, and reported on stderr.
+`pt`, `pt-BR`, `sv`, `da`, `nb`, `fi`, `pl`, `ru`, `cs`, `hu`, `tr`), each
+with that language's `formula/messages.po` saved as `messages.po` and
+`scaddins/messages.po` saved as `scaddins.po`. Only functions zcel knows
+(the list in crates/zcel_core/src/formula/catalog.rs) are written, and
+only names that differ from the English one. Names that would make
+translation ambiguous (two functions with one localised name, or a
+localised name that is another function's English name, compared as
+locale.rs looks them up: in upper case, Turkish's `İ` read as `I`) are
+left out, and reported on stderr.
 
-locale_names.rs was last written on 2026-11-15 from the translations at
+Every name the two sources disagree on, and every name left out, is
+written to tools/formula_names/disagreements.tsv with the name taken.
+
+locale_names.rs was last written on 2026-12-14 from the translations at
 commit 9c82ddccb523e20fda8d5a855260f97d535bdeb3.
 """
 
@@ -57,6 +64,7 @@ LANGUAGES = [
     ("ru", "RU"),
     ("cs", "CS"),
     ("hu", "HU"),
+    ("tr", "TR"),
 ]
 
 # The language of Microsoft's reference for each of LANGUAGES.
@@ -76,6 +84,7 @@ MICROSOFT = {
     "ru": "ru-ru",
     "cs": "cs-cz",
     "hu": "hu-hu",
+    "tr": "tr-tr",
 }
 
 # Excel's names where LibreOffice's translation differs.
@@ -173,12 +182,33 @@ def read_microsoft(lang):
     return out
 
 
+# Languages whose Excel names have `_` in them (Turkish BAĞ_DEĞ_SAY for
+# COUNT, İÇ_VERİM_ORANI for IRR, as Microsoft's reference gives them).
+# Elsewhere a LibreOffice name with `_` is its own (SAMMANFOGA_EXCEL).
+UNDERSCORES = {"tr"}
+
+
+def excel_could_name(lang, name):
+    """Whether Excel could have `name` in `lang`: upper case, and no `_`
+    where that language's names have none."""
+    return name == name.upper() and ("_" not in name or lang in UNDERSCORES)
+
+
+def fold(s):
+    """A name as it is looked up: in upper case, with Turkish's dotted
+    capital I taken for I (Excel takes `indis` for `İNDİS`)."""
+    if s is None:
+        return None
+    return s.upper().replace("İ", "I").replace("\u0307", "")
+
+
 def rust_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8")
     root = sys.argv[1]
     functions = zcel_functions()
     known = set(functions)
@@ -201,7 +231,9 @@ def main():
     print("//! sorted by the English name; functions missing from a table keep")
     print("//! their English name in that language.")
     print()
+    record = []
     for n, (lang, ident) in enumerate(LANGUAGES):
+        rows = []
         po = read_po(os.path.join(root, lang, "messages.po"))
         po.update(
             read_po(
@@ -209,20 +241,23 @@ def main():
                 lambda ctxt: ctxt.startswith("ANALYSIS_FUNCNAME_"),
             )
         )
-        po = {
-            k: v
-            for k, v in po.items()
-            if v == v.upper() and "_" not in v
-        }
+        libre = {k: v for k, v in po.items() if k in known}
+        for name, local in sorted(libre.items()):
+            if not excel_could_name(lang, local):
+                rows.append((lang, name, local, "", name, "LibreOffice's is not a name Excel could have"))
+        po = {k: v for k, v in libre.items() if excel_could_name(lang, v)}
         microsoft = read_microsoft(lang)
-        for name, local in microsoft.items():
+        for name, local in sorted(microsoft.items()):
+            if name not in known:
+                continue
             # A heading naming the function as another one is named, by
             # either source, is taken for a slip in the heading.
             clash = [
                 other
                 for other in known
                 if other != name
-                and local in (po.get(other), microsoft.get(other))
+                and local != name
+                and fold(local) in (fold(po.get(other)), fold(microsoft.get(other)))
             ]
             if clash:
                 print(
@@ -230,9 +265,23 @@ def main():
                     f" (also {', '.join(sorted(clash))})",
                     file=sys.stderr,
                 )
+                rows.append(
+                    (lang, name, libre.get(name, ""), local, po.get(name, name),
+                     f"Microsoft's heading gives the name of {', '.join(sorted(clash))}")
+                )
                 continue
+            if libre.get(name, name) != local:
+                why = "Microsoft's taken"
+                if libre.get(name, name) == name:
+                    why = "LibreOffice keeps the English name"
+                if local == name:
+                    why = "Microsoft's heading keeps the English name"
+                rows.append((lang, name, libre.get(name, ""), local, local, why))
             po[name] = local
-        po.update(OVERRIDES.get(lang, {}))
+        for name, local in OVERRIDES.get(lang, {}).items():
+            if po.get(name) != local:
+                rows.append((lang, name, libre.get(name, ""), microsoft.get(name, ""), local, "Excel's name, by hand"))
+            po[name] = local
         pairs = {}
         for name in functions:
             local = po.get(name)
@@ -240,24 +289,33 @@ def main():
                 continue
             if not re.fullmatch(r"[\w.]+", local) or local[0].isdigit():
                 print(f"{lang}: skipping {name} -> {local!r} (not a name)", file=sys.stderr)
+                rows.append((lang, name, libre.get(name, ""), microsoft.get(name, ""), name, "not a name"))
                 continue
             pairs[name] = local
-        # Drop names that would make translation ambiguous.
+        # Drop names that would make translation ambiguous: two functions
+        # with one name, or a name that is another function's English one
+        # (in either, case and the Turkish dotted I aside).
         while True:
             seen = {}
             bad = set()
             for name, local in pairs.items():
-                if local in seen:
-                    bad.update({name, seen[local]})
-                seen[local] = name
-                if local in known and local != name and pairs.get(local, local) == local:
+                key = fold(local)
+                if key in seen:
+                    bad.update({name, seen[key]})
+                seen[key] = name
+                if key in known and key != name and pairs.get(key, key) == key:
                     # Another function's English name, which keeps that name here.
                     bad.add(name)
             if not bad:
                 break
             for name in sorted(bad):
                 print(f"{lang}: dropping {name} -> {pairs[name]} (ambiguous)", file=sys.stderr)
+                rows.append(
+                    (lang, name, libre.get(name, ""), microsoft.get(name, ""), name,
+                     f"{pairs[name]} would be ambiguous, so the English name is kept")
+                )
                 del pairs[name]
+        record += [(row[0], row[1], row[2], row[3], pairs.get(row[1], row[1]), row[5]) for row in rows]
         print(f"/// {lang}: {len(pairs)} of {len(functions)} functions have a localised name.")
         print(f"pub(super) const {ident}: &[(&str, &str)] = &[")
         for name in sorted(pairs):
@@ -265,6 +323,22 @@ def main():
         print("];")
         if n + 1 < len(LANGUAGES):
             print()
+    write_record(record)
+
+
+def write_record(record):
+    """Writes disagreements.tsv: each function whose name the sources
+    disagree on in a language, and which name was taken."""
+    path = os.path.join(HERE, "disagreements.tsv")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Where LibreOffice's translation and Microsoft's function reference\n")
+        f.write("# disagree on a function's name, or a name was left out, and which name\n")
+        f.write("# locale_names.rs has; written by tools/formula_names/generate.py.\n")
+        f.write("# An empty column: that source gives no name. Microsoft's is taken over\n")
+        f.write("# LibreOffice's, since Excel is the oracle, except where it is a slip.\n")
+        f.write("language\tfunction\tLibreOffice\tMicrosoft\ttaken\twhy\n")
+        for row in sorted(record, key=lambda r: (r[0], r[1], r[5])):
+            f.write("\t".join(row) + "\n")
 
 
 if __name__ == "__main__":

@@ -41,6 +41,7 @@ pub enum FormulaLocale {
     RuRu,
     CsCz,
     HuHu,
+    TrTr,
     JaJp,
     ZhCn,
     KoKr,
@@ -219,9 +220,21 @@ const HU_ERRORS: Errors = &[
     ("#N/A", "#HIÁNYZIK"),
     ("#GETTING_DATA", "#VÁRAKOZÁS_ADATRA"),
 ];
+const TR_ERRORS: Errors = &[
+    ("#NULL!", "#BOŞ!"),
+    ("#DIV/0!", "#SAYI/0!"),
+    ("#VALUE!", "#DEĞER!"),
+    ("#REF!", "#BAŞV!"),
+    ("#NAME?", "#AD?"),
+    ("#NUM!", "#SAYI!"),
+    ("#N/A", "#YOK"),
+    ("#GETTING_DATA", "#VERİ_ALINIYOR"),
+    ("#SPILL!", "#TAŞMA!"),
+    ("#CALC!", "#HESAPLA!"),
+];
 
 impl FormulaLocale {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::EnUs,
         Self::DeDe,
         Self::FrFr,
@@ -238,6 +251,7 @@ impl FormulaLocale {
         Self::RuRu,
         Self::CsCz,
         Self::HuHu,
+        Self::TrTr,
         Self::JaJp,
         Self::ZhCn,
         Self::KoKr,
@@ -262,6 +276,7 @@ impl FormulaLocale {
             Self::RuRu => "ru-RU",
             Self::CsCz => "cs-CZ",
             Self::HuHu => "hu-HU",
+            Self::TrTr => "tr-TR",
             Self::JaJp => "ja-JP",
             Self::ZhCn => "zh-CN",
             Self::KoKr => "ko-KR",
@@ -287,6 +302,7 @@ impl FormulaLocale {
             Self::RuRu => "Russian",
             Self::CsCz => "Czech",
             Self::HuHu => "Hungarian",
+            Self::TrTr => "Turkish",
             Self::JaJp => "Japanese",
             Self::ZhCn => "Chinese",
             Self::KoKr => "Korean",
@@ -319,6 +335,7 @@ impl FormulaLocale {
             "ru" => Self::RuRu,
             "cs" => Self::CsCz,
             "hu" => Self::HuHu,
+            "tr" => Self::TrTr,
             "ja" => Self::JaJp,
             "zh" => Self::ZhCn,
             "ko" => Self::KoKr,
@@ -353,6 +370,7 @@ impl FormulaLocale {
             Self::RuRu => locale_names::RU,
             Self::CsCz => locale_names::CS,
             Self::HuHu => locale_names::HU,
+            Self::TrTr => locale_names::TR,
             // Excel keeps the English names in Japanese, Chinese and
             // Korean.
             Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => &[],
@@ -375,6 +393,7 @@ impl FormulaLocale {
             Self::RuRu => RU_ERRORS,
             Self::CsCz => CS_ERRORS,
             Self::HuHu => HU_ERRORS,
+            Self::TrTr => TR_ERRORS,
             Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => &[],
         }
     }
@@ -414,7 +433,8 @@ impl FormulaLocale {
     }
 
     fn tables(self) -> &'static Tables {
-        static CACHE: [OnceLock<Tables>; 19] = [const { OnceLock::new() }; 19];
+        static CACHE: [OnceLock<Tables>; FormulaLocale::ALL.len()] =
+            [const { OnceLock::new() }; FormulaLocale::ALL.len()];
         CACHE[self as usize].get_or_init(|| Tables::new(self))
     }
 
@@ -504,13 +524,16 @@ impl FormulaLocale {
         }
     }
 
+    /// A name as completion and lookups compare it, whatever case it was
+    /// typed in: `indis` and `İNDİS` alike.
+    pub fn fold_name(name: &str) -> String {
+        fold(name)
+    }
+
     /// A function's English name from its name in this language (in any
     /// case), or `None` when this language has no such name.
     pub fn invariant_function_name(self, local: &str) -> Option<&'static str> {
-        self.tables()
-            .to_invariant
-            .get(&local.to_uppercase())
-            .copied()
+        self.tables().to_invariant.get(&fold(local)).copied()
     }
 
     /// Every worksheet function's name in this language, sorted.
@@ -597,10 +620,7 @@ impl Tables {
     fn new(locale: FormulaLocale) -> Self {
         let table = locale.name_table();
         let to_local: HashMap<_, _> = table.iter().copied().collect();
-        let to_invariant = table
-            .iter()
-            .map(|&(en, local)| (local.to_uppercase(), en))
-            .collect();
+        let to_invariant = table.iter().map(|&(en, local)| (fold(local), en)).collect();
         let mut names: Vec<&'static str> = editing::function_names()
             .iter()
             .map(|&en| to_local.get(en).copied().unwrap_or(en))
@@ -629,7 +649,7 @@ impl Names {
     fn function(self, name: &str) -> Option<&'static str> {
         match self {
             Self::ToLocal(t) => t.to_local.get(name.to_ascii_uppercase().as_str()).copied(),
-            Self::ToInvariant(t) => t.to_invariant.get(&name.to_uppercase()).copied(),
+            Self::ToInvariant(t) => t.to_invariant.get(&fold(name)).copied(),
             Self::Keep => None,
         }
     }
@@ -662,18 +682,38 @@ impl Names {
     }
 }
 
-/// The length in `s` of `prefix` when `s` starts with it, ignoring case.
+/// A name or error value as it is looked up, whatever its case: upper
+/// case, with Turkish's dotted capital I taken for I, as Excel takes
+/// `indis` (and `ındıs`) for `İNDİS`.
+fn fold(s: &str) -> String {
+    s.chars().flat_map(fold_char).collect()
+}
+
+/// [`fold`] for one character. The dot that lower-casing `İ` leaves
+/// after the `i` goes.
+fn fold_char(c: char) -> impl Iterator<Item = char> {
+    c.to_uppercase()
+        .map(|u| if u == 'İ' { 'I' } else { u })
+        .filter(|&u| u != '\u{307}')
+}
+
+/// The length in `s` of `prefix` when `s` starts with it, ignoring case
+/// as [`fold`] does.
 fn starts_with_ignoring_case(s: &str, prefix: &str) -> Option<usize> {
+    let mut want = prefix.chars().flat_map(fold_char).peekable();
     let mut len = 0;
-    let mut chars = s.chars();
-    for p in prefix.chars() {
-        let c = chars.next()?;
-        if c != p && !c.to_uppercase().eq(p.to_uppercase()) {
-            return None;
+    for c in s.chars() {
+        if want.peek().is_none() {
+            break;
+        }
+        for u in fold_char(c) {
+            if want.next() != Some(u) {
+                return None;
+            }
         }
         len += c.len_utf8();
     }
-    Some(len)
+    want.peek().is_none().then_some(len)
 }
 
 /// The end of the quoted run starting at `start` (a `"` string or a `'`

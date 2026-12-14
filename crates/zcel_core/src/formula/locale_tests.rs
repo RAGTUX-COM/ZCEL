@@ -1,6 +1,7 @@
 use super::*;
 use crate::SheetId;
 use crate::formula::{function_names, parse_with};
+use std::collections::HashMap;
 
 use FormulaLocale::*;
 
@@ -74,6 +75,50 @@ fn every_function_name_round_trips() {
         let names = locale.function_names();
         assert_eq!(names.len(), function_names().len());
         assert!(names.windows(2).all(|w| w[0] < w[1]), "{locale:?} names");
+    }
+}
+
+/// `s` in lower case as the language writes it: Turkish lowers `I` to
+/// `ı` and `İ` to `i`.
+fn lower(locale: FormulaLocale, s: &str) -> String {
+    match locale {
+        TrTr => s.replace('I', "ı").replace('İ', "i").to_lowercase(),
+        _ => s.to_lowercase(),
+    }
+}
+
+#[test]
+fn every_function_name_is_taken_in_lower_case() {
+    for locale in FormulaLocale::ALL {
+        for name in function_names() {
+            let f = format!("{name}(1.5,A1)");
+            let typed = lower(locale, &locale.localize(&f));
+            let taken = locale.delocalize(&typed);
+            assert_eq!(taken.to_uppercase(), f, "{locale:?}: {typed}");
+        }
+    }
+}
+
+#[test]
+fn no_two_functions_share_a_name_in_any_language() {
+    for locale in FormulaLocale::ALL {
+        let mut seen: HashMap<String, &str> = HashMap::new();
+        for &name in function_names() {
+            let local = locale.function_name(name);
+            // Nor does a localised name read as another function's English
+            // name, case and Turkish's dotted I aside.
+            let key = FormulaLocale::fold_name(local);
+            if let Some(other) = seen.insert(key.clone(), name) {
+                panic!("{locale:?}: {name} and {other} are both {local}");
+            }
+            if key != name && function_names().contains(&key.as_str()) {
+                assert_ne!(
+                    locale.function_name(&key),
+                    key,
+                    "{locale:?}: {name} is {local}, which {key} keeps"
+                );
+            }
+        }
     }
 }
 
@@ -163,6 +208,46 @@ fn the_other_european_languages() {
 }
 
 #[test]
+fn turkish() {
+    check(TrTr, "SUM(1.5,A1)", "TOPLA(1,5;A1)");
+    check(
+        TrTr,
+        "IF(TRUE,VLOOKUP(1,A1:B2,2,FALSE))",
+        "EĞER(DOĞRU;DÜŞEYARA(1;A1:B2;2;YANLIŞ))",
+    );
+    check(
+        TrTr,
+        "INDEX(A1:B2,1,2)&COUNTIF(A:A,\">0,5\")",
+        "İNDİS(A1:B2;1;2)&EĞERSAY(A:A;\">0,5\")",
+    );
+    check(TrTr, "AND(TRUE,{1,2;3,4})", "VE(DOĞRU;{1\\2;3\\4})");
+    // Some Turkish names have `_` in them.
+    check(
+        TrTr,
+        "COUNT(A1:A3)+IRR(B1:B4)",
+        "BAĞ_DEĞ_SAY(A1:A3)+İÇ_VERİM_ORANI(B1:B4)",
+    );
+    let src = "bağ_değ_say(A1;";
+    let call = TrTr.call_context(src, src.len()).unwrap();
+    assert_eq!((call.name.as_str(), call.arg), ("COUNT", 1));
+    // Turkish capitals and small letters: `indis` and `İNDİS` alike, and
+    // `yanlış` with its dotless ı.
+    assert_eq!(TrTr.delocalize("indis(A1:B2;1)"), "INDEX(A1:B2,1)");
+    assert_eq!(TrTr.delocalize("INDIS(A1:B2;1)"), "INDEX(A1:B2,1)");
+    assert_eq!(TrTr.delocalize("eğer(yanlış;1)"), "IF(FALSE,1)");
+    assert_eq!(TrTr.invariant_function_name("düşeyara"), Some("VLOOKUP"));
+    assert_eq!(
+        (
+            TrTr.decimal_separator(),
+            TrTr.list_separator(),
+            TrTr.array_column_separator(),
+            TrTr.array_row_separator()
+        ),
+        (',', ';', '\\', ';')
+    );
+}
+
+#[test]
 fn error_values_are_written_in_the_eight_newer_languages_as_microsoft_writes_them() {
     const ALL: &str = "#NULL!&#DIV/0!&#VALUE!&#REF!&#NAME?&#NUM!&#N/A&#GETTING_DATA&#SPILL!&#CALC!";
     let cases = [
@@ -198,6 +283,10 @@ fn error_values_are_written_in_the_eight_newer_languages_as_microsoft_writes_the
             HuHu,
             "#NULLA!&#ZÉRÓOSZTÓ!&#ÉRTÉK!&#HIV!&#NÉV?&#SZÁM!&#HIÁNYZIK&#VÁRAKOZÁS_ADATRA&#SPILL!&#CALC!",
         ),
+        (
+            TrTr,
+            "#BOŞ!&#SAYI/0!&#DEĞER!&#BAŞV!&#AD?&#SAYI!&#YOK&#VERİ_ALINIYOR&#TAŞMA!&#HESAPLA!",
+        ),
     ];
     for (locale, local) in cases {
         check(locale, ALL, local);
@@ -212,7 +301,7 @@ fn error_values_are_written_in_the_eight_newer_languages_as_microsoft_writes_the
         }
         // Typed in English or in lower case, they are taken too.
         assert_eq!(locale.delocalize(ALL), ALL, "{locale:?}");
-        let typed = locale.delocalize(&local.to_lowercase()).to_uppercase();
+        let typed = locale.delocalize(&lower(locale, local)).to_uppercase();
         assert_eq!(typed, ALL, "{locale:?}");
     }
     // A Danish #NUL! is not the start of an English #NULL!.
@@ -318,6 +407,7 @@ fn tags() {
     assert_eq!(FormulaLocale::from_tag("pt"), Some(PtPt));
     assert_eq!(FormulaLocale::from_tag("en-GB"), Some(EnUs));
     assert_eq!(FormulaLocale::from_tag("nn-NO"), Some(NbNo));
+    assert_eq!(FormulaLocale::from_tag("tr_TR.UTF-8"), Some(TrTr));
     assert_eq!(FormulaLocale::from_tag("C"), None);
     assert_eq!(FormulaLocale::from_tag(""), None);
     for locale in FormulaLocale::ALL {
@@ -415,6 +505,7 @@ fn lcid(locale: FormulaLocale) -> u32 {
         RuRu => 1049,
         CsCz => 1029,
         HuHu => 1038,
+        TrTr => 1055,
         JaJp => 1041,
         ZhCn => 2052,
         KoKr => 1042,
