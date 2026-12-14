@@ -11,7 +11,9 @@ use zcel_core::TextBuffer;
 use super::a11y_shell::Access;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, HEADER_W, LINE_H, NAME_BOX_W, TabNext, TabPrev, Workbook, colors};
+use super::{
+    Cancel, Confirm, LINE_H, NAME_BOX_LEAD, NAME_BOX_W, TabNext, TabPrev, Workbook, colors,
+};
 
 const NAME_BOX_CONTEXT: &str = "NameBox";
 
@@ -71,7 +73,7 @@ impl Workbook {
         let field = Access::new(Role::TextInput, "Name Box")
             .value(text.clone())
             .apply(div().id("name-box"))
-            .w(px(HEADER_W + NAME_BOX_W))
+            .w(px(NAME_BOX_LEAD + NAME_BOX_W))
             .h_full()
             .px_2()
             .flex()
