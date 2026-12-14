@@ -520,9 +520,43 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *Sparklines.* Sparkline Options gathers what Excel puts on its
     Sparkline tab and in Hidden and Empty Cell Settings and Sparkline
     Date Range.
-  - *Charts.* There is no Insert Chart dialog with recommended charts
-    and subtypes. Edit Chart is zcel's own arrangement; the chart types
-    in its gallery are named, not pictured.
+  - *Charts.* Insert Chart has Excel's All Charts page with the six
+    types zcel draws, one subtype each, and one preview; it has no
+    Recommended Charts tab, no Recent or Templates, and no ribbon
+    control opens it yet. Edit Chart is zcel's own arrangement; the
+    chart types in its gallery are named, not pictured.
+  - *AutoFilter.* The flyout is Excel's in content and width. Sort by
+    Color and Sheet View are shown disabled; the flyout has no resize
+    grip, its list is as high as Excel opens it or as the window leaves
+    room for, and the list is flat where Excel groups dates by year and
+    month. Excel's colour submenus and its Date Filters submenu were not
+    measured: zcel's are its own arrangement of the same choices, and
+    the items of a conditions submenu have no access keys. Custom
+    AutoFilter's values are plain fields where Excel has combo boxes
+    listing the column's values. The first condition has no blank
+    choice.
+  - *Find and Replace.* The tabs have no access keys. Options has no
+    Format buttons: a search cannot be narrowed by format. Look in
+    offers Formulas and Values, not Notes or Comments. Find All lists
+    sheet, cell and value in one column where Excel has six, and the
+    list is not sorted by a click on a heading. A search that finds
+    nothing is said in the status bar, not in a message box. The count
+    of matches under the buttons is zcel's own. Only the Replace tab
+    was measured in Excel; the Find tab is laid out from it.
+  - *Go To.* The list has the names that stand for cells; Excel also
+    lists tables and the places gone to before. Special is disabled.
+  - *Insert Hyperlink.* Text to display and Address only: no Link to
+    bar, no file browser, no ScreenTip and no Bookmark. A place in the
+    workbook is typed into Address.
+  - *Message box.* One mark, a disc in the brand colour with "i" or
+    "!", where Excel has an icon for each kind of message. The box is
+    not dragged.
+  - *PivotTables.* Value Field Settings has Excel's two tabs; it has no
+    Custom Name and no Number Format button, and a PivotTable of
+    several value fields chooses the one in a combo box. The ribbon's
+    Field Settings opens Field Settings on a value cell too. Create
+    PivotTable, Field Settings, PivotTable Options, Grouping and the
+    calculated field dialogs are zcel's own arrangement.
   - *Conditional formatting.* The Rules Manager lists the rules of the
     sheet shown; it cannot show another sheet's or the selection's. New
     Rule, Duplicate Rule and Apply are disabled: a rule is made from

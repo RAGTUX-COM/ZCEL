@@ -4795,20 +4795,36 @@ colour, radius or font size of its own.
   one dialog for (Sparkline Options, Edit Chart, Rename Table, Table
   Style, Text Import as one page) keep zcel's arrangement on the shared
   controls with Excel's words for their parts. What differs from Excel
-  in each is in `docs/limitations.md` under "Rebuilt dialogs". Left:
-  the AutoFilter menu (`filter.rs`), which is Excel's flyout in content
-  but draws its own surface, rows, search box and checked list, and
-  should be drawn with `workbook/flyout.rs` and `widgets::list_box`;
-  print preview (`preview.rs`), whose controls are its own; Excel's
-  Insert Chart dialog (Recommended Charts and All Charts with the
-  subtypes), which zcel has not: charts are inserted from the menu and
-  changed in Edit Chart; the Custom AutoFilter, Go To, Find and Replace,
-  Hyperlink, grouping and unhide dialogs, which were not in this pass;
-  the PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: their sets of
-  choices to combo boxes, their fields to
-  `Workbook::dialog_field`, their lists to `widgets::list_box`, Excel's
-  labels and access keys), left to the pivot work; and the message box
-  (`prompt.rs`).
+  in each is in `docs/limitations.md` under "Rebuilt dialogs". A second
+  pass, 2026-12-14, looked at the rebuilt dialogs in the running app in
+  both appearances and mended what it found (Calculation Options keeps
+  its two limits enabled, Protect Sheet's allowances scroll to the box
+  the keyboard reaches, Edit Chart's Monochromatic palettes stand in the
+  rows the arrows move by, Sparkline Options scrolls in a short window;
+  the labels of Data Validation's "equal to" rows were read from Excel
+  and were right), and rebuilt: the AutoFilter menu as Excel's flyout
+  through `workbook/flyout.rs` and the shared controls, with a keyboard
+  of its own, and Custom AutoFilter and Top 10 AutoFilter as dialogs
+  (`filter.rs`); Find and Replace as Excel's dialog of two tabs with
+  Options and Find All (`find.rs`); Go To (`go_to.rs`); Insert Hyperlink
+  (`links.rs`); the message box (`prompt.rs`); Value Field Settings
+  (`pivot_dialogs.rs`); and a new Insert Chart dialog, Excel's All Charts
+  page (`insert_chart.rs`). Decisions of that pass: a dialog that leaves
+  the grid in reach (Find and Replace, the AutoFilter's) takes Alt and a
+  letter as its access key before the ribbon's KeyTips do; F5 opens Go
+  To and the name box takes Excel's Alt+F3; Go To refuses what is no
+  reference and never defines a name; the AutoFilter flyout shows Sort
+  by Color and Sheet View disabled and has no resize grip. Left: the
+  other PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: Create
+  PivotTable, Field Settings, PivotTable Options, Grouping, Insert
+  Calculated Field and Item, still sets of choices in rows, to be laid
+  out against Excel's as measured; Excel's ribbon opens Value Field
+  Settings from Field Settings on a value cell, zcel's opens Field
+  Settings); a ribbon control for Insert Chart (the Insert tab's Charts
+  launcher and Recommended Charts, and Change Chart Type, which is the
+  same dialog in Excel); the Recommended Charts tab and the subtypes
+  zcel does not draw; Go To Special; print preview (`preview.rs`), whose
+  controls are its own; and the grouping and unhide dialogs.
 - **M** ~~Task panes docked at the right for what Excel shows in one
   (Format Chart Area, PivotTable Fields, Comments).~~ Done 2026-12-14:
   `workbook/task_pane.rs` is the dock (the grid and the sheet-tab bar

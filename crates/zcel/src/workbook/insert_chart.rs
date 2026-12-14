@@ -9,7 +9,6 @@ use gpui::{
     AnyElement, Context, Div, FocusHandle, MouseButton, MouseDownEvent, Window, actions, div,
     prelude::*, px,
 };
-use zcel_core::Color;
 use zcel_core::chart::{ChartType, Mark};
 
 use super::dialog_field::{column, row};
@@ -170,9 +169,8 @@ impl Workbook {
             Some(marks) => div()
                 .w(px(PREVIEW.0))
                 .h(px(PREVIEW.1))
-                // The sheet's white, which a chart is drawn on in either
-                // theme.
-                .bg(gpui::rgb(Color::rgb(0xFFFFFF).to_rgb()))
+                // The sheet's ground, which a chart is drawn on.
+                .bg(colors::cell_bg())
                 .border_1()
                 .border_color(colors::stroke1())
                 .child(chart_canvas(marks, 1.))
