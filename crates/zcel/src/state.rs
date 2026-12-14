@@ -3836,7 +3836,7 @@ mod tests {
         assert_eq!(wide(&mut s), 156.);
         set(&mut s, Some(12), Some(9.));
         assert_eq!(wide(&mut s), 117.);
-        set(&mut s, Some(10), Some(8.832_031_25));
+        set(&mut s, Some(10), Some(8.832_031));
         assert_eq!(wide(&mut s), 115., "as Excel for Mac writes it");
 
         // At 100 %: Excel for Mac's 8.83 is 62 pixels, its base of 10 is 80.
@@ -3894,7 +3894,8 @@ mod tests {
         for row in 990..995 {
             s.book.set_row_hidden(sheet, row, false);
         }
-        s.book.set_frozen(sheet, zcel_core::Frozen { rows: 3, cols: 0 });
+        s.book
+            .set_frozen(sheet, zcel_core::Frozen { rows: 3, cols: 0 });
         s.fit_row_header();
         assert_eq!(s.origin().row, 989);
         assert_eq!(s.header_width(), 26.);

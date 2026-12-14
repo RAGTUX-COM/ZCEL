@@ -78,6 +78,9 @@ enum Drag {
     Split {
         down: bool,
     },
+    /// Dragging the grip between the sheet tabs and the horizontal
+    /// scroll bar.
+    TabSplit,
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
         line: Line,
@@ -227,6 +230,7 @@ mod format_cells;
 mod formula_aids;
 mod formula_bar;
 mod frames;
+mod h_scroll;
 mod links;
 mod menu;
 mod merges;
@@ -353,10 +357,6 @@ const SCROLL_THUMB: f32 = 8.;
 const SCROLL_ARROW: f32 = 6.;
 /// The shortest a thumb gets.
 const THUMB_MIN: f32 = 24.;
-/// The height the horizontal scroll bar takes under the cells, while it
-/// lies there and not in the sheet-tab bar (see `Workbook::scroll_bar`).
-pub(crate) const H_SCROLL_UNDER_CELLS: f32 = SCROLL_BAR;
-
 /// Where the lane the thumb moves in starts and how long it is, for a
 /// scroll bar that starts at `track.0` and is `track.1` long: what is
 /// left between the arrow buttons at its ends.
@@ -595,6 +595,9 @@ pub struct Workbook {
     on_move_edge: bool,
     /// The first sheet tab shown when the tabs outgrow the bar.
     tab_scroll: usize,
+    /// The share of the sheet-tab bar the tabs have, the rest being the
+    /// horizontal scroll bar's (Excel's `TabRatio`).
+    tab_ratio: f32,
     /// The statistics the status bar shows for the selection.
     stats_shown: Vec<status::Stat>,
     /// Statistics of a large selection waiting for it to settle.
@@ -654,6 +657,7 @@ impl Workbook {
             title: String::new(),
             on_move_edge: false,
             tab_scroll: 0,
+            tab_ratio: h_scroll::TAB_RATIO,
             stats_shown: status::default_stats(),
             stats_due: None,
             frame_stats: Default::default(),
@@ -1146,6 +1150,9 @@ impl Workbook {
             return;
         }
         if self.drag_split(event, window, cx) {
+            return;
+        }
+        if self.drag_tab_split(event, window, cx) {
             return;
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx) {
@@ -1698,7 +1705,6 @@ impl Workbook {
             - self.bar_height()
             - STATUS_H
             - self.state.header_height()
-            - H_SCROLL_UNDER_CELLS
             - tabs::TAB_BAR_H
             - self.find.height()
             - self.links.height()
@@ -2029,35 +2035,6 @@ impl Workbook {
                         .left(px(header_w + grid_w)),
                 )
             })
-            // Excel's horizontal bar is in the sheet-tab bar; until that
-            // bar takes it (see `scroll_bar`), it lies under the cells.
-            .when(pane.is_none_or(|p| p.is_bottom()), |d| {
-                d.child(
-                    self.scroll_bar(Axis::Cols, (header_w + bounds.left, grid_w), cx)
-                        .absolute()
-                        .left(px(header_w))
-                        .top(px(header_h + grid_h)),
-                )
-                // The row headers end above the bar, and the bars meet
-                // in a corner of their colour.
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(header_h + grid_h))
-                        .w(px(header_w))
-                        .h(px(SCROLL_BAR))
-                        .bg(colors::bg4()),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(header_w + grid_w))
-                        .top(px(header_h + grid_h))
-                        .size(px(SCROLL_BAR))
-                        .bg(colors::bg4()),
-                )
-            })
     }
 
     /// The scroll bar along `axis`, [`SCROLL_BAR`] thick and `track.1`
@@ -2068,11 +2045,8 @@ impl Workbook {
     /// `track.0` is where the bar starts in the window along the axis,
     /// which the drag is measured from.
     ///
-    /// The grid places the vertical bar to the right of the cells and,
-    /// for now, the horizontal one under them. Excel's horizontal bar is
-    /// inside the sheet-tab bar: that bar can place
-    /// `scroll_bar(Axis::Cols, (x, width), cx)` itself, in which case
-    /// `H_SCROLL_UNDER_CELLS` goes and the cells get its height back.
+    /// The grid places the vertical bar to the right of the cells; the
+    /// horizontal one is in the sheet-tab bar, as in Excel (`h_scroll.rs`).
     pub(crate) fn scroll_bar(
         &self,
         axis: Axis,

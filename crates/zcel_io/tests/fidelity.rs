@@ -675,7 +675,7 @@ fn a_sheets_default_column_width_is_read_and_kept() {
         read,
         DefaultColWidth {
             base: Some(12),
-            width: Some(8.832_031_25)
+            width: Some(8.832_031)
         }
     );
     let other = book.sheet_ids()[1];
@@ -693,7 +693,10 @@ fn a_sheets_default_column_width_is_read_and_kept() {
         "{sheet}"
     );
     let second = xml(&saved, "xl/worksheets/sheet2.xml");
-    assert!(second.contains("<sheetFormatPr baseColWidth=\"10\" "), "{second}");
+    assert!(
+        second.contains("<sheetFormatPr baseColWidth=\"10\" "),
+        "{second}"
+    );
     assert!(!second.contains("defaultColWidth"), "{second}");
     let again = zcel_io::load(&saved).unwrap().book;
     assert_eq!(again.default_col_width(s), read);

@@ -207,7 +207,11 @@ impl Workbook {
             })
             .collect();
         let tabs_left = SCROLL_LEFT + 2. * SCROLL_W + TABS_GAP;
-        let available = f32::from(window.viewport_size().width) - tabs_left - ADD_W;
+        // The tabs have the bar's share left of the horizontal scroll bar.
+        let available = self.tab_area_width(f32::from(window.viewport_size().width))
+            - tabs_left
+            - tokens::STROKE_THICK
+            - ADD_W;
         let total: f32 = widths.iter().sum();
         let overflow = total > available;
 
@@ -305,6 +309,7 @@ impl Workbook {
             window.focus(&this.focus, cx);
             this.update(cx, |s| s.add_sheet());
         });
+        let scroll = self.tab_bar_scroll(window, cx);
         let add = self
             .chrome_button(
                 "add-sheet",
@@ -338,10 +343,18 @@ impl Workbook {
                     .when(end_marked, |d| d.bg(colors::brand_stroke())),
             )
             .child(add)
-            // The rest of the bar, right of the tabs: Excel has the
-            // horizontal scroll bar here (`docs/design.md`, 3.9), which
-            // attaches as this element's child.
-            .child(div().id("sheet-tabs-rest").flex_1().min_w_0().h_full())
+            // The rest of the bar, right of the tabs: the horizontal
+            // scroll bar, as in Excel (`docs/design.md`, 3.9).
+            .child(
+                div()
+                    .id("sheet-tabs-rest")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .justify_end()
+                    .child(scroll),
+            )
             // Dragging past the tabs drops the sheet at the end.
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button == Some(MouseButton::Left)

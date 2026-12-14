@@ -975,7 +975,10 @@ mod tests {
             &[],
         );
         assert_eq!(both.default_col_width.width, Some(8.832_031));
-        assert_eq!(plain.default_col_width, zcel_core::DefaultColWidth::default());
+        assert_eq!(
+            plain.default_col_width,
+            zcel_core::DefaultColWidth::default()
+        );
     }
 
     #[test]
