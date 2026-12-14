@@ -4428,9 +4428,64 @@ colour, radius or font size of its own.
 Exit: a screenshot of a fixture workbook in zcel and one in Excel differ
 only where fonts differ.
 
-- **S** Headers, gridlines, the selection border and fill handle, the
-  copy outline and the freeze lines in Excel's colours and weights.
+- **S** ~~Headers, gridlines, the selection border and fill handle, the
+  copy outline and the freeze lines in Excel's colours and weights.~~
+  Done 2026-12-14, with the sizes under them. The grid is sized from the
+  book's default font as Excel sizes it, by rules read from Excel through
+  COM and kept in `crates/zcel/src/state/metrics.rs` with the measured
+  tables as tests: a column is counted in the font's widest digit at the
+  font's own size (64 px for Calibri or Aptos Narrow 11, where it was
+  68 to 73), a row is as tall as a line of the font (20 px, where it was
+  24; `max(em, ascent) + descent + 1`, exact against Excel for Calibri,
+  Cambria, Tahoma and Consolas from 6 to 72 points), points become
+  pixels at 96 to the inch (11 pt is 14.67 px, where it was 14), and a
+  height from a file is cut to whole pixels as Excel cuts it. Cells draw
+  in the book's default font, or the first installed of the fallbacks of
+  `docs/design.md` 5.2 (`workbook/styling.rs`, `Fonts`). The column
+  headers are a default row high and the row headers as wide as the
+  digits of the last row on screen (26 px, 33 from row 1000), both
+  following the font and the zoom, where they were 24 and 52. Gridlines,
+  header lines and the freeze line are one device pixel; the selection
+  has a border of two device pixels on and outside the gridlines around
+  the whole range (`workbook/panes.rs`, `outline_box`), the range's fill
+  over every cell but the active one with a device pixel left inside the
+  border (`workbook/plain.rs`, `shade_insets`), and a fill handle of
+  seven device pixels on its corner that takes a press within nine
+  logical pixels. Selected headers carry the selection's colour on their
+  edge. All in the grid's tokens. Tests: `state::metrics`,
+  `the_grid_is_sized_by_the_books_default_font`,
+  `row_headers_widen_as_longer_row_numbers_scroll_into_view`,
+  `the_corpus_keeps_the_widths_and_heights_of_its_files` (22 columns and
+  2 rows of the corpus against the pixels Excel showed),
+  `the_selections_border_lies_on_and_outside_the_bounding_gridlines`,
+  `a_selected_range_is_shaded_but_for_its_active_cell`. Decisions made
+  on the way, each reversible: new books stay Calibri 11 in the model
+  (same digit and line as Aptos Narrow, and drawn in Aptos Narrow only
+  when the file names it); zoom multiplies the 100% sizes and does not
+  redo Excel's rounding at the zoomed size; the fill handle is seven
+  device pixels with its white edge counted in; a dashed outline (copy,
+  pointing, fill target) lies where the selection's border does, over a
+  line of the sheet's colour so its gaps show. Left: Excel's widths at
+  scales other than 100% (its digit is rounded in device pixels, so its
+  default column is 68.6 logical px at 175%; zcel keeps 64, decision 12
+  of the design); the pixel or two Excel's hinted fonts differ by (Arial
+  above 32 pt, Aptos Narrow above 22 pt, Times New Roman, Segoe UI); the
+  extra pixel Excel gives a row whose font is not the book's default; a
+  sheet's own default column width (`defaultColWidth`, `baseColWidth`),
+  which zcel does not read; the copy outline does not move, and Excel's
+  was not measured; nothing was measured on a 96 dpi screen.
 - **S** Scroll bars, the sheet-tab scroll buttons and the split handles.
+  Scroll bars done 2026-12-14 as `docs/design.md` 3.9 has them: 17 px
+  bars beside the cells (they lay over them, 11 px), a rounded track and
+  an 8 px thumb, and an arrow button at each end that scrolls one line;
+  named for screen readers (`Workbook::scroll_bar` in
+  `crates/zcel/src/workbook.rs`; test
+  `a_scroll_bars_lane_is_what_its_arrow_buttons_leave`). Left: the
+  horizontal bar lies under the cells and not in the sheet-tab bar,
+  which is being rebuilt: that bar can place
+  `scroll_bar(Axis::Cols, (x, width), cx)` and remove
+  `H_SCROLL_UNDER_CELLS`; an arrow button does not repeat while held;
+  the sheet-tab scroll buttons and the split handles.
 - **S** Filter buttons, validation dropdowns, note and comment marks,
   spill borders and the reference colours of an edited formula.
 

@@ -8,17 +8,12 @@ use std::fmt;
 
 use zcel_core::{Axis, MAX_COLS, MAX_ROWS, RowHeight};
 
-use super::{DEFAULT_COL_CHARS, GridState, SizeStep};
+use super::{GridState, SizeStep, metrics};
 
 /// The tallest row Excel allows, in points.
 pub const MAX_ROW_POINTS: f32 = 409.;
 /// The widest column Excel allows, in characters.
 pub const MAX_COL_CHARS: f32 = 255.;
-/// The width in pixels of a digit of the default font, which a stored
-/// width counts in, as files assume (Calibri 11 at 96 dpi).
-const FILE_DIGIT: f32 = 7.;
-/// The padding a stored width includes, in pixels.
-const FILE_PADDING: f32 = 5.;
 
 /// Why a typed size was not taken: Excel's messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,32 +56,18 @@ pub fn parse_size(text: &str, axis: Axis) -> Result<f32, SizeError> {
     Ok(size)
 }
 
-/// The pixels (of a file's 7-pixel digit) a column of `chars` characters
-/// takes: whole pixels, as Excel rounds a typed width to them.
-fn chars_to_file_pixels(chars: f32) -> f32 {
-    if chars < 1. {
-        (chars * (FILE_DIGIT + FILE_PADDING)).round()
-    } else {
-        (chars * FILE_DIGIT).round() + FILE_PADDING
-    }
-}
-
-/// The width a file stores for `chars` characters: its pixels in digits,
-/// padding included, to a 256th (ECMA-376's formula).
-pub fn chars_to_stored(chars: f32) -> f32 {
-    (chars_to_file_pixels(chars) / FILE_DIGIT * 256.).floor() / 256.
+/// The width a file stores for `chars` characters typed into the Column
+/// Width dialog when a digit of the default font is `digit` pixels wide:
+/// its whole pixels in digits, padding included, to a 256th (ECMA-376's
+/// formula).
+pub fn chars_to_stored(chars: f32, digit: f32) -> f32 {
+    metrics::px_to_stored(metrics::chars_to_px(chars, digit), digit)
 }
 
 /// The characters a stored width shows in Excel's Column Width dialog:
 /// the whole pixels it takes, less the padding.
-pub fn stored_to_chars(stored: f32) -> f32 {
-    let pixels = ((256. * stored + (128. / FILE_DIGIT).floor()) / 256. * FILE_DIGIT).floor();
-    let chars = if pixels < FILE_DIGIT + FILE_PADDING {
-        pixels / (FILE_DIGIT + FILE_PADDING)
-    } else {
-        (pixels - FILE_PADDING) / FILE_DIGIT
-    };
-    (chars * 100.).round() / 100.
+pub fn stored_to_chars(stored: f32, digit: f32) -> f32 {
+    metrics::px_to_chars(metrics::stored_to_px(stored, digit), digit)
 }
 
 impl GridState {
@@ -141,13 +122,19 @@ impl GridState {
         let set: Vec<f32> = self
             .book
             .col_widths_in(self.sheet, cols)
-            .map(|(_, w)| stored_to_chars(w))
+            .map(|(_, w)| stored_to_chars(w, self.digit_width))
             .collect();
         let mut all = set.clone();
         if (set.len() as u32) < count {
-            all.push(stored_to_chars(DEFAULT_COL_CHARS));
+            all.push(stored_to_chars(self.default_col_stored(), self.digit_width));
         }
         same(&all)
+    }
+
+    /// The width a file would store for a column nobody has resized.
+    fn default_col_stored(&self) -> f32 {
+        let digit = self.digit_width;
+        metrics::px_to_stored(metrics::default_col_px(digit), digit)
     }
 
     /// Sets the selected rows' height to what `text` says, in points, as
@@ -221,8 +208,8 @@ impl GridState {
             self.hide_for_size(Axis::Cols, cols);
             return;
         }
-        let stored = chars_to_stored(chars);
-        let setting = (stored != DEFAULT_COL_CHARS).then_some(stored);
+        let stored = chars_to_stored(chars, self.digit_width);
+        let setting = (stored != self.default_col_stored()).then_some(stored);
         let view = self.view();
         let before: Vec<(u32, Option<f32>)> = cols
             .clone()
@@ -311,7 +298,15 @@ fn same(sizes: &[f32]) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::tests::state;
+    use crate::state::DEFAULT_COL_CHARS;
+
+    /// A state whose default font has Calibri 11's 7-pixel digit, as the
+    /// widths below assume.
+    fn state() -> GridState {
+        let mut s = crate::state::tests::state();
+        s.set_digit_width(7.);
+        s
+    }
     use zcel_core::{CellRef, SheetProtection};
 
     fn at(s: &str) -> CellRef {
@@ -322,11 +317,11 @@ mod tests {
     fn typed_widths_round_to_pixels_as_excels_column_width_does() {
         // Excel (Calibri 11, 96 dpi) shows 8.43 for a new column and
         // 12.29 for 12.3 typed, stored as 13 digits with padding.
-        assert_eq!(stored_to_chars(DEFAULT_COL_CHARS), 8.43);
-        assert_eq!(chars_to_stored(8.43), DEFAULT_COL_CHARS);
-        assert_eq!(chars_to_stored(12.3), 13.);
-        assert_eq!(stored_to_chars(13.), 12.29);
-        assert_eq!(stored_to_chars(chars_to_stored(0.5)), 0.5);
+        assert_eq!(stored_to_chars(DEFAULT_COL_CHARS, 7.), 8.43);
+        assert_eq!(chars_to_stored(8.43, 7.), DEFAULT_COL_CHARS);
+        assert_eq!(chars_to_stored(12.3, 7.), 13.);
+        assert_eq!(stored_to_chars(13., 7.), 12.29);
+        assert_eq!(stored_to_chars(chars_to_stored(0.5, 7.), 7.), 0.5);
         assert_eq!(format_size(12.29), "12.29");
         assert_eq!(format_size(30.), "30");
         assert_eq!(format_size(20.5), "20.5");
@@ -377,7 +372,7 @@ mod tests {
         s.set_col_width_text("20").unwrap();
         s.set_col_width_text("0").unwrap();
         assert!(s.is_col_hidden(1));
-        assert_eq!(s.book.col_width(s.sheet, 1), Some(chars_to_stored(20.)));
+        assert_eq!(s.book.col_width(s.sheet, 1), Some(chars_to_stored(20., 7.)));
         s.select(at("C3"), false);
         s.select(at("D3"), true);
         s.set_row_height_text("0").unwrap();

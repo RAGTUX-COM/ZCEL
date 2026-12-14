@@ -9,7 +9,7 @@ use gpui::{
     prelude::*, px, rgb,
 };
 
-use super::{CONTEXT, HEADER_H, HEADER_W, Workbook, colors};
+use super::{CONTEXT, Workbook, colors};
 use crate::state::{Completion, GridState};
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -78,8 +78,11 @@ impl Workbook {
             None => (at.row, at.col),
         };
         Some((
-            HEADER_W + self.col_x(col),
-            self.grid_top() + HEADER_H + self.row_y(row) + self.state.row_height(row),
+            self.state.header_width() + self.col_x(col),
+            self.grid_top()
+                + self.state.header_height()
+                + self.row_y(row)
+                + self.state.row_height(row),
         ))
     }
 
