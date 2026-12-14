@@ -19,6 +19,9 @@ sys-locale.workspace = true
 # Reads the contrast theme and the animation setting (`workbook/system.rs`):
 # already in the graph through gpui-pre, and safe, where `unsafe` is denied.
 windows-registry = "0.6.1"
+# The handle of a window GPUI made, for the messages `workbook/system_menu.rs`
+# posts to it: already in the graph through gpui-pre.
+raw-window-handle = "0.6.2"
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Security",

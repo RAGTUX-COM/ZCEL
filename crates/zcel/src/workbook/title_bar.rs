@@ -266,6 +266,31 @@ pub(super) fn caption_buttons(
     (keep(left), keep(right))
 }
 
+/// What a press on a caption button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaptionAction {
+    Minimize,
+    /// Maximizes the window, or on Linux and macOS, where the platform's
+    /// zoom goes both ways, restores a maximized one.
+    Zoom,
+    /// Restores a maximized window on Windows, where GPUI's zoom only
+    /// maximizes (`system_menu.rs`).
+    Restore,
+    Close,
+}
+
+/// What a press on `button` does in a window that is `maximized` or not.
+pub(super) fn caption_action(button: WindowButton, maximized: bool) -> CaptionAction {
+    match button {
+        WindowButton::Minimize => CaptionAction::Minimize,
+        WindowButton::Maximize if maximized && cfg!(target_os = "windows") => {
+            CaptionAction::Restore
+        }
+        WindowButton::Maximize => CaptionAction::Zoom,
+        WindowButton::Close => CaptionAction::Close,
+    }
+}
+
 /// zcel's icon, as the title bar shows it.
 fn app_icon() -> Arc<Image> {
     static ICON: OnceLock<Arc<Image>> = OnceLock::new();
@@ -405,10 +430,16 @@ impl Workbook {
             WindowButton::Maximize => ("Maximize", WindowControlArea::Max),
             WindowButton::Close => ("Close", WindowControlArea::Close),
         };
-        let press: Press = Rc::new(move |this, window, cx| match button {
-            WindowButton::Minimize => window.minimize_window(),
-            WindowButton::Maximize => window.zoom_window(),
-            WindowButton::Close => this.close_window(window, cx),
+        let press: Press = Rc::new(move |this, window, cx| {
+            match caption_action(button, window.is_maximized()) {
+                CaptionAction::Minimize => window.minimize_window(),
+                CaptionAction::Zoom => window.zoom_window(),
+                #[cfg(target_os = "windows")]
+                CaptionAction::Restore => super::system_menu::restore(window),
+                #[cfg(not(target_os = "windows"))]
+                CaptionAction::Restore => window.zoom_window(),
+                CaptionAction::Close => this.close_window(window, cx),
+            }
         });
         let close = button == WindowButton::Close;
         let el = Access::new(Role::Button, name).apply(div().id(name));
@@ -528,8 +559,8 @@ impl Workbook {
         #[cfg(target_os = "windows")]
         let drag = drag
             .window_control_area(WindowControlArea::Drag)
-            .on_mouse_up(MouseButton::Right, |_, _, _| {
-                super::system_menu::show_at_pointer();
+            .on_mouse_up(MouseButton::Right, |_, window, _| {
+                super::system_menu::show_at_pointer(window);
             });
         #[cfg(not(target_os = "windows"))]
         let drag = self.moves_window(drag, chrome, cx);
@@ -842,6 +873,22 @@ mod tests {
             caption_buttons(None, |b| b != Minimize),
             (vec![], vec![Maximize, Close])
         );
+    }
+
+    #[test]
+    fn a_press_on_restore_restores_the_window() {
+        use WindowButton::{Close, Maximize, Minimize};
+        assert_eq!(caption_action(Maximize, false), CaptionAction::Zoom);
+        // GPUI's zoom only maximizes on Windows: Restore is asked of the
+        // window itself there.
+        let restore = if cfg!(target_os = "windows") {
+            CaptionAction::Restore
+        } else {
+            CaptionAction::Zoom
+        };
+        assert_eq!(caption_action(Maximize, true), restore);
+        assert_eq!(caption_action(Minimize, true), CaptionAction::Minimize);
+        assert_eq!(caption_action(Close, false), CaptionAction::Close);
     }
 
     #[test]
