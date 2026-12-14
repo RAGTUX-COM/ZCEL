@@ -242,7 +242,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 99);
+    assert_eq!(paths.len(), 102);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -682,7 +682,9 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
 /// again in zcel from the labels Excel grouped, or made step by step on
 /// the table Excel left with none: one group, a second, a name typed over
 /// the first, a third; a group ungrouped; an item of a group grouped with
-/// one outside it; groups grouped again; across the top; an inner field.
+/// one outside it; groups grouped again; under three fields, cities and
+/// then labels of the middle field each a city on its own; across the
+/// top; an inner field.
 /// zcel's save says what Excel's does, the cache's `fieldGroup` (`par`,
 /// `discretePr`, `groupItems` in Excel's order) and the items' own names
 /// among it.
@@ -698,7 +700,8 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
         assert!(b.ungroup_pivot_items(0, &picks).unwrap());
     }
     let plain = || fixtures().join("pivot-hand-ungroup-all.xlsx");
-    let cases: [(&str, PathBuf, Arrange); 9] = [
+    let levels = || fixtures().join("pivot-hand-levels.xlsx");
+    let cases: [(&str, PathBuf, Arrange); 12] = [
         ("hand-one", plain(), |b| group(b, 1, &["Lyon", "Nice"])),
         ("hand-two", plain(), |b| {
             group(b, 1, &["Lyon", "Nice"]);
@@ -740,6 +743,16 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
                 group(b, 1, &["Oslo", "Kiel"]);
             },
         ),
+        ("hand-levels", plain(), |b| {
+            group(b, 1, &["Lyon", "Nice"]);
+            group(b, 5, &["Group1", "Kiel"]);
+        }),
+        ("hand-levels-apart", levels(), |b| {
+            group(b, 1, &["Lyon", "Oslo"]);
+        }),
+        ("hand-levels-singles", levels(), |b| {
+            group(b, 5, &["Kiel", "Oslo"]);
+        }),
     ];
     saved_as_excel_saves(&cases);
     // The last group ungrouped leaves the table Excel left.
