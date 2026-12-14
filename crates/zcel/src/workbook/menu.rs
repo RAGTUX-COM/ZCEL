@@ -654,6 +654,46 @@ pub(super) fn shortcut_label(keystrokes: &str) -> String {
 }
 
 /// Pixel height of `item` in a menu.
+/// The most a menu keeps from the window's edges.
+const EDGE: f32 = 4.;
+
+/// How high a menu of `items` is drawn: its items, its padding and its
+/// border.
+fn list_height(items: &[OwnedMenuItem]) -> f32 {
+    items.iter().map(item_height).sum::<f32>() + 2. * (flyout::MENU_PAD_Y + 1.)
+}
+
+/// Where a menu `size` big asked for at `at` is drawn in a window `view`
+/// big: moved in to keep it inside, as far as it fits.
+fn snapped(at: Point<Pixels>, size: (f32, f32), view: (f32, f32)) -> Point<Pixels> {
+    let keep = |x: f32, len: f32, room: f32| x.min(room - len - EDGE).max(EDGE.min(x));
+    point(
+        px(keep(f32::from(at.x), size.0, view.0)),
+        px(keep(f32::from(at.y), size.1, view.1)),
+    )
+}
+
+/// Where a submenu `size` big goes, for its item `y_offset` down a menu
+/// drawn at `parent`, `width` wide: on the menu's right, or on its left
+/// when the window has no room on the right; level with its item, or as
+/// low as the window lets it.
+fn beside(
+    parent: Point<Pixels>,
+    width: f32,
+    y_offset: f32,
+    size: (f32, f32),
+    view: (f32, f32),
+) -> Point<Pixels> {
+    let (x, y) = (f32::from(parent.x), f32::from(parent.y));
+    let right = x + width;
+    let x = if right + size.0 + EDGE > view.0 && x - size.0 >= EDGE {
+        x - size.0
+    } else {
+        right
+    };
+    snapped(point(px(x), px(y + y_offset)), size, view)
+}
+
 fn item_height(item: &OwnedMenuItem) -> f32 {
     match item {
         OwnedMenuItem::Separator => SEPARATOR_H,
@@ -714,6 +754,12 @@ impl Workbook {
         if let Some(open) = &mut self.menu.open {
             open.mini = Some(bar);
         }
+    }
+
+    /// The item lit in the deepest level of the menu open.
+    #[cfg(test)]
+    pub(super) fn menu_lit(&self) -> Option<usize> {
+        self.menu.open.as_ref().and_then(|m| m.selected)
     }
 
     /// Whether the mini toolbar is showing.
@@ -1034,7 +1080,19 @@ impl Workbook {
         let menu = self.menu.open.as_ref()?;
         let mut popups = Vec::new();
         let mut items = &menu.items;
-        let mut position = menu.position;
+        let view = window.viewport_size();
+        let view = (f32::from(view.width), f32::from(view.height));
+        let width_of = |depth: usize| {
+            self.menu
+                .widths
+                .get(depth)
+                .copied()
+                .filter(|w| *w > 0.)
+                .unwrap_or(MENU_MIN_W)
+        };
+        // Each level is placed where it is drawn, inside the window, so a
+        // submenu opens beside its item as drawn.
+        let mut position = snapped(menu.position, (width_of(0), list_height(&menu.items)), view);
         let mut path: Vec<usize> = Vec::new();
         let mut name: SharedString = match menu.bar_index.and_then(|i| self.menu_bar.get(i)) {
             Some(title) => title.name.clone(),
@@ -1067,16 +1125,11 @@ impl Workbook {
             };
             name = submenu.name.clone();
             // The submenu opens beside its item, at the edge of the level
-            // it hangs from as that was last drawn.
+            // it hangs from as that was last drawn: on its right, or on
+            // its left where the window has no room on the right.
             let y_offset: f32 = items[..sub].iter().map(item_height).sum();
-            let width = self
-                .menu
-                .widths
-                .get(path.len())
-                .copied()
-                .filter(|w| *w > 0.)
-                .unwrap_or(MENU_MIN_W);
-            position = point(position.x + px(width), position.y + px(y_offset));
+            let size = (width_of(path.len() + 1), list_height(&submenu.items));
+            position = beside(position, width_of(path.len()), y_offset, size, view);
             path.push(sub);
             items = &submenu.items;
         }
@@ -1343,7 +1396,9 @@ pub(super) fn owned_menus(menus: Vec<Menu>) -> Vec<OwnedMenu> {
 mod tests {
     use gpui::{Keystroke, Menu, MenuItem, OwnedMenu, OwnedMenuItem, actions, point, px};
 
-    use super::{Menus, NavKey, OpenMenu, Outcome, access_keys, item_keys, shortcut_label};
+    use super::{
+        Menus, NavKey, OpenMenu, Outcome, access_keys, beside, item_keys, shortcut_label, snapped,
+    };
 
     actions!(
         menu_test,
@@ -1578,6 +1633,34 @@ mod tests {
             Outcome::Closed
         ));
         assert!(!menus.active());
+    }
+
+    #[test]
+    fn a_submenu_opens_beside_its_item_as_drawn_and_left_where_the_right_has_no_room() {
+        let view = (1000., 600.);
+        // In the open, on the right of its menu, level with its item.
+        let menu = snapped(point(px(100.), px(100.)), (200., 300.), view);
+        assert_eq!(menu, point(px(100.), px(100.)));
+        assert_eq!(
+            beside(menu, 200., 60., (180., 90.), view),
+            point(px(300.), px(160.))
+        );
+        // A menu near the right edge is moved in; its submenu opens on its
+        // left rather than over it.
+        let menu = snapped(point(px(900.), px(100.)), (200., 300.), view);
+        assert_eq!(menu, point(px(796.), px(100.)));
+        assert_eq!(
+            beside(menu, 200., 60., (180., 90.), view),
+            point(px(616.), px(160.))
+        );
+        // Near the bottom the menu is moved up and the submenu follows
+        // its item, as low as the window lets it.
+        let menu = snapped(point(px(100.), px(500.)), (200., 300.), view);
+        assert_eq!(menu, point(px(100.), px(296.)));
+        assert_eq!(
+            beside(menu, 200., 270., (180., 90.), view),
+            point(px(300.), px(506.))
+        );
     }
 
     #[test]

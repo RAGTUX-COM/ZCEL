@@ -15,9 +15,10 @@ use zcel_core::{CellStyle, Direction, TextBuffer, VertAlign};
 
 use super::{
     Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
-    JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, SelectAll, SelectEnd,
-    SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
-    Workbook, colors, conditional, edit_ranges, filter, find, links, rich, styling,
+    JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, Redo, SelectAll,
+    SelectEnd, SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, Undo,
+    WordLeft, WordRight, Workbook, colors, conditional, edit_ranges, filter, find, links, rich,
+    styling,
 };
 use crate::state::GridState;
 use crate::workbook::tokens;
@@ -827,6 +828,11 @@ impl Workbook {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
         }))
+        // Undo and Redo typed in a field are not the sheet's: they would
+        // undo an edit of the grid behind the field. A field has no undo
+        // of its own yet, so they do nothing here.
+        .on_action(cx.listener(|_, _: &Undo, _, _| {}))
+        .on_action(cx.listener(|_, _: &Redo, _, _| {}))
     }
 
     /// Copies the selected text of `target` to the clipboard, and with

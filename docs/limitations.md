@@ -91,7 +91,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   CSV type writes. Fields are always loaded as data, never as formulas.
 - **Fraction number formats by built-in id** (12, 13, 69, 70) show as
   General. Typing into a Text-format cell does not store the entry as
-  text.
+  text. A format's text section (`"ID "@`, the fourth section of an
+  accounting format) is not applied to text: a cell with text shows it
+  as it is. The system's long date and time (`[$-F800]`, `[$-F400]`)
+  show in the English (United States) patterns, whatever the computer's
+  settings.
 
 ## Formulas and calculation
 
@@ -288,8 +292,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Windows does. A window opened with New Window opens where the first
   one is, not cascaded below it. While a dialog or a question is open
   the title bar does not drag the window or act on its buttons, as
-  Excel's does not; a click on it closes a dialog that closes on a click
-  outside it. The macOS and Linux title bars were written from
+  Excel's does not, and a screen reader's press on them, on the ribbon
+  or on the status bar waits too. The macOS and Linux title bars were written from
   GPUI's source and have not been run: on Linux the window has no
   shadow or rounded corners, and where the compositor keeps its own
   title bar the search box sits at the right end of the ribbon's tabs,
@@ -482,12 +486,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   The Font and Size lists have no box to type in, so a size outside the
   list is set from the toolbar. The line style and colour of the Border
   page apply to the lines drawn after they are chosen, as in Excel, and
-  the preview does not draw dashes or diagonals. Currency symbols are
-  none, $, the euro, the pound and the yen; dates and times in the Type
-  lists are the built-in ones without Excel's locale formats.
-- A dialog still closes on a click outside it, where Excel's stays.
-  Access keys are always underlined, not only while Alt is down. A
-  dragged dialog returns to its place the next time it opens.
+  the preview does not draw dashes or diagonals. The Symbol box lists
+  ten of the some 300 currencies Excel's lists (none, $, $ English
+  (United States), the pound, the two yen, the two Euro forms, and the
+  euro of France and Germany), in the codes Excel writes for them; a
+  code with another symbol opens in Custom. The Date and Time lists are
+  those of an English (United States) system, as zcel's system is.
+- Access keys are always underlined in dialogs, not only while Alt is
+  down as Windows does by default: zcel keeps them in sight, as Windows
+  does with its "Underline access keys" setting on. A dragged dialog
+  returns to its place the next time it opens. In a window too low for a
+  dialog the whole dialog scrolls, title row and all.
+- The Font page lists every font of the system, some 600 on a Windows
+  machine, as rows drawn on every frame; the page is not virtualised
+  (see the roadmap for the time it takes).
 - The mini toolbar appears with the cell's context menu only, not after
   a selection with the mouse, and closes with the menu once a tool is
   used. Accounting Number Format, Comma Style and Format Painter are

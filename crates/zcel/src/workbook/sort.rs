@@ -409,7 +409,7 @@ impl Workbook {
             .top_0()
             .left_0()
             .size_full()
-            .child(dialog::backdrop(cx, |_, _, _| {}))
+            .child(dialog::modal_backdrop(cx))
             .child(panel)
     }
 
@@ -562,7 +562,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, |_, _, _| {}))
+                .child(dialog::modal_backdrop(cx))
                 .child(panel)
                 .children(over),
         )

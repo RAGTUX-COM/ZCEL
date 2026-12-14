@@ -65,7 +65,7 @@ pub use conditional::{
     ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
-pub use format::{DateSystem, NumberFormat, Rendered};
+pub use format::{DateSystem, NumberFormat, Rendered, canonical as canonical_format};
 pub use formula::{FormulaError, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
 pub use panes::{Frozen, PaneId, PaneSplit};
