@@ -62,6 +62,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Pivot table items are grouped by hand from the labels selected, as
+  Excel's Group Selection groups them: Group in the PivotTable menu and
+  the cell menu, or Alt+Shift+Right, puts the items selected into
+  "Group1" in a new field above theirs ("City2"), more groups into the
+  same field ("Group2"), and groups into a field above that ("City3");
+  on one label of a field of dates or numbers it opens the Grouping
+  dialog (starting at, ending at, by). Ungroup, or Alt+Shift+Left, takes
+  the groups selected apart, and the field goes with its last group. A
+  name typed over an item's label is what the table shows for it from
+  then on (a group "Group1" as "Coast"). Each is one undo step, and all
+  of it is saved as Excel saves it; Excel opens the files without repair
+  and shows the same tables.
 - A screen reader can read the grid: the cells on screen are exposed as
   a grid of cells, each giving its address, what it shows, its formula
   and whether it is selected, and the focus follows the active cell.

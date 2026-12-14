@@ -328,13 +328,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the PivotTable Fields dialog,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; 76 tables Excel for Windows made are compared
+  and calculated items; 88 tables Excel for Windows made are compared
   cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. The dialog offers a field's first 40
   items. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
-  Grouping items by hand groups the items ticked in the dialog, not the
-  cells selected, and a field grouped so cannot be grouped again on top.
+  Group (Alt+Shift+Right) groups the items whose labels are selected,
+  as Excel's Group Selection does, but zcel selects one range at a time,
+  so items that are not next to each other are ticked in the Grouping
+  dialog instead, which Group opens on a single label (where Excel says
+  "Cannot group that selection."). A name typed over a label that
+  another item of the field has is refused; Excel moves that item there.
+  Two or more labels of a field that is already grouped by dates or in
+  ranges are not grouped by hand on top of it.
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming
