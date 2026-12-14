@@ -376,8 +376,12 @@ impl Workbook {
             .gap_1()
             .pr_2()
             .child(
+                // At least the labels' common width, and never wrapped: a
+                // longer one ("Comment") takes the room it needs.
                 div()
-                    .w(px(LABEL_W))
+                    .min_w(px(LABEL_W))
+                    .flex_none()
+                    .whitespace_nowrap()
                     .px_2()
                     .text_color(colors::fg3())
                     .child(label),

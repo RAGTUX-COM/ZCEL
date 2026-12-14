@@ -369,7 +369,7 @@ impl Theme {
         spill: opaque(0x5F87C9),
         point_bg: opaque(0xEAF6EC),
         text_selection: BRAND_60,
-        note_bg: opaque(0x4A4830),
+        note_bg: opaque(0xFFFFE1),
         thread_mark: opaque(0xA07CF0),
     };
 
@@ -722,7 +722,7 @@ mod tests {
             ("spill", 0x7DA7EA, 0x5F87C9),
             ("point_bg", 0xEAF6EC, 0xEAF6EC),
             ("text_selection", 0xCDEAD7, 0x0C5E31),
-            ("note_bg", 0xFFFFE1, 0x4A4830),
+            ("note_bg", 0xFFFFE1, 0xFFFFE1),
             ("thread_mark", 0x7B3FD4, 0xA07CF0),
             ("grid_freeze_line", 0x9B9B9B, 0x9B9B9B),
         ];
@@ -822,7 +822,8 @@ mod tests {
             4.5,
         );
         assert_contrast(&["grid_header_text"], &["bg4"], 4.5);
-        assert_contrast(&["fg1"], &["note_bg", "text_selection"], 4.5);
+        assert_contrast(&["fg1"], &["text_selection"], 4.5);
+        assert_contrast(&["cell_text"], &["note_bg"], 4.5);
         assert_contrast(&["cell_text"], &["point_bg"], 4.5);
     }
 

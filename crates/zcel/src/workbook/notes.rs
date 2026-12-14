@@ -14,7 +14,7 @@ use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{
     CONTEXT, Cancel, Confirm, FillSelection, LINE_H, MoveDown, MoveUp, SelectDown, SelectUp,
-    TabNext, TabPrev, Workbook, colors,
+    TabNext, TabPrev, Workbook, colors, sheet_look, styling,
 };
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -407,21 +407,17 @@ impl Workbook {
                 continue;
             }
             let right = x + self.state.col_width(cell.col);
-            out.push(
-                div()
-                    .absolute()
-                    .left(px(right - MARK - 1.))
-                    .top(px(y + 1.))
-                    .w(px(MARK))
-                    .h(px(MARK))
-                    .bg(match (note.threaded, note.done) {
-                        (true, true) => colors::fg3(),
-                        (true, false) => colors::thread_mark(),
-                        (false, _) => colors::danger_fg(),
-                    }),
-            );
+            // In the corner inside the gridlines: the cell's right one is
+            // its own last device pixel.
+            out.push(sheet_look::note_mark(
+                note.threaded,
+                note.done,
+                (right - styling::hairline(), y),
+                self.state.zoom(),
+            ));
             let shown = note.shape.is_some_and(|b| b.visible) && !note.threaded;
             if self.hover == Some(cell) || card == Some(cell) || shown {
+                let (note_bg, note_text, note_border) = sheet_look::note_box_colors(note.threaded);
                 // A note's box goes where the file placed it, at its size;
                 // a new note's, and a thread's card, beside the cell.
                 let placed = self.state.note_box_rect(cell);
@@ -438,12 +434,12 @@ impl Workbook {
                         .w(px(width))
                         .when_some(placed, |d, r| d.h(px(r.h.max(MARK))).overflow_hidden())
                         .p_2()
-                        .bg(colors::note_bg())
+                        .bg(note_bg)
                         .border_1()
-                        .border_color(colors::stroke1())
+                        .border_color(note_border)
                         .elevation(tokens::SHADOW8)
                         .type_body()
-                        .text_color(colors::fg1())
+                        .text_color(note_text)
                         .child(note_body(note, editing.filter(|_| card == Some(cell)))),
                 );
             }

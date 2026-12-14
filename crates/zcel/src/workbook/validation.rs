@@ -16,12 +16,15 @@ use zcel_core::{
     ValidationOp,
 };
 
+use super::a11y_shell::Access;
 use super::dialog;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Workbook, colors};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Workbook, colors, sheet_look};
 use crate::state::{AlertChoice, GridState};
 use crate::workbook::tokens::{self, TokenStyle};
+use gpui::Role;
+use gpui::accesskit::HasPopup;
 
 actions!(
     zcel,
@@ -43,7 +46,6 @@ const LIST_ITEM_H: f32 = 22.;
 const LIST_H: f32 = 220.;
 const LIST_MIN_W: f32 = 160.;
 /// Side of the dropdown button beside a list cell.
-const ARROW_W: f32 = 16.;
 const MESSAGE_W: f32 = 220.;
 
 /// A text field of the dialog.
@@ -930,30 +932,32 @@ impl Workbook {
         let right = x + self.state.col_width(active.col);
         let row_h = self.state.row_height(active.row);
         if self.state.has_list_dropdown() {
+            // Just right of the cell, over the outer pixel of the
+            // selection's border, its bottom a pixel above the gridline.
+            let (left, top, side) =
+                sheet_look::dropdown_place(right, row_h, self.state.zoom(), true);
+            let button = Access::new(Role::Button, "Show list")
+                .popup(HasPopup::Listbox)
+                .apply(div().id("validation-dropdown"))
+                .cursor_pointer()
+                .child(sheet_look::dropdown_button(
+                    side,
+                    sheet_look::Dropdown::Arrow,
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_validation_list(window, cx);
+                    }),
+                );
             out.push(
                 div()
                     .absolute()
-                    .left(px(right + 1.))
-                    .top(px(y + (row_h - ARROW_W) / 2.))
-                    .size(px(ARROW_W))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .radius_medium()
-                    .border_1()
-                    .border_color(colors::stroke_control())
-                    .bg(colors::bg4())
-                    .type_body()
-                    .text_color(colors::fg3())
-                    .cursor_pointer()
-                    .child("\u{25be}")
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_validation_list(window, cx);
-                        }),
-                    ),
+                    .left(px(left))
+                    .top(px(y + top))
+                    .occlude()
+                    .child(button),
             );
         }
         if self.validation.list.is_none()

@@ -260,6 +260,7 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod rich;
 mod settings;
+mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
@@ -1973,7 +1974,10 @@ impl Workbook {
             .into_iter()
             .filter(|r| r.sheet == Some(sheet))
             .map(|r| {
-                let look = (formula_aids::ref_color(r.index), panes::Outline::Thin);
+                let look = (
+                    sheet_look::ref_color(r.index),
+                    panes::Outline::Reference(r.index),
+                );
                 (Some(r.range), look)
             });
         // The selection's border lies under the outlines that move over
@@ -1984,7 +1988,7 @@ impl Workbook {
             (frame, (colors::grid_selection(), panes::Outline::Frame)),
             (
                 self.state.spill_range(),
-                (colors::spill(), panes::Outline::Thin),
+                (sheet_look::spill_line(), panes::Outline::Spill),
             ),
             (
                 self.state.clip_range(),
