@@ -236,7 +236,11 @@ impl Render for Question {
                         cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
                     ),
             )
-            .child(panel)
+            .child(super::motion::enter(
+                panel,
+                "motion: question",
+                super::motion::DIALOG,
+            ))
     }
 }
 

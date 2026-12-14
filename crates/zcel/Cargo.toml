@@ -16,6 +16,9 @@ zcel_io.workspace = true
 sys-locale.workspace = true
 
 [target."cfg(windows)".dependencies]
+# Reads the contrast theme and the animation setting (`workbook/system.rs`):
+# already in the graph through gpui-pre, and safe, where `unsafe` is denied.
+windows-registry = "0.6.1"
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Security",
