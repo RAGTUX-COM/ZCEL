@@ -381,7 +381,7 @@ fn the_print_page_has_the_settings_and_the_pages(cx: &mut TestAppContext) {
     // What zcel leaves to the system's dialog is shown and not offered.
     assert!(find(Role::SpinButton, "Copies").disabled);
     assert!(find(Role::ComboBox, "Printer").disabled);
-    // A setting of the page is the sheet's page setup, one undo step.
+    // A setting of the page is the sheet's page setup, changed once.
     let before = wb.read_with(vcx, |wb, _| wb.state.revision());
     wb.update_in(vcx, |wb, _, cx| {
         wb.set_print_setup(cx, |s| s.orientation = Orientation::Landscape);

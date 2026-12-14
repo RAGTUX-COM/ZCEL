@@ -67,6 +67,34 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The backstage view. File covers the window below the title bar with
+  Excel's navigation at the left and a page beside it: Home (a blank
+  workbook and the recent files), New, Open (the recent files, and
+  Browse for the system's dialog), Info (whether the sheet and the
+  workbook are protected, with the commands, and the file's size and
+  date), Save, Save As (a name, a type and a folder of this PC, or
+  Browse), Print, Export (PDF), Close and Options. Escape or the back
+  arrow returns to the workbook. The arrows move over the navigation,
+  Enter shows a page, and Tab goes into it.
+- The Print page: Excel's settings in a column (what prints,
+  orientation, paper, margins and scaling by name, Page Setup) beside
+  the pages as they will print, with the page buttons under them.
+  Ctrl+P opens it. It replaces the separate print preview.
+- File > Options, a dialog with a list of categories holding every
+  setting: how the ribbon is shown and the Office Theme (General),
+  calculation and the formula language (Formulas), AutoRecover (Save)
+  and the sheet's formulas, page breaks and gridlines (Advanced).
+- AutoRecover can be turned off and its interval set, in minutes, in
+  Options > Save (`autorecover` and `autorecover-minutes` in
+  `settings.txt`). It stays every minute until changed.
+- Task panes docked at the right of the grid, which narrows for them.
+  A pane has a title row with Close and is resized by its edge, with
+  the pointer or the arrow keys; several open panes share the dock
+  behind a rail of tabs; F6 reaches the pane and Escape returns to the
+  grid. PivotTable Fields opens there instead of over the grid.
+- Review > Show Comments: a pane listing the sheet's comment threads,
+  each with its cell, its comments, a box to reply in, Resolve or
+  Reopen and Delete.
 - The ribbon. Under the title bar the window has Excel's tabs (File,
   Home, Insert, Page Layout, Formulas, Data, Review and View, and the
   tabs of a table, PivotTable, chart, picture or sparkline while one is
@@ -589,6 +617,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- File opens the backstage view where it opened a menu. Office Theme,
+  Formula Language and Page Breaks, which that menu's Options submenu
+  held, are in File > Options; the search box still lists them, and
+  Exit. On macOS the File menu ends with Options in place of Office
+  Theme.
+- Print Preview is the backstage's Print page, not a view of its own;
+  its toolbar's choices are the page's settings.
+- F6 stops at a task pane, when one is shown, between the grid and the
+  status bar.
 - The ribbon replaces the toolbar on every platform and the in-window
   menu bar on Windows and Linux; macOS keeps its menu bar. Every command
   of the menus is on a tab, in a control's menu, in the File menu, on a

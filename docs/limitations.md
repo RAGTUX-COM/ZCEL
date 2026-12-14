@@ -313,11 +313,45 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
   right-click on them do nothing.
-- **Panes by keyboard.** F6 goes round the grid, the status bar, the
-  title bar and the ribbon; the order was not checked against
-  Excel's, and the formula bar and the sheet tabs are not stops. Split panes are not stops either.
-- **The ribbon.** File opens a menu (the old File menu with Options
-  and Exit), not Excel's backstage. There are no KeyTips: Alt with a
+- **Panes by keyboard.** F6 goes round the grid, the task pane while
+  one is shown, the status bar, the title bar and the ribbon; the order
+  was not checked against Excel's, and the formula bar and the sheet
+  tabs are not stops. Split panes are not stops either.
+- **The backstage view.** File has Home, New, Open, Info, Save, Save
+  As, Print, Export, Close and Options; Share and Account are not
+  there. New offers the blank workbook only, with no templates. The
+  recent list cannot be searched, pinned or filtered, and there are no
+  Favorites or shared files. Save As lists folders (the workbook's
+  own, Documents, Desktop and those of the recent files) rather than
+  the files of the folder, and anywhere else is reached through
+  Browse. Info shows the protection of the sheet and the workbook and
+  three properties, not Excel's Check for Issues, Version History or
+  the editable properties. The arrows move over the navigation and
+  Enter shows a page, where Excel shows it as the ring arrives. The
+  view starts under the title bar, which keeps its search box.
+- **Printing from the backstage.** The Print page leaves copies, the
+  choice of printer, a range of pages, two-sided printing and
+  collation to the system's print dialog and shows them disabled. Its
+  settings are one line each, without Excel's pictures. There is no
+  Show Margins and no Zoom to Page.
+- **Options.** The dialog has four of Excel's categories and only the
+  settings zcel has: the ribbon's display and the Office Theme
+  (General), calculation and the formula language (Formulas),
+  AutoRecover (Save), and for the sheet shown formulas, page breaks
+  and gridlines (Advanced). AutoRecover is every minute unless set
+  otherwise, where Excel's is every 10. The page-break switch is the
+  window's, not kept with the sheet.
+- **Task panes.** PivotTable Fields is docked but is still the dialog's
+  choices with OK and Cancel, and the grid waits while it is open;
+  Excel's pane has a field list and four areas and changes the table
+  as fields are ticked. The Comments pane lists the threads of the
+  sheet shown with Reply, Resolve and Delete; a comment cannot be
+  edited there, a reply mentions no one, and there is no filter. There
+  is no Format Chart Area pane yet (the chart's options are in Edit
+  Chart). A pane cannot be undocked, moved to the left or closed from
+  a Task Pane Options menu, which is not there; its least width and
+  the sheet's are zcel's own numbers.
+- **The ribbon.** File opens the backstage view. There are no KeyTips: Alt with a
   letter goes to the tab with that letter, and from there the arrows
   and Tab reach the commands, but Alt, H, 1 does not run Bold. The
   contextual tabs appear with the selection and go with it, falling

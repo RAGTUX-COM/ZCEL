@@ -743,6 +743,27 @@ Not measured: the hover and pressed colours of a navigation item (the
 captures taken with the pointer over one showed no change), the focus
 ring, the Black theme, and the Account and Share pages.
 
+As built (F2, `workbook/backstage.rs` and `backstage/`, the Print page
+in `workbook/preview.rs`): the navigation is Back, Home, New, Open, a
+separator, Info, Save, Save As, Print, Export, Close, and Options at the
+foot. Share and Account are left out, zcel having nothing true to show
+under them. The view starts under zcel's own title bar, whose search
+box stays. Home has the greeting, a Blank workbook tile and the recent
+list; New has the tile alone; Open has the places Recent and Browse;
+Info has the file's name and path, Protect Sheet and Protect Workbook
+with their state, and Size, Last Modified and Sheets; Save As has This
+PC and Browse, the folder, the file name, the type (the types zcel
+writes) and Save, over a list of folders (the workbook's own, Documents,
+Desktop, and those of the recent files) in place of Excel's listing of
+the folder's files; Print has the settings column and the preview, the
+combo boxes one line high (24) where Excel's are two (48), and what
+zcel leaves to the system's print dialog (Copies, Printer, Pages,
+Collated) shown disabled; Export has Create PDF. An item under the
+pointer is `bg1_selected`, zcel's choice where Excel's showed nothing.
+The icons are the Fluent ones the ribbon already embeds (`grid` for
+Home, `document_one_page` for New, `book_open` for Open), not Excel's
+pictures, and the back arrow is a chevron in a drawn circle.
+
 ### 3.16 Options dialog
 
 File > Options leaves the backstage for a separate dialog, "Excel
@@ -811,6 +832,18 @@ The pages read, section by section, with the controls in order:
 This is a Fluent-drawn dialog, unlike Format Cells (3.13): it follows
 the Office theme. Dark was not measured; the tokens named give it.
 
+As built (F2, `workbook/options.rs`): the dialog is on the shared frame
+(`dialog::panel`), 826 wide, with the category list 139 wide at the left
+and the categories zcel has a setting under: General (Show the ribbon,
+which is Ribbon Display Options' three modes, and Office Theme),
+Formulas (Workbook Calculation Automatic or Manual, Enable iterative
+calculation, Maximum Iterations, Maximum Change, and Formula language,
+which Excel keeps under Language), Save (Save AutoRecover information
+every n minutes, and where the copies are kept) and Advanced (for the
+sheet shown: Show formulas in cells, Show page breaks, Show gridlines).
+OK puts every change in force and Cancel none. There is no picture at
+the head of a page, and the sections are `dialog::section`'s.
+
 ### 3.17 Task panes docked at the right
 
 Measured in White on a workbook with a pivot table, a chart and a
@@ -866,6 +899,21 @@ Not measured: the width of the zone at the pane's edge that resizes it
 and the least and greatest widths; the Task Pane Options menu (not
 opened); hover and focus states; a pane undocked; dark, which the
 tokens give (`bg_pane` `#181818`, the line `#575757` as in 3.14).
+
+As built (F2, `workbook/task_pane.rs`, `comments_pane.rs`, and the tail
+of `pivots.rs`): the dock, the title row with Close, the rail of tabs
+for several panes and the widths are as above; the line facing the grid
+is `stroke1`. There is no Task Pane Options button (a pane cannot be
+moved or undocked, and its size has the edge). The edge takes the
+pointer over 5 px and, with the keyboard's ring on it, the Left and
+Right keys in steps of 16; a pane is no narrower than 200 and leaves
+the sheet 240 where the window has it (zcel's numbers; Excel's were not
+measured). PivotTable Fields holds the choices its dialog held (a row
+of places for each field, then OK and Cancel), not Excel's field list
+and four areas. Comments has New, the count and a card for each thread
+with the cell, Resolve or Reopen, Delete, the comments and a Reply box;
+the author's picture, Edit and the filter are not there. Format Chart
+Area is the frame alone.
 
 ## 4. Which token each surface uses
 
@@ -1593,6 +1641,41 @@ Each is made here and can be reversed by whoever disagrees.
     to the em) is a pixel off the rule of `state/metrics.rs`; zcel keeps
     the rule there rather than a table of exceptions (8 points at 96
     dpi is 15 pixels, Excel's 14). F3.
+33. The backstage view covers the window from under zcel's title bar
+    down, and the title bar keeps its search box and buttons; Excel
+    empties its title bar of all but the caption buttons. The search
+    box lists the view's pages and commands, so it stays. F2.
+34. The backstage's navigation is one list to the keyboard: the arrows
+    move the ring and Enter or Space shows the page or runs the
+    command. Excel shows a page as the ring arrives on its item; here
+    the ring can pass Save and Close without running them. Tab goes on
+    into the page. F2.
+35. Save in the backstage writes a workbook that has a file zcel can
+    write and otherwise shows Save As, as Excel's does. Save As offers
+    the macro-enabled type only for a workbook that came from one
+    (zcel keeps macros and makes none), tab-delimited text as `.tsv`,
+    and PDF, which goes through the export. F2.
+36. The Print page replaces the print preview view: Ctrl+P and every
+    "Print Preview" open the backstage on Print. Margins and scaling
+    are offered by Excel's names (Normal, Wide, Narrow; No Scaling, Fit
+    Sheet, Fit All Columns, Fit All Rows) and anything else reads
+    Custom and opens Page Setup. F2.
+37. AutoRecover became a setting (`autorecover`, `autorecover-minutes`
+    in `settings.txt`), with zcel's every minute as the default rather
+    than Excel's 10, so that nobody's recovery copies get rarer by an
+    update. `ZCEL_AUTOSAVE_SECS` still overrides it. F2.
+38. A task pane is not modal, but PivotTable Fields still is: its
+    choices are applied by OK, as its dialog applied them, and the grid
+    waits meanwhile. It was docked with the smallest change to
+    `pivots.rs`, which is being rewritten elsewhere; a live field list
+    is that work's. While it waits, the rail's other tabs are disabled,
+    so that the grid is never held by a pane out of view. F2.
+39. F6 stops at the task pane straight after the grid (25): grid, task
+    pane, status bar, title bar, ribbon. In a pane Tab and the arrows
+    move among its controls as in a dialog, the title row's Close and
+    the edge coming last, and Escape gives the grid the keyboard and
+    leaves the pane open. A width given to a pane is kept for the run,
+    for every window; which panes are open is each window's own. F2.
 
 ## 11. Not verified
 
