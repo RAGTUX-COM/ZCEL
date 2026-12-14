@@ -4056,7 +4056,8 @@ something zcel does (as opposed to a format that cannot hold it).
     group already; it never refused a selection of one field. zcel does
     the same (`under_three_fields_items_are_grouped_in_the_field_above_theirs`,
     and `pivot-hand-levels*.xlsx` in
-    `groups_made_by_hand_are_saved_as_excel_saves_them`). The fixture
+    `groups_made_by_hand_are_saved_as_excel_saves_them`; zcel's saves of
+    two of them open in Excel cleanly). The fixture
     scripts now select a field's own labels; the twelve hand fixtures
     made again so are the same.
 

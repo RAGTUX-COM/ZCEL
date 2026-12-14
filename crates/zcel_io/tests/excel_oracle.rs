@@ -4341,8 +4341,9 @@ fn write_files_for_excel() {
         let two = fixtures().join("pivot-hand-two.xlsx");
         let again = fixtures().join("pivot-hand-again.xlsx");
         let cols = fixtures().join("pivot-hand-cols.xlsx");
+        let levels = fixtures().join("pivot-hand-levels.xlsx");
         type Change = fn(&mut Book);
-        let changes: [(&str, &Path, Change); 11] = [
+        let changes: [(&str, &Path, Change); 13] = [
             ("hand-one", &plain, |b| group(b, 0, 1, &["Lyon", "Nice"])),
             ("hand-two", &plain, |b| {
                 group(b, 0, 1, &["Lyon", "Nice"]);
@@ -4369,6 +4370,13 @@ fn write_files_for_excel() {
             ("hand-cols", &cols, |b| {
                 group(b, 0, 1, &["Kiel", "Lyon"]);
                 group(b, 0, 5, &["Group1", "Group2"]);
+            }),
+            // Three fields deep: a group of City2 under City3's groups.
+            ("hand-levels-apart", &levels, |b| {
+                group(b, 0, 1, &["Lyon", "Oslo"]);
+            }),
+            ("hand-levels-singles", &levels, |b| {
+                group(b, 0, 5, &["Kiel", "Oslo"]);
             }),
             // A table zcel made, its cache written whole.
             ("hand-made", &plain, |b| {
