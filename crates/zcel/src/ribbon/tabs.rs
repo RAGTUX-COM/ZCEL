@@ -7,7 +7,10 @@
 //!   selected: the selected tab stays.
 //! - Something just made through the ribbon (a table, a chart, a
 //!   PivotTable, a sparkline) selects the first tab of its context, and
-//!   so does a double click on a chart or a picture.
+//!   so does a double click on a chart or a picture. Something pasted,
+//!   or brought back by Undo or Redo, does not: Excel stays on the tab
+//!   it was on (tried with a chart pasted, a cut chart's Undo and a
+//!   table pasted, from the ribbon's own buttons).
 //! - When the selected tab's context goes, Home is selected, whichever
 //!   tab was selected before the contextual one.
 //! - Coming back to the selection only offers the tab again.
@@ -17,10 +20,13 @@
 use super::content;
 use super::model::Context;
 
-/// How many things of each kind the workbook holds, by which something
-/// just made is told from something selected.
+/// How many things of each kind the sheet in view holds, by which
+/// something just made is told from something selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Objects {
+    /// The sheet the counts are of: charts, pictures and sparklines are
+    /// counted on it, so another sheet's are not something made.
+    pub sheet: usize,
     pub tables: usize,
     pub pivots: usize,
     pub charts: usize,
@@ -73,6 +79,9 @@ pub struct Tabs {
     selected: &'static str,
     /// What the workbook held at the last frame.
     objects: Option<Objects>,
+    /// Something was pasted, undone or redone since the last frame:
+    /// what it brought is not something made.
+    quiet: bool,
 }
 
 impl Tabs {
@@ -80,6 +89,7 @@ impl Tabs {
         Self {
             selected,
             objects: None,
+            quiet: false,
         }
     }
 
@@ -101,12 +111,22 @@ impl Tabs {
         }
     }
 
+    /// A paste, Undo or Redo ran: what it brings back is offered, not
+    /// selected.
+    pub fn restoring(&mut self) {
+        self.quiet = true;
+    }
+
     /// A frame begins: the selection brings `contexts`, and the workbook
     /// holds `objects`.
     pub fn sync(&mut self, contexts: &[Context], objects: Objects) {
-        // More of a kind than a frame ago, and its context here: it was
-        // just made.
-        if let Some(had) = self.objects.replace(objects) {
+        // More of a kind than a frame ago on the same sheet, and its
+        // context here: it was just made.
+        let quiet = std::mem::take(&mut self.quiet);
+        if let Some(had) = self.objects.replace(objects)
+            && had.sheet == objects.sheet
+            && !quiet
+        {
             let made = CONTEXTS
                 .into_iter()
                 .find(|c| objects.of(*c) > had.of(*c) && contexts.contains(c));
@@ -126,6 +146,7 @@ mod tests {
     use super::*;
 
     const NONE: Objects = Objects {
+        sheet: 0,
         tables: 0,
         pivots: 0,
         charts: 0,
@@ -233,6 +254,36 @@ mod tests {
         assert_eq!(tabs.selected(), "home");
         // Nor does a table made while its context is not the selection's.
         tabs.sync(&[], Objects { tables: 2, ..NONE });
+        assert_eq!(tabs.selected(), "home");
+    }
+
+    #[test]
+    fn something_pasted_undone_or_redone_is_offered_not_selected() {
+        let mut tabs = Tabs::new("home");
+        tabs.sync(&[], ONE_TABLE);
+        let two = Objects {
+            charts: 1,
+            ..ONE_TABLE
+        };
+        tabs.restoring();
+        tabs.sync(&[Context::Chart], two);
+        assert_eq!(tabs.selected(), "home");
+        // Only the frame after the paste: a chart made next is made.
+        let three = Objects { charts: 2, ..two };
+        tabs.sync(&[Context::Chart], three);
+        assert_eq!(tabs.selected(), "chart_design");
+    }
+
+    #[test]
+    fn another_sheet_with_more_of_a_kind_is_not_something_made() {
+        let mut tabs = Tabs::new("home");
+        tabs.sync(&[], NONE);
+        let other = Objects {
+            sheet: 1,
+            sparklines: 2,
+            ..NONE
+        };
+        tabs.sync(&[Context::Sparkline], other);
         assert_eq!(tabs.selected(), "home");
     }
 

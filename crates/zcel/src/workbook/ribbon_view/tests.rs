@@ -1191,3 +1191,87 @@ fn draw_everything(cx: &mut TestAppContext) {
         "Format Cells is open"
     );
 }
+
+/// The fold of the selected tab, as fitted for the last frame.
+fn fitted(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Rc<Layout> {
+    wb.read_with(vcx, |wb, _| wb.ribbon.fitted.borrow().clone().unwrap().2)
+}
+
+#[gpui::test]
+fn the_tab_is_fitted_once_until_the_tab_or_the_width_changes(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let first = fitted(&wb, vcx);
+    // Another frame, the selection moved: the same fold.
+    wb.update(vcx, |wb, cx| {
+        wb.state.arrow(zcel_core::Direction::Down, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(Rc::ptr_eq(&first, &fitted(&wb, vcx)));
+    // The popups and the badges drew from the frame the ribbon drew.
+    let drawn = wb.read_with(vcx, |wb, _| wb.ribbon.drawn.clone().unwrap());
+    assert!(Rc::ptr_eq(&first, &drawn.layout));
+    // A narrower window, or another tab, is fitted again.
+    vcx.simulate_resize(size(px(900.), px(800.)));
+    vcx.run_until_parked();
+    let narrow = fitted(&wb, vcx);
+    assert!(!Rc::ptr_eq(&first, &narrow));
+    assert!(narrow.width < first.width);
+    press(&wb, vcx, Item::Tab("insert"), Half::Main);
+    assert!(!Rc::ptr_eq(&narrow, &fitted(&wb, vcx)));
+}
+
+#[gpui::test]
+fn a_table_brought_back_by_undo_or_redo_is_offered_not_selected(cx: &mut TestAppContext) {
+    use zcel_core::{CellRange, CellRef};
+    let (wb, vcx) = open(cx, 2400.);
+    let selected = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        all(Role::TabPanel)[0].label.to_string()
+    };
+    wb.update(vcx, |wb, cx| {
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+        wb.state.insert_table(range, true).unwrap();
+        cx.notify();
+    });
+    assert_eq!(selected(vcx), "Table Design");
+    press(&wb, vcx, Item::Tab("home"), Half::Main);
+    // Undo takes the table away, Redo brings it back: Home stays, as
+    // Excel stays where it was when Undo brings back a chart it cut.
+    vcx.dispatch_action(super::super::Undo);
+    assert_eq!(selected(vcx), "Home");
+    vcx.dispatch_action(super::super::Redo);
+    assert_eq!(selected(vcx), "Home");
+    assert_eq!(find(Role::Tab, "Table Design").selected, Some(false));
+}
+
+#[gpui::test]
+fn a_dialog_or_another_window_takes_the_keyboard_and_the_badges(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let held = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            wb.ribbon.keys.is_some() || wb.ribbon.tips.is_some()
+        })
+    };
+    vcx.simulate_keystrokes("f10");
+    assert!(held(&wb, vcx), "F10 shows the badges");
+    // A dialog opens while they show, as a notice does: its keys are its own.
+    wb.update_in(vcx, |wb, window, cx| wb.open_format_cells(window, cx));
+    vcx.run_until_parked();
+    assert!(wb.read_with(vcx, |wb, _| wb.is_modal()));
+    assert!(!held(&wb, vcx));
+    assert!(badges(&wb, vcx).is_empty());
+}
+
+#[gpui::test]
+fn the_badges_go_when_the_window_loses_the_keyboard(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("f10 h");
+    assert!(!badges(&wb, vcx).is_empty(), "Home's badges show");
+    vcx.deactivate_window();
+    vcx.run_until_parked();
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
+}

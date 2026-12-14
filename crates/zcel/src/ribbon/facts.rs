@@ -218,6 +218,7 @@ impl Facts {
             }
         }
         let objects = Objects {
+            sheet: state.book.sheet_index(state.sheet()).unwrap_or_default(),
             tables: state.book.tables().len(),
             pivots: state.book.pivot_tables().len(),
             charts,

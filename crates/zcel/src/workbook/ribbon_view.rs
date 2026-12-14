@@ -8,7 +8,8 @@
 //! its id and runs its action or opens its menu through `menu.rs`.
 //! Sizes are those measured in `docs/design.md`, sections 3.2 and 3.3.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::accesskit::{HasPopup, Role};
@@ -186,6 +187,16 @@ pub(super) struct RibbonUi {
     origin: Rc<Cell<Point<Pixels>>>,
     /// The window was made to match the mode it started in.
     started: bool,
+    /// The frame `render_ribbon` drew, for what the rest of the window
+    /// draws of the ribbon in the same frame: the popups, the badges and
+    /// the search box's room. Commands read the frame afresh.
+    drawn: Option<Rc<Frame>>,
+    /// The selected tab folded to a width: the same from frame to frame
+    /// until the tab or the width changes, so it is fitted once.
+    fitted: RefCell<Option<(&'static str, u32, Rc<Layout>)>>,
+    /// The keys of each control's command, as its tooltip names them,
+    /// for the commands that have keys.
+    shortcuts: RefCell<HashMap<&'static str, SharedString>>,
 }
 
 impl RibbonUi {
@@ -239,6 +250,9 @@ impl RibbonUi {
             legacy: None,
             origin: Rc::default(),
             started: false,
+            drawn: None,
+            fitted: RefCell::default(),
+            shortcuts: RefCell::default(),
         }
     }
 }
@@ -285,7 +299,7 @@ pub(super) struct Frame {
     facts: Facts,
     tabs: Vec<&'static Tab>,
     tab: &'static Tab,
-    layout: Layout,
+    layout: Rc<Layout>,
     metrics: Metrics,
     /// File and each tab: its place in the strip, from the ribbon's left.
     strip: Vec<(Item, f32, f32)>,
@@ -420,7 +434,19 @@ impl<'a> Drawn<'a> {
             .unwrap_or(control.label.trim_end_matches("..."))
             .into();
         let shortcut = match control.run {
-            Run::Action(action) => shortcut_of(action(&frame.facts).as_ref(), window, cx),
+            // Kept once found: before the window has the keyboard there
+            // may be none yet.
+            Run::Action(action) => {
+                let kept = wb.ribbon.shortcuts.borrow().get(control.id).cloned();
+                kept.or_else(|| {
+                    let keys = shortcut_of(action(&frame.facts).as_ref(), window, cx)?;
+                    wb.ribbon
+                        .shortcuts
+                        .borrow_mut()
+                        .insert(control.id, keys.clone());
+                    Some(keys)
+                })
+            }
             _ => None,
         };
         let description = if matches!(control.run, Run::Missing) {
@@ -732,6 +758,41 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &RibbonFullScreen, window, cx| {
             this.set_ribbon_mode(Mode::FullScreen, window, cx);
         }))
+        // What a paste, Undo or Redo brings back is not something made:
+        // its contextual tab is offered, not selected (`ribbon/tabs.rs`).
+        // Seen on the way down, before the command runs.
+        .capture_action(cx.listener(|this, _: &super::Paste, _, _| this.ribbon.tabs.restoring()))
+        .capture_action(
+            cx.listener(|this, _: &super::clipboard::PasteValues, _, _| {
+                this.ribbon.tabs.restoring();
+            }),
+        )
+        .capture_action(
+            cx.listener(|this, _: &super::clipboard::PasteFormats, _, _| {
+                this.ribbon.tabs.restoring();
+            }),
+        )
+        .capture_action(
+            cx.listener(|this, _: &super::clipboard::PasteTranspose, _, _| {
+                this.ribbon.tabs.restoring();
+            }),
+        )
+        .capture_action(cx.listener(|this, _: &super::Undo, _, _| this.ribbon.tabs.restoring()))
+        .capture_action(cx.listener(|this, _: &super::Redo, _, _| this.ribbon.tabs.restoring()))
+    }
+
+    /// The ribbon lets the keyboard go: its badges, an old menu's key
+    /// sequence and a folded group's popup go with it.
+    fn drop_ribbon_keys(&mut self, cx: &mut Context<Self>) {
+        let held = self.ribbon.keys.take().is_some()
+            | self.ribbon.tips.take().is_some()
+            | self.ribbon.legacy.take().is_some()
+            | self.ribbon.folded.take().is_some()
+            | std::mem::take(&mut self.ribbon.file_tips);
+        self.ribbon.tip_menu = None;
+        if held {
+            cx.notify();
+        }
     }
 
     /// Chooses a display mode: here, in the settings, and in the other
@@ -1030,13 +1091,26 @@ impl Workbook {
         if !self.ribbon.display.tabs_in_window() {
             return None;
         }
-        let frame = self.ribbon_frame(window, cx);
+        let frame = self.drawn_frame(window, cx);
         let end = frame.strip.last().map_or(TABS_X, |(_, x, w)| x + w);
         Some((frame.origin.1, frame.viewport_w - end))
     }
 
     /// What this frame shows.
     pub(super) fn ribbon_frame(&self, window: &Window, cx: &App) -> Frame {
+        self.ribbon_frame_of(self.ribbon_facts(), window, cx)
+    }
+
+    /// The frame `render_ribbon` drew, or a new one before it has.
+    fn drawn_frame(&self, window: &Window, cx: &App) -> Rc<Frame> {
+        self.ribbon
+            .drawn
+            .clone()
+            .unwrap_or_else(|| Rc::new(self.ribbon_frame(window, cx)))
+    }
+
+    /// The facts the ribbon shows, with what the view knows of them.
+    fn ribbon_facts(&self) -> Facts {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.pivots.dialog.is_some();
@@ -1046,6 +1120,11 @@ impl Workbook {
             }
         }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
+        facts
+    }
+
+    /// What a frame with `facts` shows.
+    fn ribbon_frame_of(&self, facts: Facts, window: &Window, cx: &App) -> Frame {
         let tabs: Vec<&'static Tab> = content::tabs_for(&facts).collect();
         // A contextual tab that went with the selection leaves Home.
         let tab = tabs
@@ -1056,12 +1135,21 @@ impl Workbook {
         let metrics = Metrics::default();
         let viewport_w = f32::from(window.viewport_size().width);
         let available = viewport_w - 2. * CARD_X - OPTIONS_ROOM - FOLD_SLACK;
-        let layout = fold::fit(
-            tab,
-            available,
-            &metrics,
-            &Shaped::new(window, cx, tokens::TYPE_BODY),
-        );
+        let width = available.to_bits();
+        let fitted = self.ribbon.fitted.borrow().clone();
+        let layout = match fitted {
+            Some((id, w, layout)) if id == tab.id && w == width => layout,
+            _ => {
+                let layout = Rc::new(fold::fit(
+                    tab,
+                    available,
+                    &metrics,
+                    &Shaped::new(window, cx, tokens::TYPE_BODY),
+                ));
+                *self.ribbon.fitted.borrow_mut() = Some((tab.id, width, layout.clone()));
+                layout
+            }
+        };
         let text = Shaped::new(window, cx, tokens::TYPE_TAB_SELECTED);
         let mut strip = Vec::new();
         let mut x = TABS_X;
@@ -1553,6 +1641,11 @@ impl Workbook {
                 _ => keytips::Key::Other,
             }
         };
+        // A dialog has the keys, though the ribbon had them when it opened.
+        if self.is_modal() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
+            self.drop_ribbon_keys(cx);
+            return None;
+        }
         // A sequence of the old menus has every key until it ends.
         if let Some(mut legacy) = self.ribbon.legacy.take() {
             cx.notify();
@@ -2953,24 +3046,39 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        if !std::mem::replace(&mut self.ribbon.started, true)
-            && self.ribbon.display.mode() == Mode::FullScreen
-            && !window.is_fullscreen()
-        {
-            window.toggle_fullscreen();
+        if !std::mem::replace(&mut self.ribbon.started, true) {
+            if self.ribbon.display.mode() == Mode::FullScreen && !window.is_fullscreen() {
+                window.toggle_fullscreen();
+            }
+            // Another window taking the keyboard (Alt+Tab, a click
+            // elsewhere) takes the badges away, as in Excel: back in the
+            // window the grid has the keyboard.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.drop_ribbon_keys(cx);
+                }
+            })
+            .detach();
+        }
+        // A dialog that opened while the ribbon had the keyboard (a
+        // question, a notice) takes it: the badges do not stay over it
+        // with the dialog's keys swallowed.
+        if self.is_modal() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
+            self.drop_ribbon_keys(cx);
         }
         // The contextual tabs follow the selection (`ribbon/tabs.rs`).
-        let facts = Facts::read(&self.state);
-        let mut contexts = facts.contexts.clone();
-        contexts.extend(self.ribbon.forced.iter().copied());
-        self.ribbon.tabs.sync(&contexts, facts.objects);
-        self.ribbon.scroll = self.ribbon_frame(window, cx).scroll;
+        let facts = self.ribbon_facts();
+        self.ribbon.tabs.sync(&facts.contexts, facts.objects);
         // A box loses what was typed with the keyboard.
         if self.ribbon.typing.is_some() && !self.ribbon.type_focus.is_focused(window) {
             self.ribbon.typing = None;
         }
+        // The facts are read and the tab fitted once a frame: what else
+        // draws the ribbon in this frame takes this one.
+        let frame = Rc::new(self.ribbon_frame_of(facts, window, cx));
+        self.ribbon.drawn = Some(frame.clone());
+        self.ribbon.scroll = frame.scroll;
         // A tab that is gone leaves the selection on Home.
-        let frame = self.ribbon_frame(window, cx);
         if frame.tab.id != self.ribbon.tabs.selected() {
             self.ribbon.tabs.select(frame.tab.id);
         }
@@ -3035,7 +3143,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let display = self.ribbon.display;
-        let frame = self.ribbon_frame(window, cx);
+        let frame = self.drawn_frame(window, cx);
         let popup = self.open_popup(&frame);
         if !display.band_over_grid() && popup.is_none() {
             return None;
@@ -3158,7 +3266,7 @@ impl Workbook {
         if legacy.is_none() && tips.is_none() {
             return None;
         }
-        let frame = self.ribbon_frame(window, cx);
+        let frame = self.drawn_frame(window, cx);
         let mut layer = div().absolute().top_0().left_0().size_full();
         if let Some(tips) = tips {
             layer = layer.children(self.badges_el(&frame, &tips, window, cx));
