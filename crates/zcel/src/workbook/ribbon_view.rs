@@ -101,6 +101,9 @@ const OPTIONS_MENU: &str = "ribbon.options";
 const MISSING: &str = "Not available in zcel yet";
 /// An arrow that scrolls the groups, at an end of the band.
 const SCROLL_ARROW_W: f32 = 16.;
+/// The galleries drawn with previews in the ribbon.
+const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
+const SPARKLINE_STYLES_BOX: &str = "sparkline.style.sparkline_style";
 /// The boxes that can be typed in.
 const FONT_BOX: &str = "home.font.font";
 const SIZE_BOX: &str = "home.font.font_size";
@@ -361,6 +364,15 @@ impl Tip {
         }
         text.into()
     }
+}
+
+/// A style a gallery shows in the ribbon: its name, whether it is the
+/// one in use, its picture, and what a press on it does.
+struct GalleryPreview {
+    name: SharedString,
+    selected: bool,
+    picture: Div,
+    pick: Press,
 }
 
 /// The file an icon is drawn from, in a box `size` wide.
@@ -1606,6 +1618,71 @@ impl Workbook {
             .min_w_0()
     }
 
+    /// The previews a gallery shows in the ribbon, `shown` of them: the
+    /// row of its styles that holds the one in use, drawn as the
+    /// gallery's own dialog draws them. Empty for a gallery zcel has no
+    /// previews for, which is then drawn as a button.
+    fn gallery_previews(&self, id: &str, shown: usize) -> Vec<GalleryPreview> {
+        // The row of `shown` styles that holds the one at `current`.
+        let row = |current: Option<usize>, count: usize| {
+            let start = current.map_or(0, |at| at / shown.max(1) * shown.max(1));
+            start..(start + shown).min(count)
+        };
+        match id {
+            TABLE_STYLES => {
+                if self.state.active_table().is_none() {
+                    return Vec::new();
+                }
+                let (names, current) = self.table_style_names();
+                let at = current
+                    .as_ref()
+                    .and_then(|c| names.iter().position(|n| n.eq_ignore_ascii_case(c)));
+                row(at, names.len())
+                    .map(|i| {
+                        let name = names[i].clone();
+                        let picture = self.table_style_swatch(&name);
+                        let style = name.clone();
+                        GalleryPreview {
+                            name: name.into(),
+                            selected: at == Some(i),
+                            picture,
+                            pick: Rc::new(move |this, window, cx| {
+                                this.ribbon_ran(cx);
+                                window.focus(&this.focus, cx);
+                                this.update(cx, |s| {
+                                    let _ = s.set_table_style(&style);
+                                });
+                            }),
+                        }
+                    })
+                    .collect()
+            }
+            SPARKLINE_STYLES_BOX => {
+                let count = zcel_core::SPARKLINE_STYLES.len();
+                let at =
+                    (0..count).find(|i| self.sparkline_style_bars(*i).is_some_and(|(_, on)| on));
+                row(at, count)
+                    .filter_map(|i| {
+                        let (picture, selected) = self.sparkline_style_bars(i)?;
+                        Some(GalleryPreview {
+                            name: zcel_core::SPARKLINE_STYLES[i].name.into(),
+                            selected,
+                            picture,
+                            pick: Rc::new(move |this, window, cx| {
+                                this.ribbon_ran(cx);
+                                window.focus(&this.focus, cx);
+                                this.update(cx, |s| {
+                                    s.set_sparkline_style(i);
+                                });
+                            }),
+                        })
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// A control where the fold put it, relative to its group.
     fn control_el(
         &self,
@@ -1822,47 +1899,48 @@ impl Workbook {
                 // has columns, and a button that opens the rest.
                 if let (
                     Kind::Gallery {
-                        items,
                         columns,
                         item: item_w,
+                        ..
                     },
                     Form::Narrow(nth),
                 ) = (control.kind, placed.form)
                 {
-                    let previews = items(&frame.facts);
+                    let shown = columns
+                        .get(usize::from(nth))
+                        .or(columns.last())
+                        .map_or(1, |n| usize::from(*n));
+                    let previews = self.gallery_previews(control.id, shown);
                     if !previews.is_empty() {
-                        let shown = columns
-                            .get(usize::from(nth))
-                            .or(columns.last())
-                            .map_or(1, |n| usize::from(*n));
                         let count = previews.len();
                         let cells: Vec<Stateful<Div>> = previews
                             .into_iter()
-                            .take(shown)
                             .enumerate()
                             .map(|(i, preview)| {
-                                let action = preview.action;
-                                let press: Press = Rc::new(move |this, window, cx| {
-                                    this.ribbon_ran(cx);
-                                    window.focus(&this.focus, cx);
-                                    window.dispatch_action(action.boxed_clone(), cx);
-                                });
                                 let cell = self.wired(
                                     (control.id, 10 + i),
-                                    Access::new(Role::ListBoxOption, preview.label.clone())
+                                    Access::new(Role::ListBoxOption, preview.name.clone())
                                         .selected(preview.selected)
                                         .place(i, count),
                                     look,
                                     None,
                                     None,
-                                    press,
+                                    preview.pick,
                                     cx,
                                 );
-                                controls::gallery_cell(cell, preview.selected, false)
-                                    .w(px(item_w))
-                                    .h_full()
-                                    .overflow_hidden()
-                                    .child(text(preview.label))
+                                controls::tooltip(
+                                    controls::gallery_cell(cell, preview.selected, false),
+                                    preview.name,
+                                )
+                                .w(px(item_w - 2.))
+                                .mx(px(1.))
+                                .h_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .overflow_hidden()
+                                .when(!state.enabled, |d| d.opacity(0.5))
+                                .child(preview.picture)
                             })
                             .collect();
                         let rest = self
@@ -1881,8 +1959,12 @@ impl Workbook {
                             .items_center()
                             .justify_center()
                             .child(chevron(icon_color));
-                        return at(access(Role::ListBox, name.clone()).apply(div().id(control.id)))
+                        let band = access(Role::ListBox, name.clone()).apply(div().id(control.id));
+                        return controls::focus_ring(at(band), current)
                             .flex()
+                            .radius_medium()
+                            .border_1()
+                            .border_color(colors::stroke1())
                             .children(cells)
                             .child(rest)
                             .into_any_element();

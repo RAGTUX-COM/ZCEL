@@ -634,6 +634,53 @@ fn a_band_too_narrow_for_its_folded_groups_scrolls_under_two_arrows(cx: &mut Tes
     assert!(scroll_step(200.) < 200.);
 }
 
+#[gpui::test]
+fn the_table_styles_gallery_shows_styles_and_a_press_applies_one(cx: &mut TestAppContext) {
+    use zcel_core::{CellRange, CellRef};
+    let (wb, vcx) = open(cx, 2400.);
+    wb.update(vcx, |wb, cx| {
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+        wb.state.insert_table(range, true).unwrap();
+        wb.state.select(CellRef::new(1, 1), false);
+        cx.notify();
+    });
+    press(&wb, vcx, Item::Tab("table_design"), Half::Main);
+    let gallery = find(Role::ListBox, "Quick Styles");
+    assert!(!gallery.disabled);
+    let styles: Vec<Access> = all(Role::ListBoxOption)
+        .into_iter()
+        .filter(|a| a.label.starts_with("TableStyle"))
+        .collect();
+    assert!(styles.len() >= 3, "{}", styles.len());
+    assert_eq!(styles[0].place, Some((1, styles.len())));
+    let style = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            let table = wb.state.active_table().unwrap();
+            table.style.as_ref().map(|s| s.name.clone())
+        })
+    };
+    // The second style shown is not the table's; pressing it makes it so.
+    let wanted = styles
+        .iter()
+        .find(|a| a.selected != Some(true))
+        .unwrap()
+        .label
+        .to_string();
+    assert_ne!(style(&wb, vcx).as_deref(), Some(wanted.as_str()));
+    let previews = wb.read_with(vcx, |wb, _| wb.gallery_previews(TABLE_STYLES, 7));
+    let pick = previews
+        .into_iter()
+        .find(|p| p.name == wanted)
+        .unwrap()
+        .pick;
+    wb.update_in(vcx, |wb, window, cx| pick(wb, window, cx));
+    vcx.run_until_parked();
+    assert_eq!(style(&wb, vcx).as_deref(), Some(wanted.as_str()));
+    assert_eq!(find(Role::ListBoxOption, &wanted).selected, Some(true));
+    // More opens the whole gallery.
+    assert!(all(Role::Button).iter().any(|b| b.label == "More"));
+}
+
 /// The keys of the KeyTip badges drawn.
 fn badges(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Vec<&'static str> {
     wb.update_in(vcx, |wb, window, cx| {

@@ -187,7 +187,6 @@ pub const TABLE_DESIGN: Tab = Tab {
                 "Quick Styles",
                 "S",
                 Kind::Gallery {
-                    items: no_items,
                     columns: &[7, 6, 5, 4, 3],
                     item: 480. / 7.,
                 },
