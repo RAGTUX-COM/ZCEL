@@ -962,4 +962,25 @@ mod tests {
         vcx.run_until_parked();
         assert!(find("Undo").disabled && !find("Redo").disabled);
     }
+
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn save_waits_while_a_cell_is_edited_as_in_excel(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        assert!(!find("Save").disabled);
+        vcx.simulate_input("5");
+        assert!(find("Save").disabled);
+        // A click on it leaves the entry as it is.
+        let save = point(
+            px(QUICK_LEFT + QUICK_BUTTON / 2.),
+            px(EDGE_H + TITLE_BAR_H / 2.),
+        );
+        vcx.simulate_click(save, gpui::Modifiers::none());
+        wb.read_with(vcx, |wb, _| {
+            let entry = wb.state.editor().map(|e| e.buffer.text().to_owned());
+            assert_eq!(entry.as_deref(), Some("5"));
+        });
+        vcx.simulate_keystrokes("enter");
+        assert!(!find("Save").disabled);
+    }
 }
