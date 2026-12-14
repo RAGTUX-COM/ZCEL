@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(opening.kind, SeriesKind::Date(DateUnit::Day));
         assert!(!opening.rows);
         s.fill_series(request(SeriesKind::Date(DateUnit::Month), 1.));
-        assert_eq!(column(&s, &["A2", "A3"]), ["2024-02-29", "2024-03-31"]);
+        assert_eq!(column(&s, &["A2", "A3"]), ["2/29/2024", "3/31/2024"]);
     }
 
     #[test]
