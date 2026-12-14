@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use zcel_core::{
-    Aggregate, BaseItem, CellRange, CellRef, CellStyle, FieldLayout, Grouping, PivotDim,
+    Aggregate, BaseItem, CellRange, CellRef, CellStyle, ColWidth, FieldLayout, Grouping, PivotDim,
     PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotSnapshot, PivotSource, PivotSubtotals,
     PivotTable, SheetId, ShowAs,
 };
@@ -100,7 +100,7 @@ const HEADING_BUTTON: f32 = 18.;
 pub(super) struct PivotStep {
     tables: PivotSnapshot,
     /// Widths of columns fitted to the tables, as they were.
-    widths: Vec<(SheetId, u32, Option<f32>)>,
+    widths: Vec<(SheetId, u32, Option<ColWidth>)>,
 }
 
 impl PivotStep {
@@ -110,8 +110,8 @@ impl PivotStep {
             .widths
             .into_iter()
             .map(|(sheet, col, width)| {
-                let now = book.col_width(sheet, col);
-                book.set_col_width(sheet, col, width);
+                let now = book.col_width_setting(sheet, col);
+                book.put_col_width(sheet, col, width);
                 (sheet, col, now)
             })
             .collect();
@@ -978,8 +978,9 @@ impl GridState {
         let mut before = Vec::with_capacity(widths.len());
         for ((sheet, col), width) in widths {
             let chars = self.pixels_to_chars(width.max(super::MIN_COL_WIDTH));
-            before.push((sheet, col, self.book.col_width(sheet, col)));
-            self.book.set_col_width(sheet, col, Some(chars));
+            before.push((sheet, col, self.book.col_width_setting(sheet, col)));
+            self.book
+                .put_col_width(sheet, col, Some(ColWidth::fitted(chars)));
         }
         if let Some(step) = self.undo.last_mut().and_then(|c| c.pivots.as_mut()) {
             step.widths = before;

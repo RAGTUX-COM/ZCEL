@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use zcel_core::{Axis, MAX_COLS, MAX_ROWS, RowHeight};
+use zcel_core::{Axis, ColWidth, MAX_COLS, MAX_ROWS, RowHeight};
 
 use super::{GridState, SizeStep, metrics};
 
@@ -214,9 +214,9 @@ impl GridState {
         let stored = chars_to_stored(chars, self.digit_width);
         let setting = (stored != self.default_col_stored()).then_some(stored);
         let view = self.view();
-        let before: Vec<(u32, Option<f32>)> = cols
+        let before: Vec<(u32, Option<ColWidth>)> = cols
             .clone()
-            .map(|c| (c, self.book.col_width(self.sheet, c)))
+            .map(|c| (c, self.book.col_width_setting(self.sheet, c)))
             .collect();
         for (col, _) in &before {
             self.book.set_col_width(self.sheet, *col, setting);

@@ -188,6 +188,31 @@ impl RowHeight {
     }
 }
 
+/// A column's width, in characters of the default font as files store it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColWidth {
+    pub chars: f32,
+    /// The width was fitted to what the column holds (`bestFit`), so a
+    /// longer entry may widen it; one set by hand stays as it is.
+    pub fitted: bool,
+}
+
+impl ColWidth {
+    pub const fn custom(chars: f32) -> Self {
+        Self {
+            chars,
+            fitted: false,
+        }
+    }
+
+    pub const fn fitted(chars: f32) -> Self {
+        Self {
+            chars,
+            fitted: true,
+        }
+    }
+}
+
 /// A cell on a particular sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct Addr {
@@ -404,7 +429,7 @@ struct Grid {
     col_styles: BTreeMap<u32, CellStyle>,
     row_styles: BTreeMap<u32, CellStyle>,
     /// Columns with a width set, in characters (see [`Book::col_width`]).
-    col_widths: BTreeMap<u32, f32>,
+    col_widths: BTreeMap<u32, ColWidth>,
     /// Rows with a height set, in points (see [`Book::row_height`]).
     row_heights: BTreeMap<u32, RowHeight>,
     /// Height of the rows without one of their own, in points, when the
@@ -586,7 +611,7 @@ struct Layout {
     cell_styles: styles::CellStyles,
     col_styles: BTreeMap<u32, CellStyle>,
     row_styles: BTreeMap<u32, CellStyle>,
-    col_widths: BTreeMap<u32, f32>,
+    col_widths: BTreeMap<u32, ColWidth>,
     row_heights: BTreeMap<u32, RowHeight>,
     hidden_rows: BTreeSet<u32>,
     hidden_cols: BTreeSet<u32>,
@@ -1817,10 +1842,14 @@ impl Book {
     /// the number of digit widths of the default font, padding included.
     /// Views turn it into pixels with their own font's digit width.
     pub fn col_width(&self, sheet: SheetId, col: u32) -> Option<f32> {
+        self.col_width_setting(sheet, col).map(|w| w.chars)
+    }
+
+    /// A column's width, if one was set, and whether it was fitted.
+    pub fn col_width_setting(&self, sheet: SheetId, col: u32) -> Option<ColWidth> {
         self.grid(sheet)?.col_widths.get(&col).copied()
     }
 
-    /// Sets (or with `None`, resets) a column's width, in characters.
     /// Recomputes the formulas that read how cells look (CELL), after a
     /// format, style or width changed.
     pub(crate) fn appearance_changed(&mut self) {
@@ -1829,7 +1858,14 @@ impl Book {
         }
     }
 
+    /// Sets (or with `None`, resets) a column's width by hand, in
+    /// characters.
     pub fn set_col_width(&mut self, sheet: SheetId, col: u32, width: Option<f32>) {
+        self.put_col_width(sheet, col, width.map(ColWidth::custom));
+    }
+
+    /// Sets a column's width as it was before, or fits it.
+    pub fn put_col_width(&mut self, sheet: SheetId, col: u32, width: Option<ColWidth>) {
         if let Some(grid) = self.grid_mut(sheet) {
             match width {
                 Some(w) => grid.col_widths.insert(col, w),
@@ -1843,7 +1879,16 @@ impl Book {
     pub fn col_widths(&self, sheet: SheetId) -> impl Iterator<Item = (u32, f32)> + '_ {
         self.grid(sheet)
             .into_iter()
-            .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, *w)))
+            .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, w.chars)))
+    }
+
+    /// The columns whose width was fitted to what they hold.
+    pub fn fitted_cols(&self, sheet: SheetId) -> impl Iterator<Item = u32> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.col_widths.iter())
+            .filter(|(_, w)| w.fitted)
+            .map(|(c, _)| *c)
     }
 
     /// The columns with a width set in `cols`, in column order.
@@ -1854,7 +1899,7 @@ impl Book {
     ) -> impl Iterator<Item = (u32, f32)> + '_ {
         self.grid(sheet)
             .into_iter()
-            .flat_map(move |g| g.col_widths.range(cols.clone()).map(|(c, w)| (*c, *w)))
+            .flat_map(move |g| g.col_widths.range(cols.clone()).map(|(c, w)| (*c, w.chars)))
     }
 
     // ---- Row heights -----------------------------------------------------

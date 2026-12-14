@@ -65,7 +65,9 @@ impl GridState {
         self.editor = None;
         self.error = None;
         self.clip = None;
+        let cells: Vec<CellRef> = edits.iter().map(|(_, at, _)| *at).collect();
         self.apply(edits);
+        self.all_entered(&cells);
     }
 
     /// Ctrl+; and Ctrl+Shift+;: types today's date (`2026-11-09`) or the

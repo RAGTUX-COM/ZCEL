@@ -8,7 +8,7 @@ use std::io::BufRead;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, CellStyle, Color, ColumnFilter, Condition, Criteria,
+    AutoFilter, CellRange, CellRef, CellStyle, ColWidth, Color, ColumnFilter, Condition, Criteria,
     DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetView,
     SortState,
 };
@@ -24,7 +24,7 @@ const MAX_SPAN: u32 = 256;
 #[derive(Debug, Default, PartialEq)]
 pub struct SheetLayout {
     /// Column widths in characters, as stored in the file.
-    pub widths: Vec<(u32, f32)>,
+    pub widths: Vec<(u32, ColWidth)>,
     /// Heights of the zero-based rows that have one, in points.
     pub row_heights: Vec<(u32, RowHeight)>,
     /// The height of the other rows, in points, when the sheet says.
@@ -786,7 +786,7 @@ fn col_span(col: &HashMap<String, String>) -> Option<std::ops::Range<u32>> {
 /// The zero-based columns and width (in characters) a `<col>` element
 /// sets. A hidden column saved with a width of zero has no width of its
 /// own: shown again, it takes the default.
-fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, f32)> {
+fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, ColWidth)> {
     let width = col.get("width").and_then(|v| v.parse::<f64>().ok());
     let (Some(span), Some(width), true) = (col_span(col), width, col_flag(col, "customWidth"))
     else {
@@ -795,7 +795,11 @@ fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, f32)> {
     if span.len() >= MAX_SPAN as usize || (width <= 0. && col_flag(col, "hidden")) {
         return Vec::new();
     }
-    span.map(|col| (col, width as f32)).collect()
+    let width = ColWidth {
+        chars: width as f32,
+        fitted: col_flag(col, "bestFit"),
+    };
+    span.map(|col| (col, width)).collect()
 }
 
 /// The zero-based columns a `<col>` element hides. Hiding every column
@@ -873,7 +877,8 @@ mod tests {
         let layout = sheet_layout(xml.as_bytes(), &styles, &[]);
         assert_eq!(
             layout.widths,
-            [(0, 20.710_938), (2, 9.140_625), (3, 9.140_625), (7, 13.5)],
+            [(0, 20.710_938), (2, 9.140_625), (3, 9.140_625), (7, 13.5)]
+                .map(|(col, chars)| (col, ColWidth::custom(chars))),
             "a hidden column keeps a width it has; a zero width is none"
         );
         let mut hidden = layout.hidden_cols.clone();

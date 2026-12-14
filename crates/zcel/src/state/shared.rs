@@ -48,6 +48,13 @@ impl History {
         self.0.last_mut().map(Rc::make_mut)
     }
 
+    /// The step at `at`, or the last when those after it were folded
+    /// into one.
+    pub(super) fn get_mut(&mut self, at: usize) -> Option<&mut Change> {
+        let last = self.0.len().checked_sub(1)?;
+        self.0.get_mut(at.min(last)).map(Rc::make_mut)
+    }
+
     pub(super) fn retain(&mut self, keep: impl Fn(&Change) -> bool) {
         self.0.retain(|c| keep(c));
     }

@@ -10,8 +10,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, CellStyle, CellValue, DateSystem, Direction, HAlign, MAX_COLS,
-    MAX_ROWS, NumberFormat, RowHeight, column_name, format_general,
+    Axis, Book, CellRange, CellRef, CellStyle, CellValue, ColWidth, DateSystem, Direction, HAlign,
+    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, column_name, format_general,
 };
 
 use crate::state::{GridState, ScrollBar};
@@ -107,7 +107,7 @@ enum Drag {
 /// A row's or column's size as the book stored it before a drag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum SizeBefore {
-    Col(Option<f32>),
+    Col(Option<ColWidth>),
     Row(Option<RowHeight>),
 }
 
@@ -212,28 +212,75 @@ fn fit_number(
     if fits(&text) {
         return text;
     }
-    if format.is_none() {
-        let decimals = text.split_once('.').map_or(0, |(_, f)| f.len());
-        for d in (0..decimals).rev() {
-            let shorter = format_general(format!("{n:.d$}").parse().unwrap_or(n));
-            if fits(&shorter) {
-                return shorter;
-            }
-        }
-        for d in (0..=5).rev() {
-            let code = if d == 0 {
-                "0E+00".to_owned()
-            } else {
-                format!("0.{}E+00", "0".repeat(d))
-            };
-            let sci = NumberFormat::new(code).format(n);
-            if fits(&sci) {
-                return sci;
-            }
-        }
+    if format.is_none()
+        && let Some(shorter) = shorter_general(n, &text).find(|t| fits(t))
+    {
+        return shorter;
     }
     let hash = styling::styled_text_width(window, "#", style).max(1.);
     "#".repeat((room / hash).floor().max(1.) as usize)
+}
+
+/// The shorter ways to write the General number `n`, shown in full as
+/// `text`: with fewer and fewer decimals, then in scientific notation.
+/// Below a ten-thousandth it goes to scientific notation at once, as in
+/// Excel, rather than lose its digits.
+fn shorter_general(n: f64, text: &str) -> impl Iterator<Item = String> + use<> {
+    let decimals = match text.split_once('.') {
+        Some((_, f)) if n.abs() >= SMALLEST_GENERAL => f.len(),
+        _ => 0,
+    };
+    let places = |d: usize| match d {
+        0 => "0".to_owned(),
+        _ => format!("0.{}", "0".repeat(d)),
+    };
+    // By way of a number format, which rounds halves away from zero as
+    // Excel does; Rust's own formatting takes them to the even digit.
+    let rounded = (0..decimals).rev().map(move |d| {
+        let text = NumberFormat::new(places(d)).format(n);
+        format_general(text.parse().unwrap_or(n))
+    });
+    let scientific = (0..=5)
+        .rev()
+        .map(move |d| NumberFormat::new(format!("{}E+00", places(d))).format(n));
+    rounded.chain(scientific)
+}
+
+/// The least number General shows with fewer decimals to make it fit.
+const SMALLEST_GENERAL: f64 = 1e-4;
+
+/// The most characters a General number widens its column for, as in Excel.
+const GENERAL_CHARS: usize = 11;
+
+/// The width a number just entered needs beyond the `room` its cell has,
+/// or `None` when it can stay: a General number does while it fits with
+/// fewer decimals, and any other format while all of it fits.
+fn entry_width(
+    n: f64,
+    format: Option<&NumberFormat>,
+    system: DateSystem,
+    style: &CellStyle,
+    room: f32,
+    window: &Window,
+) -> Option<f32> {
+    let indent = styling::indent_px(style);
+    let width = |text: &str| styling::styled_text_width(window, text, style) + indent;
+    let text = match format {
+        Some(format) => format.format_in(n, system),
+        None => {
+            let full = format_general(n);
+            if n.abs() >= SMALLEST_GENERAL && width(&format_general(n.round())) <= room {
+                return None;
+            }
+            match full.chars().count() {
+                0..=GENERAL_CHARS => full,
+                _ => shorter_general(n, &full)
+                    .find(|t| t.chars().count() <= GENERAL_CHARS)
+                    .unwrap_or(full),
+            }
+        }
+    };
+    Some(width(&text)).filter(|needed| *needed > room)
 }
 
 /// Width of `text` in the grid's font.
@@ -1954,6 +2001,15 @@ impl Workbook {
         if self
             .state
             .fit_pivots(|text, style| styling::styled_text_width(window, text, style))
+        {
+            self.sync_siblings(cx);
+        }
+        // So do columns too narrow for a number just entered in them.
+        if self
+            .state
+            .widen_for_entries(|n, format, system, style, room| {
+                entry_width(n, format, system, style, room, window)
+            })
         {
             self.sync_siblings(cx);
         }
@@ -4229,5 +4285,58 @@ mod header_edge_tests {
             ),
             "{drag:?}"
         );
+    }
+
+    /// Typed into the window, as read off Excel: a date and a long number
+    /// widen their columns, decimals that can go and text do not.
+    #[gpui::test]
+    fn typing_widens_columns_for_numbers_that_do_not_fit(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.run_until_parked();
+        let entries = [
+            ("12/14/2026 13:45", true),
+            ("123456789012345", true),
+            ("$1234567.50", true),
+            ("0.0000123456789", true),
+            ("1234.5678901234", false),
+            ("0.123456789012", false),
+            ("a text much longer than its column", false),
+            ("=1/0", false),
+        ];
+        for (text, _) in entries {
+            vcx.simulate_input(text);
+            vcx.simulate_keystrokes("tab");
+            vcx.run_until_parked();
+        }
+        wb.read_with(vcx, |wb, _| {
+            for (col, (text, widens)) in entries.iter().enumerate() {
+                let setting = wb.state.col_width_setting(col as u32);
+                assert_eq!(setting.is_some(), *widens, "{text}");
+                assert!(setting.is_none_or(|w| w.fitted));
+            }
+            // General numbers get room for eleven characters at most.
+            let width = |col| wb.state.col_width(col);
+            assert!(width(1) < width(0), "{} {}", width(1), width(0));
+        });
+    }
+
+    #[test]
+    fn general_numbers_shorten_as_in_excel() {
+        let first = |n: f64| {
+            let full = format_general(n);
+            shorter_general(n, &full)
+                .find(|t| t.len() <= GENERAL_CHARS)
+                .unwrap()
+        };
+        assert_eq!(first(-12345678.25), "-12345678.3");
+        assert_eq!(first(123456789.123), "123456789.1");
+        assert_eq!(first(-1234567890.12), "-1234567890");
+        assert_eq!(first(123456789012.), "1.23457E+11");
+        assert_eq!(first(0.00001234567), "1.23457E-05");
     }
 }

@@ -93,9 +93,9 @@ impl GridState {
             );
             let mut before = Vec::new();
             for (col, from) in cols {
-                let width = self.book.col_width(painter.sheet, from);
-                before.push((col, self.book.col_width(sheet, col)));
-                self.book.set_col_width(sheet, col, width);
+                let width = self.book.col_width_setting(painter.sheet, from);
+                before.push((col, self.book.col_width_setting(sheet, col)));
+                self.book.put_col_width(sheet, col, width);
             }
             sizes.push(SizeStep::Cols(before));
         }
