@@ -253,11 +253,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the order they are drawn, which is not always Excel's (Cancel can come
   before OK). A dialog opens with the focus on its first text field, or
   on no control when it has none, where Excel starts on the first
-  control; Tab does not select a field's text on entering it; there are
-  no access keys (Alt and a letter) in dialogs. The colour and style
-  swatches and the style galleries are reached with the mouse only, and
-  a focused control outside the visible part of Edit Chart is not
-  scrolled into view. The Find, Link, Note and rule bars keep their own
+  control; there are no access keys (Alt and a letter) in dialogs. The
+  colour and style swatches and the style galleries are reached with
+  the mouse only. The Find, Link, Note and rule bars keep their own
   keys. Questions such as the save prompt are drawn in the window on
   Windows and Linux, so they cannot be moved out of it.
 - **Screen readers.** The window, its menus, dialogs and the cells on
