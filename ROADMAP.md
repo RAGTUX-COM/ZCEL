@@ -4795,20 +4795,36 @@ colour, radius or font size of its own.
   one dialog for (Sparkline Options, Edit Chart, Rename Table, Table
   Style, Text Import as one page) keep zcel's arrangement on the shared
   controls with Excel's words for their parts. What differs from Excel
-  in each is in `docs/limitations.md` under "Rebuilt dialogs". Left:
-  the AutoFilter menu (`filter.rs`), which is Excel's flyout in content
-  but draws its own surface, rows, search box and checked list, and
-  should be drawn with `workbook/flyout.rs` and `widgets::list_box`;
-  print preview (`preview.rs`), whose controls are its own; Excel's
-  Insert Chart dialog (Recommended Charts and All Charts with the
-  subtypes), which zcel has not: charts are inserted from the menu and
-  changed in Edit Chart; the Custom AutoFilter, Go To, Find and Replace,
-  Hyperlink, grouping and unhide dialogs, which were not in this pass;
-  the PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: their sets of
-  choices to combo boxes, their fields to
-  `Workbook::dialog_field`, their lists to `widgets::list_box`, Excel's
-  labels and access keys), left to the pivot work; and the message box
-  (`prompt.rs`).
+  in each is in `docs/limitations.md` under "Rebuilt dialogs". A second
+  pass, 2026-12-14, looked at the rebuilt dialogs in the running app in
+  both appearances and mended what it found (Calculation Options keeps
+  its two limits enabled, Protect Sheet's allowances scroll to the box
+  the keyboard reaches, Edit Chart's Monochromatic palettes stand in the
+  rows the arrows move by, Sparkline Options scrolls in a short window;
+  the labels of Data Validation's "equal to" rows were read from Excel
+  and were right), and rebuilt: the AutoFilter menu as Excel's flyout
+  through `workbook/flyout.rs` and the shared controls, with a keyboard
+  of its own, and Custom AutoFilter and Top 10 AutoFilter as dialogs
+  (`filter.rs`); Find and Replace as Excel's dialog of two tabs with
+  Options and Find All (`find.rs`); Go To (`go_to.rs`); Insert Hyperlink
+  (`links.rs`); the message box (`prompt.rs`); Value Field Settings
+  (`pivot_dialogs.rs`); and a new Insert Chart dialog, Excel's All Charts
+  page (`insert_chart.rs`). Decisions of that pass: a dialog that leaves
+  the grid in reach (Find and Replace, the AutoFilter's) takes Alt and a
+  letter as its access key before the ribbon's KeyTips do; F5 opens Go
+  To and the name box takes Excel's Alt+F3; Go To refuses what is no
+  reference and never defines a name; the AutoFilter flyout shows Sort
+  by Color and Sheet View disabled and has no resize grip. Left: the
+  other PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: Create
+  PivotTable, Field Settings, PivotTable Options, Grouping, Insert
+  Calculated Field and Item, still sets of choices in rows, to be laid
+  out against Excel's as measured; Excel's ribbon opens Value Field
+  Settings from Field Settings on a value cell, zcel's opens Field
+  Settings); a ribbon control for Insert Chart (the Insert tab's Charts
+  launcher and Recommended Charts, and Change Chart Type, which is the
+  same dialog in Excel); the Recommended Charts tab and the subtypes
+  zcel does not draw; Go To Special; print preview (`preview.rs`), whose
+  controls are its own; and the grouping and unhide dialogs.
 - **M** ~~Task panes docked at the right for what Excel shows in one
   (Format Chart Area, PivotTable Fields, Comments).~~ Done 2026-12-14:
   `workbook/task_pane.rs` is the dock (the grid and the sheet-tab bar
@@ -4851,6 +4867,18 @@ colour, radius or font size of its own.
   does not have. KeyTips on the navigation are the ribbon's work: each
   item has its letter (`backstage::Item::keytip`) and
   `Workbook::backstage_press` runs it.
+  Review 2026-12-14 (branch `f2/backstage-review`), operated over UI
+  Automation in the debug build: fixed the keyboard left in the grid
+  behind the view by a title-bar button and behind PivotTable Fields by
+  a click (debug builds panicked on the double active descendant), a
+  pane's ring kept for a frame after it lost the keyboard, a screen
+  reader's SetFocus into a pane leaving the keys in the grid, Back
+  under Page Setup, a recent file opened twice, Save As dropping macros
+  without asking and running while busy, `settings.txt` lost when not
+  UTF-8, one more AutoRecover copy after turning it off, and F12. Left
+  for others: the File tab still says `popup: Menu` (ribbon), and
+  Browse or Explorer opening a file a window has open still opens it
+  twice (`document.rs`).
 
 ### F3. The grid
 
@@ -5154,13 +5182,43 @@ Exit: Excel's two probe workbooks (`docs/excel-gaps.md`, "How it was
 found") come back from zcel's save with nothing dropped, and
 `docs/limitations.md` has no "Data-loss risk" for a format zcel reads.
 
-- **M** Row and column groups kept: `outlineLevel` and `collapsed` on
+- **M** ~~Row and column groups kept: `outlineLevel` and `collapsed` on
   rows and columns, the sheet's outline levels and `outlinePr`, held in
   the book per row and column, moving with inserted, deleted, sorted and
   hidden lines as Excel moves them, and written back. Done when Excel's
   grouped sheets (rows, columns, nested, collapsed, summary rows above)
   round-trip, and after inserting and deleting lines inside and beside
-  a group zcel writes the levels Excel writes.
+  a group zcel writes the levels Excel writes.~~
+  Done 2026-12-14: the levels, collapsed marks and summary sides are in
+  the book per sheet and axis (`zcel_core/src/book/outline.rs`), read by
+  `zcel_io`'s `cells.rs` and `layout.rs` and written by its `outline.rs`
+  (the levels through the writer, the marks, the deepest levels and
+  `outlinePr` patched in; `package::merge_sheet_pr` keeps the file's
+  other outline settings). They move with inserted and deleted lines
+  (`outline::shift_lines`, undone with the layout), and a sort over
+  grouped rows moves each outermost group with its summary row, keyed by
+  that row, as Excel's does (`outline::sort_units`). One step past
+  keeping: `Book::group_lines`, `ungroup_lines`, `show_detail`,
+  `hide_detail`, `show_outline_levels`, `clear_outline`, `hide_lines`
+  (hiding by hand, which collapses a group whose last line it hides) and
+  `set_outline_summary_before`, each returning an `OutlineUndo` for
+  `undo_outline`, and `outline_groups` listing the brackets for an
+  outline bar. `groups_survive_a_load_and_save` and
+  `groups_change_as_excel_changes_them` in `zcel_io/tests/structure.rs`
+  hold it: the second runs the 189 cases Excel ran over COM
+  (`tools/oracle/windows/make-outline.ps1`: `Range.Group`, `Ungroup`,
+  `ShowDetail`, `Outline.ShowLevels`, `ClearOutline`, insert, delete,
+  hide, sort, the summary sides), saves, and compares each row's and
+  column's level, hidden state and mark with Excel's sheet, Excel's
+  refusals with zcel's, and undoes every step. Seven cases are listed
+  there as differing in marks only (`OTHER_MARKS`, and
+  `docs/limitations.md`). Excel opens zcel's saves without repair
+  (`write_files_for_excel` there, run by `resave-check.ps1`). Decided:
+  `Book::set_lines_hidden` stays the plain setter the loader, the filter
+  and undo use, and the marks are kept up by `hide_lines`.
+  Left, for 0.4-D with the outline bar: the window's Hide and Unhide
+  still call the plain setter, so they do not update the marks; no
+  command reaches the group operations yet.
 - **M** ~~Each cell's named style kept: `xfId` and the style records
   (`cellStyleXfs`, `cellStyles`) carried with each cell format, through
   copying, filling and Format Cells (which keeps the style and overrides
@@ -5233,11 +5291,39 @@ found") come back from zcel's save with nothing dropped, and
   out: reading order, the taller row of an accounting underline,
   wrapped and merged cases, printing); runs of rich text still read an
   accounting underline as a plain one (`zcel_io/src/cells.rs`).
-- **S** Data tables kept: the `t="dataTable"` formula and its inputs
+- **S** ~~Data tables kept: the `t="dataTable"` formula and its inputs
   (`r1`, `r2`, `dt2D`, `dtr`) on the block, and `calcMode="autoNoTable"`,
   written back; the block shows its cached values until 0.4-A computes
   it. Done when Excel's data-table sheet round-trips and Excel recomputes
-  the table after opening zcel's save.
+  the table after opening zcel's save.~~
+  Done 2026-12-14: each sheet holds its data tables (the results' range
+  and the row and column input cells, with Excel's deleted marks;
+  `zcel_core/src/book/data_tables.rs`), read in `zcel_io`'s `cells.rs`
+  and written onto the first result by its `data_tables.rs`; the results
+  are cells holding the file's values. `CalcSettings::tables_on_request`
+  is `autoNoTable`. A table is kept whole as Excel keeps it: rows and
+  columns are not inserted into one or partly deleted
+  (`LinesError::DataTable`), its results are not sorted
+  (`SortError::DataTable`), written over or cleared in part, a cut or a
+  shift of cells takes it whole with the row above and the column to the
+  left or is refused, and input cells are followed or marked deleted;
+  writing over all the results ends the table. The grid enforces the
+  cell rules where every step passes (`GridState::push_change`,
+  `state/data_tables.rs`), each change one undo step, and shows
+  `{=TABLE(A1,B1)}` in the formula bar. Held by
+  `data_tables_change_as_excel_changes_them` there (102 cases Excel ran
+  over COM, `tools/oracle/windows/make-data-table.ps1`; one listed as
+  differing, where Excel saved a table a row short),
+  `data_tables_survive_a_load_and_save` and
+  `automatic_except_for_data_tables_survives_a_load_and_save` in
+  `zcel_io/tests/structure.rs`, and the unit tests of both modules.
+  Excel opens zcel's saves without repair, shows the TABLE formulas and
+  recalculates the results when a value beside a table changes
+  (`tools/oracle/windows/check-data-table.ps1`). Decided: a table or an
+  input cell is not cut to another sheet (refused; what Excel does there
+  was not probed). Left: computing the tables (0.4-A), the Data Table
+  dialog, and the Calculation Options item for "automatic except for
+  data tables" (the setting is kept and written, nothing sets it).
 - **S** ~~Cell checkboxes kept: the `xfComplement` extension of a cell
   format and the feature property bag it points into. Done when Excel's
   checkbox cells come back as checkboxes.~~ Done 2026-12-14:
@@ -5251,9 +5337,24 @@ found") come back from zcel's save with nothing dropped, and
   Excel reads the cells of the saves as checkboxes
   (`Range.CellControl.Type`) and opens them cleanly. Left: the cell
   shows TRUE or FALSE, not a box, until 0.4-G, and nothing inserts one.
-- **S** An advanced filter's state kept: `_xlnm._FilterDatabase` and the
+- **S** ~~An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
-  when Excel can Clear the filter in zcel's save of its filtered sheet.
+  when Excel can Clear the filter in zcel's save of its filtered sheet.~~
+  Done 2026-12-14: a sheet without an AutoFilter keeps the list Excel
+  named `_xlnm._FilterDatabase` and whether the sheet is in filter mode
+  (`zcel_core/src/book/advanced_filter.rs`, `Book::advanced_filter`),
+  the list moving with inserted and deleted rows and columns; both are
+  written back (`package::with_advanced_filters`), also for a list that
+  was filtered and cleared. `Book::clear_advanced_filter` shows the rows
+  as Excel's Clear does, with undo. Held by
+  `an_advanced_filter_survives_a_load_and_save` in
+  `zcel_io/tests/structure.rs` over a file Excel made
+  (`tools/oracle/windows/make-advanced-filter.ps1`), whose `-Check` has
+  Excel open zcel's saves and clear the filter (`ShowAllData`), which it
+  does. Left: no command runs Clear on an advanced filter yet (0.4-C's
+  Clear), and the criteria and extract ranges (`_xlnm.Criteria`,
+  `_xlnm.Extract`) are carried as the file's text only: they stay when
+  saving into the file they came from but do not follow inserted rows.
 - **S** ~~`[DBNum1]` to `[DBNum4]` and other bracketed codes kept in
   number formats, drawn as now until 0.4-J; it is `format.rs`, so it
   goes to the number-format lane. Done when every number format of

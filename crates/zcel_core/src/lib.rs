@@ -43,6 +43,7 @@ pub use book::{
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
+pub use book::{AdvancedFilter, AdvancedFilterUndo};
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
     GroupBy, Grouping, PivotArea, PivotAreaKind, PivotAxis, PivotDim, PivotError, PivotField,
@@ -60,6 +61,8 @@ pub use book::{
     sparkline_layout, theme_palette_tints,
 };
 pub use book::{CalcSettings, ConditionalEval, RuleError};
+pub use book::{DataTable, DataTableError, DataTableInput};
+pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
     IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,

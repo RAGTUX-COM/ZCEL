@@ -4,7 +4,7 @@ use gpui::accesskit::Role;
 use gpui::{Entity, MenuItem, TestAppContext, VisualTestContext, px, size};
 use zcel_core::Book;
 
-use super::save_as::{SaveFormat, folders, formats, target};
+use super::save_as::{Question, SaveFormat, folders, formats, questions, target};
 use super::*;
 use crate::workbook::a11y_shell::{Access as Seen, seen};
 use crate::workbook::key_bindings;
@@ -345,7 +345,9 @@ fn save_as_names_the_file_and_offers_the_types(cx: &mut TestAppContext) {
     wb.update_in(vcx, |wb, window, cx| wb.save_from_backstage(window, cx));
     vcx.run_until_parked();
     assert_eq!(page(&wb, vcx), Some(Item::SaveAs));
-    assert!(wb.read_with(vcx, |wb, _| wb.backstage.save.error.is_some()));
+    let error = wb.read_with(vcx, |wb, _| wb.backstage.save.error.clone().unwrap());
+    // The message is there for a screen reader, not only on the screen.
+    assert_eq!(find(Role::Alert, &error).role, Role::Alert);
 }
 
 #[gpui::test]
@@ -430,4 +432,121 @@ fn info_says_whether_the_sheet_is_protected(cx: &mut TestAppContext) {
     });
     show(&wb, vcx, Item::Info);
     assert_eq!(find(Role::Button, "Unprotect Sheet…").role, Role::Button);
+}
+
+#[test]
+fn save_asks_before_it_leaves_macros_behind_or_replaces_a_file() {
+    use Question::{DropMacros, Replace};
+    assert_eq!(questions(false, SaveFormat::Xlsx, false), []);
+    assert_eq!(questions(false, SaveFormat::Xlsx, true), [Replace]);
+    // A workbook with macros keeps them only as a macro-enabled one.
+    for format in [
+        SaveFormat::Xlsx,
+        SaveFormat::CsvUtf8,
+        SaveFormat::Csv,
+        SaveFormat::Tsv,
+    ] {
+        assert_eq!(questions(true, format, false), [DropMacros]);
+        assert_eq!(questions(true, format, true), [DropMacros, Replace]);
+    }
+    assert_eq!(questions(true, SaveFormat::Xlsm, true), [Replace]);
+    // A PDF is the pages; the workbook keeps its macros.
+    assert_eq!(questions(true, SaveFormat::Pdf, false), []);
+}
+
+#[test]
+fn a_file_is_the_same_whatever_its_path_looks_like() {
+    let dir = std::env::temp_dir().join(format!("zcel-same-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Book.xlsx");
+    std::fs::write(&file, b"x").unwrap();
+    let canonical = std::fs::canonicalize(&file).unwrap();
+    assert!(same_file(&file, &canonical));
+    assert!(same_file(&file, &dir.join(".").join("Book.xlsx")));
+    if cfg!(windows) {
+        assert!(same_file(&file, &dir.join("BOOK.XLSX")));
+    }
+    assert!(!same_file(&file, &dir.join("Other.xlsx")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn a_recent_file_open_in_another_window_is_not_opened_again(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("zcel-recent-open-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Open.xlsx");
+    std::fs::write(&file, b"x").unwrap();
+    let (wb, vcx) = open(cx);
+    // Another window has the file.
+    let other = vcx.update(|_, cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| Workbook::new(Book::new(), Some(file.clone()), None, cx))
+        })
+        .unwrap()
+    });
+    vcx.run_until_parked();
+    let windows = vcx.update(|_, cx| cx.windows().len());
+    let canonical = std::fs::canonicalize(&file).unwrap();
+    wb.update_in(vcx, |wb, window, cx| wb.open_recent(canonical, window, cx));
+    vcx.run_until_parked();
+    assert_eq!(vcx.update(|_, cx| cx.windows().len()), windows);
+    // This window did not start reading it either.
+    assert!(wb.read_with(vcx, |wb, _| wb.loading.is_none() && wb.path.is_none()));
+    let _ = other;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn the_view_keeps_the_keyboard_from_the_grid_behind_it(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    show(&wb, vcx, Item::SaveAs);
+    // A button of the title bar gives the grid the focus before its
+    // command runs.
+    wb.update_in(vcx, |wb, window, cx| {
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(wb.update_in(vcx, |wb, window, _| wb.backstage.focus.is_focused(window)));
+    // Escape is the view's again.
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), None);
+}
+
+#[gpui::test]
+fn the_view_stays_under_a_dialog_it_opened(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    wb.update_in(vcx, |wb, _, cx| {
+        wb.apply(cx, |s| {
+            s.type_text("x");
+            s.commit();
+        });
+    });
+    show(&wb, vcx, Item::Print);
+    wb.update_in(vcx, |wb, window, cx| wb.open_page_setup(window, cx));
+    vcx.run_until_parked();
+    // A screen reader can press Back under the dialog; the dialog is
+    // answered first and keeps the keyboard.
+    wb.update_in(vcx, |wb, window, cx| wb.close_backstage(window, cx));
+    vcx.run_until_parked();
+    assert_eq!(page(&wb, vcx), Some(Item::Print));
+    assert!(wb.update_in(vcx, |wb, window, _| wb.print_ui.focus.is_focused(window)));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), Some(Item::Print));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), None);
+}
+
+#[gpui::test]
+fn f12_is_save_as(cx: &mut TestAppContext) {
+    let (_, vcx) = open(cx);
+    let keys: Vec<String> = vcx.update(|window, _| {
+        window
+            .bindings_for_action(&crate::workbook::SaveAs)
+            .iter()
+            .flat_map(|b| b.keystrokes().iter().map(|k| k.key().to_owned()))
+            .collect()
+    });
+    assert!(keys.iter().any(|k| k == "f12"), "{keys:?}");
 }

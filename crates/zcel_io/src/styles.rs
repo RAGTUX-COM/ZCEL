@@ -1172,10 +1172,10 @@ impl Marks {
     /// The saved `package` with each marked format in its named style,
     /// where the package has a style of that name, and filled with its
     /// gradient, and with the part cell checkboxes need when the package
-    /// has checkboxes and not the part. Run on the finished package: the
-    /// named styles are those of `original`, the file a book is saved
-    /// into, if it is saved into one.
-    pub(crate) fn apply(&self, package: &[u8], original: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+    /// has checkboxes and not the part. Run on the finished package,
+    /// whose named styles are those of the file a book is saved into, if
+    /// it is saved into one (`package::merge` carries them over).
+    pub(crate) fn apply(&self, package: &[u8]) -> Result<Vec<u8>, Error> {
         let zip_error = |e: zip::result::ZipError| Error::Xlsx(e.to_string());
         let mut zip = zip::ZipArchive::new(Cursor::new(package)).map_err(zip_error)?;
         let mut text = |name: &str| -> Option<String> {
@@ -1188,17 +1188,7 @@ impl Marks {
         };
         let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
         let mut added = Vec::new();
-        // The named styles' own number formats first: the marked formats
-        // are compared with their styles.
-        let original_styles = original.and_then(|bytes| {
-            let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
-            let mut out = String::new();
-            std::io::Read::read_to_string(&mut zip.by_name(STYLES_PART).ok()?, &mut out).ok()?;
-            Some(out)
-        });
-        let mut finished = original_styles
-            .and_then(|original| with_style_formats(&styles, &original))
-            .unwrap_or_else(|| styles.clone());
+        let mut finished = styles.clone();
         if !self.marks.is_empty() {
             let theme = text(crate::package::THEME);
             if let Some(marked) = with_marks(&finished, theme.as_deref(), &self.marks) {
@@ -1258,94 +1248,6 @@ const STYLES_ORDER: &[&str] = &[
     "colors",
     "extLst",
 ];
-
-/// `styles`, a stylesheet saved into the file whose stylesheet is
-/// `original`, with each named style's number format the one the file
-/// gave it; `None` when nothing needs changing. The named styles'
-/// formats are carried into a save as written, with the id of their
-/// number format, while the saved stylesheet numbers the cells' custom
-/// formats anew: an id the style names may be another format's there.
-fn with_style_formats(styles: &str, original: &str) -> Option<String> {
-    let (doc, orig) = (Doc::parse(styles)?, Doc::parse(original)?);
-    let list = |doc: &Doc, name: &str| -> Vec<String> {
-        doc.child(name)
-            .map(|c| children(&c.xml).into_iter().map(|k| k.xml).collect())
-            .unwrap_or_default()
-    };
-    let (mut xfs, orig_xfs) = (list(&doc, "cellStyleXfs"), list(&orig, "cellStyleXfs"));
-    // Only a file with styles besides Normal has its own carried over.
-    if xfs.len() != orig_xfs.len() || xfs.len() <= 1 {
-        return None;
-    }
-    let (mut fmts, orig_fmts) = (list(&doc, "numFmts"), list(&orig, "numFmts"));
-    let id_of = |xml: &str| Tag::parse(xml)?.get("numFmtId")?.parse::<u32>().ok();
-    let code_of = |xml: &str| Tag::parse(xml)?.get("formatCode");
-    let code_in = |fmts: &[String], id: u32| {
-        fmts.iter()
-            .find(|f| id_of(f) == Some(id))
-            .and_then(|f| code_of(f))
-    };
-    let mut changed = false;
-    for (xf, orig_xf) in xfs.iter_mut().zip(&orig_xfs) {
-        // Ids below 164 are built in, and mean the same everywhere.
-        let Some(id) = id_of(orig_xf).filter(|id| *id >= 164) else {
-            continue;
-        };
-        let Some(want) = code_in(&orig_fmts, id) else {
-            continue;
-        };
-        if id_of(xf).and_then(|id| code_in(&fmts, id)).as_ref() == Some(&want) {
-            continue;
-        }
-        let same = fmts
-            .iter()
-            .find(|f| code_of(f).as_ref() == Some(&want))
-            .and_then(|f| id_of(f));
-        let new = same.unwrap_or_else(|| {
-            let new = fmts
-                .iter()
-                .filter_map(|f| id_of(f))
-                .max()
-                .map_or(164, |most| (most + 1).max(164));
-            let mut tag = Tag {
-                name: "numFmt".to_owned(),
-                attrs: Vec::new(),
-            };
-            tag.set("numFmtId", new.to_string());
-            // Attributes are held as written.
-            let escaped = want
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-                .replace('"', "&quot;");
-            tag.set("formatCode", escaped);
-            fmts.push(tag.to_xml(""));
-            new
-        });
-        let Some((mut tag, inner)) = split_element(xf) else {
-            continue;
-        };
-        tag.set("numFmtId", new.to_string());
-        *xf = tag.to_xml(inner);
-        changed = true;
-    }
-    if !changed {
-        return None;
-    }
-    let wrap = |name: &str, items: &[String]| {
-        vec![format!(
-            "<{name} count=\"{}\">{}</{name}>",
-            items.len(),
-            items.concat()
-        )]
-    };
-    let mut replace: std::collections::BTreeMap<&str, Vec<String>> =
-        std::collections::BTreeMap::new();
-    replace.insert("numFmts", wrap("numFmts", &fmts));
-    replace.insert("cellStyleXfs", wrap("cellStyleXfs", &xfs));
-    let body = crate::package::merge_children(&doc.children, &replace, STYLES_ORDER);
-    Some(format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat())))
-}
 
 /// The index of the mark a font carries, if it carries one.
 fn mark_of(font: &str) -> Option<usize> {
@@ -1986,34 +1888,6 @@ mod tests {
         assert_eq!(
             with_marks(&plain, None, &marks).as_deref(),
             Some(plain.as_str())
-        );
-    }
-
-    #[test]
-    fn a_named_style_keeps_its_number_format_when_ids_are_numbered_anew() {
-        let original = r#"<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0&quot; kg&quot;"/></numFmts><cellStyleXfs count="3"><xf numFmtId="0" fontId="0"/><xf numFmtId="164" fontId="0"/><xf numFmtId="165" fontId="0"/></cellStyleXfs></styleSheet>"#;
-        // The save numbered a cell's format 164 and has 0.000 as 165.
-        let saved = r#"<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/></numFmts><fonts count="1"><font/></fonts><cellStyleXfs count="3"><xf numFmtId="0" fontId="0"/><xf numFmtId="164" fontId="0"/><xf numFmtId="165" fontId="0"/></cellStyleXfs></styleSheet>"#;
-        let out = with_style_formats(saved, original).unwrap();
-        assert!(
-            out.contains(r#"<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/><numFmt numFmtId="166" formatCode="0&quot; kg&quot;"/></numFmts>"#),
-            "{out}"
-        );
-        assert!(
-            out.contains(r#"<cellStyleXfs count="3"><xf numFmtId="0" fontId="0"/><xf numFmtId="165" fontId="0"/><xf numFmtId="166" fontId="0"/></cellStyleXfs>"#),
-            "{out}"
-        );
-        // Right already, or not the file's styles: left alone.
-        assert_eq!(with_style_formats(&out, original), None);
-        assert_eq!(with_style_formats(original, original), None);
-        let fewer = saved.replace(r#"<xf numFmtId="165" fontId="0"/>"#, "");
-        assert_eq!(with_style_formats(&fewer, original), None);
-        // A save with no custom format of its own gets the list.
-        let none = r#"<styleSheet><fonts count="1"><font/></fonts><cellStyleXfs count="3"><xf numFmtId="0" fontId="0"/><xf numFmtId="164" fontId="0"/><xf numFmtId="165" fontId="0"/></cellStyleXfs></styleSheet>"#;
-        let out = with_style_formats(none, original).unwrap();
-        assert!(
-            out.starts_with(r#"<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0&quot; kg&quot;"/></numFmts><fonts"#),
-            "{out}"
         );
     }
 

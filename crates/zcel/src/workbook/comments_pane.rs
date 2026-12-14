@@ -167,7 +167,12 @@ impl Workbook {
             false,
             current,
             cx,
-            move |this, _, cx| this.enter_reply(cell, cx),
+            // Tab, or a screen reader's SetFocus, which moves only the
+            // ring: the keyboard comes into the pane with it.
+            move |this, window, cx| {
+                window.focus(&this.task_panes.focus, cx);
+                this.enter_reply(cell, cx);
+            },
         );
         controls::text_field(el, active, false)
             .h(px(REPLY_H))

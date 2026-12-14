@@ -12,11 +12,13 @@ mod cells;
 mod charts;
 mod compare;
 mod conditional;
+mod data_tables;
 pub mod delimited;
 mod layout;
 mod merges;
 mod metadata;
 mod names;
+mod outline;
 mod package;
 mod panes;
 mod pdf;
@@ -361,7 +363,7 @@ pub fn save_with(
                 None => generated,
             };
             // Named styles and gradient fills, which the writer cannot say.
-            let package = marks.apply(&package, original.as_deref())?;
+            let package = marks.apply(&package)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
             package::pivots::apply(package, book)?
         }
@@ -814,12 +816,15 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
             book.set_file_sheet_id(sheet, Some(id));
         }
     }
-    define_names(
-        &mut book,
-        names::read_defined_names(&archive).unwrap_or_default(),
-        &sheet_named,
-        &mut report,
-    );
+    let defined = names::read_defined_names(&archive).unwrap_or_default();
+    // The list each sheet's filter ran over: an advanced filter's, where
+    // the sheet turns out to have no AutoFilter.
+    let filter_databases: HashMap<String, zcel_core::CellRange> = defined
+        .iter()
+        .filter(|d| d.name == package::FILTER_DATABASE)
+        .filter_map(|d| Some((d.sheet.clone()?, package::name_range(&d.formula)?)))
+        .collect();
+    define_names(&mut book, defined, &sheet_named, &mut report);
 
     // Tables, for structured references, and other workbooks' cached
     // cells, for external references; formulas number the books, zcel
@@ -1076,7 +1081,31 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 for &col in &layout.hidden_cols {
                     book.set_col_hidden(sheet, col, true);
                 }
+                book.set_data_tables(sheet, layout.data_tables.clone());
+                book.load_outline(
+                    sheet,
+                    zcel_core::Axis::Rows,
+                    layout.row_levels.iter().copied(),
+                    layout.collapsed_rows.iter().copied(),
+                    layout.summary_above,
+                );
+                book.load_outline(
+                    sheet,
+                    zcel_core::Axis::Cols,
+                    layout.col_levels.iter().copied(),
+                    layout.collapsed_cols.iter().copied(),
+                    layout.summary_left,
+                );
                 book.set_auto_filter(sheet, layout.auto_filter.clone());
+                if layout.auto_filter.is_none()
+                    && let Some(&range) = filter_databases.get(name)
+                {
+                    let filter = zcel_core::AdvancedFilter {
+                        range,
+                        active: layout.filter_mode,
+                    };
+                    book.set_advanced_filter(sheet, Some(filter));
+                }
                 report.not_understood(NotUnderstood::Filters, Some(name), layout.skipped_filters);
                 for (at, style) in &layout.styles {
                     book.set_cell_style(sheet, *at, Some(*style));
@@ -1345,6 +1374,12 @@ fn write_xlsx(
     // Package entries of the sheets with shared formulas, and those
     // formulas; see `shared_formulas`.
     let mut shared_sheets: Vec<(String, Vec<shared_formulas::Run>)> = Vec::new();
+    // Package entries of the sheets with groups, and what of them the
+    // writer does not write; see `outline`.
+    let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
+    // Package entries of the sheets with data tables, which are declared
+    // on their first cells once the writer has written those.
+    let mut data_table_sheets: Vec<(String, Vec<zcel_core::DataTable>)> = Vec::new();
     let threads = package::threads::Plan::new(book, keep_notes);
     for (index, sheet) in book.sheet_ids().into_iter().enumerate() {
         let worksheet = workbook.add_worksheet();
@@ -1444,6 +1479,16 @@ fn write_xlsx(
         }
 
         write_filter(book, sheet, worksheet)?;
+        outline::write_groups(book, sheet, worksheet)?;
+        if let Some(marks) = outline::Collapsed::of(book, sheet) {
+            collapsed_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), marks));
+        }
+        if !book.data_tables(sheet).is_empty() {
+            data_table_sheets.push((
+                format!("xl/worksheets/sheet{}.xml", index + 1),
+                book.data_tables(sheet).to_vec(),
+            ));
+        }
         validation::write(book, sheet, worksheet)?;
         conditional::write_conditional_formats(book, sheet, worksheet)?;
         let frozen = book.frozen(sheet);
@@ -1596,6 +1641,19 @@ fn write_xlsx(
         .map(|&s| book.auto_filter(s))
         .collect();
     let bytes = package::with_filters(&bytes, &filters)?;
+    let advanced: Vec<package::AdvancedFilterEntry> = book
+        .sheet_ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &s)| {
+            Some(package::AdvancedFilterEntry {
+                index,
+                sheet: formula::quote_sheet_name(book.sheet_name(s)),
+                filter: book.advanced_filter(s)?,
+            })
+        })
+        .collect();
+    let bytes = package::with_advanced_filters(&bytes, &advanced)?;
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
@@ -1627,12 +1685,30 @@ fn write_xlsx(
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, d)| *d);
+        let marks = collapsed_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, m)| m);
+        let tables = data_table_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, t)| t);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
-            None if shows || col_default.is_some() => xml.to_owned(),
+            None if shows || col_default.is_some() || marks.is_some() || tables.is_some() => {
+                xml.to_owned()
+            }
             None => return None,
         };
+        let xml = match tables {
+            Some(tables) => data_tables::write(&xml, tables),
+            None => xml,
+        };
         let xml = if shows { with_show_formulas(&xml) } else { xml };
+        let xml = match marks {
+            Some(marks) => marks.write(&xml),
+            None => xml,
+        };
         Some(match col_default {
             Some(width) => with_default_col_width(&xml, width),
             None => xml,

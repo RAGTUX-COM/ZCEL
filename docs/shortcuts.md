@@ -65,6 +65,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Previous pane | <kbd>Shift</kbd>+<kbd>F6</kbd> |
 | Expand formula bar | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> |
 | Show list choices | <kbd>Alt</kbd>+<kbd>↓</kbd> |
+| Focus name box | <kbd>Alt</kbd>+<kbd>F3</kbd> |
 | Focus ribbon | <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
 ## zcel
@@ -80,7 +81,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | New | <kbd>Ctrl</kbd>+<kbd>N</kbd> |
 | Open | <kbd>Ctrl</kbd>+<kbd>O</kbd> |
 | Save | <kbd>Ctrl</kbd>+<kbd>S</kbd> |
-| Save As | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |
+| Save As | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, <kbd>F12</kbd> |
 | Close | <kbd>Ctrl</kbd>+<kbd>W</kbd> |
 | Print | <kbd>Ctrl</kbd>+<kbd>P</kbd> |
 

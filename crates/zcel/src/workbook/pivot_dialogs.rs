@@ -5,13 +5,17 @@
 //! Insert Calculated Item (each adding one, or changing or deleting one
 //! there is).
 
-use gpui::{Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px,
+};
 use zcel_core::{
     Aggregate, BaseItem, CellValue, DateUnit, FieldKind, Grouping, ShowAs, TextBuffer,
 };
 
+use super::dialog_field::{column, row};
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog, widgets};
+use crate::workbook::tokens;
 
 actions!(
     zcel,
@@ -25,6 +29,14 @@ actions!(
 );
 
 const DIALOG_W: f32 = 720.;
+/// Excel's Value Field Settings is 357 wide: its list of functions 222
+/// wide and 88 high, Show values as 325 wide over two lists of 158.
+const VALUE_W: f32 = 357.;
+const FUNCTIONS_W: f32 = 222.;
+const VALUE_LIST_H: f32 = 88.;
+const SHOW_AS_W: f32 = 325.;
+/// The page under Value Field Settings' two tabs, as high as Excel's.
+const VALUE_PAGE_H: f32 = 175.;
 
 /// What a dialog's OK button does.
 type Press = fn(&mut Workbook, &mut Window, &mut Context<Workbook>);
@@ -39,6 +51,8 @@ pub(super) struct ValueDialog {
     show_as: ShowAs,
     base_field: usize,
     base_item: BaseItem,
+    /// On the Show Values As tab.
+    showing: bool,
     error: Option<String>,
 }
 
@@ -236,6 +250,17 @@ fn grouping_of(d: &GroupDialog) -> Result<Grouping, String> {
 
 /// A field name as a calculated field's formula writes it: quoted when
 /// it is not a plain name.
+/// A label with a rule to its right, heading a page of a dialog as
+/// Excel's do.
+fn ruled(label: Div) -> Div {
+    div().flex().items_center().gap_2().child(label).child(
+        div()
+            .flex_1()
+            .h(px(tokens::STROKE_THIN))
+            .bg(colors::stroke1()),
+    )
+}
+
 fn formula_name(name: &str) -> String {
     let plain = name.chars().all(|c| c.is_alphanumeric() || c == '_')
         && name.chars().next().is_some_and(|c| !c.is_ascii_digit());
@@ -292,6 +317,7 @@ impl Workbook {
             show_as: first.show_as,
             base_field: first.base_field,
             base_item: first.base_item,
+            showing: false,
             error: None,
         });
         window.focus(&self.pivots.focus, cx);
@@ -729,7 +755,12 @@ impl Workbook {
             dialog::default_button(if named { "Modify" } else { "OK" }, cx, ok),
             dialog::button("Cancel", cx, Self::close_field_dialogs),
         ]));
-        let panel = dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window, cx)
+        let width = if self.pivots.fields.value.is_some() {
+            VALUE_W
+        } else {
+            DIALOG_W
+        };
+        let panel = dialog::panel(title.clone(), width, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.pivots.focus)
             .child(body)
@@ -760,117 +791,187 @@ impl Workbook {
         )
     }
 
+    /// Excel's Value Field Settings: the field's Source Name, the tabs
+    /// Summarize Values By, with the list of functions, and Show Values
+    /// As, with the calculation over the lists of its base field and base
+    /// item. A PivotTable of several value fields has a box that says
+    /// which one the dialog is on, where Excel opens on the one selected.
     fn value_body(&self, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.pivots.fields.value.as_ref()?;
         let pivot = self.state.book.pivot_tables().get(d.index)?;
-        let line = |label: &'static str| div().w(px(110.)).flex_none().child(label);
-        let row = |label: &'static str, items: Vec<Stateful<Div>>| {
-            div()
-                .flex()
-                .flex_wrap()
+        let data = pivot.data.get(d.data)?;
+        let source = pivot
+            .fields
+            .get(data.field)
+            .map_or_else(|| data.name.clone(), |f| f.name.clone());
+        let line = |label: Div, value: AnyElement| {
+            row()
                 .items_center()
-                .gap_1()
-                .child(line(label))
-                .child(dialog::group(label, items).flex_1().flex_wrap())
+                .child(label.w(px(80.)).flex_none())
+                .child(value)
         };
-        let values: Vec<Stateful<Div>> = pivot
-            .data
-            .iter()
-            .enumerate()
-            .map(|(i, data)| {
-                let pick = (data.function, data.show_as, data.base_field, data.base_item);
-                dialog::choice(data.name.clone(), i == d.data, cx, move |this, _, cx| {
+        let mut head = column().gap_1().child(line(
+            div().child("Source Name:"),
+            div().child(SharedString::from(source)).into_any_element(),
+        ));
+        if pivot.data.len() > 1 {
+            let names: Vec<SharedString> =
+                pivot.data.iter().map(|f| f.name.clone().into()).collect();
+            let picks: Vec<_> = pivot
+                .data
+                .iter()
+                .map(|f| (f.function, f.show_as, f.base_field, f.base_item))
+                .collect();
+            let label = dialog::label("&Value field:");
+            let which = widgets::combo(
+                "Value field",
+                &names,
+                Some(d.data),
+                &[],
+                VALUE_W - 80. - 2. * tokens::SPACE_12,
+                cx,
+                move |this, at, _, cx| {
+                    let Some(pick) = picks.get(at).copied() else {
+                        return;
+                    };
                     this.edit_value(cx, |d| {
-                        d.data = i;
+                        d.data = at;
                         (d.function, d.show_as, d.base_field, d.base_item) = pick;
                     });
+                },
+            );
+            head = head.child(line(label, which.into_any_element()));
+        }
+        let tabs =
+            [("Summarize Values By", false), ("Show Values As", true)].map(|(name, show)| {
+                widgets::tab(name, d.showing == show, cx, move |this, _, cx| {
+                    this.edit_value(cx, |d| d.showing = show);
                 })
-            })
-            .collect();
-        let functions: Vec<Stateful<Div>> = Aggregate::ALL
-            .into_iter()
-            .map(|a| {
+            });
+        let strip = widgets::tabs("Value Field Settings", tabs);
+        let page = if d.showing {
+            self.value_show_page(d, pivot, cx)
+        } else {
+            let label = dialog::label("&Summarize value field by");
+            let rows = Aggregate::ALL.into_iter().enumerate().map(|(i, a)| {
                 // Excel's name for it here; "Count" twice would be two
-                // controls of one name, and one accessibility node.
-                let label = if a == Aggregate::CountNumbers {
+                // rows of one name.
+                let name = if a == Aggregate::CountNumbers {
                     "Count Numbers"
                 } else {
                     a.label()
                 };
-                dialog::choice(label, d.function == a, cx, move |this, _, cx| {
+                let chosen = d.function == a;
+                widgets::row(i, name, chosen, chosen, cx, move |this, _, cx| {
                     this.edit_value(cx, |d| d.function = a);
                 })
-            })
-            .collect();
-        let shows: Vec<Stateful<Div>> = ShowAs::ALL
-            .into_iter()
-            .map(|s| {
-                dialog::choice(s.label(), d.show_as == s, cx, move |this, _, cx| {
-                    this.edit_value(cx, |d| d.show_as = s);
-                })
-            })
-            .collect();
-        let mut body = div()
-            .mt_2()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(row("Value field", values))
-            .child(row("Summarize by", functions))
-            .child(row("Show values as", shows));
-        if d.show_as.needs_field() {
-            let bases: Vec<Stateful<Div>> = pivot
+            });
+            let list = widgets::list_box("Summarize value field by", VALUE_LIST_H)
+                .w(px(FUNCTIONS_W))
+                .children(rows);
+            column()
+                .gap_1()
+                .child(ruled(label))
+                .child(
+                    "Choose the type of calculation that you want to use to summarize data \
+                     from the selected field",
+                )
+                .child(list)
+        };
+        Some(
+            column().gap_2().child(head).child(
+                column()
+                    .child(strip)
+                    .child(widgets::page().h(px(VALUE_PAGE_H)).p_2p5().child(page)),
+            ),
+        )
+    }
+
+    /// The Show Values As tab: the calculation, and the base field and
+    /// base item of those that compare with one, dimmed for the rest as
+    /// in Excel.
+    fn value_show_page(
+        &self,
+        d: &ValueDialog,
+        pivot: &zcel_core::PivotTable,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let label = dialog::label("Show values &as");
+        let shows: Vec<SharedString> = ShowAs::ALL.into_iter().map(|s| s.label().into()).collect();
+        let show = widgets::combo(
+            "Show values as",
+            &shows,
+            ShowAs::ALL.iter().position(|s| *s == d.show_as),
+            &[],
+            SHOW_AS_W,
+            cx,
+            |this, at, _, cx| this.edit_value(cx, |d| d.show_as = ShowAs::ALL[at]),
+        );
+        let half = (SHOW_AS_W - tokens::SPACE_8) / 2.;
+        let (needs_field, needs_item) = (d.show_as.needs_field(), d.show_as.needs_item());
+        let field_label = if needs_field {
+            dialog::label("Base &field:")
+        } else {
+            widgets::disabled_label("Base &field:")
+        };
+        let mut fields = widgets::list_box("Base field", VALUE_LIST_H).w(px(half));
+        if needs_field {
+            let rows = pivot
                 .fields
                 .iter()
                 .enumerate()
                 .filter(|(_, f)| f.formula.is_none())
                 .map(|(i, f)| {
-                    dialog::choice(f.name.clone(), d.base_field == i, cx, move |this, _, cx| {
+                    let chosen = d.base_field == i;
+                    widgets::row(i, f.name.clone(), chosen, chosen, cx, move |this, _, cx| {
                         this.edit_value(cx, |d| {
                             d.base_field = i;
                             d.base_item = BaseItem::Previous;
                         });
                     })
-                })
-                .collect();
-            body = body.child(row("Base field", bases));
+                });
+            fields = fields.children(rows);
         }
-        if d.show_as.needs_item() {
-            let mut items = vec![
-                dialog::choice(
-                    "(previous)",
-                    d.base_item == BaseItem::Previous,
-                    cx,
-                    |this, _, cx| this.edit_value(cx, |d| d.base_item = BaseItem::Previous),
-                ),
-                dialog::choice(
-                    "(next)",
-                    d.base_item == BaseItem::Next,
-                    cx,
-                    |this, _, cx| this.edit_value(cx, |d| d.base_item = BaseItem::Next),
-                ),
-            ];
+        let item_label = if needs_item {
+            dialog::label("Base &item:")
+        } else {
+            widgets::disabled_label("Base &item:")
+        };
+        let mut items = widgets::list_box("Base item", VALUE_LIST_H).w(px(half));
+        if needs_item {
             // A base item is named by its place among the field's items
             // as the cache lists them.
-            let base = pivot.fields.get(d.base_field);
-            let listed = base.map_or_else(Vec::new, |f| {
+            let listed = pivot.fields.get(d.base_field).map_or_else(Vec::new, |f| {
                 if f.cache_items.is_empty() {
                     f.items.clone()
                 } else {
                     f.cache_items.clone()
                 }
             });
-            for (n, item) in listed.into_iter().enumerate().take(40) {
-                items.push(dialog::choice(
-                    item,
-                    d.base_item == BaseItem::Item(n),
-                    cx,
-                    move |this, _, cx| this.edit_value(cx, |d| d.base_item = BaseItem::Item(n)),
-                ));
-            }
-            body = body.child(row("Base item", items));
+            let named = listed
+                .into_iter()
+                .enumerate()
+                .map(|(n, item)| (SharedString::from(item), BaseItem::Item(n)));
+            let all = [
+                (SharedString::from("(previous)"), BaseItem::Previous),
+                (SharedString::from("(next)"), BaseItem::Next),
+            ]
+            .into_iter()
+            .chain(named);
+            let rows = all.enumerate().map(|(i, (name, item))| {
+                let chosen = d.base_item == item;
+                widgets::row(i, name, chosen, chosen, cx, move |this, _, cx| {
+                    this.edit_value(cx, |d| d.base_item = item);
+                })
+            });
+            items = items.children(rows);
         }
-        Some(body)
+        column().gap_1().child(ruled(label)).child(show).child(
+            row()
+                .gap_2()
+                .child(column().gap_1().child(field_label).child(fields))
+                .child(column().gap_1().child(item_label).child(items)),
+        )
     }
 
     fn group_body(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
@@ -1089,6 +1190,8 @@ impl Workbook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workbook::a11y_shell::seen;
+    use gpui::accesskit::Role;
     use gpui::{Entity, TestAppContext, VisualTestContext};
     use zcel_core::{Book, CellRef};
 
@@ -1127,6 +1230,68 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[gpui::test]
+    fn value_field_settings_is_excels_two_tabs_of_lists(cx: &mut TestAppContext) {
+        let (wb, vcx) = open_sales(cx);
+        wb.update_in(vcx, |wb, window, cx| wb.open_value_settings(window, cx));
+        vcx.run_until_parked();
+        let of = |role: Role, name: &str| {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        of(Role::Dialog, "Value Field Settings");
+        assert_eq!(of(Role::Tab, "Summarize Values By").selected, Some(true));
+        let list = of(Role::ListBox, "Summarize value field by");
+        assert_eq!(list.shortcut.as_deref(), None);
+        let function = wb.read_with(vcx, |wb, _| {
+            wb.pivots.fields.value.as_ref().unwrap().function
+        });
+        assert_eq!(
+            of(Role::ListBoxOption, function.label()).selected,
+            Some(true)
+        );
+        of(Role::ListBoxOption, "Count Numbers");
+        // Alt+S goes to the list, where Down chooses the next function.
+        vcx.simulate_keystrokes("alt-s down");
+        vcx.run_until_parked();
+        let next = wb.read_with(vcx, |wb, _| {
+            wb.pivots.fields.value.as_ref().unwrap().function
+        });
+        assert_ne!(next, function);
+        // Show Values As: a combo box over the two lists, which wait for
+        // a calculation that compares.
+        wb.update_in(vcx, |wb, _, cx| wb.edit_value(cx, |d| d.showing = true));
+        vcx.run_until_parked();
+        assert_eq!(of(Role::Tab, "Show Values As").selected, Some(true));
+        let show = of(Role::ComboBox, "Show values as");
+        assert_eq!(show.value.as_deref(), Some(ShowAs::Normal.label()));
+        assert_eq!(show.shortcut.as_deref(), Some("Alt+A"));
+        of(Role::ListBox, "Base field");
+        of(Role::ListBox, "Base item");
+        assert!(
+            !seen::last_frame()
+                .iter()
+                .any(|a| a.role == Role::ListBoxOption),
+            "no base to choose for No Calculation"
+        );
+        wb.update_in(vcx, |wb, _, cx| {
+            wb.edit_value(cx, |d| d.show_as = ShowAs::Difference);
+        });
+        vcx.run_until_parked();
+        of(Role::ListBoxOption, "(previous)");
+        // OK sets the function chosen, in one step.
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let set = wb.read_with(vcx, |wb, _| {
+            assert!(wb.pivots.fields.value.is_none());
+            let data = &wb.state.book.pivot_tables()[0].data[0];
+            (data.function, data.show_as)
+        });
+        assert_eq!(set, (next, ShowAs::Difference));
     }
 
     #[gpui::test]
@@ -1238,7 +1403,7 @@ mod tests {
 
         // In the Name Box too, the grid on a label of the table.
         wb.update(vcx, |wb, _| wb.state.select(at("A5"), false));
-        vcx.simulate_keystrokes("f5");
+        wb.update_in(vcx, |wb, window, cx| wb.open_name_box(window, cx));
         vcx.simulate_input("ab cd");
         vcx.simulate_keystrokes("home");
         let open = vcx.update(|_, cx| wb.read(cx).name_box.as_ref().map(|b| b.text().to_owned()));
