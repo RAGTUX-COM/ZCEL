@@ -379,7 +379,8 @@ fn spectrum_picture(hsl: [u8; 3]) -> Canvas<()> {
             ] {
                 let at = point(x + px(dx), y + px(dy));
                 let arm = Bounds::new(at, gpui::size(px(w), px(h))).intersect(&bounds);
-                window.paint_quad(gpui::fill(arm, gpui::white()));
+                let white = gpui::rgb(from_hsl([0, 0, 255]));
+                window.paint_quad(gpui::fill(arm, white));
             }
         },
     )

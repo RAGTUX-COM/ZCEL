@@ -290,9 +290,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   end a line, which is not always where Excel's do, and Excel's fitted rows sometimes keep a
   blank line that zcel's do not. Fitted rows come out up to about 4%
   taller than Excel's.
-- **Text drawing.** Rotated text is kept but drawn level. Justified and
-  distributed text is not spread to both edges. A double underline is drawn
-  as one thick line. Show Formulas does not widen columns. A reading
+- **Text drawing.** Rotated text is kept but drawn level. An underline of
+  justified or distributed text stops between the words it spreads, and
+  text distributed from the top of a cell to its bottom is drawn as
+  centred. A plain double underline is drawn as one thick line under
+  wrapped, shrunk or merged text, text in runs and text that runs over the
+  next cell. Show Formulas does not widen columns. A reading
   order (right-to-left or left-to-right) is kept but not drawn: text
   runs as its characters say. An accounting underline is drawn low and
   across the cell only under one line of plain text or a number; under
@@ -306,8 +309,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   pixel wide, at most 128 of them.
 - **Table headers.** Header text is not kept clear of the filter buttons,
   so right-aligned or long headers run under them.
-- **Formatting gaps.** No menu sets pattern fills or diagonal borders, and
-  the Format Cells dialog has neither. There is no UI to apply named
+- **Formatting gaps.** Pattern fills are painted in one colour, the
+  pattern's blended into the fill's, on screen and on paper. There is no UI to apply named
   cell styles or to edit custom fill-series lists. The Row Height and
   Column Width dialogs work in the 96 dpi pixels of the book's font
   whatever the screen: Excel rounds to its screen's pixels, so on a
@@ -651,18 +654,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   `ZCEL_REDUCE_MOTION=1` turns animation off on every system.
 
 - Format Cells shows these of Excel's controls disabled, as zcel has
-  not what they set: Fill and Center Across Selection (horizontal),
-  Justify and Distributed (vertical), Justify distributed, Text
-  direction, Single and Double Accounting underlines, Superscript and
-  Subscript for a whole cell (they work on characters while a cell is
-  edited), the Inside preset and the Horizontal and Vertical inner
-  borders, Fill Effects, the Locale of dates and times, and Delete of a
-  custom format. The orientation has no dial: degrees are typed or
-  stepped. Where Excel opens More Colors the pages have a hex field.
-  The Font and Size lists have no box to type in, so a size outside the
-  list is set from the toolbar. The line style and colour of the Border
-  page apply to the lines drawn after they are chosen, as in Excel, and
-  the preview does not draw dashes or diagonals. The Symbol box lists
+  not what they set: Justify and Distributed (vertical), Justify
+  distributed, the Locale of dates and times, and One color and Preset in
+  Fill Effects. A selection whose cells differ shows so for its borders
+  only; the other boxes show the active cell's. A format deleted on the
+  Number page goes when OK is pressed, with the rest, and can be undone,
+  which Excel's cannot. For a conditional format there are no gradients
+  and no diagonal borders. The orientation dial settles on every 15
+  degrees when it is dragged; a degree between is typed. The Symbol box lists
   ten of the some 300 currencies Excel's lists (none, $, $ English
   (United States), the pound, the two yen, the two Euro forms, and the
   euro of France and Germany), in the codes Excel writes for them; a
@@ -811,10 +810,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - Rich text prints as one run. There is no complex-script shaping or
   right-to-left text. CFF-outline fonts are passed over for TrueType ones.
 - Rotated text is level in the print preview, though turned in the PDF.
-- Center Across Selection prints centred in its own cell, Fill alignment
-  prints the text once, accounting underlines print as plain ones, a
-  superscript or subscript cell prints level at full size, and a
-  gradient fill is not printed.
+- A gradient fill prints in strips of one colour, at most 64 across a
+  cell.
 - Dates in headers and footers print as `yyyy-mm-dd`.
 - Columns print at Windows Excel's widths, so page breaks can differ
   somewhat from Excel for Mac.

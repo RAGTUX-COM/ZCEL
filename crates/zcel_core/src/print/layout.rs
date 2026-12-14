@@ -460,7 +460,11 @@ impl Painter<'_> {
                 let at = CellRef::new(row, col);
                 // A merged block is filled as its first cell is.
                 let from = self.book.merge_at(self.sheet, at).map_or(at, |m| m.start);
-                if let Some(fill) = self.look(from).0.shown_fill() {
+                let look = self.look(from).0;
+                if let Some(gradient) = look.gradient {
+                    let cell = Rect { x, y, w, h };
+                    push_gradient(items, gradient.gradient(), cell, &region.clip);
+                } else if let Some(fill) = look.shown_fill() {
                     items.push(Item::Fill {
                         rect: Rect { x, y, w, h }.intersect(&region.clip),
                         color: fill.to_rgb(),
@@ -626,23 +630,28 @@ impl Painter<'_> {
             let run_style = run_font.map_or(*style, |f| f.over(style));
             let mut font = self.font(&run_style);
             let rise = match run_font.map(|f| f.vert_align) {
-                Some(crate::VertAlign::Superscript) => font.size * 0.33,
-                Some(crate::VertAlign::Subscript) => -font.size * 0.12,
+                Some(crate::VertAlign::Superscript) => font.size * SUPERSCRIPT_RISE,
+                Some(crate::VertAlign::Subscript) => -font.size * SUBSCRIPT_DROP,
                 _ => 0.,
             };
             if rise != 0. {
-                font.size *= 0.7;
+                font.size *= SCRIPT_SCALE;
             }
             let piece = text[a..b].to_owned();
-            // Spaces at a run's end count, where a measure might not.
-            let width = if piece.ends_with(' ') {
-                self.measure.width(&format!("{piece}x"), &font) - self.measure.width("x", &font)
-            } else {
-                self.measure.width(&piece, &font)
-            };
+            let width = self.run_width(&piece, &font);
             out.push((piece, run_style, rise, width, font));
         }
         out
+    }
+
+    /// How wide a part of a line is. Spaces at its end count, where a
+    /// measure might not.
+    fn run_width(&self, text: &str, font: &Font) -> f32 {
+        if text.ends_with(' ') {
+            self.measure.width(&format!("{text}x"), font) - self.measure.width("x", font)
+        } else {
+            self.measure.width(text, font)
+        }
     }
 
     /// What a cell prints: its value as the sheet shows it.
@@ -753,6 +762,22 @@ impl Painter<'_> {
                 h: cover.bottom() - y,
             };
         }
+        // Center Across Selection centres in its cell and the empty ones
+        // after it that have the same alignment.
+        let mut last = ci;
+        if style.h_align == HAlign::CenterAcross && merge.is_none() {
+            while last + 1 < region.cols.len() {
+                let next = CellRef::new(at.row, region.cols[last + 1].0);
+                if self.shown(next).is_some()
+                    || self.book.merge_at(self.sheet, next).is_some()
+                    || self.look(next).0.h_align != HAlign::CenterAcross
+                {
+                    break;
+                }
+                last += 1;
+                cell.w += region.cols[last].2;
+            }
+        }
         // An icon set's icon sits at the cell's left, whether or not the
         // value shows beside it.
         if let Some(icon) = self
@@ -783,6 +808,15 @@ impl Painter<'_> {
         let indent = f32::from(style.indent) * INDENT_STEP * self.scale;
         let room = (cell.w - 2. * pad - indent).max(0.);
         let mut font = self.font(&style);
+        // A raised or lowered cell, whose runs are theirs to raise.
+        let rise = match style.script {
+            crate::Script::None => 0.,
+            crate::Script::Superscript => font.size * SUPERSCRIPT_RISE,
+            crate::Script::Subscript => -font.size * SUBSCRIPT_DROP,
+        };
+        if rise != 0. {
+            font.size *= SCRIPT_SCALE;
+        }
         let system = self.book.date_system();
         let format = self.book.format_at(self.sheet, at);
         let rendered = match &value {
@@ -834,23 +868,46 @@ impl Painter<'_> {
             };
             text = format!("{left}{}{right}", c.to_string().repeat(count));
         }
-        let mut lines: Vec<String> = if wraps {
-            wrap(&text, room, &font, self.measure)
+        // Fill alignment repeats what the cell shows as many whole times
+        // as fit across it.
+        if style.h_align == HAlign::Fill {
+            let one = self.measure.width(&text, &font);
+            if one > 0. {
+                text = text.repeat(((room / one).floor() as usize).max(1));
+            }
+        }
+        let mut lines: Vec<String> = Vec::new();
+        // The lines whose paragraph ends with them.
+        let mut ends = Vec::new();
+        if wraps {
+            for paragraph in text.split('\n') {
+                lines.extend(wrap(paragraph, room, &font, self.measure));
+                ends.push(lines.len() - 1);
+            }
         } else {
-            vec![text.clone()]
+            lines.push(text.clone());
+        }
+        // How much wider each space of a line is drawn for it to reach
+        // both edges: justified lines but a paragraph's last, and all
+        // distributed ones.
+        let spread = |i: usize, line: &str, wide: f32| {
+            let spaces = line.matches(' ').count();
+            let all = style.h_align == HAlign::Distributed;
+            if wraps
+                && spaces > 0
+                && (all || style.h_align == HAlign::Justify && !ends.contains(&i))
+            {
+                ((room - wide) / spaces as f32).max(0.)
+            } else {
+                0.
+            }
         };
-        // Print does not repeat Fill-aligned text nor centre text across
-        // cells yet: Fill prints as General and Center Across Selection
-        // centred in its own cell.
         let mut align = match (style.h_align, &value) {
-            (HAlign::General | HAlign::Fill, CellValue::Number(_)) => HAlign::Right,
-            (HAlign::General | HAlign::Fill, CellValue::Bool(_) | CellValue::Error(_)) => {
-                HAlign::Center
-            }
-            (HAlign::General | HAlign::Fill | HAlign::Justify | HAlign::Distributed, _) => {
-                HAlign::Left
-            }
-            (HAlign::CenterAcross, _) => HAlign::Center,
+            (HAlign::General, CellValue::Number(_)) => HAlign::Right,
+            (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => HAlign::Center,
+            (HAlign::General | HAlign::Fill | HAlign::Justify, _) => HAlign::Left,
+            // A distributed word with a line to itself is centred.
+            (HAlign::CenterAcross | HAlign::Distributed, _) => HAlign::Center,
             (other, _) => other,
         };
         match style.rotation {
@@ -881,12 +938,16 @@ impl Painter<'_> {
             .map(|l| self.measure.width(l, &font))
             .fold(0., f32::max);
         let mut clip = cell;
-        if !wraps && is_text && merge.is_none() && widest > room {
+        for col in &region.cols[ci..last] {
+            covered.insert(CellRef::new(at.row, col.0));
+        }
+        let spills = style.h_align != HAlign::Fill && merge.is_none();
+        if !wraps && is_text && spills && widest > room {
             let free = |j: usize| {
                 let c = CellRef::new(at.row, region.cols[j].0);
                 self.shown(c).is_none() && self.book.merge_at(self.sheet, c).is_none()
             };
-            let (mut lo, mut hi) = (ci, ci);
+            let (mut lo, mut hi) = (ci, last);
             let needed = widest - room;
             let (left, right) = match align {
                 HAlign::Right => (needed, 0.),
@@ -910,9 +971,12 @@ impl Painter<'_> {
             clip.w = region.cols[hi].1 + region.cols[hi].2 - clip.x;
         }
         let clip = clip.intersect(&region.clip);
-        let ascent = self.measure.ascent(&font);
-        let descent = self.measure.descent(&font);
-        let line_h = self.measure.line_height(&font);
+        // A raised cell's line is as high as its font's, unraised.
+        let upright = self.font(&style);
+        let metrics = if rise == 0. { &font } else { &upright };
+        let ascent = self.measure.ascent(metrics);
+        let descent = self.measure.descent(metrics);
+        let line_h = self.measure.line_height(metrics);
         let block = line_h * (lines.len() as f32 - 1.) + ascent + descent;
         let top = match style.v_align {
             VAlign::Top => cell.y + BOTTOM_PAD * self.scale,
@@ -931,12 +995,25 @@ impl Painter<'_> {
                 from = end;
                 let pieces = self.rich_pieces(rich, &style, start..end, &text);
                 let wide: f32 = pieces.iter().map(|p| p.3).sum();
+                let extra = spread(i, line, wide);
                 let mut x = match align {
                     HAlign::Right => cell.right() - pad - indent - wide,
                     HAlign::Center => cell.x + (cell.w - wide) / 2.,
                     _ => cell.x + pad + indent,
                 };
                 let baseline = top + ascent + line_h * i as f32;
+                let pieces = pieces.into_iter().flat_map(|piece| {
+                    if extra == 0. {
+                        return vec![piece];
+                    }
+                    let (text, style, rise, _, font) = piece;
+                    text.split_inclusive(' ')
+                        .map(|w| {
+                            let wide = self.run_width(w, &font) + gap(w, extra);
+                            (w.to_owned(), style, rise, wide, font.clone())
+                        })
+                        .collect()
+                });
                 for (piece, run_style, rise, piece_w, piece_font) in pieces {
                     let piece_color =
                         self.color(run_style.font_color.map_or(color, |c| c.to_rgb()));
@@ -971,19 +1048,38 @@ impl Painter<'_> {
                 HAlign::Center => cell.x + (cell.w - wide) / 2.,
                 _ => cell.x + pad + indent,
             };
-            let baseline = top + ascent + line_h * i as f32;
-            items.push(Item::Text {
-                x: lx,
-                baseline,
-                text: line.clone(),
-                font: font.clone(),
-                color,
-                clip: Some(clip),
-            });
+            let baseline = top + ascent + line_h * i as f32 - rise;
+            let extra = spread(i, line, wide);
+            let (lx, wide, words) = if extra > 0. {
+                (
+                    cell.x + pad + indent,
+                    room,
+                    line.split_inclusive(' ').collect(),
+                )
+            } else {
+                (lx, wide, vec![line.as_str()])
+            };
+            let mut x = lx;
+            for word in words {
+                items.push(Item::Text {
+                    x,
+                    baseline,
+                    text: word.to_owned(),
+                    font: font.clone(),
+                    color,
+                    clip: Some(clip),
+                });
+                x += self.run_width(word, &font) + gap(word, extra);
+            }
             decorate(
                 items,
                 &style,
-                (lx, baseline, wide),
+                // An accounting underline runs across the cell under text.
+                if style.underline.is_accounting() && is_text && !wraps {
+                    (cell.x + pad, baseline, cell.w - 2. * pad)
+                } else {
+                    (lx, baseline, wide)
+                },
                 font.size,
                 color,
                 Some(clip),
@@ -1097,6 +1193,60 @@ impl Painter<'_> {
     }
 }
 
+/// Superscript and subscript: the size of the font they are drawn in and
+/// how far they are raised or lowered, as parts of the font's size.
+const SCRIPT_SCALE: f32 = 0.7;
+const SUPERSCRIPT_RISE: f32 = 0.33;
+const SUBSCRIPT_DROP: f32 = 0.12;
+
+/// Fills `cell` with `gradient` in strips of one colour each, at most a
+/// point and a half wide and fewer across a wide cell.
+fn push_gradient(items: &mut Vec<Item>, gradient: &crate::Gradient, cell: Rect, clip: &Rect) {
+    const STRIP: f32 = 1.5;
+    const MOST: f32 = 64.;
+    // Strips lap over the one drawn next, so that no page shows through.
+    const LAP: f32 = 0.2;
+    for band in gradient.bands(cell.w, cell.h) {
+        let long = if band.down { band.height } else { band.width };
+        let count = if band.from.to_rgb() == band.to.to_rgb() {
+            1.
+        } else {
+            (long / STRIP).ceil().clamp(1., MOST)
+        };
+        let step = long / count;
+        for i in 0..count as u32 {
+            let along = step * i as f32;
+            let lap = if i + 1 < count as u32 { LAP } else { 0. };
+            let (x, y) = (cell.x + band.x, cell.y + band.y);
+            let rect = if band.down {
+                Rect {
+                    x,
+                    y: y + along,
+                    w: band.width,
+                    h: step + lap,
+                }
+            } else {
+                Rect {
+                    x: x + along,
+                    y,
+                    w: step + lap,
+                    h: band.height,
+                }
+            };
+            let color = band.to.blend(band.from, (i as f32 + 0.5) / count);
+            items.push(Item::Fill {
+                rect: rect.intersect(&cell).intersect(clip),
+                color: color.to_rgb(),
+            });
+        }
+    }
+}
+
+/// What a word of a spread line has after it beyond its own space.
+fn gap(word: &str, extra: f32) -> f32 {
+    if word.ends_with(' ') { extra } else { 0. }
+}
+
 /// Where turned text goes in its cell.
 struct Turned {
     degrees: i16,
@@ -1127,17 +1277,26 @@ fn decorate(
     };
     match style.underline {
         Underline::None => {}
-        // The accounting underlines print as the plain ones.
-        Underline::Double | Underline::DoubleAccounting => {
+        Underline::Double => {
             line(baseline + size * 0.1);
             line(baseline + size * 0.2);
         }
-        Underline::Single | Underline::SingleAccounting => line(baseline + size * 0.12),
+        Underline::Single => line(baseline + size * 0.12),
+        // The accounting underlines lie lower, as on screen.
+        Underline::DoubleAccounting => {
+            line(baseline + size * 0.28);
+            line(baseline + size * 0.38);
+        }
+        Underline::SingleAccounting => line(baseline + size * 0.3),
     }
     if style.strikethrough {
         line(baseline - size * 0.28);
     }
 }
+
+/// How thick Excel prints a thin border, in points; a medium one is twice
+/// and a thick one three times as thick.
+const THIN: f32 = 0.96;
 
 /// The lines a border of `style` draws from `from` to `to`.
 fn push_border(
@@ -1149,17 +1308,17 @@ fn push_border(
 ) {
     let (width, dash) = match style {
         BorderStyle::Hair => (0.25, Dash::Solid),
-        BorderStyle::Thin => (0.5, Dash::Solid),
-        BorderStyle::Medium => (1., Dash::Solid),
-        BorderStyle::Thick => (1.5, Dash::Solid),
+        BorderStyle::Thin => (THIN, Dash::Solid),
+        BorderStyle::Medium => (2. * THIN, Dash::Solid),
+        BorderStyle::Thick => (3. * THIN, Dash::Solid),
         BorderStyle::Double => (0.5, Dash::Solid),
         BorderStyle::Dotted => (0.5, Dash::Dotted),
-        BorderStyle::Dashed => (0.5, Dash::Dashed),
-        BorderStyle::DashDot => (0.5, Dash::DashDot),
-        BorderStyle::DashDotDot => (0.5, Dash::DashDotDot),
-        BorderStyle::MediumDashed => (1., Dash::Dashed),
-        BorderStyle::MediumDashDot | BorderStyle::SlantDashDot => (1., Dash::DashDot),
-        BorderStyle::MediumDashDotDot => (1., Dash::DashDotDot),
+        BorderStyle::Dashed => (THIN, Dash::Dashed),
+        BorderStyle::DashDot => (THIN, Dash::DashDot),
+        BorderStyle::DashDotDot => (THIN, Dash::DashDotDot),
+        BorderStyle::MediumDashed => (2. * THIN, Dash::Dashed),
+        BorderStyle::MediumDashDot | BorderStyle::SlantDashDot => (2. * THIN, Dash::DashDot),
+        BorderStyle::MediumDashDotDot => (2. * THIN, Dash::DashDotDot),
     };
     if style == BorderStyle::Double {
         // Two lines either side of the edge.
@@ -1581,12 +1740,9 @@ mod tests {
                 ..
             }
         )));
-        assert!(
-            layout
-                .items
-                .iter()
-                .any(|i| matches!(i, Item::Line { color: 0xFF0000, width, .. } if *width == 1.5))
-        );
+        assert!(layout.items.iter().any(
+            |i| matches!(i, Item::Line { color: 0xFF0000, width, .. } if *width == 3. * THIN)
+        ));
         let t = texts(&layout);
         for heading in ["A", "B", "1", "2"] {
             assert!(t.iter().any(|t| t.0 == heading), "{heading}");
@@ -1651,6 +1807,124 @@ mod tests {
         let mid = t.iter().find(|t| t.0 == "Mid").unwrap();
         let centre = 0.7 * 72. + 2. * 48.;
         assert!((mid.1 + 3. * 5.5 / 2. - centre).abs() < 0.01);
+    }
+
+    #[test]
+    fn filled_centred_across_underlined_and_raised_cells_print_as_on_screen() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let mut put = |cell: &str, text: &str, patch: StylePatch| {
+            let at: CellRef = cell.parse().unwrap();
+            if !text.is_empty() {
+                book.set_input(sheet, at, text).unwrap();
+            }
+            book.set_style(sheet, CellRange::single(at), patch);
+        };
+        let align = |h: HAlign| StylePatch {
+            h_align: Some(h),
+            ..StylePatch::default()
+        };
+        // A letter is 5.5 wide and a column 48 (44 without its padding).
+        put("A1", "ab", align(HAlign::Fill));
+        for (cell, text) in [("A2", "Mid"), ("B2", ""), ("C2", "")] {
+            put(cell, text, align(HAlign::CenterAcross));
+        }
+        let line = |u: Underline| StylePatch {
+            underline: Some(u),
+            ..StylePatch::default()
+        };
+        put("A3", "x", line(Underline::SingleAccounting));
+        put("A4", "x", line(Underline::Single));
+        let raised = StylePatch {
+            script: Some(crate::Script::Superscript),
+            ..StylePatch::default()
+        };
+        put("A5", "up", raised);
+        put("B5", "on", StylePatch::default());
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let t = texts(&layout);
+        let left = 0.7 * 72.;
+        assert!(t.iter().any(|t| t.0.starts_with("abab")), "{t:?}");
+        let mid = t.iter().find(|t| t.0 == "Mid").unwrap();
+        assert!((mid.1 + 1.5 * 5.5 - (left + 1.5 * 48.)).abs() < 0.01);
+        let mut lines: Vec<(f32, f32)> = layout
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Line { from, to, .. } => Some((to.0 - from.0, from.1)),
+                _ => None,
+            })
+            .collect();
+        lines.sort_by(|a, b| a.1.total_cmp(&b.1));
+        assert!(lines[0].0 > 40. && lines[1].0 < 6., "{lines:?}");
+        let baseline = |text: &str| t.iter().find(|t| t.0 == text).unwrap().2;
+        assert!(baseline("up") < baseline("on"));
+    }
+
+    #[test]
+    fn justified_and_distributed_lines_reach_both_edges() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        // A column takes eight letters of 5.5: two words on each line.
+        for (row, align) in [(0, HAlign::Justify), (1, HAlign::Distributed)] {
+            let at = CellRef::new(row, 0);
+            book.set_input(sheet, at, "aa bbb ccc ddd").unwrap();
+            let patch = StylePatch {
+                h_align: Some(align),
+                ..StylePatch::default()
+            };
+            book.set_style(sheet, CellRange::single(at), patch);
+        }
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let t = texts(&layout);
+        let (left, right) = (0.7 * 72. + 2., 0.7 * 72. + 46.);
+        let bb: Vec<f32> = t.iter().filter(|t| t.0 == "bbb").map(|t| t.1).collect();
+        assert_eq!(bb.len(), 2, "{t:?}");
+        assert!(bb.iter().all(|x| (x + 16.5 - right).abs() < 0.01), "{t:?}");
+        // The last line of a justified paragraph stays at the left.
+        assert!(
+            t.iter()
+                .any(|t| t.0 == "ccc ddd" && (t.1 - left).abs() < 0.01)
+        );
+        let dd = t.iter().find(|t| t.0 == "ddd").unwrap();
+        assert!((dd.1 + 16.5 - right).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_gradient_prints_in_strips_from_one_colour_to_the_other() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let gradient = crate::Gradient {
+            kind: crate::GradientKind::Linear { degree: 0. },
+            stops: vec![(0., Color::rgb(0xFF0000)), (1., Color::rgb(0x0000FF))],
+        };
+        let at = CellRange::single(CellRef::new(0, 0));
+        let patch = StylePatch {
+            gradient: Some(Some(crate::GradientFill::of(&gradient))),
+            ..StylePatch::default()
+        };
+        book.set_style(sheet, at, patch);
+        book.set_input(sheet, CellRef::new(0, 0), "x").unwrap();
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let fills: Vec<(Rect, u32)> = layout
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Fill { rect, color } => Some((*rect, *color)),
+                _ => None,
+            })
+            .collect();
+        assert!(fills.len() > 16, "{}", fills.len());
+        let (first, last) = (fills[0], fills[fills.len() - 1]);
+        assert!(first.1 >> 16 > 0xF0 && last.1 & 0xFF > 0xF0);
+        assert!((last.0.right() - first.0.x - 48.).abs() < 0.01);
+        // In black and white no fill prints.
+        let plain = PageSetup {
+            black_and_white: true,
+            ..PageSetup::default()
+        };
+        let items = lay(&book, &plain, 0).items;
+        assert!(!items.iter().any(|i| matches!(i, Item::Fill { .. })));
     }
 
     #[test]

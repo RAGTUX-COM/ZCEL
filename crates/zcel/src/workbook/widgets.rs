@@ -625,7 +625,7 @@ pub(super) fn disabled_spin(
 /// pointer; `set` runs with the new value.
 ///
 /// No dialog has one yet: the zoom slider of the status bar is the
-/// shell's, and Excel's dialogs that have sliders (Fill Effects) are not
+/// shell's, and Excel's dialogs that have sliders are not
 /// built.
 #[allow(dead_code, clippy::too_many_arguments)]
 #[track_caller]

@@ -425,18 +425,25 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
             window,
             cx,
         );
-        if style.underline.is_accounting() {
-            // Across the cell under text, a pixel past the digits under
-            // a number; no lower than the cell's last pixel above its
+        if style.underline.is_accounting() || style.underline.is_double() {
+            // A plain double underline is as wide as its text. An
+            // accounting one runs across the cell under text, a pixel
+            // past the digits under a number; no lower than the cell's last pixel above its
             // gridline.
-            let (from, to) = if text.underline_across {
+            let (from, to) = if !style.underline.is_accounting() {
+                (x, x + text_w)
+            } else if text.underline_across {
                 (CELL_PAD, room_w - CELL_PAD + 1.)
             } else {
                 (x - 1., x + text_w + 1.)
             };
             let baseline = y + (line_h + f32::from(line.ascent) - f32::from(line.descent)) / 2.;
-            let lines =
-                styling::accounting_lines(style.underline.is_double(), f32::from(font_size), scale);
+            let size = f32::from(font_size);
+            let lines = if style.underline.is_accounting() {
+                styling::accounting_lines(style.underline.is_double(), size, scale)
+            } else {
+                styling::double_lines(size, scale)
+            };
             let lowest = lines.last().map_or(0., |(top, thick)| top + thick);
             let top = snap(baseline).min(cell.height - 1. - lowest);
             for (line_top, thick) in lines {

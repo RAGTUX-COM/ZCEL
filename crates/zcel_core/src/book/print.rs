@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use super::{Book, Grid};
 use crate::print::PageSetup;
-use crate::{CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
+use crate::{CellRange, CellRef, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
 
 fn default_setup() -> &'static PageSetup {
     static DEFAULT: OnceLock<PageSetup> = OnceLock::new();
@@ -53,13 +53,28 @@ impl Book {
         for m in grid.merges.iter() {
             add(*m);
         }
+        // Cells that text may be centred across print where the rows hold
+        // something, though they are empty.
+        let last_row = grid.cells.last_row();
         for (at, style) in grid.cell_styles.iter() {
-            if style.shown_fill().is_some() || !style.borders.is_empty() {
+            if style.shown_fill().is_some()
+                || style.gradient.is_some()
+                || !style.borders.is_empty()
+                || (style.h_align == HAlign::CenterAcross && Some(at.row) <= last_row)
+            {
                 add(CellRange::single(*at));
             }
         }
         for (range, patch) in grid.styles.iter() {
+            let across = patch.h_align == Some(HAlign::CenterAcross);
+            if let Some(last_row) = last_row.filter(|r| across && *r >= range.start.row)
+                && !range.is_whole_rows()
+            {
+                let end = CellRef::new(range.end.row.min(last_row), range.end.col);
+                add(CellRange::new(range.start, end));
+            }
             let visible = matches!(patch.fill, Some(Some(_)))
+                || matches!(patch.gradient, Some(Some(_)))
                 || [patch.left, patch.right, patch.top, patch.bottom]
                     .iter()
                     .any(|b| matches!(b, Some(Some(_))));

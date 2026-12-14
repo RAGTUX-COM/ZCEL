@@ -44,6 +44,14 @@ impl Workbook {
         }
         let style = self.state.style_at(cell);
         let vert_align = match style.script {
+            // Justified and distributed text is laid out here too, which
+            // spreads its lines.
+            Script::None if spreads(&style) => {
+                return match &*self.shown_value(cell)? {
+                    CellValue::Text(text) => Some(Cow::Owned(plain_text(text))),
+                    _ => None,
+                };
+            }
             Script::None => return None,
             Script::Superscript => VertAlign::Superscript,
             Script::Subscript => VertAlign::Subscript,
@@ -56,6 +64,22 @@ impl Workbook {
             other => self.state.value_text(other),
         };
         Some(Cow::Owned(script_text(text, &style, vert_align)))
+    }
+}
+
+/// Whether the lines of text in a cell are spread to both its edges.
+pub(super) fn spreads(style: &CellStyle) -> bool {
+    matches!(style.h_align, HAlign::Justify | HAlign::Distributed)
+}
+
+/// `text` as one run in the cell's font.
+pub(super) fn plain_text(text: &str) -> RichText {
+    RichText {
+        runs: vec![TextRun {
+            text: text.to_owned(),
+            font: None,
+        }],
+        ..RichText::default()
     }
 }
 
@@ -112,11 +136,13 @@ impl Piece {
     }
 }
 
-/// A line of runs and its height in pixels.
+/// A line of runs, its height in pixels, and whether its paragraph ends
+/// with it.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Line {
     pub pieces: Vec<Piece>,
     pub height: f32,
+    pub ends: bool,
 }
 
 /// What lays out rich text: the width of text drawn in a style, and the
@@ -203,6 +229,8 @@ pub(super) fn lay_out(
         }
     }
     let mut lines: Vec<Vec<Piece>> = vec![Vec::new()];
+    // The lines that end a paragraph: the last, and those at a break.
+    let mut ends = Vec::new();
     let mut x = 0.;
     let push = |line: &mut Vec<Piece>, piece: Piece| match line.last_mut() {
         Some(p) if p.style == piece.style && p.script == piece.script => {
@@ -212,6 +240,7 @@ pub(super) fn lay_out(
     };
     for word in words {
         let Some(word) = word else {
+            ends.push(lines.len() - 1);
             lines.push(Vec::new());
             x = 0.;
             continue;
@@ -265,11 +294,14 @@ pub(super) fn lay_out(
             }
         }
     }
+    ends.push(lines.len() - 1);
     lines
         .into_iter()
-        .map(|pieces| Line {
+        .enumerate()
+        .map(|(i, pieces)| Line {
             height: line_height(&pieces, style, m),
             pieces,
+            ends: ends.contains(&i),
         })
         .collect()
 }
@@ -326,6 +358,27 @@ fn pieces_row(pieces: &[Piece]) -> Div {
     )
 }
 
+/// The words of a line's pieces, without the spaces between them.
+fn words(pieces: &[Piece]) -> Vec<Vec<Piece>> {
+    let mut words = vec![Vec::new()];
+    for piece in pieces {
+        for (i, part) in piece.text.split(char::is_whitespace).enumerate() {
+            if i > 0 {
+                words.push(Vec::new());
+            }
+            if !part.is_empty() {
+                let word: &mut Vec<Piece> = words.last_mut().expect("a word");
+                word.push(Piece {
+                    text: part.to_owned(),
+                    ..piece.clone()
+                });
+            }
+        }
+    }
+    words.retain(|w| !w.is_empty());
+    words
+}
+
 /// Text in runs on one line, each in its own font.
 pub(super) fn rich_line(rich: &RichText, style: &CellStyle) -> Div {
     let pieces: Vec<Piece> = rich
@@ -354,6 +407,15 @@ pub(super) fn rich_block(rich: &RichText, style: &CellStyle, width: f32, window:
         .flex_col()
         .children(lines.iter().map(|line| {
             let row = div().h(px(line.height)).flex().items_end();
+            // Justified lines reach both edges but for a paragraph's last;
+            // distributed ones all do.
+            if spreads(style) && (style.h_align == HAlign::Distributed || !line.ends) {
+                let words = words(&line.pieces);
+                if words.len() > 1 {
+                    let words = words.iter().map(|w| pieces_row(w));
+                    return row.w_full().justify_between().children(words);
+                }
+            }
             let row = match style.h_align {
                 HAlign::Center | HAlign::Distributed | HAlign::CenterAcross => row.justify_center(),
                 HAlign::Right => row.justify_end(),
@@ -413,6 +475,24 @@ mod tests {
             .iter()
             .map(|l| l.pieces.iter().map(|p| p.text.as_str()).collect())
             .collect()
+    }
+
+    #[test]
+    fn justified_lines_are_spread_by_words_but_for_a_paragraphs_last() {
+        let text = plain_text("one two three four\nfive");
+        let lines = lay_out(&text, &CellStyle::default(), Some(110.), &mut Fixed);
+        assert_eq!(texts(&lines), ["one two three ", "four", "five"]);
+        let ends: Vec<bool> = lines.iter().map(|l| l.ends).collect();
+        assert_eq!(ends, [false, true, true]);
+        // A word in two runs stays together.
+        let runs = rich(vec![
+            run("on", None, VertAlign::Baseline),
+            run("e  two ", Some(11.), VertAlign::Superscript),
+        ]);
+        let line = &lay_out(&runs, &CellStyle::default(), None, &mut Fixed)[0];
+        let words = words(&line.pieces);
+        let lengths: Vec<usize> = words.iter().map(Vec::len).collect();
+        assert_eq!(lengths, [2, 1]);
     }
 
     #[test]

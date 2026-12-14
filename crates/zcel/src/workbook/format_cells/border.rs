@@ -4,8 +4,9 @@
 
 use std::cell::Cell;
 
-use gpui::{Bounds, Hsla, PathBuilder, Pixels, Point, point};
+use gpui::{Bounds, Hsla, Pixels, point};
 
+use super::super::border_lines::{paint_line, paint_slant};
 use super::*;
 use crate::state::{Line, Zone};
 
@@ -397,88 +398,6 @@ fn line_color(color: Option<Color>) -> Hsla {
     match color {
         Some(c) => super::super::styling::color(c).into(),
         None => colors::fg1().into(),
-    }
-}
-
-/// How thick a line is, and the lengths of its dashes and the gaps
-/// between them, none for an unbroken one.
-fn dashes(style: BorderStyle) -> (f32, &'static [f32]) {
-    match style {
-        BorderStyle::Hair => (1., &[1., 1.]),
-        BorderStyle::Dotted => (1., &[2., 2.]),
-        BorderStyle::DashDotDot => (1., &[8., 2., 2., 2., 2., 2.]),
-        BorderStyle::DashDot => (1., &[8., 2., 2., 2.]),
-        BorderStyle::Dashed => (1., &[4., 2.]),
-        BorderStyle::Thin | BorderStyle::Double => (1., &[]),
-        BorderStyle::MediumDashDotDot => (2., &[8., 2., 2., 2., 2., 2.]),
-        BorderStyle::SlantDashDot => (2., &[10., 2., 4., 2.]),
-        BorderStyle::MediumDashDot => (2., &[8., 2., 2., 2.]),
-        BorderStyle::MediumDashed => (2., &[6., 3.]),
-        BorderStyle::Medium => (2., &[]),
-        BorderStyle::Thick => (3., &[]),
-    }
-}
-
-/// Draws a line of `style`, `length` long from the middle of its start at
-/// `from`, across or `down`.
-fn paint_line(
-    window: &mut Window,
-    from: Point<Pixels>,
-    length: f32,
-    down: bool,
-    style: BorderStyle,
-    color: Hsla,
-) {
-    let (thick, dashes) = dashes(style);
-    let offsets: &[f32] = if style == BorderStyle::Double {
-        &[-1., 1.]
-    } else {
-        &[0.]
-    };
-    for offset in offsets {
-        let beside = offset - (thick / 2.).floor();
-        let mut paint = |along: f32, len: f32| {
-            let (at, size) = if down {
-                (point(px(beside), px(along)), gpui::size(px(thick), px(len)))
-            } else {
-                (point(px(along), px(beside)), gpui::size(px(len), px(thick)))
-            };
-            window.paint_quad(gpui::fill(Bounds::new(from + at, size), color));
-        };
-        if dashes.is_empty() {
-            paint(0., length);
-            continue;
-        }
-        let (mut along, mut i) = (0., 0);
-        while along < length {
-            let len = dashes[i % dashes.len()].min(length - along);
-            if i % 2 == 0 {
-                paint(along, len);
-            }
-            along += len;
-            i += 1;
-        }
-    }
-}
-
-/// Draws a diagonal line of `style`.
-fn paint_slant(
-    window: &mut Window,
-    from: Point<Pixels>,
-    to: Point<Pixels>,
-    style: BorderStyle,
-    color: Hsla,
-) {
-    let (thick, dashes) = dashes(style);
-    let mut path = PathBuilder::stroke(px(thick));
-    if !dashes.is_empty() {
-        let dashes: Vec<Pixels> = dashes.iter().map(|d| px(*d)).collect();
-        path = path.dash_array(&dashes);
-    }
-    path.move_to(from);
-    path.line_to(to);
-    if let Ok(path) = path.build() {
-        window.paint_path(path, color);
     }
 }
 

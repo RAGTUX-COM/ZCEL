@@ -244,6 +244,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 mod a11y;
 mod a11y_shell;
 mod backstage;
+mod border_lines;
 mod breaks;
 mod calc;
 mod charts;
