@@ -16,6 +16,7 @@ use super::pivot_dialogs::{
     FieldDialogs, PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
     PivotValueSettings,
 };
+use super::task_pane::{self, PaneId};
 use super::{Cancel, Confirm, Workbook, colors, dialog};
 use crate::state::{GridState, PivotDesign};
 
@@ -414,7 +415,7 @@ impl Workbook {
         cx.notify();
     }
 
-    fn open_pivot_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_pivot_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_modal() || !self.state.commit() {
             cx.notify();
             return;
@@ -551,7 +552,7 @@ impl Workbook {
         }
     }
 
-    fn close_pivot_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_pivot_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pivots.dialog = None;
         window.focus(&self.focus, cx);
         cx.notify();
@@ -641,6 +642,7 @@ impl Workbook {
             block = block.child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(
@@ -651,8 +653,8 @@ impl Workbook {
                             .whitespace_nowrap()
                             .child(SharedString::from(name.clone())),
                     )
-                    .child(places)
-                    .children(functions),
+                    .child(places.flex_wrap())
+                    .children(functions.map(|f| f.flex_wrap())),
             );
             // A filter lets through all its items, the one picked, or
             // the several ticked.
@@ -781,6 +783,7 @@ impl Workbook {
         let options = div()
             .mt_2()
             .flex()
+            .flex_wrap()
             .gap_3()
             .child(dialog::checkbox(
                 "Grand total column",
@@ -798,45 +801,41 @@ impl Workbook {
             dialog::default_button("OK", cx, Self::apply_pivot_fields),
             dialog::button("Cancel", cx, Self::close_pivot_fields),
         ]);
-        let panel = dialog::panel(
-            "PivotTable Fields",
-            DIALOG_W,
-            self.bar_height() + 24.,
-            window,
-            cx,
-        )
-        .key_context(DIALOG_CONTEXT)
-        .track_focus(&self.pivots.focus)
-        .child(
-            div()
-                .mt_1()
-                .text_color(colors::fg3())
-                .child(SharedString::from(format!(
-                    "Where each column of the data goes in {}",
-                    d.name
-                ))),
-        )
-        .child(div().mt_2().child(rows))
-        .children(values_place)
-        .child(options)
-        .children(d.error.clone().map(|e| {
-            div()
-                .mt_1()
-                .text_color(colors::danger_fg())
-                .child(SharedString::from(e))
-        }))
-        .child(buttons)
-        .on_action(cx.listener(|this, _: &Confirm, window, cx| this.apply_pivot_fields(window, cx)))
-        .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_pivot_fields(window, cx)));
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .child(dialog::backdrop(cx, Self::close_pivot_fields))
-                .child(panel),
-        )
+        // The fields are arranged in a task pane docked at the right
+        // (`task_pane.rs`), as Excel's are, not in a dialog over the
+        // grid.
+        let body = task_pane::body("pivot-fields-body")
+            .child(
+                div()
+                    .mt_1()
+                    .text_color(colors::fg3())
+                    .child(SharedString::from(format!(
+                        "Where each column of the data goes in {}",
+                        d.name
+                    ))),
+            )
+            .child(div().mt_2().child(rows))
+            .children(values_place)
+            .child(options)
+            .children(d.error.clone().map(|e| {
+                div()
+                    .mt_1()
+                    .text_color(colors::danger_fg())
+                    .child(SharedString::from(e))
+            }))
+            .child(buttons);
+        let focus = self.pivots.focus.clone();
+        let panel = self
+            .task_pane(PaneId::PivotFields, &focus, None, window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .child(body)
+            .on_action(
+                cx.listener(|this, _: &Confirm, window, cx| this.apply_pivot_fields(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &Cancel, window, cx| this.close_pivot_fields(window, cx)),
+            );
+        Some(div().h_full().child(panel))
     }
 }
 

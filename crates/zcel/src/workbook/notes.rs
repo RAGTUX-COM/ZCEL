@@ -737,7 +737,7 @@ fn heading(author: Option<&str>, date: Option<&str>) -> Option<String> {
     }
 }
 
-fn entry(author: Option<&str>, date: Option<&str>, text: &str) -> Div {
+pub(super) fn entry(author: Option<&str>, date: Option<&str>, text: &str) -> Div {
     let mut el = div().flex().flex_col();
     let heading = heading(author, date);
     if let Some(heading) = heading {
