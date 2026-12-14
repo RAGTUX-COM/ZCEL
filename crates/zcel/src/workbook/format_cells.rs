@@ -1009,13 +1009,10 @@ impl Workbook {
             Tab::Fill => self.fc_fill_tab(d, window, cx),
             Tab::Protection => self.fc_protection_tab(d, cx),
         };
-        let buttons = div()
-            .mt_3()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .child(dialog::button("Cancel", cx, Self::close_format_cells))
-            .child(dialog::button("OK", cx, Self::apply_format_cells));
+        let buttons = dialog::buttons([
+            dialog::button("Cancel", cx, Self::close_format_cells),
+            dialog::button("OK", cx, Self::apply_format_cells),
+        ]);
         let title = match d.purpose {
             Purpose::Selection | Purpose::Characters => "Format Cells",
             Purpose::Conditional => "Format for the Rule",
@@ -1024,7 +1021,6 @@ impl Workbook {
             dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.format_cells.focus)
-                .child(dialog::title(title))
                 .child(dialog::group("Pages", tabs).mt_2())
                 .child(div().mt_3().min_h(px(260.)).child(body))
                 .children(d.error.clone().map(|e| {

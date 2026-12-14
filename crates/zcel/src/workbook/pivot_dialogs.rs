@@ -684,18 +684,14 @@ impl Workbook {
             .calc
             .as_ref()
             .is_some_and(|d| d.existing_named().is_some());
-        let buttons = div()
-            .mt_3()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .children(named.then(|| dialog::button("Delete", cx, Self::delete_calculated)))
-            .child(dialog::button("Cancel", cx, Self::close_field_dialogs))
-            .child(dialog::button(if named { "Modify" } else { "OK" }, cx, ok));
+        let delete = named.then(|| dialog::button("Delete", cx, Self::delete_calculated));
+        let buttons = dialog::buttons(delete.into_iter().chain([
+            dialog::default_button(if named { "Modify" } else { "OK" }, cx, ok),
+            dialog::button("Cancel", cx, Self::close_field_dialogs),
+        ]));
         let panel = dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.pivots.focus)
-            .child(dialog::title(title))
             .child(body)
             .children(error.map(|e| {
                 div()

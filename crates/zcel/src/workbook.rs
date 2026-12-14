@@ -213,6 +213,7 @@ mod calc;
 mod charts;
 mod clipboard;
 mod conditional;
+mod controls;
 mod dialog;
 mod dialog_keys;
 mod document;
@@ -259,6 +260,7 @@ mod theme;
 mod tokens;
 mod toolbar;
 mod validation;
+mod widgets;
 mod windows;
 
 use formula_aids::ToggleAbsolute;

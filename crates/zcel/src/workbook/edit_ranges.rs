@@ -417,15 +417,14 @@ impl Workbook {
         let d = self.edit_ranges.dialog.as_ref()?;
         let ranges = self.state.edit_ranges();
         let protected = self.state.sheet_protection().is_some();
-        let mut panel = dialog::panel(
-            "Allow Edit Ranges",
-            DIALOG_W,
-            self.bar_height() + 24.,
-            window,
-            cx,
-        )
-        .key_context(DIALOG_CONTEXT)
-        .track_focus(&self.edit_ranges.focus);
+        let title = match &d.form {
+            Some(form) if form.index.is_some() => "Modify Range",
+            Some(_) => "New Range",
+            None => "Allow Users to Edit Ranges",
+        };
+        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.edit_ranges.focus);
         if let Some(form) = &d.form {
             let row = |label: &'static str, field: Stateful<Div>| {
                 div()
@@ -437,11 +436,6 @@ impl Workbook {
                     .child(field)
             };
             panel = panel
-                .child(dialog::title(if form.index.is_some() {
-                    "Modify Range"
-                } else {
-                    "New Range"
-                }))
                 .child(row("Title:", self.range_field(Field::Title, window, cx)))
                 .child(row(
                     "Refers to cells:",
@@ -479,8 +473,8 @@ impl Workbook {
                         .text_color(colors::danger_fg())
                         .child(SharedString::from(e))
                 }))
-                .child(div().mt_3().flex().justify_end().gap_2().children([
-                    dialog::button("OK", cx, |this, _, cx| this.confirm_range_form(cx)),
+                .child(dialog::buttons([
+                    dialog::default_button("OK", cx, |this, _, cx| this.confirm_range_form(cx)),
                     dialog::button("Cancel", cx, |this, _, cx| {
                         this.edit_ranges_dialog(cx, |d| {
                             d.form = None;
@@ -495,7 +489,6 @@ impl Workbook {
                 .map(|r| r.title.as_str())
                 .collect();
             panel = panel
-                .child(dialog::title("Allow Users to Edit Ranges"))
                 .child(
                     div()
                         .mt_2()
@@ -561,7 +554,7 @@ impl Workbook {
                                 this.close_edit_ranges(window, cx);
                                 this.protect_sheet_dialog(window, cx);
                             }),
-                            dialog::button("OK", cx, Self::close_edit_ranges),
+                            dialog::default_button("OK", cx, Self::close_edit_ranges),
                         ])),
                 );
         }

@@ -480,8 +480,14 @@ impl Workbook {
                 div()
                     .flex()
                     .gap_2()
-                    .child(Self::dv_button("Cancel", cx, Self::close_validation))
-                    .child(Self::dv_button("OK", cx, Self::apply_validation)),
+                    .child(
+                        dialog::default_button("OK", cx, Self::apply_validation)
+                            .min_w(px(super::controls::BUTTON_W)),
+                    )
+                    .child(
+                        Self::dv_button("Cancel", cx, Self::close_validation)
+                            .min_w(px(super::controls::BUTTON_W)),
+                    ),
             );
 
         let panel = self.text_keys(
@@ -494,7 +500,6 @@ impl Workbook {
             )
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.validation.dialog_focus)
-            .child(div().type_body().semibold().child("Data Validation"))
             .child(body)
             .child(buttons)
             .on_mouse_down(
