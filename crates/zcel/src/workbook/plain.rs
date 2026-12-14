@@ -141,7 +141,17 @@ impl Workbook {
         layout: &CellLayout,
         shading: &Shading,
     ) -> PlainCell {
-        let style = self.state.style_at(cell);
+        self.ground(cell, &self.state.style_at(cell), layout, shading)
+    }
+
+    /// [`Self::cell_ground`] for a cell whose `style` is at hand.
+    fn ground(
+        &self,
+        cell: CellRef,
+        style: &CellStyle,
+        layout: &CellLayout,
+        shading: &Shading,
+    ) -> PlainCell {
         let fill: Option<Hsla> = style.shown_fill().map(|c| styling::color(c).into());
         let pointed = self.state.point_range().is_some_and(|r| r.contains(cell));
         let shade = shading.insets(CellRange::single(cell));
@@ -246,7 +256,7 @@ impl Workbook {
         };
         Some(PlainCell {
             text,
-            ..self.cell_ground(cell, layout, shading)
+            ..self.ground(cell, &style, layout, shading)
         })
     }
 

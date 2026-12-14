@@ -131,7 +131,7 @@ pub fn height_px(points: f32) -> f32 {
 /// dpi screen, 23.80 pixels showed as 23, 24.85 as 24 and 47.83 as 47,
 /// but 23.92 as 24 and 46.90 as 47: the turn is between .85 and .90 of
 /// a pixel, and is taken here as seven eighths.
-fn cut(px: f32) -> f32 {
+pub fn cut(px: f32) -> f32 {
     (px + 0.125).floor()
 }
 

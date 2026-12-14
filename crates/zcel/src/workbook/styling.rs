@@ -30,8 +30,9 @@ const FALLBACK_FAMILIES: [&str; 8] = [
 ];
 
 /// What the frame being drawn knows of fonts: the families installed,
-/// the family each named one is drawn in, and their metrics. Looked up
-/// once per family, so drawing a cell costs a map lookup.
+/// the family each named one is drawn in, and their metrics. Found once
+/// per family; a book names a handful, so a cell's lookup is a short
+/// scan.
 #[derive(Default)]
 struct Fonts {
     system: Option<std::sync::Arc<gpui::TextSystem>>,
@@ -39,8 +40,7 @@ struct Fonts {
     /// (`listed`); until then every family draws as named.
     installed: std::collections::HashSet<String>,
     listed: bool,
-    shown: std::collections::HashMap<FontFamily, SharedString>,
-    metrics: std::collections::HashMap<FontFamily, FontMetrics>,
+    known: Vec<(FontFamily, SharedString, FontMetrics)>,
 }
 
 impl Fonts {
@@ -48,13 +48,30 @@ impl Fonts {
         self.installed.contains(&family.to_lowercase())
     }
 
+    /// The family text that names `family` is drawn in, and its metrics.
+    fn font(&mut self, family: FontFamily) -> &(FontFamily, SharedString, FontMetrics) {
+        if let Some(at) = self.known.iter().position(|known| known.0 == family) {
+            return &self.known[at];
+        }
+        let shown = self.pick(family);
+        let metrics = self.measure(&shown);
+        self.known.push((family, shown, metrics));
+        &self.known[self.known.len() - 1]
+    }
+
     /// The family text that names `family` is drawn in.
     fn shown(&mut self, family: FontFamily) -> SharedString {
-        if let Some(shown) = self.shown.get(&family) {
-            return shown.clone();
-        }
+        self.font(family).1.clone()
+    }
+
+    /// The metrics of the font `family` is drawn in.
+    fn metrics(&mut self, family: FontFamily) -> FontMetrics {
+        self.font(family).2
+    }
+
+    fn pick(&self, family: FontFamily) -> SharedString {
         let name = family.name();
-        let shown: SharedString = if !self.listed || self.has(name) {
+        if !self.listed || self.has(name) {
             name.to_owned().into()
         } else {
             FALLBACK_FAMILIES
@@ -63,30 +80,24 @@ impl Fonts {
                 .unwrap_or(name)
                 .to_owned()
                 .into()
-        };
-        self.shown.insert(family, shown.clone());
-        shown
+        }
     }
 
-    /// The metrics of the font `family` is drawn in: Calibri's until a
-    /// window has given the text system.
-    fn metrics(&mut self, family: FontFamily) -> FontMetrics {
-        if let Some(metrics) = self.metrics.get(&family) {
-            return *metrics;
-        }
-        let shown = self.shown(family);
+    /// The metrics of the family `shown`: Calibri's until a window has
+    /// given the text system.
+    fn measure(&self, shown: &SharedString) -> FontMetrics {
         let Some(system) = &self.system else {
             return FontMetrics::CALIBRI;
         };
         // Measured at a large size, as shares of the em.
         let em = px(1000.);
-        let id = system.resolve_font(&gpui::font(shown));
+        let id = system.resolve_font(&gpui::font(shown.clone()));
         let share = |v: gpui::Pixels| f32::from(v).abs() / 1000.;
         let digit = ('0'..='9')
             .filter_map(|c| system.advance(id, em, c).ok())
             .map(|advance| share(advance.width))
             .fold(0., f32::max);
-        let found = FontMetrics {
+        FontMetrics {
             ascent: share(system.ascent(id, em)),
             descent: share(system.descent(id, em)),
             digit: if digit > 0. {
@@ -94,9 +105,7 @@ impl Fonts {
             } else {
                 FontMetrics::CALIBRI.digit
             },
-        };
-        self.metrics.insert(family, found);
-        found
+        }
     }
 }
 
@@ -128,8 +137,7 @@ pub(super) fn set_frame(zoom: f32, font: DefaultFont, window: &Window, cx: &gpui
                 .collect();
             fonts.system = Some(system);
             fonts.listed = true;
-            fonts.shown.clear();
-            fonts.metrics.clear();
+            fonts.known.clear();
         }
     });
 }
@@ -819,6 +827,77 @@ mod tests {
         assert_eq!(font_px(&own), 2. * metrics::points_to_px(22.));
         set_zoom(1.);
         set_book_font(DefaultFont::calibri());
+    }
+
+    /// The columns and rows of the corpus that have a size of their own
+    /// in their file, as Excel showed them on a screen at 175 %, in that
+    /// screen's pixels: file, sheet, column or row from 1, pixels. Read
+    /// from Excel through `Range.Width` and `Range.Height`. The pivot
+    /// table's sheet is left out: Excel fits its columns anew on opening.
+    const CORPUS_COLUMNS: [(&str, &str, u32, f32); 22] = [
+        ("corpus/conditional.xlsx", "CF", 4, 165.),
+        ("corpus/dates-1904.xlsx", "Dates1904", 1, 217.),
+        ("corpus/dates-1904.xlsx", "Dates1904", 2, 269.),
+        ("corpus/formulas.xlsx", "Calc", 1, 243.),
+        ("corpus/formulas.xlsx", "Calc", 2, 295.),
+        ("corpus/functions1.xlsx", "Fn", 4, 529.),
+        ("corpus/functions2.xlsx", "Shape", 6, 529.),
+        ("corpus/functions3.xlsx", "Agg", 7, 581.),
+        ("corpus/functions4.xlsx", "Db", 11, 789.),
+        ("corpus/functions5.xlsx", "Dist", 4, 789.),
+        ("corpus/functions6.xlsx", "Info", 3, 269.),
+        ("corpus/functions6.xlsx", "Info", 5, 919.),
+        ("corpus/references.xlsx", "Refs", 4, 399.),
+        ("corpus/semantics.xlsx", "Semantics", 4, 477.),
+        ("corpus/styles.xlsx", "Styles", 1, 269.),
+        ("corpus/styles.xlsx", "Styles", 2, 399.),
+        ("corpus/styles.xlsx", "Styles", 4, 61.),
+        ("corpus/validation.xlsx", "Validation", 1, 295.),
+        ("corpus/values.xlsx", "Values", 1, 243.),
+        ("corpus/values.xlsx", "Values", 2, 295.),
+        ("excel-made.xlsx", "Budget", 1, 362.),
+        ("excel-validation.xlsx", "Budget", 1, 362.),
+    ];
+    const CORPUS_ROWS: [(&str, &str, u32, f32); 2] = [
+        ("corpus/styles.xlsx", "Styles", 18, 92.),
+        ("corpus/styles.xlsx", "Styles", 32, 70.),
+    ];
+
+    /// The corpus keeps the widths and heights its files give: each
+    /// becomes the pixels Excel showed for it, by the rules of
+    /// `state/metrics.rs` on the screen Excel was measured on, where the
+    /// digit of Calibri 11 is 13 pixels and that of Aptos Narrow 12 is 14.
+    #[test]
+    fn the_corpus_keeps_the_widths_and_heights_of_its_files() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../zcel_io/tests/fixtures");
+        let open = |file: &str, sheet: &str| {
+            let book = zcel_io::load(&fixtures.join(file)).unwrap().book;
+            let sheet = book.sheet_by_name(sheet).unwrap();
+            (book, sheet)
+        };
+        for (file, sheet, col, px) in CORPUS_COLUMNS {
+            let (book, sheet) = open(file, sheet);
+            let font = book.default_font();
+            let digit = (FontMetrics::CALIBRI.digit * font.size.points() * 168. / 72.).round();
+            let stored = book
+                .col_width(sheet, col - 1)
+                .unwrap_or_else(|| panic!("{file}: column {col} has a width"));
+            assert_eq!(
+                metrics::stored_to_px(stored, digit),
+                px,
+                "{file}: column {col}, {stored} characters"
+            );
+        }
+        for (file, sheet, row, px) in CORPUS_ROWS {
+            let (book, sheet) = open(file, sheet);
+            let points = book.row_height(sheet, row - 1).unwrap().points;
+            assert_eq!(
+                metrics::cut(points * 168. / 72.),
+                px,
+                "{file}: row {row}, {points} points"
+            );
+        }
     }
 
     #[test]
