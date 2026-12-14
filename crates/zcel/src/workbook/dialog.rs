@@ -86,9 +86,56 @@ pub(super) struct Extra {
 pub(super) struct OpenCombo {
     pub id: ElementId,
     pub lit: usize,
-    count: usize,
+    list: ComboList,
     /// What choosing the item at a place runs.
     pick: Pick,
+}
+
+/// The list of a combo box as the keys move over it: how many items it
+/// has, which of them cannot be chosen, and, when its items after the
+/// first stand in rows (a palette under "Automatic"), how many a row has.
+#[derive(Clone, PartialEq, Default)]
+pub(super) struct ComboList {
+    pub count: usize,
+    pub skip: Rc<[usize]>,
+    pub stride: usize,
+}
+
+impl ComboList {
+    /// The item `key` moves the highlight to from `lit`: the next or the
+    /// one before with Right and Left, and with Down and Up too in a
+    /// plain list; in rows, Down and Up go a row down or up, the first
+    /// item being a row of its own. Items that cannot be chosen are
+    /// passed over, and the ends stop.
+    pub(super) fn step(&self, lit: usize, key: Key) -> usize {
+        let last = self.count.saturating_sub(1);
+        let rows = self.stride > 1;
+        let (forward, by) = match key {
+            Key::Down if rows && lit == 0 => (true, 1),
+            Key::Down if rows => (true, self.stride),
+            Key::Up if rows && lit <= self.stride => (false, lit),
+            Key::Up if rows => (false, self.stride),
+            Key::Down | Key::Right => (true, 1),
+            Key::Up | Key::Left => (false, 1),
+            _ => return lit,
+        };
+        let mut to = lit;
+        loop {
+            let next = if forward {
+                (to + by).min(last)
+            } else {
+                to.saturating_sub(by)
+            };
+            if next == to {
+                // The end, with nothing to choose on the way: stay.
+                return if self.skip.contains(&to) { lit } else { to };
+            }
+            to = next;
+            if !self.skip.contains(&to) {
+                return to;
+            }
+        }
+    }
 }
 
 /// What choosing an item of a combo box runs, by its place in the list.
@@ -148,6 +195,12 @@ impl Keys {
     /// button that opens a form to type in, as New… of the Name Manager.
     pub(super) fn enter_field(&mut self) {
         self.focus = None;
+    }
+
+    /// Puts the focus on the control `id` of a dialog that has just
+    /// opened, where it starts on a control that is no text field.
+    pub(super) fn start_on(&mut self, id: ElementId) {
+        self.focus = Some((id, false));
     }
 
     /// The dialog and place of the control with the focus.
@@ -227,6 +280,10 @@ struct Frame {
     /// The access key of the [`label`] made last, for the control made
     /// next.
     pending_access: Option<char>,
+    /// The first control of a set (a list's rows, a grid's cells, radio
+    /// buttons) that left the pending access key for the chosen one of
+    /// the set: it takes the key if none of them is chosen.
+    held: Option<(usize, usize)>,
     /// How far each dialog has been dragged, and the one being dragged.
     moved: HashMap<SharedString, Point<Pixels>>,
     dragged: Option<SharedString>,
@@ -234,6 +291,19 @@ struct Frame {
     drawn: Vec<SharedString>,
     /// The combo box whose list is open.
     combo: Option<OpenCombo>,
+}
+
+impl Frame {
+    /// Gives the pending access key to the first control of the set that
+    /// held it back, none of the set being chosen.
+    fn settle_access(&mut self) {
+        if let Some((dialog, at)) = self.held.take()
+            && let Some(key) = self.pending_access.take()
+            && let Some(stop) = self.dialogs.get_mut(dialog).and_then(|d| d.get_mut(at))
+        {
+            stop.access = Some(key);
+        }
+    }
 }
 
 thread_local! {
@@ -333,9 +403,29 @@ pub(super) fn stop_with(
 ) -> (bool, ElementId) {
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
-        let pending = f.pending_access.take();
         let Some(&dialog) = f.open.last() else {
+            f.pending_access = None;
             return (false, id.clone());
+        };
+        // A label before a list, a grid or a set of radio buttons names
+        // the set: its key goes to the one chosen, not to the first made.
+        let (in_set, chosen) = match kind {
+            Kind::Row { selected, .. } => (true, selected),
+            Kind::Cell { chosen, .. } | Kind::Radio { chosen, .. } => (true, chosen),
+            _ => (false, false),
+        };
+        let pending = if in_set && !chosen && extra.access.is_none() {
+            if f.pending_access.is_some() && f.held.is_none() {
+                f.held = Some((dialog, f.dialogs[dialog].len()));
+            }
+            None
+        } else {
+            if in_set && chosen {
+                f.held = None;
+            } else {
+                f.settle_access();
+            }
+            f.pending_access.take()
         };
         let kind = match kind {
             // The cells of a grid follow one another, as a list's rows do.
@@ -396,7 +486,6 @@ pub(super) fn stop_with(
 /// Makes the rows or cells made next a list or a grid of their own,
 /// where two are made one after the other (the theme colours and the
 /// standard ones, say).
-#[allow(dead_code)]
 pub(super) fn new_set() {
     FRAME.with(|f| f.borrow_mut().new_set = true);
 }
@@ -611,8 +700,9 @@ impl Workbook {
             return false;
         };
         match key {
-            Key::Down | Key::Right => combo.lit = (combo.lit + 1).min(combo.count.max(1) - 1),
-            Key::Up | Key::Left => combo.lit = combo.lit.saturating_sub(1),
+            Key::Down | Key::Right | Key::Up | Key::Left => {
+                combo.lit = combo.list.step(combo.lit, key)
+            }
             Key::Enter | Key::Space => {
                 let (pick, lit) = (combo.pick.clone(), combo.lit);
                 self.dialog_keys.combo = None;
@@ -633,16 +723,16 @@ impl Workbook {
         &mut self,
         id: &ElementId,
         lit: usize,
-        count: usize,
+        list: ComboList,
         pick: Pick,
         cx: &mut Context<Self>,
     ) {
         let open = self.dialog_keys.combo.as_ref().is_some_and(|c| c.id == *id)
             || self.dialog_keys.closed_by_press.take().as_ref() == Some(id);
-        self.dialog_keys.combo = (!open && count > 0).then(|| OpenCombo {
+        self.dialog_keys.combo = (!open && list.count > 0).then(|| OpenCombo {
             id: id.clone(),
-            lit: lit.min(count - 1),
-            count,
+            lit: lit.min(list.count - 1),
+            list,
             pick,
         });
         cx.notify();
@@ -675,10 +765,10 @@ impl Workbook {
             return false;
         };
         self.focus_stop(dialog, at, window, cx);
-        if matches!(
-            kind,
-            Kind::Button | Kind::Check | Kind::Radio { .. } | Kind::Cell { .. }
-        ) {
+        // A button, a box or a radio button of its own is pressed; the
+        // chosen one of a set, a field or a list only takes the focus.
+        let lone = matches!(kind, Kind::Radio { group: None, .. });
+        if matches!(kind, Kind::Button | Kind::Check) || lone {
             self.press_stop(dialog, at, window, cx);
         }
         true
@@ -992,10 +1082,13 @@ pub(super) fn section(text: &'static str) -> Div {
 /// A line of text that names the control made after it, as "&Horizontal:"
 /// names a combo box: `&` comes before its access key, which is
 /// underlined and which Alt reaches that control with.
-#[allow(dead_code)]
 pub(super) fn label(written: &str) -> Div {
     let (text, key) = controls::access_label(written);
-    FRAME.with(|f| f.borrow_mut().pending_access = controls::access_key(&text, key));
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        f.settle_access();
+        f.pending_access = controls::access_key(&text, key);
+    });
     div()
         .flex_none()
         .whitespace_nowrap()
@@ -1005,7 +1098,11 @@ pub(super) fn label(written: &str) -> Div {
 /// Forgets the access key of the [`label`] made last: the control it
 /// names is disabled, and takes no key.
 pub(super) fn drop_access() {
-    FRAME.with(|f| f.borrow_mut().pending_access = None);
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        f.settle_access();
+        f.pending_access = None;
+    });
 }
 
 /// What a screen reader is told a control's access key is.
@@ -1068,7 +1165,6 @@ fn push_button(
 /// A button that cannot be pressed now: what Excel shows greyed. It is
 /// no stop of the keyboard.
 #[track_caller]
-#[allow(dead_code)]
 pub(super) fn disabled_button(label: impl Into<SharedString>) -> Stateful<Div> {
     let label: SharedString = label.into();
     let (text, key) = controls::access_label(&label);
@@ -1222,7 +1318,6 @@ pub(super) fn checkbox(
 /// A checkbox that cannot be ticked now: what Excel shows greyed. It is
 /// no stop of the keyboard.
 #[track_caller]
-#[allow(dead_code)]
 pub(super) fn disabled_checkbox(label: impl Into<SharedString>, checked: bool) -> Stateful<Div> {
     let label: SharedString = label.into();
     let (text, key) = controls::access_label(&label);
@@ -1691,6 +1786,34 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(moved(&wb, vcx), None);
         assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.drag.is_none()));
+    }
+
+    #[test]
+    fn the_keys_move_down_a_combo_boxes_list_and_over_a_palettes_rows() {
+        let plain = ComboList {
+            count: 5,
+            skip: Rc::from([1usize, 4]),
+            stride: 0,
+        };
+        // Items that cannot be chosen are passed over; the ends stop.
+        assert_eq!(plain.step(0, Key::Down), 2);
+        assert_eq!(plain.step(2, Key::Right), 3);
+        assert_eq!(plain.step(3, Key::Down), 3);
+        assert_eq!(plain.step(2, Key::Up), 0);
+        assert_eq!(plain.step(0, Key::Left), 0);
+        // "Automatic", then two rows of three.
+        let palette = ComboList {
+            count: 7,
+            skip: Rc::from([]),
+            stride: 3,
+        };
+        assert_eq!(palette.step(0, Key::Down), 1);
+        assert_eq!(palette.step(1, Key::Down), 4);
+        assert_eq!(palette.step(2, Key::Right), 3);
+        assert_eq!(palette.step(5, Key::Up), 2);
+        assert_eq!(palette.step(3, Key::Up), 0);
+        assert_eq!(palette.step(6, Key::Down), 6);
+        assert_eq!(palette.step(4, Key::Tab), 4);
     }
 
     #[gpui::test]

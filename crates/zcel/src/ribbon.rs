@@ -5,6 +5,7 @@
 //! specification.
 
 pub mod content;
+pub mod display;
 pub mod facts;
 pub mod fold;
 pub mod model;

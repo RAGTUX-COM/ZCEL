@@ -33,7 +33,7 @@ and their files can rely on.
     Linux AppImage script. Variables meant for
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
-    `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`,
+    `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`, `ZCEL_RIBBON_TAB`,
     `ZCEL_PIVOT_FILE`) may change at any time.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
@@ -67,6 +67,40 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The ribbon. Under the title bar the window has Excel's tabs (File,
+  Home, Insert, Page Layout, Formulas, Data, Review and View, and the
+  tabs of a table, PivotTable, chart, picture or sparkline while one is
+  selected) and under them the selected tab's groups: large and small
+  buttons, split buttons, dropdowns, check boxes, the Font, Font Size
+  and Number Format boxes and the dialog launchers, with Fluent icons,
+  each running the command the menus ran and showing the selection's
+  state (Bold on, the cell's font and number format, Gridlines ticked).
+  Commands Excel has and zcel has not are there, disabled, and say so.
+  A tooltip names the command, its shortcut and what it does.
+- The ribbon's groups fold as the window narrows, in the order and at
+  the widths measured from Excel: large buttons become small ones,
+  labels go, and at last a group is one button that opens its controls
+  in a popup.
+- Ribbon Display Options (the arrow at the ribbon's right end), as in
+  Excel for Windows: Always show Ribbon, Show tabs only and Full-screen
+  mode. Ctrl+F1 or a double-click on a tab switches between the whole
+  ribbon and its tabs; with only the tabs, a tab shows its commands
+  over the grid until one is run. The choice is kept in the settings
+  (`ribbon = always`, `tabs-only` or `full-screen`).
+- The ribbon from the keyboard: F10 or Alt puts the keyboard on the
+  selected tab, and F6 reaches it after the status bar and the title
+  bar; Left and Right change tabs, Down goes into the
+  commands, Tab, Shift+Tab and the arrows move along them, Home and End
+  go to the ends, Enter or Space presses, Down opens a menu and Escape
+  goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
+  Alt+M, Alt+A, Alt+R, Alt+W) goes to that tab and Alt+F opens File.
+  Screen readers get every tab, group and control with its role, name,
+  state, shortcut and access keys.
+- Clear Validation is in Data > Data Validation's menu, Open Link and
+  Remove Link in Insert > Link's, the four Insert Cells and Delete Cells
+  shifts in Home > Insert's and Delete's, Duplicate Sheet in Home >
+  Format's, and a PivotTable's cell menu has Convert to Values.
+
 - zcel draws its own title bar, as Excel does: its icon, Save, Undo and
   Redo, the file name with whether it is saved, a search box, and the
   Minimize, Maximize and Close buttons. On Windows the window still
@@ -75,13 +109,14 @@ ordinary code changes meet the optimised build before a tag.
   the traffic lights and the menu bar stay the system's; on Linux zcel
   draws the buttons where the desktop puts them, or keeps the system's
   title bar where the compositor insists on it. `ZCEL_SYSTEM_TITLE_BAR`
-  in the environment gives the system's title bar back.
+  in the environment gives the system's title bar back, with the search
+  box at the right end of the ribbon's tabs.
 - Search (Alt+Q, on macOS Cmd+Ctrl+U) finds a command by its name:
   type a few letters in the title bar's box, choose among the matches
-  with the arrow keys, and Enter runs it. Each match shows the menu it
-  is in.
+  with the arrow keys, and Enter runs it. Each match shows the ribbon
+  tab and group it is in.
 - F6 and Shift+F6 move the keyboard between the grid, the status bar,
-  the title bar and the menu bar. Tab and the arrow keys move among a
+  the title bar and the ribbon. Tab and the arrow keys move among a
   bar's controls, Enter or Space presses one, Up and Down move the zoom
   slider, Escape returns to the grid.
 - The status bar has Excel's three view buttons (Normal is the view
@@ -89,6 +124,32 @@ ordinary code changes meet the optimised build before a tag.
   the formula bar has an Insert Function button, which starts a formula,
   and a chevron (Ctrl+Shift+U) that keeps it three lines tall. The name
   box is dragged wider by the grip beside it.
+- Dialogs have a frame: a title row with the dialog's name and a close
+  button, by which the dialog is dragged about inside the window, and a
+  row of evenly sized buttons with the default button, the one Enter
+  presses, first and in green. OK now comes before Cancel, as in Excel.
+- Alt with the underlined letter of a label goes to its control in a
+  dialog, and presses it when it is a button or a box.
+- Format Cells is laid out as Excel's: a tab strip over Number,
+  Alignment, Font, Border, Fill and Protection, each page with Excel's
+  controls in Excel's order. Number has the category list with each
+  category's own boxes (decimal places, the 1000 separator, the currency
+  symbol, negative numbers, the date, time, fraction and special types,
+  and Custom with Excel's list of codes); Alignment has combo boxes, the
+  indent and degrees as spin boxes, Merge cells and Vertical Text; Font
+  lists the system's fonts, the styles and the sizes, with a preview and
+  Normal font; Border has the line styles drawn, the presets, a button
+  for each side and both diagonals; Fill has the palette, the pattern's
+  colour and style, and a sample. What zcel does not have yet is shown
+  disabled.
+- Menus are drawn as Fluent flyouts: each command with its icon, its
+  shortcut at the right, a check mark when ticked, and a focus ring on
+  the item the keyboard is on. A submenu opens at the edge of its menu
+  however wide that is.
+- A right-click on a cell shows the mini toolbar over the menu: font,
+  size, grow and shrink, percent, bold, italic, center, fill and font
+  colour, borders, decimals, and merge and center.
+
 - File > Office Theme chooses the colours of the window as Excel's
   Office Theme does: Use system setting (the default, light or dark as
   the system is), White or Black. The choice applies at once to every
@@ -493,6 +554,20 @@ ordinary code changes meet the optimised build before a tag.
   (the rules lost their link to the table). A table's own captions for
   its grand totals and its "Row Labels" and "Column Labels" headings are
   shown in place of Excel's defaults.
+
+### Changed
+
+- The ribbon replaces the toolbar on every platform and the in-window
+  menu bar on Windows and Linux; macOS keeps its menu bar. Every command
+  of the menus is on a tab, in a control's menu, in the File menu, on a
+  context menu or a shortcut. Alt with a letter no longer opens a menu
+  of the menu bar. Setting `ZCEL_MENU_BAR` still draws the menu bar,
+  with its keys, above the ribbon.
+
+### Removed
+
+- The toolbar and View > Toolbar. View > Collapse the Ribbon (Ctrl+F1)
+  is in its place in the menu bar.
 
 ### Changed
 

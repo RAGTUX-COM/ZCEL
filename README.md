@@ -9,9 +9,9 @@ Windows, down to its Fluent design. What Excel does not do, zcel does not
 try to do.
 
 > **Status:** early prototype. Expect everything to change. The engine and
-> file handling are well ahead of the interface, which today is a menu bar
-> and a toolbar rather than Excel's ribbon; the screenshots below show it
-> as it is.
+> file handling are well ahead of the interface. The ribbon is in place
+> (File is still a menu, and KeyTips and the contextual tabs' rules are
+> to come); the screenshots below show it as it is.
 > See [ROADMAP.md](ROADMAP.md) for what is planned and in what order,
 > including "The Fluent plan" for the interface.
 
