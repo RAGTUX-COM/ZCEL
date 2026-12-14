@@ -737,6 +737,10 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             format!(r#"<{name} count="{}">{inner}</{name}>"#, dims.len())
         }
     };
+    // Nothing down the side, across the top or summed: Excel writes such
+    // a table with no items and no value fields, its body starting where
+    // its range does (and with no header row under filters alone).
+    let bare = pivot.rows.is_empty() && pivot.cols.is_empty() && pivot.data.is_empty();
     // The lines and columns as zcel laid them out, when it has and the
     // fields on that axis list their items; else just a grand total, for
     // Excel to fill in when it refreshes the table on opening the file.
@@ -745,7 +749,13 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             PivotDim::Field(f) => !listed.fields[*f].items.is_empty(),
             PivotDim::Values => true,
         });
-        if lines.is_empty() || !named {
+        if bare {
+            // A table with no fields on it has no lines or columns.
+            String::new()
+        } else if lines.is_empty() && dims.is_empty() {
+            // An axis with no fields is one line of no item.
+            format!(r#"<{name} count="1"><i/></{name}>"#)
+        } else if lines.is_empty() || !named {
             format!(r#"<{name} count="1"><i t="grand"><x/></i></{name}>"#)
         } else {
             items_xml(name, lines, keys, &listed, dims)
@@ -822,7 +832,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1"{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="1" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}<dataFields count="{data_count}">{data}</dataFields>{style}</pivotTableDefinition>"#,
+<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1"{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="{first_header_row}" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}{data}{style}</pivotTableDefinition>"#,
         name = escape(&pivot.name),
         forms = table_flags(pivot)
             .into_iter()
@@ -832,8 +842,19 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         row_grand = grand("rowGrandTotals", pivot.row_grand_totals),
         col_grand = grand("colGrandTotals", pivot.col_grand_totals),
         range = pivot.range,
-        first_data_row = pivot.header_rows.max(1),
-        first_data_col = pivot.label_cols.max(1),
+        first_header_row = u8::from(!(bare && !pivot.filters.is_empty())),
+        first_data_row = if bare && !pivot.filters.is_empty() {
+            0
+        } else {
+            pivot.header_rows.max(1)
+        },
+        // Nothing down the side has no column of labels, but for the name
+        // of the one value field beside its columns.
+        first_data_col = if pivot.row_dims().is_empty() {
+            pivot.label_cols.min(1)
+        } else {
+            pivot.label_cols.max(1)
+        },
         count = pivot.fields.len(),
         data_place = data_place(pivot),
         page_counts = if pivot.filters.is_empty() {
@@ -858,7 +879,14 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             &pivot.column_keys,
             &pivot.col_dims()
         ),
-        data_count = pivot.data.len(),
+        data = if pivot.data.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"<dataFields count="{}">{data}</dataFields>"#,
+                pivot.data.len()
+            )
+        },
     )
 }
 

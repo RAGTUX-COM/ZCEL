@@ -406,11 +406,36 @@ impl Book {
         field: usize,
         grouping: &Grouping,
     ) -> Result<(), String> {
-        let values = self.pivot_field_values(index, field);
         let pivot = self
             .pivots
             .get(index)
             .ok_or_else(|| "There is no PivotTable here".to_owned())?;
+        if let Grouping::Items(picked) = grouping {
+            if pivot.fields.get(field).is_none() {
+                return Err("There is no such field".to_owned());
+            }
+            let picks: Vec<(usize, String)> =
+                picked.iter().map(|item| (field, item.clone())).collect();
+            return self
+                .group_pivot_items(index, &picks)
+                .map_err(|_| "Select two or more items to group".to_owned());
+        }
+        let pivot = self.pivot_grouped(index, pivot, field, grouping)?;
+        self.arrange_pivot(index, |p| *p = pivot);
+        Ok(())
+    }
+
+    /// `pivot`, a layout of pivot table `index` (its own, or one not yet
+    /// given to it), with field `field` grouped by dates or in ranges as
+    /// [`Self::group_pivot_field`] groups it.
+    pub fn pivot_grouped(
+        &self,
+        index: usize,
+        pivot: &PivotTable,
+        field: usize,
+        grouping: &Grouping,
+    ) -> Result<PivotTable, String> {
+        let values = self.pivot_field_values(index, field);
         let target = pivot
             .fields
             .get(field)
@@ -504,16 +529,11 @@ impl Book {
                 place_instead(&mut pivot.rows, field, &made);
                 place_instead(&mut pivot.cols, field, &made);
             }
-            Grouping::Items(picked) => {
-                let picks: Vec<(usize, String)> =
-                    picked.iter().map(|item| (field, item.clone())).collect();
-                return self
-                    .group_pivot_items(index, &picks)
-                    .map_err(|_| "Select two or more items to group".to_owned());
+            Grouping::Items(_) => {
+                return Err("Items are grouped in the table itself".to_owned());
             }
         }
-        self.arrange_pivot(index, |p| *p = pivot);
-        Ok(())
+        Ok(pivot)
     }
 
     /// Takes the grouping of field `field` away, as Excel's Ungroup does:

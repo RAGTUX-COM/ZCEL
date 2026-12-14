@@ -44,11 +44,14 @@ mod merges;
 mod names;
 mod notes;
 mod outline;
+#[cfg(test)]
+mod pivot_bare_tests;
 mod pivot_calc;
 mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
 mod pivot_items;
+mod pivot_place;
 mod pivot_shared;
 mod pivot_styles;
 mod pivots;

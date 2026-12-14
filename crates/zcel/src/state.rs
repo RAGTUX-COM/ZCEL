@@ -54,6 +54,7 @@ use links::LinkStep;
 mod drawings;
 pub mod metrics;
 mod notes;
+pub mod pivot_fields;
 mod pivots;
 mod protection;
 mod rich;

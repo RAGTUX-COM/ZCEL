@@ -236,7 +236,7 @@ impl GridState {
     /// grouping, a calculated field) and works it out again, as one
     /// undoable step; refused, the table left as it was, when `change` or
     /// the refresh is.
-    fn change_pivot(
+    pub(super) fn change_pivot(
         &mut self,
         index: usize,
         change: impl FnOnce(&mut zcel_core::Book) -> Result<(), String>,
@@ -733,9 +733,14 @@ mod tests {
             (shown(&state, "B3"), shown(&state, "B4")),
             ("Count of Units".into(), "2".into())
         );
-        assert!(state.arrange_pivot(0, |p| p.rows.clear()).is_err());
+        // A layout that cannot be worked out is refused.
+        assert!(
+            state
+                .arrange_pivot(0, |p| p.unsupported = Some("it is classic"))
+                .is_err()
+        );
         assert_eq!(shown(&state, "B4"), "2");
-        assert_eq!(state.book.pivot_tables()[0].rows, [0]);
+        assert_eq!(state.book.pivot_tables()[0].unsupported, None);
         state.undo();
         assert_eq!(shown(&state, "B3"), "Sum of Amount");
 
