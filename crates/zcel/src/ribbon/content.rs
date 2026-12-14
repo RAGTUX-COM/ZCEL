@@ -1,0 +1,315 @@
+//! Every tab, group and control of the ribbon, in Excel's order, from
+//! the mapping table of `docs/design-ribbon.md`: the controls zcel runs,
+//! and those it lacks whose group has one it runs (drawn disabled).
+//! Labels and KeyTips are Excel's, so that what a user of Excel reads
+//! and types is the same here; the tooltips are zcel's own words.
+//!
+//! Each group's templates are the layouts Excel was measured to give it
+//! (`tools/excel_ribbon/rows.ps1`), with the controls zcel leaves out
+//! taken away. A tab is a file of `content/`.
+
+use gpui::MenuItem;
+
+use super::facts::{self as st, Facts};
+use super::model::{
+    Cell::Field, Cell::Gap, Cell::Icon as Ico, Cell::Labeled as Lab, Cell::Text, Context, Control,
+    ControlState, GalleryItem, Group, Icon, Kind, MenuFn, Part::Gallery, Part::Large, Part::Rows,
+    Part::Separator, Part::Stack, Run, Tab, Template,
+};
+use super::steps;
+use crate::workbook as wb;
+use crate::workbook::ribbon_actions as ra;
+
+/// Runs an action.
+macro_rules! act {
+    ($action:expr) => {
+        Run::Action(|_| Box::new($action))
+    };
+}
+
+const fn fluent(name: &'static str) -> Icon {
+    Icon::Fluent(name)
+}
+
+const fn zcel(name: &'static str) -> Icon {
+    Icon::Zcel(name)
+}
+
+const fn new(
+    id: &'static str,
+    label: &'static str,
+    keytip: &'static str,
+    kind: Kind,
+    icon: Icon,
+    run: Run,
+) -> Control {
+    Control {
+        id,
+        label,
+        short: "",
+        keytip,
+        kind,
+        icon,
+        tip: "",
+        run,
+        state: st::idle,
+    }
+}
+
+const fn button(
+    id: &'static str,
+    label: &'static str,
+    keytip: &'static str,
+    icon: Icon,
+    run: Run,
+) -> Control {
+    new(id, label, keytip, Kind::Button, icon, run)
+}
+
+const fn toggle(
+    id: &'static str,
+    label: &'static str,
+    keytip: &'static str,
+    icon: Icon,
+    run: Run,
+) -> Control {
+    new(id, label, keytip, Kind::Toggle, icon, run)
+}
+
+const fn split(
+    id: &'static str,
+    label: &'static str,
+    keytip: &'static str,
+    icon: Icon,
+    run: Run,
+    menu: MenuFn,
+) -> Control {
+    new(id, label, keytip, Kind::Split { menu }, icon, run)
+}
+
+const fn dropdown(
+    id: &'static str,
+    label: &'static str,
+    keytip: &'static str,
+    icon: Icon,
+    menu: MenuFn,
+) -> Control {
+    new(id, label, keytip, Kind::Dropdown { menu }, icon, Run::Menu)
+}
+
+const fn check(id: &'static str, label: &'static str, keytip: &'static str, run: Run) -> Control {
+    new(id, label, keytip, Kind::CheckBox, Icon::None, run)
+}
+
+/// The launcher at a group's corner.
+const fn launcher(
+    id: &'static str,
+    label: &'static str,
+    keytip: &'static str,
+    run: Run,
+) -> Control {
+    button(id, label, keytip, zcel("launcher"), run)
+}
+
+impl Control {
+    /// With `tip` as its tooltip's sentence.
+    const fn says(mut self, tip: &'static str) -> Self {
+        self.tip = tip;
+        self
+    }
+
+    /// With `state` to read the facts.
+    const fn with(mut self, state: fn(&Facts) -> ControlState) -> Self {
+        self.state = state;
+        self
+    }
+
+    /// With `short` drawn on it in place of its label.
+    const fn drawn(mut self, short: &'static str) -> Self {
+        self.short = short;
+        self
+    }
+
+    /// A command zcel lacks.
+    const fn missing(mut self) -> Self {
+        self.run = Run::Missing;
+        self.state = st::missing;
+        self
+    }
+}
+
+/// The menu of a dropdown zcel has nothing for yet.
+fn no_menu(_: &Facts) -> Vec<MenuItem> {
+    Vec::new()
+}
+
+/// The previews of a gallery the ribbon does not fill yet: its button
+/// opens the gallery zcel has, or it is missing.
+fn no_items(_: &Facts) -> Vec<GalleryItem> {
+    Vec::new()
+}
+
+/// The Arrange group of Page Layout, Chart Format and Picture Format,
+/// whose controls differ only in their ids.
+macro_rules! arrange {
+    ($tab:literal) => {
+        Group {
+            id: concat!($tab, ".arrange"),
+            label: "Arrange",
+            keytip: "ZA",
+            icon: fluent("layer"),
+            controls: &[
+                split(
+                    concat!($tab, ".arrange.bring_forward"),
+                    "Bring Forward",
+                    "AF",
+                    fluent("arrow_up"),
+                    Run::Missing,
+                    |_| {
+                        vec![
+                            ra::missing_item("Bring Forward"),
+                            MenuItem::action("Bring to Front", ra::BringToFront),
+                        ]
+                    },
+                )
+                .with(st::drawing)
+                .says("Bring the selected picture or chart in front of the others."),
+                split(
+                    concat!($tab, ".arrange.send_backward"),
+                    "Send Backward",
+                    "AE",
+                    fluent("arrow_down"),
+                    Run::Missing,
+                    |_| {
+                        vec![
+                            ra::missing_item("Send Backward"),
+                            MenuItem::action("Send to Back", ra::SendToBack),
+                        ]
+                    },
+                )
+                .with(st::drawing)
+                .says("Send the selected picture or chart behind the others."),
+                toggle(
+                    concat!($tab, ".arrange.selection_pane"),
+                    "Selection Pane...",
+                    "AP",
+                    fluent("panel_right"),
+                    Run::Missing,
+                )
+                .missing(),
+                dropdown(
+                    concat!($tab, ".arrange.align"),
+                    "Align",
+                    "AA",
+                    fluent("align_left"),
+                    no_menu,
+                )
+                .missing(),
+                dropdown(
+                    concat!($tab, ".arrange.group"),
+                    "Group",
+                    "AG",
+                    fluent("group"),
+                    no_menu,
+                )
+                .missing(),
+                dropdown(
+                    concat!($tab, ".arrange.rotate"),
+                    "Rotate",
+                    "AY",
+                    fluent("arrow_rotate_clockwise"),
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("bring_forward"),
+                    Large("send_backward"),
+                    Large("selection_pane"),
+                    Large("align"),
+                    Large("group"),
+                    Large("rotate"),
+                ]),
+                Template(&[Stack(
+                    3,
+                    &[
+                        Lab("bring_forward"),
+                        Lab("send_backward"),
+                        Lab("selection_pane"),
+                        Lab("align"),
+                        Lab("group"),
+                        Lab("rotate"),
+                    ],
+                )]),
+                Template(&[Stack(
+                    3,
+                    &[
+                        Lab("bring_forward"),
+                        Lab("send_backward"),
+                        Lab("selection_pane"),
+                        Ico("align"),
+                        Ico("group"),
+                        Ico("rotate"),
+                    ],
+                )]),
+            ],
+        }
+    };
+}
+
+mod chart;
+mod data;
+mod formulas;
+mod home;
+mod insert;
+mod page_layout;
+mod picture;
+mod pivot;
+mod review;
+mod sparkline;
+mod table;
+mod view;
+
+/// Every tab, main tabs first, in the order they stand on the strip.
+pub static TABS: &[Tab] = &[
+    home::HOME,
+    insert::INSERT,
+    page_layout::PAGE_LAYOUT,
+    formulas::FORMULAS,
+    data::DATA,
+    review::REVIEW,
+    view::VIEW,
+    table::TABLE_DESIGN,
+    pivot::PIVOT_ANALYZE,
+    pivot::PIVOT_DESIGN,
+    chart::CHART_DESIGN,
+    chart::CHART_FORMAT,
+    picture::PICTURE_FORMAT,
+    sparkline::SPARKLINE,
+];
+
+/// The tab with this id.
+pub fn tab(id: &str) -> Option<&'static Tab> {
+    TABS.iter().find(|t| t.id == id)
+}
+
+/// The tabs to show for `facts`: the main ones, then the contextual
+/// ones of the selection.
+pub fn tabs_for(facts: &Facts) -> impl Iterator<Item = &'static Tab> {
+    let contexts = facts.contexts().to_vec();
+    TABS.iter()
+        .filter(move |t| t.context.is_none_or(|c| contexts.contains(&c)))
+}
+
+/// The control with this id, a group's launcher included.
+pub fn control(id: &str) -> Option<&'static Control> {
+    TABS.iter()
+        .flat_map(|t| t.groups)
+        .flat_map(|g| g.controls.iter().chain(&g.launcher))
+        .find(|c| c.id == id)
+}
+
+#[cfg(test)]
+mod tests;

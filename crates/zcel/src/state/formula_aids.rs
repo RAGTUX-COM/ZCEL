@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use zcel_core::formula::function_info;
+use zcel_core::formula::{FormulaLocale, function_info};
 use zcel_core::{CellRange, CellRef, CellValue, SheetId, TextBuffer};
 
 use super::GridState;
@@ -96,13 +96,13 @@ impl GridState {
             .formula_locale
             .name_prefix_at(&text[1..], e.buffer.cursor().checked_sub(1)?)?;
         let span = span.start + 1..span.end + 1;
-        let prefix = text[span.clone()].to_uppercase();
+        let prefix = FormulaLocale::fold_name(&text[span.clone()]);
         let names: Vec<&'static str> = self
             .formula_locale
             .function_names()
             .iter()
             .copied()
-            .filter(|n| n.starts_with(&prefix))
+            .filter(|n| FormulaLocale::fold_name(n).starts_with(&prefix))
             .collect();
         (!names.is_empty()).then_some(Completion { span, names })
     }
@@ -476,6 +476,26 @@ mod tests {
         assert_eq!(s.formula_text(), "=SUM(1.5,2)");
         s.cancel();
         assert_eq!(s.formula_text(), "{=TRANSPOSE({1,2})}");
+    }
+
+    #[test]
+    fn turkish_names_complete_whichever_i_is_typed() {
+        let mut s = state();
+        s.set_formula_locale(FormulaLocale::TrTr);
+        // `ind` starts İNDİS, as Turkish Excel takes it.
+        s.type_text("=ind");
+        let c = s.function_completion().unwrap();
+        assert!(c.names.contains(&"İNDİS"), "{:?}", c.names);
+        s.accept_completion("İNDİS");
+        s.type_text("A1:B2;");
+        let hint = s.call_hint().unwrap();
+        assert_eq!((hint.name.as_str(), hint.arg), ("İNDİS", 1));
+        s.cancel();
+        s.type_text("=eğer(doğru;1,5)");
+        assert!(s.commit());
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=IF(TRUE,1.5)"));
+        s.select(at("A1"), false);
+        assert_eq!(s.formula_text(), "=EĞER(DOĞRU;1,5)");
     }
 
     #[test]

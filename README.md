@@ -177,5 +177,15 @@ See [CONTRIBUTING.md](https://github.com/zcel-org/.github/blob/main/CONTRIBUTING
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
 
+### Third-party assets
+
+Icons from Fluent UI System Icons, Copyright (c) 2020 Microsoft
+Corporation, MIT licence; see
+[`assets/icons/fluent/LICENSE`](assets/icons/fluent/LICENSE). The files
+are unmodified, and [`assets/icons/fluent/SOURCE`](assets/icons/fluent/SOURCE)
+names the commit they come from. Some of zcel's own icons in
+`assets/icons/zcel/` are composed from two of them;
+[`assets/icons/zcel/SOURCE`](assets/icons/zcel/SOURCE) lists which.
+
 zcel is an independent project, not affiliated with, endorsed or sponsored
 by Microsoft. Microsoft and Excel are trademarks of Microsoft Corporation.

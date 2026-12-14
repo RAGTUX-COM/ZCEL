@@ -41,6 +41,7 @@ pub enum FormulaLocale {
     RuRu,
     CsCz,
     HuHu,
+    TrTr,
     JaJp,
     ZhCn,
     KoKr,
@@ -82,20 +83,42 @@ const COMMA_BACKSLASH: Seps = Seps {
     rows: &[';'],
 };
 
+/// Turkish splits array columns by `;` and rows by `\`, as the examples
+/// of Microsoft's Turkish articles on array constants
+/// (`{1;2;3;4\5;6;7;8\9;10;11;12}`) and FVSCHEDULE (`{0,09;0,11;0,1}`)
+/// write them. Not checked against a Turkish Excel.
+const COMMA_SEMICOLON: Seps = Seps {
+    decimal: ',',
+    list: ';',
+    cols: &[';'],
+    rows: &['\\'],
+};
+
 /// Error values as Excel writes them in a language: (invariant, local).
 type Errors = &'static [(&'static str, &'static str)];
 
+// All of these are from the table in Microsoft's article on ERROR.TYPE in
+// each language (#NULL! to #GETTING_DATA) and, for #SPILL! and #CALC!,
+// from the headings of Microsoft's articles on correcting them, taken
+// where the article's text uses the same value. Czech's ERROR.TYPE table
+// leaves #REF!, #NUM! and #N/A in English where those articles give them
+// in Czech, and the articles' are taken. Where LibreOffice's translations
+// differ, Microsoft's are taken (`tools/formula_names/disagreements.tsv`).
 const DE_ERRORS: Errors = &[
     ("#VALUE!", "#WERT!"),
     ("#REF!", "#BEZUG!"),
     ("#NUM!", "#ZAHL!"),
     ("#N/A", "#NV"),
+    ("#GETTING_DATA", "#DATEN_ABRUFEN"),
+    ("#SPILL!", "#ÜBERLAUF!"),
 ];
 const FR_ERRORS: Errors = &[
     ("#NULL!", "#NUL!"),
     ("#VALUE!", "#VALEUR!"),
     ("#NAME?", "#NOM?"),
     ("#NUM!", "#NOMBRE!"),
+    ("#GETTING_DATA", "#CHARGEMENT_DONNEES"),
+    ("#SPILL!", "#PROPAGATION!"),
 ];
 const ES_ERRORS: Errors = &[
     ("#NULL!", "#¡NULO!"),
@@ -104,6 +127,8 @@ const ES_ERRORS: Errors = &[
     ("#REF!", "#¡REF!"),
     ("#NAME?", "#¿NOMBRE?"),
     ("#NUM!", "#¡NUM!"),
+    ("#GETTING_DATA", "#OBTENIENDO_DATOS"),
+    ("#SPILL!", "#DESBORDAMIENTO!"),
 ];
 const IT_ERRORS: Errors = &[
     ("#NULL!", "#NULLO!"),
@@ -111,6 +136,8 @@ const IT_ERRORS: Errors = &[
     ("#REF!", "#RIF!"),
     ("#NAME?", "#NOME?"),
     ("#N/A", "#N/D"),
+    ("#GETTING_DATA", "#ESTRAZIONE_DATI_IN_CORSO"),
+    ("#SPILL!", "#ESPANSIONE!"),
 ];
 const NL_ERRORS: Errors = &[
     ("#NULL!", "#LEEG!"),
@@ -120,6 +147,9 @@ const NL_ERRORS: Errors = &[
     ("#NAME?", "#NAAM?"),
     ("#NUM!", "#GETAL!"),
     ("#N/A", "#N/B"),
+    ("#GETTING_DATA", "#GEGEVENS_OPHALEN"),
+    ("#SPILL!", "#OVERLOPEN!"),
+    ("#CALC!", "#BEREKENEN!"),
 ];
 const PT_ERRORS: Errors = &[
     ("#NULL!", "#NULO!"),
@@ -127,15 +157,17 @@ const PT_ERRORS: Errors = &[
     ("#NAME?", "#NOME?"),
     ("#NUM!", "#NÚM!"),
     ("#N/A", "#N/D"),
+    ("#GETTING_DATA", "#OBTER_DADOS"),
+    ("#SPILL!", "#TRANSPOSIÇÃO!"),
 ];
-// The eight below are from the table in Microsoft's article on ERROR.TYPE
-// in each language (#NULL! to #GETTING_DATA), which gives the German and
-// Dutch ones above as they are, and for #SPILL! and #CALC! from the
-// headings of Microsoft's articles on correcting them. Czech's ERROR.TYPE
-// table leaves #REF!, #NUM! and #N/A in English where those articles
-// give them in Czech, and the articles' are taken. LibreOffice's
-// translations differ in many (`tools/formula_names/microsoft.py`,
-// ROADMAP 0.3-C).
+const PT_BR_ERRORS: Errors = &[
+    ("#NULL!", "#NULO!"),
+    ("#VALUE!", "#VALOR!"),
+    ("#NAME?", "#NOME?"),
+    ("#NUM!", "#NÚM!"),
+    ("#N/A", "#N/D"),
+    ("#SPILL!", "#DESPEJAR!"),
+];
 const SV_ERRORS: Errors = &[
     ("#NULL!", "#SKÄRNING!"),
     ("#DIV/0!", "#DIVISION/0!"),
@@ -219,9 +251,21 @@ const HU_ERRORS: Errors = &[
     ("#N/A", "#HIÁNYZIK"),
     ("#GETTING_DATA", "#VÁRAKOZÁS_ADATRA"),
 ];
+const TR_ERRORS: Errors = &[
+    ("#NULL!", "#BOŞ!"),
+    ("#DIV/0!", "#SAYI/0!"),
+    ("#VALUE!", "#DEĞER!"),
+    ("#REF!", "#BAŞV!"),
+    ("#NAME?", "#AD?"),
+    ("#NUM!", "#SAYI!"),
+    ("#N/A", "#YOK"),
+    ("#GETTING_DATA", "#VERİ_ALINIYOR"),
+    ("#SPILL!", "#TAŞMA!"),
+    ("#CALC!", "#HESAPLA!"),
+];
 
 impl FormulaLocale {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::EnUs,
         Self::DeDe,
         Self::FrFr,
@@ -238,6 +282,7 @@ impl FormulaLocale {
         Self::RuRu,
         Self::CsCz,
         Self::HuHu,
+        Self::TrTr,
         Self::JaJp,
         Self::ZhCn,
         Self::KoKr,
@@ -262,6 +307,7 @@ impl FormulaLocale {
             Self::RuRu => "ru-RU",
             Self::CsCz => "cs-CZ",
             Self::HuHu => "hu-HU",
+            Self::TrTr => "tr-TR",
             Self::JaJp => "ja-JP",
             Self::ZhCn => "zh-CN",
             Self::KoKr => "ko-KR",
@@ -287,6 +333,7 @@ impl FormulaLocale {
             Self::RuRu => "Russian",
             Self::CsCz => "Czech",
             Self::HuHu => "Hungarian",
+            Self::TrTr => "Turkish",
             Self::JaJp => "Japanese",
             Self::ZhCn => "Chinese",
             Self::KoKr => "Korean",
@@ -319,6 +366,7 @@ impl FormulaLocale {
             "ru" => Self::RuRu,
             "cs" => Self::CsCz,
             "hu" => Self::HuHu,
+            "tr" => Self::TrTr,
             "ja" => Self::JaJp,
             "zh" => Self::ZhCn,
             "ko" => Self::KoKr,
@@ -330,6 +378,7 @@ impl FormulaLocale {
         match self {
             Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => INVARIANT,
             Self::DeDe | Self::FrFr => COMMA_DOT,
+            Self::TrTr => COMMA_SEMICOLON,
             _ => COMMA_BACKSLASH,
         }
     }
@@ -353,6 +402,7 @@ impl FormulaLocale {
             Self::RuRu => locale_names::RU,
             Self::CsCz => locale_names::CS,
             Self::HuHu => locale_names::HU,
+            Self::TrTr => locale_names::TR,
             // Excel keeps the English names in Japanese, Chinese and
             // Korean.
             Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => &[],
@@ -366,7 +416,8 @@ impl FormulaLocale {
             Self::EsEs => ES_ERRORS,
             Self::ItIt => IT_ERRORS,
             Self::NlNl => NL_ERRORS,
-            Self::PtPt | Self::PtBr => PT_ERRORS,
+            Self::PtPt => PT_ERRORS,
+            Self::PtBr => PT_BR_ERRORS,
             Self::SvSe => SV_ERRORS,
             Self::DaDk => DA_ERRORS,
             Self::NbNo => NB_ERRORS,
@@ -375,6 +426,7 @@ impl FormulaLocale {
             Self::RuRu => RU_ERRORS,
             Self::CsCz => CS_ERRORS,
             Self::HuHu => HU_ERRORS,
+            Self::TrTr => TR_ERRORS,
             Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => &[],
         }
     }
@@ -414,7 +466,8 @@ impl FormulaLocale {
     }
 
     fn tables(self) -> &'static Tables {
-        static CACHE: [OnceLock<Tables>; 19] = [const { OnceLock::new() }; 19];
+        static CACHE: [OnceLock<Tables>; FormulaLocale::ALL.len()] =
+            [const { OnceLock::new() }; FormulaLocale::ALL.len()];
         CACHE[self as usize].get_or_init(|| Tables::new(self))
     }
 
@@ -504,13 +557,16 @@ impl FormulaLocale {
         }
     }
 
+    /// A name as completion and lookups compare it, whatever case it was
+    /// typed in: `indis` and `İNDİS` alike.
+    pub fn fold_name(name: &str) -> String {
+        fold(name)
+    }
+
     /// A function's English name from its name in this language (in any
     /// case), or `None` when this language has no such name.
     pub fn invariant_function_name(self, local: &str) -> Option<&'static str> {
-        self.tables()
-            .to_invariant
-            .get(&local.to_uppercase())
-            .copied()
+        self.tables().to_invariant.get(&fold(local)).copied()
     }
 
     /// Every worksheet function's name in this language, sorted.
@@ -597,10 +653,7 @@ impl Tables {
     fn new(locale: FormulaLocale) -> Self {
         let table = locale.name_table();
         let to_local: HashMap<_, _> = table.iter().copied().collect();
-        let to_invariant = table
-            .iter()
-            .map(|&(en, local)| (local.to_uppercase(), en))
-            .collect();
+        let to_invariant = table.iter().map(|&(en, local)| (fold(local), en)).collect();
         let mut names: Vec<&'static str> = editing::function_names()
             .iter()
             .map(|&en| to_local.get(en).copied().unwrap_or(en))
@@ -629,7 +682,7 @@ impl Names {
     fn function(self, name: &str) -> Option<&'static str> {
         match self {
             Self::ToLocal(t) => t.to_local.get(name.to_ascii_uppercase().as_str()).copied(),
-            Self::ToInvariant(t) => t.to_invariant.get(&name.to_uppercase()).copied(),
+            Self::ToInvariant(t) => t.to_invariant.get(&fold(name)).copied(),
             Self::Keep => None,
         }
     }
@@ -662,18 +715,38 @@ impl Names {
     }
 }
 
-/// The length in `s` of `prefix` when `s` starts with it, ignoring case.
+/// A name or error value as it is looked up, whatever its case: upper
+/// case, with Turkish's dotted capital I taken for I, as Excel takes
+/// `indis` (and `ındıs`) for `İNDİS`.
+fn fold(s: &str) -> String {
+    s.chars().flat_map(fold_char).collect()
+}
+
+/// [`fold`] for one character. The dot that lower-casing `İ` leaves
+/// after the `i` goes.
+fn fold_char(c: char) -> impl Iterator<Item = char> {
+    c.to_uppercase()
+        .map(|u| if u == 'İ' { 'I' } else { u })
+        .filter(|&u| u != '\u{307}')
+}
+
+/// The length in `s` of `prefix` when `s` starts with it, ignoring case
+/// as [`fold`] does.
 fn starts_with_ignoring_case(s: &str, prefix: &str) -> Option<usize> {
+    let mut want = prefix.chars().flat_map(fold_char).peekable();
     let mut len = 0;
-    let mut chars = s.chars();
-    for p in prefix.chars() {
-        let c = chars.next()?;
-        if c != p && !c.to_uppercase().eq(p.to_uppercase()) {
-            return None;
+    for c in s.chars() {
+        if want.peek().is_none() {
+            break;
+        }
+        for u in fold_char(c) {
+            if want.next() != Some(u) {
+                return None;
+            }
         }
         len += c.len_utf8();
     }
-    Some(len)
+    want.peek().is_none().then_some(len)
 }
 
 /// The end of the quoted run starting at `start` (a `"` string or a `'`

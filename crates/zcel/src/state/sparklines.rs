@@ -9,6 +9,46 @@ use zcel_core::{
 
 use super::{Change, GridState};
 
+/// A kind of point a sparkline group picks out: the check boxes of
+/// Excel's Sparkline tab, in its Show group.
+// Only the ribbon's check boxes name a point, and nothing draws the
+// ribbon yet (piece R5 of `docs/design-ribbon.md`).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SparklinePoint {
+    High,
+    Low,
+    Negative,
+    First,
+    Last,
+    Markers,
+}
+
+impl SparklinePoint {
+    /// Whether `group` picks these points out.
+    pub fn is_shown(self, group: &SparklineGroup) -> bool {
+        match self {
+            Self::High => group.high,
+            Self::Low => group.low,
+            Self::Negative => group.negative,
+            Self::First => group.first,
+            Self::Last => group.last,
+            Self::Markers => group.markers,
+        }
+    }
+
+    fn set(self, group: &mut SparklineGroup, shown: bool) {
+        *match self {
+            Self::High => &mut group.high,
+            Self::Low => &mut group.low,
+            Self::Negative => &mut group.negative,
+            Self::First => &mut group.first,
+            Self::Last => &mut group.last,
+            Self::Markers => &mut group.markers,
+        } = shown;
+    }
+}
+
 /// Sparklines to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
 pub(super) struct SparklineStep(SparklineSnapshot);
@@ -134,6 +174,31 @@ impl GridState {
             .set_sparkline_looks(sheet, self.selection(), looks);
         self.record_sparklines(before);
         Ok(set)
+    }
+
+    /// The Sparkline tab's Line, Column and Win/Loss: the groups of the
+    /// selected sparklines become `kind`, the rest of their looks those
+    /// of the selected group, as OK in Sparkline Options leaves them.
+    /// One undoable step. Says whether there was a sparkline to change.
+    pub fn set_sparkline_kind(&mut self, kind: SparklineKind) -> bool {
+        let Some(mut looks) = self.selected_sparkline_group() else {
+            return false;
+        };
+        looks.kind = kind;
+        self.set_sparkline_looks(&looks) == Ok(true)
+    }
+
+    /// A check box of the Sparkline tab's Show group: the groups of the
+    /// selected sparklines pick `point` out if the selected group did
+    /// not, and stop if it did. One undoable step. Says whether there
+    /// was a sparkline to change.
+    pub fn toggle_sparkline_point(&mut self, point: SparklinePoint) -> bool {
+        let Some(mut looks) = self.selected_sparkline_group() else {
+            return false;
+        };
+        let shown = point.is_shown(&looks);
+        point.set(&mut looks, !shown);
+        self.set_sparkline_looks(&looks) == Ok(true)
     }
 
     /// Makes a change to the sparklines of this sheet one undoable step,
@@ -533,5 +598,62 @@ mod tests {
         assert_eq!(cells(&state)[0].0, "E2");
         state.select(at("A1"), false);
         assert!(state.edit_sparkline_data("B9:H9").is_err());
+    }
+
+    #[test]
+    fn the_tabs_kind_and_point_commands_change_the_selected_groups_and_are_undone() {
+        let mut state = GridState::new(Book::new());
+        state.select(at("A1"), false);
+        assert!(!state.set_sparkline_kind(SparklineKind::Column));
+        assert!(!state.toggle_sparkline_point(SparklinePoint::High));
+        state.select(at("B2"), false);
+        state.select(at("D3"), true);
+        state.insert_sparklines(SparklineKind::Line).unwrap();
+        state.select(at("E2"), false);
+
+        assert!(state.set_sparkline_kind(SparklineKind::WinLoss));
+        let group = state.selected_sparkline_group().unwrap();
+        assert_eq!(group.kind, SparklineKind::WinLoss);
+        assert_eq!(group.sparklines.len(), 2, "the sparklines stay");
+        state.undo();
+        assert_eq!(
+            state.selected_sparkline_group().unwrap().kind,
+            SparklineKind::Line
+        );
+        state.redo();
+        assert_eq!(
+            state.selected_sparkline_group().unwrap().kind,
+            SparklineKind::WinLoss
+        );
+
+        let points = [
+            SparklinePoint::High,
+            SparklinePoint::Low,
+            SparklinePoint::Negative,
+            SparklinePoint::First,
+            SparklinePoint::Last,
+            SparklinePoint::Markers,
+        ];
+        for point in points {
+            let shown = |s: &GridState| point.is_shown(&s.selected_sparkline_group().unwrap());
+            assert!(!shown(&state), "{point:?} starts off");
+            assert!(state.toggle_sparkline_point(point));
+            assert!(shown(&state), "{point:?} turns on");
+            // Only that point changed.
+            let group = state.selected_sparkline_group().unwrap();
+            let on = points.iter().filter(|p| p.is_shown(&group)).count();
+            assert_eq!(on, 1, "{point:?} alone is on");
+            assert!(state.toggle_sparkline_point(point));
+            assert!(!shown(&state), "{point:?} turns off");
+            state.undo();
+            assert!(shown(&state), "undo puts {point:?} back on");
+            state.undo();
+            assert!(!shown(&state), "and a second takes it off");
+        }
+        assert_eq!(
+            state.selected_sparkline_group().unwrap().kind,
+            SparklineKind::WinLoss,
+            "the kind is left alone"
+        );
     }
 }
