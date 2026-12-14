@@ -283,20 +283,7 @@ impl GridState {
     /// Excel's Group Selection and Ungroup work on.
     pub fn selected_pivot_labels(&self) -> Option<(usize, Vec<(usize, String)>)> {
         let index = self.active_pivot()?;
-        let range = self.book.pivot_tables()[index].range;
-        let selection = self.selection();
-        let mut picks: Vec<(usize, String)> = Vec::new();
-        for row in selection.start.row.max(range.start.row)..=selection.end.row.min(range.end.row) {
-            for col in
-                selection.start.col.max(range.start.col)..=selection.end.col.min(range.end.col)
-            {
-                if let Some(pick) = self.book.pivot_label_at(index, CellRef::new(row, col))
-                    && !picks.contains(&pick)
-                {
-                    picks.push(pick);
-                }
-            }
-        }
+        let picks = self.book.pivot_labels_in(index, self.selection());
         Some((index, picks))
     }
 

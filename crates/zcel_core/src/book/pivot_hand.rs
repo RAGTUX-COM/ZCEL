@@ -9,7 +9,7 @@
 use super::Book;
 use super::pivot_groups::{FieldGroup, GroupBy, remove_group_fields};
 use super::pivots::{PivotDim, PivotField, PivotLine, PivotTable};
-use crate::CellRef;
+use crate::{CellRange, CellRef};
 
 /// What Excel answers when the labels selected cannot be grouped or
 /// ungrouped.
@@ -111,6 +111,54 @@ fn shown_order(names: &[String], members: &[Vec<String>], below: &[String]) -> V
     let mut order = names.to_vec();
     order.sort_by_key(first);
     order
+}
+
+/// The field and item the cell `at` of `pivot` labels, by what each
+/// line and column of the table sums (`lines`, `columns`).
+fn label_in(
+    pivot: &PivotTable,
+    lines: &[Vec<String>],
+    columns: &[Vec<String>],
+    at: CellRef,
+) -> Option<(usize, String)> {
+    let (row, col) = (
+        at.row - pivot.range.start.row,
+        at.col - pivot.range.start.col,
+    );
+    let item = |dim: Option<PivotDim>, key: Option<&String>| match (dim, key) {
+        (Some(PivotDim::Field(f)), Some(item)) => Some((f, item.clone())),
+        _ => None,
+    };
+    if col < pivot.label_cols && row >= pivot.header_rows {
+        let line = (row - pivot.header_rows) as usize;
+        let PivotLine::Item { level } = *pivot.lines.get(line)? else {
+            return None;
+        };
+        // The innermost level up to the line's own with its labels in
+        // this column.
+        let level = (0..=usize::from(level))
+            .rev()
+            .find(|l| pivot.label_place(*l).is_some_and(|(c, _)| c == col))?;
+        item(
+            pivot.row_dims().get(level).copied(),
+            lines.get(line)?.get(level),
+        )
+    } else if col >= pivot.label_cols && row > 0 && row < pivot.header_rows {
+        let column = (col - pivot.label_cols) as usize;
+        let level = row as usize - 1;
+        let PivotLine::Item { level: own } = *pivot.columns.get(column)? else {
+            return None;
+        };
+        if level > usize::from(own) {
+            return None;
+        }
+        item(
+            pivot.col_dims().get(level).copied(),
+            columns.get(column)?.get(level),
+        )
+    } else {
+        None
+    }
 }
 
 /// A chain of fields grouped by hand, worked on by the base field's
@@ -219,66 +267,51 @@ impl Book {
     /// `index` holds, down the side or across the top; `None` for a
     /// heading, a total, a summary or an empty cell.
     pub fn pivot_label_at(&self, index: usize, at: CellRef) -> Option<(usize, String)> {
-        let pivot = self.pivots.get(index)?;
-        if !pivot.range.contains(at) {
-            return None;
-        }
-        self.get(pivot.sheet, at)?;
+        self.pivot_labels_in(index, CellRange::single(at)).pop()
+    }
+
+    /// The items whose labels the cells of `range` hold in pivot table
+    /// `index`, each with its field, in the order met and once each.
+    pub fn pivot_labels_in(&self, index: usize, range: CellRange) -> Vec<(usize, String)> {
+        let Some(pivot) = self.pivots.get(index) else {
+            return Vec::new();
+        };
+        let Some(within) = range.intersection(&pivot.range) else {
+            return Vec::new();
+        };
         // A table read from a file says what kind each line is, not what
-        // it sums: that is worked out as a refresh would.
+        // it sums: that is worked out as a refresh would, once.
         let worked;
         let (lines, columns) = if pivot.line_keys.len() == pivot.lines.len()
             && pivot.column_keys.len() == pivot.columns.len()
         {
             (&pivot.line_keys, &pivot.column_keys)
         } else {
-            worked = self.pivot_output(index).ok()?;
+            let Ok(output) = self.pivot_output(index) else {
+                return Vec::new();
+            };
+            worked = output;
             if worked.range != pivot.range
                 || worked.lines != pivot.lines
                 || worked.columns != pivot.columns
             {
-                return None;
+                return Vec::new();
             }
             (&worked.line_keys, &worked.column_keys)
         };
-        let (row, col) = (
-            at.row - pivot.range.start.row,
-            at.col - pivot.range.start.col,
-        );
-        let item = |dim: Option<PivotDim>, key: Option<&String>| match (dim, key) {
-            (Some(PivotDim::Field(f)), Some(item)) => Some((f, item.clone())),
-            _ => None,
-        };
-        if col < pivot.label_cols && row >= pivot.header_rows {
-            let line = (row - pivot.header_rows) as usize;
-            let PivotLine::Item { level } = *pivot.lines.get(line)? else {
-                return None;
-            };
-            // The innermost level up to the line's own with its labels in
-            // this column.
-            let level = (0..=usize::from(level))
-                .rev()
-                .find(|l| pivot.label_place(*l).is_some_and(|(c, _)| c == col))?;
-            item(
-                pivot.row_dims().get(level).copied(),
-                lines.get(line)?.get(level),
-            )
-        } else if col >= pivot.label_cols && row > 0 && row < pivot.header_rows {
-            let column = (col - pivot.label_cols) as usize;
-            let level = row as usize - 1;
-            let PivotLine::Item { level: own } = *pivot.columns.get(column)? else {
-                return None;
-            };
-            if level > usize::from(own) {
-                return None;
+        let mut labels: Vec<(usize, String)> = Vec::new();
+        for row in within.start.row..=within.end.row {
+            for col in within.start.col..=within.end.col {
+                let at = CellRef::new(row, col);
+                if self.get(pivot.sheet, at).is_some()
+                    && let Some(label) = label_in(pivot, lines, columns, at)
+                    && !labels.contains(&label)
+                {
+                    labels.push(label);
+                }
             }
-            item(
-                pivot.col_dims().get(level).copied(),
-                columns.get(column)?.get(level),
-            )
-        } else {
-            None
         }
+        labels
     }
 
     /// Groups the items `picks` of pivot table `index`, each a field and
@@ -601,8 +634,8 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SheetId;
     use crate::book::pivots::{Aggregate, DataField, PivotSource};
-    use crate::{CellRange, SheetId};
 
     // The data of Excel's hand-grouping fixtures (`pivot-hand-*.xlsx`).
     const ROWS: [(&str, &str, f64); 13] = [

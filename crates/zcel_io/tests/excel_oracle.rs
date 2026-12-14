@@ -750,11 +750,15 @@ fn groups_made_by_hand_are_saved_as_excel_saves_them() {
     );
 }
 
+/// A table Excel saved, by name, the file to start from and what zcel
+/// does to its table to get there.
+type SavedCase = (&'static str, PathBuf, fn(&mut Book));
+
 /// Each of `cases`, a name, a file and a change: the file's first pivot
 /// table changed so in zcel, refreshed and saved, says what Excel's
 /// `pivot-{name}.xlsx` says, part for part, in the file's own cache and
 /// in one zcel writes whole, and reopened shows what Excel's shows.
-fn saved_as_excel_saves(cases: &[(&str, PathBuf, fn(&mut Book))]) {
+fn saved_as_excel_saves(cases: &[SavedCase]) {
     let dir = tempfile::tempdir().unwrap();
     let mut failed = Vec::new();
     for (name, source, arrange) in cases {
