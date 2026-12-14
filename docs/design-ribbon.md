@@ -1824,8 +1824,9 @@ it differs from or adds to the above:
   alone in its column), a combo box's arrow part 16 (13), the check box
   14 (13). The tooltip is plain text: the name with its shortcut, then
   what the command does.
-- **Keys until R7 and R9.** F6 (and F10 and Alt alone, where there is
-  no menu bar) run `FocusRibbon`; Alt with a tab's one-letter KeyTip
+- **Keys until R7 and R9.** F10 and Alt alone, where there is no menu
+  bar, run `FocusRibbon`; F6 and Shift+F6 reach the ribbon as a pane
+  of `workbook/shell_keys.rs` (grid, status bar, title bar, ribbon); Alt with a tab's one-letter KeyTip
   goes to that tab (`ribbon_alt_letter`), Alt+F opens File. The stops
   are File, the tabs, the selected tab's controls in the order of the
   model (a split button is one stop: Enter runs it, Down opens its
@@ -1844,6 +1845,14 @@ it differs from or adds to the above:
   menu). To pass it, Clear Validation, Open Link, Remove Link, the four
   shifts of Insert Cells and Delete Cells and Duplicate Sheet went into
   the menus of Data Validation, Link, Insert, Delete and Format.
+- **Search and the system's title bar.** The title bar's search box
+  lists the ribbon's commands (`ribbon_command_menus`: a menu a group,
+  named "Tab > Group", then File and Ribbon Display Options; missing
+  commands left out) unless the menu bar is drawn. With
+  `ZCEL_SYSTEM_TITLE_BAR` the box goes at the right end of the tab
+  strip (`ribbon_strip_room`).
+- **Contrast themes.** The colours come from the theme; the card,
+  which a shadow tells from the window elsewhere, has an outline.
 - **Contextual tabs.** They are drawn when `content::tabs_for` yields
   them, and the selection falls back to Home when the selected one
   goes. R6's rules (`ribbon/tabs.rs`) are not built; the selected tab

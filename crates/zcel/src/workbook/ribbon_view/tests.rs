@@ -317,7 +317,7 @@ fn ctrl_f1_keeps_only_the_tabs_and_a_tab_shows_the_band_over_the_grid(cx: &mut T
     );
     assert_eq!(top(&wb, vcx).0, EDGE_H);
     assert!(all(Role::TabList).iter().all(|t| t.label != "Ribbon Tabs"));
-    vcx.simulate_keystrokes("f6");
+    vcx.simulate_keystrokes("f10");
     assert_eq!(all(Role::TabPanel).len(), 1);
     assert!(find(Role::Tab, "Home").current);
     assert_eq!(top(&wb, vcx).0, EDGE_H);
@@ -332,8 +332,8 @@ fn the_keyboard_reaches_every_part_of_the_ribbon(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx, 1900.);
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
 
-    // F6 puts the keyboard on the selected tab; the arrows change tabs.
-    vcx.simulate_keystrokes("f6");
+    // F10 puts the keyboard on the selected tab; the arrows change tabs.
+    vcx.simulate_keystrokes("f10");
     assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
     assert!(find(Role::Tab, "Home").current);
     vcx.simulate_keystrokes("right");
@@ -394,7 +394,7 @@ fn the_keyboard_reaches_every_part_of_the_ribbon(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("escape");
 
     // Down on a control with a menu opens it, and Escape comes back.
-    vcx.simulate_keystrokes("f6 down");
+    vcx.simulate_keystrokes("f10 down");
     vcx.simulate_keystrokes("down");
     assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.clipboard.paste")));
     vcx.simulate_keystrokes("escape");
@@ -410,7 +410,7 @@ fn the_keyboard_reaches_every_part_of_the_ribbon(cx: &mut TestAppContext) {
 fn a_folded_groups_popup_keeps_the_keyboard_among_its_controls(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx, 520.);
     assert_eq!(stage(&wb, vcx, "home.clipboard"), Stage::Folded);
-    vcx.simulate_keystrokes("f6 down");
+    vcx.simulate_keystrokes("f10 down");
     assert!(find(Role::Button, "Clipboard").current);
     vcx.simulate_keystrokes("enter");
     assert_eq!(find(Role::Button, "Clipboard").expanded, Some(true));
@@ -557,4 +557,33 @@ fn every_command_of_the_menu_bar_is_still_within_reach() {
     for (name, why) in ELSEWHERE {
         assert!(!reach.contains(name), "{name} ({why}) is within reach");
     }
+}
+
+#[gpui::test]
+fn the_search_box_is_given_the_ribbons_commands_by_tab_and_group(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let menus = wb.read_with(vcx, |wb, _| wb.ribbon_command_menus());
+    let font = menus
+        .iter()
+        .find(|m| m.name == "Home \u{203a} Font")
+        .expect("Home's Font group");
+    let mut found = Vec::new();
+    names(&font.items, "", &mut found);
+    assert!(found.iter().any(|(_, path)| path == " > Bold"));
+    assert!(
+        found
+            .iter()
+            .any(|(_, path)| path.starts_with(" > Borders > "))
+    );
+    // What zcel lacks is not offered; File and the display options are.
+    let mut all = Vec::new();
+    for menu in &menus {
+        names(&menu.items, &menu.name, &mut all);
+    }
+    let missing = gpui::NoAction.name();
+    assert!(all.iter().all(|(name, _)| name != missing));
+    assert!(all.iter().any(|(_, path)| path == "File > Exit"));
+    assert!(all.len() > 200, "{}", all.len());
+    // A contextual tab's commands come with the selection only.
+    assert!(menus.iter().all(|m| !m.name.starts_with("Table Design")));
 }

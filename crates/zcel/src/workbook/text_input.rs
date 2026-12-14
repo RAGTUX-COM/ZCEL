@@ -28,6 +28,8 @@ pub(super) enum TextTarget {
     /// The active cell's entry, shown in the cell and the formula bar.
     Cell,
     NameBox,
+    /// The search box of the title bar.
+    Search,
     /// A sheet tab being renamed.
     Rename,
     Find(find::Field),
@@ -137,6 +139,7 @@ impl Workbook {
         [
             TextTarget::Cell,
             TextTarget::NameBox,
+            TextTarget::Search,
             TextTarget::Rename,
             TextTarget::Find(find::Field::Query),
             TextTarget::Find(find::Field::Replacement),
@@ -178,6 +181,7 @@ impl Workbook {
         match target {
             TextTarget::Cell => &self.focus,
             TextTarget::NameBox => &self.name_box_focus,
+            TextTarget::Search => &self.search.focus,
             TextTarget::Rename => &self.rename_focus,
             TextTarget::Find(field) => self.find.focus_handle(field),
             TextTarget::Link(field) => self.links.focus_handle(field),
@@ -204,6 +208,7 @@ impl Workbook {
         match target {
             TextTarget::Cell => self.state.editor().map(|e| &e.buffer),
             TextTarget::NameBox => self.name_box.as_ref(),
+            TextTarget::Search => Some(&self.search.text),
             TextTarget::Rename => self.renaming.as_ref(),
             TextTarget::Find(field) => Some(self.find.buffer_ref(field)),
             TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
@@ -252,6 +257,11 @@ impl Workbook {
                 if let Some(b) = &mut self.renaming {
                     f(b);
                 }
+            }
+            TextTarget::Search => {
+                // What is typed changes the results: back to the first.
+                f(&mut self.search.text);
+                self.search.selected = 0;
             }
             TextTarget::Find(field) => f(self.find.buffer(field)),
             TextTarget::Link(field) => f(self.links.buffer(field)),

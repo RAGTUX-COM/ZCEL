@@ -786,10 +786,19 @@ is `HTCAPTION`, `Close` is `HTCLOSE`, `Min` is `HTMINBUTTON`, and `Max`
 is `HTMAXBUTTON` (`events.rs:982`), which is what makes Windows 11 show
 the snap-layouts flyout when the pointer rests on the maximize button.
 Clicks on the three areas are carried out by the backend
-(`events.rs:1089-1165`). Dragging, double-click to maximize and the
-system menu on right-click come from `HTCAPTION` reaching the system's
-default handler when no element takes the event. The top resize strip is
-kept (`events.rs:1800-1813`).
+(`events.rs:1089-1165`). Dragging and double-click to maximize come from
+`HTCAPTION` reaching the system's default handler when no element takes
+the event. The top resize strip is kept (`events.rs:1800-1813`).
+
+The system menu on a right click does not come that way, which the first
+run in a window showed (2026-12-14): the default handler decides where a
+context-menu request fell from the window's own frame, not from the hit
+test, and the frame has no caption left; `Window::show_window_menu` does
+nothing on Windows. zcel therefore posts the window the message Windows
+uses to pop the system menu up at a point (`WM_POPUPSYSTEMMENU`, 0x313,
+which is not in the headers) from a right mouse-up on the drag area
+(`workbook/system_menu.rs`, the one place in the views with a Win32
+call). Alt+Space opens the same menu with no help.
 
 So: title bar drawn by zcel, yes; snap layouts, yes by the source; the
 system's drawing of the caption buttons, no. zcel draws Minimize,
@@ -801,6 +810,28 @@ area.
 
 There is no constant for title bar height or button size in gpui-pre;
 they are zcel's (48, and 48 x 48).
+
+As built (`workbook/title_bar.rs`), and checked in a window of the debug
+build on Windows 11 by UI Automation and by window messages: the hit
+test answers `HTCAPTION` on the bar either side of the search box,
+`HTCLIENT` on the Quick Access buttons and the search box, `HTMINBUTTON`,
+`HTMAXBUTTON` and `HTCLOSE` on the three buttons and `HTTOP` along the
+top edge, over the buttons too; a click on Maximize maximizes and on
+Restore restores, a double click on the bar does the same, Minimize
+minimizes, a drag of the bar with the mouse moves the window, a right
+click shows the system menu, and Close with unsaved changes asks. The
+hit test reads the areas under the pointer as of the last mouse move
+GPUI saw, not the point in the message. `HTMAXBUTTON` under the pointer
+is what Windows 11 needs for the snap layouts; the flyout itself was not
+seen, since the check could not hold the pointer still on a shared
+desktop. Two things GPUI does not offer on Windows: `zoom_window` only
+maximizes, so a screen reader's press on Restore cannot restore (a click
+does), and the buttons must have no mouse handlers of their own, since a
+handled click is not passed on to the system.
+
+`ZCEL_SYSTEM_TITLE_BAR` in the environment gives the system's title bar
+back on every platform, with the search box at the right end of the menu
+bar.
 
 ### 6.3 macOS
 
@@ -819,6 +850,11 @@ Decision: on macOS the title bar is zcel's, 48 high as on Windows, with
 the traffic lights at the left (position 16, 16), the app icon omitted,
 the content starting 78 from the left, and no caption buttons at the
 right. The window is `Opaque` with `bg4`. The system menu bar stays.
+
+As built: written from the source and never run. A press on the bar that
+the pointer then moves calls `start_window_move`; a double click calls
+`titlebar_double_click`; in full screen, where the traffic lights are
+hidden, the content starts 16 from the left.
 
 ### 6.4 Linux
 
@@ -842,6 +878,16 @@ around the window when it is not tiled or maximized. If the compositor
 answers `Decorations::Server`, zcel keeps the system's title bar and
 starts its own layout at the tab strip, with the search box moved to the
 right end of the tab strip. The window is `Opaque`.
+
+As built: written from the source and never run. Changed 2026-12-14: no
+corner radius and no shadow. Both need a transparent window with the
+content inset from its edges, and zcel places its popups and reads the
+pointer in window coordinates in many views; the window stays opaque and
+square, and strips 4 px wide just inside its edges (10 px squares at the
+corners) start the resize, unless the window is tiled, maximized or full
+screen. A right click on the bar calls `show_window_menu`, a double
+click `zoom_window`. Until the ribbon is drawn, "the tab strip" above is
+the menu bar.
 
 ### 6.5 Popups
 
@@ -1189,7 +1235,9 @@ Each is made here and can be reversed by whoever disagrees.
 17. Dashed outlines (copy, pointing, fill target) lie where the
     selection's border does, over a line of the sheet's colour.
 18. Until the sheet-tab bar holds it, the horizontal scroll bar lies
-    under the cells (3.9).
+    under the cells (3.9). Its place in the bar is the element
+    `sheet-tabs-rest` at the end of `render_tabs` (`workbook/tabs.rs`),
+    which takes what the tabs leave.
 19. The dark danger red is Fluent's lightened to `#DE6D77`, the least
     that reads at 4.5 to 1 on the dark `bg1`; there is no Excel value
     to follow (2.3). F4.
@@ -1204,6 +1252,34 @@ Each is made here and can be reversed by whoever disagrees.
     registry, because `SystemParametersInfo` needs `unsafe` (2.7). A
     contrast theme turned on while zcel runs is noticed when the window
     is activated, for want of a safe registry watch (7.1). F4.
+23. The title bar's search box finds commands only: the actions of the
+    menus by name, with the menu each is in beside it (3.1). It does not
+    search the sheet, the help or the files, as Excel's does.
+24. After the file name the title bar says "Saved to this PC" for a
+    saved file ("Saved to my Mac" on macOS), "Edited" for unsaved
+    changes and "Saving…" during a save, and nothing for a new book.
+    Excel says nothing about unsaved changes there without AutoSave;
+    "Edited" is what zcel's window title has always said.
+25. F6 goes grid, status bar, title bar, menu bar (the ribbon's place)
+    and round, Shift+F6 back. The order is Office's as recalled, not
+    checked against Excel on this machine. Inside the title bar and the
+    status bar the keyboard's focus stays on the window and the control
+    with the ring claims it for a screen reader, as the menu bar does.
+26. Normal is the status bar's current view; Page Layout and Page Break
+    Preview are drawn disabled, because zcel has neither view (its Page
+    Breaks command draws the breaks in the normal view).
+27. The zoom slider has 100% at its middle tick, as Excel's has: the
+    left half runs evenly from 25% (zcel's least; Excel's is 10%) to
+    100%, the right half from 100% to 400%.
+28. The formula bar's Insert Function button starts an entry with "=";
+    there is no Insert Function dialog. Its chevron (Ctrl+Shift+U)
+    keeps the bar three lines tall; the bar still grows with an entry
+    of several lines without it, which Excel's does not.
+29. A disabled sheet-tab scroll button is `fg_disabled`, not the
+    measured `#979797`, so that no view holds a colour (3.8).
+30. The system menu on Windows is asked for with one Win32 call, in a
+    module that allows `unsafe` for it as `single_instance.rs` does
+    (6.2).
 
 ## 11. Not verified
 

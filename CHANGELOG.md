@@ -87,8 +87,9 @@ ordinary code changes meet the optimised build before a tag.
   ribbon and its tabs; with only the tabs, a tab shows its commands
   over the grid until one is run. The choice is kept in the settings
   (`ribbon = always`, `tabs-only` or `full-screen`).
-- The ribbon from the keyboard: F6, F10 or Alt puts the keyboard on the
-  selected tab; Left and Right change tabs, Down goes into the
+- The ribbon from the keyboard: F10 or Alt puts the keyboard on the
+  selected tab, and F6 reaches it after the status bar and the title
+  bar; Left and Right change tabs, Down goes into the
   commands, Tab, Shift+Tab and the arrows move along them, Home and End
   go to the ends, Enter or Space presses, Down opens a menu and Escape
   goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
@@ -100,6 +101,29 @@ ordinary code changes meet the optimised build before a tag.
   shifts in Home > Insert's and Delete's, Duplicate Sheet in Home >
   Format's, and a PivotTable's cell menu has Convert to Values.
 
+- zcel draws its own title bar, as Excel does: its icon, Save, Undo and
+  Redo, the file name with whether it is saved, a search box, and the
+  Minimize, Maximize and Close buttons. On Windows the window still
+  drags by the bar, maximizes on a double click, shows the system menu
+  on a right click and offers the snap layouts over Maximize. On macOS
+  the traffic lights and the menu bar stay the system's; on Linux zcel
+  draws the buttons where the desktop puts them, or keeps the system's
+  title bar where the compositor insists on it. `ZCEL_SYSTEM_TITLE_BAR`
+  in the environment gives the system's title bar back, with the search
+  box at the right end of the ribbon's tabs.
+- Search (Alt+Q, on macOS Cmd+Ctrl+U) finds a command by its name:
+  type a few letters in the title bar's box, choose among the matches
+  with the arrow keys, and Enter runs it. Each match shows the ribbon
+  tab and group it is in.
+- F6 and Shift+F6 move the keyboard between the grid, the status bar,
+  the title bar and the ribbon. Tab and the arrow keys move among a
+  bar's controls, Enter or Space presses one, Up and Down move the zoom
+  slider, Escape returns to the grid.
+- The status bar has Excel's three view buttons (Normal is the view
+  zcel has; Page Layout and Page Break Preview are shown disabled), and
+  the formula bar has an Insert Function button, which starts a formula,
+  and a chevron (Ctrl+Shift+U) that keeps it three lines tall. The name
+  box is dragged wider by the grip beside it.
 - File > Office Theme chooses the colours of the window as Excel's
   Office Theme does: Use system setting (the default, light or dark as
   the system is), White or Black. The choice applies at once to every
@@ -521,6 +545,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The formula bar, the sheet tabs and the status bar are drawn to
+  Excel's sizes: the formula bar as three rounded boxes (the name box,
+  the Cancel, Enter and Insert Function buttons, the formula), the
+  active sheet tab white over a green underline with the tab scroll
+  buttons always at the left, and the zoom slider with 100% at its
+  middle.
 - In the dark theme, red text (errors, warnings in dialogs and the
   status bar) is a little lighter, `#DE6D77`, so that it reads at 4.5
   to 1 on the dark surfaces.

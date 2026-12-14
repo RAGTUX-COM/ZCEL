@@ -353,10 +353,7 @@ pub(super) fn options_menu(mode: Mode) -> Vec<MenuItem> {
 /// The ribbon's key bindings.
 pub(super) fn key_bindings(ctx: Option<&'static str>) -> Vec<gpui::KeyBinding> {
     use gpui::KeyBinding;
-    let mut bindings = vec![
-        KeyBinding::new("f6", FocusRibbon, ctx),
-        KeyBinding::new("ctrl-f1", ToggleRibbon, ctx),
-    ];
+    let mut bindings = vec![KeyBinding::new("ctrl-f1", ToggleRibbon, ctx)];
     if !menu::wants_menu_bar() {
         bindings.push(KeyBinding::new("f10", FocusRibbon, ctx));
         // Alt pressed and let go on its own, where it is not Option.
@@ -453,6 +450,90 @@ impl Workbook {
         if self.ribbon.keys.take().is_some() {
             cx.notify();
         }
+    }
+
+    /// The ribbon's commands as menus, for the search box: one menu a
+    /// group, named by its tab and group ("Home > Font" with the search's
+    /// separator), holding the group's commands and, as submenus, the
+    /// menus of its controls; then File's menu and Ribbon Display
+    /// Options. Commands zcel lacks are left out; one that cannot run for
+    /// the selection is disabled.
+    pub(super) fn ribbon_command_menus(&self) -> Vec<Menu> {
+        /// Without the items that stand for commands zcel lacks.
+        fn real(items: Vec<MenuItem>) -> Vec<MenuItem> {
+            let missing = gpui::NoAction.name();
+            items
+                .into_iter()
+                .filter_map(|item| match item {
+                    MenuItem::Action { ref action, .. } if action.name() == missing => None,
+                    MenuItem::Submenu(menu) => Some(MenuItem::submenu(Menu {
+                        items: real(menu.items),
+                        ..menu
+                    })),
+                    other => Some(other),
+                })
+                .collect()
+        }
+        let mut facts = Facts::read(&self.state);
+        facts.modal = self.is_modal();
+        facts.field_list_open = self.pivots.dialog.is_some();
+        let mut menus = Vec::new();
+        for tab in content::tabs_for(&facts) {
+            for group in tab.groups {
+                let mut items = Vec::new();
+                for control in group.controls.iter().chain(&group.launcher) {
+                    let enabled = control.state_in(&facts).enabled;
+                    if let Run::Action(action) = control.run {
+                        items.push(MenuItem::Action {
+                            name: control.label.into(),
+                            action: action(&facts),
+                            os_action: None,
+                            checked: false,
+                            disabled: !enabled,
+                        });
+                    }
+                    if let Kind::Split { menu }
+                    | Kind::Dropdown { menu }
+                    | Kind::Combo { menu, .. } = control.kind
+                    {
+                        items.push(MenuItem::submenu(Menu {
+                            disabled: !enabled,
+                            name: control.label.into(),
+                            items: real(menu(&facts)),
+                        }));
+                    }
+                }
+                menus.push(Menu {
+                    disabled: false,
+                    name: format!("{} \u{203a} {}", tab.label, group.label).into(),
+                    items,
+                });
+            }
+        }
+        menus.push(Menu {
+            disabled: false,
+            name: "File".into(),
+            items: file_menu(),
+        });
+        menus.push(Menu {
+            disabled: false,
+            name: "Ribbon Display Options".into(),
+            items: options_menu(self.ribbon.display.mode()),
+        });
+        menus
+    }
+
+    /// Where the search box goes in the tab strip when the system keeps
+    /// its title bar and no menu bar is drawn: the top of the strip in
+    /// the window and the room right of the last tab. `None` when the
+    /// tabs are not in the window.
+    pub(super) fn ribbon_strip_room(&self, window: &Window, cx: &App) -> Option<(f32, f32)> {
+        if !self.ribbon.display.tabs_in_window() {
+            return None;
+        }
+        let frame = self.ribbon_frame(window, cx);
+        let end = frame.strip.last().map_or(TABS_X, |(_, x, w)| x + w);
+        Some((frame.origin.1, frame.viewport_w - end))
     }
 
     /// What this frame shows.
@@ -618,7 +699,7 @@ impl Workbook {
 
     /// F6, F10 or Alt: the keyboard goes to the selected tab, or back to
     /// the grid.
-    fn focus_ribbon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_ribbon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_modal() {
             cx.propagate();
             return;
@@ -1693,6 +1774,11 @@ impl Workbook {
             .bg(colors::bg1())
             .radius_xlarge()
             .elevation(tokens::SHADOW4)
+            // A contrast theme has no shadows: the card is told from the
+            // window by an outline.
+            .when(super::theme::current().contrast, |d| {
+                d.border_1().border_color(colors::stroke1())
+            })
             .child(
                 div()
                     .absolute()

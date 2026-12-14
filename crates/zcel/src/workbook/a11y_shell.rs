@@ -205,6 +205,9 @@ pub(super) enum RootFocus {
     MenuBar,
     /// The part of the ribbon the keyboard is on, after F6, F10 or Alt.
     Ribbon,
+    /// A control of the title bar or of the status bar, after F6 (see
+    /// `shell_keys.rs`).
+    Shell,
 }
 
 impl Workbook {
@@ -213,6 +216,8 @@ impl Workbook {
             RootFocus::MenuBar
         } else if self.ribbon_has_keyboard() {
             RootFocus::Ribbon
+        } else if self.shell_has_keyboard() {
+            RootFocus::Shell
         } else if self.state.editor().is_some() {
             RootFocus::Entry
         } else {
