@@ -62,6 +62,7 @@ pub use book::{
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
+pub use book::{ErrorCheck, ErrorCheckOptions, IgnoredError};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
 pub use conditional::{

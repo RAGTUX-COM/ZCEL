@@ -34,6 +34,7 @@ mod copies;
 mod data_table_calc;
 mod data_tables;
 mod deps;
+mod error_check;
 use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
@@ -76,6 +77,7 @@ pub use drawings::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
+pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
@@ -331,6 +333,9 @@ struct Grid {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// The error-checking rules ignored for ranges of the sheet (see
+    /// `error_check.rs`).
+    ignored_errors: Vec<error_check::IgnoredError>,
     /// Number formats applied to ranges, later layers on top.
     formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
@@ -532,6 +537,7 @@ struct Layout {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    ignored_errors: Vec<error_check::IgnoredError>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -1853,6 +1859,7 @@ impl Book {
             protected_ranges: grid.protected_ranges.clone(),
             data_tables: grid.data_tables.clone(),
             advanced_filter: grid.advanced_filter,
+            ignored_errors: grid.ignored_errors.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -1930,6 +1937,7 @@ impl Book {
             grid.protected_ranges = layout.protected_ranges;
             grid.data_tables = layout.data_tables;
             grid.advanced_filter = layout.advanced_filter;
+            grid.ignored_errors = layout.ignored_errors;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2028,6 +2036,7 @@ impl Book {
             hidden::shift_lines(grid, &edit);
             outline::shift_lines(grid, &edit);
             data_tables::shift_lines(grid, &edit);
+            error_check::shift_lines(grid, &edit);
             advanced_filter::shift_lines(grid, &edit);
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);

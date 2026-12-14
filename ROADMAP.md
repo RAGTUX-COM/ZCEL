@@ -5169,11 +5169,34 @@ need has its API in `zcel_core`, tested without a window.
   `tools/oracle/windows/make-precedents.ps1`. As Excel has it, a
   spill reference to another sheet counts as its first cell alone.
   Left: the arrows and Go To Special (0.4-F).
-- **M** Error-checking rules: the background rules of Excel's Options
+- **M** ~~Error-checking rules: the background rules of Excel's Options
   (formulas resulting in errors, numbers stored as text, inconsistent
   formulas and the rest), each switchable, run over the cells drawn, with `ignoredErrors` honoured.
   Done when the cells flagged in files Excel made (and the rule of each,
-  read through `Range.Errors`) are the cells zcel flags.
+  read through `Range.Errors`) are the cells zcel flags.~~
+  Done 2026-12-14 in the engine: `book/error_check.rs` has the ten
+  rules as `ErrorCheck`, each a query on one cell
+  (`Book::error_check_applies`, `error_checks_at`), the options that
+  switch them (`ErrorCheckOptions`, Excel's defaults), the sheet's
+  ignored ranges (`IgnoredError`, `Book::ignored_errors`,
+  `set_ignored_errors`, `ignore_error`, which follow inserted and
+  deleted lines) and `Book::error_check`, the rule that marks a cell
+  once options and ignored ranges are honoured. Held by
+  `error_checks_match_excel` (`tests/excel_calc.rs`): the rules
+  `Range.Errors` reports for each of 201 cells of a workbook built
+  for the purpose (`tools/oracle/windows/make-error-checks.ps1`), and
+  by the unit tests. The rules are Excel's as observed, narrower than
+  their names: see the head of `error_check.rs`. Left: the survey's
+  check found that `ignoredErrors` is kept by `zcel_io` as XML it
+  passes through and never reaches the book, so the reader must parse
+  it into `set_ignored_errors` (and write it back) with
+  `ErrorCheck::from_file_attribute`; the green corners, the smart tag
+  and the options page are 0.4-F. "Data entered in a table is
+  invalid" marks nothing (it concerns SharePoint lists). A calculated
+  column cell holding another formula was not marked by Excel when
+  the formula was written over COM, so it is not marked here; a typed
+  value is. Which rule Excel names first when several apply to a cell
+  is unchecked: zcel takes them in Excel's numbering.
 - **M** Step evaluation: a formula evaluated one part at a time, each
   step giving the text span to underline and the value it became, with
   Step In to a referenced cell's formula and Step Out, as Evaluate

@@ -664,3 +664,125 @@ fn precision_as_displayed_matches_excel() {
     }
     assert!(chain.len() >= 20);
 }
+
+#[test]
+fn error_checks_match_excel() {
+    use zcel_core::format::NumberFormat;
+    use zcel_core::{ErrorCheck, ErrorCheckOptions, StylePatch};
+    let text = oracle("error-checks.txt");
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let cell = |s: &str| -> CellRef { s.parse().unwrap() };
+    let mut text_cells = Vec::new();
+    let mut ignored = Vec::new();
+    let mut wrong = Vec::new();
+    let (mut compared, mut marked) = (0, 0);
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let fields: Vec<&str> = line.split('\t').collect();
+        match fields[0] {
+            "format" => {
+                let at = cell(fields[1]);
+                if fields[2] == "@" {
+                    text_cells.push(at);
+                }
+                book.set_format(sheet, CellRange::single(at), NumberFormat::new(fields[2]));
+            }
+            "set" => {
+                let at = cell(fields[1]);
+                // What is typed into a cell formatted as text is text.
+                if text_cells.contains(&at) {
+                    book.set_input(sheet, at, &format!("'{}", fields[2]))
+                        .unwrap();
+                } else {
+                    book.set_input(sheet, at, fields[2]).unwrap();
+                }
+            }
+            "unlock" => {
+                let patch = StylePatch {
+                    unlocked: Some(true),
+                    ..Default::default()
+                };
+                book.set_style(sheet, CellRange::single(cell(fields[1])), patch);
+            }
+            "list" => {
+                let range = range_of(fields[1]);
+                let columns = (range.start.col..=range.end.col)
+                    .map(|col| zcel_core::TableColumn {
+                        name: book
+                            .get(sheet, CellRef::new(range.start.row, col))
+                            .map(ToString::to_string)
+                            .unwrap_or_default(),
+                        ..Default::default()
+                    })
+                    .collect();
+                book.add_table(zcel_core::Table::new(sheet, fields[2], range, columns))
+                    .unwrap();
+            }
+            "column" => {
+                let range = range_of(fields[1]);
+                for row in range.start.row..=range.end.row {
+                    let at = CellRef::new(row, range.start.col);
+                    book.set_input(sheet, at, fields[2]).unwrap();
+                }
+                let mut table = book.table_at(sheet, range.start).unwrap().clone();
+                let index = (range.start.col - table.range.start.col) as usize;
+                table.columns[index].calculated_formula =
+                    Some(fields[2].trim_start_matches('=').to_owned());
+                let name = table.name.clone();
+                book.replace_table(&name, table).unwrap();
+            }
+            "ignore" => {
+                let check = ErrorCheck::from_number(fields[2].parse().unwrap()).unwrap();
+                let at = cell(fields[1]);
+                book.ignore_error(sheet, CellRange::single(at), check);
+                ignored.push((at, check));
+            }
+            "errors" => {
+                let at = cell(fields[1]);
+                // Excel answers differently from cell to cell for a rule
+                // it was told to ignore there; those are held below.
+                let excel: Vec<u8> = fields
+                    .get(2)
+                    .copied()
+                    .unwrap_or("")
+                    .split(' ')
+                    .filter_map(|w| w.parse().ok())
+                    .filter(|n| !ignored.iter().any(|(c, k)| *c == at && k.number() == *n))
+                    .collect();
+                let zcel: Vec<u8> = book
+                    .error_checks_at(sheet, at)
+                    .into_iter()
+                    .filter(|k| !ignored.contains(&(at, *k)))
+                    .map(ErrorCheck::number)
+                    .collect();
+                compared += 1;
+                marked += usize::from(!excel.is_empty());
+                if excel != zcel {
+                    wrong.push(format!(
+                        "{} {:?}: Excel {excel:?}, zcel {zcel:?}",
+                        fields[1],
+                        book.input(sheet, at)
+                    ));
+                }
+            }
+            other => panic!("unknown step {other}"),
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert!(compared >= 200 && marked >= 50, "{compared} {marked}");
+    // What is ignored for a cell does not mark it.
+    let mut options = ErrorCheckOptions::default();
+    options.set(ErrorCheck::EmptyCellReference, true);
+    for (at, check) in ignored {
+        assert!(book.error_check_applies(sheet, at, check), "{at} {check:?}");
+        assert_eq!(book.error_check(sheet, at, &options), None, "{at}");
+    }
+}

@@ -68,6 +68,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Error checking rules (engine): the ten rules of Excel's Options >
+  Formulas (formulas resulting in an error, numbers stored as text,
+  2-digit years, inconsistent formulas, omitted cells and the rest),
+  each switchable, with the cells a sheet says to ignore. Nothing
+  draws the green corners yet.
 - Precision as displayed (engine): with the setting on, numbers are
   stored as their cells' number formats show them, on entry and on
   calculation, to the same value Excel stores. The option is not

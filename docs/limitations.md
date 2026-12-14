@@ -156,6 +156,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **Error checking** is in the engine only: no cell shows a green
+  corner yet, and a file's ignored errors are kept through a save but
+  not read into the rules. The rules follow what Excel's
+  `Range.Errors` reported for 201 cells; beyond those cases, "formulas
+  which omit cells" looks only at a formula with one range along a
+  row or a column of typed numbers, "misleading number formats" only
+  at a formula that is one cell reference, and "data entered in a
+  table is invalid" marks nothing.
 - **Precision as displayed** is in the engine only: no option turns
   it on and a file's setting is not read. A number already in a cell
   is not rounded again when the cell's format changes, until it is
