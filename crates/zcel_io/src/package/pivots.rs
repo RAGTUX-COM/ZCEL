@@ -201,6 +201,7 @@ fn read_table_in(
         .unwrap_or(0);
     pivot.row_grand_totals = flag(def, "rowGrandTotals", true);
     pivot.col_grand_totals = flag(def, "colGrandTotals", true);
+    pivot.autofit = flag(def, "useAutoFormatting", false);
     pivot.compact = flag(def, "compact", true);
     pivot.outline = flag(def, "outline", false);
     pivot.compact_data = flag(def, "compactData", true);
@@ -832,13 +833,18 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1"{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="{first_header_row}" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}{data}{style}</pivotTableDefinition>"#,
+<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3"{autofit}{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="{first_header_row}" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}{data}{style}</pivotTableDefinition>"#,
         name = escape(&pivot.name),
         forms = table_flags(pivot)
             .into_iter()
             .filter(|(_, value, default)| value != default)
             .map(|(key, value, _)| format!(r#" {key}="{}""#, u8::from(value)))
             .collect::<String>(),
+        autofit = if pivot.autofit {
+            r#" useAutoFormatting="1""#
+        } else {
+            ""
+        },
         row_grand = grand("rowGrandTotals", pivot.row_grand_totals),
         col_grand = grand("colGrandTotals", pivot.col_grand_totals),
         range = pivot.range,
@@ -1527,6 +1533,7 @@ const TABLE_KEYS: &[&str] = &[
     "dataPosition",
     "rowGrandTotals",
     "colGrandTotals",
+    "useAutoFormatting",
     "compact",
     "compactData",
     "outline",
@@ -1972,6 +1979,7 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
         pivot.col_grand_totals,
         true,
     );
+    set_flag(&mut doc.root, "useAutoFormatting", pivot.autofit, false);
     for child in &mut doc.children {
         match local(&child.name) {
             "location" => {
@@ -3067,6 +3075,20 @@ mod tests {
         let compact = read_table(TABLE, Some(CACHE), sheet()).unwrap();
         assert_eq!(compact.layout(), Some(zcel_core::PivotLayout::Compact));
         assert_eq!(compact.label_place(0), Some((0, 0)));
+    }
+
+    #[test]
+    fn autofit_on_update_is_read_and_written() {
+        let pivot = read_table(TABLE, Some(CACHE), sheet()).unwrap();
+        assert_eq!(pivot.autofit, TABLE.contains(r#"useAutoFormatting="1""#));
+        for on in [false, true, false] {
+            let mut pivot = pivot.clone();
+            pivot.autofit = on;
+            let table = patched_table(TABLE, &pivot).unwrap();
+            assert_eq!(table.contains("useAutoFormatting"), on);
+            let again = read_table(&table, Some(CACHE), sheet()).unwrap();
+            assert_eq!(again.autofit, on);
+        }
     }
 
     #[test]

@@ -173,6 +173,21 @@ impl Book {
     /// Applies `patch` to every cell in `range`, including empty cells and
     /// cells filled later. Returns what it did, for [`Book::undo_style`].
     pub fn set_style(&mut self, sheet: SheetId, range: CellRange, patch: StylePatch) -> StyleEdit {
+        let edit = self.lay_style(sheet, range, patch);
+        if edit.pushed {
+            self.appearance_changed();
+        }
+        edit
+    }
+
+    /// [`Book::set_style`] without working out again the formulas that
+    /// read how cells look: the caller does, once for all it lays.
+    pub(super) fn lay_style(
+        &mut self,
+        sheet: SheetId,
+        range: CellRange,
+        patch: StylePatch,
+    ) -> StyleEdit {
         let mut edit = StyleEdit {
             sheet,
             range,
@@ -199,7 +214,6 @@ impl Book {
             styles.push((range, patch));
             edit.pushed = true;
         }
-        self.appearance_changed();
         edit
     }
 

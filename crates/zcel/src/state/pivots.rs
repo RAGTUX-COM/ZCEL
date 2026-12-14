@@ -3,10 +3,12 @@
 //! fields, grouping them, adding calculated fields, setting how values
 //! are shown, and taking it away, each as one undoable step.
 
+use std::collections::BTreeMap;
+
 use zcel_core::{
-    Aggregate, BaseItem, CellRange, CellRef, FieldLayout, Grouping, PivotDim, PivotField,
-    PivotLayout, PivotLine, PivotNumFmt, PivotSnapshot, PivotSource, PivotSubtotals, PivotTable,
-    SheetId, ShowAs,
+    Aggregate, BaseItem, CellRange, CellRef, CellStyle, FieldLayout, Grouping, PivotDim,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotSnapshot, PivotSource, PivotSubtotals,
+    PivotTable, SheetId, ShowAs,
 };
 
 use super::{Change, GridState};
@@ -89,14 +91,34 @@ impl PivotDesign {
     }
 }
 
+/// The room Excel leaves in a column for the button beside a field's
+/// heading, in pixels at 100 %.
+const HEADING_BUTTON: f32 = 18.;
+
 /// Pivot tables to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
-pub(super) struct PivotStep(PivotSnapshot);
+pub(super) struct PivotStep {
+    tables: PivotSnapshot,
+    /// Widths of columns fitted to the tables, as they were.
+    widths: Vec<(SheetId, u32, Option<f32>)>,
+}
 
 impl PivotStep {
     /// Puts these pivot tables back and returns the ones they replaced.
     pub(super) fn restore(self, book: &mut zcel_core::Book) -> Self {
-        Self(book.restore_pivots(self.0))
+        let widths = self
+            .widths
+            .into_iter()
+            .map(|(sheet, col, width)| {
+                let now = book.col_width(sheet, col);
+                book.set_col_width(sheet, col, width);
+                (sheet, col, now)
+            })
+            .collect();
+        Self {
+            tables: book.restore_pivots(self.tables),
+            widths,
+        }
     }
 }
 
@@ -149,8 +171,9 @@ impl GridState {
         for before in undo.into_iter().rev() {
             edits.extend(before);
         }
-        self.record_pivots(snapshot, edits, self.undo.len());
-        Ok(which.len())
+        let count = which.len();
+        self.record_pivots(snapshot, edits, self.undo.len(), which);
+        Ok(count)
     }
 
     /// Refreshes the pivot table at the active cell.
@@ -310,7 +333,7 @@ impl GridState {
             }
         };
         self.switch_sheet(sheet);
-        self.record_pivots(snapshot, edits, undo_len);
+        self.record_pivots(snapshot, edits, undo_len, vec![index]);
         self.select(at, false);
         Ok(())
     }
@@ -364,7 +387,7 @@ impl GridState {
         self.book.arrange_pivot(index, change);
         match self.book.refresh_pivot(index) {
             Ok(edits) => {
-                self.record_pivots(snapshot, edits, self.undo.len());
+                self.record_pivots(snapshot, edits, self.undo.len(), vec![index]);
                 Ok(())
             }
             Err(e) => {
@@ -400,8 +423,9 @@ impl GridState {
             .into_iter()
             .filter(|i| snapshot.tables().get(*i) != self.book.pivot_tables().get(*i))
             .collect();
+        let which: Vec<usize> = std::iter::once(index).chain(others).collect();
         let mut undo = Vec::new();
-        for at in std::iter::once(index).chain(others) {
+        for &at in &which {
             match self.book.refresh_pivot(at) {
                 Ok(before) => undo.push(before),
                 Err(e) => {
@@ -425,7 +449,7 @@ impl GridState {
         for before in undo.into_iter().rev() {
             edits.extend(before);
         }
-        self.record_pivots(snapshot, edits, self.undo.len());
+        self.record_pivots(snapshot, edits, self.undo.len(), which);
         Ok(())
     }
 
@@ -729,13 +753,14 @@ impl GridState {
         })
     }
 
-    /// PivotTable Options: the table's name and its grand totals, in one
-    /// step.
+    /// PivotTable Options: the table's name, its grand totals and whether
+    /// its columns are fitted, in one step.
     pub fn set_pivot_options(
         &mut self,
         index: usize,
         name: &str,
         (rows, cols): (bool, bool),
+        autofit: bool,
     ) -> Result<(), String> {
         let name = name.trim().to_owned();
         if name.is_empty() {
@@ -760,6 +785,7 @@ impl GridState {
         self.arrange_pivot(index, |p| {
             p.name = name;
             (p.row_grand_totals, p.col_grand_totals) = (rows, cols);
+            p.autofit = autofit;
         })
     }
 
@@ -867,35 +893,101 @@ impl GridState {
             .ok_or("Select a cell in a PivotTable first")?;
         let snapshot = self.book.pivot_snapshot();
         self.book.remove_pivot_table(index);
-        self.record_pivots(snapshot, Vec::new(), self.undo.len());
+        self.record_pivots(snapshot, Vec::new(), self.undo.len(), Vec::new());
         Ok(())
     }
 
     /// Makes a change to pivot tables (from `before`, with the cells to
     /// put back) undoable: as part of the step pushed since the undo
-    /// stack was `undo_len` long, or as a step of its own.
+    /// stack was `undo_len` long, or as a step of its own. The columns of
+    /// the tables `refreshed` are fitted next (see
+    /// [`GridState::fit_pivots`]).
     fn record_pivots(
         &mut self,
         before: PivotSnapshot,
         edits: Vec<(zcel_core::SheetId, CellRef, zcel_core::CellInput)>,
         undo_len: usize,
+        refreshed: Vec<usize>,
     ) {
         if self.book.pivot_snapshot() == before && edits.is_empty() {
             return;
         }
+        let step = PivotStep {
+            tables: before,
+            widths: Vec::new(),
+        };
         if self.undo.len() > undo_len
             && let Some(change) = self.undo.last_mut()
         {
-            change.pivots = Some(PivotStep(before));
+            change.pivots = Some(step);
             change.edits.extend(edits);
+            self.pivots_to_fit = refreshed;
             return;
         }
         self.revision += 1;
         self.push_change(Change {
             edits,
-            pivots: Some(PivotStep(before)),
+            pivots: Some(step),
             ..Change::at(self.view())
         });
+        self.pivots_to_fit = refreshed;
+    }
+
+    /// Fits the columns of the pivot tables just worked out to what they
+    /// show, wider or narrower, as Excel does unless a table's options
+    /// say not to; text above or below a table does not count. `measure`
+    /// gives a text's width in pixels in a style. The widths join the
+    /// table's own undo step. Returns whether there were any to fit.
+    pub fn fit_pivots(&mut self, mut measure: impl FnMut(&str, &CellStyle) -> f32) -> bool {
+        let tables = self.book.pivot_tables();
+        let mut widths: BTreeMap<(SheetId, u32), f32> = BTreeMap::new();
+        for index in std::mem::take(&mut self.pivots_to_fit) {
+            let Some(p) = tables.get(index).filter(|p| p.autofit) else {
+                continue;
+            };
+            if p.rows.is_empty() && p.cols.is_empty() && p.data.is_empty() {
+                continue;
+            }
+            let filters = p.filter_cells();
+            let names = filters
+                .iter()
+                .map(|(at, _)| CellRef::new(at.row, at.col - 1));
+            let cells = self.book.values_in(p.sheet, p.range).map(|(at, _)| at);
+            let mut buttons = p.heading_cells();
+            buttons.extend(filters.iter().map(|(at, _)| *at));
+            for at in cells.chain(names).chain(filters.iter().map(|(at, _)| *at)) {
+                let Some(text) = self.book.display(p.sheet, at).filter(|t| !t.is_empty()) else {
+                    continue;
+                };
+                let mut style = self.book.style_at(p.sheet, at);
+                if let Some(look) = self.book.pivot_look(p.sheet, at) {
+                    zcel_core::under_pivot_look(&mut style, &look);
+                }
+                let button = match buttons.contains(&at) {
+                    true => HEADING_BUTTON * self.zoom,
+                    false => 0.,
+                };
+                let width = measure(&text, &style).ceil() + super::CELL_CHROME + 1. + button;
+                let widest = widths.entry((p.sheet, at.col)).or_default();
+                *widest = widest.max(width);
+            }
+        }
+        if widths.is_empty() {
+            return false;
+        }
+        let mut before = Vec::with_capacity(widths.len());
+        for ((sheet, col), width) in widths {
+            let chars = self.pixels_to_chars(width.max(super::MIN_COL_WIDTH));
+            before.push((sheet, col, self.book.col_width(sheet, col)));
+            self.book.set_col_width(sheet, col, Some(chars));
+        }
+        if let Some(step) = self.undo.last_mut().and_then(|c| c.pivots.as_mut()) {
+            step.widths = before;
+        }
+        self.resizes += 1;
+        self.revision += 1;
+        self.origin = self.clamp_origin(self.origin);
+        true
     }
 }
 
@@ -1699,9 +1791,9 @@ mod tests {
         assert!(state.set_pivot_filter(0, 1, FilterChoice::All).is_err());
 
         // PivotTable Options: the name and the grand totals together.
-        assert!(state.set_pivot_options(0, " ", (true, true)).is_err());
+        assert!(state.set_pivot_options(0, " ", (true, true), true).is_err());
         state
-            .set_pivot_options(0, "Takings", (true, false))
+            .set_pivot_options(0, "Takings", (true, false), true)
             .unwrap();
         let pivot = &state.book.pivot_tables()[0];
         assert_eq!(pivot.name, "Takings");
@@ -1737,5 +1829,47 @@ mod tests {
             state.select(CellRef::new(row, end.col), false);
             assert_eq!(state.active_pivot_value(), Some((0, data)), "row {row}");
         }
+    }
+
+    #[test]
+    fn a_refresh_fits_the_columns_the_table_covers() {
+        let mut state = state();
+        state.select(at("A1"), false);
+        state.insert_pivot_table().unwrap();
+        let measure = |text: &str, _: &CellStyle| text.chars().count() as f32 * 10.;
+        assert!(state.fit_pivots(measure));
+        assert!(!state.fit_pivots(measure), "once for each refresh");
+        let range = state.book.pivot_tables()[0].range;
+        let (labels, after) = (range.start.col, range.end.col + 1);
+        // "Grand Total", the widest in its column, or the heading with its
+        // button.
+        let fitted = state.col_width(labels);
+        let heading = 10. * 10. + HEADING_BUTTON + super::super::CELL_CHROME + 1.;
+        assert!((fitted - heading).abs() <= 1., "{fitted} {heading}");
+        assert_eq!(state.col_width_setting(after), None);
+
+        // Text under the table does not count, and a width set by hand
+        // goes at the next refresh; undo brings it back.
+        state.select(CellRef::new(range.end.row + 3, labels), false);
+        state.type_text("a long remark under the table, not part of it");
+        assert!(state.commit());
+        state.set_col_width(labels, 300.);
+        let by_hand = state.col_width(labels);
+        let total = |on| move |p: &mut PivotTable| p.col_grand_totals = on;
+        state.arrange_pivot(0, total(false)).unwrap();
+        assert!(state.fit_pivots(measure));
+        assert_eq!(state.col_width(labels), fitted);
+        state.undo();
+        assert_eq!(state.col_width(labels), by_hand);
+        state.redo();
+        assert_eq!(state.col_width(labels), fitted);
+
+        // Autofit column widths on update, off.
+        state.set_col_width(labels, 300.);
+        state
+            .set_pivot_options(0, "PivotTable1", (true, true), false)
+            .unwrap();
+        assert!(!state.fit_pivots(measure));
+        assert_eq!(state.col_width(labels), by_hand);
     }
 }

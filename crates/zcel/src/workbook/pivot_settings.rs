@@ -54,6 +54,7 @@ pub(super) struct OptionsDialog {
     pub(super) text: TextBuffer,
     rows: bool,
     cols: bool,
+    autofit: bool,
     by_name: bool,
     tab: usize,
     pub(super) error: Option<String>,
@@ -499,6 +500,7 @@ impl Workbook {
                 text: selected(pivot.name.clone()),
                 rows: pivot.row_grand_totals,
                 cols: pivot.col_grand_totals,
+                autofit: pivot.autofit,
                 by_name: self.pivots.pane.sorted_by_name(),
                 tab: 0,
                 error: None,
@@ -514,9 +516,12 @@ impl Workbook {
             return;
         };
         let (index, totals, by_name) = (d.index, (d.rows, d.cols), d.by_name);
+        let autofit = d.autofit;
         let name = d.text.text().to_owned();
         let mut result = Ok(());
-        self.apply(cx, |s| result = s.set_pivot_options(index, &name, totals));
+        self.apply(cx, |s| {
+            result = s.set_pivot_options(index, &name, totals, autofit)
+        });
         match result {
             Ok(()) => {
                 self.pivots.pane.sort_by_name(by_name);
@@ -554,7 +559,7 @@ impl Workbook {
             .collect();
         let strip = widgets::tabs("PivotTable Options", tabs);
         let page = match d.tab {
-            0 => options_layout_page(),
+            0 => Self::options_layout_page(d, cx),
             1 => Self::options_totals_page(d, cx),
             2 => Self::options_display_page(d, cx),
             3 => options_printing_page(),
@@ -584,6 +589,40 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_field_dialogs),
         ]);
         Some(self.pivot_panel(frame, body, buttons, window, cx))
+    }
+
+    fn options_layout_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+        column()
+            .gap_1()
+            .child(heading("Layout"))
+            .child(
+                inset()
+                    .child(off("&Merge and center cells with labels", false))
+                    .child(off_line(
+                        "When in &compact form indent row labels:",
+                        "1",
+                        55.,
+                    ))
+                    .child(off_line(
+                        "&Display fields in report filter area:",
+                        "Down, Then Over",
+                        116.,
+                    ))
+                    .child(off_line("Report &filter fields per column:", "0", 55.)),
+            )
+            .child(heading("Format"))
+            .child(
+                inset()
+                    .child(off("For &error values show:", false))
+                    .child(off("For empty cell&s show:", true))
+                    .child(dialog::checkbox(
+                        "&Autofit column widths on update",
+                        d.autofit,
+                        cx,
+                        |this, _, cx| this.edit_pivot_options(cx, |d| d.autofit ^= true),
+                    ))
+                    .child(off("&Preserve cell formatting on update", true)),
+            )
     }
 
     fn options_totals_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
@@ -672,35 +711,6 @@ fn off_line(label: &'static str, text: &'static str, width: f32) -> Div {
     row()
         .child(widgets::disabled_label(label))
         .child(disabled_field(&label.replace('&', ""), text).w(px(width)))
-}
-
-fn options_layout_page() -> Div {
-    column()
-        .gap_1()
-        .child(heading("Layout"))
-        .child(
-            inset()
-                .child(off("&Merge and center cells with labels", false))
-                .child(off_line(
-                    "When in &compact form indent row labels:",
-                    "1",
-                    55.,
-                ))
-                .child(off_line(
-                    "&Display fields in report filter area:",
-                    "Down, Then Over",
-                    116.,
-                ))
-                .child(off_line("Report &filter fields per column:", "0", 55.)),
-        )
-        .child(heading("Format"))
-        .child(
-            inset()
-                .child(off("For &error values show:", false))
-                .child(off("For empty cell&s show:", true))
-                .child(off("&Autofit column widths on update", false))
-                .child(off("&Preserve cell formatting on update", true)),
-        )
 }
 
 fn options_printing_page() -> Div {

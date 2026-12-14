@@ -10,8 +10,8 @@ use crate::entry::EntryLocale;
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
 use crate::panes::Frozen;
 use crate::{
-    Axis, CellRange, CellRef, CellValue, DateSystem, Direction, LineEdit, LinesError, MAX_COLS,
-    MAX_ROWS, NumberFormat, SheetId,
+    Axis, CellRange, CellRef, CellValue, DateSystem, Direction, LineEdit, LineRuns, LinesError,
+    LinesMap, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
 };
 use crate::{CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
@@ -544,7 +544,8 @@ impl std::error::Error for SheetError {}
 #[derive(Debug, Clone)]
 pub struct LinesUndo {
     sheet: SheetId,
-    edit: LineEdit,
+    /// The edits made as one, in turn.
+    edits: Vec<LineEdit>,
     /// Cells the edit deleted or rewrote, as and where they were before.
     before: Vec<(Addr, Cell)>,
     /// The sheet's formats, styles, column widths and frozen panes before the
@@ -571,7 +572,7 @@ impl LinesUndo {
     }
 
     pub fn edit(&self) -> LineEdit {
-        self.edit
+        self.edits[0]
     }
 }
 
@@ -2000,20 +2001,37 @@ impl Book {
     /// off the end of the sheet. The result undoes the edit exactly when
     /// passed to [`Book::undo_lines`] before anything else changes.
     pub fn edit_lines(&mut self, sheet: SheetId, edit: LineEdit) -> Result<LinesUndo, LinesError> {
-        if !edit.is_valid() {
-            return Err(LinesError::OutOfRange);
-        }
+        self.edit_runs(sheet, vec![edit])
+    }
+
+    /// Whether [`Book::edit_runs`] makes `edits` in one pass: rows, in an
+    /// order [`LineRuns`] takes, with no data table to refuse one halfway.
+    fn takes_runs(&self, sheet: SheetId, edits: &[LineEdit]) -> bool {
+        edits.iter().all(|e| e.axis == Axis::Rows)
+            && self.grid(sheet).is_some_and(|g| g.data_tables.is_empty())
+            && LineRuns::new(edits).is_some()
+    }
+
+    /// Makes `edits` as [`Book::edit_lines`] makes each in turn, passing
+    /// over the cells and formulas once: one edit, or several that
+    /// [`Book::takes_runs`].
+    fn edit_runs(&mut self, sheet: SheetId, edits: Vec<LineEdit>) -> Result<LinesUndo, LinesError> {
         let grid = self.grid(sheet).ok_or(LinesError::NoSuchSheet)?;
-        data_tables::check_lines(grid, &edit)?;
-        if edit.insert {
-            let room = edit.axis.size() - edit.count;
-            let last = match edit.axis {
-                Axis::Rows => grid.cells.last_row(),
-                Axis::Cols => grid.cells.last_col(),
-            };
-            if last.is_some_and(|line| line >= room) {
+        for edit in &edits {
+            if !edit.is_valid() {
+                return Err(LinesError::OutOfRange);
+            }
+            data_tables::check_lines(grid, edit)?;
+        }
+        let mut last = match edits.first().map(|e| e.axis) {
+            Some(Axis::Cols) => grid.cells.last_col(),
+            _ => grid.cells.last_row(),
+        };
+        for edit in edits.iter().filter(|e| e.insert) {
+            if last.is_some_and(|line| line >= edit.axis.size() - edit.count) {
                 return Err(LinesError::WouldPushOff(edit.axis));
             }
+            last = last.and_then(|line| edit.map_line(line));
         }
         let layout = Layout {
             formats: grid.formats.clone(),
@@ -2040,17 +2058,21 @@ impl Book {
             ignored_errors: grid.ignored_errors.clone(),
         };
         let names = self.names.clone();
-        self.edit_lines_in_names(sheet, &edit);
-        let validations = self.edit_lines_in_validations(sheet, &edit);
+        let validations = self.validation_snapshot();
         let tables = self.tables.clone();
-        let headers = self.edit_lines_in_tables(sheet, &edit);
         let drawings = self.drawing_snapshot();
-        self.edit_lines_in_charts(sheet, &edit);
         let sparklines = self.sparkline_snapshot();
-        self.edit_lines_in_sparklines(sheet, &edit);
         let pivots = self.pivot_snapshot();
-        self.edit_lines_in_pivots(sheet, &edit);
-        let (before, mut touched) = self.shift_lines(sheet, edit);
+        let mut headers = Vec::new();
+        for edit in &edits {
+            self.edit_lines_in_names(sheet, edit);
+            self.edit_lines_in_validations(sheet, edit);
+            headers.extend(self.edit_lines_in_tables(sheet, edit));
+            self.edit_lines_in_charts(sheet, edit);
+            self.edit_lines_in_sparklines(sheet, edit);
+            self.edit_lines_in_pivots(sheet, edit);
+        }
+        let (before, mut touched) = self.shift_lines(sheet, &edits);
         touched.extend(self.name_table_headers(sheet, headers));
         touched.extend(self.data_tables_without_input(sheet));
         // Formulas that moved, or read names that moved, follow the names.
@@ -2063,7 +2085,7 @@ impl Book {
         self.recalculate(&touched);
         Ok(LinesUndo {
             sheet,
-            edit,
+            edits,
             before,
             layout,
             names,
@@ -2078,9 +2100,15 @@ impl Book {
     /// Reverses an [`Book::edit_lines`]. Returns the sheet and edit that
     /// redo it.
     pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, LineEdit) {
+        let (sheet, edits) = self.undo_runs(undo);
+        (sheet, edits[0])
+    }
+
+    /// Reverses a [`Book::edit_runs`].
+    fn undo_runs(&mut self, undo: LinesUndo) -> (SheetId, Vec<LineEdit>) {
         let LinesUndo {
             sheet,
-            edit,
+            edits,
             before,
             layout,
             names,
@@ -2093,7 +2121,8 @@ impl Book {
         self.names = names;
         self.tables = tables;
         self.restore_validations(validations);
-        let (_, mut touched) = self.shift_lines(sheet, edit.inverse());
+        let back: Vec<LineEdit> = edits.iter().rev().map(|e| e.inverse()).collect();
+        let (_, mut touched) = self.shift_lines(sheet, &back);
         // A data table that comes back different, its input cell there
         // again, is computed again.
         touched.extend(self.data_tables_not_yet(sheet, &layout.data_tables));
@@ -2148,13 +2177,34 @@ impl Book {
             touched.extend(self.relink_structured());
         }
         self.recalculate(&touched);
-        (sheet, edit)
+        (sheet, edits)
     }
 
     /// Moves the cells, references and layout of `sheet` for `edit`, without
     /// recalculating. Returns the cells it deleted or rewrote, as they were
     /// and where they were, and every cell that needs recalculating.
-    fn shift_lines(&mut self, sheet: SheetId, edit: LineEdit) -> (Vec<(Addr, Cell)>, Vec<Addr>) {
+    fn shift_lines(
+        &mut self,
+        sheet: SheetId,
+        edits: &[LineEdit],
+    ) -> (Vec<(Addr, Cell)>, Vec<Addr>) {
+        match edits {
+            [edit] => self.shift_lines_as(sheet, edits, edit),
+            _ => {
+                let runs = LineRuns::new(edits).expect("edits made as one");
+                self.shift_lines_as(sheet, edits, &runs)
+            }
+        }
+    }
+
+    /// [`Book::shift_lines`], `moves` being what `edits` do together.
+    fn shift_lines_as(
+        &mut self,
+        sheet: SheetId,
+        edits: &[LineEdit],
+        moves: &impl LinesMap,
+    ) -> (Vec<(Addr, Cell)>, Vec<Addr>) {
+        let (axis, first) = (moves.axis(), moves.first());
         let readers = self.formulas_reading(sheet);
         let mut rewrites: FastMap<Addr, String> = FastMap::default();
         for &addr in &readers {
@@ -2162,9 +2212,9 @@ impl Book {
             // References that all end before the edit read the same cells
             // afterwards, in the same words.
             let reaches = cell.formula().is_some_and(|f| {
-                f.deps(addr.sheet).iter().any(|(s, r)| {
-                    *s == sheet && edit.axis.of(r.start).max(edit.axis.of(r.end)) >= edit.start
-                })
+                f.deps(addr.sheet)
+                    .iter()
+                    .any(|(s, r)| *s == sheet && axis.of(r.start).max(axis.of(r.end)) >= first)
             });
             if !reaches {
                 continue;
@@ -2175,69 +2225,73 @@ impl Book {
                 None => addr.sheet == sheet,
                 Some(name) => self.sheet_by_name(name) == Some(sheet),
             };
-            let text = formula::adjust_references(src, &edit, &on_edited_sheet);
+            let text = formula::follow_lines(src, moves, &on_edited_sheet);
             if text != src {
                 rewrites.insert(addr, format!("={text}"));
             }
         }
-        self.shift_conditional(sheet, &edit);
-        let kept = self.kept_after_lines(sheet, &edit);
+        for edit in edits {
+            self.shift_conditional(sheet, edit);
+        }
+        let kept = self.kept_after_lines(sheet, moves);
 
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = std::mem::take(&mut grid.formats)
                 .into_iter()
-                .filter_map(|(range, f)| Some((edit.map_range(range)?, f)))
+                .filter_map(|(range, f)| Some((moves.range(range)?, f)))
                 .collect();
             grid.cell_formats = std::mem::take(&mut grid.cell_formats)
                 .into_iter()
-                .filter_map(|(at, f)| Some((edit.map_cell(at)?, f)))
+                .filter_map(|(at, f)| Some((moves.cell(at)?, f)))
                 .collect();
             grid.styles = std::mem::take(&mut grid.styles)
                 .into_iter()
-                .filter_map(|(range, p)| Some((edit.map_range(range)?, p)))
+                .filter_map(|(range, p)| Some((moves.range(range)?, p)))
                 .collect();
             grid.cell_styles = std::mem::take(&mut *grid.cell_styles)
                 .into_iter()
-                .filter_map(|(at, s)| Some((edit.map_cell(at)?, s)))
+                .filter_map(|(at, s)| Some((moves.cell(at)?, s)))
                 .collect::<HashMap<_, _>>()
                 .into();
-            match edit.axis {
+            match axis {
                 Axis::Cols => {
                     grid.col_widths = std::mem::take(&mut grid.col_widths)
                         .into_iter()
-                        .filter_map(|(col, w)| Some((edit.map_line(col)?, w)))
+                        .filter_map(|(col, w)| Some((moves.line(col)?, w)))
                         .collect();
                 }
                 Axis::Rows => {
                     grid.row_heights = std::mem::take(&mut grid.row_heights)
                         .into_iter()
-                        .filter_map(|(row, h)| Some((edit.map_line(row)?, h)))
+                        .filter_map(|(row, h)| Some((moves.line(row)?, h)))
                         .collect();
                 }
             }
-            hidden::shift_lines(grid, &edit);
-            outline::shift_lines(grid, &edit);
-            data_tables::shift_lines(grid, &edit);
-            error_check::shift_lines(grid, &edit);
-            advanced_filter::shift_lines(grid, &edit);
-            filter::shift_lines(grid, &edit);
-            grid.frozen = grid.frozen.after(&edit);
-            merges::shift_lines(grid, &edit);
-            links::shift_lines(grid, &edit);
-            notes::shift_lines(grid, &edit);
-            drawings::shift_lines(grid, &edit);
-            styles::shift_line_styles(grid, &edit);
-            print::shift_lines(grid, &edit);
-            grid.protected_ranges = std::mem::take(&mut grid.protected_ranges)
-                .iter()
-                .filter_map(|r| r.after(&edit))
-                .collect();
+            for edit in edits {
+                hidden::shift_lines(grid, edit);
+                outline::shift_lines(grid, edit);
+                data_tables::shift_lines(grid, edit);
+                error_check::shift_lines(grid, edit);
+                advanced_filter::shift_lines(grid, edit);
+                filter::shift_lines(grid, edit);
+                grid.frozen = grid.frozen.after(edit);
+                merges::shift_lines(grid, edit);
+                links::shift_lines(grid, edit);
+                notes::shift_lines(grid, edit);
+                drawings::shift_lines(grid, edit);
+                styles::shift_line_styles(grid, edit);
+                print::shift_lines(grid, edit);
+                grid.protected_ranges = std::mem::take(&mut grid.protected_ranges)
+                    .iter()
+                    .filter_map(|r| r.after(edit))
+                    .collect();
+            }
         }
 
         // Cells move as they are, whole rows at a time; formulas that move
         // or whose text changes are unlinked first and relinked where they
         // land, the latter rewritten in place.
-        let moved = |addr: &Addr| addr.sheet == sheet && edit.axis.of(addr.at) >= edit.start;
+        let moved = |addr: &Addr| addr.sheet == sheet && axis.of(addr.at) >= first;
         // A cell moving in or out of a spill's way changes it; without
         // spills on the sheet, every formula reading a moving cell is among
         // `readers` already.
@@ -2247,7 +2301,7 @@ impl Book {
         let mut moving: Vec<(CellRef, Option<Deps>)> = Vec::new();
         let mut values: Vec<CellRef> = Vec::new();
         if let Some(grid) = self.grid(sheet) {
-            for (at, cell) in grid.cells.range(lines_from(edit.axis, edit.start)) {
+            for (at, cell) in grid.cells.range(lines_from(axis, first)) {
                 match cell.formula() {
                     Some(f) => moving.push((at, f.linked().map(<[_]>::to_vec))),
                     None if spills_here => values.push(at),
@@ -2258,7 +2312,7 @@ impl Book {
         let mut in_place: Vec<Addr> = rewrites.keys().filter(|a| !moved(a)).copied().collect();
         in_place.sort_unstable();
         // The copies that move leave their runs together.
-        self.leave_runs_where(sheet, |at| edit.axis.of(at) >= edit.start);
+        self.leave_runs_where(sheet, |at| axis.of(at) >= first);
         for &addr in &in_place {
             match self
                 .cell(addr)
@@ -2293,7 +2347,7 @@ impl Book {
         self.lookups.invalidate_sheet(sheet);
         let deleted = self
             .grid_mut(sheet)
-            .map(|g| g.cells.shift(&edit))
+            .map(|g| g.cells.shift(moves))
             .unwrap_or_default();
         let mut before: Vec<(Addr, Cell)> = deleted
             .into_iter()
@@ -2303,7 +2357,7 @@ impl Book {
         // their text is rewritten where they land.
         for (from, rewritten) in kept {
             let to = match from.sheet == sheet {
-                true => edit.map_cell(from.at),
+                true => moves.cell(from.at),
                 false => Some(from.at),
             };
             let Some(at) = to else {
@@ -2330,7 +2384,7 @@ impl Book {
         let mut rejoin = Vec::new();
         for (at, deps) in moving {
             let from = Addr { sheet, at };
-            let Some(to) = edit.map_cell(at) else {
+            let Some(to) = moves.cell(at) else {
                 continue;
             };
             let to = Addr { sheet, at: to };
@@ -2378,7 +2432,7 @@ impl Book {
         touched.extend(
             values
                 .into_iter()
-                .filter_map(|at| edit.map_cell(at))
+                .filter_map(|at| moves.cell(at))
                 .map(|at| Addr { sheet, at }),
         );
         (before, touched)

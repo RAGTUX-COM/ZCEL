@@ -83,6 +83,9 @@ ordinary code changes meet the optimised build before a tag.
   Above, Lock Cell, Ignore Error and others), and the rules under
   Options > Formulas. Ignored errors are read from and written to xlsx
   files.
+- A PivotTable's columns are fitted to it each time it is worked out,
+  as in Excel, unless Autofit column widths on update is off in its
+  options. The option is read from and written to xlsx files.
 - The button beside a marked cell (Alt+Shift+F10), whose menu puts
   right or ignores every selected cell with the same error at once.
 - Precision as displayed (engine): with the setting on, numbers are
@@ -655,6 +658,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Subtotal on long lists: 20,000 rows in 2,000 groups took 19 seconds
+  and now take less than a tenth of one. Undo, Replace current
+  subtotals and Remove All are faster too.
 - A menu opened by its KeyTip lit a first item that was greyed; it
   lights the first that can run.
 - Running zcel's tests no longer fills the recent files of the person

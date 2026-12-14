@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::Cell;
-use crate::{Axis, CellRange, CellRef, LineEdit, MAX_ROWS};
+use crate::{Axis, CellRange, CellRef, LinesMap, MAX_ROWS};
 
 const PAGE_BITS: u32 = 6;
 const PAGE_ROWS: u32 = 1 << PAGE_BITS;
@@ -286,16 +286,16 @@ impl Cells {
     /// cells that were deleted, in row-major order. Rows move whole, so
     /// inserting or deleting rows costs the number of rows after the edit,
     /// not the number of cells.
-    pub fn shift(&mut self, edit: &LineEdit) -> Vec<(CellRef, Cell)> {
-        match edit.axis {
+    pub fn shift(&mut self, edit: &impl LinesMap) -> Vec<(CellRef, Cell)> {
+        match edit.axis() {
             Axis::Rows => self.shift_rows(edit),
             Axis::Cols => self.shift_cols(edit),
         }
     }
 
-    fn shift_rows(&mut self, edit: &LineEdit) -> Vec<(CellRef, Cell)> {
+    fn shift_rows(&mut self, edit: &impl LinesMap) -> Vec<(CellRef, Cell)> {
         let mut moved: Vec<(u32, Arc<Row>)> = Vec::new();
-        let first_page = (edit.start >> PAGE_BITS) as usize;
+        let first_page = (edit.first() >> PAGE_BITS) as usize;
         for p in first_page..self.pages.len() {
             let Some(page) = self.pages[p].as_mut() else {
                 continue;
@@ -303,7 +303,7 @@ impl Cells {
             let page = Arc::make_mut(page);
             for (i, slot) in page.rows.iter_mut().enumerate() {
                 let r = ((p as u32) << PAGE_BITS) + i as u32;
-                if r < edit.start {
+                if r < edit.first() {
                     continue;
                 }
                 if let Some(row) = slot.take() {
@@ -317,7 +317,7 @@ impl Cells {
         }
         let mut deleted = Vec::new();
         for (r, row) in moved {
-            match edit.map_line(r) {
+            match edit.line(r) {
                 Some(to) => self.put_row(to, row),
                 None => {
                     let row = Arc::try_unwrap(row).unwrap_or_else(|shared| (*shared).clone());
@@ -346,9 +346,9 @@ impl Cells {
         *slot = Some(row);
     }
 
-    fn shift_cols(&mut self, edit: &LineEdit) -> Vec<(CellRef, Cell)> {
+    fn shift_cols(&mut self, edit: &impl LinesMap) -> Vec<(CellRef, Cell)> {
         let mut deleted = Vec::new();
-        if self.last_col().is_none_or(|c| c < edit.start) {
+        if self.last_col().is_none_or(|c| c < edit.first()) {
             return deleted;
         }
         for p in 0..self.pages.len() {
@@ -359,7 +359,7 @@ impl Cells {
                 .rows
                 .iter()
                 .flatten()
-                .any(|row| row.last().is_some_and(|(c, _)| *c >= edit.start));
+                .any(|row| row.last().is_some_and(|(c, _)| *c >= edit.first()));
             if !touches {
                 continue;
             }
@@ -368,15 +368,15 @@ impl Cells {
                 let Some(shared) = slot.as_mut() else {
                     continue;
                 };
-                if shared.last().is_none_or(|(c, _)| *c < edit.start) {
+                if shared.last().is_none_or(|(c, _)| *c < edit.first()) {
                     continue;
                 }
                 let r = ((p as u32) << PAGE_BITS) + i as u32;
                 let row = Arc::make_mut(shared);
-                let from = lower_bound(row, edit.start);
+                let from = lower_bound(row, edit.first());
                 let tail: Vec<(u32, Cell)> = row.drain(from..).collect();
                 for (col, cell) in tail {
-                    match edit.map_line(col) {
+                    match edit.line(col) {
                         Some(to) => row.push((to, cell)),
                         None => deleted.push((CellRef::new(r, col), cell)),
                     }
@@ -392,10 +392,14 @@ impl Cells {
         }
         self.trim_pages();
         self.len -= deleted.len();
-        let mut counts = vec![0; self.col_counts.len() + edit.count as usize];
+        let mut counts = Vec::new();
         for (col, n) in self.col_counts.iter().enumerate() {
-            if let Some(to) = edit.map_line(col as u32) {
-                counts[to as usize] += n;
+            if let Some(to) = edit.line(col as u32) {
+                let to = to as usize;
+                if counts.len() <= to {
+                    counts.resize(to + 1, 0);
+                }
+                counts[to] += n;
             }
         }
         while counts.last() == Some(&0) {
@@ -490,8 +494,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::CellValue;
     use crate::book::Content;
+    use crate::{CellValue, LineEdit};
 
     fn cell(n: u32) -> Cell {
         Cell {

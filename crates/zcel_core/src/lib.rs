@@ -86,6 +86,7 @@ pub use editor::TextBuffer;
 pub use format::{DateSystem, NumberFormat, Rendered, canonical as canonical_format};
 pub use formula::{FormulaError, RefStyle, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
+pub(crate) use lines::{LineRuns, LinesMap};
 pub use panes::{Frozen, PaneId, PaneSplit};
 pub use range::CellRange;
 pub use rich::{RichText, RunFont, TextRun, VertAlign};
