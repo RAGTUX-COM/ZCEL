@@ -1695,7 +1695,10 @@ Each is made here and can be reversed by whoever disagrees.
     or the title bar as `RootFocus` says; anything else is a dialog.
     The modal part open (question, dialog, backstage, PivotTable
     Fields, in that order) takes GPUI's focus back when a click, a
-    title-bar button or a screen reader puts it behind. Only that
+    title-bar button or a screen reader puts it behind (the title
+    bar's search box under a dialog included), or a dialog closing
+    leaves it on the dialog's own handle; a dialog's focus is kept
+    under the question box too. Only that
     part's first claim of the screen reader's focus is granted. A press
     of a control behind a modal part waits, as Excel's modal windows
     hold every click behind them: a dialog holds the backstage and the

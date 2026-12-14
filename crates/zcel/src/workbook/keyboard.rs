@@ -188,6 +188,11 @@ impl Workbook {
         if window.has_active_prompt() {
             return Part::Question;
         }
+        self.part_focused(window)
+    }
+
+    /// The part GPUI's focus is in, the question box aside.
+    fn part_focused(&self, window: &Window) -> Part {
         let on = |handle: &FocusHandle| handle.is_focused(window);
         if self.menu.focus.as_ref().is_some_and(on) || on(&self.filter_focus) {
             Part::Menu
@@ -226,14 +231,21 @@ impl Workbook {
         self.sync_menu_focus(window, cx);
         self.dock_pivot_fields();
         let root = self.focus.is_focused(window) || window.focused(cx).is_none();
-        let pane = self.task_pane_has_keyboard(window);
         match self.modal_part(window) {
             // GPUI gives the question box the keyboard and takes it back.
             Some(Part::Question) => {}
             // A dialog waiting for a range picked on the grid leaves it
             // the keyboard.
             Some(Part::Dialog) => {
-                let behind = root || pane || self.backstage.focus.is_focused(window);
+                // Behind it is anything of the window but a dialog and a
+                // menu (a dialog's own list or a menu it opened): the
+                // grid, a pane, the backstage, the search box of the
+                // title bar, the Name Box or a ribbon field.
+                let behind = root
+                    || !matches!(
+                        self.keyboard_owner(window),
+                        Part::Dialog | Part::Menu | Part::Question
+                    );
                 if behind
                     && !self.charts.picking()
                     && let Some(kept) = self.keyboard.dialog.clone()
@@ -243,16 +255,23 @@ impl Workbook {
             }
             // A button of the title bar gives the grid the focus before
             // its command runs, and the grid is behind the view.
+            // So does a dialog closing, which may leave the focus on its
+            // own handle, drawn no more.
             Some(Part::Backstage) => {
-                if root || pane {
+                let behind = !matches!(
+                    self.part_focused(window),
+                    Part::Backstage | Part::Menu | Part::Search
+                );
+                if root || behind {
                     window.focus(&self.backstage.focus.clone(), cx);
                 }
             }
             // PivotTable Fields arranging a table is a dialog: a click on
             // the grid behind it changes nothing there, and must not
             // leave the keys (Escape among them) with the grid.
+            // A dialog closed over it may leave the focus on its handle.
             Some(_) => {
-                if root {
+                if root || self.part_focused(window) == Part::Dialog {
                     let focus = self.task_pane_focus().clone();
                     window.focus(&focus, cx);
                 }
@@ -260,13 +279,15 @@ impl Workbook {
             None => self.follow_pane_ring(window, cx),
         }
         self.task_panes.had_keyboard = self.task_pane_has_keyboard(window);
-        let owner = self.keyboard_owner(window);
-        if owner == Part::Dialog && self.modal_dialog_open() {
-            self.keyboard.dialog = window.focused(cx);
-        } else if !self.modal_dialog_open() {
+        // The dialog's focus is kept under the question box too: a dialog
+        // may open while it is asked, and the answer gives the window's
+        // focus back.
+        if !self.modal_dialog_open() {
             self.keyboard.dialog = None;
+        } else if self.part_focused(window) == Part::Dialog {
+            self.keyboard.dialog = window.focused(cx);
         }
-        owner
+        self.keyboard_owner(window)
     }
 
     /// With nothing modal open: a pane that has lost the keyboard gives

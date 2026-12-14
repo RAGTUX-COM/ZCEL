@@ -172,12 +172,12 @@ const KEYS: [&str; 26] = [
 
 /// Controls a screen reader's Invoke is not sent to in the run: those
 /// that end it (closing the window, quitting) or hand it to the system
-/// (a file's dialog, printing).
+/// (a file's dialog, printing, minimizing, which a test window lacks).
 fn invoke_skipped(label: &str) -> bool {
     let label = label.to_ascii_lowercase();
     [
         "close", "exit", "quit", "browse", "print", "open", "export", "save", "new", "share",
-        "account", "feedback", "help",
+        "account", "feedback", "help", "minimize", "maximize", "restore",
     ]
     .iter()
     .any(|w| label.contains(w))
