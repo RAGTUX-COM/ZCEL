@@ -81,7 +81,7 @@ impl Workbook {
             .overflow_hidden()
             .whitespace_nowrap()
             .border_r_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .cursor_text();
 
         if self.name_box.is_none() {
@@ -111,9 +111,9 @@ impl Workbook {
         let field = field
             .key_context(NAME_BOX_CONTEXT)
             .track_focus(&self.name_box_focus)
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_2()
-            .border_color(colors::accent())
+            .border_color(colors::stroke_focus())
             .child(self.text_view(Surface::Field(TextTarget::NameBox), LINE_H, window, cx))
             .on_action(
                 cx.listener(|this, _: &Confirm, window, cx| this.close_name_box(true, window, cx)),

@@ -159,7 +159,7 @@ impl Workbook {
             border: (fill.is_none() && self.state.show_gridlines())
                 .then(|| colors::grid_line().into()),
             right_border: !layout.covered,
-            shade: shade.map(|insets| (colors::selection_bg().into(), insets)),
+            shade: shade.map(|insets| (colors::grid_selection_fill().into(), insets)),
             text: None,
         }
     }

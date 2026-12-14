@@ -13,7 +13,7 @@ use super::{
 use crate::state::{FreezeError, GridState};
 
 fn split_color() -> Rgba {
-    super::colors::split_line()
+    super::colors::grid_freeze_line()
 }
 
 /// How a rectangle around a range of cells is drawn.

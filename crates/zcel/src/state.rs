@@ -2396,8 +2396,28 @@ impl GridState {
             self.error = Some("You can't change part of an array".into());
             return false;
         }
-        // A pivot table's cells are its own to fill.
+        // A pivot table's cells are its own to fill, but for an item's
+        // label, which takes a name typed over it.
         let changes = self.input(self.active).unwrap_or_default() != text;
+        if changes
+            && !text.starts_with('=')
+            && let Some(renamed) = self.rename_pivot_label(&text)
+        {
+            return match renamed {
+                Ok(()) => {
+                    self.error = None;
+                    true
+                }
+                Err(e) => {
+                    if let Some(editor) = &mut self.editor {
+                        editor.kind = EditKind::Edit;
+                        editor.point = None;
+                    }
+                    self.error = Some(e);
+                    false
+                }
+            };
+        }
         if changes
             && self
                 .pivot_in_the_way(CellRange::single(self.active))

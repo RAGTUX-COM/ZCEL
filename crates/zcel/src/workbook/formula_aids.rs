@@ -5,12 +5,13 @@
 use std::ops::Range;
 
 use gpui::{
-    Context, Div, FontWeight, KeyBinding, MouseButton, MouseDownEvent, Rgba, SharedString, actions,
-    div, prelude::*, px, rgb,
+    Context, Div, KeyBinding, MouseButton, MouseDownEvent, Rgba, SharedString, actions, div,
+    prelude::*, px, rgb,
 };
 
 use super::{CONTEXT, Workbook, colors};
 use crate::state::{Completion, GridState};
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [ToggleAbsolute]);
 
@@ -109,7 +110,7 @@ impl Workbook {
             hint = hint.child(
                 div()
                     .when(i == call.arg, |d| {
-                        d.font_weight(FontWeight::BOLD).text_color(colors::accent())
+                        d.semibold().text_color(colors::brand_fg())
                     })
                     .child(SharedString::from(format!("{a}{sep}"))),
             );
@@ -117,7 +118,7 @@ impl Workbook {
         // The description on a line of its own under the signature.
         let description = div()
             .whitespace_nowrap()
-            .text_color(colors::text())
+            .text_color(colors::fg1())
             .child(SharedString::from(call.description));
         Some(
             div()
@@ -126,13 +127,13 @@ impl Workbook {
                 .top(px(top + 2.))
                 .px_2()
                 .py_1()
-                .bg(colors::surface())
+                .bg(colors::bg1())
                 .border_1()
-                .border_color(colors::header_border())
-                .rounded_sm()
-                .shadow_md()
-                .text_xs()
-                .text_color(colors::muted())
+                .border_color(colors::stroke1())
+                .radius_medium()
+                .elevation(tokens::SHADOW8)
+                .type_body()
+                .text_color(colors::fg3())
                 .flex()
                 .flex_col()
                 .gap_0p5()
@@ -164,8 +165,8 @@ impl Workbook {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .when(i == highlighted, |d| d.bg(colors::header_active_bg()))
-                    .hover(|d| d.bg(colors::header_active_bg()))
+                    .when(i == highlighted, |d| d.bg(colors::bg1_hover()))
+                    .hover(|d| d.bg(colors::bg1_hover()))
                     .child(SharedString::from(name))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -184,12 +185,13 @@ impl Workbook {
             .py_1()
             .flex()
             .flex_col()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
-            .border_color(colors::header_border())
-            .rounded_md()
-            .shadow_lg()
-            .text_xs()
+            .border_color(colors::stroke_accessible())
+            .radius_medium()
+            .elevation(tokens::SHADOW16)
+            .text_color(colors::fg1())
+            .type_body()
             .children(items)
     }
 

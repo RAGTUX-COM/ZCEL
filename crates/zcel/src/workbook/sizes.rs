@@ -114,18 +114,18 @@ impl Workbook {
             Axis::Cols => ("Column Width", "Column width:"),
         };
         let field = div().flex_1();
-        let field = dialog::field(field, label, d.text.text(), false, true)
+        let field = dialog::field(field, label, d.text.text(), false, true, cx, |_, _, _| {})
             .h(px(LINE_H + 2.))
             .px_1()
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
-            .border_color(colors::accent())
+            .border_color(colors::stroke_focus())
             .cursor_text()
             .child(self.text_view(Surface::Field(TextTarget::Size), LINE_H, window, cx));
-        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.size_ui.focus)
             .child(dialog::title(title))
@@ -141,7 +141,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(gpui::SharedString::from(e))
             }))
             .child(div().mt_3().flex().justify_end().gap_2().children([

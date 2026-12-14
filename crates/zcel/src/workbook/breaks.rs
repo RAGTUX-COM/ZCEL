@@ -97,20 +97,20 @@ impl Workbook {
         let breaks = self.breaks();
         let mut lines = Vec::new();
         let line = |manual: bool, across: bool, at: f32, len: f32| -> Div {
-            let base = div().absolute().border_color(colors::text());
+            let base = div().absolute().border_color(colors::cell_text());
             let base = if across {
                 base.left_0().top(px(at - LINE / 2.)).w(px(len)).h(px(LINE))
             } else {
                 base.top_0().left(px(at - LINE / 2.)).h(px(len)).w(px(LINE))
             };
             if manual {
-                base.bg(colors::text())
+                base.bg(colors::cell_text())
             } else {
                 // A dashed line: dashes of the text colour along it.
                 let count = (len / (2. * DASH)).ceil() as usize;
                 base.children((0..count).map(|i| {
                     let offset = i as f32 * 2. * DASH;
-                    let dash = div().absolute().bg(colors::text());
+                    let dash = div().absolute().bg(colors::cell_text());
                     if across {
                         dash.left(px(offset)).top_0().w(px(DASH)).h(px(LINE))
                     } else {

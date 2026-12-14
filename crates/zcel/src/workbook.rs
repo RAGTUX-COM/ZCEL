@@ -214,6 +214,7 @@ mod charts;
 mod clipboard;
 mod conditional;
 mod dialog;
+mod dialog_keys;
 mod document;
 mod drawings;
 mod edit_ranges;
@@ -234,6 +235,7 @@ mod pivots;
 mod plain;
 mod preview;
 mod print;
+mod prompt;
 mod protection;
 mod recent;
 mod recovery;
@@ -253,6 +255,7 @@ mod tabs;
 mod text_import;
 mod text_input;
 mod theme;
+mod tokens;
 mod toolbar;
 mod validation;
 mod windows;
@@ -260,13 +263,28 @@ mod windows;
 use formula_aids::ToggleAbsolute;
 use text_input::Surface;
 use theme::colors;
+use tokens::TokenStyle;
 
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
+pub use prompt::install as draw_prompts;
 pub use recovery::restore_all;
 
 pub const CONTEXT: &str = "Workbook";
+
+/// What the workbook's key context also says while the grid itself (or a
+/// menu over it) has the keyboard, with no entry open and no dialog: the
+/// keys of commands on cells (Excel's Group, Alt+Shift+Right) that
+/// elsewhere move a caret are bound to it.
+pub const GRID: &str = "grid";
+
+/// The grid has the keyboard (see [`GRID`]).
+pub const GRID_CONTEXT: &str = "Workbook && grid";
+
+/// Text is typed, in a cell, a field or a dialog: anything but
+/// [`GRID_CONTEXT`].
+pub const TEXT_CONTEXT: &str = "Workbook && !grid";
 
 /// The key most commands are bound with: Cmd on macOS, Ctrl elsewhere.
 /// Ctrl is not bound on macOS, where Ctrl+arrows belong to Mission
@@ -311,9 +329,6 @@ const FILL_HANDLE: f32 = 7.;
 const FILL_HANDLE_HIT: f32 = 9.;
 /// Width of the selection's border, in device pixels.
 const SELECTION_BORDER: f32 = 2.;
-/// The size of the row and column headers' text, in pixels at 100 %:
-/// Excel's 10 points.
-const HEADER_FONT: f32 = 10. * 96. / 72.;
 /// Side of the triangle in the select-all corner, in pixels.
 const CORNER_MARK: f32 = 7.;
 /// Thickness of the bar drawn on a header beside hidden rows or columns.
@@ -552,6 +567,8 @@ pub struct Workbook {
     text_files: text_import::TextFiles,
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
+    /// The keyboard's place among the controls of the open dialog.
+    dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
     edit_ranges: edit_ranges::EditRangesUi,
     /// The window title last set, to avoid resetting it every frame.
@@ -653,6 +670,7 @@ impl Workbook {
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
+            dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
     }
@@ -1277,10 +1295,10 @@ impl Workbook {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
-                .text_color(colors::muted())
+                .radius_medium()
+                .text_color(colors::fg2())
                 .cursor_pointer()
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(glyph)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1308,8 +1326,9 @@ impl Workbook {
             .h(px(self.bar_height()))
             .flex()
             .items_start()
+            .bg(colors::bg4())
             .border_b_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .child(self.render_name_box(window, cx).h(px(BAR_H)))
             .child(buttons.h(px(BAR_H)))
             .child(
@@ -1319,7 +1338,7 @@ impl Workbook {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg2())
                     .italic()
                     .child("fx"),
             )
@@ -1368,16 +1387,30 @@ impl Workbook {
         across: bool,
     ) -> Div {
         let hairline = styling::hairline();
-        let between = div().absolute().bg(colors::header_border());
+        // Between column headers the line fades in from the top; beside
+        // a selected header it is a plain one.
+        let between = div().absolute();
+        let between = match (across, active) {
+            (_, true) => between.bg(colors::grid_header_sep_selected()),
+            (false, false) => between.bg(colors::grid_header_sep()),
+            (true, false) => {
+                let end = colors::grid_header_sep();
+                between.bg(gpui::linear_gradient(
+                    180.,
+                    gpui::linear_color_stop(gpui::Rgba { a: 0., ..end }, 0.),
+                    gpui::linear_color_stop(end, 1.),
+                ))
+            }
+        };
         let between = if across {
             between.top_0().right_0().w(px(hairline)).h_full()
         } else {
             between.left_0().bottom_0().h(px(hairline)).w_full()
         };
         let edge = div().absolute().bg(if active {
-            colors::accent()
+            colors::grid_selection()
         } else {
-            colors::header_border()
+            colors::grid_header_line()
         });
         let thickness = if active {
             SELECTION_BORDER * hairline
@@ -1398,14 +1431,14 @@ impl Workbook {
             .items_center()
             .justify_center()
             .bg(if active {
-                colors::header_active_bg()
+                colors::grid_header_selected_bg()
             } else {
-                colors::header_bg()
+                colors::bg4()
             })
             .text_color(if active {
-                colors::accent()
+                colors::grid_header_selected_text()
             } else {
-                colors::muted()
+                colors::grid_header_text()
             })
             .child(label.into())
             .child(between)
@@ -1416,10 +1449,11 @@ impl Workbook {
     /// a right triangle in its bottom-right corner, as in Excel.
     fn corner_header(&self) -> Div {
         let (width, height) = self.header_size();
+        let hairline = styling::hairline();
         let side = (CORNER_MARK * self.state.zoom())
             .min(width - 4.)
             .min(height - 4.);
-        let color = colors::header_border();
+        let color = colors::grid_corner();
         let mark = gpui::canvas(
             |_, _, _| (),
             move |b, _, window, _| {
@@ -1438,16 +1472,17 @@ impl Workbook {
         .right(px(3.))
         .bottom(px(3.))
         .size(px(side.max(0.)));
-        Self::header("", (width, height), false, true)
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .w(px(styling::hairline()))
-                    .h_full()
-                    .bg(colors::header_border()),
-            )
+        // It ends the row headers' line to the cells as well as the
+        // column headers'.
+        let line = || div().absolute().bg(colors::grid_header_line());
+        div()
+            .w(px(width))
+            .h(px(height))
+            .flex_none()
+            .relative()
+            .bg(colors::bg4())
+            .child(line().top_0().right_0().w(px(hairline)).h_full())
+            .child(line().left_0().bottom_0().h(px(hairline)).w_full())
             .child(mark)
     }
 
@@ -1472,7 +1507,7 @@ impl Workbook {
         };
         let (hidden_before, hidden_after) = self.state.hidden_beside(axis, index);
         let mark = |before: bool| {
-            let mark = div().absolute().bg(colors::hidden_mark());
+            let mark = div().absolute().bg(colors::fg4());
             match (line, before) {
                 (Line::Column(_), true) => mark.top_0().left_0().w(px(HIDDEN_MARK_W)).h_full(),
                 (Line::Column(_), false) => mark.top_0().right_0().w(px(HIDDEN_MARK_W)).h_full(),
@@ -1839,7 +1874,7 @@ impl Workbook {
             .map(|&col| self.line_header(Line::Column(col), selection.contains_col(col), cx))
             .collect();
         // The headers' text is Excel's 10 points, in the window's font.
-        let header_font = px(HEADER_FONT * self.state.zoom());
+        let header_font = px(tokens::TYPE_TAB.size * self.state.zoom());
         let column_headers = div()
             .flex()
             .text_size(header_font)
@@ -1965,20 +2000,20 @@ impl Workbook {
         let frame =
             (self.state.editor().is_none() || self.state.editing_away()).then_some(selection);
         let outlines = [
-            (frame, (colors::accent(), panes::Outline::Frame)),
+            (frame, (colors::grid_selection(), panes::Outline::Frame)),
             (
                 self.state.spill_range(),
                 (colors::spill(), panes::Outline::Thin),
             ),
             (
                 self.state.clip_range(),
-                (colors::accent(), panes::Outline::Dashed),
+                (colors::grid_selection(), panes::Outline::Dashed),
             ),
             (
                 self.state.point_range(),
                 (colors::point(), panes::Outline::Dashed),
             ),
-            (fill_target, (colors::muted(), panes::Outline::Dashed)),
+            (fill_target, (colors::fg3(), panes::Outline::Dashed)),
         ]
         .into_iter()
         .chain(references)
@@ -1991,6 +2026,12 @@ impl Workbook {
             // The grid in the accessibility tree, its cells pushed as
             // nodes of their own (see `a11y.rs`).
             .id(("grid", pane.map_or(0, |p| p as usize + 1)))
+            // The sheet has its own colours and its own text size, not
+            // the interface's.
+            .bg(colors::cell_bg())
+            .text_color(colors::cell_text())
+            .text_size(px(styling::font_px(&CellStyle::default())))
+            .line_height(px(styling::line_px(&CellStyle::default())))
             .role(gpui::Role::Grid)
             .aria_label(self.state.book.sheet_name(sheet).to_string())
             // Unless the formula bar or the menu bar has it (`a11y_shell.rs`).
@@ -2080,10 +2121,10 @@ impl Workbook {
         let dragging = matches!(self.drag, Drag::Scroll { axis: a, .. } if a == axis);
         let thumb = div()
             .absolute()
-            .rounded(px((SCROLLBAR_W - 2. * THUMB_INSET) / 2.))
-            .bg(colors::thumb())
-            .hover(|d| d.bg(colors::thumb_hover()))
-            .when(dragging, |d| d.bg(colors::thumb_hover()))
+            .radius_circular()
+            .bg(colors::scroll_thumb())
+            .hover(|d| d.bg(colors::fg3()))
+            .when(dragging, |d| d.bg(colors::fg3()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -2199,7 +2240,7 @@ impl Workbook {
                                 .left(px(hairline))
                                 .top(px(hairline))
                                 .size(px(side - hairline))
-                                .bg(colors::accent()),
+                                .bg(colors::grid_selection()),
                         ),
                 )
                 .on_mouse_down(
@@ -2284,7 +2325,7 @@ impl Workbook {
                 .pr(px(pad))
                 .whitespace_nowrap()
                 .bg(colors::cell_bg())
-                .border_color(colors::accent())
+                .border_color(colors::grid_selection())
                 .cursor_text()
                 .child(text)
                 .on_mouse_down(
@@ -2449,11 +2490,11 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_between()
-            .bg(colors::header_bg())
+            .bg(colors::bg3())
             .border_t_1()
-            .border_color(colors::header_border())
-            .text_xs()
-            .text_color(colors::muted())
+            .border_color(colors::status_top())
+            .type_caption()
+            .text_color(colors::fg1())
             .child(
                 div()
                     .flex()
@@ -2463,23 +2504,23 @@ impl Workbook {
                     .children(self.calculate_hint())
                     .children(self.circular_hint().map(|h| {
                         div()
-                            .text_color(colors::warning())
+                            .text_color(colors::warning_fg())
                             .child(SharedString::from(h))
                     }))
                     .children(self.kept_hint().map(SharedString::from))
                     .children(self.link_hint().map(SharedString::from))
                     .children(self.state.error().map(|e| {
                         div()
-                            .text_color(colors::error())
+                            .text_color(colors::danger_fg())
                             .child(SharedString::from(e.to_owned()))
                     }))
                     .children(self.notice.as_ref().map(|n| {
                         div()
                             .truncate()
                             .text_color(match n.level {
-                                document::Level::Info => colors::muted(),
-                                document::Level::Warning => colors::warning(),
-                                document::Level::Error => colors::error(),
+                                document::Level::Info => colors::fg3(),
+                                document::Level::Warning => colors::warning_fg(),
+                                document::Level::Error => colors::danger_fg(),
                             })
                             .child(SharedString::from(n.text.clone()))
                     })),
@@ -2498,6 +2539,7 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
+        dialog::begin_frame(&self.dialog_keys);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -2529,16 +2571,28 @@ impl Render for Workbook {
             self.state.scroll_by(1, 0);
             window.request_animation_frame();
         }
+        // The grid has the keyboard, or a menu opened over it, which runs
+        // a shortcut pressed (and names the keys of its commands).
+        let mut context = gpui::KeyContext::default();
+        context.add(CONTEXT);
+        let menus = self.menu.focus.as_ref();
+        if (self.focus.is_focused(window) || menus.is_some_and(|f| f.is_focused(window)))
+            && self.state.editor().is_none()
+            && !self.is_modal()
+        {
+            context.add(GRID);
+        }
         let root = div()
             .relative()
-            .key_context(CONTEXT)
+            .key_context(context)
             .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
-            .bg(colors::surface())
-            .text_color(colors::text())
-            .text_sm()
+            .bg(colors::bg4())
+            .text_color(colors::fg1())
+            .font_family(tokens::interface_font(cx))
+            .type_body()
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.release_menu_bar(cx);
@@ -2836,30 +2890,32 @@ impl Render for Workbook {
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let filter_presets = self.render_filter_presets(cx);
-        let validation_popups = self.render_validation_popups(window, cx);
+        let validation_popups = dialog::scope(|| self.render_validation_popups(window, cx));
         let formula_popups = self.render_formula_popups(cx);
-        let paste_special = self.render_paste_special(window, cx);
-        let format_cells = self.render_format_cells(window, cx);
+        let paste_special = dialog::scope(|| self.render_paste_special(window, cx));
+        let format_cells = dialog::scope(|| self.render_format_cells(window, cx));
         let name_dropdown = self.render_name_dropdown(cx);
-        let name_manager = self.render_name_manager(window, cx);
-        let sort_dialog = self.render_sort_dialog(window, cx);
-        let pivot_fields = self.render_pivot_fields(window, cx);
-        let calc_dialog = self.render_calc_dialog(window, cx);
+        let name_manager = dialog::scope(|| self.render_name_manager(window, cx));
+        let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
+        let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
+        let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
         let preview = self.render_preview(window, cx);
-        let page_setup = self.render_page_setup(window, cx);
-        let table_popups = self.render_table_popups(window, cx);
-        let chart_dialog = self.render_chart_dialog(window, cx);
-        let sparkline_dialog = self.render_sparkline_dialog(window, cx);
-        let sparkline_edit = self
-            .render_sparkline_edit(window, cx)
-            .or_else(|| self.render_sparkline_styles(window, cx));
-        let protection_dialog = self.render_protection_dialog(window, cx);
-        let text_import = self.render_text_import(window, cx);
-        let size_dialog = self.render_size_dialog(window, cx);
-        let edit_ranges_dialog = self.render_edit_ranges_dialog(window, cx);
+        let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
+        let table_popups = dialog::scope(|| self.render_table_popups(window, cx));
+        let chart_dialog = dialog::scope(|| self.render_chart_dialog(window, cx));
+        let sparkline_dialog = dialog::scope(|| self.render_sparkline_dialog(window, cx));
+        let sparkline_edit = dialog::scope(|| {
+            self.render_sparkline_edit(window, cx)
+                .or_else(|| self.render_sparkline_styles(window, cx))
+        });
+        let protection_dialog = dialog::scope(|| self.render_protection_dialog(window, cx));
+        let text_import = dialog::scope(|| self.render_text_import(window, cx));
+        let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
+        let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
+        self.end_dialog_frame(window, cx);
         root
             // The focus is here while the grid has the keyboard; with an id
             // and a role it is in the accessibility tree, so the grid can
@@ -2935,8 +2991,10 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("shift-f10", ContextMenu, ctx),
         KeyBinding::new("alt-left", WordLeft, ctx),
         KeyBinding::new("alt-right", WordRight, ctx),
-        KeyBinding::new("alt-shift-left", SelectWordLeft, ctx),
-        KeyBinding::new("alt-shift-right", SelectWordRight, ctx),
+        // Where text is typed; on the grid they are Excel's Ungroup and
+        // Group (`pivots::key_bindings`).
+        KeyBinding::new("alt-shift-left", SelectWordLeft, Some(TEXT_CONTEXT)),
+        KeyBinding::new("alt-shift-right", SelectWordRight, Some(TEXT_CONTEXT)),
         KeyBinding::new("alt-enter", NewLine, ctx),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
@@ -3245,14 +3303,26 @@ mod tests {
 
     /// The action the workbook's keymap runs for `keys`.
     fn bound_to(keys: &'static str) -> Option<&'static str> {
+        bound_in(keys, &[super::CONTEXT]).first().copied()
+    }
+
+    /// The actions the workbook's keymap tries for `keys`, first first,
+    /// with the focus in `contexts` (outermost first).
+    fn bound_in(keys: &'static str, contexts: &[&str]) -> Vec<&'static str> {
         let keymap = gpui::Keymap::new(super::key_bindings());
-        let context = [gpui::KeyContext::parse(super::CONTEXT).unwrap()];
+        let contexts: Vec<_> = contexts
+            .iter()
+            .map(|c| gpui::KeyContext::parse(c).unwrap())
+            .collect();
         let input: Vec<_> = keys
             .split(' ')
             .map(|k| gpui::Keystroke::parse(k).unwrap())
             .collect();
-        let (matched, _) = keymap.bindings_for_input(&input, &context);
-        matched.first().map(|b| b.action().name())
+        let (matched, _) = keymap.bindings_for_input(&input, &contexts);
+        matched
+            .iter()
+            .map(|b| b.action().name().rsplit("::").next().unwrap())
+            .collect()
     }
 
     #[test]
@@ -3267,12 +3337,34 @@ mod tests {
                 .map(|k| k.unparse(gpui::OperatingSystem::Windows))
                 .collect();
             let action = binding.action().name();
+            // Alt+Shift+Left and Right are Excel's Ungroup and Group on the
+            // grid, and select by word where text is typed: contexts
+            // apart (`alt_shift_arrows_group_on_the_grid_alone`).
+            if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
+                continue;
+            }
             if let Some(earlier) = seen.insert(keys.clone(), action) {
                 assert_eq!(
                     earlier, action,
                     "{keys:?} is bound to both {earlier} and {action}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn alt_shift_arrows_group_on_the_grid_alone() {
+        // Excel's Group and Ungroup where the grid has the keyboard, and
+        // nothing else; selecting by word in a cell's entry or a field
+        // (the Name Box), and nothing else.
+        let grid = format!("{} {}", super::CONTEXT, super::GRID);
+        for (keys, pivot, word) in [
+            ("alt-shift-right", "PivotGroup", "SelectWordRight"),
+            ("alt-shift-left", "PivotUngroup", "SelectWordLeft"),
+        ] {
+            assert_eq!(bound_in(keys, &[&grid]), [pivot]);
+            assert_eq!(bound_in(keys, &[super::CONTEXT]), [word]);
+            assert_eq!(bound_in(keys, &[super::CONTEXT, "NameBox"]), [word]);
         }
     }
 

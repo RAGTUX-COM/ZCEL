@@ -192,30 +192,10 @@ impl Workbook {
             this.open_value_settings(window, cx);
         }))
         .on_action(cx.listener(|this, _: &PivotGroup, window, cx| {
-            this.open_group_dialog(window, cx);
+            this.group_pivot_selection(window, cx);
         }))
         .on_action(cx.listener(|this, _: &PivotUngroup, _, cx| {
-            let Some((index, field)) = this.state.active_pivot_field() else {
-                this.field_notice("Select a field\u{2019}s label in a PivotTable", cx);
-                return;
-            };
-            // The field at the cell, or the one grouping it.
-            let pivot = &this.state.book.pivot_tables()[index];
-            let grouped = (0..pivot.fields.len())
-                .rev()
-                .find(|f| {
-                    *f == field && pivot.fields[*f].group.is_some()
-                        || pivot.fields[*f]
-                            .group
-                            .as_ref()
-                            .is_some_and(|g| g.base == field)
-                })
-                .unwrap_or(field);
-            let mut result = Ok(());
-            this.apply(cx, |s| result = s.ungroup_pivot_field(index, grouped));
-            if let Err(e) = result {
-                this.field_notice(&e, cx);
-            }
+            this.ungroup_pivot_selection(cx);
         }))
         .on_action(cx.listener(|this, _: &PivotCalculatedField, window, cx| {
             this.open_calculated_field(window, cx);
@@ -258,18 +238,45 @@ impl Workbook {
         cx.notify();
     }
 
-    fn open_group_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() || !self.state.commit() {
-            cx.notify();
+    /// Group (Alt+Shift+Right), Excel's Group Selection: the items whose
+    /// labels are selected go into a group. One label of a field of dates
+    /// or numbers opens the Grouping dialog instead, as in Excel; one of
+    /// any other field opens it listing the field's items to tick, where
+    /// Excel says it cannot group the selection, since zcel selects one
+    /// range at a time and items apart could not be picked otherwise.
+    fn group_pivot_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() {
             return;
         }
-        let Some((index, field)) = self.state.active_pivot_field() else {
-            self.field_notice(
-                "Select a field\u{2019}s label in a PivotTable to group it",
-                cx,
-            );
+        let mut result = Ok(None);
+        self.apply(cx, |s| result = s.group_pivot_selection());
+        match result {
+            Ok(None) => {}
+            Ok(Some((index, field))) => self.open_group_dialog(index, field, window, cx),
+            Err(e) => self.field_notice(&e, cx),
+        }
+    }
+
+    /// Ungroup (Alt+Shift+Left): the groups whose labels are selected
+    /// come apart.
+    fn ungroup_pivot_selection(&mut self, cx: &mut Context<Self>) {
+        if self.is_modal() {
             return;
-        };
+        }
+        let mut result = Ok(());
+        self.apply(cx, |s| result = s.ungroup_pivot_selection());
+        if let Err(e) = result {
+            self.field_notice(&e, cx);
+        }
+    }
+
+    fn open_group_dialog(
+        &mut self,
+        index: usize,
+        field: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let book = &self.state.book;
         let pivot = &book.pivot_tables()[index];
         let kind = book.pivot_field_kind(index, field);
@@ -557,26 +564,35 @@ impl Workbook {
         cx: &mut Context<Self>,
         pick: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
-        let field = dialog::field(div(), label, text, false, current)
-            .flex_1()
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::surface())
-            .border_1()
-            .cursor_text();
+        let pick = std::rc::Rc::new(pick);
+        let enter = pick.clone();
+        let field = dialog::field(
+            div(),
+            label,
+            text,
+            false,
+            current,
+            cx,
+            move |this, w, cx| {
+                enter(this, w, cx);
+            },
+        )
+        .flex_1()
+        .h(px(LINE_H + 2.))
+        .px_1()
+        .flex()
+        .items_center()
+        .overflow_hidden()
+        .bg(colors::bg1())
+        .border_1()
+        .cursor_text();
         if current {
-            field.border_color(colors::accent()).child(self.text_view(
-                Surface::Field(TextTarget::Pivot),
-                LINE_H,
-                window,
-                cx,
-            ))
+            field
+                .border_color(colors::stroke_focus())
+                .child(self.text_view(Surface::Field(TextTarget::Pivot), LINE_H, window, cx))
         } else {
             field
-                .border_color(colors::header_border())
+                .border_color(colors::stroke1())
                 .child(SharedString::from(text.to_owned()))
                 .on_mouse_down(
                     gpui::MouseButton::Left,
@@ -676,7 +692,7 @@ impl Workbook {
             .children(named.then(|| dialog::button("Delete", cx, Self::delete_calculated)))
             .child(dialog::button("Cancel", cx, Self::close_field_dialogs))
             .child(dialog::button(if named { "Modify" } else { "OK" }, cx, ok));
-        let panel = dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.pivots.focus)
             .child(dialog::title(title))
@@ -684,7 +700,7 @@ impl Workbook {
             .children(error.map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)
@@ -719,7 +735,7 @@ impl Workbook {
                 .items_center()
                 .gap_1()
                 .child(line(label))
-                .children(items)
+                .child(dialog::group(label, items).flex_1().flex_wrap())
         };
         let values: Vec<Stateful<Div>> = pivot
             .data
@@ -738,7 +754,14 @@ impl Workbook {
         let functions: Vec<Stateful<Div>> = Aggregate::ALL
             .into_iter()
             .map(|a| {
-                dialog::choice(a.label(), d.function == a, cx, move |this, _, cx| {
+                // Excel's name for it here; "Count" twice would be two
+                // controls of one name, and one accessibility node.
+                let label = if a == Aggregate::CountNumbers {
+                    "Count Numbers"
+                } else {
+                    a.label()
+                };
+                dialog::choice(label, d.function == a, cx, move |this, _, cx| {
                     this.edit_value(cx, |d| d.function = a);
                 })
             })
@@ -836,7 +859,7 @@ impl Workbook {
             .gap_2()
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!("How {field_name} is grouped"))),
             )
             .child(
@@ -845,7 +868,7 @@ impl Workbook {
                     .items_center()
                     .gap_1()
                     .child(line("Group"))
-                    .children(kinds),
+                    .child(dialog::group("Group", kinds)),
             );
         if d.kind == FieldKind::Items {
             let items: Vec<Stateful<Div>> = d
@@ -900,7 +923,7 @@ impl Workbook {
                     .child(field)
                     .children((i < 2).then(|| {
                         div()
-                            .text_color(colors::muted())
+                            .text_color(colors::fg3())
                             .child("empty for the data\u{2019}s own")
                     })),
             );
@@ -982,7 +1005,7 @@ impl Workbook {
                     .items_center()
                     .gap_1()
                     .child(line(label))
-                    .children(existing),
+                    .child(dialog::group(label, existing).flex_1().flex_wrap()),
             );
         }
         // A field clicked goes into the formula where it is being typed.
@@ -1022,7 +1045,7 @@ impl Workbook {
                     .child(line(insert))
                     .children(fields),
             )
-            .child(div().text_color(colors::muted()).child(note)),
+            .child(div().text_color(colors::fg3()).child(note)),
         )
     }
 }
@@ -1030,6 +1053,112 @@ impl Workbook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{Entity, TestAppContext, VisualTestContext};
+    use zcel_core::{Book, CellRef};
+
+    /// A workbook in a headless window, its grid with the keyboard, on a
+    /// sheet of a pivot table of sales by region and product: North,
+    /// Apples, Pears, South, Apples down A4:A8.
+    fn open_sales(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(super::super::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            wb.update(cx, |wb, cx| {
+                let rows = [
+                    ["Region", "Product", "Amount"],
+                    ["North", "Apples", "10"],
+                    ["North", "Pears", "20"],
+                    ["South", "Apples", "5"],
+                ];
+                let state = &mut wb.state;
+                for (r, line) in rows.iter().enumerate() {
+                    for (c, text) in line.iter().enumerate() {
+                        state.select(CellRef::new(r as u32, c as u32), false);
+                        state.type_text(text);
+                        state.commit();
+                    }
+                }
+                state.select(CellRef::new(1, 0), false);
+                state.insert_pivot_table().unwrap();
+                state.arrange_pivot(0, |p| p.rows = vec![0, 1]).unwrap();
+                let focus = wb.focus.clone();
+                window.focus(&focus, cx);
+            });
+        });
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    #[gpui::test]
+    fn alt_shift_arrows_group_on_the_grid_and_select_by_word_where_text_is_typed(
+        cx: &mut TestAppContext,
+    ) {
+        let (wb, vcx) = open_sales(cx);
+        let fields = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| wb.read(cx).state.book.pivot_tables()[0].fields.len())
+        };
+        // Apples and Pears under North selected: Alt+Shift+Right groups
+        // them, Alt+Shift+Left takes the group apart.
+        wb.update(vcx, |wb, _| {
+            wb.state.select(at("A5"), false);
+            wb.state.select(at("A6"), true);
+        });
+        let keys = vcx.update(|window, cx| window.keystroke_text_for(&PivotGroup, cx));
+        assert_eq!(keys, "alt-shift-right", "the keys the menus name for Group");
+        vcx.simulate_keystrokes("alt-shift-right");
+        assert_eq!(fields(vcx), 4);
+        wb.update(vcx, |wb, _| wb.state.select(at("A5"), false));
+        vcx.simulate_keystrokes("alt-shift-left");
+        assert_eq!(fields(vcx), 3);
+
+        // In a cell's entry, on a label or not, they select by word.
+        for cell in ["A5", "H2"] {
+            wb.update(vcx, |wb, _| wb.state.select(at(cell), false));
+            vcx.simulate_input("ab cd");
+            vcx.simulate_keystrokes("f2 home alt-shift-right");
+            let selected = vcx.update(|_, cx| {
+                wb.read(cx)
+                    .state
+                    .editor()
+                    .map(|e| e.buffer.selected_text().to_owned())
+            });
+            assert_eq!(selected.as_deref().map(str::trim), Some("ab"), "{cell}");
+            vcx.simulate_keystrokes("alt-shift-left");
+            let selected = vcx.update(|_, cx| {
+                wb.read(cx)
+                    .state
+                    .editor()
+                    .map(|e| e.buffer.selected_text().to_owned())
+            });
+            assert_eq!(selected.as_deref(), Some(""), "{cell}");
+            vcx.simulate_keystrokes("escape");
+            assert_eq!(fields(vcx), 3);
+        }
+
+        // In the Name Box too, the grid on a label of the table.
+        wb.update(vcx, |wb, _| wb.state.select(at("A5"), false));
+        vcx.simulate_keystrokes("f5");
+        vcx.simulate_input("ab cd");
+        vcx.simulate_keystrokes("home");
+        let open = vcx.update(|_, cx| wb.read(cx).name_box.as_ref().map(|b| b.text().to_owned()));
+        assert_eq!(open.as_deref(), Some("ab cd"));
+        vcx.simulate_keystrokes("alt-shift-right");
+        let dialog = vcx.update(|_, cx| wb.read(cx).pivots.fields.group.is_some());
+        assert!(!dialog, "the Grouping dialog opened");
+        let selected = vcx.update(|_, cx| {
+            wb.read(cx)
+                .name_box
+                .as_ref()
+                .map(|b| b.selected_text().to_owned())
+        });
+        assert_eq!(selected.as_deref().map(str::trim), Some("ab"));
+        assert_eq!(fields(vcx), 3);
+        vcx.simulate_keystrokes("escape");
+    }
 
     #[test]
     fn the_grouping_dialog_reads_its_fields_as_the_core_takes_them() {

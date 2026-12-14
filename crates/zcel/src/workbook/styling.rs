@@ -10,7 +10,7 @@ use zcel_core::{
     Underline, VAlign,
 };
 
-use super::{CELL_PAD, CONTEXT, Workbook, primary};
+use super::{CELL_PAD, CONTEXT, Workbook, colors, primary, tokens};
 use crate::state::metrics::{self, FontMetrics};
 use crate::state::{DEFAULT_FONT_POINTS, FontToggle};
 
@@ -103,8 +103,8 @@ impl Fonts {
 thread_local! {
     /// The zoom the cells are drawn at this frame; see [`set_frame`].
     static ZOOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
-    /// Device pixels in a logical pixel this frame.
-    static SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
+    /// One device pixel in logical pixels this frame.
+    static HAIRLINE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
     /// The family and size text without its own is drawn in this frame.
     static BOOK_FONT: std::cell::Cell<Option<(FontFamily, f32)>> =
         const { std::cell::Cell::new(None) };
@@ -116,7 +116,7 @@ thread_local! {
 /// fonts.
 pub(super) fn set_frame(zoom: f32, font: DefaultFont, window: &Window, cx: &gpui::App) {
     set_zoom(zoom);
-    SCALE.with(|s| s.set(window.scale_factor().max(0.25)));
+    HAIRLINE.with(|h| h.set(f32::from(tokens::stroke_hairline(window))));
     set_book_font(font);
     FONTS.with_borrow_mut(|fonts| {
         if fonts.system.is_none() {
@@ -146,14 +146,14 @@ fn zoom() -> f32 {
 /// One device pixel, in logical pixels: the thickness of gridlines and
 /// of the lines of the headers, which Excel does not scale.
 pub(super) fn hairline() -> f32 {
-    1. / SCALE.with(std::cell::Cell::get)
+    HAIRLINE.with(std::cell::Cell::get)
 }
 
 /// `value` logical pixels moved to the nearest device pixel, so that a
 /// hairline drawn there is sharp.
 pub(super) fn snap(value: f32) -> f32 {
-    let scale = SCALE.with(std::cell::Cell::get);
-    (value * scale).round() / scale
+    let hairline = hairline();
+    (value / hairline).round() * hairline
 }
 
 /// Makes the book's default font what cells without a family or size of
@@ -527,9 +527,9 @@ pub(super) fn contrast_text(fill: Color) -> Rgba {
     );
     let luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.;
     if luminance > 0.55 {
-        gpui::rgb(0x1f1f1f)
+        gpui::rgba(tokens::GREY_12)
     } else {
-        gpui::rgb(0xf2f2f2)
+        gpui::rgba(tokens::GREY_96)
     }
 }
 
@@ -723,7 +723,10 @@ impl Workbook {
             let x = self.state.header_width() + self.state.col_offset(col);
             let w = self.state.col_width(col);
             if let Some(d) = borders.diagonal {
-                let (t, line) = (d.border.style.width(), d.border.color.map_or(rgb(0), color));
+                let (t, line) = (
+                    d.border.style.width(),
+                    d.border.color.map_or_else(colors::auto_border, color),
+                );
                 let (up, down) = (d.up, d.down);
                 lines.push(
                     canvas(

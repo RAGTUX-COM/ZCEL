@@ -2838,6 +2838,122 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   formula and a toggled button, and scan mode in dialogs), Tab through
   every control of a dialog, the other findings above, then VoiceOver on
   a Mac.
+  Update 2026-12-14 (branch `03c/dialog-keys`): everything a program can
+  check is done; what is left needs ears.
+  - Keyboard in dialogs. Tab and Shift+Tab visit every control of every
+    dialog in the order it is drawn, a set of radio buttons or a list
+    counting once (entered at its chosen button or selected row); the
+    arrows move the choice round a set and the selection up and down a
+    list; Space presses the focused button, ticks a checkbox, chooses a
+    radio button; Enter presses a focused button and otherwise does what
+    it did (the dialog's default button); Escape cancels. The control
+    with the focus has a ring just inside its edge and claims the
+    accessibility focus, so UI Automation's focused element follows. It
+    is done once: the traversal is `workbook/dialog_keys.rs`, pure and
+    tested without a window; `workbook/dialog.rs` holds the rest. A
+    shared widget (`button`, `choice`, `checkbox`, `field`, `option`)
+    lists itself as a stop as it is made, inside `dialog::scope`; the
+    panel takes Tab, the arrows, Space and Enter before the dialog's own
+    handlers. Nothing in it knows how a control is drawn, so the Fluent
+    plan (F2) can redraw the widgets and keep it. Decisions: Tab order is
+    the order the widgets are made in, so a dialog makes them in the
+    order it draws them; radio buttons are one set only inside
+    `dialog::group` (a RadioGroup to a reader) or `dialog::join`; a
+    press of the mouse gives the focus back to the dialog's current text
+    field rather than moving the ring; while a control that is not a
+    field has the focus, typing and the field's editing keys do nothing;
+    a button that opens a form to type in calls `Keys::enter_field`. The
+    dialogs' own Tab handlers and field cycles are gone.
+  - Checked over UI Automation on the debug build, keys posted to its
+    own window: Tab walked round and came back to its start, every stop
+    reporting HasKeyboardFocus on a named control, in Format Cells (all
+    six pages), Row Height, Column Width, Paste Special, Calculation
+    Options, Name Manager and its New form, Sort (one and two levels),
+    Data Validation, Page Setup (four pages), Protect Sheet, Protect
+    Workbook, Allow Edit Ranges and its New Range form, Edit Chart,
+    Sparkline Options, Sparkline Style, Edit Sparklines, Edit Sparkline
+    Data, Create Table, Table Style, Resize Table, Rename Table, Text
+    Import, PivotTable Fields, Field Settings, Value Field Settings,
+    Grouping, Insert Calculated Field and Insert Calculated Item.
+    Shift+Tab, the arrows, Space, Enter and Escape were checked in
+    Calculation Options and Row Height. The walk found, and this fixes:
+    Edit Chart's Pick buttons and Value Field Settings' two "Count"
+    choices were pairs of one id, which the debug build stops on with a
+    reader attached (the second Count is now "Count Numbers", Excel's
+    name); a submenu row answered no Expand; the focus ring covered a
+    control with no fill.
+  - The Font box shows and reads the workbook's font by name.
+  - The save prompt: reproduced. GPUI's task dialog
+    (`gpui-pre-windows-0.3.12/src/window.rs:723`) gives UIA its buttons
+    as panes of class CCPushButton with no patterns, in the raw and
+    control views; why was not found. Its owner is disabled while it is
+    open, so the real keyboard cannot reach the workbook then, but keys
+    posted to the workbook's window still do (typed text went into the
+    cell), and the dialog is opened from another thread a moment after
+    it is asked for. zcel now draws its questions itself on Windows and
+    Linux (`workbook/prompt.rs`, through GPUI's `set_prompt_builder`):
+    an alert dialog in the window that takes the keyboard at once, with
+    real buttons (Invoke), Tab, Shift+Tab and the arrows between them,
+    Space and Enter on the focused one, Escape for Cancel. This covers
+    every `Window::prompt`: the save prompt, the reload and replace
+    questions, deleting a sheet, the invalid-data alert. macOS keeps its
+    own alert. Checked over UIA: focus on Save as it opens, text typed
+    meanwhile does not reach the cell, Invoke on Cancel and Don't Save.
+  - A formula does reach UIA as the cell's FullDescription (property
+    30159, read through the COM client: `=1+2` on a cell showing 3,
+    empty on a plain cell). Toggling Bold through UIA's Toggle changes
+    its ToggleState and raises the property-changed event. Nothing to
+    fix in either.
+  - The window's root: zcel cannot set its role. GPUI makes the root
+    node itself; see "Waiting on others".
+  Tests: the ten in `dialog_keys.rs`;
+  `tab_goes_round_every_control_of_a_dialog_and_shift_tab_back`,
+  `arrows_choose_within_a_set_and_space_and_enter_press`,
+  `a_field_gives_up_typing_while_a_button_has_the_focus`,
+  `a_press_of_the_mouse_gives_the_focus_back_to_the_field`,
+  `up_and_down_move_a_lists_selection` and
+  `a_button_that_opens_a_form_gives_the_focus_to_its_first_field` in
+  `dialog.rs`; the three in `prompt.rs`; Format Cells' three.
+  Not done, and smaller than what is left: a focused control is not
+  scrolled into view (Edit Chart's body scrolls); the colour and style
+  swatches and the style galleries are still not controls; the tab
+  strips still read as radio buttons; the Find, Link, Note and rule
+  bars, the AutoFilter menu and the print preview are not dialogs and
+  keep their own keys; a dialog opens with the focus on its first text
+  field, or on the dialog when it has none, not on its first control;
+  Cancel comes before OK where it is drawn first; a field's text is not
+  selected when Tab enters it.
+  Left: listening. Ten minutes with Narrator on Windows (Ctrl+Win+Enter
+  starts it), then the same with VoiceOver on a Mac (Cmd+F5), noting any
+  step that is silent or wrong:
+  1. Start zcel. Press Right, then Down. Heard: "B1", then "B2", each
+     with "selected" and no value.
+  2. Type `=1+2`, Enter, Up. Heard: "B2", "3". Listen for whether the
+     formula `=1+2` is spoken too (it is the cell's description; Narrator
+     may need a higher verbosity, Caps Lock+V).
+  3. Press Ctrl+B twice. Heard, if anything: "Bold on", then "off". The
+     focus stays on the cell, so silence is possible; write down which.
+  4. Press Alt, Right to Format, Down. Heard: "Format, menu item", then
+     the first item with its shortcut. Escape twice.
+  5. Press Ctrl+1. Heard: "Format Cells, dialog", "Format code, edit".
+     Press Tab four times. Heard: "Cancel, button", "OK, button",
+     "Number, radio button, selected", "General, radio button,
+     selected". Shift+Tab once, Right once. Heard: "Alignment, selected".
+     Tab to "Wrap text", Space. Heard: "checked". Escape. Heard: "B2".
+  6. Open Format Cells again and turn scan mode on (Caps Lock+Space).
+     Press Down repeatedly. Heard: each control by name, none skipped,
+     none read twice. Escape.
+  7. Formulas menu, Calculation Options. Tab, Right. Heard: "Automatic,
+     radio button, selected", then "Manual, selected". Escape.
+  8. With the change from step 2 unsaved, press Alt+F4. Heard: "Do you
+     want to save the changes you made to Untitled", the line about
+     losing changes, "Save, button". Tab. Heard: "Don't Save, button".
+     Escape. Heard: "B2", and the window is still open.
+  9. In scan mode move to the toolbar's Font box. Heard: "Font, combo
+     box, Calibri, collapsed".
+  On the Mac step 5 is Cmd+1, step 8 is Cmd+W and the question is
+  macOS's own sheet; nothing there has been tried at all, by a program
+  or a person.
 
 ## After 0.2: the 0.3 plan
 
@@ -3628,8 +3744,9 @@ something zcel does (as opposed to a format that cannot hold it).
   stay (`007`), where Excel's General drops them; a date with a time
   stays text in every order. Four encodings are offered where Excel
   lists every code page, and saving never writes the system code page.
-- **L** Pivot tables: calculated and grouped fields, "show values as",
-  a filter set to several items (0.2-B pivots). Update 2026-11-15: done
+- **L** ~~Pivot tables: calculated and grouped fields, "show values as",
+  a filter set to several items (0.2-B pivots).~~ Done 2026-12-14, with
+  grouping by hand (the last update below). Update 2026-11-15: done
   but for grouping by hand (see Left). A filter lets through every item
   it does not hide (`multipleItemSelectionAllowed`, items `h="1"`), shows
   "(Multiple Items)" above the table or the one item left, and is set
@@ -3725,15 +3842,82 @@ something zcel does (as opposed to a format that cannot hold it).
   `values_shown_otherwise_groups_and_calculated_fields_are_one_step_each`,
   `the_dialogs_places_and_filters_become_the_tables_layout`,
   `the_grouping_dialog_reads_its_fields_as_the_core_takes_them`. Left (in
-  `docs/limitations.md`): grouping by hand groups the items ticked, not
-  the cells selected, and a grouped field is not grouped again; group
+  `docs/limitations.md`): group
   labels are Excel's English ones; Insert Calculated Item takes only the
   field's own items (a file's naming another field's, `Region[North]`,
   are worked out where that field is on the rows or columns), and an item
   named by place (`Product[+1]`) is `#NAME?`; "Show Values As" over
   calculated items was not checked against Excel. The dialogs were
   checked through their state and
-  tests, not driven in a window.
+  tests, not driven in a window. Update 2026-12-14: grouping by hand is
+  done from the labels selected (`zcel_core/src/book/pivot_hand.rs`), as
+  Excel 365 for Windows did it through `Range.Group` and `Range.Ungroup`
+  on the label cells (`tools/oracle/windows/make-pivot-hand-groups.ps1`,
+  twelve tables saved state by state, `pivot-hand-*.xlsx`). Two or more
+  labels of a field nothing groups go into "Group1" of a new field above
+  it ("City2", `databaseField="0"`, `fieldGroup base` with `discretePr`
+  and `groupItems`; the field itself gets `fieldGroup par`), every other
+  item under its own name; labels of a field so grouped make "Group2" in
+  the same field, a group one of them was in coming apart first; labels
+  of the topmost field, groups among them, make a group in a field above
+  it ("City3", its `base` still the first field, the field under it
+  given `par`), named with the first number free among the names of the
+  field under it ("Group3"). The cache lists the names as Excel does:
+  the items left, the items of groups that came apart, then the new
+  group (they used to be written A to Z); the table lists each group
+  where its first item was. Ungroup takes a group apart, its items going
+  to the end of the names, and the field goes with its last group; on an
+  item that is in a group it takes every group of the field, on one in no
+  group (or on a value, or the heading of a field not grouped) it does
+  nothing, saying nothing and taking no undo step, as Excel; on a field
+  grouped by dates or in
+  ranges it ungroups the field as before. A name typed over an item's
+  label is the item's own name (`item n`), the cache's name staying, so
+  a third group after "Group1" was renamed is "Group3". One label of a
+  field of dates or numbers opens the Grouping dialog as in Excel, and
+  several of them are grouped by hand ("Units2"), as Excel does. Group
+  and Ungroup are Alt+Shift+Right and Alt+Shift+Left, which go on
+  selecting by word where text is typed (the workbook's key context
+  says `grid` while the grid or a menu over it has the keyboard with no
+  entry open and no dialog, and the two pairs are bound on either side
+  of it, so they never compete: `alt_shift_arrows_group_on_the_grid_alone`,
+  and pressed in a headless window
+  `alt_shift_arrows_group_on_the_grid_and_select_by_word_where_text_is_typed`).
+  Each is one undo step. Decisions: zcel selects one
+  range at a time, so Group on one label of a field of items opens the
+  Grouping dialog listing the field's items to tick, where Excel says
+  "Cannot group that selection." (review 2026-12-14: kept, since without
+  Ctrl+click the dialog is the only way to group items that are not next
+  to each other, and it makes the group Excel's Group Selection would;
+  to be dropped for Excel's message once zcel selects several ranges); a name another item has is refused
+  where Excel moves that item to the cell; labels of two levels of one
+  field's groups are grouped at the topmost, as Excel grouped a group and
+  an item under another. Excel opens cleanly the eleven files
+  `write_files_for_excel` writes of these (`pivot-hand-*.xlsx`: one
+  group, two, renamed and a third, a group taken apart by another, groups
+  grouped again, ungrouped under and above, across the top, and a table
+  zcel made whole) and, each refreshed by Excel, shows zcel's grid line
+  for line. Tests:
+  `items_go_into_groups_of_a_field_above_theirs_as_excel_puts_them`,
+  `an_item_of_a_group_grouped_elsewhere_takes_its_group_apart`,
+  `groups_are_grouped_again_in_a_field_above`,
+  `a_group_ungrouped_gives_its_items_back_and_the_last_takes_the_field`,
+  `a_label_says_which_item_it_is_and_takes_a_name_typed_over_it`,
+  `groups_made_by_hand_are_saved_as_excel_saves_them`,
+  `pivot_layouts_match_excel` (88 tables now),
+  `labels_selected_are_grouped_ungrouped_and_typed_over_a_step_each`.
+  Left: Group and Ungroup were checked through the state and its tests,
+  and their keys in a headless window, not pressed in the app. Review
+  2026-12-14, Excel probed over COM: under three fields grouped by hand
+  Excel puts a group in the field above the labels' and goes up a field
+  more while neither that one nor the next splits a group; where that
+  stops short of the topmost (Lyon and Oslo under City2's Group1 of Lyon
+  and Nice) Excel takes groups apart in the field between, which zcel
+  refuses as "Cannot group that selection."; a new group is not named
+  as an item it takes in ("Group2" over City2's Group1);
+  a field with calculated items Excel groups, zcel refuses
+  (`under_three_fields_items_are_grouped_as_excel_did_or_refused`,
+  `a_field_with_calculated_items_is_not_grouped`).
 
 ### 0.3-C. Engine, platform, accessibility
 
@@ -3946,6 +4130,23 @@ Not scheduled; check each again at the start of 0.3.
 - HTML on the clipboard and pasting between two zcel processes: wait on
   GPUI's clipboard carrying more than text and images (M3).
 - Rotated text in the print preview: waits on GPUI turning glyphs (M6).
+- The window reads as a "region" to a screen reader on Windows. Its UI
+  Automation control type is Window, but its localized type is "region".
+  GPUI makes the root node itself with `Role::Window`
+  (`gpui-pre-0.3.12/src/window/a11y.rs:481`, pushed from
+  `src/window.rs:1740`) and an element can write only its own node, so
+  zcel cannot set the root's role or its description. AccessKit's
+  Windows adapter then gives UIA no localized type of its own
+  (`accesskit_windows-0.34.0/src/node.rs:267` returns only a role
+  description) and an ARIA role of "region" for `Role::Window`
+  (`src/node.rs:349`), from which UIA takes the word. Waits on
+  AccessKit mapping the role, or on GPUI letting an app describe the
+  root. Found 2026-12-14.
+- GPUI's native prompt on Windows, a task dialog, gives UI Automation
+  its buttons as panes with nothing to invoke
+  (`gpui-pre-windows-0.3.12/src/window.rs:723`). zcel draws its own
+  questions instead (`workbook/prompt.rs`); if GPUI's becomes readable
+  the system's box could come back. Found 2026-12-14.
 
 ## The Fluent plan
 
@@ -3983,17 +4184,35 @@ measurements behind it.
   derives what it can), no contrast theme was turned on (section 7 is
   stated, not seen), and Excel for Windows has no single-line ribbon to
   measure (section 3.4). Section 11 lists every gap.
-- **S** Tokens. ~~Replace the fields of `Theme` with Fluent 2's tokens:
+- **S** ~~Tokens. Replace the fields of `Theme` with Fluent 2's tokens:
   neutral and brand colour ramps (the brand ramp built on Excel's green,
   `#107C41`), the type ramp, the spacing scale, corner radii (4 px for
-  controls, 8 px for surfaces), stroke widths and shadows.~~ Every view
-  reads tokens; no view holds a colour or size of its own.
-  Specification done 2026-12-14: `docs/design.md` section 2 names each
+  controls, 8 px for surfaces), stroke widths and shadows. Every view
+  reads tokens; no view holds a colour or size of its own.~~
+  Done 2026-12-14. Specification: `docs/design.md` section 2 names each
   token with its light and dark value and says where Excel's measured
   value replaces Fluent's; section 4 gives the tokens of each surface
-  and section 8 maps every field of today's `Theme` to its token.
-  Left: the code. `workbook/theme.rs` is unchanged, and the views still
-  hold sizes and some colours of their own.
+  and section 8 maps every field of the old `Theme` to its token. Code:
+  `zcel/src/workbook/tokens.rs` holds the ramps, the type ramp, spacing,
+  radii, strokes, shadows, motion and the interface font's stacks;
+  `workbook/theme.rs` holds the colour tokens of section 2.3 in a light
+  and a dark `Theme`, chosen as before; the old colour names are gone,
+  and every view of `workbook/` reads the tokens surface by surface
+  (section 8.1 of the document says what each surface got). Tests in
+  the two modules hold both ramps, the type ramp, spacing, radii,
+  shadows and motion to the document, read the table of section 2.3 out
+  of `docs/design.md` and compare every token with it, check the
+  contrast of text tokens on their backgrounds (4.5 to 1 for body text),
+  and fail when a view makes an interface colour, a type size, a radius
+  or a shadow of its own
+  (`no_view_holds_a_colour_or_type_size_of_its_own`).
+  Left: the layout of each surface is as it was, so the heights of the
+  bars and of menu items, the widths of dialogs and of their label
+  columns, and the grid's metrics are still constants of their views,
+  not Excel's measured values; they change with the surfaces in F1 to
+  F3. Borders are one logical pixel, not hairlines of one device pixel.
+  Motion tokens exist and nothing uses them yet (F4). The dark danger
+  red is 4.16 to 1 on the dark `bg1`, under 4.5 (`docs/design.md` 2.3).
 - **S** ~~Fonts. Segoe UI Variable for the interface on Windows; decide
   the nearest system font on macOS and Linux. Aptos Narrow, the default
   cell font of new Excel files, is used when installed and never
@@ -4007,9 +4226,18 @@ measurements behind it.
   Aptos Narrow's, so default columns and rows match; Arial-class fonts
   are one pixel per digit wider. Left: the macOS and Linux statements
   were not checked on those systems.
-- **S** Icons. Fluent UI System Icons (MIT) as SVG. List the commands
+- **S** ~~Icons. Fluent UI System Icons (MIT) as SVG. List the commands
   that have no icon there, and decide whether icons are embedded in the
-  binary. Excel's own icons are not used.
+  binary. Excel's own icons are not used.~~ Done 2026-12-14: the icon of
+  every ribbon control (Fluent base, sizes, filled variant for a toggle
+  that is on, accent bars), the 91 controls Fluent has no icon for and
+  whether each is composed (55), drawn by zcel (29) or text (7), and the
+  mechanism are in `docs/design-ribbon.md`, "Icons". Icons are embedded:
+  228 unmodified Fluent SVG files (233 KB) in `assets/icons/fluent/`
+  served by a `gpui::AssetSource`, themed through the text colour since
+  GPUI paints SVGs as masks; the licence goes in `LICENSE`, `SOURCE` and
+  a README section. All files were parsed and drawn with the resvg 0.46
+  GPUI uses. No file is added yet. Left: piece R1 of that file.
 - **S** ~~Materials. Find out whether gpui-pre can give a window the Mica
   backdrop on Windows 11, and draw into the title bar while keeping the
   system's caption buttons and snap layouts. Record the solid colours to
@@ -4021,12 +4249,23 @@ measurements behind it.
   caption buttons then, zcel does, and snap layouts come from
   `WindowControlArea::Max` answering `HTMAXBUTTON`. Left: none of this
   was run in a window; it is read from the source.
-- **S** The ribbon: port or write. OpenSheet
+- **S** ~~The ribbon: port or write. OpenSheet
   (`github.com/0xtlt/opensheet`, MIT or Apache-2.0, also Rust and GPUI)
   has a ribbon with contextual tabs and folding in `ribbon.rs` and
   `ribbon_fold.rs`. It follows Excel for Mac and targets an older GPUI
   without the accessibility tree. Read it and decide what to port, with
-  attribution, and what to write.
+  attribution, and what to write.~~ Done 2026-12-14: decided file by
+  file in `docs/design-ribbon.md`. No code is ported; the folding
+  approach (tabulated steps, skipping steps that gain nothing, the
+  folded group drawn in full in its popup) and the label split are
+  adapted with a credit in the module comments, and the rest is written
+  for zcel: the ribbon as data bound to GPUI actions, folding as a pure
+  function tested without a window, Excel for Windows' KeyTips and fold
+  order measured through UI Automation (`tools/excel_ribbon/`). The same
+  file maps all 350 controls of Excel's ribbon to zcel's actions (130
+  mapped, 195 missing and shown disabled or left out as Excel does, 25
+  out of scope) and splits the F1 ribbon work into pieces R1 to R9 with
+  exit tests. Left: those pieces.
 
 ### F1. The shell
 

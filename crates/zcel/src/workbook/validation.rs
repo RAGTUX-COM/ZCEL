@@ -5,9 +5,9 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Context, Div, FocusHandle, FontWeight, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
-    PromptLevel, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, actions,
-    div, prelude::*, px, uniform_list,
+    App, Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, PromptLevel,
+    ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, actions, div,
+    prelude::*, px, uniform_list,
 };
 use zcel_core::formula::FormulaLocale;
 use zcel_core::validation::entry_from_formula;
@@ -19,10 +19,9 @@ use zcel_core::{
 use super::dialog;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{
-    CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, TabNext, TabPrev, Workbook, colors,
-};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Workbook, colors};
 use crate::state::{AlertChoice, GridState};
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(
     zcel,
@@ -37,7 +36,7 @@ actions!(
 
 const DIALOG_W: f32 = 520.;
 const LABEL_W: f32 = 76.;
-const FIELD_H: f32 = 24.;
+const FIELD_H: f32 = tokens::CONTROL_H;
 const DIALOG_CONTEXT: &str = "ValidationDialog";
 const LIST_CONTEXT: &str = "ValidationList";
 const LIST_ITEM_H: f32 = 22.;
@@ -168,18 +167,6 @@ impl Dialog {
             Field::InputTitle | Field::ErrorTitle => ("Title", "title"),
             Field::InputMessage | Field::ErrorMessage => ("Message", "message"),
         }
-    }
-
-    /// Moves to the next (or previous) field, wrapping around.
-    fn step_field(&mut self, forward: bool) {
-        let fields = self.fields();
-        let here = fields.iter().position(|f| *f == self.field).unwrap_or(0);
-        let n = fields.len();
-        self.field = fields[if forward {
-            (here + 1) % n
-        } else {
-            (here + n - 1) % n
-        }];
     }
 
     fn set_kind(&mut self, kind: ValidationKind) {
@@ -403,8 +390,8 @@ impl Workbook {
                 .mt_2()
                 .pb_1()
                 .border_b_1()
-                .border_color(colors::header_border())
-                .font_weight(FontWeight::BOLD)
+                .border_color(colors::stroke1())
+                .semibold()
                 .child(title)
         };
         let kinds = ValidationKind::ALL
@@ -414,12 +401,11 @@ impl Workbook {
             .flex_col()
             .gap_1()
             .child(section("Settings"))
-            .child(Self::dv_row("Allow").child(div().flex().flex_wrap().gap_1().children(kinds)));
+            .child(Self::dv_row("Allow").child(dialog::group("Allow", kinds).flex_wrap()));
         if kind.uses_operator() {
             let ops = ValidationOp::ALL
                 .map(|op| Self::dv_choice(op.label(), op == dialog.op, cx, move |d| d.set_op(op)));
-            body = body
-                .child(Self::dv_row("Data").child(div().flex().flex_wrap().gap_1().children(ops)));
+            body = body.child(Self::dv_row("Data").child(dialog::group("Data", ops).flex_wrap()));
         }
         for field in [Field::First, Field::Second] {
             if dialog.fields().contains(&field) {
@@ -461,13 +447,13 @@ impl Workbook {
         let styles = ErrorStyle::ALL
             .map(|s| Self::dv_choice(s.label(), s == dialog.style, cx, move |d| d.style = s));
         body = body
-            .child(Self::dv_row("Style").child(div().flex().gap_1().children(styles)))
+            .child(Self::dv_row("Style").child(dialog::group("Style", styles)))
             .child(self.dv_field_row(dialog, Field::ErrorTitle, focused, window, cx))
             .child(self.dv_field_row(dialog, Field::ErrorMessage, focused, window, cx))
             .children(dialog.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }));
 
@@ -499,37 +485,32 @@ impl Workbook {
             );
 
         let panel = self.text_keys(
-            dialog::panel("Data Validation", DIALOG_W, self.bar_height() + 24., window)
-                .key_context(DIALOG_CONTEXT)
-                .track_focus(&self.validation.dialog_focus)
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::BOLD)
-                        .child("Data Validation"),
-                )
-                .child(body)
-                .child(buttons)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        window.focus(&this.validation.dialog_focus, cx);
-                        cx.notify();
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                    this.edit_validation_dialog(cx, |d| d.step_field(true))
-                }))
-                .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                    this.edit_validation_dialog(cx, |d| d.step_field(false))
-                }))
-                .on_action(
-                    cx.listener(|this, _: &Confirm, window, cx| this.apply_validation(window, cx)),
-                )
-                .on_action(
-                    cx.listener(|this, _: &Cancel, window, cx| this.close_validation(window, cx)),
-                ),
+            dialog::panel(
+                "Data Validation",
+                DIALOG_W,
+                self.bar_height() + 24.,
+                window,
+                cx,
+            )
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.validation.dialog_focus)
+            .child(div().type_body().semibold().child("Data Validation"))
+            .child(body)
+            .child(buttons)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.validation.dialog_focus, cx);
+                    cx.notify();
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &Confirm, window, cx| this.apply_validation(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &Cancel, window, cx| this.close_validation(window, cx)),
+            ),
             TextTarget::Validation,
             cx,
         );
@@ -548,7 +529,7 @@ impl Workbook {
             div()
                 .w(px(LABEL_W))
                 .flex_none()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child(label),
         )
     }
@@ -579,9 +560,9 @@ impl Workbook {
             .overflow_hidden()
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -616,7 +597,15 @@ impl Workbook {
             Field::ErrorMessage => "Error message",
             _ => label,
         };
-        let input = dialog::field(input, name, buffer.text(), false, active);
+        let input = dialog::field(
+            input,
+            name,
+            buffer.text(),
+            false,
+            active,
+            cx,
+            move |this, _, cx| this.edit_validation_dialog(cx, |d| d.field = field),
+        );
         Self::dv_row(label).child(input)
     }
 
@@ -790,8 +779,8 @@ impl Workbook {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .cursor_pointer()
-                        .when(i == menu.highlighted, |d| d.bg(colors::header_active_bg()))
-                        .hover(|d| d.bg(colors::header_active_bg()))
+                        .when(i == menu.highlighted, |d| d.bg(colors::bg1_hover()))
+                        .hover(|d| d.bg(colors::bg1_hover()))
                         .child(SharedString::from(menu.items[i].clone()))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -806,12 +795,10 @@ impl Workbook {
         )
         .track_scroll(&menu.scroll)
         .h(px(LIST_H.min(LIST_ITEM_H * menu.items.len().max(1) as f32)));
-        let empty = menu.items.is_empty().then(|| {
-            div()
-                .px_2()
-                .text_color(colors::muted())
-                .child("(No values)")
-        });
+        let empty = menu
+            .items
+            .is_empty()
+            .then(|| div().px_2().text_color(colors::fg3()).child("(No values)"));
         let panel =
             super::a11y_shell::Access::new(gpui::accesskit::Role::ListBox, "Allowed Values")
                 .apply(div().id("validation-list-box"))
@@ -824,11 +811,13 @@ impl Workbook {
                 .py_1()
                 .flex()
                 .flex_col()
-                .bg(colors::surface())
+                .bg(colors::bg1())
                 .border_1()
-                .border_color(colors::header_border())
-                .rounded_md()
-                .shadow_lg()
+                .border_color(colors::stroke_accessible())
+                .radius_medium()
+                .elevation(tokens::SHADOW16)
+                .type_body()
+                .text_color(colors::fg1())
                 .occlude()
                 .children(empty)
                 .child(list)
@@ -921,9 +910,9 @@ impl Workbook {
                         .top(px(y - 2.))
                         .w(px(self.state.col_width(cell.col) + 6.))
                         .h(px(self.state.row_height(cell.row) + 4.))
-                        .rounded_full()
+                        .radius_circular()
                         .border_2()
-                        .border_color(colors::error()),
+                        .border_color(colors::danger_fg()),
                 );
             }
         }
@@ -945,12 +934,12 @@ impl Workbook {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .radius_medium()
                     .border_1()
-                    .border_color(colors::header_border())
-                    .bg(colors::header_bg())
-                    .text_xs()
-                    .text_color(colors::muted())
+                    .border_color(colors::stroke_control())
+                    .bg(colors::bg4())
+                    .type_body()
+                    .text_color(colors::fg3())
                     .cursor_pointer()
                     .child("\u{25be}")
                     .on_mouse_down(
@@ -975,16 +964,16 @@ impl Workbook {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .bg(colors::tooltip_bg())
+                    .bg(colors::bg1())
                     .border_1()
-                    .border_color(colors::header_border())
-                    .shadow_md()
-                    .text_xs()
-                    .children((!title.is_empty()).then(|| {
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .child(SharedString::from(title.to_owned()))
-                    }))
+                    .border_color(colors::stroke_accessible())
+                    .elevation(tokens::SHADOW8)
+                    .text_color(colors::fg1())
+                    .type_body()
+                    .children(
+                        (!title.is_empty())
+                            .then(|| div().semibold().child(SharedString::from(title.to_owned()))),
+                    )
                     .children(
                         (!message.is_empty())
                             .then(|| div().child(SharedString::from(message.to_owned()))),

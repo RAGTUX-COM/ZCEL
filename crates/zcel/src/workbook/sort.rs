@@ -8,6 +8,7 @@ use gpui::{
 use zcel_core::{CellRange, Color, SheetId, SortKey};
 
 use super::{Cancel, Confirm, Workbook, colors, dialog};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [SortDialog]);
 
@@ -145,6 +146,17 @@ impl Workbook {
 
         let mut levels = div().flex().flex_col().gap_2();
         for (i, level) in d.levels.iter().enumerate() {
+            // The controls are made in the order they are drawn, which is
+            // the order Tab takes them in.
+            let remove = (d.levels.len() > 1).then(|| {
+                dialog::button("\u{d7}", cx, move |this, _, cx| {
+                    this.edit_sort_dialog(cx, |d| {
+                        if d.levels.len() > 1 {
+                            d.levels.remove(i);
+                        }
+                    });
+                })
+            });
             let column_choices: Vec<Stateful<Div>> = columns
                 .iter()
                 .map(|(col, label)| {
@@ -186,13 +198,13 @@ impl Workbook {
                 on = on.child(
                     div()
                         .size(px(18.))
-                        .rounded_sm()
+                        .radius_medium()
                         .bg(super::styling::color(color))
                         .border_2()
                         .border_color(if chosen {
-                            colors::accent()
+                            colors::stroke_focus()
                         } else {
-                            colors::header_border()
+                            colors::stroke_control()
                         })
                         .cursor_pointer()
                         .on_mouse_down(
@@ -208,21 +220,15 @@ impl Workbook {
                         ),
                 );
             }
-            let remove = (d.levels.len() > 1).then(|| {
-                dialog::button("\u{d7}", cx, move |this, _, cx| {
-                    this.edit_sort_dialog(cx, |d| {
-                        if d.levels.len() > 1 {
-                            d.levels.remove(i);
-                        }
-                    });
-                })
-            });
             levels = levels.child(
+                // An id of its own, so that the levels' controls, made
+                // alike, are told apart.
                 div()
+                    .id(("sort-level", i))
                     .p_2()
                     .border_1()
-                    .border_color(colors::header_border())
-                    .rounded_md()
+                    .border_color(colors::stroke_control())
+                    .radius_medium()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -231,37 +237,25 @@ impl Workbook {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(div().text_color(colors::muted()).child(if i == 0 {
+                            .child(div().text_color(colors::fg3()).child(if i == 0 {
                                 "Sort by"
                             } else {
                                 "Then by"
                             }))
                             .children(remove),
                     )
-                    .child(div().flex().flex_wrap().gap_1().children(column_choices))
+                    .child(dialog::group("Column", column_choices).flex_wrap())
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(div().flex().gap_1().children(order))
-                            .child(div().text_color(colors::muted()).child("Sort on"))
+                            .child(dialog::group("Order", order))
+                            .child(div().text_color(colors::fg3()).child("Sort on"))
                             .child(on),
                     ),
             );
         }
-        let add = (d.levels.len() < MAX_KEYS).then(|| {
-            let next_col = range.start.col;
-            dialog::button("Add Level", cx, move |this, _, cx| {
-                this.edit_sort_dialog(cx, |d| {
-                    d.levels.push(Level {
-                        col: next_col,
-                        descending: false,
-                        color: None,
-                    });
-                });
-            })
-        });
         let options = div()
             .mt_2()
             .flex()
@@ -278,6 +272,18 @@ impl Workbook {
                 cx,
                 |this, _, cx| this.edit_sort_dialog(cx, |d| d.case_sensitive ^= true),
             ));
+        let add = (d.levels.len() < MAX_KEYS).then(|| {
+            let next_col = range.start.col;
+            dialog::button("Add Level", cx, move |this, _, cx| {
+                this.edit_sort_dialog(cx, |d| {
+                    d.levels.push(Level {
+                        col: next_col,
+                        descending: false,
+                        color: None,
+                    });
+                });
+            })
+        });
         let buttons = div().mt_3().flex().justify_between().children(add).child(
             div()
                 .flex()
@@ -285,14 +291,14 @@ impl Workbook {
                 .child(dialog::button("Cancel", cx, Self::close_sort_dialog))
                 .child(dialog::button("OK", cx, Self::apply_sort_dialog)),
         );
-        let panel = dialog::panel("Sort", DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Sort", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sort_ui.focus)
             .child(dialog::title("Sort"))
             .child(
                 div()
                     .mt_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!("Sorting {range}"))),
             )
             .child(div().mt_2().child(levels))
@@ -300,7 +306,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)

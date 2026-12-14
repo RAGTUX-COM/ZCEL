@@ -15,6 +15,7 @@ use super::{
     Workbook, colors,
 };
 use crate::state::Replaced;
+use crate::workbook::tokens::TokenStyle;
 
 /// Height of each row of the find bar.
 const ROW_H: f32 = 32.;
@@ -272,8 +273,8 @@ impl Workbook {
                 div()
                     .w(px(84.))
                     .px_2()
-                    .text_xs()
-                    .text_color(colors::muted())
+                    .type_body()
+                    .text_color(colors::fg3())
                     .whitespace_nowrap()
                     .child(count),
             )
@@ -359,9 +360,9 @@ impl Workbook {
             div()
                 .flex()
                 .flex_col()
-                .bg(colors::header_bg())
+                .bg(colors::bg4())
                 .border_b_1()
-                .border_color(colors::header_border())
+                .border_color(colors::stroke1())
                 .child(find_row)
                 .children(replace_row),
         )
@@ -378,7 +379,7 @@ impl Workbook {
                 div()
                     .w(px(LABEL_W))
                     .px_2()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(label),
             )
     }
@@ -393,20 +394,20 @@ impl Workbook {
     ) -> Div {
         let button = div()
             .px_2()
-            .py(px(2.))
-            .rounded_sm()
+            .py_0p5()
+            .radius_medium()
             .border_1()
-            .border_color(colors::header_border())
-            .bg(colors::surface())
+            .border_color(colors::stroke_control())
+            .bg(colors::bg1())
             .whitespace_nowrap()
-            .text_xs()
+            .type_body()
             .child(label);
         if !enabled {
-            return button.text_color(colors::muted()).opacity(0.5);
+            return button.text_color(colors::fg_disabled());
         }
         button
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.bg(colors::bg1_hover()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -430,9 +431,9 @@ impl Workbook {
             cx.notify();
         })
         .when(on, |d| {
-            d.bg(colors::header_active_bg())
-                .border_color(colors::accent())
-                .text_color(colors::accent())
+            d.bg(colors::bg1_selected())
+                .border_color(colors::stroke_accessible())
+                .text_color(colors::brand_fg())
         })
     }
 
@@ -446,7 +447,7 @@ impl Workbook {
         let content = if focused {
             self.text_view(Surface::Field(TextTarget::Find(field)), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
-            div().text_color(colors::muted()).child(match field {
+            div().text_color(colors::fg3()).child(match field {
                 Field::Query => "Find",
                 Field::Replacement => "Replace with",
             })
@@ -465,12 +466,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if focused {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -495,6 +496,9 @@ impl Workbook {
             buffer.text(),
             false,
             false,
+            cx,
+            // A bar's fields have GPUI's focus themselves.
+            |_, _, _| {},
         );
         self.text_field(el, TextTarget::Find(field), cx)
     }

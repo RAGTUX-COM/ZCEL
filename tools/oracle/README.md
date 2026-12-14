@@ -123,6 +123,7 @@ pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Del
 pwsh tools/oracle/windows/make-pivot-formats.ps1        # Excel formats pivot tables and moves their fields, formatted-pivot*.xlsx
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
 pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc]  # pivot filters on several items, Show Values As, groups, calculated fields
+pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
@@ -196,6 +197,19 @@ days, numbers in ranges, items grouped by hand, in tables Excel made over
 the corpus data with a column of dates) and `pivot-calc-*.xlsx`
 (calculated fields and a calculated item) there; `pivot_layouts_match_excel`
 refreshes each again in zcel and compares every cell.
+**make-pivot-hand-groups** writes `pivot-hand-*.xlsx` there: one table of
+sales by city taken through what Group Selection and Ungroup do to the
+labels selected (`Range.Group` and `Range.Ungroup` on a union of label
+cells), a copy saved at each state: one group, a second in the same
+field, a name typed over a label, a third group, a group ungrouped, the
+last one ungrouped, an item of a group grouped with one outside it,
+groups grouped again in a field above, groups across the top and of an
+inner field, and dates and numbers grouped from a start typed into the
+Grouping dialog. `groups_made_by_hand_are_saved_as_excel_saves_them`
+makes each state in zcel from the one before and compares what is saved.
+A range handed back from a PowerShell function or an `if` used as a value
+comes back cell by cell, and `Group` on each single cell is "Cannot group
+that selection."; the script says where it guards against that.
 **make-sparklines** drives a visible Excel's Sparkline tab and writes
 `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
 `sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and

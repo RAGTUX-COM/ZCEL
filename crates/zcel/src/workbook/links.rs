@@ -243,7 +243,7 @@ impl Workbook {
             .child(
                 div()
                     .px_2()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .whitespace_nowrap()
                     .child("Text"),
             )
@@ -265,9 +265,9 @@ impl Workbook {
             div()
                 .flex()
                 .flex_col()
-                .bg(colors::header_bg())
+                .bg(colors::bg4())
                 .border_b_1()
-                .border_color(colors::header_border())
+                .border_color(colors::stroke1())
                 .child(row),
         )
     }
@@ -287,7 +287,7 @@ impl Workbook {
         let content = if focused {
             self.text_view(Surface::Field(TextTarget::Link(field)), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
-            div().text_color(colors::muted()).child(match field {
+            div().text_color(colors::fg3()).child(match field {
                 Field::Address => "Web address, mail address or Sheet2!A1",
                 Field::Text => "Text to show",
             })
@@ -305,12 +305,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if focused {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -331,6 +331,9 @@ impl Workbook {
             buffer.text(),
             false,
             false,
+            cx,
+            // A bar's fields have GPUI's focus themselves.
+            |_, _, _| {},
         );
         self.text_field(el, TextTarget::Link(field), cx)
     }

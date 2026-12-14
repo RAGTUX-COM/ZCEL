@@ -249,8 +249,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
   access letters, arrows) is tested on its state, not by keys pressed in
   a window.
-- **Waiting on GPUI.** There is no accessibility tree, so screen readers
-  cannot read the grid. Pinch to zoom, file-type filters in the Open
+- **Dialogs and the keyboard.** Tab goes through a dialog's controls in
+  the order they are drawn, which is not always Excel's (Cancel can come
+  before OK). A dialog opens with the focus on its first text field, or
+  on no control when it has none, where Excel starts on the first
+  control; Tab does not select a field's text on entering it; there are
+  no access keys (Alt and a letter) in dialogs. The colour and style
+  swatches and the style galleries are reached with the mouse only, and
+  a focused control outside the visible part of Edit Chart is not
+  scrolled into view. The Find, Link, Note and rule bars keep their own
+  keys. Questions such as the save prompt are drawn in the window on
+  Windows and Linux, so they cannot be moved out of it.
+- **Screen readers.** The window, its menus, dialogs and the cells on
+  screen are read through the platform's accessibility interface,
+  checked by program on Windows only; nobody has listened with Narrator
+  or VoiceOver yet. The window itself is announced as a "region"
+  (waiting on GPUI and AccessKit), keyboard shortcuts are not told, and
+  a text field's caret and selection are not.
+- **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
 
 ## Charts, drawings and pivot tables
@@ -328,13 +344,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the PivotTable Fields dialog,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; 76 tables Excel for Windows made are compared
+  and calculated items; 88 tables Excel for Windows made are compared
   cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. The dialog offers a field's first 40
   items. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
-  Grouping items by hand groups the items ticked in the dialog, not the
-  cells selected, and a field grouped so cannot be grouped again on top.
+  Group (Alt+Shift+Right) groups the items whose labels are selected,
+  as Excel's Group Selection does, but zcel selects one range at a time,
+  so items that are not next to each other are ticked in the Grouping
+  dialog instead, which Group opens on a single label (where Excel says
+  "Cannot group that selection."). A name typed over a label that
+  another item of the field has is refused; Excel moves that item there.
+  Two or more labels of a field that is already grouped by dates or in
+  ranges are not grouped by hand on top of it, nor those of a field with
+  calculated items, which Excel groups (each calculated item a group of
+  its own). Where items are grouped by hand three fields deep and the
+  labels selected would split a group of a field between the labels'
+  field and the topmost, Excel groups them in that field between and
+  zcel says "Cannot group that selection."
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming

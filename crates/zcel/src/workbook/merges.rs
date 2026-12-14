@@ -291,7 +291,7 @@ impl Workbook {
                 .top(px(top))
                 .right(px(right))
                 .bottom(px(bottom))
-                .bg(colors::selection_bg())
+                .bg(colors::grid_selection_fill())
         });
 
         let lines: Vec<Div> = Side::ALL

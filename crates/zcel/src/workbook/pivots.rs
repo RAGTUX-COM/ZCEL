@@ -284,6 +284,10 @@ pub(super) fn key_bindings(ctx: Option<&'static str>) -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("alt-f5", RefreshPivot, ctx),
         KeyBinding::new("ctrl-alt-f5", RefreshAllPivots, ctx),
+        // Excel's Group and Ungroup, on the grid alone: where text is
+        // typed the keys select by word.
+        KeyBinding::new("alt-shift-right", PivotGroup, Some(super::GRID_CONTEXT)),
+        KeyBinding::new("alt-shift-left", PivotUngroup, Some(super::GRID_CONTEXT)),
     ]
 }
 
@@ -610,19 +614,28 @@ impl Workbook {
         let d = self.pivots.dialog.as_ref()?;
         let mut rows = div().flex().flex_col().gap_1();
         for (f, (name, place, function)) in d.fields.iter().enumerate() {
-            let places = Place::ALL.map(|(p, label)| {
-                dialog::choice(label, *place == p, cx, move |this, _, cx| {
-                    this.edit_pivot_fields(cx, |d| d.fields[f].1 = p);
-                })
-            });
-            let functions = (*place == Place::Values).then(|| {
-                div().flex().gap_1().children(OFFERED.map(|a| {
-                    dialog::choice(a.label(), *function == a, cx, move |this, _, cx| {
-                        this.edit_pivot_fields(cx, |d| d.fields[f].2 = a);
+            let places = dialog::group(
+                name.clone(),
+                Place::ALL.map(|(p, label)| {
+                    dialog::choice(label, *place == p, cx, move |this, _, cx| {
+                        this.edit_pivot_fields(cx, |d| d.fields[f].1 = p);
                     })
-                }))
+                }),
+            );
+            let functions = (*place == Place::Values).then(|| {
+                dialog::group(
+                    format!("{name} summarized by"),
+                    OFFERED.map(|a| {
+                        dialog::choice(a.label(), *function == a, cx, move |this, _, cx| {
+                            this.edit_pivot_fields(cx, |d| d.fields[f].2 = a);
+                        })
+                    }),
+                )
             });
-            rows = rows.child(
+            // Each field under an id of its own: their controls are made
+            // alike and are told apart by it.
+            let mut block = div().id(("pivot-field", f)).flex().flex_col().gap_1();
+            block = block.child(
                 div()
                     .flex()
                     .items_center()
@@ -635,7 +648,7 @@ impl Workbook {
                             .whitespace_nowrap()
                             .child(SharedString::from(name.clone())),
                     )
-                    .child(div().flex().gap_1().children(places))
+                    .child(places)
                     .children(functions),
             );
             // A filter lets through all its items, the one picked, or
@@ -644,13 +657,12 @@ impl Workbook {
                 let chosen = d.filter_items.get(f).cloned().flatten();
                 let items = d.items.get(f).cloned().unwrap_or_default();
                 let multi = d.filter_multi.get(f).copied().unwrap_or(false);
-                let mut choices = vec![dialog::checkbox(
-                    "Select multiple items",
-                    multi,
-                    cx,
-                    move |this, _, cx| this.edit_pivot_fields(cx, |d| d.filter_multi[f] ^= true),
-                )];
+                let several =
+                    dialog::checkbox("Select multiple items", multi, cx, move |this, _, cx| {
+                        this.edit_pivot_fields(cx, |d| d.filter_multi[f] ^= true)
+                    });
                 if multi {
+                    let mut choices = vec![several];
                     let hidden = d.filter_hidden.get(f).cloned().unwrap_or_default();
                     for item in items.iter().take(MOST_ITEMS) {
                         let pick = item.clone();
@@ -672,7 +684,7 @@ impl Workbook {
                             },
                         ));
                     }
-                    rows = rows.child(
+                    block = block.child(
                         div()
                             .ml(px(118.))
                             .flex()
@@ -680,14 +692,15 @@ impl Workbook {
                             .gap_2()
                             .children(choices),
                     );
+                    rows = rows.child(block);
                     continue;
                 }
-                choices.push(dialog::choice(
+                let mut choices = vec![dialog::choice(
                     "(All)",
                     chosen.is_none(),
                     cx,
                     move |this, _, cx| this.edit_pivot_fields(cx, |d| d.filter_items[f] = None),
-                ));
+                )];
                 for item in items.iter().take(MOST_ITEMS) {
                     let pick = item.clone();
                     choices.push(dialog::choice(
@@ -700,15 +713,17 @@ impl Workbook {
                         },
                     ));
                 }
-                rows = rows.child(
+                block = block.child(
                     div()
                         .ml(px(118.))
                         .flex()
                         .flex_wrap()
                         .gap_1()
-                        .children(choices),
+                        .child(several)
+                        .child(dialog::group(format!("{name} shows"), choices).flex_wrap()),
                 );
             }
+            rows = rows.child(block);
         }
         // Several values are a level of the rows or the columns, at a
         // place among the fields there.
@@ -720,6 +735,19 @@ impl Workbook {
                 (Place::Columns, &d.had_cols)
             };
             let axis = placed(d, place, had);
+            // Made in the order they are drawn, which is the order Tab
+            // takes them in.
+            let side = dialog::group(
+                "Values go",
+                [
+                    dialog::choice("Across the top", !d.values_on_rows, cx, |this, _, cx| {
+                        this.edit_pivot_fields(cx, |d| d.values_on_rows = false)
+                    }),
+                    dialog::choice("Down the side", d.values_on_rows, cx, |this, _, cx| {
+                        this.edit_pivot_fields(cx, |d| d.values_on_rows = true)
+                    }),
+                ],
+            );
             let mut at = vec![dialog::choice(
                 "First",
                 d.values_at == Some(0) && !axis.is_empty(),
@@ -744,19 +772,8 @@ impl Workbook {
                 .items_center()
                 .gap_1()
                 .child(div().w(px(110.)).flex_none().child("Values go"))
-                .child(dialog::choice(
-                    "Across the top",
-                    !d.values_on_rows,
-                    cx,
-                    |this, _, cx| this.edit_pivot_fields(cx, |d| d.values_on_rows = false),
-                ))
-                .child(dialog::choice(
-                    "Down the side",
-                    d.values_on_rows,
-                    cx,
-                    |this, _, cx| this.edit_pivot_fields(cx, |d| d.values_on_rows = true),
-                ))
-                .children((!axis.is_empty()).then(|| div().ml_2().flex().gap_1().children(at)))
+                .child(side)
+                .children((!axis.is_empty()).then(|| dialog::group("Values placed", at).ml_2()))
         });
         let options = div()
             .mt_2()
@@ -786,6 +803,7 @@ impl Workbook {
             DIALOG_W,
             self.bar_height() + 24.,
             window,
+            cx,
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.pivots.focus)
@@ -793,7 +811,7 @@ impl Workbook {
         .child(
             div()
                 .mt_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child(SharedString::from(format!(
                     "Where each column of the data goes in {}",
                     d.name
@@ -805,7 +823,7 @@ impl Workbook {
         .children(d.error.clone().map(|e| {
             div()
                 .mt_1()
-                .text_color(colors::error())
+                .text_color(colors::danger_fg())
                 .child(SharedString::from(e))
         }))
         .child(buttons)
@@ -873,15 +891,22 @@ impl Workbook {
                 this.edit_field_settings(cx, |d| d.layout.subtotals = s);
             })
         });
-        let forms = [
-            ("Compact", PivotLayout::Compact),
-            ("Outline", PivotLayout::Outline),
-            ("Tabular", PivotLayout::Tabular),
-        ]
-        .map(|(label, form)| {
-            dialog::choice(label, layout.form == form, cx, move |this, _, cx| {
-                this.edit_field_settings(cx, |d| d.layout.form = form);
-            })
+        // Only a field down the side has a form; one not drawn is not made,
+        // or Tab would stop at it.
+        let forms = on_rows.then(|| {
+            dialog::group(
+                "Labels",
+                [
+                    ("Compact", PivotLayout::Compact),
+                    ("Outline", PivotLayout::Outline),
+                    ("Tabular", PivotLayout::Tabular),
+                ]
+                .map(|(label, form)| {
+                    dialog::choice(label, layout.form == form, cx, move |this, _, cx| {
+                        this.edit_field_settings(cx, |d| d.layout.form = form);
+                    })
+                }),
+            )
         });
         let body = div()
             .mt_2()
@@ -894,7 +919,7 @@ impl Workbook {
                     .items_center()
                     .gap_1()
                     .child(line("Field"))
-                    .children(fields),
+                    .child(dialog::group("Field", fields)),
             )
             .child(
                 div()
@@ -902,15 +927,15 @@ impl Workbook {
                     .items_center()
                     .gap_1()
                     .child(line("Subtotals"))
-                    .children(subtotals),
+                    .child(dialog::group("Subtotals", subtotals)),
             )
-            .children(on_rows.then(|| {
+            .children(forms.map(|forms| {
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
                     .child(line("Labels"))
-                    .children(forms)
+                    .child(forms)
             }))
             .child(
                 div()
@@ -946,33 +971,39 @@ impl Workbook {
             .gap_2()
             .child(dialog::button("Cancel", cx, Self::close_field_settings))
             .child(dialog::button("OK", cx, Self::apply_field_settings));
-        let panel = dialog::panel("Field Settings", DIALOG_W, self.bar_height() + 24., window)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.pivots.focus)
-            .child(dialog::title("Field Settings"))
-            .child(
-                div()
-                    .mt_1()
-                    .text_color(colors::muted())
-                    .child(SharedString::from(format!(
-                        "How {} lays out {}",
-                        d.name, pivot.fields[d.field].name
-                    ))),
-            )
-            .child(body)
-            .children(d.error.clone().map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::error())
-                    .child(SharedString::from(e))
-            }))
-            .child(buttons)
-            .on_action(
-                cx.listener(|this, _: &Confirm, window, cx| this.apply_field_settings(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &Cancel, window, cx| this.close_field_settings(window, cx)),
-            );
+        let panel = dialog::panel(
+            "Field Settings",
+            DIALOG_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.pivots.focus)
+        .child(dialog::title("Field Settings"))
+        .child(
+            div()
+                .mt_1()
+                .text_color(colors::fg3())
+                .child(SharedString::from(format!(
+                    "How {} lays out {}",
+                    d.name, pivot.fields[d.field].name
+                ))),
+        )
+        .child(body)
+        .children(d.error.clone().map(|e| {
+            div()
+                .mt_1()
+                .text_color(colors::danger_fg())
+                .child(SharedString::from(e))
+        }))
+        .child(buttons)
+        .on_action(
+            cx.listener(|this, _: &Confirm, window, cx| this.apply_field_settings(window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &Cancel, window, cx| this.close_field_settings(window, cx)),
+        );
         Some(
             div()
                 .absolute()

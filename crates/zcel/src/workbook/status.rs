@@ -9,6 +9,7 @@ use zcel_core::format_general;
 
 use super::{CONTEXT, Workbook, colors, primary};
 use crate::state::{MAX_ZOOM, MIN_ZOOM};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [ZoomIn, ZoomOut, ZoomActual]);
 
@@ -236,8 +237,8 @@ impl Workbook {
                 div()
                     .w_full()
                     .h(px(2.))
-                    .rounded_full()
-                    .bg(colors::header_border()),
+                    .radius_circular()
+                    .bg(colors::slider()),
             )
             .child(
                 div()
@@ -245,8 +246,8 @@ impl Workbook {
                     .top(px(2.))
                     .left(px((fraction * (SLIDER_W - 10.)).max(0.)))
                     .size(px(10.))
-                    .rounded_full()
-                    .bg(colors::accent()),
+                    .radius_circular()
+                    .bg(colors::slider()),
             )
             .child(
                 gpui::canvas(
@@ -278,7 +279,7 @@ impl Workbook {
             div()
                 .px_1()
                 .cursor_pointer()
-                .hover(|d| d.text_color(colors::text()))
+                .hover(|d| d.bg(colors::status_hover()))
                 .child(label)
                 .on_mouse_down(
                     MouseButton::Left,

@@ -113,8 +113,8 @@ impl Workbook {
             }
             let bar = div()
                 .absolute()
-                .bg(colors::split_line())
-                .border_color(colors::header_border())
+                .bg(colors::grid_freeze_line())
+                .border_color(colors::stroke1())
                 .occlude()
                 .on_mouse_down(
                     MouseButton::Left,

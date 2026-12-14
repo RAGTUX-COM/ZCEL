@@ -19,6 +19,7 @@ use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, LINE_H, Workbook, colors};
 use crate::state::FilterKind;
+use crate::workbook::tokens::{self, TokenStyle};
 
 const BUTTON_W: f32 = 16.;
 const MENU_W: f32 = 260.;
@@ -514,19 +515,19 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .radius_medium()
             .border_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke_control())
             .bg(if filtered {
-                colors::header_active_bg()
+                colors::bg1_selected()
             } else {
-                colors::header_bg()
+                colors::bg4()
             })
-            .text_xs()
+            .type_body()
             .text_color(if filtered {
-                colors::accent()
+                colors::brand_fg()
             } else {
-                colors::muted()
+                colors::fg3()
             })
             .cursor_pointer()
             .occlude()
@@ -772,7 +773,7 @@ impl Workbook {
                 cx,
             )
         } else if buffer.text().is_empty() {
-            div().text_color(colors::muted()).child(placeholder)
+            div().text_color(colors::fg3()).child(placeholder)
         } else {
             div()
                 .whitespace_nowrap()
@@ -785,14 +786,14 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
-            .rounded_sm()
+            .radius_medium()
             .cursor_text()
             .child(content)
             .on_mouse_down(
@@ -856,7 +857,12 @@ impl Workbook {
             self.grid_top() + self.state.header_height() + self.row_y(header + 1)
         };
 
-        let separator = || div().my_1().h(px(1.)).bg(colors::header_border());
+        let separator = || {
+            div()
+                .my_1()
+                .h(px(tokens::STROKE_THIN))
+                .bg(colors::stroke1())
+        };
         let body = match menu.pane {
             Pane::Values => self.render_filter_values(menu, window, cx),
             Pane::Custom => self.render_filter_custom(menu, window, cx),
@@ -877,13 +883,14 @@ impl Workbook {
                     .py_1()
                     .flex()
                     .flex_col()
-                    .bg(colors::surface())
+                    .bg(colors::bg1())
                     .border_1()
-                    .border_color(colors::header_border())
-                    .rounded_md()
-                    .shadow_lg()
+                    .border_color(colors::stroke_accessible())
+                    .radius_medium()
+                    .elevation(tokens::SHADOW16)
+                    .text_color(colors::fg1())
                     .occlude()
-                    .text_sm()
+                    .type_body()
                     .child(body)
                     .child(separator())
                     .child(
@@ -978,7 +985,7 @@ impl Workbook {
         let conditions_row = Self::menu_item(cx)
             .justify_between()
             .child(kind_label)
-            .child(div().text_color(colors::muted()).child("\u{203a}"))
+            .child(div().text_color(colors::fg3()).child("\u{203a}"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -1041,8 +1048,8 @@ impl Workbook {
             div()
                 .px_2()
                 .py_1()
-                .text_xs()
-                .text_color(colors::muted())
+                .type_body()
+                .text_color(colors::fg3())
                 .child(SharedString::from(format!("Filtered: {text}")))
         });
         let clear = (menu.criteria.is_some() || menu.filter().is_some()).then(|| {
@@ -1054,7 +1061,12 @@ impl Workbook {
                 }),
             )
         });
-        let separator = || div().my_1().h(px(1.)).bg(colors::header_border());
+        let separator = || {
+            div()
+                .my_1()
+                .h(px(tokens::STROKE_THIN))
+                .bg(colors::stroke1())
+        };
         div()
             .flex()
             .flex_col()
@@ -1134,12 +1146,13 @@ impl Workbook {
                                 .py_1()
                                 .flex()
                                 .flex_col()
-                                .bg(colors::surface())
+                                .bg(colors::bg1())
                                 .border_1()
-                                .border_color(colors::header_border())
-                                .rounded_md()
-                                .shadow_lg()
-                                .text_sm()
+                                .border_color(colors::stroke_accessible())
+                                .radius_medium()
+                                .elevation(tokens::SHADOW16)
+                                .text_color(colors::fg1())
+                                .type_body()
                                 .children(rows),
                         ),
                 )),
@@ -1174,14 +1187,17 @@ impl Workbook {
                     .py_1()
                     .flex()
                     .flex_col()
-                    .bg(colors::surface())
+                    .bg(colors::bg1())
                     .border_1()
-                    .border_color(colors::header_border())
-                    .shadow_lg()
+                    .border_color(colors::stroke_accessible())
+                    .radius_medium()
+                    .elevation(tokens::SHADOW16)
+                    .type_body()
+                    .text_color(colors::fg1())
                     .occlude()
                     .children(items.into_iter().map(|op| {
                         Self::menu_item(cx)
-                            .when(op == current, |d| d.text_color(colors::accent()))
+                            .when(op == current, |d| d.text_color(colors::brand_fg()))
                             .child(op.map_or("\u{a0}", |op| op.label(kind)))
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -1208,11 +1224,11 @@ impl Workbook {
                 .items_center()
                 .justify_between()
                 .border_1()
-                .border_color(colors::header_border())
-                .rounded_sm()
+                .border_color(colors::stroke_control())
+                .radius_medium()
                 .cursor_pointer()
                 .child(div().whitespace_nowrap().child(label))
-                .child(div().text_color(colors::muted()).child("\u{25be}"))
+                .child(div().text_color(colors::fg3()).child("\u{25be}"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -1255,12 +1271,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .px_2()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child("Custom Autofilter"),
-            )
+            .child(div().px_2().semibold().child("Custom Autofilter"))
             .child(div().px_2().child("Show rows where"))
             .child(div().px_2().child(SharedString::from(menu.heading.clone())))
             .child(first)
@@ -1270,8 +1281,8 @@ impl Workbook {
                 div()
                     .px_2()
                     .pt_1()
-                    .text_xs()
-                    .text_color(colors::muted())
+                    .type_body()
+                    .text_color(colors::fg3())
                     .child("Use ? to represent any single character")
                     .child("Use * to represent any series of characters"),
             )
@@ -1287,9 +1298,9 @@ impl Workbook {
         let row = Self::menu_item(cx)
             .justify_between()
             .child("Filter by Color")
-            .child(div().text_color(colors::muted()).child("\u{203a}"));
+            .child(div().text_color(colors::fg3()).child("\u{203a}"));
         if !any {
-            return row.text_color(colors::muted()).cursor_default();
+            return row.text_color(colors::fg3()).cursor_default();
         }
         row.on_mouse_down(
             MouseButton::Left,
@@ -1318,12 +1329,12 @@ impl Workbook {
                 .items_center()
                 .justify_center()
                 .border_1()
-                .border_color(colors::header_border());
+                .border_color(colors::stroke1());
             match (color, font) {
                 (Some(color), false) => base.bg(gpui::rgb(color.to_rgb())),
                 (Some(color), true) => base
                     .text_color(gpui::rgb(color.to_rgb()))
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .semibold()
                     .child("A"),
                 (None, _) => base,
             }
@@ -1342,8 +1353,8 @@ impl Workbook {
             div()
                 .px_2()
                 .pt_1()
-                .text_xs()
-                .text_color(colors::muted())
+                .type_body()
+                .text_color(colors::fg3())
                 .child(text)
         };
         let mut body = div().flex().flex_col();
@@ -1394,13 +1405,14 @@ impl Workbook {
                         .max_h(px(PRESETS_MAX_H))
                         .overflow_y_scroll()
                         .py_1()
-                        .bg(colors::surface())
+                        .bg(colors::bg1())
                         .border_1()
-                        .border_color(colors::header_border())
-                        .rounded_md()
-                        .shadow_lg()
+                        .border_color(colors::stroke_accessible())
+                        .radius_medium()
+                        .elevation(tokens::SHADOW16)
+                        .text_color(colors::fg1())
                         .occlude()
-                        .text_sm()
+                        .type_body()
                         .child(body),
                 ),
         ))
@@ -1476,12 +1488,12 @@ impl Workbook {
     ) -> Div {
         div()
             .px_3()
-            .py(px(2.))
-            .rounded_sm()
+            .py_0p5()
+            .radius_medium()
             .border_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke_control())
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.bg(colors::bg1_hover()))
             .child(label)
             .on_mouse_down(
                 MouseButton::Left,
@@ -1499,7 +1511,7 @@ impl Workbook {
             .flex()
             .items_center()
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.bg(colors::bg1_hover()))
     }
 
     /// A ticked or unticked row of the menu; clicking runs `toggle`.
@@ -1515,17 +1527,17 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .radius_medium()
             .border_1()
             .border_color(if checked {
-                colors::accent()
+                colors::brand_bg()
             } else {
-                colors::muted()
+                colors::fg3()
             })
-            .text_xs()
+            .type_body()
             .when(checked, |d| {
-                d.bg(colors::accent())
-                    .text_color(colors::on_accent())
+                d.bg(colors::brand_bg())
+                    .text_color(colors::fg_on_brand())
                     .child("\u{2713}")
             });
         Self::menu_item(cx)
