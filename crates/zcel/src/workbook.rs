@@ -221,6 +221,7 @@ mod drawings;
 mod edit_ranges;
 mod filter;
 mod find;
+mod flyout;
 mod format_cells;
 mod formula_aids;
 mod frames;
@@ -2270,7 +2271,7 @@ impl Workbook {
         ));
         items.extend(tables::context_items(&self.state));
         items.extend(pivots::context_items(&self.state));
-        self.open_menu(items, event.position, cx);
+        self.open_cell_menu(items, event.position, cx);
     }
 
     /// A right-click on a row or column header: selects the line unless
