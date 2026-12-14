@@ -4,7 +4,7 @@
 //! of the references of a formula being edited. The sheet is white in
 //! Excel's Black theme as in its White one, and so are these: their
 //! colours are Excel's (measured at 175 % on Windows 11, `docs/design.md`
-//! 3.10) in both, and the window's own colours in a contrast theme.
+//! 3.7) in both, and the window's own colours in a contrast theme.
 
 use gpui::{Div, Rgba, Window, canvas, div, prelude::*, px, rgb};
 

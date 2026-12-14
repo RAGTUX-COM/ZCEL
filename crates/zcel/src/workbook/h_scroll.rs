@@ -112,7 +112,7 @@ impl Workbook {
     /// The grip between the tabs and the scroll bar: three dots down,
     /// dragged sideways to share the bar out again.
     fn tab_grip(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let dot = || div().size(px(GRIP_DOT)).rounded_full().bg(colors::fg3());
+        let dot = || div().size(px(GRIP_DOT)).rounded_full().bg(colors::fg2());
         crate::workbook::a11y_shell::Access::new(gpui::Role::Splitter, "Tab bar splitter")
             .apply(div().id("tab-split-grip"))
             .flex_none()

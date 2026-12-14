@@ -4544,24 +4544,78 @@ only where fonts differ.
   default column is 68.6 logical px at 175%; zcel keeps 64, decision 12
   of the design); the pixel or two Excel's hinted fonts differ by (Arial
   above 32 pt, Aptos Narrow above 22 pt, Times New Roman, Segoe UI); the
-  extra pixel Excel gives a row whose font is not the book's default; a
-  sheet's own default column width (`defaultColWidth`, `baseColWidth`),
-  which zcel does not read; the copy outline does not move, and Excel's
-  was not measured; nothing was measured on a 96 dpi screen.
-- **S** Scroll bars, the sheet-tab scroll buttons and the split handles.
+  extra pixel Excel gives a row whose font is not the book's default;
+  the copy outline does not move, and Excel's was not measured.
+  Reviewed 2026-12-14 (branch `f3/grid-finish`): the 96 dpi tables of
+  `state/metrics.rs` were read from Excel by giving fonts 4/7 of their
+  size on the 168 dpi screen (the same pixels to the em), and all hold
+  but Calibri 8, whose row Excel makes a pixel shorter (10.5 pt) than the
+  rule (11.25), now recorded in the test; default columns at 96 dpi are
+  a new test (`default_columns_at_100_percent_are_as_wide_as_excel_makes_them`).
+  A sheet's own default column width is read and kept: `defaultColWidth`
+  as a stored width, else `baseColWidth` digits padded and rounded up to
+  eight pixels, as measured in Excel (`zcel_core::DefaultColWidth`,
+  `GridState::default_col_width`; tests
+  `a_sheets_default_column_width_is_the_one_its_file_gives`,
+  `a_sheets_default_column_width_is_read_and_kept` in
+  `crates/zcel_io/tests/fidelity.rs`). Fixed in review: the row headers
+  were a digit short with hidden rows on screen and widened a row early
+  under frozen rows (`fit_row_header`; test
+  `row_headers_fit_the_last_row_drawn_past_hidden_and_frozen_rows`); a
+  press just right of a header's edge both resized it and selected the
+  next line, and header labels were no longer clipped (the handle is now
+  half in each header; tests
+  `the_line_drawn_before_skips_hidden_and_scrolled_off_lines`,
+  `a_press_just_past_a_column_edge_resizes_and_selects_nothing`); a click
+  in a pane right of a split landed columns to the right (`plain_run`,
+  older than this item; test
+  `a_click_in_a_pane_right_of_a_split_lands_on_the_cell_under_it`).
+  Frame time, release builds on a 20000 by 40 sheet: the grid is built
+  in the same 2.8 µs a visible cell as before (1.2 µs on a sparse
+  sheet); it shows about 36 % more cells, so a frame takes about a third
+  longer (1.9 ms against 1.45 ms).
+- **S** ~~Scroll bars, the sheet-tab scroll buttons and the split handles.~~
   Scroll bars done 2026-12-14 as `docs/design.md` 3.9 has them: 17 px
   bars beside the cells (they lay over them, 11 px), a rounded track and
   an 8 px thumb, and an arrow button at each end that scrolls one line;
   named for screen readers (`Workbook::scroll_bar` in
   `crates/zcel/src/workbook.rs`; test
-  `a_scroll_bars_lane_is_what_its_arrow_buttons_leave`). Left: the
-  horizontal bar lies under the cells and not in the sheet-tab bar,
-  which is being rebuilt: that bar can place
-  `scroll_bar(Axis::Cols, (x, width), cx)` and remove
-  `H_SCROLL_UNDER_CELLS`; an arrow button does not repeat while held;
-  the sheet-tab scroll buttons and the split handles.
-- **S** Filter buttons, validation dropdowns, note and comment marks,
-  spill borders and the reference colours of an edited formula.
+  `a_scroll_bars_lane_is_what_its_arrow_buttons_leave`). Done
+  2026-12-14 (branch `f3/grid-finish`): the horizontal bar is in the
+  sheet-tab bar, right of the tabs, which take 60 % of it (Excel's
+  `TabRatio`) with a grip between them dragged to share it; panes side
+  by side each have a bar there as wide as their share
+  (`workbook/h_scroll.rs`; test
+  `the_grip_follows_the_pointer_and_the_bar_keeps_room`). Arrow buttons
+  repeat while held, after 500 ms and every 62 ms as Excel does, and a
+  held lane pages until the thumb reaches the pointer (tests
+  `a_held_arrow_scrolls_again_after_half_a_second_then_steadily`,
+  `a_held_lane_pages_until_the_thumb_reaches_the_pointer`); the thumb's
+  mapping holds at row 1,048,576 (`thumb_geometry`). Excel 2013 and
+  later has no split boxes on its scroll bars, so there are no grid-side
+  split handles to add; the sheet-tab scroll buttons are the shell's
+  (`workbook/tabs.rs`, F1). Left: the tab ratio is not read from or
+  written to the file (`workbookView tabRatio`); the repeat goes on
+  while the pointer is held off the button, where Excel pauses it.
+- **S** ~~Filter buttons, validation dropdowns, note and comment marks,
+  spill borders and the reference colours of an edited formula.~~ Done
+  2026-12-14 (branch `f3/grid-finish`), measured in Excel 365 at 175 %
+  and kept in `docs/design.md` 3.7 and `workbook/sheet_look.rs`: the
+  dropdown button of a filter heading or a validation list is a 29
+  device pixel light square with a grey border and arrow (a funnel when
+  filtered), against the cell's right gridline (a list's just past it),
+  a device pixel above the bottom one, named as a button; a note's mark
+  is a red corner triangle and a thread's a purple flag; a note's box
+  stays yellow with black text in the dark theme; a spill range has a
+  thin blue line with a soft shadow; an edited formula's references take
+  Excel's seven colours, with a white inner line, a tenth's tint and
+  corner squares. All on the white sheet in both themes, the window's
+  colours in a contrast theme. Tests: `sheet_look::tests`,
+  `the_selections_border_lies_on_and_outside_the_bounding_gridlines`.
+  Left: the filtered funnel's shape and a resolved thread's grey were
+  not measured; the spill shadow is drawn along the sides only (not
+  round the corners); Excel's dropdown buttons change on hover and
+  press, zcel's do not.
 
 ### F4. Themes
 

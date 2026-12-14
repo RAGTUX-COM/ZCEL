@@ -219,15 +219,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   come out a pixel or two taller or shorter (Arial above 32 points,
   Aptos Narrow above 22, Times New Roman, Courier New, Segoe UI,
   Verdana, Georgia), and Excel gives a row whose tallest font is not the
-  book's default a pixel or two more than zcel does. A sheet's own
-  default column width in a file is not read: its columns without a
-  width take the font's default. The selection's border, the fill
+  book's default a pixel or two more than zcel does. A Calibri 8 row
+  at 100% is 15 pixels where Excel's is 14 (Excel draws the smallest
+  sizes, 7 to 11 pixels to the em, a pixel off its own rule). The
+  selection's border, the fill
   handle, gridlines and header lines are counted in device pixels as
   measured at 175%; whether Excel thickens them at 200% is not known.
   The outline of copied cells does not move.
-- **Scroll bars.** The horizontal scroll bar lies under the cells, not
-  in the sheet-tab bar as in Excel. An arrow button scrolls one line a
-  click and does not repeat while held.
+- **Scroll bars.** The share of the sheet-tab bar the tabs take (Excel's
+  tab ratio) is not read from a file or saved; every window starts at
+  60%. A held arrow button or track goes on scrolling while the pointer
+  is off it, where Excel pauses until the pointer comes back.
+- **Marks on the sheet.** The filter and validation dropdown buttons do
+  not change on hover or press as Excel's do; the funnel of a filtered
+  column and the grey of a resolved thread's mark were drawn by eye, not
+  measured. The soft shadow round a spilled array runs along its sides
+  and not round its corners.
 - **Conditional formatting.** Colours for scales and bars are picked from a
   fixed palette (no hex or "More Colors"). A bar's shortest and longest
   lengths are kept but not editable (Excel's dialog lacks them too). Bars
@@ -293,9 +300,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Formula bar.** Insert Function starts a formula with "=" and opens
   no dialog. The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
-- **Sheet tabs.** The horizontal scroll bar lies under the cells, not
-  in the tab bar, so nothing divides the two. The tab scroll buttons
-  move one tab; Ctrl+click and right-click on them do nothing.
+- **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
+  right-click on them do nothing.
 - **Panes by keyboard.** F6 goes round the grid, the status bar, the
   title bar and the menu bar; the order was not checked against
   Excel's, and the toolbar, the formula bar and the sheet tabs are not
@@ -323,8 +329,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Themes.** Office Theme offers Excel's Use system setting, White and
   Black; Colorful and Dark Gray are not offered, and the dark-cells
   option of Excel's Black theme is not there, so the sheet stays white.
-  A note's box is dark in the Black theme, where Excel keeps notes the
-  pale yellow of a drawing on the sheet.
 - **Contrast themes.** Only Windows' contrast themes are followed, read
   from the registry; nobody has turned one on to compare zcel with
   Excel (the mapping is `docs/design.md` section 7, and
