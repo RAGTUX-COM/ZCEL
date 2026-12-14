@@ -4364,8 +4364,43 @@ Exit: beside Excel at the same window size, the title bar, ribbon,
 formula bar, sheet tabs and status bar agree with the measurements to
 within a pixel at 100%, in light and dark.
 
-- **M** The title bar: drawn by zcel, with the file name and saved
-  state, the search box, and the system's caption buttons.
+- **M** ~~The title bar: drawn by zcel, with the file name and saved
+  state, the search box, and the system's caption buttons.~~ Done
+  2026-12-14: zcel draws the 48 px title bar (`workbook/title_bar.rs`):
+  its icon, Save, Undo and Redo bound to the menu's actions and greyed
+  when there is nothing to undo or redo, the file name with "Saved to
+  this PC", "Edited" or "Saving…", the search box, and its own Minimize,
+  Maximize or Restore and Close at 48 x 48, which on Windows are the
+  system's hit-test areas (`docs/design.md`, 6.2). The search box
+  (Alt+Q, `workbook/command_search.rs`) lists the menus' commands that
+  match what is typed, best first, with the menu each is in, and Enter
+  or a click runs the one chosen; a command that cannot run now is
+  listed greyed. F6 and Shift+F6 move the keyboard between the grid, the
+  status bar, the title bar and the menu bar
+  (`workbook/shell_keys.rs`); Tab and the arrows move among a bar's
+  controls, Enter or Space presses one, Escape goes back to the grid.
+  Checked in a window of the debug build on Windows 11, over UI
+  Automation and by window messages: the hit test over every part of
+  the bar and along the top edge, maximize and restore by the button
+  and by a double click, minimize, a drag of the bar with the mouse,
+  the system menu on a right click (`workbook/system_menu.rs`), and
+  Close with unsaved changes asking. Tests: `title_bar` (the layout to
+  the measurements, the search box moving aside, narrowing and going as
+  the window narrows, the saved state, the desktop's button layout, the
+  resize edges, the bar's names and states in a window),
+  `command_search` (the commands and their paths, the ranking, every
+  command of the real menus found by its name, Alt+Q then Enter making
+  a cell bold in a window), `shell_keys` (the pane order, Tab past
+  disabled controls, every key in a window). Left: the snap-layouts
+  flyout was not seen (the hit test it needs is answered); macOS (the
+  bar beside the traffic lights) and Linux (client-side decorations
+  with the desktop's button layout, resize strips at the edges, the
+  system's title bar when the compositor keeps it) are written from the
+  GPUI source and were never run; a screen reader's press on Restore
+  does not restore on Windows, since GPUI's `zoom_window` only
+  maximizes; the Undo and Redo history dropdowns, AutoSave and the
+  account control are not built; the search box does not search the
+  sheet or the help; the F6 order was not checked against Excel.
 - **L** The ribbon: File, Home, Insert, Page Layout, Formulas, Data,
   Review and View, with groups, large and small buttons, split buttons,
   galleries and dropdowns, each bound to the action the menu has now. It
@@ -4399,9 +4434,34 @@ within a pixel at 100%, in light and dark.
   and the rest appear with the selection.
 - **M** KeyTips: Alt shows the access keys of tabs and then of commands,
   as `menu.rs` does for menus now.
-- **S** The formula bar, name box, sheet tabs and status bar restyled
+- **S** ~~The formula bar, name box, sheet tabs and status bar restyled
   from tokens; the zoom slider and the view buttons at the right of the
-  status bar.
+  status bar.~~ Done 2026-12-14: the formula bar is a 38 px band of
+  three rounded boxes 23 high (`workbook/formula_bar.rs`): the name box
+  (101 wide, with a grip after it that drags it wider), Cancel, Enter
+  and Insert Function (the first two greyed outside an entry), and the
+  formula field with a chevron that keeps the bar three lines tall
+  (Ctrl+Shift+U); the band still grows with an entry of several lines.
+  The sheet tab bar is 32 px (`workbook/tabs.rs`): two scroll buttons
+  always there and greyed when there is nothing to scroll, the first tab
+  at 105, the active tab white in both themes with semibold text over
+  the brand underline, a line between inactive tabs, the New Sheet
+  button. The status bar is 22 px (`workbook/status.rs`): Normal as the
+  current view with Page Layout and Page Break Preview disabled, Zoom
+  Out, the slider (100 wide, a 5 x 11 thumb, 100% at its middle tick),
+  Zoom In and the percentage, which goes back to 100%. Every control
+  has its role, name and state. Tests: `formula_bar` (the sizes, the
+  lines shown, the grip's limits, the buttons' states and the chevron
+  in a window), `status` (the sizes, the slider's two halves and their
+  inverse, the views and the zoom as a screen reader has them),
+  `shell_keys` (the status bar by keyboard). Left: the horizontal
+  scroll bar in the tab bar (its place is the element `sheet-tabs-rest`
+  in `render_tabs`; the grid draws it under the cells until then) and
+  the grip that divides the two; the Page Layout and Page Break Preview
+  views themselves; an Insert Function dialog; the status bar's
+  Accessibility item and resize grip; a comparison beside Excel to the
+  pixel (the sizes are the measured ones, the result was looked at, not
+  laid over a capture).
 - **M** Accessibility of all of it through the tree 0.2-E built: roles,
   names and states for tabs, groups and each kind of button.
 

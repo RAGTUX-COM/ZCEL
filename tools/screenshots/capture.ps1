@@ -41,6 +41,9 @@ public class ZcelShot {
 
 $out = Join-Path $root "assets\screenshots"
 New-Item -ItemType Directory -Force $out | Out-Null
+# A process of its own: a zcel already running would take the file and
+# leave this one with no window.
+$env:ZCEL_SINGLE_INSTANCE = "0"
 foreach ($appearance in "light", "dark") {
     $env:ZCEL_APPEARANCE = $appearance
     $p = Start-Process $Zcel -ArgumentList "`"$book`"" -PassThru
