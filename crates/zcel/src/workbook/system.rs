@@ -40,7 +40,10 @@ pub struct Look {
     pub reduce_motion: bool,
 }
 
-/// Where the values come from: the registry, or a test's table.
+/// Where the values come from: the registry, or a test's table. The
+/// registry is read on Windows alone; elsewhere what follows is built
+/// for the tests only.
+#[cfg(any(windows, test))]
 pub trait Registry {
     /// A string value of `key` under the current user's hive.
     fn string(&self, key: &str, name: &str) -> Option<String>;
@@ -48,18 +51,25 @@ pub trait Registry {
     fn bytes(&self, key: &str, name: &str) -> Option<Vec<u8>>;
 }
 
+#[cfg(any(windows, test))]
 const HIGH_CONTRAST: &str = r"Control Panel\Accessibility\HighContrast";
+#[cfg(any(windows, test))]
 const COLORS: &str = r"Control Panel\Colors";
+#[cfg(any(windows, test))]
 const DESKTOP: &str = r"Control Panel\Desktop";
 
 /// `HCF_HIGHCONTRASTON`.
+#[cfg(any(windows, test))]
 const HIGH_CONTRAST_ON: u32 = 1;
 /// The bits of `UserPreferencesMask` for `SPI_GETUIEFFECTS` (0x103E) and
 /// `SPI_GETCLIENTAREAANIMATION` (0x1042).
+#[cfg(any(windows, test))]
 const UI_EFFECTS_BIT: usize = (0x103E - 0x1000) / 2;
+#[cfg(any(windows, test))]
 const CLIENT_AREA_ANIMATION_BIT: usize = (0x1042 - 0x1000) / 2;
 
 /// A colour written as three decimal numbers, "R G B".
+#[cfg(any(windows, test))]
 fn parse_rgb(text: &str) -> Option<u32> {
     let mut parts = text.split_whitespace().map(|p| p.parse::<u8>().ok());
     let (r, g, b) = (parts.next()??, parts.next()??, parts.next()??);
@@ -71,12 +81,14 @@ fn parse_rgb(text: &str) -> Option<u32> {
 
 /// Whether bit `bit` of `bytes` (little-endian, bit 0 the low bit of the
 /// first byte) is set.
+#[cfg(any(windows, test))]
 fn bit(bytes: &[u8], bit: usize) -> Option<bool> {
     bytes.get(bit / 8).map(|b| (b >> (bit % 8)) & 1 == 1)
 }
 
 /// The contrast theme's colours, when one is on. A colour that cannot be
 /// read makes the whole set unreadable, and then none is used.
+#[cfg(any(windows, test))]
 fn read_contrast(reg: &impl Registry) -> Option<SystemColors> {
     let flags: u32 = reg.string(HIGH_CONTRAST, "Flags")?.trim().parse().ok()?;
     if flags & HIGH_CONTRAST_ON == 0 {
@@ -96,6 +108,7 @@ fn read_contrast(reg: &impl Registry) -> Option<SystemColors> {
 }
 
 /// Whether the system has animation off. Unreadable means on.
+#[cfg(any(windows, test))]
 fn read_reduce_motion(reg: &impl Registry) -> bool {
     let Some(mask) = reg.bytes(DESKTOP, "UserPreferencesMask") else {
         return false;
@@ -105,6 +118,7 @@ fn read_reduce_motion(reg: &impl Registry) -> bool {
 }
 
 /// What `reg` says.
+#[cfg(any(windows, test))]
 pub fn read_from(reg: &impl Registry) -> Look {
     Look {
         contrast: read_contrast(reg),

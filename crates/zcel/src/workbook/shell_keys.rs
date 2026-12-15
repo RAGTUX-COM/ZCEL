@@ -210,7 +210,7 @@ impl Workbook {
     }
 
     /// Whether the bars have the keyboard, a control of theirs claiming
-    /// the focus (see [`RootFocus`]).
+    /// the focus (see [`RootFocus`](super::a11y_shell::RootFocus)).
     pub(super) fn shell_has_keyboard(&self) -> bool {
         self.shell.at.is_some()
     }

@@ -2580,7 +2580,7 @@ impl Book {
     /// rearrange. The cells are not worked out again until a refresh.
     /// Another table reading the same cache is given the cache's fields
     /// as `change` left them, as Excel gives every table of the cache
-    /// (see [`Book::share_pivot_cache`]).
+    /// (see `share_pivot_cache` in `pivot_shared.rs`).
     pub fn arrange_pivot(&mut self, index: usize, change: impl FnOnce(&mut PivotTable)) {
         let Some(pivot) = self.pivots.get_mut(index) else {
             return;
