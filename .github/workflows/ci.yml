@@ -69,7 +69,7 @@ jobs:
       - name: Install Linux deps
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libx11-xcb-dev libxcb1-dev libvulkan1 libssl-dev
       # Keep in step with `rust-version` in the root Cargo.toml.
-      - uses: dtolnay/rust-toolchain@1.89
+      - uses: dtolnay/rust-toolchain@1.120
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
 
