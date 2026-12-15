@@ -124,11 +124,15 @@ fn a_file_open_in_a_window_is_not_opened_again_however_it_is_reached(cx: &mut Te
     let (first, vcx) = open(cx);
     let _other = window_on(vcx, &file, false);
     let count = windows(vcx);
-    let spellings = [
+    #[allow(unused_mut)]
+    let mut spellings = vec![
         file.clone(),
         std::fs::canonicalize(&file).unwrap(),
-        dir.join(".").join("OPEN.XLSX"),
+        dir.join(".").join("Open.xlsx"),
     ];
+    // Another case names the same file only where file names ignore case.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    spellings.push(dir.join(".").join("OPEN.XLSX"));
     for path in spellings {
         // Browse, the recent list and a drop, from a window.
         let _ = first.update(vcx, |wb, window, cx| wb.open_path(path.clone(), window, cx));

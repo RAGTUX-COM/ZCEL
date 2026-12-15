@@ -419,13 +419,17 @@ impl Workbook {
 
 #[cfg(test)]
 mod tests {
-    use gpui::accesskit::Role;
-    use gpui::{Entity, TestAppContext, VisualTestContext};
-    use zcel_core::{Book, CellRef};
-
     use super::*;
-    use crate::workbook::a11y_shell::{Access, RootFocus, seen};
-    use crate::workbook::key_bindings;
+    // What the tests in a window use. They pass through zcel's title bar,
+    // which a Linux test window, decorated by the system, does not have.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    use {
+        crate::workbook::a11y_shell::{Access, RootFocus, seen},
+        crate::workbook::key_bindings,
+        gpui::accesskit::Role,
+        gpui::{Entity, TestAppContext, VisualTestContext},
+        zcel_core::{Book, CellRef},
+    };
 
     #[test]
     fn f6_goes_round_the_panes_the_window_has() {
@@ -510,6 +514,7 @@ mod tests {
         assert_eq!(key("f2"), Key::Other);
     }
 
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     /// A workbook in a headless window, its grid with the keyboard.
     fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
         cx.update(|cx| cx.bind_keys(key_bindings()));
@@ -522,6 +527,7 @@ mod tests {
         (wb, vcx)
     }
 
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     fn find(name: &str) -> Access {
         seen::last_frame()
             .into_iter()
@@ -529,6 +535,7 @@ mod tests {
             .unwrap_or_else(|| panic!("nothing named {name:?}"))
     }
 
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     /// The names of what claims the focus in the last frame.
     fn current() -> Vec<String> {
         seen::last_frame()
@@ -538,6 +545,9 @@ mod tests {
             .collect()
     }
 
+    // These pass through zcel's title bar, which a Linux test window,
+    // decorated by the system, does not have.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[gpui::test]
     fn f6_walks_the_panes_and_tab_their_controls(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
@@ -583,7 +593,9 @@ mod tests {
         assert_eq!(wb.read_with(vcx, |wb, _| wb.root_focus()), RootFocus::Grid);
     }
 
-    #[cfg(not(target_os = "macos"))]
+    // Its title bar of caption buttons: Windows. A Linux test window is
+    // decorated by the system, so has no bar of zcel's to reach.
+    #[cfg(target_os = "windows")]
     #[gpui::test]
     fn f6_passes_through_the_ribbon_and_back_to_the_grid(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
@@ -606,6 +618,9 @@ mod tests {
         assert_eq!(current(), ["Save"]);
     }
 
+    // These pass through zcel's title bar, which a Linux test window,
+    // decorated by the system, does not have.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[gpui::test]
     fn escape_a_click_or_any_other_key_gives_the_grid_the_keyboard_back(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);

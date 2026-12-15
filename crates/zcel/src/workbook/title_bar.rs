@@ -863,6 +863,7 @@ mod tests {
     use zcel_core::Book;
 
     use super::*;
+    #[cfg(target_os = "windows")]
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
 
@@ -992,6 +993,7 @@ mod tests {
         (wb, vcx)
     }
 
+    #[cfg(target_os = "windows")]
     fn find(name: &str) -> Access {
         seen::last_frame()
             .into_iter()
@@ -999,7 +1001,9 @@ mod tests {
             .unwrap_or_else(|| panic!("nothing named {name:?}"))
     }
 
-    #[cfg(not(target_os = "macos"))]
+    // zcel draws this bar on Windows; a Linux test window is decorated by
+    // the system, which leaves no bar of zcel's.
+    #[cfg(target_os = "windows")]
     #[gpui::test]
     fn the_bar_names_the_file_and_its_buttons_follow_the_document(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
@@ -1079,7 +1083,9 @@ mod tests {
         assert!(!searching(vcx), "the box was reached through the dialog");
     }
 
-    #[cfg(not(target_os = "macos"))]
+    // zcel draws this bar on Windows; a Linux test window is decorated by
+    // the system, which leaves no bar of zcel's.
+    #[cfg(target_os = "windows")]
     #[gpui::test]
     fn save_waits_while_a_cell_is_edited_as_in_excel(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
