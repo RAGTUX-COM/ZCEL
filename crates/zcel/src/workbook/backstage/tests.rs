@@ -130,7 +130,7 @@ fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext)
     let (wb, vcx) = open(cx);
     // A workbook with no file shows Save As, as Save does.
     show(&wb, vcx, Item::Info);
-    vcx.simulate_keystrokes("ctrl-s");
+    vcx.simulate_keystrokes(crate::workbook::primary("s"));
     assert_eq!(page(&wb, vcx), Some(Item::SaveAs));
     // One with a file is saved there, and the view closes.
     wb.update_in(vcx, |wb, _, cx| {
@@ -141,7 +141,7 @@ fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext)
         });
     });
     show(&wb, vcx, Item::Info);
-    vcx.simulate_keystrokes("ctrl-s");
+    vcx.simulate_keystrokes(crate::workbook::primary("s"));
     vcx.run_until_parked();
     assert_eq!(page(&wb, vcx), None);
     assert!(file.exists());
@@ -409,8 +409,8 @@ fn the_print_page_has_the_settings_and_the_pages(cx: &mut TestAppContext) {
             s.commit();
         });
     });
-    // Ctrl+P is the page.
-    vcx.simulate_keystrokes("ctrl-p");
+    // Ctrl+P (Cmd+P on macOS) is the page.
+    vcx.simulate_keystrokes(crate::workbook::primary("p"));
     assert_eq!(page(&wb, vcx), Some(Item::Print));
     assert_eq!(find(Role::Group, "Print settings").role, Role::Group);
     assert_eq!(find(Role::Group, "Print Preview").role, Role::Group);

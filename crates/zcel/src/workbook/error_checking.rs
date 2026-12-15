@@ -609,7 +609,7 @@ mod tests {
         vcx.simulate_keystrokes("alt-shift-f10");
         vcx.run_until_parked();
         assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
-        vcx.simulate_keystrokes("ctrl-z");
+        vcx.simulate_keystrokes(crate::workbook::primary("z"));
         vcx.run_until_parked();
         assert_eq!(total(vcx), "0");
         vcx.dispatch_action(IgnoreErrors);

@@ -102,7 +102,7 @@ fn a_new_style_is_made_by_example_and_formatted(cx: &mut TestAppContext) {
     keys(vcx, "enter");
     let error = wb.read_with(vcx, |wb, _| wb.cell_styles.dialog.as_ref().unwrap().error);
     assert_eq!(error, Some("This style name already exists."));
-    keys(vcx, "ctrl-a");
+    keys(vcx, crate::workbook::primary("a"));
     vcx.simulate_input("Mine");
     keys(vcx, "alt-n");
     assert_eq!(of(Role::CheckBox, "Number:").toggled, Some(Toggled::False));

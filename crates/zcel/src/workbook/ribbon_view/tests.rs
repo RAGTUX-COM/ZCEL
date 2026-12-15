@@ -126,7 +126,12 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     let b = find(Role::Button, "Bold");
     assert_eq!(b.toggled, Some(Toggled::False));
     assert_eq!(b.access_key.as_deref(), Some("Alt, H, 1"));
-    assert_eq!(b.shortcut.as_deref(), Some("Ctrl+B"));
+    let bold_keys = if cfg!(target_os = "macos") {
+        "\u{2318}B"
+    } else {
+        "Ctrl+B"
+    };
+    assert_eq!(b.shortcut.as_deref(), Some(bold_keys));
     assert!(b.description.is_some() && !b.disabled);
     vcx.dispatch_action(crate::workbook::ribbon_actions::ToggleBold);
     assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
@@ -410,7 +415,7 @@ fn the_keyboard_reaches_every_part_of_the_ribbon(cx: &mut TestAppContext) {
     assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
     assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
     // A shortcut takes the keyboard back and runs.
-    vcx.simulate_keystrokes("ctrl-b");
+    vcx.simulate_keystrokes(crate::workbook::primary("b"));
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
     assert!(!bold(&wb, vcx));
 }
@@ -516,7 +521,7 @@ fn the_font_size_and_number_format_boxes_are_typed_in(cx: &mut TestAppContext) {
         find(Role::ComboBox, "Font Size").value.as_deref(),
         Some("10.5")
     );
-    vcx.simulate_keystrokes("ctrl-z");
+    vcx.simulate_keystrokes(crate::workbook::primary("z"));
     assert_eq!(
         find(Role::ComboBox, "Font Size").value.as_deref(),
         Some("11")
@@ -540,7 +545,12 @@ fn the_font_size_and_number_format_boxes_are_typed_in(cx: &mut TestAppContext) {
     assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
 
     // The Font box takes a name, in the list's spelling if it is there.
-    vcx.simulate_keystrokes("alt-h f f");
+    // KeyTips reach it where they are offered; macOS has none.
+    if cfg!(target_os = "macos") {
+        press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    } else {
+        vcx.simulate_keystrokes("alt-h f f");
+    }
     assert!(wb.read_with(vcx, |wb, _| wb.ribbon_text().is_some()));
     vcx.simulate_input("Some Font");
     vcx.simulate_keystrokes("enter");
@@ -1308,6 +1318,7 @@ fn a_dialog_or_another_window_takes_the_keyboard_and_the_badges(cx: &mut TestApp
     assert!(badges(&wb, vcx).is_empty());
 }
 
+#[cfg(not(target_os = "macos"))]
 #[gpui::test]
 fn the_badges_go_when_the_window_loses_the_keyboard(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx, 1900.);
@@ -1321,6 +1332,7 @@ fn the_badges_go_when_the_window_loses_the_keyboard(cx: &mut TestAppContext) {
     assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
 }
 
+#[cfg(not(target_os = "macos"))]
 #[gpui::test]
 fn a_menu_a_keytip_opens_takes_excels_letters(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx, 1900.);

@@ -186,11 +186,19 @@ fn a_file_open_with_changes_asks_before_it_is_read_again(cx: &mut TestAppContext
     assert_eq!(windows(vcx), count);
     // Excel's question, in the window that has the file; its changes stay
     // until it is answered.
-    let asked = edited
+    let (drawn, dirty) = edited
         .update(vcx, |wb, window, _| {
-            window.has_active_prompt() && wb.is_dirty()
+            (window.has_active_prompt(), wb.is_dirty())
         })
         .unwrap();
-    assert!(asked);
+    // macOS asks in the system's alert, which the window does not draw
+    // (`prompt.rs`); elsewhere zcel draws the question in the window.
+    let asked = if cfg!(target_os = "macos") {
+        vcx.pending_prompt()
+            .is_some_and(|(message, _)| message.contains("is already open"))
+    } else {
+        drawn
+    };
+    assert!(asked && dirty);
     let _ = std::fs::remove_dir_all(&dir);
 }
