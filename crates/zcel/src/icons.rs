@@ -3,7 +3,7 @@
 //! `LICENSE` there) and the icons zcel composes or draws itself
 //! (`assets/icons/zcel/`). [`Assets`] serves them to GPUI, whose `svg()`
 //! element paints a file as a mask in the element's text colour, so one
-//! set of files serves every theme. [`file`] finds the file to draw for
+//! set of files serves every theme. [`file()`] finds the file to draw for
 //! an icon's name at a size.
 
 use std::borrow::Cow;

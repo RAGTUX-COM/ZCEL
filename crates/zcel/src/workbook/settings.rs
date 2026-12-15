@@ -94,7 +94,7 @@ fn with_setting(text: &str, key: &str, value: &str) -> String {
     String::from_utf8_lossy(&with_setting_in(text.as_bytes(), key, value)).into_owned()
 }
 
-/// [`with_setting`] on the bytes of a file: the lines kept are kept byte
+/// `with_setting` (built for the tests) on the bytes of a file: the lines kept are kept byte
 /// for byte, whatever their encoding.
 fn with_setting_in(bytes: &[u8], key: &str, value: &str) -> Vec<u8> {
     let sets_key = |line: &[u8]| {
