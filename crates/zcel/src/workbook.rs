@@ -3133,6 +3133,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .bg(colors::bg4())
+            .radius_window(self.window_corners())
             .text_color(colors::fg1())
             .font_family(tokens::interface_font(cx))
             .type_body()

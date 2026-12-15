@@ -1202,12 +1202,21 @@ starts its own layout at the tab strip, with the search box moved to the
 right end of the tab strip. The window is `Opaque`.
 
 As built: written from the source and never run. Changed 2026-12-14: no
-corner radius and no shadow. Both need a transparent window with the
-content inset from its edges, and zcel places its popups and reads the
-pointer in window coordinates in many views; the window stays opaque and
-square, and strips 4 px wide just inside its edges (10 px squares at the
+shadow. A shadow needs the content inset from the window's edges, and
+zcel places its popups and reads the pointer in window coordinates in
+many views. Strips 4 px wide just inside its edges (10 px squares at the
 corners) start the resize, unless the window is tiled, maximized or full
-screen. A right click on the bar calls `show_window_menu`, a double
+screen. Changed again 2026-12-14: the corners are rounded, 8 px
+(`radius_xlarge`), under the same conditions, with no inset. With
+`Client` decorations gpui-pre already gives the surface an alpha channel
+(`is_transparent`, `wayland/window.rs:651`) while the background stays
+`Opaque`, so subpixel text is kept (`should_use_subpixel_rendering`,
+`window.rs:5149`). gpui does not clip children to a rounded box, so
+each part that lies in a corner rounds itself (`radius_window`): the
+root, the title bar and the outermost caption button on each side, the
+status bar, and the backstage view with its navigation column and page.
+`set_client_corner_radii` tells a compositor's blur the shape. On X11
+without a compositor the corners show black. A right click on the bar calls `show_window_menu`, a double
 click `zoom_window`. Until the ribbon is drawn, "the tab strip" above is
 the menu bar.
 

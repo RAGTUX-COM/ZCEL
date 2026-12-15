@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use gpui::{BoxShadow, FontWeight, Pixels, SharedString, Styled, Window, point, px};
+use gpui::{BoxShadow, Corners, FontWeight, Pixels, SharedString, Styled, Window, point, px};
 
 /// An opaque colour `0xRRGGBB` as the `0xRRGGBBAA` the themes hold.
 pub const fn opaque(rgb: u32) -> u32 {
@@ -153,7 +153,7 @@ pub const RADIUS_NONE: f32 = 0.;
 pub const RADIUS_SMALL: f32 = 2.;
 /// Every control, menus and flyouts.
 pub const RADIUS_MEDIUM: f32 = 4.;
-/// Surfaces: the ribbon body, dialogs.
+/// Surfaces: the ribbon body, dialogs; the window's corners on Linux.
 pub const RADIUS_XLARGE: f32 = 8.;
 
 /// Every border and separator.
@@ -369,6 +369,26 @@ pub trait TokenStyle: Styled + Sized {
     /// The corners of a surface: a dialog, the ribbon body.
     fn radius_xlarge(self) -> Self {
         self.rounded(px(RADIUS_XLARGE))
+    }
+    /// The window's own corners, on a part that lies in them, where zcel
+    /// draws the window's frame (Linux): `corners` says which it reaches
+    /// and are rounded. A surface's radius, as the ribbon body's.
+    fn radius_window(self, corners: Corners<bool>) -> Self {
+        let r = px(RADIUS_XLARGE);
+        let mut el = self;
+        if corners.top_left {
+            el = el.rounded_tl(r);
+        }
+        if corners.top_right {
+            el = el.rounded_tr(r);
+        }
+        if corners.bottom_right {
+            el = el.rounded_br(r);
+        }
+        if corners.bottom_left {
+            el = el.rounded_bl(r);
+        }
+        el
     }
     /// The corners of a pill: a scroll bar's thumb, a switch.
     fn radius_circular(self) -> Self {
