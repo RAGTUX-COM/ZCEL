@@ -70,8 +70,8 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Fast, native spreadsheet editor";
-    homepage = "https://github.com/zcel-org/zcel";
-    changelog = "https://github.com/zcel-org/zcel/blob/main/CHANGELOG.md";
+    homepage = "https://zcel.org/";
+    changelog = "https://github.com/RAGTUX-COM/ZCEL/blob/main/CHANGELOG.md";
     license = with lib.licenses; [
       mit
       asl20

@@ -170,7 +170,8 @@ On NixOS, run `nix-shell` first to get them.
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/zcel-org/.github/blob/main/CONTRIBUTING.md).
+Issues and pull requests are welcome at <https://github.com/RAGTUX-COM/ZCEL>. Report security
+problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

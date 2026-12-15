@@ -7,7 +7,7 @@ body:
       value: |
         Losing data on save is treated as a release blocker (see the
         versioning policy in CHANGELOG.md). Please check
-        [the known limitations](https://github.com/zcel-org/zcel/blob/main/docs/limitations.md)
+        [the known limitations](https://zcel.org/docs/limitations/)
         first; if it is listed there, a report is still welcome when it
         hurts you.
   - type: dropdown

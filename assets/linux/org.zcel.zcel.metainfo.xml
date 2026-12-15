@@ -14,8 +14,8 @@
     </p>
   </description>
   <launchable type="desktop-id">org.zcel.zcel.desktop</launchable>
-  <url type="homepage">https://github.com/zcel-org/zcel</url>
-  <url type="bugtracker">https://github.com/zcel-org/zcel/issues</url>
+  <url type="homepage">https://zcel.org/</url>
+  <url type="bugtracker">https://github.com/RAGTUX-COM/ZCEL/issues</url>
   <developer id="org.zcel">
     <name>The zcel contributors</name>
   </developer>
