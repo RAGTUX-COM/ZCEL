@@ -68,6 +68,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 
 - Evaluate Formula's steps (engine): a formula worked out one part at
@@ -661,6 +663,161 @@ ordinary code changes meet the optimised build before a tag.
   stay enabled, as in Excel, with their menus narrowed to what Excel
   keeps (Find, Replace, Format Cells on its Font page).
 
+### Changed
+
+- The minimum supported Rust version is 1.89, up from 1.88, for
+  calamine 0.39. That release fixes crafted .xls, .xlsb and .ods files
+  that made calamine panic or allocate without bound when opened
+  (RUSTSEC-2026-0628).
+- With calamine 0.39, more formulas in .xls and .xlsb files come through
+  as formulas, such as an intersection in an .xlsb file
+  (`=SUM(A1:A2 C1:C2)`). A formula in an .xls file that calls a function
+  the format cannot name (one newer than it, such as `SEQUENCE`, or an
+  add-in's) still opens as the value the file saved for it, and the open
+  report says some formulas could not be read, where computing it would
+  show `#NAME?`.
+- File opens the backstage view where it opened a menu. Office Theme,
+  Formula Language and Page Breaks, which that menu's Options submenu
+  held, are in File > Options; the search box still lists them, and
+  Exit. On macOS the File menu ends with Options in place of Office
+  Theme.
+- Print Preview is the backstage's Print page, not a view of its own;
+  its toolbar's choices are the page's settings.
+- F6 stops at a task pane, when one is shown, between the grid and the
+  status bar.
+- The dialogs are laid out as Excel's, with its labels, its order and
+  its access keys (Alt and the underlined letter), and are worked by the
+  keyboard throughout: Sort (levels in a list, with Add, Delete and Copy
+  Level, Move Up and Down, and Sort Options), Data Validation and Page
+  Setup (tab strips; Page Setup has spin boxes, combo boxes and the
+  Header and Footer dialogs), Paste Special (Excel's choices in two
+  columns), Name Manager with New Name and Edit Name, Row Height and
+  Column Width, Calculation Options (the limits are typed), Protect
+  Sheet, Protect Structure and Windows, Allow Users to Edit Ranges,
+  Create Table and Resize Table, Text Import, the sparkline dialogs and
+  Edit Chart. What Excel offers and zcel does not is shown disabled, as
+  Excel shows what is unavailable.
+- The table styles, the sparkline styles, the chart types and the chart
+  palettes are galleries the arrow keys move in and Space chooses from.
+- The conditional formatting rules are managed in a dialog laid out as
+  Excel's Conditional Formatting Rules Manager, in place of a panel at
+  the right: a list of the rules with Edit Rule, Delete Rule, Move Up
+  and Move Down for the selected one.
+- Sorting on a cell colour is chosen in the Sort dialog (Sort On, Cell
+  Color), and a level can be copied or moved.
+- Page Setup's first page number shows Auto when none is set.
+- The ribbon replaces the toolbar on every platform and the in-window
+  menu bar on Windows and Linux; macOS keeps its menu bar. Every command
+  of the menus is on a tab, in a control's menu, in the File menu, on a
+  context menu or a shortcut. Alt with a letter no longer opens a menu
+  of the menu bar. Setting `ZCEL_MENU_BAR` still draws the menu bar,
+  with its keys, above the ribbon.
+- The formula bar, the sheet tabs and the status bar are drawn to
+  Excel's sizes: the formula bar as three rounded boxes (the name box,
+  the Cancel, Enter and Insert Function buttons, the formula), the
+  active sheet tab white over a green underline with the tab scroll
+  buttons always at the left, and the zoom slider with 100% at its
+  middle.
+- In the dark theme, red text (errors, warnings in dialogs and the
+  status bar) is a little lighter, `#DE6D77`, so that it reads at 4.5
+  to 1 on the dark surfaces.
+- The grid has Excel's sizes. A column is counted in the widest digit of
+  the workbook's default font at its own size and a row is as tall as a
+  line of that font, so a new sheet has cells of 64 by 20 pixels (they
+  were about 70 by 24), a workbook in another default font has the rows
+  and columns Excel gives it, and a width or height from a file shows
+  at the pixels Excel shows it at. Text is drawn at its size in points
+  (11 points are 14.67 pixels, not 14) two pixels from the cell's edge,
+  in the workbook's default font, or in Calibri, Carlito or an Arial
+  when that font is not installed. The column headers are a row high and
+  the row headers as wide as the row numbers on screen need. The Row
+  Height and Column Width dialogs count in the workbook's font.
+- The selection is drawn as Excel draws it: a border around the whole
+  selected range, on and just outside its gridlines, a grey fill over
+  the selected cells but the active one, and the fill handle on the
+  border's corner, easier to take hold of than it looks. The headers of
+  selected rows and columns carry the selection's green on their edge.
+  Gridlines, header lines and the line of frozen panes are one device
+  pixel on any screen, and what was copied is outlined in dashes.
+- Scroll bars are 17 pixels wide beside the cells, no longer over them,
+  with a track, a rounded thumb and an arrow button at each end that
+  scrolls one row or column, and again and again while held, as in
+  Excel; holding the track pages until the thumb reaches the pointer.
+  The horizontal bar is in the sheet-tab bar, right of the tabs, as in
+  Excel, and the cells have its room back; a grip between the tabs and
+  the bar drags to give either more room. Panes side by side each have
+  their own bar there.
+- Filter buttons and the dropdown of a validation list are drawn as
+  Excel draws them, a light square with a grey arrow (a funnel when the
+  column is filtered), in the dark theme too, and a screen reader names
+  them as buttons. A note's mark is Excel's red corner triangle and a
+  comment's its purple flag; a note stays yellow with black text in the
+  dark theme. A spilled array has Excel's thin blue border with a soft
+  shadow, and the ranges of a formula being edited take Excel's seven
+  colours, tinted, with small squares on their corners.
+- A sheet whose file sets its own default column width (Excel for Mac
+  always does, Excel for Windows once Standard Width is set) shows its
+  columns at that width, and keeps it on save.
+- The window has a new look, drawn from the Fluent design tokens of
+  `docs/design.md`. The accent is Excel's green in place of the blue:
+  the selection's border and the fill handle are `#217346`, selected
+  cells are shaded grey over their own fills instead of tinted blue, and
+  ticked boxes are green. The bars, headers and sheet-tab bar take
+  Fluent's neutral greys, the toolbar is a lighter surface above them,
+  and menus, dropdowns and dialogs have Fluent's borders, corner radii
+  and shadows. Interface text is Segoe UI at 12 px on Windows (the
+  system's interface font on macOS; Selawik, Inter, Noto Sans, Cantarell
+  or DejaVu Sans on Linux, whichever is installed first), with the
+  status bar at 11 px and sheet tabs at 14 px. In the dark appearance
+  the sheet and the active sheet tab stay white with black text, as in
+  Excel's Black theme, where the cells used to darken with the window.
+  The sizes of rows, columns, bars and cell text are as they were.
+- On Windows and Linux zcel asks its questions (save before closing,
+  reload a changed file, the alert for invalid data and the rest) in a
+  box of its own inside the window instead of the system's. A screen
+  reader finds its buttons as buttons, and it takes the keyboard as it
+  appears: Tab, Shift+Tab and the arrows move between the buttons, Space
+  and Enter press the focused one, Escape answers Cancel. macOS keeps
+  its own alert.
+- The status bar's statistics picker shows its ticks in a column of
+  their own, as checked menu items.
+- Find and Replace read and write formulas in the formula language, as
+  the formula bar shows them (`SUMME(` and `1,5` in German), and find
+  error values in what cells show in it. The items of a list typed into
+  the data validation dialog are split by the language's list separator
+  (`Ja;Nej` in Swedish), as Excel shows them there; files keep commas.
+- Dates written year first (`2024-03-15`) in a CSV file are shown as
+  `3/15/2024`, as Excel shows them, instead of as written.
+- The Data Bars menu adds Excel's bar (automatic ends, the whole width,
+  a bordered gradient, red negative bars and an axis) rather than Excel
+  2007's. Bars from Excel 2007 files are drawn without an axis, as Excel
+  draws them, and a bar's automatic ends and direction are kept through a
+  save.
+- A filled column's formulas share one parsed formula: each copy keeps
+  only its place and its result, so a formula costs about 150 bytes
+  however long it is (400 to 1,900 bytes before), and a column of them
+  is one entry in the dependency index rather than one per reference per
+  cell. Files zcel saves write such columns as shared formulas, as Excel
+  does (unless the formula names a sheet, which Excel refuses there),
+  and a file's shared formulas load as one.
+- Filled formulas that use defined names, LET, LAMBDA, table references
+  (`[@Q1]` reading each copy's own row) or runs of sheets share one
+  parsed formula too, at about 320 bytes a formula rather than 420 to
+  650, and copies are calculated from the shared formula without making
+  their own. Copies across a row and over a block are saved as shared
+  formulas, as Excel writes a range filled right and down, and so are
+  copies using defined names; those naming a sheet or a table are still
+  written out in full, as Excel 365 refuses them as shared formulas.
+- CI fails when line coverage of `zcel_core` and `zcel_io` falls below
+  93% (93.73% when the threshold was set), and the coverage job moved to
+  the Windows runner. The release workflow runs a nightly dry run on
+  `main` when it has changed in the last day; it never publishes.
+
+### Removed
+
+- The toolbar and View > Toolbar. View > Collapse the Ribbon (Ctrl+F1)
+  is in its place in the menu bar.
+
 ### Fixed
 
 - Subtotal on long lists: 20,000 rows in 2,000 groups took 19 seconds
@@ -880,9 +1037,6 @@ ordinary code changes meet the optimised build before a tag.
   Excel's order, and Custom Filter… opens a Custom Autofilter dialog of
   Excel's shape: two conditions from Excel's twelve operators, And or
   Or, and its hint on wildcards.
-
-### Fixed
-
 - A colour filter sees a conditional format's fill and font colour, as
   Excel's does, and a filter by colour read from Excel's file names
   Excel's colour: zcel read the white behind it, and a font colour as
@@ -1033,163 +1187,11 @@ ordinary code changes meet the optimised build before a tag.
   its grand totals and its "Row Labels" and "Column Labels" headings are
   shown in place of Excel's defaults.
 
-### Changed
+### Security
 
-- The minimum supported Rust version is 1.89, up from 1.88, for
-  calamine 0.39. That release fixes crafted .xls, .xlsb and .ods files
-  that made calamine panic or allocate without bound when opened
-  (RUSTSEC-2026-0628).
-- With calamine 0.39, more formulas in .xls and .xlsb files come through
-  as formulas, such as an intersection in an .xlsb file
-  (`=SUM(A1:A2 C1:C2)`). A formula in an .xls file that calls a function
-  the format cannot name (one newer than it, such as `SEQUENCE`, or an
-  add-in's) still opens as the value the file saved for it, and the open
-  report says some formulas could not be read, where computing it would
-  show `#NAME?`.
-- File opens the backstage view where it opened a menu. Office Theme,
-  Formula Language and Page Breaks, which that menu's Options submenu
-  held, are in File > Options; the search box still lists them, and
-  Exit. On macOS the File menu ends with Options in place of Office
-  Theme.
-- Print Preview is the backstage's Print page, not a view of its own;
-  its toolbar's choices are the page's settings.
-- F6 stops at a task pane, when one is shown, between the grid and the
-  status bar.
-- The dialogs are laid out as Excel's, with its labels, its order and
-  its access keys (Alt and the underlined letter), and are worked by the
-  keyboard throughout: Sort (levels in a list, with Add, Delete and Copy
-  Level, Move Up and Down, and Sort Options), Data Validation and Page
-  Setup (tab strips; Page Setup has spin boxes, combo boxes and the
-  Header and Footer dialogs), Paste Special (Excel's choices in two
-  columns), Name Manager with New Name and Edit Name, Row Height and
-  Column Width, Calculation Options (the limits are typed), Protect
-  Sheet, Protect Structure and Windows, Allow Users to Edit Ranges,
-  Create Table and Resize Table, Text Import, the sparkline dialogs and
-  Edit Chart. What Excel offers and zcel does not is shown disabled, as
-  Excel shows what is unavailable.
-- The table styles, the sparkline styles, the chart types and the chart
-  palettes are galleries the arrow keys move in and Space chooses from.
-- The conditional formatting rules are managed in a dialog laid out as
-  Excel's Conditional Formatting Rules Manager, in place of a panel at
-  the right: a list of the rules with Edit Rule, Delete Rule, Move Up
-  and Move Down for the selected one.
-- Sorting on a cell colour is chosen in the Sort dialog (Sort On, Cell
-  Color), and a level can be copied or moved.
-- Page Setup's first page number shows Auto when none is set.
-- The ribbon replaces the toolbar on every platform and the in-window
-  menu bar on Windows and Linux; macOS keeps its menu bar. Every command
-  of the menus is on a tab, in a control's menu, in the File menu, on a
-  context menu or a shortcut. Alt with a letter no longer opens a menu
-  of the menu bar. Setting `ZCEL_MENU_BAR` still draws the menu bar,
-  with its keys, above the ribbon.
-
-### Removed
-
-- The toolbar and View > Toolbar. View > Collapse the Ribbon (Ctrl+F1)
-  is in its place in the menu bar.
-
-### Changed
-
-- The formula bar, the sheet tabs and the status bar are drawn to
-  Excel's sizes: the formula bar as three rounded boxes (the name box,
-  the Cancel, Enter and Insert Function buttons, the formula), the
-  active sheet tab white over a green underline with the tab scroll
-  buttons always at the left, and the zoom slider with 100% at its
-  middle.
-- In the dark theme, red text (errors, warnings in dialogs and the
-  status bar) is a little lighter, `#DE6D77`, so that it reads at 4.5
-  to 1 on the dark surfaces.
-- The grid has Excel's sizes. A column is counted in the widest digit of
-  the workbook's default font at its own size and a row is as tall as a
-  line of that font, so a new sheet has cells of 64 by 20 pixels (they
-  were about 70 by 24), a workbook in another default font has the rows
-  and columns Excel gives it, and a width or height from a file shows
-  at the pixels Excel shows it at. Text is drawn at its size in points
-  (11 points are 14.67 pixels, not 14) two pixels from the cell's edge,
-  in the workbook's default font, or in Calibri, Carlito or an Arial
-  when that font is not installed. The column headers are a row high and
-  the row headers as wide as the row numbers on screen need. The Row
-  Height and Column Width dialogs count in the workbook's font.
-- The selection is drawn as Excel draws it: a border around the whole
-  selected range, on and just outside its gridlines, a grey fill over
-  the selected cells but the active one, and the fill handle on the
-  border's corner, easier to take hold of than it looks. The headers of
-  selected rows and columns carry the selection's green on their edge.
-  Gridlines, header lines and the line of frozen panes are one device
-  pixel on any screen, and what was copied is outlined in dashes.
-- Scroll bars are 17 pixels wide beside the cells, no longer over them,
-  with a track, a rounded thumb and an arrow button at each end that
-  scrolls one row or column, and again and again while held, as in
-  Excel; holding the track pages until the thumb reaches the pointer.
-  The horizontal bar is in the sheet-tab bar, right of the tabs, as in
-  Excel, and the cells have its room back; a grip between the tabs and
-  the bar drags to give either more room. Panes side by side each have
-  their own bar there.
-- Filter buttons and the dropdown of a validation list are drawn as
-  Excel draws them, a light square with a grey arrow (a funnel when the
-  column is filtered), in the dark theme too, and a screen reader names
-  them as buttons. A note's mark is Excel's red corner triangle and a
-  comment's its purple flag; a note stays yellow with black text in the
-  dark theme. A spilled array has Excel's thin blue border with a soft
-  shadow, and the ranges of a formula being edited take Excel's seven
-  colours, tinted, with small squares on their corners.
-- A sheet whose file sets its own default column width (Excel for Mac
-  always does, Excel for Windows once Standard Width is set) shows its
-  columns at that width, and keeps it on save.
-- The window has a new look, drawn from the Fluent design tokens of
-  `docs/design.md`. The accent is Excel's green in place of the blue:
-  the selection's border and the fill handle are `#217346`, selected
-  cells are shaded grey over their own fills instead of tinted blue, and
-  ticked boxes are green. The bars, headers and sheet-tab bar take
-  Fluent's neutral greys, the toolbar is a lighter surface above them,
-  and menus, dropdowns and dialogs have Fluent's borders, corner radii
-  and shadows. Interface text is Segoe UI at 12 px on Windows (the
-  system's interface font on macOS; Selawik, Inter, Noto Sans, Cantarell
-  or DejaVu Sans on Linux, whichever is installed first), with the
-  status bar at 11 px and sheet tabs at 14 px. In the dark appearance
-  the sheet and the active sheet tab stay white with black text, as in
-  Excel's Black theme, where the cells used to darken with the window.
-  The sizes of rows, columns, bars and cell text are as they were.
-- On Windows and Linux zcel asks its questions (save before closing,
-  reload a changed file, the alert for invalid data and the rest) in a
-  box of its own inside the window instead of the system's. A screen
-  reader finds its buttons as buttons, and it takes the keyboard as it
-  appears: Tab, Shift+Tab and the arrows move between the buttons, Space
-  and Enter press the focused one, Escape answers Cancel. macOS keeps
-  its own alert.
-- The status bar's statistics picker shows its ticks in a column of
-  their own, as checked menu items.
-- Find and Replace read and write formulas in the formula language, as
-  the formula bar shows them (`SUMME(` and `1,5` in German), and find
-  error values in what cells show in it. The items of a list typed into
-  the data validation dialog are split by the language's list separator
-  (`Ja;Nej` in Swedish), as Excel shows them there; files keep commas.
-- Dates written year first (`2024-03-15`) in a CSV file are shown as
-  `3/15/2024`, as Excel shows them, instead of as written.
-- The Data Bars menu adds Excel's bar (automatic ends, the whole width,
-  a bordered gradient, red negative bars and an axis) rather than Excel
-  2007's. Bars from Excel 2007 files are drawn without an axis, as Excel
-  draws them, and a bar's automatic ends and direction are kept through a
-  save.
-- A filled column's formulas share one parsed formula: each copy keeps
-  only its place and its result, so a formula costs about 150 bytes
-  however long it is (400 to 1,900 bytes before), and a column of them
-  is one entry in the dependency index rather than one per reference per
-  cell. Files zcel saves write such columns as shared formulas, as Excel
-  does (unless the formula names a sheet, which Excel refuses there),
-  and a file's shared formulas load as one.
-- Filled formulas that use defined names, LET, LAMBDA, table references
-  (`[@Q1]` reading each copy's own row) or runs of sheets share one
-  parsed formula too, at about 320 bytes a formula rather than 420 to
-  650, and copies are calculated from the shared formula without making
-  their own. Copies across a row and over a block are saved as shared
-  formulas, as Excel writes a range filled right and down, and so are
-  copies using defined names; those naming a sheet or a table are still
-  written out in full, as Excel 365 refuses them as shared formulas.
-- CI fails when line coverage of `zcel_core` and `zcel_io` falls below
-  93% (93.73% when the threshold was set), and the coverage job moved to
-  the Windows runner. The release workflow runs a nightly dry run on
-  `main` when it has changed in the last day; it never publishes.
+- Crafted .xls, .xlsb and .ods files could make zcel panic, or
+  allocate memory without bound, when opened: calamine, which reads
+  those formats, is updated to 0.39 (RUSTSEC-2026-0628).
 
 ## [0.1.0] - 2026-11-14
 
@@ -1475,6 +1477,7 @@ The first release candidate: everything to date.
 - A resaved workbook with a table header reference opens in Excel without
   repair.
 
-[Unreleased]: https://git.ragtux.com/zcel-org/zcel/compare/v0.1.0...HEAD
-[0.1.0]: https://git.ragtux.com/zcel-org/zcel/compare/v0.1.0-rc.1...v0.1.0
-[0.1.0-rc.1]: https://git.ragtux.com/zcel-org/zcel/src/tag/v0.1.0-rc.1
+[Unreleased]: https://github.com/RAGTUX-COM/ZCEL/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/RAGTUX-COM/ZCEL/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/RAGTUX-COM/ZCEL/compare/v0.1.0-rc.1...v0.1.0
+[0.1.0-rc.1]: https://github.com/RAGTUX-COM/ZCEL/releases/tag/v0.1.0-rc.1
