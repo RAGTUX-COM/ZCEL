@@ -47,10 +47,12 @@ enum Drag {
     },
     /// Dragging a scrollbar's thumb: `bar` as it was when the drag began
     /// (so the thumb keeps still under the pointer while the sheet's extent
-    /// changes), `track` where the track starts on screen and how long it
-    /// is, and `grab` how far into the thumb the pointer took hold.
+    /// changes), in `pane`, `track` where the track starts on screen and
+    /// how long it is, and `grab` how far into the thumb the pointer took
+    /// hold.
     Scroll {
         axis: Axis,
+        pane: zcel_core::PaneId,
         bar: ScrollBar,
         track: (f32, f32),
         grab: f32,
@@ -83,6 +85,8 @@ enum Drag {
     TabSplit,
     /// Dragging the edge of the task pane docked at the right.
     Dock,
+    /// Dragging the zoom slider in the status bar.
+    Zoom,
     /// Holding a scroll bar's arrow button down, or its lane: scrolling
     /// `by` lines along `axis` again and again. For the lane, `lane` is
     /// where it starts and how long it is, and where the pointer is in
@@ -475,6 +479,54 @@ const THUMB_MIN: f32 = 24.;
 /// left between the arrow buttons at its ends.
 fn scroll_lane(track: (f32, f32)) -> (f32, f32) {
     (track.0 + SCROLL_BAR, (track.1 - 2. * SCROLL_BAR).max(0.))
+}
+
+/// While a drag lasts, takes every move of the pointer in the window,
+/// whatever is under it, to `moved`, and ends the drag when the button is
+/// let go: for a thumb or a slider, thin things the pointer soon strays
+/// off, and must not then work whatever it strays onto.
+pub(crate) fn pointer_capture<F>(cx: &mut Context<Workbook>, moved: F) -> impl IntoElement + use<F>
+where
+    F: Fn(&mut Workbook, gpui::Point<gpui::Pixels>, &mut Context<Workbook>) + 'static,
+{
+    let workbook = cx.entity().downgrade();
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, (), window, _| {
+            let moving = workbook.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase != gpui::DispatchPhase::Capture {
+                    return;
+                }
+                moving
+                    .update(cx, |wb, cx| {
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            moved(wb, event.position, cx);
+                        } else {
+                            // Let go outside the window.
+                            wb.end_drag((false, false), cx);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+            });
+            let ending = workbook.clone();
+            window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture && event.button == MouseButton::Left {
+                    ending
+                        .update(cx, |wb, cx| {
+                            wb.end_drag((false, false), cx);
+                            cx.notify();
+                        })
+                        .ok();
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size(px(1.))
 }
 
 /// How long a scroll bar's button or lane is held before it scrolls
@@ -1382,21 +1434,6 @@ impl Workbook {
         if self.drag_drawing(event.position, event.modifiers.shift, cx) {
             return;
         }
-        if let Drag::Scroll {
-            axis,
-            bar,
-            track,
-            grab,
-        } = self.drag
-        {
-            let pointer = match axis {
-                Axis::Rows => f32::from(event.position.y),
-                Axis::Cols => f32::from(event.position.x),
-            };
-            let line = bar.line_at(track.1, THUMB_MIN, pointer - track.0 - grab);
-            self.update(cx, |s| s.scroll_to(axis, line));
-            return;
-        }
         if let Drag::Resize {
             line,
             start,
@@ -1415,6 +1452,29 @@ impl Workbook {
                 }
             }
             cx.notify();
+        }
+    }
+
+    /// Scrolls so the dragged thumb sits under the pointer at `position`,
+    /// wherever in the window that is.
+    fn drag_scroll(&mut self, position: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let Drag::Scroll {
+            axis,
+            bar,
+            track,
+            grab,
+            ..
+        } = self.drag
+        else {
+            return;
+        };
+        let pointer = match axis {
+            Axis::Rows => f32::from(position.y),
+            Axis::Cols => f32::from(position.x),
+        };
+        let line = bar.line_at(track.1, THUMB_MIN, pointer - track.0 - grab);
+        if line != self.state.scroll_bar(axis).origin {
+            self.update(cx, |s| s.scroll_to(axis, line));
         }
     }
 
@@ -2370,10 +2430,9 @@ impl Workbook {
         track: (f32, f32),
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let bar = self.state.scroll_bar(axis);
+        let (bar, dragging) = self.shown_scroll_bar(axis);
         let lane_track = scroll_lane(track);
         let (offset, len) = bar.thumb(lane_track.1, THUMB_MIN);
-        let dragging = matches!(self.drag, Drag::Scroll { axis: a, .. } if a == axis);
         let inset = (SCROLL_BAR - SCROLL_THUMB) / 2.;
         let down = axis == Axis::Rows;
         let thumb = div()
@@ -2392,6 +2451,7 @@ impl Workbook {
                     };
                     this.drag = Drag::Scroll {
                         axis,
+                        pane: this.state.entered_pane(),
                         bar,
                         track: lane_track,
                         grab: pointer - lane_track.0 - offset,
@@ -2441,7 +2501,14 @@ impl Workbook {
                 }),
             )
             .child(groove)
-            .child(thumb);
+            .child(thumb)
+            // The thumb follows the pointer off the bar, which is too thin
+            // to stay on, as Excel's does.
+            .when(dragging, |d| {
+                d.child(pointer_capture(cx, |this, position, cx| {
+                    this.drag_scroll(position, cx);
+                }))
+            });
         let lane = if down {
             lane.w(px(SCROLL_BAR)).h(px(lane_track.1))
         } else {
@@ -2477,6 +2544,31 @@ impl Workbook {
             el.flex_col().w(px(SCROLL_BAR)).h(px(track.1))
         } else {
             el.h(px(SCROLL_BAR)).w(px(track.1))
+        }
+    }
+
+    /// The scroll bar along `axis` as the pane entered shows it, and
+    /// whether its thumb is being dragged. While it is, the bar keeps the
+    /// reach it had when the drag began, which the drag maps the pointer
+    /// by: otherwise it would grow as the view went past the used range,
+    /// and the thumb would shrink away from under the pointer.
+    fn shown_scroll_bar(&self, axis: Axis) -> (ScrollBar, bool) {
+        let live = self.state.scroll_bar(axis);
+        let pane = self.state.entered_pane();
+        match self.drag {
+            Drag::Scroll {
+                axis: a,
+                pane: p,
+                bar,
+                ..
+            } if a == axis && p == pane => (
+                ScrollBar {
+                    origin: live.origin,
+                    ..bar
+                },
+                true,
+            ),
+            _ => (live, false),
         }
     }
 
@@ -4220,6 +4312,67 @@ mod split_click_tests {
                 "{pane:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod scroll_drag_tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, point};
+
+    /// The vertical thumb pressed and dragged down past the bottom of the
+    /// window, over the zoom slider in the status bar: the sheet scrolls
+    /// as far as the bar reached when the drag began, the thumb stays at
+    /// the end of its lane under the pointer, the zoom stays as it was,
+    /// and letting go there ends the drag.
+    #[gpui::test]
+    fn a_thumb_dragged_off_its_bar_scrolls_and_does_not_zoom(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        let (press, over_slider, lane) = wb.update_in(vcx, |wb, window, _| {
+            let x = wb.sheet_width(window) - SCROLL_BAR / 2.;
+            let (_, header_h) = wb.header_size();
+            let len = header_h + wb.state.viewport_height();
+            let lane = scroll_lane((wb.grid_top(), len));
+            let slider = wb.zoom_track_left.expect("the zoom slider is drawn");
+            let bottom = f32::from(window.viewport_size().height) - 4.;
+            (
+                point(px(x), px(lane.0 + 4.)),
+                point(px(slider + 4.), px(bottom)),
+                lane,
+            )
+        });
+        assert!(over_slider.y > px(lane.0 + lane.1), "below the lane");
+        vcx.simulate_mouse_down(press, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+        let held = match wb.read_with(vcx, |wb, _| wb.drag) {
+            Drag::Scroll { bar, .. } => bar,
+            drag => panic!("the press took hold of the thumb: {drag:?}"),
+        };
+        vcx.simulate_mouse_move(over_slider, Some(MouseButton::Left), Modifiers::none());
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.zoom(), 1., "the slider was not dragged");
+            assert_eq!(wb.state.origin().row, held.end - held.visible);
+            let (bar, dragging) = wb.shown_scroll_bar(Axis::Rows);
+            assert!(dragging);
+            let (offset, len) = bar.thumb(lane.1, THUMB_MIN);
+            assert_eq!(offset + len, lane.1, "the thumb is at the lane's end");
+        });
+        // Back up over the cells, off the bar to the left: still dragged.
+        vcx.simulate_mouse_move(
+            point(px(40.), px(lane.0 + 4.)),
+            Some(MouseButton::Left),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.state.origin().row), 0);
+        vcx.simulate_mouse_up(over_slider, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.drag, Drag::None);
+            assert_eq!(wb.state.zoom(), 1.);
+        });
     }
 }
 

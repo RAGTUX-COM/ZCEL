@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 use gpui::accesskit::Role;
 use gpui::{
-    Action, Context, Div, KeyBinding, MenuItem, MouseButton, MouseDownEvent, MouseMoveEvent,
-    SharedString, Stateful, Window, actions, div, prelude::*, px,
+    Action, Context, Div, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
+    Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::format_general;
 
@@ -21,7 +21,7 @@ use super::a11y_shell::{Access, Press};
 use super::chrome::{BarButton, Look, icon};
 use super::shell_keys::Control;
 use super::tokens::{self, TokenStyle};
-use super::{CONTEXT, Workbook, colors, dialog, document, primary};
+use super::{CONTEXT, Drag, Workbook, colors, dialog, document, primary};
 use crate::state::{MAX_ZOOM, MIN_ZOOM};
 
 actions!(zcel, [ZoomIn, ZoomOut, ZoomActual]);
@@ -426,14 +426,17 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
+                    this.drag = Drag::Zoom;
                     set_from_x(this, f32::from(event.position.x), cx);
                 }),
             )
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                if event.pressed_button == Some(MouseButton::Left) {
-                    set_from_x(this, f32::from(event.position.x), cx);
-                }
-            }))
+            // Only a drag begun on the slider moves it: a scroll bar's
+            // thumb dragged down over it must not zoom.
+            .when(self.drag == Drag::Zoom, |d| {
+                d.child(super::pointer_capture(cx, move |this, position, cx| {
+                    set_from_x(this, f32::from(position.x), cx);
+                }))
+            })
     }
 
     /// The zoom as a percentage: a button that goes back to 100%.
