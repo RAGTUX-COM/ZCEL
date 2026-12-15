@@ -1,0 +1,48 @@
+name: Push to GitHub
+
+# Forgejo is where zcel is built and released; github.com/RAGTUX-COM/ZCEL is
+# its public home. This job copies main and the tags there after each push.
+#
+# It is an ordinary push, not a mirror: it never forces and never deletes.
+# A Forgejo push mirror runs `git push --force --mirror`, which deletes
+# branches that exist only on GitHub (Dependabot's pull requests) and
+# overwrites anything merged there. Here, if GitHub's main has commits that
+# Forgejo's lacks, the push is refused and the job fails: bring those commits
+# into Forgejo's main first, then push again or rerun the job.
+#
+# It signs in with ZCEL_GITHUB_TOKEN, a fine-grained personal access token
+# with Contents read and write on RAGTUX-COM/ZCEL and nothing else (the
+# organization has deploy keys turned off). It expires: when the job starts
+# failing with an authentication error, make a new one and replace the secret
+# in this repository's Settings > Actions > Secrets. Forgejo reserves secret
+# names that start with GITHUB_, hence the name.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Push main and the tags
+        env:
+          TOKEN: ${{ secrets.ZCEL_GITHUB_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$TOKEN" ]; then
+            echo "::error::The ZCEL_GITHUB_TOKEN secret is not set; see the top of this file."
+            exit 1
+          fi
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          remote=https://github.com/RAGTUX-COM/ZCEL.git
+          git fetch --tags origin
+          push() { git -c "http.https://github.com/.extraheader=Authorization: Basic $auth" push "$remote" "$@"; }
+          push refs/remotes/origin/main:refs/heads/main
+          push --tags

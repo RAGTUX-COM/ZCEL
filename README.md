@@ -22,7 +22,7 @@ try to do.
 
 ## Documentation
 
-- [Supported functions](docs/functions.md): the 472 worksheet functions
+- [Supported functions](docs/functions.md): the 514 worksheet functions
   zcel evaluates, with their arguments.
 - [Keyboard shortcuts](docs/shortcuts.md), with the macOS differences.
 - [Known limitations](docs/limitations.md): what zcel does not do yet or
@@ -102,14 +102,20 @@ be added to a NixOS configuration with `pkgs.callPackage`.
 
 Pushing a tag `vX.Y.Z` runs the [Release workflow](.forgejo/workflows/release.yml):
 it checks the tag matches the workspace version, builds a universal macOS
-`zcel.app` (zip and dmg), a Linux x86_64 AppImage and tarball, and a
-Windows x86_64 zip and installer,
+`zcel.app` (zip and dmg), a Linux x86_64 AppImage and tarball, a Linux
+arm64 tarball, and Windows x86_64 and arm64 zips and installers,
 and publishes a Forgejo release with a `SHA256SUMS` file and that version's
 [CHANGELOG.md](CHANGELOG.md) section as its notes. Running the workflow by
 hand builds the same artefacts without publishing. `just archive` packs the
 Linux or Windows archive locally, and `just notes 0.2.0` prints the notes a
 release will carry. The versioning policy and the steps to cut a release are
 in the changelog.
+
+GitHub is zcel's public home. The [Push to GitHub workflow](.forgejo/workflows/github.yml)
+copies `main` and the tags there after every push to Forgejo, without ever
+forcing or deleting a branch. Copy each published release to GitHub by hand,
+with the same files and notes:
+`gh release create vX.Y.Z -R RAGTUX-COM/ZCEL --verify-tag --title "zcel X.Y.Z" --notes-file <(just notes X.Y.Z) <files>`.
 
 ## Testing against Excel
 
