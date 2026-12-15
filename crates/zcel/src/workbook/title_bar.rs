@@ -25,10 +25,10 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::accesskit::Role;
 use gpui::{
-    AnyElement, Bounds, Context, CursorStyle, Decorations, Div, Image, ImageFormat, MouseButton,
-    MouseDownEvent, PathBuilder, Pixels, ResizeEdge, SharedString, Stateful, TitlebarOptions,
-    Window, WindowButton, WindowControlArea, WindowDecorations, WindowOptions, canvas, div, img,
-    point, prelude::*, px, size,
+    AnyElement, Bounds, Context, Corners, CursorStyle, Decorations, Div, Image, ImageFormat,
+    MouseButton, MouseDownEvent, PathBuilder, Pixels, ResizeEdge, SharedString, Stateful,
+    TitlebarOptions, Window, WindowButton, WindowControlArea, WindowDecorations, WindowOptions,
+    canvas, div, img, point, prelude::*, px, size,
 };
 
 use super::a11y_shell::{Access, Press, on_press};
@@ -95,6 +95,57 @@ pub(super) fn window_options(options: &mut WindowOptions) {
     } else {
         WindowDecorations::Server
     });
+}
+
+/// Picks out the window's corners a part reaches from those that are
+/// rounded (`Workbook::window_corners`): `corners.top().right()` is the
+/// top-right one alone.
+pub(super) trait CornerSides: Sized {
+    fn top(self) -> Self;
+    fn bottom(self) -> Self;
+    fn left(self) -> Self;
+    fn right(self) -> Self;
+}
+
+impl CornerSides for Corners<bool> {
+    fn top(self) -> Self {
+        Self {
+            bottom_left: false,
+            bottom_right: false,
+            ..self
+        }
+    }
+    fn bottom(self) -> Self {
+        Self {
+            top_left: false,
+            top_right: false,
+            ..self
+        }
+    }
+    fn left(self) -> Self {
+        Self {
+            top_right: false,
+            bottom_right: false,
+            ..self
+        }
+    }
+    fn right(self) -> Self {
+        Self {
+            top_left: false,
+            bottom_left: false,
+            ..self
+        }
+    }
+}
+
+/// All four corners, or none.
+fn all_corners(all: bool) -> Corners<bool> {
+    Corners {
+        top_left: all,
+        top_right: all,
+        bottom_right: all,
+        bottom_left: all,
+    }
 }
 
 /// Who draws the window's title bar.
@@ -316,6 +367,9 @@ pub(super) struct TitleBarUi {
     /// A press on the bar that becomes a move of the window if the
     /// pointer moves (macOS and Linux; on Windows the system moves it).
     moving: bool,
+    /// The window's corners are rounded, as of the last frame: zcel
+    /// draws its frame and it is free (`Workbook::frames_window`).
+    rounded: bool,
 }
 
 impl Default for TitleBarUi {
@@ -326,6 +380,7 @@ impl Default for TitleBarUi {
             chrome: Chrome::at_first(system),
             activation: None,
             moving: false,
+            rounded: false,
         }
     }
 }
@@ -341,10 +396,39 @@ impl Workbook {
     /// on the window's activation, which the bar shows.
     pub(super) fn settle_title_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.title_bar.chrome = Chrome::of(window, self.title_bar.system);
+        let rounded = self.frames_window(window);
+        if rounded != self.title_bar.rounded {
+            self.title_bar.rounded = rounded;
+            // The compositor's blur, where there is one, follows them.
+            let r = px(if rounded { tokens::RADIUS_XLARGE } else { 0. });
+            window.set_client_corner_radii(Corners::all(r));
+        }
         if self.title_bar.activation.is_none() {
             self.title_bar.activation =
                 Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
         }
+    }
+
+    /// Whether zcel draws the window's frame (Linux, client-side
+    /// decorations) and the window is free: not tiled, maximized or
+    /// full screen. Its edges resize it then, and its corners are
+    /// rounded.
+    fn frames_window(&self, window: &Window) -> bool {
+        matches!(window.window_decorations(),
+            Decorations::Client { tiling } if !tiling.is_tiled())
+            && self.title_bar.chrome == Chrome::Own
+            && cfg!(not(any(target_os = "windows", target_os = "macos")))
+            && !window.is_maximized()
+            && !window.is_fullscreen()
+    }
+
+    /// The window's corners that are rounded: all four where zcel draws
+    /// its frame and the window is free, else none. The window is not
+    /// inset, so a part that lies in a corner is rounded there itself
+    /// (`TokenStyle::radius_window`), and the corner beyond it is left
+    /// clear. A rounded element does not clip what it holds.
+    pub(super) fn window_corners(&self) -> Corners<bool> {
+        all_corners(self.title_bar.rounded)
     }
 
     /// The file's name and what the bar says of its state.
@@ -480,6 +564,7 @@ impl Workbook {
         &self,
         button: WindowButton,
         active: bool,
+        corners: Corners<bool>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -512,6 +597,9 @@ impl Workbook {
             .items_center()
             .justify_center()
             .occlude()
+            // At an end of the bar the button lies in the window's
+            // corner: its hover is rounded with it.
+            .radius_window(corners)
             .text_color(if active {
                 colors::fg1()
             } else {
@@ -554,13 +642,29 @@ impl Workbook {
         let title = SharedString::from(self.title_text());
         // Where the dragging part starts: past the buttons on the left.
         let lead = left.len() as f32 * CAPTION;
+        // The outermost button on each side lies in the window's corner.
+        let corners = self.window_corners().top();
+        let no_corners = all_corners(false);
+        let last = right.len().saturating_sub(1);
         let left_buttons: Vec<_> = left
             .into_iter()
-            .map(|b| self.caption_button(b, active, window, cx))
+            .enumerate()
+            .map(|(i, b)| {
+                let at = if i == 0 { corners.left() } else { no_corners };
+                self.caption_button(b, active, at, window, cx)
+            })
             .collect();
         let right_buttons: Vec<_> = right
             .into_iter()
-            .map(|b| self.caption_button(b, active, window, cx))
+            .enumerate()
+            .map(|(i, b)| {
+                let at = if i == last {
+                    corners.right()
+                } else {
+                    no_corners
+                };
+                self.caption_button(b, active, at, window, cx)
+            })
             .collect();
 
         let quick = div()
@@ -636,6 +740,7 @@ impl Workbook {
                 .bg(colors::bg4())
                 .border_t_1()
                 .border_color(colors::window_edge())
+                .radius_window(corners)
                 .type_body()
                 .children(left_buttons)
                 .child(drag)
@@ -723,17 +828,8 @@ impl Workbook {
     /// Where zcel draws the window's frame itself (Linux, client-side
     /// decorations), the edges that resize it, over everything else.
     pub(super) fn window_edges(&self, window: &Window) -> Option<AnyElement> {
-        if let Decorations::Client { tiling } = window.window_decorations()
-            && self.title_bar.chrome == Chrome::Own
-            && cfg!(not(any(target_os = "windows", target_os = "macos")))
-            && !tiling.is_tiled()
-            && !window.is_maximized()
-            && !window.is_fullscreen()
-        {
-            Some(resize_edges().into_any_element())
-        } else {
-            None
-        }
+        self.frames_window(window)
+            .then(|| resize_edges().into_any_element())
     }
 }
 
@@ -879,6 +975,25 @@ mod tests {
         assert_eq!(lay.search, Some(((1280. - 342.) / 2., 342.)));
         assert_eq!((TITLE_BAR_H, CAPTION, QUICK_BUTTON), (48., 48., 29.));
         assert_eq!((SEARCH_W, SEARCH_H, SEARCH_TOP), (342., 32., 8.));
+    }
+
+    #[test]
+    fn a_part_is_rounded_only_in_the_corners_it_reaches() {
+        let all = all_corners(true);
+        let only = |tl, tr, br, bl| Corners {
+            top_left: tl,
+            top_right: tr,
+            bottom_right: br,
+            bottom_left: bl,
+        };
+        // The title bar, the outermost caption buttons, the status bar.
+        assert_eq!(all.top(), only(true, true, false, false));
+        assert_eq!(all.top().left(), only(true, false, false, false));
+        assert_eq!(all.top().right(), only(false, true, false, false));
+        assert_eq!(all.bottom(), only(false, false, true, true));
+        assert_eq!(all.bottom().left(), only(false, false, false, true));
+        // A square window rounds nothing.
+        assert_eq!(all_corners(false).top().right(), all_corners(false));
     }
 
     #[test]

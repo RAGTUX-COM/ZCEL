@@ -338,6 +338,8 @@ ordinary code changes meet the optimised build before a tag.
   title bar where the compositor insists on it. `ZCEL_SYSTEM_TITLE_BAR`
   in the environment gives the system's title bar back, with the search
   box at the right end of the ribbon's tabs.
+- On Linux, where zcel draws the window's frame, the window has rounded
+  corners (8 px) while it is not tiled, maximized or full screen.
 - Search (Alt+Q, on macOS Cmd+Ctrl+U) finds a command by its name:
   type a few letters in the title bar's box, choose among the matches
   with the arrow keys, and Enter runs it. Each match shows the ribbon

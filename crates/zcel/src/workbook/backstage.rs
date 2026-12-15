@@ -32,6 +32,7 @@ use super::chrome::icon;
 use super::dialog::{self, Extra};
 use super::dialog_keys::Kind;
 use super::text_input::TextTarget;
+use super::title_bar::CornerSides;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, CloseWindow, Confirm, NewWindow, Open, Quit, Save, SaveAs, Workbook, colors};
 
@@ -662,6 +663,7 @@ impl Workbook {
             .flex_col()
             .justify_between()
             .bg(nav_bg())
+            .radius_window(self.window_corners().bottom().left())
             .child(div().flex().flex_col().child(back_el).child(top))
             .child(foot)
     }
@@ -696,6 +698,7 @@ impl Workbook {
             .min_w_0()
             .h_full()
             .bg(colors::bg3())
+            .radius_window(self.window_corners().bottom().right())
             .when(page != Item::Print, |d| {
                 d.overflow_y_scroll().track_scroll(&self.backstage.scroll)
             })
@@ -719,6 +722,7 @@ impl Workbook {
             .flex()
             .occlude()
             .bg(colors::bg3())
+            .radius_window(self.window_corners().bottom())
             .text_color(colors::fg1())
             .type_body()
             .child(nav)

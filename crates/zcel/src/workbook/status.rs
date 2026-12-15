@@ -20,6 +20,7 @@ use zcel_core::format_general;
 use super::a11y_shell::{Access, Press};
 use super::chrome::{BarButton, Look, icon};
 use super::shell_keys::Control;
+use super::title_bar::CornerSides;
 use super::tokens::{self, TokenStyle};
 use super::{CONTEXT, Drag, Workbook, colors, dialog, document, primary};
 use crate::state::{MAX_ZOOM, MIN_ZOOM};
@@ -467,6 +468,7 @@ impl Workbook {
             .bg(colors::bg3())
             .border_t_1()
             .border_color(colors::status_top())
+            .radius_window(self.window_corners().bottom())
             .type_caption()
             .text_color(colors::fg1())
             .child(
