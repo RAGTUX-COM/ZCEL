@@ -1566,7 +1566,13 @@ mod tests {
             wb.state.select(at("A6"), true);
         });
         let keys = vcx.update(|window, cx| window.keystroke_text_for(&PivotGroup, cx));
-        assert_eq!(keys, "alt-shift-right", "the keys the menus name for Group");
+        // GPUI spells the keys as the platform does: symbols on macOS.
+        let wanted = if cfg!(target_os = "macos") {
+            "\u{2325}\u{21e7}\u{2192}"
+        } else {
+            "alt-shift-right"
+        };
+        assert_eq!(keys, wanted, "the keys the menus name for Group");
         vcx.simulate_keystrokes("alt-shift-right");
         assert_eq!(fields(vcx), 4);
         wb.update(vcx, |wb, _| wb.state.select(at("A5"), false));

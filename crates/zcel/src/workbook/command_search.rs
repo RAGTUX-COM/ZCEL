@@ -521,13 +521,18 @@ impl Workbook {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Entity, Menu, MenuItem, TestAppContext, VisualTestContext};
-    use zcel_core::{Book, CellRef};
+    use gpui::{Menu, MenuItem};
 
     use super::*;
-    use crate::workbook::a11y_shell::seen;
     use crate::workbook::menu::owned_menus;
-    use crate::workbook::{Copy, Find, Paste, Save, SaveAs, key_bindings, menus};
+    use crate::workbook::{Copy, Find, Paste, Save, SaveAs, menus};
+    // Only the tests that are off on macOS, and their helpers, use these.
+    #[cfg(not(target_os = "macos"))]
+    use {
+        crate::workbook::{a11y_shell::seen, key_bindings},
+        gpui::{Entity, TestAppContext, VisualTestContext},
+        zcel_core::{Book, CellRef},
+    };
 
     fn bar() -> Vec<OwnedMenu> {
         owned_menus(vec![
@@ -645,6 +650,7 @@ mod tests {
     }
 
     /// A workbook in a headless window, its grid with the keyboard.
+    #[cfg(not(target_os = "macos"))]
     fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
         cx.update(|cx| cx.bind_keys(key_bindings()));
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
@@ -656,6 +662,7 @@ mod tests {
         (wb, vcx)
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn find(name: &str) -> Access {
         seen::last_frame()
             .into_iter()
@@ -663,6 +670,7 @@ mod tests {
             .unwrap_or_else(|| panic!("nothing named {name:?}"))
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn options() -> Vec<Access> {
         seen::last_frame_but_previews()
             .into_iter()

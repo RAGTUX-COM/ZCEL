@@ -952,7 +952,7 @@ mod tests {
         assert_eq!(dialog(&wb, vcx), "none");
         assert_eq!(input(&wb, vcx, "A1"), "=AVERAGE(A2:A3,8)");
         // One step of undo.
-        press(vcx, "ctrl-z");
+        press(vcx, crate::workbook::primary("z"));
         assert_eq!(input(&wb, vcx, "A1"), "");
     }
 

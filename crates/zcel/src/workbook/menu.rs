@@ -622,6 +622,8 @@ pub(super) mod shown_in_tests {
         SHOWN.with(Cell::get)
     }
 
+    // Only tests that are off on macOS set it.
+    #[cfg(not(target_os = "macos"))]
     pub fn set(shown: bool) {
         SHOWN.with(|s| s.set(shown));
     }
