@@ -1224,6 +1224,34 @@ fn calamine_formulas(
     Some(out)
 }
 
+/// Whether calamine wrote the formula `src` with its `User(NAME, ...)`
+/// notation, which it uses in .xls files for a function the format names
+/// only indirectly: one newer than the format (`SEQUENCE`, `FILTER`) or an
+/// add-in's. zcel cannot evaluate that, and computing it would show
+/// `#NAME?`, so such a cell is left with the value the file saved for it,
+/// as when calamine could not decode these formulas at all.
+fn names_user_function(src: &str) -> bool {
+    // Outside strings and quoted sheet names, where `User(` is only text.
+    let mut quote: Option<char> = None;
+    let mut prev: Option<char> = None;
+    for (i, ch) in src.char_indices() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None => {
+                let starts_name =
+                    !prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == '.');
+                if starts_name && src[i..].starts_with("User(") {
+                    return true;
+                }
+            }
+        }
+        prev = Some(ch);
+    }
+    false
+}
+
 /// Reads a spreadsheet zcel only reads (.xls, .xlsb, .ods) through
 /// calamine, as cells, formulas and names only: the package readers for
 /// layout and the rest do not apply.
@@ -1292,6 +1320,10 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
         for (at, text) in texts {
             let src = formula_source(&text, &no_books);
             if src.is_empty() {
+                continue;
+            }
+            if names_user_function(&src) {
+                report.unreadable("some formulas");
                 continue;
             }
             let cached = || {
@@ -1923,6 +1955,17 @@ fn error_name(e: &calamine::CellErrorType) -> CellError {
         E::NA => CellError::NA,
         E::Null => CellError::Null,
         E::GettingData => CellError::GettingData,
+        E::Spill => CellError::Spill,
+        E::Calc => CellError::Calc,
+        E::Blocked => CellError::Blocked,
+        E::Unknown => CellError::Unknown,
+        E::Field => CellError::Field,
+        E::Connect => CellError::Connect,
+        // An error zcel has no kind for (#BUSY!, #PYTHON!, or one calamine
+        // does not recognise) is kept by its text where that names one of
+        // ours, and is otherwise #UNKNOWN!.
+        E::Other(text) => CellError::parse(text).unwrap_or(CellError::Unknown),
+        _ => CellError::Unknown,
     }
 }
 
@@ -1954,6 +1997,28 @@ fn themed_colors(style: &CellStyle, into: &mut HashMap<u32, (u8, f64)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calamines_user_notation_is_told_from_text() {
+        assert!(names_user_function("@User(SEQUENCE,3)"));
+        assert!(names_user_function(
+            "SUM(A1,User(FILTER,A1:A3,A1:A3=\"x\"))"
+        ));
+        assert!(!names_user_function("\"User(\"&A1"));
+        assert!(!names_user_function("'User(1)'!A1+1"));
+        assert!(!names_user_function("MyUser(1)"));
+        assert!(!names_user_function("SUM(A1:A3)"));
+    }
+
+    #[test]
+    fn calamine_errors_map_to_ours() {
+        use calamine::CellErrorType as E;
+        assert_eq!(error_name(&E::Spill), CellError::Spill);
+        assert_eq!(error_name(&E::Connect), CellError::Connect);
+        assert_eq!(error_name(&E::Busy), CellError::Unknown);
+        assert_eq!(error_name(&E::Other("#CIRC!".into())), CellError::Circular);
+        assert_eq!(error_name(&E::Other("#WHAT?".into())), CellError::Unknown);
+    }
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()

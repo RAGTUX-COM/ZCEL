@@ -17,6 +17,11 @@ ignore = [
     # directly, but usvg (via fontdb and rustybuzz) needs it too, so moving our
     # few calls to skrifa would not drop it. Revisit when usvg moves.
     { id = "RUSTSEC-2026-0192", reason = "needed by usvg; see comment" },
+    # chrono unmaintained (2026-12-14). zcel_core uses it directly for the
+    # local date and time and for the time stamps on notes, but gpui-pre and
+    # its scheduler need it too, so replacing our few calls would not drop
+    # it. Revisit when gpui moves.
+    { id = "RUSTSEC-2026-0543", reason = "needed by gpui-pre; see comment" },
 ]
 
 [licenses]

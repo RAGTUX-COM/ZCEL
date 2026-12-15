@@ -9,7 +9,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-calamine = "0.38.0"
+calamine = "0.39.0"
 flate2 = "1.1.11"
 fontdb = "0.23.0"
 image = { version = "0.25.10", default-features = false, features = ["gif", "bmp", "tiff", "webp"] }

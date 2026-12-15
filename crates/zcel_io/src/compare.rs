@@ -101,9 +101,14 @@ pub fn compare_with(path: &Path, book: &Book) -> Result<Comparison, Error> {
             .map(|(at, _)| *at)
             .collect();
         for (at, value) in cached {
+            // calamine gives the cells an array spills into its formula too;
+            // only the cell holding it counts as a formula cell.
+            let spilled_into = book
+                .spill_range(sheet, at)
+                .is_some_and(|area| area.start != at);
             let formula = formulas
                 .iter()
-                .find(|(cell, _)| *cell == at)
+                .find(|(cell, _)| *cell == at && !spilled_into)
                 .map(|(_, f)| f.clone());
             if skip(book, sheet, at, &volatile) {
                 continue;

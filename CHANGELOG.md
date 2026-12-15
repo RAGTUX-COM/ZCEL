@@ -41,7 +41,7 @@ and their files can rely on.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
 - **The minimum supported Rust version** (`rust-version` in `Cargo.toml`,
-  currently 1.88) may rise in a minor release, and the changelog notes it
+  currently 1.89) may rise in a minor release, and the changelog notes it
   when it does.
 - **1.0** comes when the milestones in [ROADMAP.md](ROADMAP.md) are done.
 - **Tags** are `vX.Y.Z` and match `[workspace.package] version` in
@@ -1035,6 +1035,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The minimum supported Rust version is 1.89, up from 1.88, for
+  calamine 0.39. That release fixes crafted .xls, .xlsb and .ods files
+  that made calamine panic or allocate without bound when opened
+  (RUSTSEC-2026-0628).
+- With calamine 0.39, more formulas in .xls and .xlsb files come through
+  as formulas, such as an intersection in an .xlsb file
+  (`=SUM(A1:A2 C1:C2)`). A formula in an .xls file that calls a function
+  the format cannot name (one newer than it, such as `SEQUENCE`, or an
+  add-in's) still opens as the value the file saved for it, and the open
+  report says some formulas could not be read, where computing it would
+  show `#NAME?`.
 - File opens the backstage view where it opened a menu. Office Theme,
   Formula Language and Page Breaks, which that menu's Options submenu
   held, are in File > Options; the search box still lists them, and

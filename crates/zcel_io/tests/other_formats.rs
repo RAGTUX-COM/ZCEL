@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use zcel_core::{CellRef, CellValue};
+use zcel_core::{CellError, CellRef, CellValue};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/other")).join(name)
@@ -60,6 +60,17 @@ fn xls_and_xlsb_files_read_like_the_xlsx_they_were_saved_from() {
         }
         assert!(book.len(s) <= reference.len(sheet), "{name}");
         assert!(book.len(s) > 10, "{name}");
+        // SEQUENCE and FILTER are newer than both formats, and Excel saved
+        // `#VALUE!` for them. They keep that value rather than showing
+        // `#NAME?` for a function the file could not name.
+        for cell in ["C21", "C22"] {
+            assert_eq!(
+                book.get(s, at(cell)),
+                Some(&CellValue::Error(CellError::Value)),
+                "{name} {cell}"
+            );
+            assert!(!book.is_formula(s, at(cell)), "{name} {cell}");
+        }
         // Saving in the same format is refused; .xlsx works.
         let dir = tempfile::tempdir().unwrap();
         let same = dir.path().join(name);
