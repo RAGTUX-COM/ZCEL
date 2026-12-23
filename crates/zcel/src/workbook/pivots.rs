@@ -141,7 +141,11 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
     if state.active_pivot().is_none() {
         return Vec::new();
     }
-    let mut items = vec![
+    let mut items = super::pivot_drill::context_items(state);
+    if !items.is_empty() {
+        items.push(MenuItem::separator());
+    }
+    items.extend([
         MenuItem::action("Refresh", RefreshPivot),
         MenuItem::action("Fields…", PivotFields),
         MenuItem::action("Field Settings…", PivotFieldSettings),
@@ -153,7 +157,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
         MenuItem::action("Insert Calculated Field…", PivotCalculatedField),
         MenuItem::action("Insert Calculated Item…", PivotCalculatedItem),
         MenuItem::separator(),
-    ];
+    ]);
     items.extend(design_items(Some(state)));
     // Excel has no such command, so the ribbon has no place for it.
     items.push(MenuItem::separator());

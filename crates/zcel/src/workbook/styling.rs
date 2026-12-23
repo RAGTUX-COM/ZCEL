@@ -711,9 +711,10 @@ pub(super) fn v_aligned(el: Div, style: &CellStyle) -> Div {
     }
 }
 
-/// How far a cell's indent moves its text, in pixels.
+/// How far a cell's indent, and the room for a button before its text,
+/// move the text, in pixels.
 pub(super) fn indent_px(style: &CellStyle) -> f32 {
-    f32::from(style.indent) * INDENT_W
+    f32::from(style.indent) * INDENT_W + f32::from(style.lead)
 }
 
 /// Where text `text_width` pixels wide starts in a cell `cell_width`

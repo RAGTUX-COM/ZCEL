@@ -40,6 +40,8 @@ fn full_facts() -> Facts {
             Context::Sparkline,
         ],
         drawing: true,
+        pivot_value: true,
+        pivot_collapses: true,
         table: Some(Default::default()),
         sparkline: Some(crate::ribbon::facts::SparklineFacts {
             kind: zcel_core::SparklineKind::Line,

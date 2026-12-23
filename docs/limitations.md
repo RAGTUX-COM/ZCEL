@@ -882,7 +882,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; the tables of 102 files Excel for Windows made
+  and calculated items; the tables of 132 files Excel for Windows made
   are compared cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
@@ -909,8 +909,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   fields: on a field above one that does not show its own, it changes
   nothing until Excel refreshes the table. Field Settings turns the
   automatic subtotal on or off, without Excel's choice of functions for
-  it. There is no item
-  sorting or filtering from the table, drill-down, slicers or pivot charts,
+  it. Show Details lists the
+  records as the source has them now, where Excel lists those of the last
+  refresh, and always in the table style new tables get (Excel uses the
+  book's default table style); it does not follow the option of a file's
+  table that forbids it. Double-clicking an innermost label edits it
+  (Excel offers to put a field under it). There is no item
+  sorting or filtering from the table, slicers or pivot charts,
   and refreshing does not happen automatically. Typing into a pivot table
   is refused.
 - Formatting Excel applied to parts of a pivot table (its formats,

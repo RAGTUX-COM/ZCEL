@@ -15,9 +15,9 @@ use std::io::Cursor;
 use zip::ZipArchive;
 
 use zcel_core::{
-    Aggregate, BaseItem, Book, DataField, DateUnit, FieldGroup, GroupBy, PivotDim, PivotField,
-    PivotFormatKind, PivotLine, PivotNumFmt, PivotSource, PivotStyleInfo, PivotTable, SheetId,
-    ShowAs,
+    Aggregate, BaseItem, Book, DataField, DateUnit, FieldGroup, GroupBy, PIVOT_FOLDED, PivotDim,
+    PivotField, PivotFormatKind, PivotLine, PivotNumFmt, PivotSource, PivotStyleInfo, PivotTable,
+    SheetId, ShowAs,
 };
 
 use super::pivot_formats;
@@ -202,6 +202,8 @@ fn read_table_in(
     pivot.row_grand_totals = flag(def, "rowGrandTotals", true);
     pivot.col_grand_totals = flag(def, "colGrandTotals", true);
     pivot.autofit = flag(def, "useAutoFormatting", false);
+    pivot.show_buttons = flag(def, "showDrill", true);
+    pivot.show_headers = flag(def, "showHeaders", true);
     pivot.compact = flag(def, "compact", true);
     pivot.outline = flag(def, "outline", false);
     pivot.compact_data = flag(def, "compactData", true);
@@ -356,6 +358,9 @@ fn read_table_in(
             target.items.push(text.clone());
             if flag(item, "h", false) {
                 target.hidden.push(text.clone());
+            }
+            if !flag(item, "sd", true) {
+                target.collapsed.push(text.clone());
             }
             if let Some(name) = item.attr("n") {
                 target.item_names.push((text.clone(), name.to_owned()));
@@ -603,7 +608,7 @@ fn field_items(pivot: &PivotTable, index: usize, list: &[String]) -> Vec<String>
 }
 
 /// An `item` of a `pivotField`: the value at `x` in the cache's list, with
-/// the name it is shown under, whether it is hidden and whether it is a
+/// the name it is shown under, whether it is hidden, collapsed (`sd`) and a
 /// calculated item (`f`), as Excel writes them.
 fn item_xml(field: &PivotField, item: &str, x: usize) -> String {
     let mut attrs = String::new();
@@ -613,10 +618,28 @@ fn item_xml(field: &PivotField, item: &str, x: usize) -> String {
     if field.hidden.iter().any(|h| h == item) {
         attrs.push_str(r#" h="1""#);
     }
+    if field.collapsed.iter().any(|c| c == item) {
+        attrs.push_str(r#" sd="0""#);
+    }
     if field.calculated_items.iter().any(|c| c.name == item) {
         attrs.push_str(r#" f="1""#);
     }
     format!(r#"<item{attrs} x="{x}"/>"#)
+}
+
+/// The item of a field's subtotals, collapsed where all its items are.
+fn default_item_xml(field: &PivotField) -> String {
+    let shut = if all_collapsed(field) {
+        r#" sd="0""#
+    } else {
+        ""
+    };
+    format!(r#"<item t="default"{shut}/>"#)
+}
+
+/// Whether the whole of `field` is collapsed.
+fn all_collapsed(field: &PivotField) -> bool {
+    !field.items.is_empty() && field.items.iter().all(|i| field.collapsed.contains(i))
 }
 
 /// The `x` attribute of a field on an axis: the values are `-2`.
@@ -709,7 +732,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             }
         }
         if (axis.is_some() || grouping) && field.subtotal {
-            items.push(r#"<item t="default"/>"#.to_owned());
+            items.push(default_item_xml(field));
         }
         if !items.is_empty() {
             inner.push_str(&format!(
@@ -833,7 +856,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3"{autofit}{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="{first_header_row}" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}{data}{style}</pivotTableDefinition>"#,
+<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3"{buttons}{autofit}{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{headers}{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="{first_header_row}" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}{data}{style}</pivotTableDefinition>"#,
         name = escape(&pivot.name),
         forms = table_flags(pivot)
             .into_iter()
@@ -845,10 +868,12 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         } else {
             ""
         },
+        buttons = grand("showDrill", pivot.show_buttons),
+        headers = grand("showHeaders", pivot.show_headers),
         row_grand = grand("rowGrandTotals", pivot.row_grand_totals),
         col_grand = grand("colGrandTotals", pivot.col_grand_totals),
         range = pivot.range,
-        first_header_row = u8::from(!(bare && !pivot.filters.is_empty())),
+        first_header_row = first_header_row(pivot),
         first_data_row = if bare && !pivot.filters.is_empty() {
             0
         } else {
@@ -894,6 +919,20 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             )
         },
     )
+}
+
+/// The row of a table its headings start on (`firstHeaderRow`), counted
+/// from its first: 1 under the row with the value field's name and "Column
+/// Labels", 0 where a table has none, or nothing but filters.
+fn first_header_row(pivot: &PivotTable) -> u32 {
+    let bare = pivot.rows.is_empty() && pivot.cols.is_empty() && pivot.data.is_empty();
+    if bare && !pivot.filters.is_empty() {
+        0
+    } else if bare || pivot.show_headers || pivot.header_rows > pivot.col_dims().len() as u32 {
+        1
+    } else {
+        0
+    }
 }
 
 /// Where a table's values go, as its definition's attributes say:
@@ -1429,7 +1468,7 @@ fn patched_field(xml: &str, field: &PivotField) -> Option<String> {
             };
             if field.subtotal {
                 if !items.iter().any(is_default) {
-                    items.push(r#"<item t="default"/>"#.to_owned());
+                    items.push(default_item_xml(field));
                 }
             } else {
                 items.retain(|x| !is_default(x));
@@ -1522,6 +1561,48 @@ fn with_item(xml: &str, x: usize) -> Option<(String, usize)> {
     Some((tag.to_xml(&parts.concat()), at))
 }
 
+/// A `pivotField` with the items `field` has collapsed marked so
+/// (`sd="0"`) and no others; `list` is the cache's values its items name.
+fn with_collapsed(xml: &str, field: &PivotField, list: &[String]) -> Option<String> {
+    let (tag, inner) = split_element(xml)?;
+    let mut changed = false;
+    let parts: Vec<String> = children(xml)
+        .into_iter()
+        .map(|part| {
+            if local(&part.name) != "items" {
+                return Some(part.xml);
+            }
+            let (items_tag, _) = split_element(&part.xml)?;
+            let items: Vec<String> = children(&part.xml)
+                .into_iter()
+                .map(|item| {
+                    let (mut t, rest) = split_element(&item.xml)?;
+                    let text = t
+                        .get("x")
+                        .and_then(|x| x.parse::<usize>().ok())
+                        .and_then(|x| list.get(x));
+                    let shown = match text {
+                        Some(text) => !field.collapsed.contains(text),
+                        None => !all_collapsed(field),
+                    };
+                    if tag_flag(&t, "sd", true) == shown {
+                        return Some(item.xml);
+                    }
+                    changed = true;
+                    set_flag(&mut t, "sd", shown, true);
+                    Some(t.to_xml(rest))
+                })
+                .collect::<Option<_>>()?;
+            Some(items_tag.to_xml(&items.concat()))
+        })
+        .collect::<Option<_>>()?;
+    Some(if changed {
+        tag.to_xml(&parts.concat())
+    } else {
+        tag.to_xml(inner)
+    })
+}
+
 /// The attributes of a table definition's root that zcel writes from its
 /// layout; a definition written afresh over a file's keeps the rest of
 /// the file's (its captions for the grand totals and the row labels, its
@@ -1534,6 +1615,8 @@ const TABLE_KEYS: &[&str] = &[
     "rowGrandTotals",
     "colGrandTotals",
     "useAutoFormatting",
+    "showDrill",
+    "showHeaders",
     "compact",
     "compactData",
     "outline",
@@ -1592,7 +1675,7 @@ const FIELD_ATTR_ORDER: &[&str] = &[
 ];
 
 /// The attributes of a field's `item` that zcel writes.
-const ITEM_KEYS: &[&str] = &["n", "h", "x", "t"];
+const ITEM_KEYS: &[&str] = &["n", "h", "sd", "x", "t"];
 
 /// `tag` with the attributes of `from` that are not among `keys` added
 /// after its own.
@@ -1746,6 +1829,10 @@ fn table_kept(ours: &str, theirs: &str) -> Option<String> {
     Some(doc.to_xml())
 }
 
+/// The `x` of a line for a field inside a collapsed item, where the values
+/// are further in.
+const FOLDED_X: usize = 1_048_832;
+
 /// The order the schema gives a table definition's children.
 const TABLE_ORDER: &[&str] = &[
     "location",
@@ -1795,6 +1882,8 @@ fn items_xml(
     let place = |level: usize, text: &str| -> Option<usize> {
         match dims.get(level)? {
             PivotDim::Values => text.parse().ok(),
+            // A field inside a collapsed item, passed over.
+            PivotDim::Field(_) if text == PIVOT_FOLDED => Some(FOLDED_X),
             PivotDim::Field(f) => pivot.fields.get(*f)?.items.iter().position(|i| i == text),
         }
     };
@@ -1886,9 +1975,13 @@ fn items_xml(
                 if let Some(places) = keyed(n, level) {
                     // It starts at the first level whose item is not the
                     // one the line before has open.
-                    let from = (0..=level)
+                    let mut from = (0..=level)
                         .find(|l| *l >= shared || open[*l] != places[*l])
                         .unwrap_or(level);
+                    while from < level && places[from] == FOLDED_X {
+                        open[from] = FOLDED_X;
+                        from += 1;
+                    }
                     for l in from..=level {
                         open[l] = places[l];
                         xs.push_str(&x(open[l]));
@@ -1980,12 +2073,15 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
         true,
     );
     set_flag(&mut doc.root, "useAutoFormatting", pivot.autofit, false);
+    set_flag(&mut doc.root, "showDrill", pivot.show_buttons, true);
+    set_flag(&mut doc.root, "showHeaders", pivot.show_headers, true);
     for child in &mut doc.children {
         match local(&child.name) {
             "location" => {
                 let (mut tag, inner) = split_element(&child.xml)?;
                 tag.set("ref", pivot.range.to_string());
                 for (key, value) in [
+                    ("firstHeaderRow", first_header_row(pivot)),
                     ("firstDataRow", pivot.header_rows),
                     ("firstDataCol", pivot.label_cols),
                 ] {
@@ -2026,7 +2122,7 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
                             xml = patched;
                             page_at.insert(i, at);
                         }
-                        Some(xml)
+                        with_collapsed(&xml, field, &cache_list(pivot, i, false))
                     })
                     .collect::<Option<_>>()?;
                 if !fields.is_empty() {

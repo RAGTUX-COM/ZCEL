@@ -9,7 +9,7 @@
 
 use super::{Arg, Eval, Result, Value};
 use crate::entry::{EntryLocale, Kind, Place, read_number};
-use crate::{CellError, CellRange, CellRef, PivotDim, PivotLine, PivotTable};
+use crate::{CellError, CellRange, CellRef, PIVOT_FOLDED, PivotDim, PivotLine, PivotTable};
 
 /// A table's body as laid out: what each line and column is and sums.
 pub struct PivotBody<'a> {
@@ -334,7 +334,10 @@ pub fn pivot_data_formula(
     let mut pairs = String::new();
     for (dims, key) in [(&rows, line_key), (&cols, column_key)] {
         for (dim, item) in dims.iter().zip(key) {
-            if let PivotDim::Field(f) = dim {
+            // A field inside a collapsed item is not one of the pairs.
+            if let PivotDim::Field(f) = dim
+                && item != PIVOT_FOLDED
+            {
                 let field = pivot.fields.get(*f)?;
                 // A number is written bare, as Excel writes it.
                 let item = match item.parse::<f64>() {

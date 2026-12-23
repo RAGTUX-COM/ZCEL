@@ -70,6 +70,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- PivotTables expand and collapse: + and - buttons beside the labels, a
+  double-click on a label, Expand Field and Collapse Field, and
+  Expand/Collapse in the cell menu. Double-clicking a value (or Show
+  Details) lists the records behind it in a table on a new sheet. +/-
+  Buttons and Field Headers show and hide the buttons and the headings.
+  Collapsed items, and these two settings, are read from and written to
+  files, where a refresh used to expand every item.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
 - Data > Advanced: a list filtered by a range of criteria (computed ones

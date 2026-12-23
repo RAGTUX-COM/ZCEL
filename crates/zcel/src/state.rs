@@ -68,6 +68,7 @@ use links::LinkStep;
 mod drawings;
 pub mod metrics;
 mod notes;
+mod pivot_drill;
 pub mod pivot_fields;
 mod pivots;
 mod protection;
@@ -547,6 +548,10 @@ pub struct GridState {
     /// Pivot tables worked out whose columns are still to be fitted, by
     /// index (see [`GridState::fit_pivots`]).
     pivots_to_fit: Vec<usize>,
+    /// The table Show Details just made, its columns still to be fitted.
+    details_to_fit: Option<(SheetId, CellRange)>,
+    /// The labels with + and - buttons on the sheet last drawn.
+    drills: pivot_drill::DrillCache,
     /// Cells entered whose columns may have to widen (see
     /// [`GridState::widen_for_entries`]).
     entered: Vec<entry_width::Entered>,
@@ -664,6 +669,8 @@ impl GridState {
             viewport_width: 100.,
             fitted: HashMap::new(),
             pivots_to_fit: Vec::new(),
+            details_to_fit: None,
+            drills: pivot_drill::DrillCache::default(),
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,

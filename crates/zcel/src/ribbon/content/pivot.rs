@@ -90,25 +90,28 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "Show Details",
                     "D",
                     fluent("list"),
-                    Run::Missing,
+                    act!(ra::PivotShowDetails),
                 )
-                .missing(),
+                .with(st::pivot_details)
+                .says("List the records behind the value on a sheet of their own."),
                 button(
                     "pivot_analyze.active_field.expand_field",
                     "Expand Field",
                     "X",
                     fluent("add_square"),
-                    Run::Missing,
+                    act!(ra::PivotExpandField),
                 )
-                .missing(),
+                .with(st::pivot_expand)
+                .says("Show what is under every item of the active field."),
                 button(
                     "pivot_analyze.active_field.collapse_field",
                     "Collapse Field",
                     "P",
                     fluent("subtract_square"),
-                    Run::Missing,
+                    act!(ra::PivotCollapseField),
                 )
-                .missing(),
+                .with(st::pivot_expand)
+                .says("Hide what is under every item of the active field."),
             ],
             launcher: None,
             templates: &[
@@ -266,17 +269,19 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "+/- Buttons",
                     "B",
                     fluent("add_subtract_circle"),
-                    Run::Missing,
+                    act!(ra::TogglePivotButtons),
                 )
-                .missing(),
+                .with(st::pivot_buttons)
+                .says("Show the buttons that expand and collapse items."),
                 toggle(
                     "pivot_analyze.show.field_headers",
                     "Field Headers",
                     "H",
                     fluent("table_freeze_row"),
-                    Run::Missing,
+                    act!(ra::TogglePivotHeaders),
                 )
-                .missing(),
+                .with(st::pivot_headers)
+                .says("Show the headings of the row and column fields."),
             ],
             launcher: None,
             templates: &[

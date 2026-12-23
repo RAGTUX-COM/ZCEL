@@ -6306,10 +6306,20 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   with no data, styles, the Slicer tab, Report Connections, read from
   and written to the slicer parts kept now. Done when Excel's slicers
   show and filter the same rows, and slicers made in zcel work in Excel.
-- **M** Drill-down, expand and collapse: double-click a value for a new
+- **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are
-  zcel's.
+  zcel's.~~ Done 2026-12-23 (`book/pivot_details.rs`,
+  `state/pivot_drill.rs`, `workbook/pivot_drill.rs`): the records and
+  their order are Excel's for the 19 cells of `pivot-details.txt`, and 30
+  tables Excel collapsed or took the buttons or headers off
+  (`tools/oracle/windows/make-pivot-drill.ps1`) refresh to Excel's cells
+  and are saved with Excel's lines and fields. Decision: Show Details
+  reads the source as it is now, not the records of the last refresh,
+  since zcel keeps no records of its own. Left: Excel's Show Detail
+  dialog, which adds a field under an innermost item double-clicked;
+  Collapse to and Expand to a named field in the cell menu; the
+  PivotTable option that forbids Show Details.
 - **M** Sorting and filtering in the table: the buttons on the table's
   headings with label, value and Top 10 filters, sorting by labels and
   values, more sort options. Done when Excel's filtered and sorted

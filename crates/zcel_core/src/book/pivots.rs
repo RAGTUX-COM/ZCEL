@@ -16,7 +16,7 @@
 //! work out (the classic layout, calculated and grouped fields) are
 //! refused rather than guessed.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Book;
 use super::pivot_formats::{FormatUndo, PivotFormat};
@@ -172,6 +172,9 @@ pub struct PivotField {
     pub items: Vec<String>,
     /// Items left out of the table.
     pub hidden: Vec<String>,
+    /// Items whose details are hidden (`sd="0"`): where a field is inside
+    /// this one, their line shows their total and nothing under it.
+    pub collapsed: Vec<String>,
     /// Items the table shows under a name of their own (an item's `n`):
     /// the item, then what it shows.
     pub item_names: Vec<(String, String)>,
@@ -225,6 +228,7 @@ impl Default for PivotField {
             caption: None,
             items: Vec::new(),
             hidden: Vec::new(),
+            collapsed: Vec::new(),
             item_names: Vec::new(),
             show_all: false,
             cache_items: Vec::new(),
@@ -647,6 +651,11 @@ pub struct PivotTable {
     /// The table's columns are fitted to what they show each time it is
     /// worked out (`useAutoFormatting`).
     pub autofit: bool,
+    /// The buttons that expand and collapse items are drawn (`showDrill`).
+    pub show_buttons: bool,
+    /// "Row Labels", "Column Labels" and the fields' names are shown over
+    /// the labels, with their filter buttons (`showHeaders`).
+    pub show_headers: bool,
     /// The form new fields get (`compact`, `outline`), and whether the
     /// value fields' labels follow the compact and outline forms
     /// (`compactData`, `outlineData`): kept to write back. The layout
@@ -722,6 +731,8 @@ impl PivotTable {
             row_grand_totals: true,
             col_grand_totals: true,
             autofit: true,
+            show_buttons: true,
+            show_headers: true,
             compact: true,
             outline: true,
             compact_data: true,
@@ -935,6 +946,9 @@ impl PivotTable {
     /// the row labels (one for each column of them) and over the first
     /// column labels.
     pub fn heading_cells(&self) -> Vec<CellRef> {
+        if !self.show_headers {
+            return Vec::new();
+        }
         let start = self.range.start;
         let last_header = start.row + self.header_rows.saturating_sub(1);
         let rows = (0..self.label_cols)
@@ -943,6 +957,64 @@ impl PivotTable {
         let cols =
             (!self.cols.is_empty()).then(|| CellRef::new(start.row, start.col + self.label_cols));
         rows.chain(cols).collect()
+    }
+
+    /// The rows above the headings of the outermost column field: the one
+    /// with "Column Labels" and the value field's name, which a table with
+    /// its headers hidden and nothing else to show there does not have.
+    pub fn caption_rows(&self) -> u32 {
+        self.header_rows
+            .saturating_sub(self.col_dims().len() as u32)
+            .min(1)
+    }
+
+    /// Whether the items of the level `level` of `dims` can be collapsed:
+    /// it is a field, with a field inside it.
+    pub fn can_collapse(dims: &[PivotDim], level: usize) -> bool {
+        matches!(dims.get(level), Some(PivotDim::Field(_)))
+            && dims[level + 1..]
+                .iter()
+                .any(|d| matches!(d, PivotDim::Field(_)))
+    }
+
+    /// The items collapsed at each level of `dims`.
+    fn collapsed_in<'a>(&'a self, dims: &[PivotDim]) -> Vec<&'a [String]> {
+        dims.iter()
+            .enumerate()
+            .map(|(level, dim)| match dim {
+                PivotDim::Field(f) if Self::can_collapse(dims, level) => {
+                    self.fields[*f].collapsed.as_slice()
+                }
+                _ => &[],
+            })
+            .collect()
+    }
+
+    /// `keys` of the axis `dims` as the table shows them: under a
+    /// collapsed item the fields inside it left out ([`PIVOT_FOLDED`]
+    /// where a level of value fields is inside them), each key once.
+    fn folded(&self, dims: &[PivotDim], keys: &[Vec<String>]) -> Vec<Vec<String>> {
+        let collapsed = self.collapsed_in(dims);
+        let mut out: Vec<Vec<String>> = Vec::with_capacity(keys.len());
+        let mut met: HashSet<Vec<String>> = HashSet::new();
+        for key in keys {
+            let mut key = key.clone();
+            if let Some(level) = (0..key.len()).find(|l| collapsed[*l].contains(&key[*l])) {
+                for (item, dim) in key.iter_mut().zip(dims).skip(level + 1) {
+                    if matches!(dim, PivotDim::Field(_)) {
+                        PIVOT_FOLDED.clone_into(item);
+                    }
+                }
+                while key.last().is_some_and(|i| i == PIVOT_FOLDED) {
+                    key.pop();
+                }
+                if !met.insert(key.clone()) {
+                    continue;
+                }
+            }
+            out.push(key);
+        }
+        out
     }
 
     /// Whether the filter on `field` keeps any item out.
@@ -965,6 +1037,8 @@ impl PivotTable {
         out.row_grand_totals = other.row_grand_totals;
         out.col_grand_totals = other.col_grand_totals;
         out.autofit = other.autofit;
+        out.show_buttons = other.show_buttons;
+        out.show_headers = other.show_headers;
         // Which item a filter lets through is the filter's own setting.
         for ((field, item), (other_field, other_item)) in out.filters.iter_mut().zip(&other.filters)
         {
@@ -980,6 +1054,7 @@ impl PivotTable {
             field.blank_row = from.blank_row;
             field.repeat_labels = from.repeat_labels;
             field.show_all = from.show_all;
+            field.collapsed.clone_from(&from.collapsed);
         }
         out
     }
@@ -1003,6 +1078,8 @@ struct RowForm {
     repeat: Vec<bool>,
     /// The level is the value fields: its items are their indexes.
     values: Vec<bool>,
+    /// The items of each level shown without what is under them.
+    collapsed: Vec<Vec<String>>,
     /// The value fields' names.
     names: Vec<String>,
     /// The items each level shows under names of their own.
@@ -1065,6 +1142,12 @@ fn lay_lines(
         let end = i + keys[i..].iter().take_while(|k| k[level] == *item).count();
         let group = &keys[i..end];
         i = end;
+        if item == PIVOT_FOLDED {
+            // A field inside a collapsed item: the values further in.
+            lay_lines(group, level + 1, form, carried, repeated, out);
+            continue;
+        }
+        let collapsed = form.collapsed[level].contains(item);
         let key = group[0][..=level].to_vec();
         let col = form.cols[level];
         let level8 = level as u8;
@@ -1078,7 +1161,14 @@ fn lay_lines(
             }
             labels
         };
-        if level + 1 == depth {
+        let blank = || BodyLine {
+            key: Vec::new(),
+            kind: PivotLine::Blank { level: level8 },
+            labels: BTreeMap::new(),
+            values: false,
+            data: None,
+        };
+        if group[0].len() == level + 1 {
             out.push(BodyLine {
                 key,
                 kind: PivotLine::Item { level: level8 },
@@ -1086,6 +1176,9 @@ fn lay_lines(
                 values: true,
                 data: None,
             });
+            if level + 1 < depth && form.blank[level] {
+                out.push(blank());
+            }
             continue;
         }
         let mut inner = repeated.clone();
@@ -1104,7 +1197,7 @@ fn lay_lines(
             carried.insert(col, own);
         }
         lay_lines(group, level + 1, form, carried, &inner, out);
-        if form.subtotal[level] && !(form.own_line[level] && form.top[level]) {
+        if form.subtotal[level] && !collapsed && !(form.own_line[level] && form.top[level]) {
             // One total, or one for each value field: "North Sum of
             // Amount".
             let item = form.total_name(level, item);
@@ -1128,13 +1221,7 @@ fn lay_lines(
             }
         }
         if form.blank[level] {
-            out.push(BodyLine {
-                key: Vec::new(),
-                kind: PivotLine::Blank { level: level8 },
-                labels: BTreeMap::new(),
-                values: false,
-                data: None,
-            });
+            out.push(blank());
         }
     }
 }
@@ -1389,6 +1476,10 @@ impl std::fmt::Display for PivotError {
 const EMPTY_ROWS: u64 = 18;
 const EMPTY_COLS: u64 = 3;
 
+/// What a line's key holds for a field inside a collapsed item, where a
+/// value field further in follows it: no item's text.
+pub const PIVOT_FOLDED: &str = "\u{0}";
+
 /// What refreshing a table puts on the sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotOutput {
@@ -1408,6 +1499,9 @@ pub struct PivotOutput {
     /// The number format of each run of summaries, where a value field
     /// has one.
     pub value_formats: Vec<(CellRange, NumberFormat)>,
+    /// The records the table sums: the items of their row fields and
+    /// column fields, and their row in the source.
+    pub(super) records: Vec<(Vec<String>, Vec<String>, u32)>,
 }
 
 /// The cells above a table at `range` that `rows` filters take: a line
@@ -1831,6 +1925,10 @@ impl Book {
             };
         let row_keys = ordered(&row_dims, &|r| &r.0, &row_calc);
         let col_keys = ordered(&col_dims, &|r| &r.1, &col_calc);
+        // The lines and columns shown: collapsed items' without the ones
+        // under them.
+        let row_shown = pivot.folded(&row_dims, &row_keys);
+        let col_shown = pivot.folded(&col_dims, &col_keys);
 
         // A key of an axis as the items of its fields, and the value
         // field it names, if it does.
@@ -1839,6 +1937,7 @@ impl Book {
             let mut data = None;
             for (dim, text) in dims.iter().zip(key) {
                 match dim {
+                    PivotDim::Field(_) if text == PIVOT_FOLDED => {}
                     PivotDim::Field(_) => fields.push(text.clone()),
                     PivotDim::Values => data = text.parse().ok(),
                 }
@@ -2067,6 +2166,14 @@ impl Book {
         // The columns of the body: for each, the column items it sums
         // (all of them when empty), which value field where they do not
         // say, and its heading.
+        // Over them, the row that names the value field and says "Column
+        // Labels": gone when the headers are hidden and it has no value
+        // field to name.
+        let value_named = values_row.is_none()
+            && values_col.is_none()
+            && !row_dims.is_empty()
+            && !names.is_empty();
+        let captioned = pivot.show_headers || value_named;
         type Column = (Vec<String>, Option<usize>, Vec<Option<CellValue>>);
         let mut columns: Vec<Column> = Vec::new();
         let header_rows: u32;
@@ -2092,22 +2199,30 @@ impl Book {
             }
         } else {
             let depth = col_dims.len();
-            header_rows = depth as u32 + 1;
-            for (i, key) in col_keys.iter().enumerate() {
+            header_rows = depth as u32 + u32::from(captioned);
+            let collapsed = pivot.collapsed_in(&col_dims);
+            for (i, key) in col_shown.iter().enumerate() {
                 // Each level's item heads the columns it starts.
                 let mut heading: Vec<Option<CellValue>> = vec![None; depth + 1];
-                for level in 0..depth {
-                    if i == 0 || col_keys[i - 1][..=level] != key[..=level] {
+                for level in 0..key.len() {
+                    if key[level] != PIVOT_FOLDED
+                        && (i == 0 || col_shown[i - 1].get(..=level) != Some(&key[..=level]))
+                    {
                         heading[level + 1] = Some(label(col_dims[level], &key[level]));
                     }
                 }
                 columns.push((key.clone(), None, heading));
                 // The totals of the groups this column ends, innermost
                 // first.
-                for level in (0..depth - 1).rev() {
-                    let last =
-                        i + 1 == col_keys.len() || col_keys[i + 1][..=level] != key[..=level];
-                    if !last || !subtotalled(&col_dims, level) {
+                for level in (0..key.len().min(depth - 1)).rev() {
+                    let last = col_shown
+                        .get(i + 1)
+                        .is_none_or(|next| next.get(..=level) != Some(&key[..=level]));
+                    if !last
+                        || !subtotalled(&col_dims, level)
+                        || key[level] == PIVOT_FOLDED
+                        || collapsed[level].contains(&key[level])
+                    {
                         continue;
                     }
                     let each = values_col.is_some_and(|v| v > level);
@@ -2159,6 +2274,11 @@ impl Book {
                 .map(|l| outer(l) && field_of(row_dims[l]).is_some_and(|f| f.blank_row))
                 .collect(),
             // A label repeats only in a column of its own.
+            collapsed: pivot
+                .collapsed_in(&row_dims)
+                .into_iter()
+                .map(<[String]>::to_vec)
+                .collect(),
             repeat: (0..depth)
                 .map(|l| {
                     outer(l)
@@ -2188,7 +2308,7 @@ impl Book {
         let mut lines: Vec<BodyLine> = Vec::new();
         if !lone {
             lay_lines(
-                &row_keys,
+                &row_shown,
                 0,
                 &form,
                 &mut BTreeMap::new(),
@@ -2290,6 +2410,9 @@ impl Book {
         // others name each level over its labels.
         let mut label_heads: BTreeMap<u32, CellValue> = BTreeMap::new();
         for (level, dim) in row_dims.iter().enumerate().rev() {
+            if !pivot.show_headers {
+                break;
+            }
             // "Row Labels" heads the first column of a table whose form
             // is the compact one (`compact`), whatever the form of the
             // fields in it; other columns go by their first level's name.
@@ -2302,10 +2425,12 @@ impl Book {
             label_heads.insert(form.cols[level], head);
         }
         if !pivot.cols.is_empty() {
-            if values_row.is_none() && values_col.is_none() && !lone && !names.is_empty() {
+            if value_named {
                 cells.push((at(0, 0), text(&names[0])));
             }
-            if pivot.compact {
+            if !pivot.show_headers {
+                // Neither "Column Labels" nor the fields' names.
+            } else if pivot.compact {
                 let caption = pivot.col_header_caption.as_deref();
                 cells.push((at(0, label_cols), text(caption.unwrap_or("Column Labels"))));
             } else {
@@ -2314,13 +2439,16 @@ impl Book {
                 }
             }
         }
+        // The rows a heading counts from above where the headings start.
+        let uncaptioned = u32::from(!pivot.cols.is_empty() && !captioned);
         for (col, head) in label_heads {
             cells.push((at(header_rows - 1, col), head));
         }
         for (c, (_, _, heading)) in columns.iter().enumerate() {
             for (r, value) in heading.iter().enumerate() {
                 if let Some(value) = value {
-                    cells.push((at(r as u32, label_cols + c as u32), value.clone()));
+                    let r = r as u32 - uncaptioned;
+                    cells.push((at(r, label_cols + c as u32), value.clone()));
                 }
             }
         }
@@ -2406,7 +2534,7 @@ impl Book {
             for (r, value) in heading.iter().enumerate().skip(1) {
                 if value.is_some() {
                     let dim = col_dims.get(r - 1).copied().and_then(field_at);
-                    label_cells.push((at(r as u32, label_cols + c as u32), dim));
+                    label_cells.push((at(r as u32 - uncaptioned, label_cols + c as u32), dim));
                 }
             }
         }
@@ -2453,13 +2581,23 @@ impl Book {
         // A column is an item's, an outer item's total, or the grand
         // total, going by which column items it sums.
         let col_depth = col_dims.len();
+        let collapsed_cols = pivot.collapsed_in(&col_dims);
         let column_kinds = columns
             .iter()
             .map(|(key, _, _)| {
+                // One that ends before the last level is an item where that
+                // is collapsed, or a value field of one that is.
+                let ends = key.len().saturating_sub(1);
+                let short = !key.is_empty()
+                    && key.len() < col_depth
+                    && (col_dims[ends] == PivotDim::Values
+                        || collapsed_cols[ends].contains(&key[ends]));
                 if col_depth == 0 || key.len() == col_depth {
                     PivotLine::Item {
                         level: col_depth.saturating_sub(1) as u8,
                     }
+                } else if short {
+                    PivotLine::Item { level: ends as u8 }
                 } else if key.is_empty() {
                     PivotLine::Grand
                 } else {
@@ -2481,6 +2619,7 @@ impl Book {
             line_keys,
             column_keys,
             value_formats,
+            records,
         })
     }
 

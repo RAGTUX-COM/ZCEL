@@ -93,7 +93,10 @@ impl PivotDesign {
 
 /// The room Excel leaves in a column for the button beside a field's
 /// heading, in pixels at 100 %.
-const HEADING_BUTTON: f32 = 18.;
+pub(super) const HEADING_BUTTON: f32 = 18.;
+
+/// How far one indent moves a label, in pixels at 100 %.
+const INDENT: f32 = 9.;
 
 /// Pivot tables to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
@@ -831,11 +834,11 @@ impl GridState {
             } else {
                 level_in(col).and_then(|l| field(rows.get(l)))
             }
-        } else if row == 0 && pivot.header_rows > 1 {
+        } else if row < pivot.caption_rows() && pivot.header_rows > 1 {
             // The fields' names across the top, outside the compact form.
             field(cols.get((col - pivot.label_cols) as usize)).or_else(|| field(cols.first()))
-        } else if row > 0 && row < pivot.header_rows {
-            field(cols.get(row as usize - 1))
+        } else if row >= pivot.caption_rows() && row < pivot.header_rows {
+            field(cols.get((row - pivot.caption_rows()) as usize))
         } else {
             None
         };
@@ -939,6 +942,7 @@ impl GridState {
     /// gives a text's width in pixels in a style. The widths join the
     /// table's own undo step. Returns whether there were any to fit.
     pub fn fit_pivots(&mut self, mut measure: impl FnMut(&str, &CellStyle) -> f32) -> bool {
+        let details = self.fit_details(&mut measure);
         let tables = self.book.pivot_tables();
         let mut widths: BTreeMap<(SheetId, u32), f32> = BTreeMap::new();
         for index in std::mem::take(&mut self.pivots_to_fit) {
@@ -967,13 +971,18 @@ impl GridState {
                     true => HEADING_BUTTON * self.zoom,
                     false => 0.,
                 };
-                let width = measure(&text, &style).ceil() + super::CELL_CHROME + 1. + button;
+                let moved = f32::from(style.indent) * INDENT + f32::from(p.button_room(at));
+                let width = measure(&text, &style).ceil()
+                    + super::CELL_CHROME
+                    + 1.
+                    + button
+                    + moved * self.zoom;
                 let widest = widths.entry((p.sheet, at.col)).or_default();
                 *widest = widest.max(width);
             }
         }
         if widths.is_empty() {
-            return false;
+            return details;
         }
         let mut before = Vec::with_capacity(widths.len());
         for ((sheet, col), width) in widths {

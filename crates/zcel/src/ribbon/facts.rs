@@ -45,6 +45,12 @@ pub struct Facts {
     /// The active cell is in a PivotTable's values, not on a field's
     /// label: Field Settings is then Value Field Settings, as in Excel.
     pub pivot_value: bool,
+    /// The field at the active cell has another under it, so its items
+    /// can be expanded and collapsed.
+    pub pivot_collapses: bool,
+    /// The PivotTable shows its + and - buttons, and its field headers.
+    pub pivot_buttons: bool,
+    pub pivot_headers: bool,
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
     /// The active cell is in a range with filter buttons.
@@ -260,6 +266,13 @@ impl Facts {
                 .into_iter()
                 .filter(|d| state.pivot_design_is(*d) == Some(true))
                 .collect(),
+            pivot_collapses: state.active_pivot_field_can_collapse(),
+            pivot_buttons: state
+                .active_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].show_buttons),
+            pivot_headers: state
+                .active_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].show_headers),
             pivot_value: state.active_pivot().is_some_and(|i| {
                 let table = &state.book.pivot_tables()[i];
                 let start = table.range.start;
@@ -478,6 +491,24 @@ pub fn filter_buttons(f: &Facts) -> ControlState {
 /// A command on the PivotTable of the active cell.
 pub fn pivot(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::PivotTable))
+}
+
+/// Show Details, on a value of a PivotTable.
+pub fn pivot_details(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot(f).enabled && f.pivot_value)
+}
+
+/// Expand Field and Collapse Field.
+pub fn pivot_expand(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot(f).enabled && f.pivot_collapses)
+}
+
+pub fn pivot_buttons(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_buttons)
+}
+
+pub fn pivot_headers(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_headers)
 }
 
 pub fn field_list(f: &Facts) -> ControlState {

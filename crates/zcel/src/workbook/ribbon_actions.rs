@@ -44,6 +44,9 @@ pub use super::outline::{
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup, PivotValueSettings,
 };
+pub use super::pivot_drill::{
+    PivotCollapseField, PivotExpandField, PivotShowDetails, TogglePivotButtons, TogglePivotHeaders,
+};
 pub use super::pivots::{
     InsertPivotTable, PivotFieldSettings, PivotFields, PivotOptions, RefreshAllPivots, RefreshPivot,
 };
