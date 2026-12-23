@@ -83,6 +83,9 @@ ordinary code changes meet the optimised build before a tag.
 - Ignoring a misleading number format is saved in the file as Excel
   saves it, and read from Excel's files.
 
+- Show Formulas draws every column twice as wide, as Excel does, and
+  gives the widths back when it is switched off.
+
 ### Fixed
 
 - Trace Dependents draws no arrow from a cell an array spills into to a

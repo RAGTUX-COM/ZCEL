@@ -392,7 +392,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   text distributed from the top of a cell to its bottom is drawn as
   centred. A plain double underline is drawn as one thick line under
   wrapped, shrunk or merged text, text in runs and text that runs over the
-  next cell. Show Formulas does not widen columns. A reading
+  next cell. Show Formulas draws every column twice as wide on the
+  screen, as Excel does, but prints the columns at their own widths,
+  and whether Excel prints them doubled was not checked. A reading
   order (right-to-left or left-to-right) is kept but not drawn: text
   runs as its characters say. An accounting underline is drawn low and
   across the cell only under one line of plain text or a number; under

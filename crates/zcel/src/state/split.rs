@@ -444,8 +444,10 @@ impl GridState {
             if self.book.is_col_hidden(sheet, line) {
                 return (0., 0.);
             }
+            // Show Formulas widens Excel's columns as it does these.
+            let wide = self.formula_widening();
             match self.book.col_width(sheet, line) {
-                Some(chars) => (self.chars_to_pixels(chars), geo.width_px(chars)),
+                Some(chars) => (self.chars_to_pixels(chars), wide * geo.width_px(chars)),
                 None => {
                     let default = self.book.default_col_width(sheet);
                     let excel = match (default.width, default.base) {
@@ -453,7 +455,7 @@ impl GridState {
                         (None, Some(base)) => super::metrics::base_col_px(base, geo.digit_px),
                         (None, None) => geo.default_col_px,
                     };
-                    (self.default_col_width(), excel)
+                    (self.default_col_width(), wide * excel)
                 }
             }
         }

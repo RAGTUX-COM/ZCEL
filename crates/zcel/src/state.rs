@@ -1384,9 +1384,11 @@ impl GridState {
         (metrics::stored_to_px(chars, self.digit_width) * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
+            * self.formula_widening()
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
+        let pixels = pixels / self.formula_widening();
         metrics::px_to_stored((pixels / self.zoom).round(), self.digit_width)
     }
 
@@ -1469,6 +1471,7 @@ impl GridState {
         (self.default_col_px() * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
+            * self.formula_widening()
     }
 
     /// [`GridState::default_col_width`] at 100 %.

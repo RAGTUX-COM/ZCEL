@@ -6144,8 +6144,18 @@ Exit: the Formula Auditing group runs in full.
 - **M** Watch Window: a pane of watched cells (book, sheet, name, cell,
   value, formula) updated as they change, `cellWatches` read and
   written. After F2's panes. Done when Excel's watches round-trip.
-- **S** Show Formulas widens columns as Excel does. Done when column
-  widths under Show Formulas are Excel's.
+- **S** ~~Show Formulas widens columns as Excel does. Done when column
+  widths under Show Formulas are Excel's.~~ Done 2026-12-23: every
+  column is drawn twice its width while its sheet shows formulas
+  (`GridState::formula_widening` in `state/view.rs`, applied where
+  widths become pixels in `state.rs`); the widths in the book and the
+  file stay, and a column dragged meanwhile keeps half of what it was
+  dragged to. Measured in Excel 365 over COM: with `DisplayFormulas`
+  on, `Range.Width` was exactly twice what it was for 16 columns from
+  0.5 to 255 characters and the default, and `ColumnWidth` unchanged.
+  Held by `show_formulas_draws_every_column_twice_as_wide`. Not
+  checked: printing, and a split's position read from a file saved
+  with formulas shown.
 
 ### 0.4-G. Drawings: shapes, controls and pictures
 
