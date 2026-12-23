@@ -102,13 +102,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   another sheet; there is no Data Table dialog, so a table cannot be made
   or its input cells changed; and "Automatic except for data tables" is
   kept through a save but cannot be chosen.
-- **Advanced filters** (Data > Advanced) are kept, not run: a list
-  Excel filtered in place comes back filtered, with the rows hidden, and
-  Excel can clear it. zcel has no command that clears or reruns it yet;
-  select across the hidden rows and choose Unhide. The criteria and
-  copy-to ranges Excel remembers (`_xlnm.Criteria`, `_xlnm.Extract`)
-  stay only when saving into the file they came from and do not follow
-  inserted or deleted rows.
+- **Advanced filters** (Data > Advanced) give the rows Excel's do. A
+  list can be filtered in place only on the sheet shown. Copying a list
+  onto itself keeps the rows that pass, where Excel empties the list
+  first and copies nothing. The dialog and the refusals are worded from
+  memory where Excel does not tell its wording to a program.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or

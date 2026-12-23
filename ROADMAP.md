@@ -6015,12 +6015,22 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   step in the grid `state/data_tools.rs`. Left: a long list with many
   groups is slow, since each row goes in by itself
   (`docs/limitations.md`).
-- **M** Advanced Filter, with Clear and Reapply: a criteria range (the
+- **M** ~~Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
-  criteria.
+  criteria.~~ Done 2026-12-23: `zcel_core/src/book/advanced_filter.rs`
+  plans the edits, held by 77 cases run in Excel
+  (`tests/fixtures/advanced-filter.txt`), and `book/batch.rs` makes them
+  as one step. The dialog is `workbook/advanced_filter.rs`, with its
+  ranges pointed at on the grid; Clear and Reapply (Ctrl+Alt+L) are in
+  `state/advanced_filter.rs`, on when they are in Excel. The names
+  `Criteria` and `Extract` are the sheet's names in zcel and
+  `_xlnm.Criteria` and `_xlnm.Extract` in files
+  (`zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
+  read from Excel. The database functions (DSUM and the others) still
+  ignore computed criteria.
 - **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over

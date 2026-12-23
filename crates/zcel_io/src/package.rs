@@ -611,7 +611,8 @@ pub(crate) fn merge(
         .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
         .unwrap_or_default();
     // Built-in names are the original's to keep, except the filter range,
-    // print areas and print titles, which the book writes itself.
+    // an advanced filter's ranges, print areas and print titles, which the
+    // book writes itself.
     for child in orig_workbook
         .children_named("definedNames")
         .flat_map(|d| children(&d.xml))
@@ -622,6 +623,7 @@ pub(crate) fn merge(
         let name = tag.get("name").unwrap_or_default();
         if !name.starts_with("_xlnm.")
             || name == "_xlnm._FilterDatabase"
+            || crate::advanced_filter_name(&name).is_some()
             || crate::print::is_print_name(&name)
         {
             continue;

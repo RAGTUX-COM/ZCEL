@@ -1412,7 +1412,7 @@ KeyTip H.
 | 42 | Editing | AutoSum | split | small | H, U | `autosum::AutoSum`; menu: Sum, Average, Count Numbers, Max, Min (`autosum::menu_items()`); More Functions missing | yes | `autosum` 16 |
 | 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Series (`FillSeries`); Across Worksheets, Justify, Flash Fill missing | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Hyperlinks (`links::RemoveHyperlink`); Clear Comments and Notes missing | yes | `eraser` 20→16 |
-| 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`); Clear, Reapply missing | yes | `arrow_sort` 28→32/16 |
+| 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
 | 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
 | 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
 
@@ -1551,9 +1551,9 @@ KeyTip A.
 | 14 |  | Sort Z to A | button | small | A, S D | `SortDescending` | yes | `text_sort_descending` 16 |
 | 15 |  | Sort... | button | large | A, S S | `sort::SortDialog` | yes | `arrow_sort` 28→32/16 |
 | 16 |  | Filter | toggle | large | A, T | `ToggleFilter` | yes | `filter` 32/16, filled |
-| 17 |  | Clear | button | small | A, C | missing | disabled | `filter_dismiss` 16 |
-| 18 |  | Reapply | button | small | A, Y | missing | disabled | `filter_sync` 16 |
-| 19 |  | Advanced... | button | small | A, Q | missing | disabled | compose: filter + settings |
+| 17 |  | Clear | button | small | A, C | `advanced_filter::ClearFilter` | yes | `filter_dismiss` 16 |
+| 18 |  | Reapply | button | small | A, Y | `advanced_filter::ReapplyFilter` | yes | `filter_sync` 16 |
+| 19 |  | Advanced... | button | small | A, Q | `advanced_filter::AdvancedFilterDialog` | yes | compose: filter + settings |
 | 20 | Data Tools | Text to Columns... | button | large | A, E | `text_to_columns::TextToColumnsWizard` | yes | draw our own |
 | 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
 | 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |

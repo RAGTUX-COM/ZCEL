@@ -28,6 +28,7 @@ mod find;
 pub use cell_styles::NORMAL;
 pub use find::Replaced;
 
+mod advanced_filter;
 mod data;
 mod data_tables;
 mod data_tools;

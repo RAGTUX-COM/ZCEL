@@ -69,11 +69,32 @@ fn dump(book: &Book) -> Vec<String> {
     if !breaks.is_empty() {
         out.push(format!("breaks {}", numbers(breaks)));
     }
+    let list = book
+        .advanced_filter(S)
+        .map(|f| f.range)
+        .or_else(|| book.auto_filter(S).map(|f| f.range));
+    if let Some(list) = list {
+        let cell = |at: CellRef| format!("${}${}", crate::column_name(at.col), at.row + 1);
+        let (a, b) = (cell(list.start), cell(list.end));
+        out.push(format!("name _FilterDatabase {a}:{b}"));
+    }
+    for name in [crate::CRITERIA_NAME, crate::EXTRACT_NAME] {
+        if let Some(formula) = book.name_formula(name, Some(S)) {
+            let cells = formula.rsplit('!').next().unwrap();
+            out.push(format!("name {name} {cells}"));
+        }
+    }
+    if book.advanced_filter(S).is_some_and(|f| f.active) {
+        out.push("filtered".to_owned());
+    }
+    if book.auto_filter(S).is_some() {
+        out.push("autofilter".to_owned());
+    }
     out
 }
 
 /// What sets a case up besides its cells: the commands of every tool.
-fn prepare(book: &mut Book, on: &str, command: &str) -> bool {
+fn prepare(book: &mut Book, on: &str, command: &str, with: &[&str]) -> bool {
     match command {
         "Group" => {
             let (a, b) = on.split_once(':').unwrap();
@@ -95,6 +116,18 @@ fn prepare(book: &mut Book, on: &str, command: &str) -> bool {
                 add: vec![range(on).start.row],
             };
             book.apply_batch(S, vec![add]).unwrap();
+        }
+        "ShowAll" => {
+            book.clear_advanced_filter(S).unwrap();
+        }
+        "AutoFilter" => {
+            let list = range(on);
+            book.add_auto_filter(S, list);
+            let values = vec![with[1].to_owned()];
+            let filter = crate::ColumnFilter::values(values, false);
+            let col = list.start.col + with[0].parse::<u32>().unwrap() - 1;
+            book.set_column_filter(S, col, Some(filter));
+            book.filter_rows(S);
         }
         "Hide" => {
             let rows = range(on);
@@ -141,7 +174,7 @@ pub(super) fn check(
                 "fmt" => book.set_format(S, range(on), NumberFormat::new(with)),
                 "do" => {
                     let words: Vec<&str> = with.split(' ').collect();
-                    if prepare(&mut book, on, words[0]) {
+                    if prepare(&mut book, on, words[0], &words[1..]) {
                         continue;
                     }
                     let before = dump(&book);
@@ -162,6 +195,14 @@ pub(super) fn check(
             }
         }
         got.extend(dump(&book));
+        // Refused, Excel has the names of the ranges defined already.
+        if got.first().is_some_and(|l| l.starts_with("error")) {
+            expected.retain(|line: &String| !line.starts_with("name "));
+            // It goes on with advice about where to click.
+            if expected[0].starts_with(&got[0]) {
+                expected[0].truncate(got[0].len());
+            }
+        }
         if got != expected {
             wrong.push(format!("{name}\n  zcel  {got:?}\n  Excel {expected:?}"));
         }

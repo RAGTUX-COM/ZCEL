@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
+use super::advanced_filter::AdvancedFilter;
 use super::sort::SortValue;
 use super::{Book, Grid};
 use crate::format::{date_serial, serial_to_datetime, weekday};
@@ -499,6 +500,7 @@ pub enum FilterScope {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FilterSnapshot {
     filter: Option<AutoFilter>,
+    advanced: Option<AdvancedFilter>,
     hidden_rows: BTreeSet<u32>,
 }
 
@@ -516,8 +518,10 @@ impl Book {
         }
     }
 
-    /// Puts a filter's headings on `range` and shows every row.
+    /// Puts a filter's headings on `range` and shows every row, those an
+    /// advanced filter hid too.
     pub fn add_auto_filter(&mut self, sheet: SheetId, range: CellRange) {
+        self.clear_advanced_filter(sheet);
         self.remove_auto_filter(sheet);
         self.set_auto_filter(sheet, Some(AutoFilter::new(range)));
     }
@@ -966,6 +970,7 @@ impl Book {
         let grid = self.grid(sheet);
         FilterSnapshot {
             filter: grid.and_then(|g| g.filter.clone()),
+            advanced: grid.and_then(|g| g.advanced_filter),
             hidden_rows: grid.map(|g| g.hidden_rows.clone()).unwrap_or_default(),
         }
     }
@@ -973,6 +978,7 @@ impl Book {
     pub fn restore_filter(&mut self, sheet: SheetId, snapshot: FilterSnapshot) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.filter = snapshot.filter;
+            grid.advanced_filter = snapshot.advanced;
             grid.hidden_rows = snapshot.hidden_rows;
         }
         self.hidden_rows_changed();

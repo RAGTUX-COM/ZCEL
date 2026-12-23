@@ -12,7 +12,9 @@ use zcel_core::{CellRange, CellRef, SheetId, TextBuffer};
 
 use super::a11y_shell::Access;
 use super::text_input::TextTarget;
-use super::{Workbook, controls, dialog, duplicates, outline, subtotal, text_to_columns};
+use super::{
+    Workbook, advanced_filter, controls, dialog, duplicates, outline, subtotal, text_to_columns,
+};
 
 /// The key context of every dialog here.
 pub(super) const DIALOG_CONTEXT: &str = "DataToolDialog";
@@ -24,6 +26,7 @@ pub(super) enum DataDialog {
     Subtotal(subtotal::SubtotalForm),
     Duplicates(duplicates::DuplicatesForm),
     TextToColumns(Box<text_to_columns::Wizard>),
+    AdvancedFilter(Box<advanced_filter::AdvancedForm>),
 }
 
 pub(super) struct DataUi {
@@ -53,14 +56,7 @@ impl DataUi {
     fn takes_cells(&self) -> bool {
         match &self.dialog {
             Some(DataDialog::TextToColumns(d)) => d.takes_cells(),
-            _ => false,
-        }
-    }
-
-    /// Whether the field being typed in is a reference.
-    fn points(&self) -> bool {
-        match &self.dialog {
-            Some(DataDialog::TextToColumns(d)) => d.takes_cells(),
+            Some(DataDialog::AdvancedFilter(_)) => true,
             _ => false,
         }
     }
@@ -73,6 +69,7 @@ impl DataUi {
             | DataDialog::Subtotal(_)
             | DataDialog::Duplicates(_) => None,
             DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
+            DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
         }
     }
 
@@ -83,6 +80,7 @@ impl DataUi {
             | DataDialog::Subtotal(_)
             | DataDialog::Duplicates(_) => None,
             DataDialog::TextToColumns(d) => Some(d.buffer()),
+            DataDialog::AdvancedFilter(d) => Some(d.buffer()),
         }
     }
 }
@@ -92,6 +90,7 @@ impl Workbook {
         let root = Self::on_outline_actions(root, cx);
         let root = Self::on_subtotal_actions(root, cx);
         let root = Self::on_duplicates_actions(root, cx);
+        let root = Self::on_advanced_filter_actions(root, cx);
         Self::on_text_to_columns_actions(root, cx)
     }
 
@@ -146,16 +145,14 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.data_ui.points() {
-            let anchor = self.data_ui.pointed.filter(|_| extend).unwrap_or(cell);
-            self.data_ui.pointed = Some(anchor);
-            let away = self.data_ui.home != Some(self.state.sheet());
-            let text = self.absolute_reference(CellRange::new(anchor, cell), away);
-            if let Some(b) = self.data_ui.buffer() {
-                *b = TextBuffer::new(text);
-            }
-            self.dialog_keys.enter_field();
+        let anchor = self.data_ui.pointed.filter(|_| extend).unwrap_or(cell);
+        self.data_ui.pointed = Some(anchor);
+        let away = self.data_ui.home != Some(self.state.sheet());
+        let text = self.absolute_reference(CellRange::new(anchor, cell), away);
+        if let Some(b) = self.data_ui.buffer() {
+            *b = TextBuffer::new(text);
         }
+        self.dialog_keys.enter_field();
         window.focus(&self.data_ui.focus, cx);
         cx.notify();
     }
@@ -219,6 +216,7 @@ impl Workbook {
             DataDialog::OutlineSettings(d) => Some(self.render_outline_settings(*d, window, cx)),
             DataDialog::Subtotal(d) => Some(self.render_subtotal(d, window, cx)),
             DataDialog::Duplicates(d) => Some(self.render_duplicates(d, window, cx)),
+            DataDialog::AdvancedFilter(d) => Some(self.render_advanced_filter(d, window, cx)),
             DataDialog::TextToColumns(d) => Some(self.render_text_to_columns(d, window, cx)),
         }
     }

@@ -85,7 +85,10 @@ mod spill;
 mod validation;
 mod views;
 
-pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
+pub use advanced_filter::{
+    AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
+    AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
+};
 pub use arguments::ArgumentValue;
 pub use batch::{BatchError, BatchUndo, SheetEdit};
 pub use calc::CalcSettings;

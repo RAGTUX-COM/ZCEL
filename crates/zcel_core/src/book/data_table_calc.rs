@@ -516,7 +516,7 @@ impl Book {
 
 /// The text that types `value`, which a cell holding it keeps as its
 /// input.
-fn value_as_input(value: &CellValue) -> String {
+pub(super) fn value_as_input(value: &CellValue) -> String {
     match value {
         CellValue::Number(n) => n.to_string(),
         CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),

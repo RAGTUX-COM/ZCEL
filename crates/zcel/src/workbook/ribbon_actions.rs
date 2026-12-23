@@ -11,6 +11,7 @@ use super::{
 };
 use crate::state::PivotDesign;
 
+pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;

@@ -294,6 +294,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod advanced_filter;
 mod autosum;
 mod backstage;
 mod border_lines;
@@ -3749,6 +3750,11 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-g")), FindNext, ctx),
         KeyBinding::new(leak(format!("{m}-shift-g")), FindPrevious, ctx),
         KeyBinding::new(leak(format!("{m}-shift-l")), ToggleFilter, ctx),
+        KeyBinding::new(
+            leak(format!("{m}-alt-l")),
+            advanced_filter::ReapplyFilter,
+            ctx,
+        ),
         KeyBinding::new(leak(format!("{m}-q")), Quit, None),
     ]);
     // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other
