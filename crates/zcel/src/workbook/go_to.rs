@@ -14,7 +14,8 @@ const LIST_H: f32 = 145.;
 const DIALOG_CONTEXT: &str = "GoToDialog";
 
 pub(super) struct GoToDialog {
-    /// The names that stand for cells, as Excel lists them.
+    /// The names that stand for cells, as Excel lists them, or the
+    /// places a trace arrow leads to on other sheets.
     names: Vec<String>,
     /// The name chosen in the list.
     picked: Option<usize>,
@@ -64,6 +65,29 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Go To listing `places` in place of the names: where an arrow
+    /// from or to other sheets leads, as Excel lists it when the arrow
+    /// is double-clicked.
+    pub(super) fn open_go_to_list(
+        &mut self,
+        places: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        self.go_to_ui.dialog = Some(GoToDialog {
+            names: places,
+            picked: None,
+            text: TextBuffer::default(),
+            error: None,
+        });
+        window.focus(&self.go_to_ui.focus, cx);
+        cx.notify();
+    }
+
     fn close_go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go_to_ui.dialog = None;
         window.focus(&self.focus, cx);
@@ -92,7 +116,7 @@ impl Workbook {
     }
 
     /// Chooses a name of the list, which fills Reference as Excel does.
-    fn pick_go_to(&mut self, at: usize, cx: &mut Context<Self>) {
+    pub(super) fn pick_go_to(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(d) = &mut self.go_to_ui.dialog
             && let Some(name) = d.names.get(at)
         {

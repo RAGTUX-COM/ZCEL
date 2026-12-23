@@ -785,6 +785,9 @@ pub struct Workbook {
     size_ui: sizes::SizeUi,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
+    /// The cell active before the last press on the cells, which a
+    /// double-click on a trace arrow follows the arrow from.
+    traced_from: Option<CellRef>,
     /// The user's custom lists (`custom_lists.rs`).
     user_lists: Vec<Vec<String>>,
     /// The editing dialog open, if any (`forms.rs`).
@@ -923,6 +926,7 @@ impl Workbook {
             size_ui: sizes::SizeUi::new(cx),
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
+            traced_from: None,
             forms: forms::FormsUi::new(cx),
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
@@ -1137,6 +1141,10 @@ impl Workbook {
         // is taking a reference.
         if was_editing && cell == self.state.active() && !self.state.editing_points() {
             self.text_mouse_down(Surface::Cell, event, window, cx);
+            return;
+        }
+        // A double-click on a trace arrow follows it.
+        if !was_editing && !extend && self.arrow_mouse_down(event, window, cx) {
             return;
         }
         // Picking the selection up by its edge drags it to a new place.

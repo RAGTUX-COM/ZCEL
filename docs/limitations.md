@@ -214,9 +214,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
   formula's row or column.
 - **Trace arrows** go when a formula, a name or the rows and columns
-  change, all of them at once. An arrow from or to another sheet has a
-  picture of one but no list to go there by, and double-clicking an
-  arrow does not follow it. One press draws at most 2,000 arrows. Trace
+  change, all of them at once. The list a double-click on an arrow
+  from or to another sheet opens names the sheet without the workbook
+  (`Sheet2!$A$1`, where Excel writes `[Book1]Sheet2!$A$1`), and lists
+  no defined names beside them. A double-click on an arrow goes to its
+  tail when the active cell is at neither end, which was not checked in
+  Excel. One press draws at most 2,000 arrows. Trace
   Error follows one path. The arrows' colours and sizes are zcel's, not
   measured in Excel.
   A table named without brackets (`=ROWS(Sales)`) is not understood by

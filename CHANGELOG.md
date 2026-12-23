@@ -68,6 +68,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ## [Unreleased]
 
+### Added
+
+- Trace arrows are followed: a double-click on an arrow selects the
+  cells at its other end, and on a dashed arrow to another sheet opens
+  Go To with the cells there to choose from.
+
+### Fixed
+
+- Trace Dependents draws no arrow from a cell an array spills into to a
+  formula that reads the whole array (`=SUM(E1#)`), as in Excel.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
