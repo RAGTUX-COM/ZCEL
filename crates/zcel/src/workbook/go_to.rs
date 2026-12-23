@@ -1,5 +1,7 @@
 //! The Go To dialog (F5, Ctrl+G): Excel's list of the names to go to and
-//! its Reference box. The grid does the going (`state/names.rs`).
+//! its Reference box. The grid does the going (`state/names.rs`). The
+//! Watch Window's Add Watch is the same box of a reference with other
+//! words, so it is drawn here too.
 
 use gpui::{Context, Div, FocusHandle, SharedString, Window, div, prelude::*};
 use zcel_core::TextBuffer;
@@ -12,6 +14,9 @@ use super::{Cancel, Confirm, GoTo, Workbook, controls, dialog, widgets};
 const DIALOG_W: f32 = 294.;
 const LIST_H: f32 = 145.;
 const DIALOG_CONTEXT: &str = "GoToDialog";
+/// Add Watch: wide enough for its one line of words, which are Excel's.
+const WATCH_W: f32 = 380.;
+const WATCH_LABEL: &str = "&Select the cells that you would like to watch the value of:";
 
 pub(super) struct GoToDialog {
     /// The names that stand for cells, as Excel lists them, or the
@@ -21,6 +26,8 @@ pub(super) struct GoToDialog {
     picked: Option<usize>,
     text: TextBuffer,
     error: Option<String>,
+    /// It is Add Watch: the cells are watched, not gone to.
+    watch: bool,
 }
 
 pub(super) struct GoToUi {
@@ -60,6 +67,7 @@ impl Workbook {
             picked: None,
             text: TextBuffer::default(),
             error: None,
+            watch: false,
         });
         window.focus(&self.go_to_ui.focus, cx);
         cx.notify();
@@ -83,14 +91,40 @@ impl Workbook {
             picked: None,
             text: TextBuffer::default(),
             error: None,
+            watch: false,
+        });
+        window.focus(&self.go_to_ui.focus, cx);
+        cx.notify();
+    }
+
+    /// Add Watch: asks for the cells to watch, the selection offered as
+    /// Excel offers it.
+    pub(super) fn open_add_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let mut text = TextBuffer::new(self.state.watch_reference());
+        text.select_all();
+        self.go_to_ui.dialog = Some(GoToDialog {
+            names: Vec::new(),
+            picked: None,
+            text,
+            error: None,
+            watch: true,
         });
         window.focus(&self.go_to_ui.focus, cx);
         cx.notify();
     }
 
     fn close_go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go_to_ui.dialog = None;
-        window.focus(&self.focus, cx);
+        let watch = self.go_to_ui.dialog.take().is_some_and(|d| d.watch);
+        if watch && self.has_task_pane() {
+            // Back to the Watch Window it was asked from.
+            self.focus_task_pane(window, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -101,8 +135,15 @@ impl Workbook {
             return;
         };
         let text = d.text.text().to_owned();
+        let watch = d.watch;
         let mut result = Ok(());
-        self.apply(cx, |s| result = s.go_to_reference(&text));
+        self.apply(cx, |s| {
+            result = if watch {
+                s.add_watches(&text).map(|_| ())
+            } else {
+                s.go_to_reference(&text)
+            };
+        });
         match result {
             Ok(()) => self.close_go_to(window, cx),
             Err(e) => {
@@ -128,8 +169,53 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Add Watch: Excel's words over the box of the reference, and Add
+    /// for OK.
+    fn render_add_watch(
+        &self,
+        d: &GoToDialog,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let label = dialog::label(WATCH_LABEL);
+        let reference = self.dialog_field(
+            TextTarget::GoTo,
+            WATCH_LABEL,
+            d.text.text(),
+            true,
+            false,
+            window,
+            cx,
+            |_, _, _| {},
+        );
+        let buttons = dialog::buttons([
+            dialog::default_button("&Add", cx, Self::confirm_go_to),
+            dialog::button("Cancel", cx, Self::close_go_to),
+        ]);
+        let panel = dialog::panel("Add Watch", WATCH_W, self.bar_height() + 24., window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.go_to_ui.focus)
+            .child(column().gap_1().child(label).child(reference))
+            .children(error_line(d.error.as_deref()))
+            .child(buttons)
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm_go_to(window, cx)))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_go_to(window, cx)));
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_go_to))
+                .child(self.text_keys(panel, TextTarget::GoTo, cx)),
+        )
+    }
+
     pub(super) fn render_go_to(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.go_to_ui.dialog.as_ref()?;
+        if d.watch {
+            return self.render_add_watch(d, window, cx);
+        }
         // A label is made before its control, which takes its access key.
         let list_label = dialog::label("&Go to:");
         let rows = d.names.iter().enumerate().map(|(i, name)| {

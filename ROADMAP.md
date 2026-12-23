@@ -6141,9 +6141,24 @@ Exit: the Formula Auditing group runs in full.
 - **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
   0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.
-- **M** Watch Window: a pane of watched cells (book, sheet, name, cell,
+- **M** ~~Watch Window: a pane of watched cells (book, sheet, name, cell,
   value, formula) updated as they change, `cellWatches` read and
-  written. After F2's panes. Done when Excel's watches round-trip.
+  written. After F2's panes. Done when Excel's watches round-trip.~~
+  Done 2026-12-23: the watched cells are the sheet's
+  (`zcel_core/src/book/watches.rs`; they follow inserted and deleted
+  lines), read and written by `zcel_io/src/watches.rs`, listed by
+  `state/watches.rs` and shown in a pane of the dock
+  (`workbook/watch_window.rs`) from Formulas > Watch Window, with Add
+  Watch (Excel's box, the selection offered; drawn in `go_to.rs`),
+  Delete Watch and a double-click or Enter to go to a row's cell.
+  Adding and deleting are undo steps. Checked with Excel 365 over COM:
+  a file it saved with three watches on two sheets is a fixture
+  (`tests/fixtures/excel-oracle/watches.xlsx`) that zcel reads and
+  keeps (`zcel_io/tests/watches.rs`); Excel counts the three watches
+  of a file zcel wrote and saves them back in their order with one it
+  added. Left: several rows chosen at once, columns sized or sorted by
+  their heads, picking the cells on the sheet while Add Watch is open,
+  and the watches of other open workbooks in one window.
 - **S** ~~Show Formulas widens columns as Excel does. Done when column
   widths under Show Formulas are Excel's.~~ Done 2026-12-23: every
   column is drawn twice its width while its sheet shows formulas

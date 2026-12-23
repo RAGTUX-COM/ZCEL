@@ -388,6 +388,7 @@ mod title_bar;
 mod tokens;
 mod tracing;
 mod validation;
+mod watch_window;
 mod what_if;
 mod widgets;
 mod windows;
@@ -3468,6 +3469,7 @@ impl Workbook {
         let root = self.backstage_actions(root, cx);
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
+        let root = self.watch_window_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);

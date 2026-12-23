@@ -205,6 +205,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   row or a column of typed numbers, "misleading number formats" only
   at a formula that is one cell reference, and "data entered in a
   table is invalid" marks nothing.
+- **The Watch Window** is a pane docked at the right, where Excel's
+  is a window that floats or docks at any side. It lists the watches
+  of its own workbook, not those of every open one. One row is chosen
+  at a time; the columns have fixed shares of the pane and are not
+  sorted by their heads. Add Watch takes a reference or a name typed
+  in its box, not cells picked on the sheet while it is open, and at
+  most 1,000 cells at once. Adding and deleting a watch are steps to
+  undo, which they are not in Excel.
 - **Precision as displayed** is in the engine only: no option turns
   it on and a file's setting is not read. A number already in a cell
   is not rounded again when the cell's format changes, until it is

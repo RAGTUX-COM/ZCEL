@@ -84,6 +84,7 @@ mod special_cells;
 mod spill;
 mod validation;
 mod views;
+mod watches;
 
 pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
 pub use arguments::ArgumentValue;
@@ -416,6 +417,8 @@ struct Grid {
     /// The error-checking rules ignored for ranges of the sheet (see
     /// `error_check.rs`).
     ignored_errors: Vec<error_check::IgnoredError>,
+    /// The cells the Watch Window lists (see `watches.rs`).
+    watches: Vec<CellRef>,
     /// Number formats applied to ranges, later layers on top.
     formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
@@ -627,6 +630,7 @@ struct Layout {
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     ignored_errors: Vec<error_check::IgnoredError>,
+    watches: Vec<CellRef>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -2101,6 +2105,7 @@ impl Book {
             data_tables: grid.data_tables.clone(),
             advanced_filter: grid.advanced_filter,
             ignored_errors: grid.ignored_errors.clone(),
+            watches: grid.watches.clone(),
         };
         let names = self.names.clone();
         let validations = self.validation_snapshot();
@@ -2194,6 +2199,7 @@ impl Book {
             grid.data_tables = layout.data_tables;
             grid.advanced_filter = layout.advanced_filter;
             grid.ignored_errors = layout.ignored_errors;
+            grid.watches = layout.watches;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2317,6 +2323,7 @@ impl Book {
                 outline::shift_lines(grid, edit);
                 data_tables::shift_lines(grid, edit);
                 error_check::shift_lines(grid, edit);
+                watches::shift_lines(grid, edit);
                 advanced_filter::shift_lines(grid, edit);
                 filter::shift_lines(grid, edit);
                 grid.frozen = grid.frozen.after(edit);

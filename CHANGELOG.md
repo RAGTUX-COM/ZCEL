@@ -83,6 +83,10 @@ ordinary code changes meet the optimised build before a tag.
 - Ignoring a misleading number format is saved in the file as Excel
   saves it, and read from Excel's files.
 
+- Formulas > Watch Window: a pane listing the watched cells of the
+  workbook with their sheet, name, value and formula as they change,
+  with Add Watch, Delete Watch and a double-click to go to a cell. The
+  watches are kept with the file as Excel keeps them (`cellWatches`).
 - Show Formulas draws every column twice as wide, as Excel does, and
   gives the widths back when it is switched off.
 
