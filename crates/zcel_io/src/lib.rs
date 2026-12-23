@@ -28,6 +28,7 @@ mod print;
 mod protection;
 mod report;
 mod rich;
+mod scenarios;
 mod shared_formulas;
 mod styles;
 mod survey;
@@ -1112,6 +1113,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
                 book.set_consolidation(sheet, layout.consolidation.clone());
+                book.set_scenarios(sheet, layout.scenarios.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
                 for (at, code) in &layout.formats {
                     let format = parsed
@@ -1746,6 +1748,13 @@ fn write_xlsx(
         .filter_map(|(index, &s)| Some((index, consolidate::element(book.consolidation(s)?))))
         .collect();
     let bytes = package::with_sheet_element(&bytes, "dataConsolidate", &consolidated)?;
+    let scenarios: Vec<(usize, String)> = book
+        .sheet_ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &s)| Some((index, scenarios::element(book.scenarios(s)?)?)))
+        .collect();
+    let bytes = package::with_sheet_element(&bytes, "scenarios", &scenarios)?;
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;

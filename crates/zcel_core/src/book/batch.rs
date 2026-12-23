@@ -12,7 +12,7 @@ use std::ops::RangeInclusive;
 
 use super::duplicates::KeepUndo;
 use super::outline::{OutlineError, OutlineUndo};
-use super::{Book, CellInput, Consolidation, FilterSnapshot, StyleEdit, Table};
+use super::{Book, CellInput, Consolidation, FilterSnapshot, Scenarios, StyleEdit, Table};
 use crate::print::PageSetup;
 use crate::{
     Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, NumberFormat, SheetId, StylePatch,
@@ -53,6 +53,8 @@ pub enum SheetEdit {
     },
     /// What the sheet remembers of Consolidate.
     Consolidation(Option<Box<Consolidation>>),
+    /// The sheet's scenarios.
+    Scenarios(Option<Box<Scenarios>>),
     /// A name of the sheet's own defined, or with `None` taken away.
     Name {
         name: &'static str,
@@ -78,6 +80,7 @@ enum Step {
     /// back.
     Filter(Box<(FilterSnapshot, Vec<Table>)>),
     Name(&'static str, Option<String>),
+    Scenarios(Option<Box<Scenarios>>),
     Consolidation(Option<Box<Consolidation>>),
 }
 
@@ -93,6 +96,13 @@ pub struct BatchUndo {
 impl BatchUndo {
     pub fn sheet(&self) -> SheetId {
         self.sheet
+    }
+
+    /// Whether it only changed the sheet's scenarios, or showed one: what
+    /// a protected sheet allows, its locked cells left alone.
+    pub fn of_scenarios(&self) -> bool {
+        let of = |s: &Step| matches!(s, Step::Scenarios(_) | Step::Inputs(_) | Step::Formats(_));
+        self.steps.iter().all(of) && self.steps.iter().any(|s| matches!(s, Step::Scenarios(_)))
     }
 }
 
@@ -248,6 +258,9 @@ impl Book {
             SheetEdit::Consolidation(c) => {
                 Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
             }
+            SheetEdit::Scenarios(s) => {
+                Step::Scenarios(self.set_scenarios(sheet, s.map(|s| *s)).map(Box::new))
+            }
             SheetEdit::Name { name, formula } => self.set_name(sheet, name, formula),
         })
     }
@@ -306,6 +319,9 @@ impl Book {
             }
             Step::Consolidation(c) => {
                 Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
+            }
+            Step::Scenarios(s) => {
+                Step::Scenarios(self.set_scenarios(sheet, s.map(|s| *s)).map(Box::new))
             }
             Step::Name(name, formula) => self.set_name(sheet, name, formula),
             Step::Page(setup) => {

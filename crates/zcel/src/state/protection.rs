@@ -87,7 +87,8 @@ impl GridState {
         }
         let sheet = change.view.sheet;
         let p = self.book.active_protection(sheet)?;
-        if change.batch.is_some() || change.table_made.is_some() {
+        let tool = |b: &zcel_core::BatchUndo| !b.of_scenarios();
+        if change.batch.as_ref().is_some_and(tool) || change.table_made.is_some() {
             return Some(DATA_TOOL);
         }
         if let Some(step) = &change.formats {

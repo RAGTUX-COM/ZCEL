@@ -6058,11 +6058,22 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
   same, and where zcel cannot it fills nothing rather than guessing.
-- **M** Scenario Manager: scenarios read and written (`scenarios` is
+- **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
   Done when Excel's scenarios round-trip, showing one sets Excel's
-  values, and the summary sheet has Excel's cells.
+  values, and the summary sheet has Excel's cells.~~ Done 2026-12-23
+  but for the PivotTable report: `zcel_core/src/book/scenarios.rs`
+  keeps them with the sheet and plans showing one; the shown cells and
+  the summary sheet (values, number formats, fills and lines) are held
+  to Excel's in `tests/fixtures/scenarios.txt`
+  (`tools/oracle/windows/make-scenarios.ps1`). `zcel_io/src/scenarios.rs`
+  reads and writes them, the dialogs are `workbook/scenarios.rs`, and
+  Protect Sheet's "Edit scenarios" is live. The dialogs' texts
+  are from memory, not read from Excel. Left: the Scenario
+  PivotTable report (its choice is greyed), which needs a pivot cache of
+  the type `scenario`; merging from another open workbook; and following
+  a changing cell that is cut or shifted by Insert Cells, as Excel does.
 - **M** ~~Consolidate: Sum and the other ten functions over references
   by position or by top-row and left-column labels, Create Links to
   Source Data (formulas in an outline), the references kept in

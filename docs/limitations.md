@@ -110,6 +110,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   disabled, and a source in another file is kept in the file but not
   listed. Results are rounded to the 15 digits a cell shows, where Excel
   keeps the digits beyond them.
+- **Scenarios** are merged from sheets of the same workbook only, and
+  the Scenario PivotTable report is disabled. A scenario's cells follow
+  inserted and deleted rows and columns, but not a cell that is cut to
+  another place or shifted by Insert Cells. In the summary, text that a
+  cell keeps as text through the Text format stays text, where Excel
+  types it anew and may make a number of it.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -671,8 +677,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     and both limits are disabled until iterative calculation is on.
   - *Protect Sheet, Protect Workbook, Allow Edit Ranges.* The password
     is typed again in the same dialog, where Excel asks in Confirm
-    Password. Protect worksheet and contents of locked cells, Edit
-    scenarios, Structure and Windows are fixed. Permissions, Paste
+    Password. Protect worksheet and contents of locked cells,
+    Structure and Windows are fixed. Permissions, Paste
     permissions and Apply are disabled; each change to the ranges is
     made at once, and Cancel does not take it back (Undo does).
   - *Create Table.* The table's name is not asked. Renaming a table and

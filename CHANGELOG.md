@@ -77,6 +77,11 @@ ordinary code changes meet the optimised build before a tag.
   asked.
 - Data > Clear and Reapply (Ctrl+Alt+L), for filters by the heading
   buttons, tables' filters and, for Clear, advanced filters.
+- Data > What-If Analysis > Scenario Manager: named sets of values for
+  up to 32 cells, added, edited, deleted, shown, merged from another
+  sheet and compared with their results on a Scenario Summary sheet.
+  Scenarios of Excel's files are listed and saved back, and Protect
+  Sheet's Edit scenarios can be ticked.
 - Data > Consolidate: ranges of any sheets worked into one with Sum or
   ten other functions, by position or by labels, with links to the
   source data if asked.

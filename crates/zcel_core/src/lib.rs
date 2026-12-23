@@ -78,6 +78,7 @@ pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
 pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};

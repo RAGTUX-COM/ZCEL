@@ -51,6 +51,7 @@ pub struct SheetLayout {
     /// What Consolidate last did on the sheet, unless a source of it is
     /// in another file.
     pub consolidation: Option<zcel_core::Consolidation>,
+    pub scenarios: Option<zcel_core::Scenarios>,
     pub row_levels: Vec<(u32, u8)>,
     pub collapsed_rows: Vec<u32>,
     pub summary_above: bool,
@@ -418,6 +419,22 @@ fn sheet_layout(
                 "dataConsolidate" => {
                     layout.consolidation = Some(crate::consolidate::settings(&attributes(&e)));
                 }
+                "scenarios" => {
+                    layout.scenarios = Some(crate::scenarios::list(&attributes(&e)));
+                }
+                "scenario" => {
+                    if let Some(s) = &mut layout.scenarios {
+                        s.list.push(crate::scenarios::scenario(&attributes(&e)));
+                    }
+                }
+                "inputCells" => {
+                    let scenario = layout.scenarios.as_mut().and_then(|s| s.list.last_mut());
+                    if let Some(scenario) = scenario {
+                        scenario
+                            .cells
+                            .extend(crate::scenarios::cell(&attributes(&e)));
+                    }
+                }
                 "dataRef" => {
                     layout.consolidation = layout.consolidation.take().and_then(|mut c| {
                         c.sources.push(crate::consolidate::source(&attributes(&e))?);
@@ -725,7 +742,7 @@ pub(crate) fn table_filter(xml: &str, dxfs: &[Option<Color>]) -> Option<AutoFilt
 }
 
 /// `A1:D9` or `A1`.
-fn parse_range(text: &str) -> Option<CellRange> {
+pub(crate) fn parse_range(text: &str) -> Option<CellRange> {
     let (a, b) = text.split_once(':').unwrap_or((text, text));
     let strip = |s: &str| s.replace('$', "");
     Some(CellRange::new(

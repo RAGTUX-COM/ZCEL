@@ -7,9 +7,12 @@ mod autosum;
 mod fill;
 mod format_painter;
 mod functions;
+mod scenarios;
 mod series;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
+pub(crate) use notes::comment_author;
+pub use scenarios::cells_reference;
 pub use series::SeriesRequest;
 
 use std::borrow::Cow;
