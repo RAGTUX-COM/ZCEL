@@ -94,6 +94,15 @@ ordinary code changes meet the optimised build before a tag.
 
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
+- Precedents and dependents follow Excel where a formula reads a spill
+  with its sheet or through a name (`Sheet1!E1#` counts as E1 alone),
+  shares cells with a name or a spill, or joins a cell to a name by a
+  colon (`E1:Total`).
+- A formula with cell references typed in an empty table column
+  (`=B2*2`) fills the column with each row's own references, and so do
+  the rows added later. Every row used to read the cells of the first.
+- The calculated column formula in a saved table follows rows inserted
+  above the table.
 
 ## [0.2.0] - 2026-12-15
 
