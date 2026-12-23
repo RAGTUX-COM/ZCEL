@@ -1,6 +1,6 @@
 //! Preferences kept between runs, in `settings.txt` in the configuration
 //! directory: one `key = value` per line. The Options dialog
-//! (`options.rs`) shows most of them. There are six:
+//! (`options.rs`) shows most of them:
 //!
 //! - the language formulas are shown and typed in (Formulas > Formula
 //!   Language), `formula-language = de-DE`, or `auto` to follow the
@@ -21,7 +21,9 @@
 //!   and the rules switched off, `error-checks-off = emptyCellReference,
 //!   misleadingFormat`;
 //! - the user's custom lists (Custom Lists dialog), `custom-lists =
-//!   North, South; Low, Medium, High`: fills and sorts follow them.
+//!   North, South; Low, Medium, High`: fills and sorts follow them;
+//! - whether the formula bar shows (View > Formula Bar), `formula-bar =
+//!   on` or `off`.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -523,6 +525,44 @@ pub fn set_error_checks(options: ErrorCheckOptions, cx: &mut App) {
     }
 }
 
+const FORMULA_BAR: &str = "formula-bar";
+
+/// Whether the settings show the formula bar, as they do unless told not
+/// to.
+fn formula_bar_in(settings: Vec<(String, String)>) -> bool {
+    settings
+        .into_iter()
+        .rev()
+        .find(|(k, _)| k == FORMULA_BAR)
+        .is_none_or(|(_, v)| !v.eq_ignore_ascii_case("off"))
+}
+
+/// Whether the formula bar shows. Tests have it, whatever the settings of
+/// the machine say.
+pub fn formula_bar() -> bool {
+    cfg!(test) || formula_bar_in(read_settings(settings_file()))
+}
+
+/// Keeps whether the formula bar shows, and has the other windows show
+/// it or not; the one that asked has it so already.
+pub fn set_formula_bar(show: bool, cx: &mut App) {
+    if cfg!(not(test)) {
+        write_setting(
+            settings_file(),
+            FORMULA_BAR,
+            if show { "on" } else { "off" },
+        );
+    }
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<super::Workbook>() {
+            let _ = handle.update(cx, |wb, _, cx| {
+                wb.formula_bar.shown = show;
+                cx.notify();
+            });
+        }
+    }
+}
+
 const CUSTOM_LISTS: &str = "custom-lists";
 const RECENT_FUNCTIONS: &str = "recent-functions";
 
@@ -653,6 +693,13 @@ mod tests {
             error_checks_off(&error_checks_in(parse_settings(&text))),
             ""
         );
+    }
+
+    #[test]
+    fn the_formula_bar_shows_unless_the_settings_hide_it() {
+        assert!(formula_bar_in(Vec::new()));
+        assert!(formula_bar_in(parse_settings("formula-bar = on")));
+        assert!(!formula_bar_in(parse_settings("formula-bar = Off")));
     }
 
     #[test]

@@ -112,6 +112,9 @@ pub(super) struct OptionsDialog {
     pub(super) show_formulas: bool,
     pub(super) page_breaks: bool,
     pub(super) gridlines: bool,
+    pub(super) headings: bool,
+    pub(super) zeros: bool,
+    pub(super) formula_bar: bool,
     /// The field with the caret.
     field: Option<Field>,
     error: Option<String>,
@@ -305,6 +308,9 @@ impl Workbook {
             show_formulas: self.state.show_formulas(),
             page_breaks: self.page_breaks.shown,
             gridlines: self.state.show_gridlines(),
+            headings: self.state.show_headings(),
+            zeros: self.state.show_zeros(),
+            formula_bar: self.formula_bar.shown,
             field: None,
             error: None,
             opening: true,
@@ -390,6 +396,7 @@ impl Workbook {
             settings::set_error_checks(d.errors, cx);
         }
         self.page_breaks.shown = d.page_breaks;
+        self.show_formula_bar(d.formula_bar, window, cx);
         let calc = CalcSettings {
             automatic: d.automatic,
             iterative: d.iterative,
@@ -409,6 +416,12 @@ impl Workbook {
             }
             if s.show_gridlines() != d.gridlines {
                 s.toggle_gridlines();
+            }
+            if s.show_headings() != d.headings {
+                s.toggle_headings();
+            }
+            if s.show_zeros() != d.zeros {
+                s.toggle_zeros();
             }
         });
     }
@@ -746,10 +759,28 @@ impl Workbook {
         let gridlines = dialog::checkbox("Show gri&dlines", d.gridlines, cx, |this, _, cx| {
             this.edit_options(cx, |d| d.gridlines ^= true)
         });
+        let formula_bar =
+            dialog::checkbox("Show &formula bar", d.formula_bar, cx, |this, _, cx| {
+                this.edit_options(cx, |d| d.formula_bar ^= true)
+            });
+        let headings = dialog::checkbox(
+            "Show row and column &headers",
+            d.headings,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.headings ^= true),
+        );
+        let zeros = dialog::checkbox(
+            "Show a &zero in cells that have zero value",
+            d.zeros,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.zeros ^= true),
+        );
         let lists = dialog::button("Edit Cust&om Lists...", cx, Self::open_custom_lists);
         div()
             .flex()
             .flex_col()
+            .child(dialog::section("Display"))
+            .child(Self::options_section([Self::options_line(formula_bar)]))
             .child(
                 div()
                     .mt_2()
@@ -766,8 +797,10 @@ impl Workbook {
                     .child(SharedString::from(sheet)),
             )
             .child(Self::options_section([
+                Self::options_line(headings),
                 Self::options_line(formulas),
                 Self::options_line(breaks),
+                Self::options_line(zeros),
                 Self::options_line(gridlines),
             ]))
             .child(dialog::section("General"))
@@ -915,6 +948,9 @@ mod tests {
             show_formulas: false,
             page_breaks: false,
             gridlines: true,
+            headings: true,
+            zeros: true,
+            formula_bar: true,
             field: None,
             error: None,
             opening: false,

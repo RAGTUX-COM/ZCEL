@@ -85,6 +85,8 @@ pub(super) struct FormulaBarUi {
     grip: Option<(f32, f32)>,
     /// The bar is kept tall.
     tall: bool,
+    /// The bar is in the window (View > Formula Bar).
+    pub(super) shown: bool,
 }
 
 impl Default for FormulaBarUi {
@@ -93,6 +95,7 @@ impl Default for FormulaBarUi {
             name_w: NAME_W,
             grip: None,
             tall: false,
+            shown: super::settings::formula_bar(),
         }
     }
 }
@@ -115,8 +118,12 @@ impl Workbook {
         lines_shown(lines, self.formula_bar.tall)
     }
 
-    /// Height of the formula bar, which grows with a multi-line entry.
+    /// Height of the formula bar, which grows with a multi-line entry;
+    /// nothing while it is not shown.
     pub(super) fn bar_height(&self) -> f32 {
+        if !self.formula_bar.shown {
+            return 0.;
+        }
         BAR_H + (self.bar_lines() as f32 - 1.) * LINE_H
     }
 
@@ -205,11 +212,27 @@ impl Workbook {
         )
     }
 
+    /// The formula bar's text field, without its text: the active cell's
+    /// input, or the entry being typed, which has the focus (see
+    /// `a11y_shell.rs`).
+    fn formula_field(&self) -> gpui::Stateful<Div> {
+        Access::new(Role::MultilineTextInput, "Formula Bar")
+            .value(self.state.formula_text().into_owned())
+            .description(self.state.active().to_string())
+            .current(self.root_focus() == a11y_shell::RootFocus::Entry)
+            .apply(div().id("formula-bar"))
+    }
+
     pub(super) fn render_formula_bar(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        if !self.formula_bar.shown {
+            // The field stays for a screen reader, which follows the
+            // entry in it, and takes no room.
+            return div().h_0().overflow_hidden().child(self.formula_field());
+        }
         let editing = self.state.editor().is_some();
         let lines = self.bar_lines();
         let content = self.text_view(Surface::FormulaBar, LINE_H, window, cx);
@@ -304,13 +327,8 @@ impl Workbook {
                 }),
             );
 
-        // The formula bar's text field: the active cell's input, or the
-        // entry being typed, which has the focus (see `a11y_shell.rs`).
-        let field = a11y_shell::Access::new(Role::MultilineTextInput, "Formula Bar")
-            .value(self.state.formula_text().into_owned())
-            .description(self.state.active().to_string())
-            .current(self.root_focus() == a11y_shell::RootFocus::Entry)
-            .apply(div().id("formula-bar"))
+        let field = self
+            .formula_field()
             .flex_1()
             .min_w_0()
             .h_full()

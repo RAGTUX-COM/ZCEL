@@ -1,6 +1,7 @@
 //! Task panes docked at the right of the grid, as Excel docks them
-//! (`docs/design.md`, 3.17): PivotTable Fields, Comments and, once the
-//! chart's options move into it, Format Chart Area. The grid, its scroll
+//! (`docs/design.md`, 3.17): PivotTable Fields, Comments, the Watch
+//! Window and, once the chart's options move into it, Format Chart Area.
+//! The grid, its scroll
 //! bar and the sheet-tab bar end where the dock begins, so a pane covers
 //! nothing. A pane has a title row with a Close button, and its edge
 //! facing the grid resizes it, by the pointer or, with the keyboard on
@@ -26,7 +27,7 @@ use gpui::{
     Context, CursorStyle, Div, ElementId, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent,
     ScrollHandle, Stateful, Window, actions, div, prelude::*, px,
 };
-use zcel_core::{CellRef, TextBuffer};
+use zcel_core::{CellRef, SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press};
 use super::chrome::icon;
@@ -67,16 +68,23 @@ pub(super) enum PaneId {
     PivotFields,
     FormatChart,
     Comments,
+    WatchWindow,
 }
 
 impl PaneId {
-    pub(super) const ALL: [PaneId; 3] = [Self::PivotFields, Self::FormatChart, Self::Comments];
+    pub(super) const ALL: [PaneId; 4] = [
+        Self::PivotFields,
+        Self::FormatChart,
+        Self::Comments,
+        Self::WatchWindow,
+    ];
 
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::PivotFields => "PivotTable Fields",
             Self::FormatChart => "Format Chart Area",
             Self::Comments => "Comments",
+            Self::WatchWindow => "Watch Window",
         }
     }
 
@@ -86,15 +94,18 @@ impl PaneId {
             Self::PivotFields => "table_settings",
             Self::FormatChart => "paint_brush",
             Self::Comments => "comment_multiple",
+            Self::WatchWindow => "glasses",
         }
     }
 
-    /// The width it opens at: Excel's, as measured.
+    /// The width it opens at: Excel's, as measured. Excel's Watch Window
+    /// is no pane, so its width here is zcel's: room for its six columns.
     pub(super) fn default_width(self) -> f32 {
         match self {
             Self::PivotFields => 350.,
             Self::FormatChart => 285.,
             Self::Comments => 320.,
+            Self::WatchWindow => 460.,
         }
     }
 
@@ -113,7 +124,7 @@ impl PaneId {
 }
 
 /// The widths the user gave the panes in this run, for every window.
-static SESSION_WIDTHS: Mutex<[Option<f32>; 3]> = Mutex::new([None; 3]);
+static SESSION_WIDTHS: Mutex<[Option<f32>; 4]> = Mutex::new([None; 4]);
 
 fn session_width(pane: PaneId) -> Option<f32> {
     // Tests have Excel's widths, whatever another test dragged.
@@ -135,7 +146,7 @@ fn keep_session_width(pane: PaneId, width: f32) {
 pub(super) struct Dock {
     open: Vec<PaneId>,
     shown: Option<PaneId>,
-    widths: [f32; 3],
+    widths: [f32; 4],
 }
 
 impl Default for Dock {
@@ -254,6 +265,8 @@ pub(super) struct DockUi {
     /// for.
     pub(super) reply: TextBuffer,
     pub(super) reply_at: Option<CellRef>,
+    /// The Watch Window: the row chosen.
+    pub(super) watch: Option<(SheetId, CellRef)>,
 }
 
 impl DockUi {
@@ -266,6 +279,7 @@ impl DockUi {
             scroll: ScrollHandle::new(),
             reply: TextBuffer::default(),
             reply_at: None,
+            watch: None,
         }
     }
 }
@@ -616,7 +630,8 @@ impl Workbook {
 
     /// The pane shown. This file draws Format Chart Area whole, whose
     /// frame is here for the chart's options to move into. Comments is
-    /// in `comments_pane.rs`, PivotTable Fields in `pivot_fields.rs`.
+    /// in `comments_pane.rs`, PivotTable Fields in `pivot_fields.rs`, the
+    /// Watch Window in `watch_window.rs`.
     pub(super) fn render_task_pane(
         &mut self,
         window: &Window,
@@ -625,6 +640,7 @@ impl Workbook {
         match self.task_panes.dock.shown()? {
             PaneId::PivotFields => Some(self.render_fields_pane(window, cx)),
             PaneId::Comments => Some(self.render_comments_pane(window, cx)),
+            PaneId::WatchWindow => Some(self.render_watch_window(window, cx)),
             PaneId::FormatChart => {
                 let focus = self.task_panes.focus.clone();
                 let pane = self

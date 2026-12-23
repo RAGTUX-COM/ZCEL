@@ -2,11 +2,14 @@
 //! selected. The grid splits the texts (`state/data_tools.rs`).
 
 use gpui::{Context, Div, PromptLevel, SharedString, Window, actions, div, prelude::*, px};
-use zcel_core::{CellRange, CellRef, ColumnType, DateFields, TextBuffer, TextSplit, TextToColumns};
+use zcel_core::{
+    CellRange, CellRef, ColumnType, DateFields, TextBuffer, TextNumbers, TextSplit, TextToColumns,
+};
 
 use super::data_tools::DataDialog;
-use super::dialog_field::{column, error_line, framed, row};
+use super::dialog_field::{column, error_line, framed, labelled, row};
 use super::document::Notice;
+use super::text_import::type_name;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
 use crate::workbook::tokens::TokenStyle;
@@ -15,6 +18,8 @@ actions!(zcel, [TextToColumnsWizard]);
 
 /// Excel's wizard is 528 wide inside its frame.
 const WIDTH: f32 = 544.;
+/// The Advanced settings' dialog.
+const ADVANCED_W: f32 = 340.;
 const PREVIEW_H: f32 = 130.;
 /// A row of a preview, and a character of the fixed widths'.
 const PREVIEW_ROW_H: f32 = 20.;
@@ -33,6 +38,8 @@ const DELIMITERS: [(char, &str); 4] = [
     (',', "&Comma"),
     (' ', "&Space"),
 ];
+/// The thousands separators the Advanced settings offer.
+const THOUSANDS: [(char, &str); 4] = zcel_io::delimited::THOUSANDS;
 const QUALIFIERS: [Option<char>; 3] = [Some('"'), Some('\''), None];
 
 /// The wizard's fields, through its three steps.
@@ -54,6 +61,9 @@ pub(super) struct Wizard {
     /// The column the third step formats, and the order a date has there.
     selected: usize,
     date: DateFields,
+    numbers: TextNumbers,
+    /// The Advanced settings while their dialog is open.
+    advanced: Option<TextNumbers>,
     destination: TextBuffer,
     error: Option<String>,
 }
@@ -76,6 +86,8 @@ impl Wizard {
             types: Vec::new(),
             selected: 0,
             date: DateFields::Mdy,
+            numbers: TextNumbers::default(),
+            advanced: None,
             destination: TextBuffer::new(format!(
                 "${}${}",
                 zcel_core::column_name(source.start.col),
@@ -84,6 +96,11 @@ impl Wizard {
             error: None,
             texts: texts.into_iter().take(PREVIEW_ROWS).collect(),
         }
+    }
+
+    /// Whether the dialog asks for cells: the destination.
+    pub(super) fn takes_cells(&self) -> bool {
+        self.step == 3 && self.advanced.is_none()
     }
 
     /// The field of the step shown.
@@ -159,18 +176,9 @@ impl Wizard {
         Ok(TextToColumns {
             split: self.split(),
             types: self.types.clone(),
+            numbers: self.numbers,
             destination,
         })
-    }
-}
-
-/// What the preview's heading calls a column's type.
-fn type_name(kind: ColumnType) -> &'static str {
-    match kind {
-        ColumnType::General => "General",
-        ColumnType::Text => "Text",
-        ColumnType::Date(order) => order.name(),
-        ColumnType::Skip => "Skip",
     }
 }
 
@@ -223,6 +231,7 @@ impl Workbook {
     /// Finish: splits the column, after asking about the cells that would
     /// be written over.
     fn finish_wizard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.data_dialog_home(cx);
         let Some(DataDialog::TextToColumns(d)) = &self.data_ui.dialog else {
             return;
         };
@@ -266,6 +275,9 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        if let Some(numbers) = d.advanced {
+            return self.render_text_numbers(numbers, window, cx);
+        }
         let body = match d.step {
             1 => Self::wizard_kind(d, cx),
             2 if d.delimited => self.wizard_delimiters(d, window, cx),
@@ -566,12 +578,113 @@ impl Workbook {
                                 "'General' converts numeric values to numbers, date values to dates, \
                          and all remaining values to text.",
                             ))
-                            .child(dialog::disabled_button("&Advanced...")),
+                            .child(dialog::button("&Advanced...", cx, |this, _, cx| {
+                                this.change_wizard(cx, |d| d.advanced = Some(d.numbers));
+                            })),
                     ),
             )
             .child(row().gap_2().child(destination_label).child(destination))
             .child("Data preview")
             .child(Self::wizard_preview(Some(d), &rows, columns, cx))
+    }
+
+    /// Closes the Advanced settings, keeping them with `keep`.
+    fn end_text_numbers(&mut self, keep: bool, cx: &mut Context<Self>) {
+        self.change_wizard(cx, |d| {
+            if let Some(numbers) = d.advanced.take()
+                && keep
+            {
+                d.numbers = numbers;
+            }
+        });
+    }
+
+    /// Advanced Text Import Settings, in the wizard's place.
+    fn render_text_numbers(
+        &self,
+        numbers: TextNumbers,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        const DECIMALS: [(char, &str); 2] = [('.', "Period"), (',', "Comma")];
+        fn change(
+            this: &mut Workbook,
+            cx: &mut Context<Workbook>,
+            f: impl FnOnce(&mut TextNumbers),
+        ) {
+            this.change_wizard(cx, |d| {
+                if let Some(numbers) = &mut d.advanced {
+                    f(numbers);
+                }
+            });
+        }
+        let names = |of: &[(char, &'static str)]| -> Vec<SharedString> {
+            of.iter()
+                .map(|(_, n)| SharedString::new_static(n))
+                .collect()
+        };
+        let place = |of: &[(char, &str)], c: char| of.iter().position(|(d, _)| *d == c);
+        let label_w = 150.;
+        let decimal_label = labelled(dialog::label("&Decimal separator:"), label_w);
+        let decimal = widgets::combo(
+            "Decimal separator",
+            &names(&DECIMALS),
+            place(&DECIMALS, numbers.decimal),
+            &[],
+            112.,
+            cx,
+            |this, at, _, cx| change(this, cx, |n| n.set_decimal(DECIMALS[at].0)),
+        );
+        let thousands_label = labelled(dialog::label("&Thousands separator:"), label_w);
+        let thousands = widgets::combo(
+            "Thousands separator",
+            &names(&THOUSANDS),
+            place(&THOUSANDS, numbers.thousands),
+            &[],
+            112.,
+            cx,
+            |this, at, _, cx| change(this, cx, |n| n.set_thousands(THOUSANDS[at].0)),
+        );
+        let minus = dialog::checkbox(
+            "Trailing &minus for negative numbers",
+            numbers.trailing_minus,
+            cx,
+            |this, _, cx| change(this, cx, |n| n.trailing_minus = !n.trailing_minus),
+        );
+        let panel = dialog::panel(
+            "Advanced Text Import Settings",
+            ADVANCED_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .child(
+            framed(
+                "Settings used to recognize numeric data",
+                column()
+                    .gap_2()
+                    .child(row().child(decimal_label).child(decimal))
+                    .child(row().child(thousands_label).child(thousands))
+                    .child(
+                        "Note: The numbers are shown with a decimal point, whatever is chosen \
+                         here.",
+                    ),
+            )
+            .mt_1(),
+        )
+        .child(div().mt_2().child(minus))
+        .child(dialog::buttons([
+            dialog::button("&Reset", cx, |this, _, cx| {
+                change(this, cx, |n| *n = TextNumbers::default());
+            }),
+            dialog::default_button("OK", cx, |this, _, cx| this.end_text_numbers(true, cx)),
+            dialog::button("Cancel", cx, |this, _, cx| {
+                this.end_text_numbers(false, cx);
+            }),
+        ]))
+        .on_action(cx.listener(|this, _: &Confirm, _, cx| this.end_text_numbers(true, cx)))
+        .on_action(cx.listener(|this, _: &Cancel, _, cx| this.end_text_numbers(false, cx)));
+        self.data_dialog_layer(panel, cx)
     }
 
     /// The texts in their columns. With `types` each column has its type
@@ -777,6 +890,32 @@ mod tests {
         });
         press(vcx, "alt-f");
         assert_eq!(texts(&wb, vcx, &["A1", "D4", "E4"]), ["a;b", "a", "b"]);
+    }
+
+    #[gpui::test]
+    fn the_advanced_settings_and_a_destination_pointed_at(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx, &[("A1", "1.234,5;5-;1.5")], "A1:A1");
+        press(vcx, "enter alt-m");
+        assert!(!wb.read_with(vcx, |wb, _| wb.data_takes_cells()));
+        press(vcx, "alt-n alt-a");
+        assert!(named(Role::Dialog, "Advanced Text Import Settings"));
+        // A decimal comma moves the thousands separator to the period.
+        press(vcx, "alt-d down alt-m enter");
+        assert!(named(
+            Role::Dialog,
+            "Convert Text to Columns Wizard - Step 3 of 3"
+        ));
+        wb.update_in(vcx, |wb, window, cx| {
+            assert!(wb.data_takes_cells());
+            wb.point_data_dialog("B3".parse().unwrap(), false, window, cx);
+        });
+        press(vcx, "enter");
+        let cells = texts(&wb, vcx, &["A1", "B3", "C3", "D3"]);
+        assert_eq!(cells, ["1.234,5;5-;1.5", "1,234.50", "5-", "1.5"]);
+        wb.read_with(vcx, |wb, _| {
+            let text = |at: &str| wb.state.input(at.parse().unwrap()).unwrap().into_owned();
+            assert_eq!((text("C3"), text("D3")), ("'5-".into(), "'1.5".into()));
+        });
     }
 
     #[gpui::test]

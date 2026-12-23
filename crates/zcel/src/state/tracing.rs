@@ -7,7 +7,8 @@
 
 use std::collections::BTreeSet;
 
-use zcel_core::{CellInput, CellRange, CellRef, CellValue, SheetId};
+use zcel_core::formula::quote_sheet_name;
+use zcel_core::{CellInput, CellRange, CellRef, CellValue, SheetId, column_name};
 
 use super::{Change, GridState};
 
@@ -169,7 +170,25 @@ impl GridState {
         let (mut arrows, mut next) = (Vec::new(), Vec::new());
         for &cell in cells {
             let from = TraceEnd::Cells(CellRange::single(cell));
+            // Excel draws no arrow from a cell an array spills into to a
+            // formula that reads the whole array (`F1#`), only from the
+            // array's first cell.
+            let array = self
+                .book
+                .spill_range(self.sheet, cell)
+                .filter(|area| area.start != cell);
             for (sheet, area) in self.book.direct_dependents(self.sheet, cell) {
+                if let Some(array) = array
+                    && !self
+                        .book
+                        .direct_precedents(sheet, area.start)
+                        .iter()
+                        .any(|(on, read)| {
+                            *on == self.sheet && read.contains(cell) && *read != array
+                        })
+                {
+                    continue;
+                }
                 let to = if sheet == self.sheet {
                     if seen.insert(area.start) {
                         next.push(area.start);
@@ -276,6 +295,56 @@ impl GridState {
             .filter(|(sheet, _)| *sheet == self.sheet)
             .flat_map(|(_, arrows)| arrows.iter().copied());
         traced.chain(errors).collect()
+    }
+
+    /// The cells on other sheets that `arrow` stands for, as Go To lists
+    /// them when it is followed: what the formula at its head reads
+    /// there, or the formulas there that read the cell at its tail.
+    /// Empty for an arrow between cells of this sheet.
+    pub fn arrow_elsewhere(&self, arrow: &TraceArrow) -> Vec<String> {
+        let found = match (arrow.from, arrow.to) {
+            (TraceEnd::Elsewhere, TraceEnd::Cells(to)) => {
+                self.book.direct_precedents(self.sheet, to.start)
+            }
+            (TraceEnd::Cells(from), TraceEnd::Elsewhere) => {
+                let mut readers = self.book.direct_dependents(self.sheet, from.start);
+                // A formula that spills is gone to at its own cell.
+                for (_, area) in &mut readers {
+                    *area = CellRange::single(area.start);
+                }
+                readers
+            }
+            _ => Vec::new(),
+        };
+        let cell = |at: CellRef| format!("${}${}", column_name(at.col), at.row + 1);
+        found
+            .into_iter()
+            .filter(|(sheet, _)| *sheet != self.sheet)
+            .map(|(sheet, range)| {
+                let name = quote_sheet_name(self.book.sheet_name(sheet));
+                if range.is_single() {
+                    format!("{name}!{}", cell(range.start))
+                } else {
+                    format!("{name}!{}:{}", cell(range.start), cell(range.end))
+                }
+            })
+            .collect()
+    }
+
+    /// Follows `arrow`, as a double-click on it does: selects the cells
+    /// at its other end from `from`, the cell that was active, and those
+    /// at its tail when `from` is at neither end. An arrow from or to
+    /// another sheet selects nothing and gives the list to go to.
+    pub fn follow_arrow(&mut self, arrow: &TraceArrow, from: CellRef) -> Vec<String> {
+        match (arrow.from, arrow.to) {
+            (TraceEnd::Cells(tail), TraceEnd::Cells(head)) => {
+                if self.commit() {
+                    self.select_range(if tail.contains(from) { head } else { tail });
+                }
+                Vec::new()
+            }
+            _ => self.arrow_elsewhere(arrow),
+        }
     }
 
     /// Takes every arrow away when `change`, just made or reversed, may
@@ -424,6 +493,158 @@ mod tests {
         assert_eq!(arrows(&s), ["F1>G1", "G1>H1!", "H1>I1!"]);
         s.select(at("F1"), false);
         assert_eq!(s.trace_error(), Err(NO_ERROR));
+    }
+
+    /// The sheets Excel 365 was asked about over COM (`ShowPrecedents`,
+    /// `ShowDependents`, then `NavigateArrow` for every arrow and link).
+    fn excels_sheets() -> GridState {
+        let mut s = state();
+        s.rename_sheet("Data").unwrap();
+        let data = s.sheet();
+        s.add_sheet();
+        s.rename_sheet("Other").unwrap();
+        let other = s.sheet();
+        for (cell, input) in [("A1", "10"), ("A2", "20"), ("A3", "30")] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.switch_sheet(data);
+        s.define_name("Rate", None, "Data!$D$1").unwrap();
+        for (cell, input) in [
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("A4", "4"),
+            ("A5", "5"),
+            ("D1", "0.5"),
+            ("B1", "=A1*2"),
+            ("B2", "=SUM(A1:A5)"),
+            ("B3", "=B1+B2"),
+            ("B4", "=A1+Other!A1+Other!B2"),
+            ("B5", "=Rate*A2"),
+            ("B6", "=SUM(A1:A3 A2:A5)"),
+            ("B7", "=OFFSET(A1,1,0)"),
+            ("B8", "=INDIRECT(\"A3\")"),
+            ("B9", "=SUM(Other!A1:A3)"),
+            ("B10", "=A1+A1"),
+            ("C1", "=B3*2"),
+            ("C3", "=C1+B1"),
+            ("E1", "=SEQUENCE(3)"),
+            ("F1", "=SUM(E1#)"),
+            ("G1", "=E2+1"),
+            ("H1", "=A1+$A$2+A$3"),
+        ] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.switch_sheet(other);
+        s.set_cell(at("B2"), "=Data!A1*3").unwrap();
+        s.set_cell(at("C1"), "=Data!B3+A1").unwrap();
+        s
+    }
+
+    /// The far ends of the arrows one press draws at `cell` of the sheet
+    /// called `sheet`, those on other sheets as Go To lists them.
+    fn joined(s: &mut GridState, sheet: &str, cell: &str, direction: TraceDirection) -> String {
+        let id = s.book.sheet_by_name(sheet).unwrap();
+        s.switch_sheet(id);
+        s.remove_arrows();
+        s.select(at(cell), false);
+        if s.trace(direction).is_err() {
+            return String::new();
+        }
+        let mut ends = Vec::new();
+        for arrow in s.trace_arrows() {
+            let far = match direction {
+                Precedents => arrow.from,
+                Dependents => arrow.to,
+            };
+            match far {
+                TraceEnd::Cells(r) if r.is_single() => ends.push(r.start.to_string()),
+                TraceEnd::Cells(r) => ends.push(r.to_string()),
+                TraceEnd::Elsewhere => ends.extend(
+                    s.arrow_elsewhere(&arrow)
+                        .into_iter()
+                        .map(|text| text.replace('$', "")),
+                ),
+            }
+        }
+        ends.sort();
+        ends.join(" ")
+    }
+
+    #[test]
+    fn the_arrows_join_the_cells_excels_join() {
+        let mut s = excels_sheets();
+        // What Excel's arrows join, sorted.
+        for (sheet, cell, excel) in [
+            ("Data", "B1", "A1"),
+            ("Data", "B2", "A1:A5"),
+            ("Data", "B3", "B1 B2"),
+            ("Data", "B4", "A1 Other!A1 Other!B2"),
+            ("Data", "B5", "A2 D1"),
+            ("Data", "B6", "A2:A3"),
+            ("Data", "B7", "A1"),
+            ("Data", "B8", ""),
+            ("Data", "B9", "Other!A1:A3"),
+            ("Data", "B10", "A1"),
+            ("Data", "C1", "B3"),
+            ("Data", "C3", "B1 C1"),
+            ("Data", "E1", ""),
+            ("Data", "F1", "E1:E3"),
+            ("Data", "G1", "E2"),
+            ("Data", "H1", "A1 A2 A3"),
+            ("Other", "B2", "Data!A1"),
+            ("Other", "C1", "A1 Data!B3"),
+        ] {
+            assert_eq!(joined(&mut s, sheet, cell, Precedents), excel, "{cell}");
+        }
+        for (sheet, cell, excel) in [
+            ("Data", "A1", "B1 B10 B2 B4 B7 H1 Other!B2"),
+            ("Data", "A2", "B2 B5 B6 H1"),
+            ("Data", "A3", "B2 B6 H1"),
+            ("Data", "B1", "B3 C3"),
+            ("Data", "B3", "C1 Other!C1"),
+            ("Data", "D1", "B5"),
+            ("Data", "E1", "F1"),
+            ("Data", "E2", "G1"),
+            ("Data", "C3", ""),
+            ("Other", "A1", "C1 Data!B4 Data!B9"),
+            ("Other", "B2", "Data!B4"),
+        ] {
+            assert_eq!(joined(&mut s, sheet, cell, Dependents), excel, "{cell}");
+        }
+    }
+
+    #[test]
+    fn following_an_arrow_goes_to_its_other_end_or_lists_other_sheets() {
+        let mut s = excels_sheets();
+        let data = s.book.sheet_by_name("Data").unwrap();
+        s.switch_sheet(data);
+        s.select(at("B2"), false);
+        s.trace(Precedents).unwrap();
+        let arrow = s.trace_arrows()[0];
+        // From the formula to the cells it reads, and back.
+        assert!(s.follow_arrow(&arrow, at("B2")).is_empty());
+        assert_eq!(s.selection().to_string(), "A1:A5");
+        assert!(s.follow_arrow(&arrow, at("A3")).is_empty());
+        assert_eq!(s.selection().to_string(), "B2");
+        // From a cell at neither end, to the tail.
+        assert!(s.follow_arrow(&arrow, at("K9")).is_empty());
+        assert_eq!(s.selection().to_string(), "A1:A5");
+        s.remove_arrows();
+        s.select(at("B4"), false);
+        s.trace(Precedents).unwrap();
+        let elsewhere = s
+            .trace_arrows()
+            .into_iter()
+            .find(|a| a.from == TraceEnd::Elsewhere)
+            .unwrap();
+        let list = s.follow_arrow(&elsewhere, at("B4"));
+        assert_eq!(list, ["Other!$A$1", "Other!$B$2"]);
+        assert_eq!(s.selection().to_string(), "B4");
+        // Go To takes what it lists.
+        s.go_to_reference(&list[1]).unwrap();
+        assert_eq!(s.book.sheet_name(s.sheet()), "Other");
+        assert_eq!(s.selection().to_string(), "B2");
     }
 
     #[test]

@@ -12,6 +12,8 @@ mod cells;
 mod charts;
 mod compare;
 mod conditional;
+mod consolidate;
+mod custom_views;
 mod data_tables;
 pub mod delimited;
 mod ignored_errors;
@@ -32,6 +34,7 @@ mod styles;
 mod survey;
 mod tables;
 mod validation;
+mod watches;
 
 use std::fmt;
 use std::io::Write;
@@ -627,6 +630,28 @@ fn add_sheets(names: &[String], report: &mut LoadReport) -> Result<(Book, Vec<Sh
     Ok((book, sheets))
 }
 
+/// How files spell the names an advanced filter gives a sheet.
+const ADVANCED_FILTER_NAMES: [(&str, &str); 2] = [
+    ("_xlnm.Criteria", zcel_core::CRITERIA_NAME),
+    ("_xlnm.Extract", zcel_core::EXTRACT_NAME),
+];
+
+/// The name `file_name` is in the book, when it is an advanced filter's.
+fn advanced_filter_name(file_name: &str) -> Option<&'static str> {
+    ADVANCED_FILTER_NAMES
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(file_name))
+        .map(|(_, name)| *name)
+}
+
+/// The name a file gives `name`.
+fn name_in_file(name: &zcel_core::DefinedName) -> &str {
+    ADVANCED_FILTER_NAMES
+        .iter()
+        .find(|(_, n)| name.scope().is_some() && n.eq_ignore_ascii_case(name.name()))
+        .map_or(name.name(), |(file, _)| file)
+}
+
 /// Defines the file's names, before any formula, so formulas link to what
 /// they name.
 fn define_names(
@@ -638,7 +663,15 @@ fn define_names(
     let mut names_skipped = 0;
     for def in defined {
         // Built-in names (print areas, the filter range) are not ours to
-        // keep; the writer adds the filter range itself.
+        // keep; the writer adds the filter range itself. The ranges of an
+        // advanced filter are the sheet's names, as Excel shows them.
+        let mut def = def;
+        if let Some(name) = advanced_filter_name(&def.name) {
+            if def.sheet.is_none() {
+                continue;
+            }
+            def.name = name.to_owned();
+        }
         if def.name.starts_with("_xlnm.") {
             continue;
         }
@@ -831,7 +864,8 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
             book.set_file_sheet_id(sheet, Some(id));
         }
     }
-    let defined = names::read_defined_names(&archive).unwrap_or_default();
+    let mut defined = names::read_defined_names(&archive).unwrap_or_default();
+    custom_views::leave_out_names(&archive, &mut defined);
     // The list each sheet's filter ran over: an advanced filter's, where
     // the sheet turns out to have no AutoFilter.
     let filter_databases: HashMap<String, zcel_core::CellRange> = defined
@@ -959,8 +993,10 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     // After the cells, so each sheet's part is read without them.
     protection::read(&archive, &mut book, &sheet_named);
     ignored_errors::read(&archive, &mut book, &sheet_named);
+    watches::read(&archive, &mut book, &sheet_named);
     let print_names = print::load(&archive, &mut book, &named);
     report.not_understood(NotUnderstood::Names, None, print_names);
+    custom_views::load(&archive, &mut book, &named);
     validation::load(&archive, &mut book, &named, &mut report);
     match package::read_hyperlinks(&archive) {
         Some(links) => {
@@ -1082,6 +1118,10 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 book.set_frozen(sheet, layout.frozen);
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
+                book.set_show_zeros(sheet, !layout.zeros_hidden);
+                book.set_show_headings(sheet, !layout.headings_hidden);
+                book.set_sheet_zoom(sheet, layout.zoom);
+                book.set_consolidation(sheet, layout.consolidation.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
                 for (at, code) in &layout.formats {
                     let format = parsed
@@ -1415,11 +1455,9 @@ fn write_xlsx(
             })
             .clone()
     };
-    // Package entries of the sheets that show formulas, which the writer
-    // cannot mark; see `patched`.
-    let mut formula_sheets = Vec::new();
-    // Package entries of the sheets whose outline bar is hidden.
-    let mut no_symbol_sheets = Vec::new();
+    // Package entries of the sheets whose views have settings the writer
+    // cannot mark, and those (see `view_flags` and `patched`).
+    let mut flagged_sheets: Vec<(String, String)> = Vec::new();
     // Package entries of the sheets whose columns have a default width of
     // their own, which the writer has no setting for; see `patched`.
     let mut col_default_sheets: Vec<(String, zcel_core::DefaultColWidth)> = Vec::new();
@@ -1438,11 +1476,9 @@ fn write_xlsx(
         if !book.show_gridlines(sheet) {
             worksheet.set_screen_gridlines(false);
         }
-        if book.show_formulas(sheet) {
-            formula_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
-        }
-        if !book.show_outline_symbols(sheet) {
-            no_symbol_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
+        let flags = view_flags(book, sheet);
+        if !flags.is_empty() {
+            flagged_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), flags));
         }
         let col_default = book.default_col_width(sheet);
         if col_default != zcel_core::DefaultColWidth::default() {
@@ -1647,7 +1683,7 @@ fn write_xlsx(
             Some(sheet) => format!(
                 "{}!{}",
                 formula::quote_sheet_name(book.sheet_name(sheet)),
-                name.name()
+                name_in_file(name)
             ),
             None => name.name().to_owned(),
         };
@@ -1666,7 +1702,7 @@ fn write_xlsx(
         .iter()
         .filter(|n| n.hidden() || n.comment().is_some())
         .map(|n| package::NameDetails {
-            name: n.name().to_owned(),
+            name: name_in_file(n).to_owned(),
             sheet: n.scope().and_then(|s| book.sheet_index(s)),
             hidden: n.hidden(),
             comment: n.comment().map(str::to_owned),
@@ -1709,10 +1745,19 @@ fn write_xlsx(
         })
         .collect();
     let bytes = package::with_advanced_filters(&bytes, &advanced)?;
+    let consolidated: Vec<(usize, String)> = book
+        .sheet_ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &s)| Some((index, consolidate::element(book.consolidation(s)?))))
+        .collect();
+    let bytes = package::with_sheet_element(&bytes, "dataConsolidate", &consolidated)?;
     let bytes = print::with_print_settings(&bytes, book)?;
+    let bytes = custom_views::with_custom_views(bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
+    let bytes = watches::with_watches(bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
@@ -1732,8 +1777,10 @@ fn write_xlsx(
                 xml
             });
         }
-        let shows = formula_sheets.iter().any(|s| s == name);
-        let no_symbols = no_symbol_sheets.iter().any(|s| s == name);
+        let flags = flagged_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, f)| f);
         let runs = shared_sheets
             .iter()
             .find(|(s, _)| s == name)
@@ -1752,8 +1799,7 @@ fn write_xlsx(
             .map(|(_, t)| t);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
-            None if shows
-                || no_symbols
+            None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
                 || tables.is_some() =>
@@ -1766,15 +1812,9 @@ fn write_xlsx(
             Some(tables) => data_tables::write(&xml, tables),
             None => xml,
         };
-        let xml = if shows {
-            with_view_flag(&xml, "showFormulas=\"1\"")
-        } else {
-            xml
-        };
-        let xml = if no_symbols {
-            with_view_flag(&xml, "showOutlineSymbols=\"0\"")
-        } else {
-            xml
+        let xml = match flags {
+            Some(flags) => with_view_flags(&xml, flags),
+            None => xml,
         };
         let xml = match marks {
             Some(marks) => marks.write(&xml),
@@ -1866,14 +1906,37 @@ fn with_1904_dates(xml: &str) -> String {
     }
 }
 
-/// A worksheet part with `flag` (an attribute and its value, such as
+/// The attributes of the sheet's `<sheetView>` that the writer has no
+/// setting for: formulas shown, zeros, headings and the outline bar
+/// hidden, and the zoom.
+fn view_flags(book: &Book, sheet: SheetId) -> String {
+    let mut flags = Vec::new();
+    if book.show_formulas(sheet) {
+        flags.push("showFormulas=\"1\"".to_owned());
+    }
+    if !book.show_headings(sheet) {
+        flags.push("showRowColHeaders=\"0\"".to_owned());
+    }
+    if !book.show_zeros(sheet) {
+        flags.push("showZeros=\"0\"".to_owned());
+    }
+    if !book.show_outline_symbols(sheet) {
+        flags.push("showOutlineSymbols=\"0\"".to_owned());
+    }
+    if let Some(zoom) = book.sheet_zoom(sheet) {
+        flags.push(format!("zoomScale=\"{zoom}\" zoomScaleNormal=\"{zoom}\""));
+    }
+    flags.join(" ")
+}
+
+/// A worksheet part with `flags` (attributes and their values, such as
 /// `showFormulas="1"`) on its `<sheetView>`. The writer always writes one
 /// view, with attributes.
-fn with_view_flag(xml: &str, flag: &str) -> String {
+fn with_view_flags(xml: &str, flags: &str) -> String {
     match xml.find("<sheetView ") {
         Some(i) => {
             let (head, tail) = xml.split_at(i + "<sheetView".len());
-            format!("{head} {flag}{tail}")
+            format!("{head} {flags}{tail}")
         }
         None => xml.to_owned(),
     }
@@ -2863,6 +2926,47 @@ mod tests {
             .collect();
         assert_eq!(views, [(true, false), (false, false), (true, true)]);
         assert_eq!(loaded.input(ids[2], at("A1")).as_deref(), Some("=1+1"));
+    }
+
+    #[test]
+    fn xlsx_round_trips_zeros_headings_and_zoom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("views.xlsx");
+        let mut book = Book::new();
+        let plain = book.first_sheet();
+        let other = book.add_sheet(None, None).unwrap();
+        book.set_show_zeros(other, false);
+        book.set_show_headings(other, false);
+        book.set_sheet_zoom(other, Some(70));
+        save(&book, plain, &path).unwrap();
+        let settings = |book: &Book| -> Vec<(bool, bool, Option<u16>)> {
+            book.sheet_ids()
+                .into_iter()
+                .map(|s| {
+                    (
+                        book.show_zeros(s),
+                        book.show_headings(s),
+                        book.sheet_zoom(s),
+                    )
+                })
+                .collect()
+        };
+        let mut loaded = load(&path).unwrap().book;
+        assert_eq!(
+            settings(&loaded),
+            [(true, true, None), (false, false, Some(70))]
+        );
+        // Changed and saved over the file it came from, the file says so.
+        let ids = loaded.sheet_ids();
+        loaded.set_show_zeros(ids[0], false);
+        loaded.set_show_zeros(ids[1], true);
+        loaded.set_show_headings(ids[1], true);
+        loaded.set_sheet_zoom(ids[1], Some(100));
+        save(&loaded, ids[0], &path).unwrap();
+        assert_eq!(
+            settings(&load(&path).unwrap().book),
+            [(false, true, None), (true, true, Some(100))]
+        );
     }
 
     #[test]

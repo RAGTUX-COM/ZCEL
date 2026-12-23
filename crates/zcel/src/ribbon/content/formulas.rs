@@ -186,26 +186,32 @@ pub const FORMULAS: Tab = Tab {
                     "Define Name",
                     "M",
                     fluent("tag_add"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::DefineName),
+                    |_| {
+                        vec![
+                            MenuItem::action("Define Name\u{2026}", ra::DefineName),
+                            ra::missing_item("Apply Names\u{2026}"),
+                        ]
+                    },
                 )
-                .missing(),
+                .says("Give the selected cells a name to use in formulas."),
                 dropdown(
                     "formulas.defined_names.use_in_formula",
                     "Use in Formula",
                     "S",
-                    Icon::None,
-                    no_menu,
+                    fluent("math_formula"),
+                    |f| ra::use_in_formula_menu(&f.names),
                 )
-                .missing(),
+                .with(st::always)
+                .says("Put a name of the workbook into the formula being typed."),
                 button(
                     "formulas.defined_names.create_from_selection",
                     "Create from Selection...",
                     "C",
-                    Icon::None,
-                    Run::Missing,
+                    fluent("table_lightning"),
+                    act!(ra::CreateFromSelection),
                 )
-                .missing(),
+                .says("Make names from the labels in the top row, the left column, the bottom row or the right column of the selection."),
             ],
             launcher: None,
             templates: &[Template(&[
@@ -282,9 +288,10 @@ pub const FORMULAS: Tab = Tab {
                     "Watch Window",
                     "W",
                     fluent("glasses"),
-                    Run::Missing,
+                    act!(ra::WatchWindow),
                 )
-                .missing(),
+                .with(st::watch_window)
+                .says("Show the window that lists the watched cells and their values."),
             ],
             launcher: None,
             templates: &[

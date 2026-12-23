@@ -213,8 +213,9 @@ impl GridState {
         }
         let before = ValidationStep::capture(self);
         let undo_len = self.undo.len();
+        // One rule over every area selected, as in Excel.
         self.book
-            .set_validation(self.sheet, &[self.selection()], self.active, validation)
+            .set_validation(self.sheet, &self.areas(), self.active, validation)
             .map_err(|e| e.to_string())?;
         self.record_validation(before, undo_len);
         Ok(())
@@ -227,7 +228,9 @@ impl GridState {
         }
         let before = ValidationStep::capture(self);
         let undo_len = self.undo.len();
-        self.book.clear_validation(self.sheet, self.selection());
+        for area in self.areas() {
+            self.book.clear_validation(self.sheet, area);
+        }
         self.record_validation(before, undo_len);
     }
 

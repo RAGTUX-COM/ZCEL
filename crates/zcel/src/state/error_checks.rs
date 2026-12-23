@@ -31,6 +31,12 @@ pub enum ErrorFix {
     /// The formula of the cells above and below, or left and right.
     CopyFormula,
     Lock,
+    /// Grows the formula's range over the numbers beside it.
+    IncludeCells,
+    /// The formula of the table column the cell is in.
+    ColumnFormula,
+    /// The number format of the cell the formula reads.
+    UpdateFormat,
 }
 
 impl GridState {
@@ -167,6 +173,30 @@ impl GridState {
                 .into_iter()
                 .collect(),
             ErrorCheck::UnlockedFormula => vec![(ErrorFix::Lock, "Lock Cell".to_owned())],
+            ErrorCheck::OmitsCells => self
+                .book
+                .formula_including_cells(self.sheet, at)
+                .map(|_| {
+                    let words = "Update Formula to Include Cells".to_owned();
+                    (ErrorFix::IncludeCells, words)
+                })
+                .into_iter()
+                .collect(),
+            ErrorCheck::InconsistentColumnFormula => self
+                .book
+                .column_formula_at(self.sheet, at)
+                .map(|_| {
+                    let words = "Restore to Calculated Column Formula".to_owned();
+                    (ErrorFix::ColumnFormula, words)
+                })
+                .into_iter()
+                .collect(),
+            ErrorCheck::MisleadingFormat => self
+                .book
+                .format_read_by(self.sheet, at)
+                .map(|_| (ErrorFix::UpdateFormat, "Update Format".to_owned()))
+                .into_iter()
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -187,7 +217,13 @@ impl GridState {
                 ErrorFix::CopyFormula => {
                     CellInput::Typed(self.book.formula_of_neighbours(sheet, at)?.0)
                 }
-                ErrorFix::Lock => return None,
+                ErrorFix::IncludeCells => {
+                    CellInput::Typed(self.book.formula_including_cells(sheet, at)?)
+                }
+                ErrorFix::ColumnFormula => {
+                    CellInput::Typed(self.book.column_formula_at(sheet, at)?)
+                }
+                ErrorFix::Lock | ErrorFix::UpdateFormat => return None,
             };
             Some((sheet, at, input))
         };
@@ -210,14 +246,24 @@ impl GridState {
             ErrorFix::Lock => runs(cells),
             _ => Vec::new(),
         };
-        if inputs.is_empty() && locked.is_empty() {
+        let formats: Vec<(CellRef, NumberFormat)> = match fix {
+            ErrorFix::UpdateFormat => cells
+                .iter()
+                .filter_map(|at| Some((*at, self.book.format_read_by(sheet, *at)?)))
+                .collect(),
+            _ => Vec::new(),
+        };
+        if inputs.is_empty() && locked.is_empty() && formats.is_empty() {
             return;
         }
-        if !text.is_empty() || !locked.is_empty() {
+        if !text.is_empty() || !locked.is_empty() || !formats.is_empty() {
             step.formats = Some(FormatStep::Layers(FormatLayers::capture(&self.book, sheet)));
         }
         for range in runs(&text) {
             self.book.set_format(sheet, range, NumberFormat::general());
+        }
+        for (at, format) in formats {
+            self.book.set_format(sheet, CellRange::single(at), format);
         }
         for range in locked {
             let patch = StylePatch {
@@ -376,5 +422,69 @@ mod tests {
         assert_eq!(s.display(at("G4")).as_deref(), Some("0"));
         s.redo();
         assert_eq!(s.display(at("G4")).as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn a_range_is_grown_and_a_format_taken_from_the_cell_read() {
+        let mut s = with(&[
+            ("F1", "1"),
+            ("F2", "2"),
+            ("F3", "3"),
+            ("F4", "=SUM(F2:F3)"),
+            ("H1", "45000"),
+            ("I1", "=H1"),
+        ]);
+        s.select(at("H1"), false);
+        s.set_number_format(NumberFormat::new("m/d/yyyy"));
+        assert_eq!(marked(&s), ["I1", "F4"]);
+        let (fix, words) = s.error_fixes(at("F4"), ErrorCheck::OmitsCells)[0].clone();
+        assert_eq!(words, "Update Formula to Include Cells");
+        s.fix_errors(&[at("F4")], fix);
+        assert_eq!(s.input(at("F4")).as_deref(), Some("=SUM(F1:F3)"));
+        let (fix, words) = s.error_fixes(at("I1"), ErrorCheck::MisleadingFormat)[0].clone();
+        assert_eq!(words, "Update Format");
+        let shown = s.display(at("H1"));
+        s.fix_errors(&[at("I1")], fix);
+        assert_eq!(s.display(at("I1")), shown);
+        assert!(marked(&s).is_empty());
+        s.undo();
+        assert_eq!(s.display(at("I1")).as_deref(), Some("45000"));
+        s.undo();
+        assert_eq!(s.input(at("F4")).as_deref(), Some("=SUM(F2:F3)"));
+        assert_eq!(marked(&s), ["I1", "F4"]);
+    }
+
+    #[test]
+    fn an_odd_cell_of_a_table_column_gets_the_columns_formula_back() {
+        let mut s = with(&[
+            ("F1", "Thing"),
+            ("G1", "Score"),
+            ("H1", "Dbl"),
+            ("F2", "ant"),
+            ("G2", "1"),
+            ("F3", "bee"),
+            ("G3", "2"),
+            ("F4", "cat"),
+            ("G4", "3"),
+        ]);
+        let table = CellRange::new(at("F1"), at("H4"));
+        s.insert_table(table, true).unwrap();
+        s.select(at("H2"), false);
+        s.type_text("=[@Score]*2");
+        s.confirm(true);
+        assert_eq!(s.input(at("H4")).as_deref(), Some("=[@Score]*2"));
+        s.select(at("H3"), false);
+        s.type_text("9");
+        s.confirm(true);
+        let check = ErrorCheck::InconsistentColumnFormula;
+        let marked = s.book.error_check(s.sheet(), at("H3"), &s.error_options());
+        assert_eq!(marked, Some(check));
+        let (fix, words) = s.error_fixes(at("H3"), check)[0].clone();
+        assert_eq!(words, "Restore to Calculated Column Formula");
+        s.fix_errors(&[at("H3")], fix);
+        assert_eq!(s.input(at("H3")).as_deref(), Some("=[@Score]*2"));
+        assert_eq!(s.display(at("H3")).as_deref(), Some("4"));
+        s.undo();
+        assert_eq!(s.input(at("H3")).as_deref(), Some("9"));
     }
 }

@@ -83,6 +83,14 @@ impl Geometry {
     }
 }
 
+/// The width in pixels of a column nobody sized on a sheet whose columns
+/// are `digits` wide by default (`baseColWidth`), where a digit takes
+/// `digit` pixels: the digits and their padding, up to a multiple of 8.
+pub fn base_col_px(digits: u32, digit: f32) -> f32 {
+    let padding = 2. * (digit / 4.).ceil() + 1.;
+    ((digits as f32 * digit + padding) / 8.).ceil() * 8.
+}
+
 impl Default for Geometry {
     fn default() -> Self {
         Self::WINDOWS

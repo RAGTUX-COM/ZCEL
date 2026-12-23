@@ -377,6 +377,7 @@ impl GridState {
         if !self.commit() {
             return Err("Finish the entry first");
         }
+        self.one_area_to_chart()?;
         let choice = choice.into();
         let chart = self.chart_of_scope(choice).ok_or_else(|| {
             match self.chart_of_scope(ChartType::Column) {
@@ -399,6 +400,7 @@ impl GridState {
         if !self.commit() {
             return Err("Finish the entry first");
         }
+        self.one_area_to_chart()?;
         let mut chart = self
             .chart_of_scope(ChartType::Column)
             .ok_or("Select the numbers to chart, with their headings if they have them")?;
@@ -406,6 +408,15 @@ impl GridState {
         chart.style = chart.first_style();
         self.place_chart(chart);
         Ok(())
+    }
+
+    /// Excel draws a series from each of several areas; zcel's charts read
+    /// one block of cells (`docs/limitations.md`).
+    pub(super) fn one_area_to_chart(&self) -> Result<(), &'static str> {
+        match self.several_areas() {
+            true => Err("zcel charts one area of cells: select the data as one range"),
+            false => Ok(()),
+        }
     }
 
     pub(super) fn chart_of_scope(&self, choice: impl Into<ChartChoice>) -> Option<Chart> {

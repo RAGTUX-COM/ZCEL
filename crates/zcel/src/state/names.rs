@@ -28,7 +28,7 @@ pub(super) struct NameStep {
 }
 
 /// A range with `$` on every part, as definitions are written.
-fn absolute(range: CellRange) -> String {
+pub(super) fn absolute(range: CellRange) -> String {
     let cell = |at: CellRef| format!("${}${}", column_name(at.col), at.row + 1);
     if range.is_single() {
         cell(range.start)
@@ -44,6 +44,10 @@ impl GridState {
     pub fn name_box_text(&self) -> String {
         if self.on_chart_sheet() {
             return String::new();
+        }
+        // Of several areas Excel shows the active cell.
+        if self.several_areas() {
+            return self.active.to_string();
         }
         let selection = self.selection();
         if let Some(name) = self.book.name_for_range(self.sheet, selection) {
@@ -103,9 +107,9 @@ impl GridState {
     }
 
     /// Go To Special: selects the cells of the kind `what` among those
-    /// selected. The grid selects one rectangle, so of several areas it
-    /// takes the one with the active cell, or the first, and the answer
-    /// tells of the others.
+    /// selected (among every area, when several are), each run of them an
+    /// area. The active cell stays if it is one of them, and is else the
+    /// first found.
     pub fn select_special(
         &mut self,
         what: zcel_core::SpecialCells,
@@ -114,29 +118,26 @@ impl GridState {
             return Ok(None);
         }
         let (sheet, active) = (self.sheet, self.active);
-        let areas = self
-            .book
-            .special_cells(sheet, self.selection(), active, what);
-        let with_active = areas.iter().find(|a| a.contains(active));
-        let Some(area) = with_active.or(areas.first()).copied() else {
+        let mut areas: Vec<CellRange> = Vec::new();
+        for within in self.areas() {
+            for area in self.book.special_cells(sheet, within, active, what) {
+                if !areas.contains(&area) {
+                    areas.push(area);
+                }
+            }
+        }
+        let Some(first) = areas.first().copied() else {
             return Err("No cells were found.");
         };
-        self.select_range(area);
-        if area.contains(active) {
-            self.active = active;
-        }
-        if areas.len() == 1 {
-            return Ok(None);
-        }
-        let cells: u64 = areas
-            .iter()
-            .map(|a| u64::from(a.rows()) * u64::from(a.cols()))
-            .sum();
-        Ok(Some(format!(
-            "{cells} cells in {} areas were found. zcel selects one area at a time: {area} is \
-             selected.",
-            areas.len()
-        )))
+        let active = if areas.iter().any(|a| a.contains(active)) {
+            active
+        } else {
+            first.start
+        };
+        self.drop_areas();
+        self.select_areas(areas, active);
+        self.scroll_into_view(self.active);
+        Ok(None)
     }
 
     /// The names Go To lists: those that stand for cells, by name.
@@ -187,11 +188,15 @@ impl GridState {
 
     /// The selection as a definition: `Sheet1!$A$1:$B$2`.
     pub fn selection_definition(&self) -> String {
-        format!(
-            "{}!{}",
-            formula::quote_sheet_name(self.book.sheet_name(self.sheet)),
-            absolute(self.selection())
-        )
+        // Several areas are a union, each naming its sheet, as Excel
+        // writes them: `Sheet1!$A$1:$A$2,Sheet1!$C$1`.
+        let sheet = formula::quote_sheet_name(self.book.sheet_name(self.sheet));
+        let areas: Vec<String> = self
+            .areas()
+            .into_iter()
+            .map(|area| format!("{sheet}!{}", absolute(area)))
+            .collect();
+        areas.join(",")
     }
 
     /// The names the Name Manager shows: every visible name, by name.
@@ -289,6 +294,7 @@ impl GridState {
     /// Selects `range` on the current sheet, with the active cell at its
     /// top-left, and scrolls to it.
     pub(super) fn select_range(&mut self, range: CellRange) {
+        self.drop_areas();
         self.active = self.merge_anchor(range.start);
         self.anchor = range.start;
         self.extent = range.end;

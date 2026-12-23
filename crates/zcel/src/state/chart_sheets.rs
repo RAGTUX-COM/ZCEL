@@ -73,6 +73,7 @@ impl GridState {
         if !self.commit() {
             return Err("Finish the entry first");
         }
+        self.one_area_to_chart()?;
         let chart = self
             .chart_of_scope(ChartType::Column)
             .ok_or("Select the numbers to chart, with their headings if they have them")?;

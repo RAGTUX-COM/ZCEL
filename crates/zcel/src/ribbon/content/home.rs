@@ -679,15 +679,17 @@ pub const HOME: Tab = Tab {
                     "Sort & Filter",
                     "S",
                     fluent("arrow_sort"),
-                    |_| {
+                    |f| {
                         vec![
                             MenuItem::action("Sort A to Z", wb::SortAscending),
                             MenuItem::action("Sort Z to A", wb::SortDescending),
                             MenuItem::action("Custom Sort\u{2026}", ra::SortDialog),
                             MenuItem::separator(),
                             MenuItem::action("Filter", wb::ToggleFilter),
-                            ra::missing_item("Clear"),
-                            ra::missing_item("Reapply"),
+                            MenuItem::action("Clear", ra::ClearFilter)
+                                .disabled(!f.can_clear_filter),
+                            MenuItem::action("Reapply", ra::ReapplyFilter)
+                                .disabled(!f.can_reapply_filter),
                         ]
                     },
                 )

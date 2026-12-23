@@ -11,12 +11,16 @@ use super::{
 };
 use crate::state::PivotDesign;
 
+pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu};
 pub use super::charts::EditChart;
 pub use super::clipboard::PasteSpecialDialog;
+pub use super::consolidate::ConsolidateDialog;
+pub use super::create_names::CreateFromSelection;
+pub use super::custom_views::OpenCustomViews;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,
@@ -25,6 +29,7 @@ pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
+pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
 pub use super::function_dialogs::InsertFunction;
@@ -33,7 +38,7 @@ pub use super::insert_chart::{
 };
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
-pub use super::names::NameManager;
+pub use super::names::{DefineName, NameManager};
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
 pub use super::options::OpenOptions;
 pub use super::outline::{
@@ -75,7 +80,10 @@ pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };
+pub use super::views::{ToggleFormulaBar, ToggleHeadings};
+pub use super::watch_window::WatchWindow;
 pub use super::windows::NewWindowOnBook;
+pub use super::zoom_dialog::{OpenZoom, ZoomToSelection};
 
 /// The items of the submenu called `name` among `items`.
 fn submenu(items: Vec<MenuItem>, name: &str) -> Vec<MenuItem> {
@@ -147,6 +155,11 @@ pub fn autosum_menu() -> Vec<MenuItem> {
 /// A category's functions, for the Function Library.
 pub fn function_menu(category: zcel_core::formula::Category) -> Vec<MenuItem> {
     super::function_dialogs::category_menu(category)
+}
+
+/// Use in Formula's list of names.
+pub fn use_in_formula_menu(names: &[gpui::SharedString]) -> Vec<MenuItem> {
+    super::create_names::use_in_formula_menu(names)
 }
 
 pub fn recent_functions_menu() -> Vec<MenuItem> {

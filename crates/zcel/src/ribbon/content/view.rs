@@ -1,5 +1,5 @@
-//! The View tab. Left out: Sheet View (co-authoring), Workbook Views
-//! and Macros (zcel has none of their commands), Data Type Icons.
+//! The View tab. Left out: Sheet View (co-authoring), Macros (zcel has
+//! none of its commands), Data Type Icons.
 
 use super::*;
 
@@ -10,6 +10,66 @@ pub const VIEW: Tab = Tab {
     context: None,
     steps: steps::VIEW,
     groups: &[
+        Group {
+            id: "view.workbook_views",
+            label: "Workbook Views",
+            keytip: "ZV",
+            icon: fluent("table"),
+            controls: &[
+                toggle(
+                    "view.workbook_views.normal",
+                    "Normal",
+                    "L",
+                    fluent("table"),
+                    Run::Missing,
+                )
+                .with(st::normal_view),
+                toggle(
+                    "view.workbook_views.page_break_preview",
+                    "Page Break Preview",
+                    "I",
+                    fluent("document_page_break"),
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "view.workbook_views.page_layout",
+                    "Page Layout",
+                    "P",
+                    fluent("document_one_page"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "view.workbook_views.custom_views",
+                    "Custom Views...",
+                    "C",
+                    zcel("custom_views"),
+                    act!(ra::OpenCustomViews),
+                )
+                .with(st::custom_views)
+                .says("Keep how the workbook is looked at under a name, and go back to it."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("normal"),
+                    Large("page_break_preview"),
+                    Large("page_layout"),
+                    Large("custom_views"),
+                ]),
+                Template(&[
+                    Large("normal"),
+                    Large("page_break_preview"),
+                    Stack(2, &[Lab("page_layout"), Lab("custom_views")]),
+                ]),
+                Template(&[
+                    Large("normal"),
+                    Large("page_break_preview"),
+                    Stack(2, &[Ico("page_layout"), Ico("custom_views")]),
+                ]),
+            ],
+        },
         Group {
             id: "view.show",
             label: "Show",
@@ -24,7 +84,7 @@ pub const VIEW: Tab = Tab {
                     Run::Missing,
                 )
                 .missing(),
-                check("view.show.ruler", "Ruler", "R", Run::Missing).missing(),
+                check("view.show.ruler", "Ruler", "R", Run::Missing).with(st::ruler),
                 check(
                     "view.show.gridlines",
                     "Gridlines",
@@ -33,17 +93,32 @@ pub const VIEW: Tab = Tab {
                 )
                 .with(st::gridlines)
                 .says("Show the lines between the cells."),
-                check("view.show.formula_bar", "Formula Bar", "VF", Run::Missing).missing(),
-                check("view.show.headings", "Headings", "VH", Run::Missing).missing(),
+                check(
+                    "view.show.formula_bar",
+                    "Formula Bar",
+                    "VF",
+                    act!(ra::ToggleFormulaBar),
+                )
+                .with(st::formula_bar)
+                .says("Show the formula bar, to see and edit what a cell holds."),
+                check(
+                    "view.show.headings",
+                    "Headings",
+                    "VH",
+                    act!(ra::ToggleHeadings),
+                )
+                .with(st::headings)
+                .says("Show the row numbers and column letters."),
                 split(
                     "view.show.focus_cell",
                     "Focus Cell",
                     "E",
-                    Icon::None,
-                    Run::Missing,
-                    no_menu,
+                    zcel("focus_cell"),
+                    act!(ra::ToggleFocusCell),
+                    |f| ra::focus_cell_menu(f.focus_cell),
                 )
-                .missing(),
+                .with(st::focus_cell)
+                .says("Shade the row and column of the active cell."),
             ],
             launcher: None,
             templates: &[Template(&[
@@ -71,9 +146,9 @@ pub const VIEW: Tab = Tab {
                     "Zoom...",
                     "Q",
                     fluent("zoom_in"),
-                    Run::Missing,
+                    act!(ra::OpenZoom),
                 )
-                .missing(),
+                .says("Choose how large the sheet is shown."),
                 button(
                     "view.zoom.zoom_100",
                     "100%",
@@ -87,9 +162,9 @@ pub const VIEW: Tab = Tab {
                     "Zoom to Selection",
                     "G",
                     fluent("zoom_fit"),
-                    Run::Missing,
+                    act!(ra::ZoomToSelection),
                 )
-                .missing(),
+                .says("Zoom so that the selected cells fill the window."),
             ],
             launcher: None,
             templates: &[Template(&[

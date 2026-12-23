@@ -9,12 +9,13 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zcel_core::{
     AutoFilter, CellRange, CellRef, CellStyle, ColWidth, Color, ColumnFilter, Condition, Criteria,
-    DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetView,
-    SortState,
+    DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetCustomView,
+    SheetView, SheetVisibility, SortState,
 };
 
 use crate::archive::Archive;
 use crate::cells::{RowRecord, SheetRead};
+use crate::package::{Doc, Tag};
 
 /// Column ranges wider than this are styling for "every other column", not
 /// widths someone set, and are skipped.
@@ -48,6 +49,9 @@ pub struct SheetLayout {
     pub data_tables: Vec<zcel_core::DataTable>,
     /// Rows are hidden by a filter (`<sheetPr filterMode="1">`).
     pub filter_mode: bool,
+    /// What Consolidate last did on the sheet, unless a source of it is
+    /// in another file.
+    pub consolidation: Option<zcel_core::Consolidation>,
     pub row_levels: Vec<(u32, u8)>,
     pub collapsed_rows: Vec<u32>,
     pub summary_above: bool,
@@ -66,6 +70,12 @@ pub struct SheetLayout {
     pub gridlines_hidden: bool,
     /// The first view shows formulas in place of values.
     pub show_formulas: bool,
+    /// The first view hides zeros (`showZeros="0"`).
+    pub zeros_hidden: bool,
+    /// The first view shows no row and column headings.
+    pub headings_hidden: bool,
+    /// The first view's zoom in normal view, in percent, when it says.
+    pub zoom: Option<u16>,
     /// The first view hides the outline bar (`showOutlineSymbols="0"`).
     pub outline_symbols_hidden: bool,
     /// Styles of cells that have one other than the default.
@@ -295,6 +305,22 @@ pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
     })
 }
 
+/// The zoom a `<sheetView>` has in normal view, in percent: its
+/// `zoomScale`, or `zoomScaleNormal` when it is in another view, whose
+/// zoom the first then is.
+fn normal_zoom(attrs: &HashMap<String, String>) -> Option<u16> {
+    let percent = |key: &str| {
+        attrs
+            .get(key)
+            .and_then(|v| v.parse::<u16>().ok())
+            .filter(|z| (10..=400).contains(z))
+    };
+    match attrs.get("view").map(String::as_str) {
+        None | Some("normal") => percent("zoomScale").or_else(|| percent("zoomScaleNormal")),
+        Some(_) => percent("zoomScaleNormal"),
+    }
+}
+
 /// Frozen panes from `<sheetViews>`, widths and groups from `<cols>`,
 /// formats, styles, hidden rows and groups in `<sheetData>`, and the
 /// `<autoFilter>` after it.
@@ -307,6 +333,8 @@ fn sheet_layout(
     let mut buf = Vec::new();
     let mut layout = SheetLayout::default();
     let mut after_data = false;
+    // Inside the custom views, whose filters are not the sheet's.
+    let mut in_custom_views = false;
     // The filter column being read, by sheet column, and whether it is a
     // list of values (`<filters>`).
     let mut column: Option<OpenColumn> = None;
@@ -341,6 +369,25 @@ fn sheet_layout(
         let started = matches!(event, Ok(Event::Start(_)));
         if after_data {
             let empty = matches!(event, Ok(Event::Empty(_)));
+            if let Ok(Event::Start(e) | Event::Empty(e)) = &event
+                && e.local_name().as_ref() == "customSheetViews"
+            {
+                in_custom_views = !empty;
+            }
+            if in_custom_views {
+                match event {
+                    Ok(Event::End(e)) if e.local_name().as_ref() == "customSheetViews" => {
+                        in_custom_views = false;
+                    }
+                    Ok(Event::Eof) | Err(_) => {
+                        finish_view(&mut layout, views, top_left, selected);
+                        return layout;
+                    }
+                    _ => {}
+                }
+                buf.clear();
+                continue;
+            }
             match event {
                 Ok(Event::Start(e) | Event::Empty(e)) => {
                     let attrs = attributes(&e);
@@ -374,6 +421,9 @@ fn sheet_layout(
                         };
                         layout.gridlines_hidden = !flag("showGridLines", true);
                         layout.show_formulas = flag("showFormulas", false);
+                        layout.zeros_hidden = !flag("showZeros", true);
+                        layout.headings_hidden = !flag("showRowColHeaders", true);
+                        layout.zoom = normal_zoom(&attrs);
                         layout.outline_symbols_hidden = !flag("showOutlineSymbols", true);
                     }
                 }
@@ -411,6 +461,15 @@ fn sheet_layout(
                     layout.filter_mode = attributes(&e)
                         .get("filterMode")
                         .is_some_and(|v| v == "1" || v == "true");
+                }
+                "dataConsolidate" => {
+                    layout.consolidation = Some(crate::consolidate::settings(&attributes(&e)));
+                }
+                "dataRef" => {
+                    layout.consolidation = layout.consolidation.take().and_then(|mut c| {
+                        c.sources.push(crate::consolidate::source(&attributes(&e))?);
+                        Some(c)
+                    });
                 }
                 "outlinePr" => {
                     let attrs = attributes(&e);
@@ -675,6 +734,73 @@ fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColum
     }
 }
 
+/// The colours the package's differential formats have, for the colour
+/// filters that name them.
+pub(crate) fn filter_colors(archive: &Archive) -> Vec<Option<Color>> {
+    let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
+    let theme = archive.read_entry("xl/theme/theme1.xml");
+    let palette = crate::styles::Palette::new(&styles, theme.as_deref());
+    crate::styles::dxf_filter_colors(&styles, &palette)
+}
+
+/// What a `<customSheetView>` says of the sheet's look: it is a
+/// `<sheetView>` with other names for some attributes.
+pub(crate) fn custom_view(doc: &Doc) -> SheetCustomView {
+    let mut tag = Tag {
+        name: "sheetView".to_owned(),
+        attrs: Vec::new(),
+    };
+    for (key, value) in &doc.root.attrs {
+        let key = match key.as_str() {
+            "scale" => "zoomScale",
+            "zeroValues" => "showZeros",
+            "showRowCol" => "showRowColHeaders",
+            "showGridLines" | "showFormulas" | "topLeftCell" => key,
+            _ => continue,
+        };
+        tag.attrs.push((key.to_owned(), value.clone()));
+    }
+    let inner: String = doc
+        .children
+        .iter()
+        .filter(|c| matches!(crate::package::local(&c.name), "pane" | "selection"))
+        .map(|c| c.xml.as_str())
+        .collect();
+    let from: CellRef = tag
+        .get("topLeftCell")
+        .and_then(|r| r.parse().ok())
+        .unwrap_or(CellRef::new(0, 0));
+    let read = sheet_layout(tag.to_xml(&inner).as_bytes(), &[], &[]);
+    SheetCustomView {
+        view: read.view.unwrap_or_default(),
+        frozen: read.frozen,
+        frozen_from: CellRef::new(
+            if read.frozen.rows > 0 { from.row } else { 0 },
+            if read.frozen.cols > 0 { from.col } else { 0 },
+        ),
+        // The bars are counted in lines here.
+        split: read.split.map(|s| zcel_core::LineSplit {
+            cols: s.x,
+            rows: s.y,
+            top_left: s.top_left,
+            active: s.active,
+        }),
+        zoom: read.zoom.unwrap_or(100),
+        gridlines: !read.gridlines_hidden,
+        headings: !read.headings_hidden,
+        zeros: !read.zeros_hidden,
+        formulas: read.show_formulas,
+        visibility: match doc.root.get("state").as_deref() {
+            Some("hidden") => SheetVisibility::Hidden,
+            Some("veryHidden") => SheetVisibility::VeryHidden,
+            _ => SheetVisibility::Visible,
+        },
+        print: None,
+        hidden: None,
+        other: Vec::new(),
+    }
+}
+
 /// The AutoFilter of a table part, with its sort, and the colours of its
 /// colour filters taken from `dxfs`. `None` when the table shows no
 /// filter buttons.
@@ -766,7 +892,7 @@ fn split_pane(pane: &HashMap<String, String>, top_left: CellRef) -> Option<zcel_
         active: pane
             .get("activePane")
             .and_then(|p| zcel_core::PaneId::from_file(p))
-            .unwrap_or_default(),
+            .unwrap_or(zcel_core::PaneId::TopLeft),
     })
 }
 

@@ -63,10 +63,11 @@ const COLUMN_ORDER: &[&str] = &[
 fn as_saved(book: &Book, table: &Table) -> Table {
     let mut t = table.clone();
     for i in 0..t.columns.len() {
-        let calculated = t.columns[i]
-            .calculated_formula
-            .clone()
-            .or_else(|| book.calculated_formula(table, i));
+        // The cells first: rows put in above the table moved their
+        // references and not those of the formula remembered.
+        let calculated = book
+            .calculated_formula(table, i)
+            .or_else(|| t.columns[i].calculated_formula.clone());
         let totals = (t.totals_rows > 0).then(|| book.totals_cell(table, i));
         let c = &mut t.columns[i];
         c.calculated_formula = calculated;

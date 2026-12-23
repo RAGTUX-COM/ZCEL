@@ -77,6 +77,9 @@ impl GridState {
     /// cells `row` and `col` refer to; an empty text is no input cell.
     /// One undoable step. Returns why nothing was made otherwise.
     pub fn make_data_table(&mut self, row: &str, col: &str) -> Result<(), String> {
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS.to_owned());
+        }
         let input = |text: &str| match text.trim() {
             "" => Ok(None),
             text => self
@@ -197,6 +200,15 @@ mod tests {
             (shown(&s, "H3"), shown(&s, "H4")),
             ("30".into(), "40".into())
         );
+        // Made again over the same cells, a table takes another input.
+        s.make_data_table("", "J1").unwrap();
+        assert_eq!(
+            (shown(&s, "H3"), shown(&s, "H4")),
+            ("20".into(), "20".into())
+        );
+        assert_eq!(s.book.data_tables(s.sheet()).len(), 1);
+        s.undo();
+        assert_eq!(shown(&s, "H4"), "40");
         // A selection with no room for results.
         s.select(at("K1"), false);
         assert_eq!(

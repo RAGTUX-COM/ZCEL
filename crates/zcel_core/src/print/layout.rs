@@ -679,6 +679,10 @@ impl Painter<'_> {
                 .input(self.sheet, at)
                 .map(|i| CellValue::Text(i.into_owned()));
         }
+        if self.book.hides_zero(self.sheet, at) {
+            // Not an empty cell: text beside it does not run over it.
+            return Some(CellValue::Text(String::new()));
+        }
         let value = self.book.get(self.sheet, at)?;
         Some(match value {
             CellValue::Number(n)
