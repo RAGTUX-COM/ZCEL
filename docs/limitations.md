@@ -841,8 +841,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   hand in Excel are not drawn as set; error bars on percent-stacked
   plots and a secondary category axis are not drawn. 3-D depth is not
   drawn; radar, bubble, stock, surface and the
-  newer kinds (waterfall, treemap and so on) show a frame saying so. Chart
-  sheets are kept but not shown. Text uses the window font.
+  newer kinds (waterfall, treemap and so on) show a frame saying so. Text uses the window font.
+- **Chart sheets** always fit the window: a zoom set in Excel is kept in
+  the file and not shown, and the zoom of the window does nothing on
+  one. Pictures and shapes cannot be put on one, and those a file has
+  there are kept and not shown. The ribbon's commands for cells are not
+  greyed on one, as Excel greys them; they say that it has no cells. The
+  size of the chart in the file stays as it was when the page setup
+  changes; Excel works it out again.
 - **Chart ranges** follow inserted and deleted rows, columns and cells,
   cells cut and pasted or dragged, and renamed sheets, and become
   `#REF!` where their cells are lost, as in Excel; the values cached

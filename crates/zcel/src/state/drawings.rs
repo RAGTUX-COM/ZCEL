@@ -14,7 +14,7 @@ use super::{Change, GridState};
 
 /// Drawings to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
-pub(super) struct DrawingStep(DrawingSnapshot);
+pub(super) struct DrawingStep(pub(super) DrawingSnapshot);
 
 impl DrawingStep {
     pub(super) fn capture(state: &GridState) -> Self {
@@ -98,9 +98,11 @@ impl GridState {
         self.book.drawings(self.sheet)
     }
 
-    /// The drawing that is selected, if one is.
+    /// The drawing that is selected, if one is: always the chart, on a
+    /// chart sheet.
     pub fn selected_drawing(&self) -> Option<&Drawing> {
-        self.book.drawing(self.sheet, self.drawing?)
+        self.book
+            .drawing(self.sheet, self.drawing.or_else(|| self.chart_of_sheet())?)
     }
 
     /// Selects a drawing of the current sheet (ending any entry first), or
@@ -256,6 +258,10 @@ impl GridState {
     /// Moves or resizes a drawing to `rect`, in sheet pixels, as one
     /// undoable step.
     pub fn place_drawing(&mut self, id: DrawingId, rect: Rect) {
+        // A chart sheet's chart is where it is.
+        if self.on_chart_sheet() {
+            return;
+        }
         let Some(drawing) = self.book.drawing(self.sheet, id) else {
             return;
         };
@@ -291,6 +297,10 @@ impl GridState {
     /// Takes the selected drawing off the sheet, as one undoable step.
     /// Says whether there was one.
     pub fn delete_drawing(&mut self) -> bool {
+        // A chart sheet's chart goes with its sheet.
+        if self.on_chart_sheet() {
+            return false;
+        }
         let Some(id) = self.selected_drawing().map(|d| d.id) else {
             return false;
         };
@@ -394,7 +404,7 @@ impl GridState {
         Ok(())
     }
 
-    fn chart_of_scope(&self, choice: impl Into<ChartChoice>) -> Option<Chart> {
+    pub(super) fn chart_of_scope(&self, choice: impl Into<ChartChoice>) -> Option<Chart> {
         self.book
             .chart_from_range(self.sheet, self.chart_scope(), choice)
     }

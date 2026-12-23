@@ -365,6 +365,7 @@ pub fn save_with(
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
+            let package = package::chart_sheets::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
             package::pivots::apply(package, book)?
         }
@@ -809,6 +810,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     // the last one stays visible, as the book refuses to hide it.
     for (&sheet, file) in sheets.iter().zip(&file_sheets) {
         let _ = book.set_sheet_visibility(sheet, file.visibility);
+        if file.chart {
+            book.set_chart_sheet(sheet);
+        }
     }
     // Before any value or formula, so dates are read in the file's system.
     book.set_date_system(names::read_date_system(&archive));

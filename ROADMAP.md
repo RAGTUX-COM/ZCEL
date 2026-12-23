@@ -6222,9 +6222,21 @@ and every chart element Excel can add can be added.
   dark backgrounds and the style's fonts drawn; data labels kept apart
   where they overlap and leader lines drawn. Done when the 0.3-B chart
   styles' corpus draws within a few pixels of Excel's pictures.
-- **M** Chart sheets shown, with their tab, the chart filling the
+- **M** ~~Chart sheets shown, with their tab, the chart filling the
   window, edited as embedded charts are. Done when Excel's chart sheets
-  show and round-trip.
+  show and round-trip.~~ Done 2026-12-23: a chart sheet is a sheet whose
+  one drawing is its chart (`book/chart_sheets.rs`), shown in place of
+  the cells in the proportions of its page (`workbook/chart_sheets.rs`)
+  and always selected, so Chart Design, Edit Chart and Change Chart Type
+  work on it; it is copied, renamed, coloured, printed on a page of its
+  own, and what is for cells is refused on it
+  (`state/chart_sheets.rs`). F11 makes one of the selection.
+  `zcel_io/tests/chart_sheets.rs` holds that Excel's
+  (`make-chart-sheets.ps1`) keep every byte when nothing changed and take
+  a chart, tab colour or page changed, and that a new one is written as
+  Excel writes it; Excel 365 opens `chart-sheets-made` and
+  `chart-sheets-changed` (`write_files_for_excel`) without repair. Left:
+  a zoom other than to fit, and pictures and shapes on a chart sheet.
 - **M** Radar, bubble, stock and surface (contour and wireframe) drawn
   and made. Done as for the kinds above.
 - **M** Treemap and sunburst, after the `chartex` reader. Done when the

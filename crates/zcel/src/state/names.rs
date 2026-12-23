@@ -40,7 +40,11 @@ fn absolute(range: CellRange) -> String {
 impl GridState {
     /// What the name box shows: a name standing for exactly the selection,
     /// else the selection itself (`B2`, `A1:C3`, `B:D`, `2:5` or `All`).
+    /// Nothing on a chart sheet, which has no cells.
     pub fn name_box_text(&self) -> String {
+        if self.on_chart_sheet() {
+            return String::new();
+        }
         let selection = self.selection();
         if let Some(name) = self.book.name_for_range(self.sheet, selection) {
             return name.to_owned();

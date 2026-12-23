@@ -48,6 +48,7 @@ pub use book::{
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::ArgumentValue;
+pub use book::CHART_SHEET_SIZE;
 pub use book::{AdvancedFilter, AdvancedFilterUndo};
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,

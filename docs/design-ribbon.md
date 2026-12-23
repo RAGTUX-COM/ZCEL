@@ -96,7 +96,7 @@ sheet tabs, and the key bindings (`key_bindings()`, documented in
 | `clipboard.rs` | PasteSpecialDialog, PasteValues, PasteFormats, PasteTranspose |
 | `tables.rs` | InsertTable, ConvertToRange, ToggleHeaderRow, ToggleTotalRow, ToggleBandedRows, ToggleBandedColumns, ToggleFirstColumn, ToggleLastColumn, ToggleFilterButtons, TableStyles, ResizeTable, RenameTable, SetTotalsFunction (data) |
 | `pivots.rs`, `pivot_dialogs.rs` | InsertPivotTable, RefreshPivot, RefreshAllPivots, PivotFields, PivotFieldSettings, RemovePivot, DesignPivot (data: layout, subtotals, grand totals, blank rows, repeated labels), PivotValueSettings, PivotGroup, PivotUngroup, PivotCalculatedField, PivotCalculatedItem |
-| `charts.rs` | EditChart |
+| `charts.rs` | EditChart, InsertChartSheet |
 | `insert_chart.rs` | InsertChartDialog, InsertChartOn, InsertChart |
 | `drawings.rs` | InsertPicture, BringToFront, SendToBack, DeleteDrawing, LineSparklines, ColumnSparklines, WinLossSparklines, ClearSparklines |
 | `sparkline_edit.rs`, `sparkline_dialog.rs` | GroupSparklines, UngroupSparklines, ClearSparklineGroups, EditSparklineData, EditSingleSparklineData, SparklineStyles, SparklineOptions |

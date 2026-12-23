@@ -23,7 +23,7 @@ use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
 use crate::workbook::tokens;
 
-actions!(zcel, [EditChart]);
+actions!(zcel, [EditChart, InsertChartSheet]);
 
 const DIALOG_W: f32 = 500.;
 const PICKER_W: f32 = 460.;
@@ -661,20 +661,33 @@ impl Workbook {
         root.on_action(cx.listener(|this, _: &EditChart, window, cx| {
             this.open_chart_dialog(window, cx);
         }))
+        .on_action(cx.listener(|this, _: &InsertChartSheet, window, cx| {
+            window.focus(&this.focus, cx);
+            this.make_chart(|s| s.insert_chart_sheet(), cx);
+        }))
     }
 
-    /// Makes a chart of the selection, saying why not if it cannot.
-    pub(super) fn insert_chart(&mut self, choice: impl Into<ChartChoice>, cx: &mut Context<Self>) {
+    /// Makes a chart of the selection as `make` does, saying why not if
+    /// it cannot.
+    fn make_chart(
+        &mut self,
+        make: impl FnOnce(&mut crate::state::GridState) -> Result<(), &'static str>,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_modal() {
             return;
         }
-        let choice = choice.into();
         let mut result = Ok(());
-        self.update(cx, |s| result = s.insert_chart(choice));
+        self.update(cx, |s| result = make(s));
         if let Err(why) = result {
             self.notice = Some(Notice::error(why));
             cx.notify();
         }
+    }
+
+    /// Makes a chart of the selection, saying why not if it cannot.
+    pub(super) fn insert_chart(&mut self, choice: impl Into<ChartChoice>, cx: &mut Context<Self>) {
+        self.make_chart(|s| s.insert_chart(choice), cx);
     }
 
     /// Opens the Edit Chart dialog on the selected chart.

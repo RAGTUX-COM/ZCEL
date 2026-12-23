@@ -76,6 +76,9 @@ ordinary code changes meet the optimised build before a tag.
   from the menus of Insert > Charts, Insert Chart and Change Chart Type,
   whose Combo page gives each series a type and an axis. Each has the
   Chart Styles gallery Excel gives it.
+- Chart sheets: a sheet that is one chart is shown, as large as the
+  window has room for, and its chart edited, restyled, printed and saved
+  as an embedded one is. F11 makes one of the selection.
 
 ## [0.2.0] - 2026-12-15
 

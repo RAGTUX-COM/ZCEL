@@ -5240,6 +5240,37 @@ fn write_files_for_excel() {
     let changed = out.join("chart-forms-changed.xlsx");
     zcel_io::save_as(&book, s, &changed, Some(&made)).unwrap();
 
+    // A chart sheet made in zcel, a copy of it with a red tab in front of
+    // it, printing portrait; and Excel's chart sheets with the first's
+    // chart made a line chart, the second one's copied.
+    let mut book = styled_data("Data");
+    let s = book.first_sheet();
+    let chart = book
+        .chart_from_range(s, CellRange::new(at("A1"), at("D5")), ChartType::Column)
+        .unwrap();
+    let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+    let sheet = book.add_chart_sheet("Chart1", s, chart).unwrap();
+    let copy = book.duplicate_sheet(sheet).unwrap();
+    book.set_tab_color(copy, Some(zcel_core::Color::rgb(0xFF0000)));
+    let mut setup = book.page_setup(copy).clone();
+    setup.orientation = zcel_core::print::Orientation::Portrait;
+    book.set_page_setup(copy, setup);
+    book.set_active_sheet(Some(copy));
+    zcel_io::save(&book, copy, &out.join("chart-sheets-made.xlsx")).unwrap();
+    let source = fixtures().join("chart-sheets.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheets = book.sheet_ids();
+    let drawing = book.sheet_chart(sheets[0]).unwrap().clone();
+    let DrawingKind::Chart(chart) = &drawing.kind else {
+        panic!("a chart")
+    };
+    let mut chart = (**chart).clone();
+    chart.set_choice(ChartForm::Line.into());
+    assert!(book.set_chart(sheets[0], drawing.id, chart));
+    book.duplicate_sheet(sheets[1]).unwrap();
+    let changed = out.join("chart-sheets-changed.xlsx");
+    zcel_io::save_as(&book, sheets[0], &changed, Some(&source)).unwrap();
+
     // Excel's charts in each style, each given the next style of its
     // gallery (as `a_style_picked_formats_the_chart_as_excel_does`).
     let source = chart_styles();

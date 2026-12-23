@@ -4,6 +4,7 @@
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
 mod autosum;
+mod chart_sheets;
 mod fill;
 mod format_painter;
 mod functions;
@@ -1088,7 +1089,10 @@ impl GridState {
         }
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
-        if let Some(reason) = self.protection_refusal(&change) {
+        let refusal = self
+            .protection_refusal(&change)
+            .or_else(|| self.chart_sheet_refusal(&change));
+        if let Some(reason) = refusal {
             // A locked cell an editable range's password would open: the
             // password is asked for, and the step can be tried again.
             let range = (reason == protection::LOCKED)
@@ -2157,6 +2161,10 @@ impl GridState {
 
     fn arrow_unchecked(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
+        // A chart sheet has no cell to go to or point at.
+        if self.on_chart_sheet() && !self.is_editing_in_place() {
+            return;
+        }
         // A selected drawing is what the arrows move, a pixel a press.
         if self.drawing.is_some() && self.editor.is_none() {
             self.nudge_drawing(dc as f32, dr as f32);

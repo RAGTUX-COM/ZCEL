@@ -38,6 +38,7 @@ mod tables;
 pub(crate) use tables::{header_text, with_tables};
 
 pub(crate) mod chart_parts;
+pub(crate) mod chart_sheets;
 pub(crate) mod drawings;
 mod pivot_formats;
 pub(crate) mod pivots;
@@ -542,7 +543,14 @@ pub(crate) fn merge(
                 let merged = merge_sheet(&orig_doc, &gen_xml, &also_owned, &renumber)?;
                 replaced.insert(p.part.clone(), merged.into_bytes());
             }
-            // A chartsheet or dialog sheet has no cells; it stays as it is.
+            Some(index) if orig_sheets[index].kind.ends_with("/chartsheet") => {
+                if let Some(orig_doc) = orig_sheet_docs.remove(&p.part) {
+                    let made = Doc::parse(&gen_xml).ok_or_else(|| malformed(&gen_sheet.part))?;
+                    let xml = chart_sheets::merged(&orig_doc, &made);
+                    replaced.insert(p.part.clone(), xml.into_bytes());
+                }
+            }
+            // A dialog sheet has no cells; it stays as it is.
             Some(_) => {}
             None => {
                 let mut gen_xml = gen_xml;
@@ -1518,7 +1526,7 @@ impl Tag {
         }
     }
 
-    fn has(&self, key: &str) -> bool {
+    pub(crate) fn has(&self, key: &str) -> bool {
         self.attrs.iter().any(|(k, _)| k == key)
     }
 
