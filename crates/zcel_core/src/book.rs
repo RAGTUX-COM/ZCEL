@@ -40,6 +40,7 @@ mod cell_style_presets;
 mod cell_styles;
 mod cells;
 mod conditional;
+mod consolidate;
 mod copies;
 mod data_table_calc;
 mod data_tables;
@@ -86,7 +87,10 @@ mod validation;
 mod views;
 mod watches;
 
-pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
+pub use advanced_filter::{
+    AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
+    AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
+};
 pub use arguments::ArgumentValue;
 pub use batch::{BatchError, BatchUndo, SheetEdit};
 pub use calc::CalcSettings;
@@ -95,6 +99,7 @@ pub use cell_styles::{
 };
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
+pub use consolidate::{ConsolidateError, Consolidation};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{
@@ -148,7 +153,9 @@ pub use table_styles::{
     table_cell_look, under_table_look,
 };
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
-pub use text_to_columns::{ColumnType, DateFields, TextSplit, TextToColumns, TextToColumnsError};
+pub use text_to_columns::{
+    ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
+};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
@@ -414,6 +421,8 @@ struct Grid {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// What Consolidate last did here (see `consolidate.rs`).
+    consolidation: Option<Box<consolidate::Consolidation>>,
     /// The error-checking rules ignored for ranges of the sheet (see
     /// `error_check.rs`).
     ignored_errors: Vec<error_check::IgnoredError>,

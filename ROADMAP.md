@@ -5971,16 +5971,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   by hand. Excel's comparison is not of the values as shown alone: two
   numbers are alike when both the value and the text shown are. The
   dialog is `workbook/duplicates.rs`.
-- **M** Text to Columns: delimited (with consecutive delimiters as one
+- **M** ~~Text to Columns: delimited (with consecutive delimiters as one
   and a text qualifier) or fixed widths, a type per column (General,
   Text, Date in an order, Skip), and a destination; the same per-column
   types are offered by CSV import, closing its limitation. Done when
-  `Range.TextToColumns` with each option gives the same cells. The
-  wizard is done (2026-12-14): `zcel_core/src/book/text_to_columns.rs`,
-  held by 47 cases run in Excel (`tests/fixtures/text-to-columns.txt`),
-  and `workbook/text_to_columns.rs`. Left: the types per column in CSV
-  import (`ColumnType` is there for it), the Advanced settings, and
-  picking the destination on the grid.
+  `Range.TextToColumns` with each option gives the same cells.~~ Done
+  2026-12-23: `zcel_core/src/book/text_to_columns.rs`, held by 57 cases
+  run in Excel (`tests/fixtures/text-to-columns.txt`), the wizard in
+  `workbook/text_to_columns.rs` with its Advanced settings
+  (`TextNumbers`), and the destination pointed at on the grid (what a
+  dialog of `workbook/data_tools.rs` does with a press on the grid). The
+  types per column of CSV import are in the import prompt's preview,
+  held by 5 files opened through `Workbooks.OpenText`
+  (`tests/fixtures/delimited/open-text.txt`, made by
+  `tools/oracle/windows/open-text.ps1`).
 - **L** ~~Group and Outline: rows and columns grouped to eight levels,
   the outline bar beside the headers with level buttons and +/-, Group
   and Ungroup (Alt+Shift+Right and Left), Show and Hide Detail, Auto
@@ -6011,23 +6015,36 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   step in the grid `state/data_tools.rs`. Left: a long list with many
   groups is slow, since each row goes in by itself
   (`docs/limitations.md`).
-- **M** Advanced Filter, with Clear and Reapply: a criteria range (the
+- **M** ~~Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
-  criteria.
+  criteria.~~ Done 2026-12-23: `zcel_core/src/book/advanced_filter.rs`
+  plans the edits, held by 77 cases run in Excel
+  (`tests/fixtures/advanced-filter.txt`), and `book/batch.rs` makes them
+  as one step. The dialog is `workbook/advanced_filter.rs`, with its
+  ranges pointed at on the grid; Clear and Reapply (Ctrl+Alt+L) are in
+  `state/advanced_filter.rs`, on when they are in Excel. The names
+  `Criteria` and `Extract` are the sheet's names in zcel and
+  `_xlnm.Criteria` and `_xlnm.Extract` in files
+  (`zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
+  read from Excel. The database functions (DSUM and the others) still
+  ignore computed criteria.
 - **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
   `state/what_if.rs`. The dialogs' texts are from memory, not read from
   Excel.
-- **S** Data Table's dialog: row and column input cells over a
+- **S** ~~Data Table's dialog: row and column input cells over a
   selection, writing the block's `TABLE`, and edits inside a table
   refused with Excel's message. Done when Excel opens zcel's table and
-  computes the same values. The dialog is done (2026-12-14, the same
-  files). Excel opens tables of one row, one column and both as its
-  own, with the same values, also after a full calculation.
+  computes the same values.~~ Done 2026-12-23: the dialog
+  (2026-12-14, `workbook/what_if.rs` over `state/what_if.rs`) makes
+  tables, and made again over the same cells changes their input cells;
+  edits inside one are refused in `state/data_tables.rs`. Excel opens
+  tables of one row, one column and both as its own, with the same
+  values, also after a full calculation.
 - **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
@@ -6040,11 +6057,22 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   Summary and PivotTable reports, and the protection flag honoured.
   Done when Excel's scenarios round-trip, showing one sets Excel's
   values, and the summary sheet has Excel's cells.
-- **M** Consolidate: Sum and the other ten functions over references
+- **M** ~~Consolidate: Sum and the other ten functions over references
   by position or by top-row and left-column labels, Create Links to
   Source Data (formulas in an outline), the references kept in
   `dataConsolidate`. Needs Group and Outline for the links. Done when
-  `Range.Consolidate` with each option gives the same cells.
+  `Range.Consolidate` with each option gives the same cells.~~ Done
+  2026-12-23: `zcel_core/src/book/consolidate.rs` plans the edits, held
+  by 115 cases run in Excel (`tests/fixtures/consolidate.txt`), and
+  `book/batch.rs` makes them as one step. The dialog is
+  `workbook/consolidate.rs` over `state/consolidate.rs`, its ranges
+  pointed at on the grid. The choices are kept per sheet and written as
+  `dataConsolidate` (`zcel_io/src/consolidate.rs`,
+  `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
+  read from Excel. Left: sources in other workbooks (Browse is
+  disabled), and the rows and column put in for links taking the look of
+  those before them, as Excel's do: the cases leave that out, and Excel's
+  giving nothing when an error is a label in two sources.
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line

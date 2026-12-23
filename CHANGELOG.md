@@ -70,6 +70,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Text to Columns: the Advanced settings (decimal and thousands
+  separators, trailing minus), and the destination picked on the grid.
+- Data > Advanced: a list filtered by a range of criteria (computed ones
+  too), in place or copied to another place, unique records only if
+  asked.
+- Data > Clear and Reapply (Ctrl+Alt+L), for filters by the heading
+  buttons, tables' filters and, for Clear, advanced filters.
+- Data > Consolidate: ranges of any sheets worked into one with Sum or
+  ten other functions, by position or by labels, with links to the
+  source data if asked.
+- Opening a CSV or text file: a type for each column (General, Text, a
+  date order, or not imported), set over the preview.
 - Trace arrows are followed: a double-click on an arrow selects the
   cells at its other end, and on a dashed arrow to another sheet opens
   Go To with the cells there to choose from.
@@ -89,6 +101,14 @@ ordinary code changes meet the optimised build before a tag.
   watches are kept with the file as Excel keeps them (`cellWatches`).
 - Show Formulas draws every column twice as wide, as Excel does, and
   gives the widths back when it is switched off.
+
+### Changed
+
+- Text to Columns reads a day and month without a year (`1/2`) in the
+  order chosen for the column, and leaves a date with a time to General,
+  as Excel does.
+- Opening a CSV file month first leaves dates written with points
+  (`1.2.2024`) as text, as Excel does.
 
 ### Fixed
 

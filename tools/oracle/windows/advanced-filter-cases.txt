@@ -1,0 +1,2307 @@
+case numbers over a value
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case two tests in a row and two rows
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set F1 Amount
+set E2 a
+set F2 >15
+set E3 cherry
+do A1:C9 AdvancedFilter inplace E1:F3 false
+
+case a heading twice makes a span
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set F1 amount
+set E2 >=20
+set F2 <=50
+do A1:C9 AdvancedFilter inplace E1:F2 false
+
+case bare text begins the cell's
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 app
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case text equal to
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 ="=apple"
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case text kept as text with an equals sign
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 '=apple
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case wildcards
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 *an*
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a question mark
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 a?p
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a wildcard after equals
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 ="=a*e"
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case text not equal to
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 <>apple
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case blanks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set A5 
+set E1 Name
+set E2 ="="
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case no blanks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set A5 
+set E1 Name
+set E2 <>
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case text after a letter
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set E2 >b
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case an empty row passes everything
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A1:C9 AdvancedFilter inplace E1:E3 false
+
+case a number equal to
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set A10 text
+quote B10 40
+set C10 1/2/2024
+set E1 Amount
+set E2 40
+do A1:C10 AdvancedFilter inplace E1:E2 false
+
+case dates before a day
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 When
+set E2 <1/5/2024
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a day
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 When
+set E2 1/5/2024
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a computed test under an empty heading
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E2 =B2>AVERAGE($B$2:$B$9)
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a computed test under a heading of its own
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Big
+set E2 =B2*2>60
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a computed test beside another
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Name
+set F1 Calc
+set E2 a
+set F2 =MOD(B2,20)=0
+set F3 =B2=30
+do A1:C9 AdvancedFilter inplace E1:F3 false
+
+case computed tests that give numbers
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Calc
+set E2 =B2-30
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case computed tests that give text
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Calc
+set E2 =A2&"x"
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case computed tests that give errors
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Calc
+set E2 =1/(B2-30)>0
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a computed test of a cell outside the list
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set G1 45
+set E1 Calc
+set E2 =B2>$G$1
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a computed test against the row above
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Calc
+set E2 =A3=A2
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a constant under a heading the list lacks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Nothing
+set E2 5
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case zero under a heading the list lacks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Nothing
+set E2 0
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case text under a heading the list lacks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Nothing
+set E2 >5
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a formula under a heading of the list
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 =10+20
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a formula that joins a test
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set G1 40
+set E1 Amount
+set E2 =">"&G1
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case unique rows in place
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+do A1:C9 AdvancedFilter inplace - true
+
+case unique values of a column in place
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+do A1:A9 AdvancedFilter inplace - true
+
+case unique rows that pass
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 <50
+do A1:A9 AdvancedFilter inplace E1:E2 true
+
+case unique rows of numbers shown alike
+set A1 N
+set A2 1
+set A3 1.2
+fmt A2:A3 0
+set A4 1
+set A5 '1
+set A6 TRUE
+quote A7 TRUE
+set A8 1
+do A1:A8 AdvancedFilter inplace - true
+
+case unique rows with blanks
+set A1 N
+set B1 M
+set A2 a
+set A4 a
+set B6 b
+set A7 A
+do A1:B7 AdvancedFilter inplace - true
+
+case filtered again
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+set F1 Amount
+set F2 <30
+do A1:C9 AdvancedFilter inplace E1:E2 false
+do A1:C9 AdvancedFilter inplace F1:F2 false
+
+case filtered over rows hidden by hand
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A9:A9 Hide
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case filtered and cleared
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A1:C9 AdvancedFilter inplace E1:E2 false
+do A1:C9 ShowAll
+
+case copied whole
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A1:C9 AdvancedFilter copy E1:E2 H1 false
+
+case copied without criteria
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+do A1:C9 AdvancedFilter copy - H1 true
+
+case copied below its headings
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+set H1 Amount
+set I1 name
+do A1:C9 AdvancedFilter copy E1:E2 H1:I1 false
+
+case copied to a heading the list lacks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+set H1 Amount
+set I1 Other
+do A1:C9 AdvancedFilter copy E1:E2 H1:I1 false
+
+case copied to one heading
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set H1 Name
+do A1:C9 AdvancedFilter copy - H1 true
+
+case copied to one cell that is no heading
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set H1 other
+do A1:C9 AdvancedFilter copy - H1 true
+
+case copied to empty cells
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A1:C9 AdvancedFilter copy E1:E2 H1:J1 false
+
+case copied to fewer empty cells
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A1:C9 AdvancedFilter copy E1:E2 H1:I1 false
+
+case copied over what is there
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >60
+set H1 old
+set H3 old
+set I12 old
+set J30 old
+set K3 beside
+do A1:C9 AdvancedFilter copy E1:E2 H1 false
+
+case copied into rows given
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+set I12 old
+do A1:C9 AdvancedFilter copy E1:E2 H1:J8 false
+
+case copied into too few rows
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+set H8 old
+do A1:C9 AdvancedFilter copy E1:E2 H1:J3 false
+
+case formulas and formats copied
+set A1 N
+set B1 Twice
+set A2 1.5
+set A3 2
+set B2 =A2*2
+set B3 =A3*2
+fmt A2 0.00
+fmt B3 $0
+fmt B1 @
+do A1:B3 AdvancedFilter copy - E1 false
+
+case nothing passes
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >400
+do A1:C9 AdvancedFilter copy E1:E2 H1 false
+
+case nothing passes in place
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >400
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case headings alone as criteria
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+do A1:C9 AdvancedFilter inplace E1:E1 false
+
+case headings the list has twice
+set A1 N
+set B1 N
+set A2 1
+set B2 2
+set A3 2
+set B3 1
+set D1 N
+set D2 1
+do A1:B3 AdvancedFilter inplace D1:D2 false
+
+case a list of headings alone
+set A1 N
+set B1 M
+set D1 N
+set D2 1
+do A1:B1 AdvancedFilter inplace D1:D2 false
+
+case an error among the cells
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set B3 =1/0
+set E1 Amount
+set E2 >20
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case the criteria read an error
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 =1/0
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case headings with blanks and case
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1  AMOUNT
+set E2 >40
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case truth values
+set A1 Ok
+set A2 TRUE
+set A3 FALSE
+quote A4 TRUE
+set A5 1
+set C1 Ok
+set C2 TRUE
+do A1:A5 AdvancedFilter inplace C1:C2 false
+
+case numbers against text cells
+set A1 N
+quote A2 5
+set A3 5
+set A4 50
+quote A5 50
+set A6 x5
+set C1 N
+quote C2 5
+do A1:A6 AdvancedFilter inplace C1:C2 false
+
+case a list with a formatted number as its test
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 $40
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case copied over old rows
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >60
+set H3 old
+set I12 old
+fmt I12 0.00
+set J30 old
+set K3 beside
+do A1:C9 AdvancedFilter copy E1:E2 H1 false
+
+case copied below headings over old rows
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >60
+set H1 Amount
+set H3 old
+set H12 old
+set I3 beside
+do A1:C9 AdvancedFilter copy E1:E2 H1 false
+
+case copied into rows given over old ones
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >60
+set H4 old
+set H9 old
+do A1:C9 AdvancedFilter copy E1:E2 H1:J6 false
+
+case copied to more empty cells
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >60
+do A1:C9 AdvancedFilter copy E1:E2 H1:K1 false
+
+case copied to a heading twice
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >50
+set H1 Amount
+set I1 Amount
+do A1:C9 AdvancedFilter copy E1:E2 H1:I1 false
+
+case copied from a filtered list
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >60
+set F1 Amount
+set F2 <50
+do A1:C9 AdvancedFilter inplace E1:E2 false
+do A1:C9 AdvancedFilter copy F1:F2 H1 false
+
+case empty cells copied
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set A9 
+set B8 
+set E1 When
+set E2 >1/6/2024
+do A1:C9 AdvancedFilter copy E1:E2 H1 false
+
+case a heading's name in a computed test
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Calc
+set E2 =Amount>40
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case an empty text as a test
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set A4 
+set E1 Name
+set E2 =""
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case an empty text under a heading the list lacks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Calc
+set E2 =""
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case truth typed under a heading the list lacks
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Calc
+set E2 TRUE
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case text of numbers under not equal
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 <>40
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case a list whose headings are formulas
+set A1 ="N"&"o"
+set A2 1
+set A3 2
+set C1 No
+set C2 2
+do A1:A3 AdvancedFilter inplace C1:C2 false
+
+case an empty heading in the list
+set A1 N
+set A2 1
+set A3 2
+set B2 5
+set B3 6
+set D2 6
+do A1:B3 AdvancedFilter inplace D1:D2 false
+
+case an autofilter gives way
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >40
+do A1:C9 AutoFilter 1 banana
+do A1:C9 AdvancedFilter inplace E1:E2 false
+
+case an autofilter stays for a copy
+set A1 Name
+set B1 Amount
+set C1 When
+set A2 apple
+set B2 10
+set C2 1/1/2024
+set A3 Apple pie
+set B3 20
+set C3 1/2/2024
+set A4 banana
+set B4 30
+set C4 1/3/2024
+set A5 apple
+set B5 10
+set C5 1/1/2024
+set A6 cherry
+set B6 40
+set C6 1/5/2024
+set A7 APPLE
+set B7 50
+set C7 1/6/2024
+set A8 mango
+set B8 60
+set C8 1/7/2024
+set A9 date
+set B9 70
+set C9 1/8/2024
+set E1 Amount
+set E2 >50
+do A1:C9 AutoFilter 1 banana
+do A1:C9 AdvancedFilter copy E1:E2 H1 false

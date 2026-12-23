@@ -562,3 +562,117 @@ do A1 TextToColumns A1 delimited double false comma
 = B1 b
 ~ A1 0.0
 
+case a decimal comma and points between thousands
+set A1 1.234,5;1,5;1.5;1.234;12,5%;-3,25;1.2.3;1,234.5
+set A2 $1.234,50;1.234.567;1e3;1,5e2;,5;5,;1.23;1.2345
+do A1:A2 TextToColumns A1 delimited double false semicolon read:comma,period,yes
+= A1 1234.5
+= B1 1.5
+= C1 1.5
+= D1 1234
+= E1 0.125
+= F1 -3.25
+= G1 1.2.3
+= H1 1,234.5
+= A2 1234.5
+= B2 1234567
+= C2 1000
+= D2 150
+= E2 0.5
+= F2 5
+= G2 1.23
+= H2 12345
+~ A1 #,##0.00
+~ D1 #,##0
+~ E1 0.00%
+~ A2 $#,##0.00_);[Red]($#,##0.00)
+~ B2 #,##0
+~ C2 0.00E+00
+~ D2 0.00E+00
+~ H2 #,##0
+
+case spaces between thousands
+set A1 1 234,5;1 234;12 34;1.5;1,5;1,234
+do A1 TextToColumns A1 delimited double false semicolon read:comma,space,yes
+= A1 1234.5
+= B1 1234
+= C1 12 34
+= D1 1.5
+= E1 1.5
+= F1 1.234
+~ A1 #,##0.00
+~ B1 #,##0
+
+case apostrophes between thousands
+set A1 1'234.5;1,234.5;1'234;12'34;1.5
+do A1 TextToColumns A1 delimited double false semicolon read:period,apostrophe,yes
+= A1 1234.5
+= B1 1,234.5
+= C1 1234
+= D1 12'34
+= E1 1.5
+~ A1 #,##0.00
+~ C1 #,##0
+
+case a point for both
+set A1 1.5;1,5;1.234,5
+do A1 TextToColumns A1 delimited double false semicolon read:period,space,yes
+= A1 1.5
+= B1 1,5
+= C1 1.234,5
+
+case a minus at the end left as text
+set A1 5-;1.5-;-5;5
+do A1 TextToColumns A1 delimited double false semicolon read:period,comma,no
+= A1 5-
+= B1 1.5-
+= C1 -5
+= D1 5
+
+case a minus at the end after a decimal comma
+set A1 1,5-;1.234,5-;1.5-
+do A1 TextToColumns A1 delimited double false semicolon read:comma,period,yes
+= A1 -1.5
+= B1 -1234.5
+= C1 1.5-
+~ B1 #,##0.00
+
+case dates and times among decimal commas
+set A1 1/2/2024;1.2.2024;15.03.2024;10:30;1,5;1-2-24
+do A1 TextToColumns A1 delimited double false semicolon read:comma,period,yes
+= A1 45293
+= B1 1.2.2024
+= C1 15.03.2024
+= D1 0.4375
+= E1 1.5
+= F1 45293
+~ A1 m/d/yyyy
+~ D1 h:mm
+~ F1 m/d/yyyy
+
+case a formula among decimal commas
+quote A1 =1.5+1;TRUE;abc
+do A1 TextToColumns A1 delimited double false semicolon read:comma,period,yes
+= A1 =1.5+1
+= B1 TRUE
+= C1 abc
+
+case dates in an order among decimal commas
+set A1 1.2.2024;15/03/2024;1.234,5
+do A1 TextToColumns A1 delimited double false semicolon 1:4,2:4,3:4 read:comma,period,yes
+= A1 45323
+= B1 45366
+= C1 1234.5
+~ A1 m/d/yyyy
+~ B1 m/d/yyyy
+~ C1 #,##0.00
+
+case dates with a time in another order
+set A1 5/1/24 10:30,15/03/2024 10:30,1:30
+do A1 TextToColumns A1 delimited double false comma 1:4,2:4,3:4
+= A1 45413.4375
+= B1 15/03/2024 10:30
+= C1 0.0625
+~ A1 m/d/yyyy h:mm
+~ C1 h:mm
+
