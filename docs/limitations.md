@@ -99,9 +99,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   over all the results ends the table, and a cut moves a table only
   together with the row above it and the column to its left. Differences
   from Excel: zcel refuses to cut a table or one of its input cells to
-  another sheet; there is no Data Table dialog, so a table cannot be made
-  or its input cells changed; and "Automatic except for data tables" is
-  kept through a save but cannot be chosen.
+  another sheet; and "Automatic except for data tables" is kept through
+  a save but cannot be chosen.
 - **Advanced filters** (Data > Advanced) give the rows Excel's do. A
   list can be filtered in place only on the sheet shown. Copying a list
   onto itself keeps the rows that pass, where Excel empties the list

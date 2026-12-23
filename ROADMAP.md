@@ -6036,12 +6036,15 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
   `state/what_if.rs`. The dialogs' texts are from memory, not read from
   Excel.
-- **S** Data Table's dialog: row and column input cells over a
+- **S** ~~Data Table's dialog: row and column input cells over a
   selection, writing the block's `TABLE`, and edits inside a table
   refused with Excel's message. Done when Excel opens zcel's table and
-  computes the same values. The dialog is done (2026-12-14, the same
-  files). Excel opens tables of one row, one column and both as its
-  own, with the same values, also after a full calculation.
+  computes the same values.~~ Done 2026-12-23: the dialog
+  (2026-12-14, `workbook/what_if.rs` over `state/what_if.rs`) makes
+  tables, and made again over the same cells changes their input cells;
+  edits inside one are refused in `state/data_tables.rs`. Excel opens
+  tables of one row, one column and both as its own, with the same
+  values, also after a full calculation.
 - **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
