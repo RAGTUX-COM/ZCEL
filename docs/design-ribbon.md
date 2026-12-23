@@ -1714,14 +1714,14 @@ KeyTip J C. Shown while the selection is a chart.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `charts::EditChart` (title, legend, axes are on its pages; the element menu missing) | yes | compose: data_bar_vertical + add |
+| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `chart_design::PickChartElement` for each element; Data Labels, Error Bars, Trendline, the minor gridlines and Centered Overlay missing | yes | compose: data_bar_vertical + add |
 | 2 |  | Quick Layout | dropdown | large | J C, L | missing | disabled | draw our own |
 | 3 | Chart Styles | Change Colors | dropdown | large | J C, H | `charts::EditChart` (its palette is Excel's Change Colors) | yes | `color` 32/16 |
 | 4 |  | Quick Styles | gallery | inline | J C, S | missing | disabled | none (gallery of previews) |
-| 5 | Data | Switch Row/Column | button | large | J C, W | missing | disabled | `arrow_swap` 28→32/16 |
+| 5 | Data | Switch Row/Column | button | large | J C, W | `chart_design::SwitchRowColumn` | yes | `arrow_swap` 28→32/16 |
 | 6 |  | Select Data... | button | large | J C, E | `charts::EditChart` (series and ranges) | yes | compose: table + select_object |
 | 7 | Type | Change Chart Type... | button | large | J C, C | `charts::EditChart` (kind) | yes | compose: data_bar_vertical + arrow_swap |
-| 8 | Location | Move Chart... | button | large | J C, V | missing | left out | `arrow_move` 24→32/20→16 |
+| 8 | Location | Move Chart... | button | large | J C, V | `chart_design::MoveChart` | yes | `arrow_move` 24→32/20→16 |
 
 ### Chart Format (contextual)
 

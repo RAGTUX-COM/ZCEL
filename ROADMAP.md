@@ -6212,7 +6212,20 @@ and every chart element Excel can add can be added.
   (data table, drop lines, high-low lines, up/down bars, the rest), Quick
   Layout's layouts, Switch Row/Column, Move Chart (to a chart sheet),
   the Chart Elements box and the Format pane. After F2's panes. Done
-  when each writes what Excel writes.
+  when each writes what Excel writes. In part 2026-12-23: Add Chart
+  Element is Excel's menu, with the axes, axis titles, title, data table,
+  major gridlines, legend, drop and high-low lines and up/down bars shown,
+  hidden and drawn (`chart/elements.rs`, `chart/decor.rs`); Switch
+  Row/Column (`chart/switch.rs`) and Move Chart, to a chart sheet or a
+  worksheet, are one undo step each (`state/chart_design.rs`,
+  `workbook/chart_design.rs`). `zcel_io/tests/chart_elements.rs` holds
+  that each is written as in Excel's own charts
+  (`make-chart-elements.ps1`), and Excel 365 opens
+  `chart-elements-changed` (`write_files_for_excel`) without repair.
+  Left: Quick Layout, the Chart Elements box, the Format pane; in the
+  menu, data labels, error bars and trendlines (they are in Edit Chart),
+  minor gridlines, the overlaid title, the secondary axes and series
+  lines.
 - **L** Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
   quartiles, outliers) in `chart::layout`. The layouts can start now.

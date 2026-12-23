@@ -4,7 +4,9 @@
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
 mod autosum;
+mod chart_design;
 mod chart_sheets;
+pub use chart_design::ChartPlace;
 mod fill;
 mod format_painter;
 mod functions;

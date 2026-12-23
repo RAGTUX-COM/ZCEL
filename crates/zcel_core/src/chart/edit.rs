@@ -386,12 +386,13 @@ impl Chart {
         let varies = |p: &Plot| {
             matches!(p.kind, PlotKind::Pie { .. }) || (p.vary_colors && p.series.len() == 1)
         };
-        self.plots.len() == other.plots.len()
+        self.data_table == other.data_table
+            && self.plots.len() == other.plots.len()
             && self.plots.iter().zip(&other.plots).all(|(a, b)| {
                 a.kind == b.kind
                     && a.vary_colors == b.vary_colors
                     && a.secondary == b.secondary
-                    && a.lines == b.lines
+                    && a.lines.same_as(&b.lines)
                     && a.series.len() == b.series.len()
                     && a.series.iter().zip(&b.series).all(|(x, y)| {
                         shape(x, varies(a)) == shape(y, varies(b))

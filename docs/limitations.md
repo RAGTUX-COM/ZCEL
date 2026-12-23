@@ -843,6 +843,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   drawn: a 3-D surface is drawn as its contour, seen from above. The
   newer kinds (waterfall, treemap and so on) show a frame saying so.
   Text uses the window font.
+- **Chart elements.** Add Chart Element lists Data Labels, Error Bars
+  and Trendline disabled (they are in Edit Chart), and so the minor
+  gridlines and the title laid over the plot; it leaves out the secondary
+  axes. Data tables are drawn in the default look, leave out text wider
+  than a cell and are not drawn under bars. Up/down bars are drawn behind
+  the lines, where Excel draws them in front, and drop lines darker than
+  Excel's. An element added to a chart
+  in a dark style is written in the default style's look. Switching rows
+  and columns drops the formatting of the series, as Excel does; that of
+  a combination makes every series the kind of its first plot, which was
+  not compared with Excel, and bubble charts are refused. There is no
+  Quick Layout.
 - **Bubble, stock and surface charts.** Given an odd number of columns
   of numbers, Excel takes the headings of a new bubble chart into its
   values or reads it by rows; zcel always takes the first column as the

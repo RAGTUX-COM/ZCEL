@@ -90,7 +90,7 @@ const MAX_INSERTED: f32 = 640.;
 
 /// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
 /// inches.
-const CHART_SIZE: (f32, f32) = (480., 288.);
+pub(super) const CHART_SIZE: (f32, f32) = (480., 288.);
 
 impl GridState {
     /// The current sheet's drawings, back to front.

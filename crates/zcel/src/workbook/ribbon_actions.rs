@@ -14,6 +14,7 @@ use crate::state::PivotDesign;
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
+pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu};
 pub use super::charts::EditChart;
 pub use super::clipboard::PasteSpecialDialog;
 pub use super::drawings::{

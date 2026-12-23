@@ -7,9 +7,9 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use zcel_core::chart::{
-    AxisOptions, Chart, DataLabels, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos, LegendPos,
-    Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TrendKind, Trendline,
-    UpDownBars,
+    AxisOptions, Chart, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos,
+    LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TrendKind,
+    Trendline, UpDownBars,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -241,7 +241,11 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         title: node
             .child("title")
             .map(title_of)
-            .filter(|t| t.formula.is_some() || !t.cached.is_empty()),
+            // One that says nothing shows Excel's words.
+            .map(|t| match t.formula.is_some() || !t.cached.is_empty() {
+                true => t,
+                false => Source::text("Axis Title"),
+            }),
         deleted: node.flag("delete").unwrap_or(false),
         min: node
             .at(&["scaling", "min"])
@@ -294,7 +298,16 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     };
     let title = chart.child("title").map(title_of);
     let mut chart = Chart {
-        title: title.filter(|t| t.formula.is_some() || !t.cached.is_empty()),
+        title: title.and_then(|t| {
+            let says = t.formula.is_some() || !t.cached.is_empty();
+            // One that says nothing shows the only series' name, or
+            // Excel's words where there are several.
+            let several = plots.iter().map(|p| p.series.len()).sum::<usize>() > 1;
+            match says {
+                true => Some(t),
+                false => several.then(|| Source::text("Chart Title")),
+            }
+        }),
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
         plots,
         legend: chart.child("legend").map(|l| match l.val("legendPos") {
@@ -311,6 +324,9 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         style: None,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),
         other_formulas: Vec::new(),
+        data_table: chart.at(&["plotArea", "dTable"]).map(|table| DataTable {
+            keys: table.flag("showKeys").unwrap_or(true),
+        }),
     };
     // The formulas nothing above took: they are kept to follow the cells.
     let taken: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();

@@ -2,8 +2,9 @@
 //! labels, placed as Excel 365 places them.
 
 use super::{
-    Align, Chart, ChartData, DataLabels, ErrorBars, Grouping, LINE, LabelPos, Mark, Plot, PlotKind,
-    SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit, series_color,
+    Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, GRID, Grouping, LABEL_SIZE, LINE,
+    LabelPos, Mark, Plot, PlotKind, SeriesData, Span, TEXT, TrendKind, Trendline, error_extents,
+    fit, fit::Fit, series_color,
 };
 use crate::{NumberFormat, format_general};
 
@@ -443,6 +444,83 @@ pub(super) fn draw_plot_lines(
                 }),
                 stroke: Some((BAR_EDGE, 1.)),
             });
+        }
+    }
+}
+
+/// Draws the data table under the plot: the categories, then a row of
+/// values for each series, named at the left from `edge` on. Text wider
+/// than its cell is left out. The rows are `row` high.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_table(
+    frame: &Frame,
+    chart: &Chart,
+    data: &ChartData,
+    categories: &[String],
+    table: DataTable,
+    (edge, row): (f32, f32),
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+    marks: &mut Vec<Mark>,
+) {
+    let series: Vec<_> = chart
+        .plots
+        .iter()
+        .zip(&data.plots)
+        .flat_map(|(plot, series)| plot.series.iter().zip(series).map(move |p| (plot, p)))
+        .collect();
+    let (top, right) = (frame.b, frame.l + frame.band() * frame.count as f32);
+    let bottom = top + row * (series.len() + 1) as f32;
+    let mut rule = |from: (f32, f32), to: (f32, f32)| marks.push(segment(from, to, GRID, 1.));
+    for n in 0..=series.len() + 1 {
+        let y = top + row * n as f32;
+        // The names have no cell above them.
+        let from = if n == 0 { frame.l } else { edge };
+        rule((from, y), (right, y));
+    }
+    rule((edge, top + row), (edge, bottom));
+    for i in 0..=frame.count {
+        let x = frame.l + frame.band() * i as f32;
+        rule((x, top), (x, bottom));
+    }
+    let text = |x: f32, n: usize, text: String, align: Align| Mark::Text {
+        x,
+        y: top + row * n as f32 + 2.,
+        text,
+        size: LABEL_SIZE,
+        bold: false,
+        color: TEXT,
+        align,
+    };
+    let fits = |t: &str| !t.is_empty() && measure(t, LABEL_SIZE, false) <= frame.band();
+    let middle = |i: usize| frame.band_start(i) + frame.band() / 2.;
+    for (i, name) in categories.iter().enumerate().take(frame.count) {
+        if fits(name) {
+            marks.push(text(middle(i), 0, name.clone(), Align::Center));
+        }
+    }
+    for (n, (plot, (s, d))) in series.iter().enumerate() {
+        let mut x = edge + 4.;
+        if table.keys {
+            marks.push(Mark::Rect {
+                x,
+                y: top + row * (n + 1) as f32 + row / 2. - 4.,
+                w: 8.,
+                h: 8.,
+                fill: Some(super::series_color(chart, plot, s)),
+                stroke: None,
+            });
+            x += 12.;
+        }
+        marks.push(text(x, n + 1, d.name.clone(), Align::Start));
+        for (i, v) in d.values.iter().enumerate().take(frame.count) {
+            let Some(v) = v else { continue };
+            let shown = match &d.format {
+                Some(f) => f.format(*v),
+                None => format_general(*v),
+            };
+            if fits(&shown) {
+                marks.push(text(middle(i), n + 1, shown, Align::Center));
+            }
         }
     }
 }

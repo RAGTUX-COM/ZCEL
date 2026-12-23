@@ -3645,6 +3645,24 @@ fn colour_icon_and_custom_filters_hide_excels_rows_and_are_written_as_excel_writ
     assert!(ranges[1].password.is_none());
 }
 
+/// Gives `chart` every element of Add Chart Element's it can have.
+fn every_element(chart: &mut Chart) {
+    use zcel_core::chart::{AxisPart, ChartElement, DataTable, LegendPos, PlotLine};
+    for element in [
+        ChartElement::AxisTitle(AxisPart::Category),
+        ChartElement::AxisTitle(AxisPart::Value),
+        ChartElement::Gridlines(AxisPart::Category),
+        ChartElement::Title(true),
+        ChartElement::Legend(Some(LegendPos::Right)),
+        ChartElement::DataTable(Some(DataTable { keys: true })),
+        ChartElement::Lines(PlotLine::Drop),
+        ChartElement::Lines(PlotLine::HighLow),
+        ChartElement::UpDownBars(true),
+    ] {
+        chart.pick_element(element);
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -5324,6 +5342,42 @@ fn write_files_for_excel() {
     }
     let changed = out.join("chart-forms-changed.xlsx");
     zcel_io::save_as(&book, s, &changed, Some(&made)).unwrap();
+
+    // Excel's plain charts given each element they can have, one of them
+    // its rows and columns switched and one moved to a chart sheet; and
+    // a new chart with every element.
+    let source = fixtures().join("chart-elements.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    for name in ["Column", "Line", "Area", "NoAxes", "Table"] {
+        let s = book.sheet_by_name(name).unwrap();
+        let drawing = book.drawings(s).next().unwrap();
+        let id = drawing.id;
+        let DrawingKind::Chart(chart) = &drawing.kind else {
+            panic!("a chart")
+        };
+        let mut chart = (**chart).clone();
+        if name == "NoAxes" {
+            let switched = book.chart_switched(s, &chart).unwrap();
+            chart = zcel_io::chart_in_its_style(&switched, &book, s);
+        } else if name == "Table" {
+            book.remove_drawing(s, id);
+            book.add_chart_sheet("Moved", s, chart).unwrap();
+            continue;
+        } else {
+            every_element(&mut chart);
+        }
+        assert!(book.set_chart(s, id, chart));
+    }
+    let s = book.sheet_by_name("NoGrid").unwrap();
+    let mut chart = book
+        .chart_from_range(s, CellRange::new(at("A1"), at("D5")), ChartType::Line)
+        .unwrap();
+    every_element(&mut chart);
+    let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+    let kind = DrawingKind::Chart(Arc::new(chart));
+    book.add_drawing(s, anchor(20), kind, None).unwrap();
+    let changed = out.join("chart-elements-changed.xlsx");
+    zcel_io::save_as(&book, s, &changed, Some(&source)).unwrap();
 
     // A chart sheet made in zcel, a copy of it with a red tab in front of
     // it, printing portrait; and Excel's chart sheets with the first's

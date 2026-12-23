@@ -11,14 +11,17 @@
 
 mod decor;
 mod edit;
+mod elements;
 mod fit;
 mod forms;
 pub mod palette;
 mod radar;
 pub mod styles;
 mod surface;
+mod switch;
 
 pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
+pub use elements::{ChartElement, PlotLine};
 pub use fit::{Fit, error_extents, fit};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
 
@@ -141,6 +144,20 @@ pub struct UpDownBars {
     /// those where it is below, when the file sets one.
     pub up: Option<u32>,
     pub down: Option<u32>,
+}
+
+impl PlotLines {
+    /// Whether two plots have the same lines and bars, bars without a
+    /// colour of their own being as whatever the style paints them.
+    pub fn same_as(&self, other: &Self) -> bool {
+        let fill = |a: Option<u32>, b: Option<u32>| a.is_none() || b.is_none() || a == b;
+        self.drop == other.drop
+            && self.high_low == other.high_low
+            && match (&self.up_down, &other.up_down) {
+                (Some(a), Some(b)) => a.gap == b.gap && fill(a.up, b.up) && fill(a.down, b.down),
+                (a, b) => a.is_none() && b.is_none(),
+            }
+    }
 }
 
 impl Default for UpDownBars {
@@ -446,6 +463,16 @@ pub struct Chart {
     /// The part's formulas that no source above holds (an axis title read
     /// from a cell, error bars...), by slot: they follow the cells too.
     pub other_formulas: Vec<(u32, String)>,
+    /// The table of the values under the plot, if it has one.
+    pub data_table: Option<DataTable>,
+}
+
+/// A chart's data table: each series' values in a row under the
+/// categories they are of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataTable {
+    /// Each row starts with its series' key, as in the legend.
+    pub keys: bool,
 }
 
 impl Chart {
@@ -540,6 +567,7 @@ impl Default for Chart {
             style: None,
             visible_only: true,
             other_formulas: Vec::new(),
+            data_table: None,
         }
     }
 }
@@ -1640,9 +1668,25 @@ fn cartesian(
             chart.value_axis.deleted,
         )
     };
-    if !side_deleted {
-        l += (widest(side_labels) + 8.).min((r - l) * 0.4);
+    // The data table's rows take the place of the category labels, its
+    // series' names that of the value labels.
+    let table = chart.data_table.filter(|_| !horizontal && !scatter);
+    let names: Vec<String> = data
+        .plots
+        .iter()
+        .flatten()
+        .map(|s| s.name.clone())
+        .collect();
+    let edge = l;
+    let mut aside = if side_deleted {
+        0.
+    } else {
+        widest(side_labels) + 8.
+    };
+    if let Some(table) = table {
+        aside = aside.max(widest(&names) + if table.keys { 20. } else { 8. });
     }
+    l += aside.min((r - l) * 0.4);
     if secondary_shown {
         if horizontal {
             plot_top += line + 6.;
@@ -1650,7 +1694,10 @@ fn cartesian(
             r -= (widest(&value_labels[1]) + 8.).min((r - l) * 0.3);
         }
     }
-    if !foot_deleted {
+    let row = line + 4.;
+    if table.is_some() {
+        b -= row * (names.len() + 1) as f32;
+    } else if !foot_deleted {
         b -= line + 6.;
     }
     let plot_top = plot_top + 6.;
@@ -1733,6 +1780,37 @@ fn cartesian(
             });
         }
     }
+    if chart.category_axis.gridlines && x_scale.is_none() {
+        for i in 0..=count {
+            let at = if horizontal {
+                plot_top + band * i as f32
+            } else {
+                l + band * i as f32
+            };
+            marks.push(Mark::Line {
+                points: if horizontal {
+                    vec![(l, at), (r, at)]
+                } else {
+                    vec![(at, plot_top), (at, b)]
+                },
+                color: GRID,
+                width: 1.,
+            });
+        }
+    }
+    if let Some(table) = table {
+        let bounds = (edge, row);
+        decor::draw_table(
+            &frame,
+            chart,
+            data,
+            &categories,
+            table,
+            bounds,
+            measure,
+            marks,
+        );
+    }
     // The category axis sits where the values cross zero.
     let (v0, v1, _) = scales[0];
     let zero = frame.value_at(0, 0f64.clamp(v0, v1));
@@ -1776,7 +1854,7 @@ fn cartesian(
             };
             let every = ((room / band).ceil() as usize).max(1);
             for (i, text) in categories.iter().enumerate().take(count) {
-                if i % every != 0 || text.is_empty() {
+                if table.is_some() || i % every != 0 || text.is_empty() {
                     continue;
                 }
                 let middle = frame.band_start(i) + band / 2.;

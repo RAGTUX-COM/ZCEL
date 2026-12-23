@@ -300,6 +300,7 @@ mod border_lines;
 mod breaks;
 mod calc;
 mod cell_styles;
+mod chart_design;
 mod chart_sheets;
 mod charts;
 mod chrome;
@@ -3242,6 +3243,7 @@ impl Workbook {
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
+        let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);

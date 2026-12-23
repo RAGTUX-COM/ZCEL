@@ -70,6 +70,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
+  chart title, a data table, gridlines, the legend, drop lines, high-low
+  lines and up/down bars are shown, hidden and drawn from it, and written
+  as Excel writes them. Switch Row/Column turns the selected chart's rows
+  into its series and back, and Move Chart puts it on a chart sheet of its
+  own or on another worksheet.
 - Radar, bubble, stock (high-low-close, with opening prices, with
   volume) and contour charts, drawn where a file has them and made from
   Insert > Charts and Insert Chart in the style Excel gives them. Edit
@@ -836,6 +842,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A chart title that Excel shows as "Chart Title", before anything is
+  typed in it, is shown so, and text typed in a title of a chart in a
+  style keeps the title's look.
 - A scatter chart's horizontal axis covers its x values. It was scaled
   as if they were 1, 2, 3 and so on unless the chart had a trendline or
   error bars, which put larger ones outside the plot.

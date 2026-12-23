@@ -254,7 +254,13 @@ fn every_kind_survives_a_save() {
         if chart.chart_type() == Some(ChartType::Pie) {
             expected.value_axis = Default::default();
         }
-        assert_eq!(bare(&read[0]), expected, "{name}");
+        let mut kept = bare(&read[0]);
+        // Up/down bars are written in the colours of the style.
+        for (kept, expected) in kept.plots.iter_mut().zip(&expected.plots) {
+            assert!(kept.lines.same_as(&expected.lines), "{name}");
+            kept.lines = expected.lines.clone();
+        }
+        assert_eq!(kept, expected, "{name}");
         assert_eq!(read[0].series_forms(), chart.series_forms(), "{name}");
     }
 }

@@ -20,13 +20,15 @@
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
 use zcel_core::chart::{
-    AxisOptions, Chart, ChartForm, ChartType, Grouping, LegendPos, Plot, PlotKind, Series, Source,
+    AxisOptions, Chart, ChartForm, ChartType, DataTable, Grouping, LegendPos, Plot, PlotKind,
+    Series, Source,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
 use super::{Doc, Tag, children, local, split_element};
 
 mod edits;
+mod looks;
 pub(crate) mod styles;
 
 pub(crate) const CHART_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -145,15 +147,10 @@ impl Data<'_> {
     }
 }
 
-/// Rich text in a title, on its side when `turned`.
-fn rich(text: &str, turned: bool) -> String {
-    let body = if turned {
-        r#"<a:bodyPr rot="-5400000" vert="horz"/>"#
-    } else {
-        "<a:bodyPr/>"
-    };
+/// Rich text in the chart's title.
+fn rich(text: &str) -> String {
     format!(
-        "<c:rich>{body}<a:lstStyle/><a:p><a:r><a:t>{}</a:t></a:r></a:p></c:rich>",
+        "<c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{}</a:t></a:r></a:p></c:rich>",
         esc(text)
     )
 }
@@ -162,7 +159,7 @@ fn rich(text: &str, turned: bool) -> String {
 fn title_text(source: &Source, data: &Data<'_>) -> String {
     match &source.formula {
         Some(_) => format!("<c:tx>{}</c:tx>", data.text(source)),
-        None => format!("<c:tx>{}</c:tx>", rich(&source.input(), false)),
+        None => format!("<c:tx>{}</c:tx>", rich(&source.input())),
     }
 }
 
@@ -334,8 +331,11 @@ fn bool_val(on: bool) -> u8 {
     u8::from(on)
 }
 
+/// The fills of up and down bars in Excel's default style.
+const BAR_FILLS: (Option<u32>, Option<u32>) = (Some(0xFFFFFF), Some(0x595959));
+
 /// What a plot draws between its series, as elements after them.
-fn plot_lines(plot: &Plot) -> String {
+fn plot_lines(plot: &Plot, chart: &Chart) -> String {
     let lines = &plot.lines;
     let mut out = String::new();
     let line_like = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Stock);
@@ -349,8 +349,11 @@ fn plot_lines(plot: &Plot) -> String {
         out += "<c:hiLowLines/>";
     }
     if let Some(bars) = &lines.up_down {
+        // Those of the style are left to it, with their edges.
+        let styled = chart.style.is_some() && (bars.up, bars.down) == BAR_FILLS;
         let fill = |c: Option<u32>| {
-            c.map(|c| format!("<c:spPr>{}</c:spPr>", color(c)))
+            c.filter(|_| !styled)
+                .map(|c| format!("<c:spPr>{}</c:spPr>", color(c)))
                 .unwrap_or_default()
         };
         out += &format!(
@@ -378,7 +381,7 @@ fn plot_xml(plot: &Plot, data: &Data<'_>, carried: &Carried) -> Option<String> {
     {
         series += &labels_for(labels, &plot.kind);
     }
-    series += &plot_lines(plot);
+    series += &plot_lines(plot, data.chart);
     let vary = format!(r#"<c:varyColors val="{}"/>"#, bool_val(plot.vary_colors));
     let (cat_id, val_id) = if plot.secondary {
         (SECONDARY_CATEGORY_AXIS, SECONDARY_VALUE_AXIS)
@@ -484,9 +487,12 @@ enum Side {
 fn axis_title(source: &Source, turned: bool, data: &Data<'_>) -> String {
     let tx = match &source.formula {
         Some(_) => data.text(source),
-        None => rich(&source.input(), turned),
+        None => edits::retitled(None, &source.input(), turned, ""),
     };
-    format!(r#"<c:title><c:tx>{tx}</c:tx><c:overlay val="0"/></c:title>"#)
+    format!(
+        "<c:title><c:tx>{tx}</c:tx>{}</c:title>",
+        edits::title_look(turned)
+    )
 }
 
 fn axis_common(id: u32, opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
@@ -613,6 +619,14 @@ fn look(chart: &Chart) -> Option<u32> {
         .or_else(|| is_surface(chart).then_some(styles::SURFACE))
 }
 
+/// The table of a chart's values, with all its borders, as Excel's.
+fn data_table(table: DataTable) -> String {
+    format!(
+        r#"<c:dTable><c:showHorzBorder val="1"/><c:showVertBorder val="1"/><c:showOutline val="1"/><c:showKeys val="{}"/></c:dTable>"#,
+        bool_val(table.keys)
+    )
+}
+
 /// The plot area: the plots and the axes they share, inside `layout`
 /// and over `fill`, the elements of those names an earlier plot area had.
 /// `None` when no plot is of a kind zcel can write.
@@ -693,8 +707,9 @@ fn plot_area(
             + if surface { SERIES_AXIS_XML } else { "" }
     };
     Some(format!(
-        "<c:plotArea>{}{plots}{axes}{secondary}{}</c:plotArea>",
+        "<c:plotArea>{}{plots}{axes}{secondary}{}{}</c:plotArea>",
         layout.unwrap_or("<c:layout/>"),
+        chart.data_table.map(data_table).unwrap_or_default(),
         fill.unwrap_or_default()
     ))
 }
@@ -709,9 +724,15 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
     let Some(styled) = look(chart).and_then(|id| styles::restyle(&plain, chart, id, false)) else {
         return Some(plain);
     };
-    // Its series are the part's, in the places the part has them.
+    let placed = placed(chart, &styled);
+    Some(reconciled(&styled, &placed, book, sheet, chart.palette).unwrap_or(styled))
+}
+
+/// `chart` with its series those of the part `xml`, one by one, in the
+/// places the part has them.
+fn placed(chart: &Chart, xml: &str) -> Chart {
     let mut placed = chart.clone();
-    if let Some(read) = crate::charts::read(&styled, chart.accents) {
+    if let Some(read) = crate::charts::read(xml, chart.accents) {
         for (s, t) in placed
             .plots
             .iter_mut()
@@ -730,7 +751,7 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
             }
         }
     }
-    Some(reconciled(&styled, &placed, book, sheet, chart.palette).unwrap_or(styled))
+    placed
 }
 
 /// `chart` as its style leaves it, `read` being the chart read from a
@@ -1217,13 +1238,19 @@ pub(crate) fn patched(
             })
             .collect::<Vec<_>>()
     };
+    let mut new = false;
     let rekinded = crate::charts::read(xml, chart.accents).is_some_and(|was| {
         // Lines made in their first style and since given markers, or
         // rid of them, are in the first style of what they are now.
         let remarked = was.form() != chart.form()
             && style == was.first_style()
             && chart.style == chart.first_style();
-        kinds(&was) != kinds(chart) || remarked
+        // Its rows and columns switched, every series is new.
+        new = chart.all_series().next().is_some()
+            && !chart
+                .all_series()
+                .any(|s| was.all_series().any(|old| edits::same_series(old, s)));
+        kinds(&was) != kinds(chart) || remarked || new
     });
     // A style given shows what it shows; a chart of a new kind keeps
     // what it showed, in its style.
@@ -1238,7 +1265,12 @@ pub(crate) fn patched(
         });
     match restyled {
         Some(styled) => {
-            Some(reconciled(&styled, chart, book, sheet, chart.palette).unwrap_or(styled))
+            let now = if new {
+                placed(chart, &styled)
+            } else {
+                chart.clone()
+            };
+            Some(reconciled(&styled, &now, book, sheet, chart.palette).unwrap_or(styled))
         }
         None => edited,
     }
@@ -1434,6 +1466,10 @@ fn restructure(
         .position(|c| local(&c.name) == "chart")?;
     let mut kids = children(&doc.children[at].xml);
     let find = |kids: &[super::Child], name: &str| kids.iter().position(|k| local(&k.name) == name);
+    let with_look = |xml: String| match chart.style {
+        Some(_) => looks::dressed(&xml, &decls),
+        None => xml,
+    };
 
     if title_changed {
         match (&chart.title, find(&kids, "title")) {
@@ -1448,10 +1484,12 @@ fn restructure(
                     0,
                     child("c:tx", declared(&title_text(source, data), &decls)),
                 );
+                looks::style_text(&mut parts);
                 kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
             }
             (Some(source), None) => {
-                kids.insert(0, child("c:title", declared(&title(source, data), &decls)));
+                let title = declared(&title(source, data), &decls);
+                kids.insert(0, child("c:title", with_look(title)));
             }
             (None, None) => {}
         }
@@ -1510,7 +1548,8 @@ fn restructure(
             }
             (Some(pos), None) => {
                 let after = find(&kids, "plotArea").map_or(kids.len(), |i| i + 1);
-                kids.insert(after, child("c:legend", declared(&legend(pos), &decls)));
+                let legend = declared(&legend(pos), &decls);
+                kids.insert(after, child("c:legend", with_look(legend)));
             }
             (None, None) => {}
         }

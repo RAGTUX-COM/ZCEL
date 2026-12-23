@@ -697,7 +697,7 @@ impl Workbook {
 
     /// Makes a chart of the selection as `make` does, saying why not if
     /// it cannot.
-    fn make_chart(
+    pub(super) fn make_chart(
         &mut self,
         make: impl FnOnce(&mut crate::state::GridState) -> Result<(), &'static str>,
         cx: &mut Context<Self>,

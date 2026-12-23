@@ -653,6 +653,8 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
             decls,
             whole,
         );
+        let lines = ["dropLines", "hiLowLines", "upDownBars"];
+        super::looks::dress(&mut parts, &lines, decls);
         let their_series: Vec<Vec<Child>> = their_plot
             .iter()
             .filter(|k| local(&k.name) == "ser")
@@ -732,8 +734,10 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
             decls,
             whole,
         );
+        super::looks::dress(&mut parts, &["majorGridlines"], decls);
         axis.xml = rebuilt(&axis.xml, &parts)?;
     }
+    super::looks::dress(&mut area, &["dTable"], decls);
     let area_at = position(&kids, "plotArea")?;
     kids[area_at].xml = rebuilt(&kids[area_at].xml, &area)?;
 
@@ -756,6 +760,9 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
         }
         _ => {}
     }
+    // What the style has no look for: a legend on a chart whose kind Excel
+    // makes without one.
+    super::looks::dress(&mut kids, &["legend"], decls);
     put(&mut kids, &["showDLblsOverMax"], &theirs, CHART, decls);
     doc.children[at].xml = rebuilt(&doc.children[at].xml, &kids)?;
     let out = doc.to_xml();
