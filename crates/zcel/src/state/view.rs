@@ -2,6 +2,8 @@
 //! split they are stored per sheet in the book and saved with the file;
 //! toggling one marks the document changed and is not an undo step.
 
+use zcel_core::SheetId;
+
 use super::GridState;
 
 impl GridState {
@@ -42,7 +44,16 @@ impl GridState {
     /// it was for every width tried, and `ColumnWidth` stays). The widths
     /// kept in the book and the file do not change.
     pub(super) fn formula_widening(&self) -> f32 {
-        if self.show_formulas() { 2. } else { 1. }
+        self.formula_widening_on(self.sheet)
+    }
+
+    /// [`GridState::formula_widening`] of any sheet.
+    pub(super) fn formula_widening_on(&self, sheet: SheetId) -> f32 {
+        if self.book.show_formulas(sheet) {
+            2.
+        } else {
+            1.
+        }
     }
 }
 
