@@ -977,6 +977,9 @@ impl GridState {
         }
         let mut before = Vec::with_capacity(widths.len());
         for ((sheet, col), width) in widths {
+            // The table may be on another sheet than the one shown, which
+            // alone may show formulas.
+            let width = width * self.formula_widening() / self.book.formula_widening(sheet);
             let chars = self.pixels_to_chars(width.max(super::MIN_COL_WIDTH));
             before.push((sheet, col, self.book.col_width_setting(sheet, col)));
             self.book
@@ -1830,6 +1833,39 @@ mod tests {
             state.select(CellRef::new(row, end.col), false);
             assert_eq!(state.active_pivot_value(), Some((0, data)), "row {row}");
         }
+    }
+
+    /// Excel keeps half the width while the table's sheet shows formulas,
+    /// and the whole of it when only another sheet does.
+    #[test]
+    fn a_refresh_fits_by_the_tables_own_sheet() {
+        let mut state = state();
+        let data = state.sheet();
+        state.select(at("A1"), false);
+        state.insert_pivot_table().unwrap();
+        let on = state.sheet();
+        assert_ne!(on, data);
+        let measure = |text: &str, _: &CellStyle| text.chars().count() as f32 * 10.;
+        let fitted = |state: &mut GridState, totals: bool| {
+            state
+                .arrange_pivot(0, |p| p.col_grand_totals = totals)
+                .unwrap();
+            assert!(state.fit_pivots(measure));
+            let col = state.book.pivot_tables()[0].range.start.col;
+            state.book.col_width(on, col).unwrap()
+        };
+        let plain = fitted(&mut state, false);
+        // Only the sheet shown shows formulas.
+        state.book.set_show_formulas(data, true);
+        state.switch_sheet(data);
+        assert_eq!(fitted(&mut state, true), plain);
+        // Only the table's does.
+        state.book.set_show_formulas(data, false);
+        state.book.set_show_formulas(on, true);
+        let half = fitted(&mut state, false);
+        assert!((half - plain / 2.).abs() < 0.2, "{half} {plain}");
+        state.switch_sheet(on);
+        assert_eq!(fitted(&mut state, true), half);
     }
 
     #[test]

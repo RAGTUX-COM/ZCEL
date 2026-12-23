@@ -1113,6 +1113,8 @@ impl Book {
         data.drawings_from = data.drawings_from.or(data.file_id);
         data.file_id = None;
         data.visibility = SheetVisibility::Visible;
+        // Excel's copy of a sheet is not watched.
+        data.grid.watches.clear();
         drawings::retarget(&mut data.grid, &base, &data.name);
         sparklines::retarget(&mut data.grid, &base, &data.name);
         let cells: Vec<(CellRef, Cell)> =
