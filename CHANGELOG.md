@@ -74,6 +74,15 @@ ordinary code changes meet the optimised build before a tag.
   cells at its other end, and on a dashed arrow to another sheet opens
   Go To with the cells there to choose from.
 
+- Error checking puts right the three rules it only named before: a
+  formula that omits cells is updated to include them, an odd cell of
+  a table's calculated column gets the column's formula back, and a
+  misleading number format becomes that of the cell the formula reads.
+  Each is in the menu beside the cell and in the Error Checking dialog,
+  and is one step to undo.
+- Ignoring a misleading number format is saved in the file as Excel
+  saves it, and read from Excel's files.
+
 ### Fixed
 
 - Trace Dependents draws no arrow from a cell an array spills into to a

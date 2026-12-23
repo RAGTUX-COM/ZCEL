@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::path::Path;
 
-use zcel_core::{Book, CellRange, ErrorCheck, ErrorCheckOptions};
+use zcel_core::{Book, CellRange, ErrorCheck, ErrorCheckOptions, NumberFormat};
 
 fn sheet_xml(path: &Path) -> String {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
@@ -53,7 +53,40 @@ fn ignored_errors_round_trip() {
         "{xml}"
     );
     assert_eq!(xml.matches("<ignoredErrors>").count(), 1, "{xml}");
-    loaded.set_ignored_errors(s, Vec::new());
+    // A misleading number format, in the namespace Excel 365 gives it.
+    loaded.set_input(s, at("D1"), "45000").unwrap();
+    loaded.set_format(
+        s,
+        CellRange::single(at("D1")),
+        NumberFormat::new("m/d/yyyy"),
+    );
+    loaded.set_input(s, at("C1"), "=D1").unwrap();
+    loaded.set_format(s, CellRange::single(at("C1")), NumberFormat::general());
+    assert_eq!(
+        loaded.error_check(s, at("C1"), &options),
+        Some(ErrorCheck::MisleadingFormat)
+    );
+    loaded.ignore_error(s, CellRange::single(at("C1")), ErrorCheck::MisleadingFormat);
     zcel_io::save(&loaded, s, &path).unwrap();
+    let xml = sheet_xml(&path);
+    assert!(
+        xml.contains(r#"<ignoredError sqref="C1" xmlns:x16r3="http://schemas.microsoft.com/office/spreadsheetml/2018/08/main" x16r3:misleadingFormat="1"/>"#),
+        "{xml}"
+    );
+    // For a look at the file in Excel.
+    if let Ok(keep) = std::env::var("ZCEL_KEEP_IGNORED") {
+        std::fs::copy(&path, keep).unwrap();
+    }
+    let mut again = zcel_io::load(&path).unwrap().book;
+    let s = again.first_sheet();
+    assert_eq!(again.error_check(s, at("C1"), &options), None);
+    assert!(
+        again
+            .ignored_errors(s)
+            .iter()
+            .any(|i| i.checks == [ErrorCheck::MisleadingFormat])
+    );
+    again.set_ignored_errors(s, Vec::new());
+    zcel_io::save(&again, s, &path).unwrap();
     assert!(!sheet_xml(&path).contains("ignoredError"));
 }

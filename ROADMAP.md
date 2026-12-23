@@ -6119,16 +6119,25 @@ Exit: the Formula Auditing group runs in full.
   book's name in the Go To list (`[Book1]Sheet2!$A$1`), and which end a
   double-click goes to from a cell at neither end was not watched in
   Excel (zcel goes to the tail).
-- **M** Error checking: green triangles on the cells 0.4-A's rules flag,
+- **M** ~~Error checking: green triangles on the cells 0.4-A's rules flag,
   the error's menu (its rule named, Convert to Number, Ignore Error,
   Edit in Formula Bar, Error Checking Options), the Error Checking
   dialog walking them, the rules switched in Options, `ignoredErrors`
   read and written. Done when ignoring an error in zcel writes what
-  Excel writes and Excel's ignored errors stay ignored. Done 2026-12-14: `state/error_checks.rs`,
+  Excel writes and Excel's ignored errors stay ignored.~~ Done 2026-12-14: `state/error_checks.rs`,
   `workbook/error_checking.rs`, `zcel_io/src/ignored_errors.rs`. Checked
   with Excel 365: it ignores the errors zcel wrote as ignored, six rules,
-  and zcel reads back those Excel added. Left: the fixes for omitted
-  cells, odd cells of a table column and misleading formats.
+  and zcel reads back those Excel added. Done 2026-12-23: the three
+  fixes that were left, in the menu and the dialog: Update Formula to
+  Include Cells (`Book::formula_including_cells`), Restore to
+  Calculated Column Formula (`column_formula_at`) and Update Format
+  (`format_read_by`), each one undo step (`state/error_checks.rs`
+  tests); and an ignored misleading number format is read and written
+  as Excel 365 writes it (`x16r3:misleadingFormat`, taken from a file
+  Excel saved; Excel reports the one zcel wrote as ignored,
+  `zcel_io/tests/ignored_errors.rs`). Not checked in Excel: the words
+  of the three fixes and how far Excel grows an omitting range, as its
+  menu is not reached over COM.
 - **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
   0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.

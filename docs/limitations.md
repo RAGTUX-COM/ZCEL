@@ -193,9 +193,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   reference in an argument is replaced by its value first is decided
   from a list, so a step may be shown that Excel does not show, or
   the other way round. The values are always the cell's own.
-- **Error checking** has no fix for a formula that omits
-  cells, a table column's odd cell or a misleading number format.
-  Ignoring a misleading number format is not saved in the file. Circular
+- **Error checking**: Update Formula to Include Cells grows the
+  formula's range over all the numbers typed next to it at both ends,
+  and Update Format gives the cell the number format of the cell its
+  formula reads; neither these two nor the words of Restore to
+  Calculated Column Formula were compared with Excel's menu. Circular
   References is disabled in the button's list. The rules follow what
   Excel's
   `Range.Errors` reported for 201 cells; beyond those cases, "formulas
