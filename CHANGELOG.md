@@ -78,6 +78,14 @@ ordinary code changes meet the optimised build before a tag.
 - View > Zoom, or the percentage in the status bar, opens Excel's Zoom
   dialog, and View > Zoom to Selection zooms so that the selected cells
   fill the window. The least zoom is 10%, from 25%.
+- View > Focus Cell shades the active cell's row and column, in a colour
+  of your choice, and while Find goes from match to match.
+
+### Fixed
+
+- At zooms where a row or a column is no whole number of the screen's
+  pixels, the headings and some cells' contents drifted away from the
+  gridlines down and across the sheet.
 
 ## [0.2.0] - 2026-12-15
 

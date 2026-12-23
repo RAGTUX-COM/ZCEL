@@ -8,6 +8,7 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+use crate::workbook::ribbon_actions::FocusCell;
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -55,6 +56,8 @@ pub struct Facts {
     pub headings: bool,
     /// The formula bar is in the window. The view knows it, not the state.
     pub formula_bar: bool,
+    /// Focus Cell and its choices, the view's too.
+    pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
     /// The Format Painter holds formats.
@@ -271,6 +274,7 @@ impl Facts {
             gridlines: state.show_gridlines(),
             headings: state.show_headings(),
             formula_bar: true,
+            focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
@@ -396,6 +400,10 @@ pub fn headings(f: &Facts) -> ControlState {
 
 pub fn formula_bar(f: &Facts) -> ControlState {
     idle(f).toggled(f.formula_bar)
+}
+
+pub fn focus_cell(f: &Facts) -> ControlState {
+    idle(f).toggled(f.focus_cell.on)
 }
 
 /// The ruler belongs to Page Layout view: in the normal one Excel shows

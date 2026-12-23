@@ -1271,6 +1271,10 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/zcel/zcel_data_validation_32_regular.svg"),
     ),
     (
+        "icons/zcel/zcel_focus_cell_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_focus_cell_16_regular.svg"),
+    ),
+    (
         "icons/zcel/zcel_fx_16_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_fx_16_regular.svg"),
     ),

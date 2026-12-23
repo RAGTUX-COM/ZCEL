@@ -53,11 +53,12 @@ pub const VIEW: Tab = Tab {
                     "view.show.focus_cell",
                     "Focus Cell",
                     "E",
-                    Icon::None,
-                    Run::Missing,
-                    no_menu,
+                    zcel("focus_cell"),
+                    act!(ra::ToggleFocusCell),
+                    |f| ra::focus_cell_menu(f.focus_cell),
                 )
-                .missing(),
+                .with(st::focus_cell)
+                .says("Shade the row and column of the active cell."),
             ],
             launcher: None,
             templates: &[Template(&[

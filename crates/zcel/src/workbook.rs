@@ -321,6 +321,7 @@ mod evaluate;
 mod filter;
 mod find;
 mod flyout;
+mod focus_cell;
 mod format_cells;
 mod format_painter;
 mod forms;
@@ -791,6 +792,7 @@ pub struct Workbook {
     user_lists: Vec<Vec<String>>,
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
+    focus_cell: focus_cell::FocusCell,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -926,6 +928,7 @@ impl Workbook {
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
             forms: forms::FormsUi::new(cx),
+            focus_cell: focus_cell::FocusCell::shared(cx),
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -2152,6 +2155,7 @@ impl Workbook {
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
         let cell_nodes = self.grid_nodes(&rows, &cols, window);
+        let focus_layer = self.focus_layer(&rows, &cols);
         // The cells' node ids, known once the tree is built, for the
         // actions a reader asks of them.
         let a11y_ids = a11y::CellIds::default();
@@ -2169,7 +2173,13 @@ impl Workbook {
         );
         let column_headers: Vec<_> = cols
             .iter()
-            .map(|&col| self.line_header(Line::Column(col), selection.contains_col(col), cx))
+            .map(|&col| {
+                // Placed one by one, as the rows are.
+                self.line_header(Line::Column(col), selection.contains_col(col), cx)
+                    .absolute()
+                    .top_0()
+                    .left(px(header_w + self.state.col_offset(col)))
+            })
             .collect();
         // The headers' text is Excel's 10 points, in the window's font.
         let header_font = px(tokens::TYPE_TAB.size * self.state.zoom());
@@ -2177,6 +2187,7 @@ impl Workbook {
         let column_headers = headings.then(|| {
             div()
                 .flex()
+                .relative()
                 .text_size(header_font)
                 .child(corner)
                 .children(column_headers)
@@ -2255,7 +2266,11 @@ impl Workbook {
                         }
                         painted.push(self.cell_ground(cell, &layout, &shading));
                         cells.push(
-                            self.render_cell(cell, layout, window, cx)
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(header_w + self.state.col_offset(col)))
+                                .child(self.render_cell(cell, layout, window, cx))
                                 .into_any_element(),
                         );
                     }
@@ -2265,8 +2280,16 @@ impl Workbook {
                 cells.push(self.plain_run(row, run, cx).into_any_element());
             }
             body.push(
+                // Each row stands where the state has it: one under the
+                // other, their heights would each be rounded to the
+                // screen's pixels and the rows drift off the gridlines
+                // at zooms where a row is no whole number of them.
                 div()
-                    .relative()
+                    .absolute()
+                    .left_0()
+                    .top(px(header_h + self.state.row_offset(row)))
+                    .w_full()
+                    .h(px(self.state.row_height(row)))
                     .flex()
                     .children(header)
                     .children(cells)
@@ -2365,9 +2388,31 @@ impl Workbook {
             .child(a11y_actions)
             .child(plain::plain_layer(painted, (header_w, header_h)))
             .children(column_headers)
+            // Under the row headers, whose heights are rounded to the
+            // screen's pixels and may leave one between them.
+            .when(headings, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(header_h))
+                        .w(px(header_w))
+                        .h_full()
+                        .bg(colors::bg4()),
+                )
+            })
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(header_h))
+                    .left(px(header_w))
+                    .size_full()
+                    .overflow_hidden()
+                    .children(focus_layer),
+            )
             // The outlines lie over the cell area and the headers' edge
             // towards it, where the border of a selection in the first
             // row or column is drawn.
@@ -3476,6 +3521,7 @@ impl Workbook {
         let root = self.size_actions(root, cx);
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
+        let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);
         let root = self.insert_chart_actions(root, cx);

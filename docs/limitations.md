@@ -508,7 +508,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Page Layout, is greyed. A book has one record of each sheet's zoom,
   headings, gridlines and zeros: of two windows on it, the headings,
   gridlines and zeros follow each other, where Excel keeps them apart,
-  and a save writes the zoom of the window saved from. Zoom to Selection picks a percentage a point or two
+  and a save writes the zoom of the window saved from. Focus Cell offers the ten theme and ten
+  standard colours by name, without the theme colours' shades, and
+  its colour goes back to green when zcel is started again. Zoom to
+  Selection picks a percentage a point or two
   from Excel's for some ranges, zcel's columns and rows not being
   rounded as Excel's are. The status bar has no Accessibility item and no
   resize grip.

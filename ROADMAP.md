@@ -6105,8 +6105,13 @@ right to left, zeros and headings) shows as the file has it.
   own.
 - **M** Navigation pane: a task pane listing sheets with their tables,
   charts, pictures and names, going to each. After F2's panes.
-- **S** Focus Cell: the active cell's row and column shaded in a chosen
-  colour, as Excel draws it (measured).
+- **S** ~~Focus Cell: the active cell's row and column shaded in a chosen
+  colour, as Excel draws it (measured).~~ Done 2026-12-23:
+  `workbook/focus_cell.rs`. The colour lies at 22% over the cells and
+  their text, as measured, but not over the selection; it is every
+  window's, off when zcel starts and in no file, as Excel's is. While
+  Find goes from match to match it shows by itself (Show
+  Auto-Highlight).
 
 ### 0.4-F. Formula auditing
 
