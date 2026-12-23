@@ -24,7 +24,7 @@ and their files can rely on.
     `settings.txt` in the configuration directory, `formula-language`
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
-    `custom-lists` (the lists of the Custom Lists dialog) and
+    `formula-bar` (`on` or `off`), `custom-lists` (the lists of the Custom Lists dialog) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -70,6 +70,20 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- View > Headings and View > Formula Bar hide and show the row and column
+  headings of a sheet and the formula bar, and Options > Advanced has
+  both, with "Show a zero in cells that have zero value". A file's
+  settings for headings and zeros are honoured. Each sheet has a zoom of
+  its own, taken from the file and saved with it.
+- View > Zoom, or the percentage in the status bar, opens Excel's Zoom
+  dialog, and View > Zoom to Selection zooms so that the selected cells
+  fill the window. The least zoom is 10%, from 25%.
+- View > Focus Cell shades the active cell's row and column, in a colour
+  of your choice, and while Find goes from match to match.
+- View > Custom Views keeps how the workbook is looked at under a name,
+  with the print settings and the hidden rows, columns and filters if
+  wanted, and goes back to it. Views are read from and written to
+  Excel's files. As in Excel, a workbook with a table has none.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
 - Data > Advanced: a list filtered by a range of criteria (computed ones
@@ -123,6 +137,9 @@ ordinary code changes meet the optimised build before a tag.
   the rows added later. Every row used to read the cells of the first.
 - The calculated column formula in a saved table follows rows inserted
   above the table.
+- At zooms where a row or a column is no whole number of the screen's
+  pixels, the headings and some cells' contents drifted away from the
+  gridlines down and across the sheet.
 
 ## [0.2.0] - 2026-12-15
 

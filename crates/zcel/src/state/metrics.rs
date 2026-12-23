@@ -86,7 +86,7 @@ pub fn default_col_px(digit: f32) -> f32 {
 /// file sets `baseColWidth` to `digits`: as [`default_col_px`], which is
 /// the base of eight.
 pub fn base_col_px(digits: u32, digit: f32) -> f32 {
-    ((digits as f32 * digit + col_padding(digit)) / 8.).ceil() * 8.
+    zcel_core::print::base_col_px(digits, digit)
 }
 
 /// The pixels a column takes whose width a file stores as `stored`

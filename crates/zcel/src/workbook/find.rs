@@ -68,6 +68,8 @@ pub(super) struct FindDialog {
     matches: Option<Matches>,
     /// What Find All listed, and the row chosen in it.
     results: Option<(Vec<Found>, usize)>,
+    /// The cell Find went to last.
+    went_to: Option<Found>,
 }
 
 impl FindDialog {
@@ -84,6 +86,7 @@ impl FindDialog {
             all_sheets: false,
             matches: None,
             results: None,
+            went_to: None,
         }
     }
 
@@ -155,6 +158,11 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Whether Find is open and has gone to `cell`.
+    pub(super) fn find_is_on(&self, cell: Found) -> bool {
+        self.find.open && self.find.went_to == Some(cell)
+    }
+
     fn edit_find(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut FindDialog)) {
         f(&mut self.find);
         cx.notify();
@@ -172,7 +180,9 @@ impl Workbook {
             return;
         };
         let within = self.state.search_scope(self.find.all_sheets);
-        self.notice = match self.state.find_step(&search, within, forward) {
+        let found = self.state.find_step(&search, within, forward);
+        self.find.went_to = found;
+        self.notice = match found {
             Some(_) => None,
             None if self.state.error().is_some() => None,
             None => Some(Notice::info(format!(
@@ -193,6 +203,7 @@ impl Workbook {
         let found = search.find_all(&self.state.book, within);
         if let Some(first) = found.first().copied() {
             self.state.go_to(first);
+            self.find.went_to = Some(first);
             self.notice = None;
         } else {
             self.notice = Some(Notice::info(format!(
@@ -212,6 +223,7 @@ impl Workbook {
         if let Some(to) = found.get(at).copied() {
             *picked = at;
             self.state.go_to(to);
+            self.find.went_to = Some(to);
         }
         cx.notify();
     }

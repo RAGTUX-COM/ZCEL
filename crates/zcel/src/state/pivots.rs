@@ -979,7 +979,7 @@ impl GridState {
         for ((sheet, col), width) in widths {
             // The table may be on another sheet than the one shown, which
             // alone may show formulas.
-            let width = width * self.formula_widening() / self.formula_widening_on(sheet);
+            let width = width * self.formula_widening() / self.book.formula_widening(sheet);
             let chars = self.pixels_to_chars(width.max(super::MIN_COL_WIDTH));
             before.push((sheet, col, self.book.col_width_setting(sheet, col)));
             self.book

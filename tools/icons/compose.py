@@ -29,6 +29,7 @@ ICONS = {
     "print_area": ("print", "select_object", (32, 16)),
     "print_titles": ("print", "table_freeze_row", (32, 16)),
     "calculate_sheet": ("calculator", "document", (16,)),
+    "custom_views": ("table", "eye", (32, 16)),
     "data_validation": ("table", "checkmark", (32, 16)),
     "protect_sheet": ("document", "lock_closed", (32, 16)),
     "protect_workbook": ("book", "lock_closed", (32, 16)),
