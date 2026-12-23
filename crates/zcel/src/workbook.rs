@@ -677,6 +677,9 @@ pub struct Workbook {
     drag: Drag,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
+    /// A drop of dragged cells that waits for Excel's question, where
+    /// it lands and whether it copies (see `clipboard.rs`).
+    asking_drop: Option<(CellRef, bool)>,
     /// When the Format Painter's button was last pressed, to tell a
     /// double-click (see `format_painter.rs`).
     painter_pressed: Option<std::time::Instant>,
@@ -851,6 +854,7 @@ impl Workbook {
             user_lists: settings::custom_lists(),
             focus: cx.focus_handle(),
             drag: Drag::None,
+            asking_drop: None,
             scroll_remainder: (0., 0.),
             painter_pressed: None,
             path,
@@ -1324,10 +1328,7 @@ impl Workbook {
                 let series = !(copy || control);
                 self.refusable(cx, |s| s.try_fill_to_with(target, series));
             }
-            Drag::Move { target, copy, .. } => {
-                let copy = copy || alt;
-                self.refusable(cx, |s| s.move_selection(target.start, copy));
-            }
+            Drag::Move { target, copy, .. } => self.drop_selection(target.start, copy || alt, cx),
             Drag::TableResize { table, target } => {
                 self.table_command(cx, |s| s.drop_table_handle(table, target));
             }
@@ -3569,6 +3570,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        self.ask_before_drop(window, cx);
         dialog::scope(|| self.render_validation_popups(window, cx))
             .into_iter()
             .enumerate()

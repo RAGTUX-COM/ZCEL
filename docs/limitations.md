@@ -380,9 +380,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
-- **Cut and paste.** Formulas pointing at cells a paste overwrites are left
-  as they are (Excel makes them `#REF!`). Dragging cells to move them does
-  not ask before overwriting.
+- **Cut and paste.** A cut pasted over other cells changes the references
+  to them as Excel does for the cases in
+  `crates/zcel_core/tests/oracle/cut-over.txt` (`#REF!` for a reference
+  wholly pasted over, a range cut into from its end made shorter, a range
+  whose end rows or columns were cut following them); a range cut into
+  from two sides at once, and references of several areas joined by a
+  space or a comma, were not asked of Excel. References in conditional
+  formats, data validation and charts to cells pasted over are left as
+  they are. The question before dragged cells replace others is zcel's own
+  box with Excel's words, OK and Cancel; Excel's "don't show again" has no
+  counterpart, and the fill handle and a paste do not ask, as in Excel.
 - **Rich text.** While a cell is edited its runs are drawn in the cell,
   a line per line break rather than wrapped; the formula bar shows the
   text plain, as Excel's does. Bold and the other toggles switch the
@@ -482,9 +490,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   unmerges it. Custom table styles cannot be edited.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
-  cells are left unformatted (Excel takes the format of the cells above or
-  to the left), and formatting past the last value or note in the moving
-  lanes stays where it is. Deleting a table's totals row, or all of its
+  cells take the format of the cell above them or to their left without
+  its borders, as Excel's do (`tests/oracle/insert-formats.txt`); Excel's
+  Insert Options button (Format Same As Below or Right, Clear Formatting)
+  is not offered, conditional formats and data validation are not spread
+  into them, and Insert Sheet Rows and Columns keep their own rule.
+  Formatting past the last value or note in the moving lanes stays where
+  it is. Deleting a table's totals row, or all of its
   data rows, by Delete Cells is refused, and structured references to
   table columns deleted that way are not rewritten to `#REF!`. An editable
   range all of whose cells are deleted is dropped.

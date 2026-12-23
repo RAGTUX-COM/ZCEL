@@ -6,7 +6,9 @@
 //!
 //! [`Book::plan_shift_cells`]: zcel_core::Book::plan_shift_cells
 
-use zcel_core::{Axis, CellRange, Inserted, ShiftCells};
+use zcel_core::{
+    Axis, Borders, CellRange, CellRef, CellStyle, Inserted, NumberFormat, ShiftCells, StylePatch,
+};
 
 use super::data::DataStep;
 use super::drawings::DrawingStep;
@@ -75,11 +77,57 @@ impl GridState {
         if self.book.active_protection(self.sheet).is_some() {
             return Err("Cells can't be inserted or deleted on a protected sheet");
         }
+        let band = self.selection();
         let plan = self
             .book
-            .plan_shift_cells(self.sheet, self.selection(), axis, insert, Inserted::Grow)
+            .plan_shift_cells(self.sheet, band, axis, insert, Inserted::Grow)
             .map_err(|e| e.message())?;
-        self.apply_shift(plan)
+        self.apply_shift(plan)?;
+        if insert {
+            self.format_inserted(band, axis);
+        }
+        Ok(())
+    }
+
+    /// Gives the cells Insert Cells made the format of the cell above
+    /// them (Shift Down) or to their left (Shift Right), without its
+    /// borders, as Excel does; in the first row or column they are
+    /// plain. Part of the step that inserted them, whose undo puts the
+    /// sheet's formats back.
+    fn format_inserted(&mut self, band: CellRange, axis: Axis) {
+        let sheet = self.sheet;
+        let (first, last) = match axis {
+            Axis::Rows => (band.start.col, band.end.col),
+            Axis::Cols => (band.start.row, band.end.row),
+        };
+        for lane in first..=last {
+            let (from, cells) = match axis {
+                Axis::Rows => {
+                    let cell = |row| CellRef::new(row, lane);
+                    (
+                        band.start.row.checked_sub(1).map(cell),
+                        CellRange::new(cell(band.start.row), cell(band.end.row)),
+                    )
+                }
+                Axis::Cols => {
+                    let cell = |col| CellRef::new(lane, col);
+                    (
+                        band.start.col.checked_sub(1).map(cell),
+                        CellRange::new(cell(band.start.col), cell(band.end.col)),
+                    )
+                }
+            };
+            let style = from.map(|from| CellStyle {
+                borders: Borders::default(),
+                ..self.book.style_at(sheet, from)
+            });
+            let patch = StylePatch::from_style(style.unwrap_or_default());
+            self.book.set_style(sheet, cells, patch);
+            let format = from.and_then(|from| self.book.format_at(sheet, from).cloned());
+            self.book
+                .set_format(sheet, cells, format.unwrap_or_else(NumberFormat::general));
+        }
+        self.revision += 1;
     }
 
     /// Inserts the cells of `band`, moving the cells below it in its
@@ -381,6 +429,170 @@ mod tests {
                 "{name}: Excel has {missing:#?}\nzcel has {extra:#?}"
             );
         }
+    }
+
+    /// The sheet `tools/oracle/windows/insert-formats.ps1` sets up.
+    fn formatted() -> GridState {
+        use zcel_core::{Border, Color, HAlign, NumberFormat, StylePatch};
+        let mut s = GridState::new(Book::new());
+        for row in 0..6 {
+            for col in 0..5 {
+                let value = (row + 1) * 10 + col + 1;
+                s.set_cell(CellRef::new(row, col), &value.to_string())
+                    .unwrap();
+            }
+        }
+        let sheet = s.sheet();
+        let cell = |at: &str| CellRange::single(at.parse().unwrap());
+        let fill = |hex: &str| StylePatch {
+            fill: Some(Color::from_hex(hex)),
+            ..StylePatch::default()
+        };
+        let mut set = |at: &str, patch: StylePatch| {
+            s.book.set_style(sheet, cell(at), patch);
+        };
+        set(
+            "B2",
+            StylePatch {
+                bold: Some(true),
+                bottom: Some(Some(Border::thin())),
+                right: Some(Some(Border::thin())),
+                ..fill("FFFF00")
+            },
+        );
+        set(
+            "C2",
+            StylePatch {
+                italic: Some(true),
+                h_align: Some(HAlign::Center),
+                ..fill("00FF00")
+            },
+        );
+        set("A3", fill("FF0000"));
+        set(
+            "A4",
+            StylePatch {
+                unlocked: Some(true),
+                ..fill("0000FF")
+            },
+        );
+        set("B3", fill("FF00FF"));
+        set("C4", fill("00FFFF"));
+        set("D3", fill("800000"));
+        s.book
+            .set_format(sheet, cell("B2"), NumberFormat::new("0.00"));
+        s.book
+            .set_format(sheet, cell("A3"), NumberFormat::new("0%"));
+        s
+    }
+
+    /// A cell's format as `insert-formats.txt` writes it.
+    fn format_of(s: &GridState, at: CellRef) -> String {
+        use zcel_core::{Color, HAlign, Side};
+        let style = s.book.style_at(s.sheet(), at);
+        let mut parts = Vec::new();
+        if style.bold {
+            parts.push("bold".to_owned());
+        }
+        if style.italic {
+            parts.push("italic".to_owned());
+        }
+        if let Some(fill) = style.fill {
+            let known = [
+                "FFFF00", "00FF00", "FF0000", "0000FF", "FF00FF", "00FFFF", "800000",
+            ];
+            let same = known
+                .into_iter()
+                .find(|hex| Color::from_hex(hex) == Some(fill));
+            let hex = same.unwrap_or("another");
+            parts.push(format!("fill {hex}"));
+        }
+        if let Some(format) = s.format_at(at) {
+            parts.push(format.code().to_owned());
+        }
+        if style.h_align == HAlign::Center {
+            parts.push("center".to_owned());
+        }
+        if style.unlocked {
+            parts.push("unlocked".to_owned());
+        }
+        // A side has a line when the cell or the one across it has.
+        let line = |cell: Option<CellRef>, side: Side| {
+            cell.is_some_and(|c| s.book.style_at(s.sheet(), c).borders.get(side).is_some())
+        };
+        let sides: Vec<&str> = [
+            (
+                "left",
+                line(Some(at), Side::Left)
+                    || line(
+                        at.col.checked_sub(1).map(|c| CellRef::new(at.row, c)),
+                        Side::Right,
+                    ),
+            ),
+            (
+                "bottom",
+                line(Some(at), Side::Bottom)
+                    || line(Some(CellRef::new(at.row + 1, at.col)), Side::Top),
+            ),
+            (
+                "right",
+                line(Some(at), Side::Right)
+                    || line(Some(CellRef::new(at.row, at.col + 1)), Side::Left),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(name, has)| has.then_some(name))
+        .collect();
+        if !sides.is_empty() {
+            parts.push(format!("borders {}", sides.join("+")));
+        }
+        if parts.is_empty() {
+            parts.push("plain".to_owned());
+        }
+        format!("{at}={}", parts.join(","))
+    }
+
+    /// `Range.Insert` in Excel, case by case
+    /// (`tools/oracle/windows/insert-formats.ps1`): the cells made take
+    /// the format of the cell above or to the left, without its borders.
+    #[test]
+    fn inserted_cells_take_the_format_excel_gives_them() {
+        let text = include_str!("../../../zcel_core/tests/oracle/insert-formats.txt");
+        let mut cases = 0;
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            cases += 1;
+            let (case, expected) = line.split_once(" => ").unwrap();
+            let (way, cells) = case.split_once(' ').unwrap();
+            let (first, last) = cells.split_once(':').unwrap_or((cells, cells));
+            let mut s = formatted();
+            let before: Vec<String> = ["B2", "B3", "C4", "A4"]
+                .iter()
+                .map(|c| format_of(&s, at(c)))
+                .collect();
+            s.select(at(first), false);
+            s.select(at(last), true);
+            let axis = if way == "down" {
+                Axis::Rows
+            } else {
+                Axis::Cols
+            };
+            s.shift_cells(true, axis).unwrap();
+            let band = range(first, last);
+            let got: Vec<String> = (band.start.row..=band.end.row)
+                .flat_map(|row| (band.start.col..=band.end.col).map(move |col| (row, col)))
+                .map(|(row, col)| format_of(&s, CellRef::new(row, col)))
+                .collect();
+            assert_eq!(got.join(" "), expected, "{case}");
+            // One step: undo puts every format back where it was.
+            s.undo();
+            let after: Vec<String> = ["B2", "B3", "C4", "A4"]
+                .iter()
+                .map(|c| format_of(&s, at(c)))
+                .collect();
+            assert_eq!(after, before, "{case}, undone");
+            assert_eq!(s.input(at("B3")).as_deref(), Some("32"), "{case}, undone");
+        }
+        assert_eq!(cases, 12);
     }
 
     #[test]

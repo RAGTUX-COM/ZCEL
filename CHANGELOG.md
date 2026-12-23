@@ -90,6 +90,19 @@ ordinary code changes meet the optimised build before a tag.
   opens New Name with the label beside the cell proposed, and Use in
   Formula puts a name into the formula being typed.
 
+### Changed
+
+- A cut pasted (or cells dragged) over other cells leaves the formulas
+  and names that read the cells pasted over as Excel leaves them: `#REF!`
+  where the whole reference was pasted over, a shorter range where its end
+  was, and a range following the end rows or columns cut from it. Defined
+  names now follow the cells cut, as formulas did.
+- Insert Cells gives the new cells the format of the cell above them
+  (Shift Cells Down) or to their left (Shift Cells Right), without its
+  borders, as Excel does; they were left unformatted.
+- Dragging cells onto cells that hold something asks "There's already
+  data here. Do you want to replace it?" first, as Excel does.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

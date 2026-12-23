@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{
-    move_references, quote_sheet_name, shift_references, transpose_references,
+    move_references_onto, quote_sheet_name, shift_references, transpose_references,
 };
 use zcel_core::paint::{CopiedFormats, PaintConditional, PaintOptions, painted_range};
 use zcel_core::print::absolute_range;
@@ -571,6 +571,20 @@ impl GridState {
         text
     }
 
+    /// Whether dropping the selection `to` (its top-left corner) would
+    /// replace what cells there hold: Excel asks first. The cells a move
+    /// takes along are not replaced.
+    pub fn drop_replaces(&self, to: CellRef, copy: bool) -> bool {
+        let source = self.selection();
+        if self.editor.is_some() || to == source.start {
+            return false;
+        }
+        let end = to.offset(i64::from(source.rows()) - 1, i64::from(source.cols()) - 1);
+        let landing = CellRange::new(to, end);
+        let held = self.book.inputs_in(self.sheet, landing);
+        held.into_iter().any(|(at, _)| copy || !source.contains(at))
+    }
+
     /// Drops the selection `to` (its top-left corner), moving it, or with
     /// `copy` copying it, with everything a paste carries. The clipboard
     /// is left as it was.
@@ -616,6 +630,15 @@ impl GridState {
             return;
         }
         let steps = self.undo.split_off(undo_len);
+        // Steps made over several areas are kept whole, as parts.
+        if steps.iter().any(|step| !step.parts.is_empty()) {
+            let view = steps[0].view;
+            self.undo.push(Change {
+                parts: steps,
+                ..Change::at(view)
+            });
+            return;
+        }
         let mut combined: Option<Change> = None;
         for step in steps {
             combined = Some(match combined {
@@ -938,6 +961,13 @@ impl GridState {
         }
         if special.what.validation() {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
+        }
+        if moving && clip.follow && landed {
+            for (name, scope, definition) in self.moved_names(&clip, dest) {
+                // Moved references always make a valid definition.
+                let _ = self.define_name(&name, scope, &definition);
+            }
+            self.merge_changes_since(undo_len);
         }
         self.select_pasted(dest);
         if clip.cut {
@@ -1397,8 +1427,20 @@ impl GridState {
                 let Some(body) = input.strip_prefix('=') else {
                     continue;
                 };
-                let moved =
-                    move_references(body, &on_source, clip.source, delta, dest_prefix, None);
+                let on_dest = |prefix: Option<&str>| match prefix {
+                    None => sheet == dest_sheet,
+                    Some(name) => self.book.sheet_by_name(name) == Some(dest_sheet),
+                };
+                let moved = move_references_onto(
+                    body,
+                    &on_source,
+                    clip.source,
+                    delta,
+                    dest_prefix,
+                    None,
+                    &on_dest,
+                    dest,
+                );
                 if moved != body {
                     let input = self.book.rewritten_input(sheet, at, format!("={moved}"));
                     edits.push((sheet, at, input));
@@ -1427,10 +1469,58 @@ impl GridState {
             Some(name) => self.book.sheet_by_name(name) == Some(source_sheet),
         };
         let stay = (self.sheet != source_sheet).then(|| self.book.sheet_name(source_sheet));
-        format!(
-            "={}",
-            move_references(body, &on_source, clip.source, delta, None, stay)
-        )
+        // What it read of the cells it lands among is pasted over.
+        let on_dest = |prefix: Option<&str>| match prefix {
+            None => self.sheet == source_sheet,
+            Some(name) => self.book.sheet_by_name(name) == Some(self.sheet),
+        };
+        let moved = move_references_onto(
+            body,
+            &on_source,
+            clip.source,
+            delta,
+            None,
+            stay,
+            &on_dest,
+            dest,
+        );
+        format!("={moved}")
+    }
+
+    /// The names a cut and paste changes, as Excel leaves them: those of
+    /// the cut cells follow, and those of the cells pasted over become
+    /// `#REF!`.
+    fn moved_names(&self, clip: &Clip, dest: CellRange) -> Vec<(String, Option<SheetId>, String)> {
+        let Some(source_sheet) = clip.sheet else {
+            return Vec::new();
+        };
+        let delta = (
+            i64::from(dest.start.row) - i64::from(clip.source.start.row),
+            i64::from(dest.start.col) - i64::from(clip.source.start.col),
+        );
+        let named = |sheet: SheetId| {
+            move |prefix: Option<&str>| {
+                prefix.is_some_and(|name| self.book.sheet_by_name(name) == Some(sheet))
+            }
+        };
+        let (on_source, on_dest) = (named(source_sheet), named(self.sheet));
+        let dest_name = self.book.sheet_name(self.sheet);
+        let names = self.book.names().iter().filter(|n| !n.is_opaque());
+        names
+            .filter_map(|n| {
+                let moved = move_references_onto(
+                    n.formula(),
+                    &on_source,
+                    clip.source,
+                    delta,
+                    Some(dest_name),
+                    None,
+                    &on_dest,
+                    dest,
+                );
+                (moved != n.formula()).then(|| (n.name().to_owned(), n.scope(), moved))
+            })
+            .collect()
     }
 }
 

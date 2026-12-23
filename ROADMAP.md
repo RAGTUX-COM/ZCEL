@@ -6014,11 +6014,27 @@ Names groups runs; none is shown disabled.
 - **M** Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
   when Excel's sorts with those keys give the same rows or columns.
-- **S** Insert and Delete Cells' formats and overwriting moves: inserted
+- **S** ~~Insert and Delete Cells' formats and overwriting moves: inserted
   cells take the format of the cells above or to the left, a drag asks
   before overwriting, and a cut pasted over cells makes the formulas
   reading them `#REF!`, as in Excel (`docs/limitations.md`). Done when
-  Excel's results for the same edits match.
+  Excel's results for the same edits match.~~ Done 2026-12-23: Insert
+  Cells formats what it makes from the cell above or to the left, borders
+  left out (`state/shift.rs` `format_inserted`; 12 `Range.Insert` cases of
+  `tools/oracle/windows/insert-formats.ps1` held by
+  `inserted_cells_take_the_format_excel_gives_them`, with undo). A cut
+  pasted over cells rewrites formulas and defined names by
+  `formula::move_references_onto` (`#REF!`, clipped ranges, ranges
+  following their cut ends, across sheets; 28 `Range.Cut` cases of
+  `tools/oracle/windows/cut-over.ps1` held by `state/cut_over.rs`), and
+  names now follow a cut at all. A drag onto cells holding something asks
+  Excel's question first (`workbook/clipboard.rs` `drop_selection`,
+  `a_drop_on_cells_that_hold_something_asks_first`); its wording is from
+  Excel's box, which COM cannot raise, so it was not checked against a
+  running Excel. Left: a range cut into from two sides, references of
+  several areas, references in conditional formats, validation and charts
+  to cells pasted over, the Insert Options button, and the question's
+  "don't show again".
 - **M** Office Clipboard: the pane of the last 24 items copied in zcel,
   pasted from it, Paste All, Clear All. After F2's task panes. Done when
   copying several ranges and pasting each from the pane gives the cells
