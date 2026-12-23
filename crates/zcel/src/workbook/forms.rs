@@ -11,7 +11,7 @@ use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, custom_views, dialog,
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, create_names, custom_lists, custom_views, dialog,
     error_checking, function_dialogs, series_dialog, special_dialog, what_if, zoom_dialog,
 };
 
@@ -22,6 +22,7 @@ pub(super) enum Form {
     InsertFunction(function_dialogs::InsertFunctionDialog),
     Arguments(Box<function_dialogs::ArgumentsDialog>),
     Special(special_dialog::SpecialDialog),
+    CreateNames(create_names::CreateNamesDialog),
     GoalSeek(what_if::GoalSeekDialog),
     GoalStatus(what_if::GoalStatus),
     DataTable(what_if::DataTableDialog),
@@ -69,6 +70,7 @@ impl FormsUi {
             Form::GoalSeek(d) => Some(d.buffer()),
             Form::DataTable(d) => Some(d.buffer()),
             Form::Special(_)
+            | Form::CreateNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
@@ -87,6 +89,7 @@ impl FormsUi {
             Form::GoalSeek(d) => Some(d.buffer_ref()),
             Form::DataTable(d) => Some(d.buffer_ref()),
             Form::Special(_)
+            | Form::CreateNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
@@ -208,6 +211,7 @@ impl Workbook {
             Form::InsertFunction(d) => self.insert_function_panel(d, window, cx),
             Form::Arguments(d) => self.arguments_panel(d, window, cx),
             Form::Special(d) => self.special_panel(d, window, cx),
+            Form::CreateNames(d) => self.create_names_panel(d, window, cx),
             Form::GoalSeek(d) => self.goal_seek_panel(d, window, cx),
             Form::GoalStatus(d) => self.goal_status_panel(d, window, cx),
             Form::DataTable(d) => self.data_table_panel(d, window, cx),

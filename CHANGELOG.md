@@ -70,6 +70,29 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Several areas selected at once: Ctrl+click and Ctrl+drag on cells and
+  on row and column headers add an area, Ctrl+click or Ctrl+drag over
+  selected cells takes them out, and Shift+F8 (Add or Remove Selection)
+  does the adding from the keyboard. Enter and Tab go through every
+  area in turn. Formatting, borders, cell styles, number formats,
+  Clear, Delete, Ctrl+Enter, the fills, Fill > Series, Merge, Insert
+  and Delete of cells, rows and columns, hiding, row height and column
+  width, data validation, conditional formats, the print area, Define
+  Name and the status bar's sums take every area; Copy takes areas
+  that close up into one block and Paste fills each area selected.
+  Cut, Sort, Filter, tables, Subtotal, Remove Duplicates, Text to
+  Columns, Group, sparklines, data tables, the Format Painter and
+  links refuse several areas as Excel does ("This action won't work on
+  multiple selections."). Go To Special selects every area it finds.
+- Formulas > Create from Selection (Ctrl+Shift+F3): names from the
+  labels in the top row, left column, bottom row or right column of
+  the selection, the names Excel makes of the same labels. Define Name
+  opens New Name with the label beside the cell proposed, and Use in
+  Formula puts a name into the formula being typed.
+- Data > Sort sorts on Font Color and Conditional Formatting Icon as
+  well as Cell Color, in the order of a custom list (each list, forwards
+  and backwards, is in the Order box), and with Options > Sort left to
+  right the columns by the values of a row.
 - View > Headings and View > Formula Bar hide and show the row and column
   headings of a sheet and the formula bar, and Options > Advanced has
   both, with "Show a zero in cells that have zero value". A file's
@@ -118,6 +141,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- A cut pasted (or cells dragged) over other cells leaves the formulas
+  and names that read the cells pasted over as Excel leaves them: `#REF!`
+  where the whole reference was pasted over, a shorter range where its end
+  was, and a range following the end rows or columns cut from it. Defined
+  names now follow the cells cut, as formulas did.
+- Insert Cells gives the new cells the format of the cell above them
+  (Shift Cells Down) or to their left (Shift Cells Right), without its
+  borders, as Excel does; they were left unformatted.
+- Dragging cells onto cells that hold something asks "There's already
+  data here. Do you want to replace it?" first, as Excel does.
 - Text to Columns reads a day and month without a year (`1/2`) in the
   order chosen for the column, and leaves a date with a time to General,
   as Excel does.

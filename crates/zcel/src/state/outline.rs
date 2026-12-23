@@ -262,12 +262,19 @@ impl GridState {
 
     /// Data > Group: puts the selection's rows or columns a level deeper.
     pub fn group_lines(&mut self, axis: Axis) -> Result<(), OutlineError> {
+        // Excel groups one area's lines.
+        if self.refuse_several_areas() {
+            return Ok(());
+        }
         let lines = self.selected_span(axis);
         self.outline_step(None, |book, sheet| book.group_lines(sheet, axis, lines))
     }
 
     /// Data > Ungroup: takes the selection's rows or columns a level out.
     pub fn ungroup_lines(&mut self, axis: Axis) -> Result<(), OutlineError> {
+        if self.refuse_several_areas() {
+            return Ok(());
+        }
         let lines = self.selected_span(axis);
         self.outline_step(None, |book, sheet| book.ungroup_lines(sheet, axis, lines))
     }

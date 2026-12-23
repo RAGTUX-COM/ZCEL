@@ -380,6 +380,10 @@ impl GridState {
         if patch.is_empty() || !self.commit() {
             return;
         }
+        // Every area selected takes it, as in Excel.
+        if self.over_areas(|s| s.set_style(patch)) {
+            return;
+        }
         let view = self.view();
         let edit = self.book.set_style(self.sheet, self.selection(), patch);
         self.revision += 1;
@@ -576,6 +580,10 @@ impl GridState {
             return;
         }
         let edits = *edits;
+        // Each area selected is outlined and ruled by itself, as in Excel.
+        if self.over_areas(|s| s.set_edges(&edits)) {
+            return;
+        }
         self.restyle(|book, sheet, r| edits.apply(book, sheet, r));
     }
 
@@ -631,6 +639,9 @@ impl GridState {
     /// Removes all formatting from the selection, number formats, merged
     /// cells and conditional formats included, as Clear Formats does in Excel.
     pub fn clear_formatting(&mut self) {
+        if self.over_areas(Self::clear_formatting) {
+            return;
+        }
         self.restyle(|book, sheet, range| {
             book.set_style(sheet, range, StylePatch::clear());
             book.set_format(sheet, range, NumberFormat::general());

@@ -245,7 +245,6 @@ pub(super) fn grid_nodes(
     (left, top): (f32, f32),
     scale: f32,
 ) -> GridNodes {
-    let selection = state.selection();
     let active = state.merge_anchor(state.active());
     let (header_w, header_h) = (state.header_width(), state.header_height());
     let x = |col: u32| left + state.col_offset(col);
@@ -314,7 +313,7 @@ pub(super) fn grid_nodes(
                 span,
                 text: state.display(at).unwrap_or_default(),
                 formula: shown_formula(state, at),
-                selected: selection.contains(at),
+                selected: state.in_selection(at),
                 bounds,
             });
             if at == active {

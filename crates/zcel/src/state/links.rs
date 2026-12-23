@@ -61,7 +61,8 @@ impl GridState {
     /// With `text`, the active cell shows it (unless it already does), so
     /// a link has something to click on.
     pub fn set_hyperlink(&mut self, address: &str, text: Option<&str>) -> Result<(), String> {
-        if !self.commit() {
+        // Excel offers no link for several areas.
+        if !self.commit() || self.refuse_several_areas() {
             return Ok(());
         }
         let address = address.trim();
@@ -95,7 +96,9 @@ impl GridState {
         }
         let before = LinkStep::capture(self);
         let undo_len = self.undo.len();
-        self.book.clear_hyperlink(self.sheet, self.selection());
+        for area in self.areas() {
+            self.book.clear_hyperlink(self.sheet, area);
+        }
         self.record_links(before, undo_len);
     }
 
