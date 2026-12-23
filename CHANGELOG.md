@@ -68,6 +68,23 @@ ordinary code changes meet the optimised build before a tag.
 
 ## [Unreleased]
 
+### Added
+
+- Several areas selected at once: Ctrl+click and Ctrl+drag on cells and
+  on row and column headers add an area, Ctrl+click or Ctrl+drag over
+  selected cells takes them out, and Shift+F8 (Add or Remove Selection)
+  does the adding from the keyboard. Enter and Tab go through every
+  area in turn. Formatting, borders, cell styles, number formats,
+  Clear, Delete, Ctrl+Enter, the fills, Fill > Series, Merge, Insert
+  and Delete of cells, rows and columns, hiding, row height and column
+  width, data validation, conditional formats, the print area, Define
+  Name and the status bar's sums take every area; Copy takes areas
+  that close up into one block and Paste fills each area selected.
+  Cut, Sort, Filter, tables, Subtotal, Remove Duplicates, Text to
+  Columns, Group, sparklines, data tables, the Format Painter and
+  links refuse several areas as Excel does ("This action won't work on
+  multiple selections."). Go To Special selects every area it finds.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

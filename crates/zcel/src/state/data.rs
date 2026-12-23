@@ -59,6 +59,9 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
+        }
         let col = self.active.col;
         let (selection, single) = (self.selection(), self.selection_is_cell());
         let in_filter = self
@@ -254,6 +257,9 @@ impl GridState {
     pub fn toggle_filter(&mut self) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
+        }
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
         }
         if self.book.table_at(self.sheet, self.active).is_some() {
             return self.toggle_table_option(super::TableOption::FilterButtons);

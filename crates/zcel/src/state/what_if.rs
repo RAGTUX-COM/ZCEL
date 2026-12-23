@@ -77,6 +77,9 @@ impl GridState {
     /// cells `row` and `col` refer to; an empty text is no input cell.
     /// One undoable step. Returns why nothing was made otherwise.
     pub fn make_data_table(&mut self, row: &str, col: &str) -> Result<(), String> {
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS.to_owned());
+        }
         let input = |text: &str| match text.trim() {
             "" => Ok(None),
             text => self

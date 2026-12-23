@@ -23,6 +23,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Tab prev | <kbd>Shift</kbd>+<kbd>Tab</kbd> |
 | Cancel | <kbd>Esc</kbd> |
 | Edit cell | <kbd>F2</kbd> |
+| Add to selection | <kbd>Shift</kbd>+<kbd>F8</kbd> |
 | Backspace | <kbd>Backspace</kbd> |
 | Delete | <kbd>Delete</kbd> |
 | Page up | <kbd>Page Up</kbd> |

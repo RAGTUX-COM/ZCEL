@@ -24,6 +24,11 @@ use super::styling::FormatLayers;
 use super::validation::ValidationStep;
 use super::{Change, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
 
+/// What Excel says of a paste onto several areas that are not each a
+/// whole number of copies.
+pub const PASTE_SIZES_DIFFER: &str = "You can\u{2019}t paste this here because the Copy area and \
+     paste area aren\u{2019}t the same size.";
+
 /// Copied or cut cells, kept so pastes can carry formulas, styles and
 /// the rest, not just text.
 #[derive(Debug, Clone)]
@@ -71,6 +76,11 @@ pub struct Clip {
     pub(super) sheet_name: String,
     /// The hyperlinks on the copied cells, each cut to them.
     pub(super) links: Vec<(CellRange, Hyperlink)>,
+    /// The other areas copied along with this one, the first, when
+    /// several were selected: each with how many rows and columns below
+    /// and right of this one's first cell its own lands in a paste,
+    /// where the areas close up into one block.
+    pub(super) rest: Vec<(Clip, (u32, u32))>,
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -115,6 +125,7 @@ impl Clip {
             sparklines: Vec::new(),
             sheet_name: String::new(),
             links: Vec::new(),
+            rest: Vec::new(),
         }
     }
 
@@ -143,6 +154,8 @@ impl Clip {
         self.merges.clear();
         // Their ranges name sheets of the other book.
         self.sparklines.clear();
+        let rest = std::mem::take(&mut self.rest);
+        self.rest = rest.into_iter().map(|(c, at)| (c.foreign(), at)).collect();
         self
     }
 
@@ -199,6 +212,7 @@ impl Clip {
                 .iter()
                 .map(|(r, l)| (CellRange::new(flip(r.start), flip(r.end)), l.clone()))
                 .collect(),
+            rest: Vec::new(),
         }
     }
 }
@@ -386,6 +400,15 @@ impl GridState {
             .map(|c| c.source)
     }
 
+    /// Every area copied on this sheet, each outlined with a marquee.
+    pub fn clip_ranges(&self) -> Vec<CellRange> {
+        let Some(clip) = self.clip.as_ref().filter(|c| c.sheet == Some(self.sheet)) else {
+            return Vec::new();
+        };
+        let rest = clip.rest.iter().map(|(c, _)| c.source);
+        std::iter::once(clip.source).chain(rest).collect()
+    }
+
     /// The last copy or cut made in this window.
     pub fn clip(&self) -> Option<&Clip> {
         self.clip.as_ref()
@@ -406,7 +429,69 @@ impl GridState {
             }
             return Some(text);
         }
+        if self.several_areas() {
+            return self.copy_areas(cut);
+        }
         Some(self.copy_range(self.selection(), cut))
+    }
+
+    /// Copies several areas, as Excel does: only when they close up into
+    /// one block (see [`super::areas::copy_grid`]), which is what a paste
+    /// brings, and never to cut them.
+    fn copy_areas(&mut self, cut: bool) -> Option<String> {
+        let mut areas = self.areas();
+        let Some((rows, cols)) = super::areas::copy_grid(&areas).filter(|_| !cut) else {
+            self.refuse(super::MULTIPLE_SELECTIONS);
+            return None;
+        };
+        // How far into the block a line of the sheet lands.
+        let landing = |spans: &[(u32, u32)], line: u32| -> u32 {
+            let before = spans.iter().take_while(|(start, _)| *start < line);
+            before.map(|(start, end)| end - start + 1).sum()
+        };
+        areas.sort_by_key(|a| (a.start.row, a.start.col));
+        let mut pieces: Vec<(Clip, (u32, u32))> = Vec::new();
+        for area in areas {
+            self.copy_range(area, false);
+            let at = (
+                landing(&rows, area.start.row),
+                landing(&cols, area.start.col),
+            );
+            pieces.extend(self.clip.take().map(|clip| (clip, at)));
+        }
+        // The text is the block's, up to the last row and column that
+        // hold anything.
+        let occupied = |of: &dyn Fn(&CellRef) -> u32| {
+            let cells = pieces.iter().flat_map(|(c, _)| c.cells.iter());
+            cells.map(|(at, _)| of(at)).max()
+        };
+        let lines = |spans: &[(u32, u32)], last: Option<u32>| -> Vec<u32> {
+            let first = spans.first().map_or(0, |s| s.0);
+            let last = last.unwrap_or(first);
+            let all = spans.iter().flat_map(|(a, b)| *a..=(*b).min(last));
+            all.collect()
+        };
+        let (rows, cols) = (
+            lines(&rows, occupied(&|at| at.row)),
+            lines(&cols, occupied(&|at| at.col)),
+        );
+        let (book, sheet) = (&self.book, self.sheet);
+        let text = delimited::write(
+            rows.iter().map(|&row| {
+                cols.iter().map(move |&col| {
+                    book.display(sheet, CellRef::new(row, col))
+                        .unwrap_or_default()
+                })
+            }),
+            '\t',
+            "\n",
+        );
+        let mut pieces = pieces.into_iter();
+        let (mut first, _) = pieces.next()?;
+        first.text.clone_from(&text);
+        first.rest = pieces.collect();
+        self.clip = Some(first);
+        Some(text)
     }
 
     /// Copies (or cuts) `source`, returning the clipboard text.
@@ -481,6 +566,7 @@ impl GridState {
             sparklines: book.sparkline_groups_in(sheet, source),
             sheet_name: book.sheet_name(sheet).to_owned(),
             links: book.links_in(sheet, source),
+            rest: Vec::new(),
         });
         text
     }
@@ -601,8 +687,110 @@ impl GridState {
         text: Option<&str>,
         special: &PasteSpecial,
     ) -> Result<(), MergeError> {
+        if self.editor.is_none() && self.spreads() {
+            return self.paste_onto_areas(clip, text, special);
+        }
+        if self.editor.is_none()
+            && let Some(clip) = clip.as_ref().filter(|c| !c.rest.is_empty())
+        {
+            return self.paste_areas(clip.clone(), special);
+        }
         if let Some(dest) = self.paste_from(clip, text, special)? {
             self.after_table_paste(dest);
+        }
+        Ok(())
+    }
+
+    /// Pastes onto several areas, as one undoable step: each takes the
+    /// copy as it would alone. As in Excel, every area has to be one row
+    /// or a whole number of copies high, and one column or a whole number
+    /// wide; a cut, or a copy of several areas, is not pasted so.
+    fn paste_onto_areas(
+        &mut self,
+        clip: Option<Clip>,
+        text: Option<&str>,
+        special: &PasteSpecial,
+    ) -> Result<(), MergeError> {
+        let clip = match (clip, text) {
+            (Some(clip), _) => clip,
+            (None, Some(text)) => Clip::from_text(text),
+            (None, None) => return Ok(()),
+        };
+        if clip.cut || !clip.rest.is_empty() {
+            self.refuse(super::MULTIPLE_SELECTIONS);
+            return Ok(());
+        }
+        let (rows, cols) = if special.transpose {
+            (clip.source.cols(), clip.source.rows())
+        } else {
+            (clip.source.rows(), clip.source.cols())
+        };
+        let areas = self.areas();
+        let fits = |a: &CellRange| {
+            (a.rows() == 1 || a.rows().is_multiple_of(rows))
+                && (a.cols() == 1 || a.cols().is_multiple_of(cols))
+        };
+        let lines = matches!(special.what, PasteWhat::ColumnWidths);
+        if !lines && !areas.iter().all(fits) {
+            self.refuse(PASTE_SIZES_DIFFER);
+            return Ok(());
+        }
+        let mut result = Ok(());
+        self.over_these(areas, |s| {
+            result = s.try_paste_from(Some(clip.clone()), None, special);
+            result.is_ok()
+        });
+        result
+    }
+
+    /// Pastes a copy of several areas at the selection's first cell, as
+    /// one undoable step: the areas closed up into one block, each with
+    /// everything a paste of it alone brings.
+    fn paste_areas(&mut self, mut clip: Clip, special: &PasteSpecial) -> Result<(), MergeError> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let start = self.selection().start;
+        let rest = std::mem::take(&mut clip.rest);
+        let pieces = std::iter::once((clip, (0, 0))).chain(rest);
+        let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
+        let mut block: Option<CellRange> = None;
+        let mut result = Ok(());
+        for (piece, (down, right)) in pieces {
+            let (down, right) = if special.transpose {
+                (right, down)
+            } else {
+                (down, right)
+            };
+            let at = start.offset(i64::from(down), i64::from(right));
+            if at.row >= MAX_ROWS || at.col >= MAX_COLS {
+                continue;
+            }
+            self.drop_areas();
+            (self.anchor, self.extent, self.active) = (at, at, at);
+            match self.paste_from(Some(piece), None, special) {
+                Ok(Some(dest)) => self.after_table_paste(dest),
+                Ok(None) => {}
+                Err(e) => result = Err(e),
+            }
+            if result.is_err() || self.refusal_count() != refusals {
+                break;
+            }
+            let pasted = self.selection();
+            block = Some(block.map_or(pasted, |b| b.union(&pasted)));
+        }
+        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
+        self.fold_steps(steps, view);
+        if result.is_err() || self.refusal_count() != refusals {
+            if steps > 0
+                && let Some(change) = self.undo.pop()
+            {
+                let _ = self.revert(change);
+            }
+            return result;
+        }
+        if let Some(block) = block {
+            self.select_pasted(block);
         }
         Ok(())
     }
@@ -819,6 +1007,14 @@ impl GridState {
             return;
         };
         if clip.cut || !self.commit() {
+            return;
+        }
+        // Excel links one area to one area.
+        if !clip.rest.is_empty() && !self.areas.spreading() {
+            self.refuse(super::MULTIPLE_SELECTIONS);
+            return;
+        }
+        if self.over_areas(|s| s.paste_link(clip)) {
             return;
         }
         let (dest, _) = self.paste_area(clip);

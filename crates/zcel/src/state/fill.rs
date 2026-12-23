@@ -114,6 +114,9 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        if self.spreads() {
+            return self.fill_areas(vertical, back);
+        }
         let sel = self.selection();
         if back {
             return self.fill_selection_back(sel, vertical);
@@ -156,6 +159,86 @@ impl GridState {
             dest,
             vertical,
             series: false,
+        });
+    }
+
+    /// Fill Down, Right, Up or Left over several areas, as one undoable
+    /// step and as Excel's `Range.FillDown` and the rest do it: the areas
+    /// that span the same columns (rows, when filling right or left) fill
+    /// together, from the first row of the topmost of them into every
+    /// other cell of theirs (the last row of the lowest, filling up). An
+    /// area alone in its columns fills as it would alone, but that one
+    /// row is not filled from the row beside it.
+    fn fill_areas(&mut self, vertical: bool, back: bool) {
+        let across = |a: &CellRange| {
+            if vertical {
+                (a.start.col, a.end.col)
+            } else {
+                (a.start.row, a.end.row)
+            }
+        };
+        let along = |a: &CellRange| {
+            if vertical {
+                (a.start.row, a.end.row)
+            } else {
+                (a.start.col, a.end.col)
+            }
+        };
+        let span = |lanes: (u32, u32), (a, b): (u32, u32)| {
+            if vertical {
+                CellRange::new(CellRef::new(a, lanes.0), CellRef::new(b, lanes.1))
+            } else {
+                CellRange::new(CellRef::new(lanes.0, a), CellRef::new(lanes.1, b))
+            }
+        };
+        // Whole rows or columns fill only as far as the sheet has data.
+        let used = self
+            .book
+            .used_range(self.sheet)
+            .map_or(0, |u| if vertical { u.end.row } else { u.end.col });
+        let areas = self.areas();
+        let mut groups: Vec<(u32, u32)> = areas.iter().map(across).collect();
+        groups.sort_unstable();
+        groups.dedup();
+        let mut fills = Vec::new();
+        for lanes in groups {
+            let group = areas.iter().filter(|a| across(a) == lanes);
+            let spans: Vec<(u32, u32)> = group.map(along).collect();
+            let Some(line) = (if back {
+                spans.iter().map(|s| s.1).max()
+            } else {
+                spans.iter().map(|s| s.0).min()
+            }) else {
+                continue;
+            };
+            let source = span(lanes, (line, line));
+            for (start, end) in spans {
+                let end = end.min(used.max(start));
+                let (start, end) = match (back, start <= line && line <= end) {
+                    (false, true) => (line + 1, end),
+                    (true, true) if line == 0 => continue,
+                    (true, true) => (start, line - 1),
+                    (_, false) => (start, end),
+                };
+                if start <= end {
+                    fills.push(Fill {
+                        source,
+                        dest: span(lanes, (start, end)),
+                        vertical,
+                        series: false,
+                    });
+                }
+            }
+        }
+        self.one_step(|s| {
+            let refusals = s.refusal_count();
+            for fill in fills {
+                s.fill(fill);
+                if s.refusal_count() != refusals {
+                    return false;
+                }
+            }
+            true
         });
     }
 

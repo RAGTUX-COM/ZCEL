@@ -367,6 +367,11 @@ impl GridState {
         if !self.commit() {
             return Err("Finish the entry first");
         }
+        // Excel draws a series from each of several areas; zcel's charts
+        // read one block of cells (`docs/limitations.md`).
+        if self.several_areas() {
+            return Err("zcel charts one area of cells: select the data as one range");
+        }
         let scope = self.chart_scope();
         let chart = self
             .book

@@ -145,6 +145,16 @@ impl GridState {
         if !self.commit() {
             return Ok(0);
         }
+        // Each area selected becomes a merged cell of its own, unless
+        // two of them share cells, which Excel refuses too.
+        if self.several_areas() && super::areas::overlapping(&self.areas()) {
+            self.refuse(super::OVERLAPPING_SELECTIONS);
+            return Ok(0);
+        }
+        let mut lost = 0;
+        if let Some(result) = self.try_areas(|s| s.merge_cells(kind).map(|n| lost += n)) {
+            return result.map(|()| lost);
+        }
         let selection = self.selection();
         if kind != MergeKind::Across && self.selection_is_cell() && !selection.is_single() {
             self.unmerge_cells();
@@ -201,6 +211,9 @@ impl GridState {
     /// Each keeps its value in its top-left cell.
     pub fn unmerge_cells(&mut self) {
         if !self.commit() {
+            return;
+        }
+        if self.over_areas(Self::unmerge_cells) {
             return;
         }
         let previous = FormatLayers::capture(&self.book, self.sheet);
@@ -331,6 +344,9 @@ impl GridState {
     /// [`GridState::fill_down`], saying why when merged cells keep it from
     /// filling.
     pub fn try_fill_down(&mut self) -> Result<(), MergeError> {
+        if self.spreads() {
+            return self.try_fill_areas(Self::fill_down);
+        }
         let s = self.selection();
         let above = CellRef::new(s.start.row.saturating_sub(1), s.start.col);
         self.check_fill(CellRange::new(above, s.end))?;
@@ -341,6 +357,9 @@ impl GridState {
     /// [`GridState::fill_right`], saying why when merged cells keep it from
     /// filling.
     pub fn try_fill_right(&mut self) -> Result<(), MergeError> {
+        if self.spreads() {
+            return self.try_fill_areas(Self::fill_right);
+        }
         let s = self.selection();
         let left = CellRef::new(s.start.row, s.start.col.saturating_sub(1));
         self.check_fill(CellRange::new(left, s.end))?;
@@ -362,6 +381,35 @@ impl GridState {
         }
         self.fill_to_with(target, series);
         Ok(())
+    }
+
+    /// A fill over several areas, when no merged cells are in the way
+    /// of any.
+    pub(super) fn try_fill_areas(&mut self, fill: fn(&mut Self)) -> Result<(), MergeError> {
+        for area in self.areas() {
+            self.check_fill(area)?;
+        }
+        fill(self);
+        Ok(())
+    }
+
+    /// Runs a fill or a merge for each area selected, as one undoable
+    /// step, when several are: Excel fills each from its own first
+    /// cells. Merged cells in the way of one keep all from changing.
+    pub(super) fn try_areas(
+        &mut self,
+        mut fill: impl FnMut(&mut Self) -> Result<(), MergeError>,
+    ) -> Option<Result<(), MergeError>> {
+        if !self.spreads() {
+            return None;
+        }
+        let mut result = Ok(());
+        let areas = self.areas();
+        self.over_these(areas, |s| {
+            result = fill(s);
+            result.is_ok()
+        });
+        Some(result)
     }
 
     /// Whether a fill reading `source` and writing `dest` would touch

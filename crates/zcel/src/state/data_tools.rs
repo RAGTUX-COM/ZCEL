@@ -32,6 +32,9 @@ impl GridState {
     /// as headings: text in every column, as Excel wants before it goes on
     /// without asking.
     pub fn subtotal_list(&self) -> Result<(CellRange, bool), &'static str> {
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
+        }
         let list = self.tool_list();
         if list.rows() < 2 {
             return Err(NO_LIST);
@@ -81,6 +84,9 @@ impl GridState {
     /// row, whichever of its cells are selected), and whether its first
     /// row reads as headings.
     pub fn duplicates_list(&self) -> Result<(CellRange, bool), &'static str> {
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
+        }
         if let Some(table) = self.book.table_at(self.sheet, self.active) {
             return Ok((table.filter_range(), table.header_rows > 0));
         }
@@ -110,6 +116,9 @@ impl GridState {
 
     /// The column of cells Text to Columns would split.
     pub fn text_to_columns_source(&self) -> Result<CellRange, String> {
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS.to_owned());
+        }
         self.book
             .text_to_columns_source(self.sheet, self.selection())
             .map_err(|e| e.to_string())

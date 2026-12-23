@@ -352,6 +352,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
+- **Several areas selected.** Insert Chart draws one area and says so
+  for several, where Excel draws a series from each. AutoSum, notes,
+  error checking's menu, the sparkline commands, Clear Outline and Auto
+  Outline work on the area with the active cell alone. A copy of
+  several areas is pasted once at the selection's first cell, not
+  repeated over a larger selection. Undo puts back the cells of every
+  area but leaves only the last area selected. While a formula is
+  typed, Ctrl+click points at a cell as a plain click does and does not
+  add a comma and a second reference. Go To and the Name Box select
+  one area: a name or reference of several (`A1,C3`) is not gone to.
+  F8 (Extend Selection) is not there. A selection of several areas is
+  not written to the file: a saved sheet reopens with the last area
+  selected.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is
@@ -515,9 +528,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rows. The search looks for the words in zcel's own names and
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
-- **Go To Special.** Of several areas found one is selected: the one
-  with the active cell, or the first. Objects, Precedents and Dependents
-  are disabled. Last cell does not count cells that are only formatted.
+- **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
 - **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and

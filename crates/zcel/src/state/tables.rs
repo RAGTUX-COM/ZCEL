@@ -191,6 +191,9 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
+        }
         if range.is_whole_columns() || range.is_whole_rows() {
             return Err("A table needs a range of cells, not whole rows or columns");
         }

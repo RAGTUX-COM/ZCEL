@@ -30,6 +30,10 @@ pub(super) enum Outline {
     /// bound the range and one device pixel outside them on every side
     /// (`docs/design.md`, 3.7).
     Frame,
+    /// One of several areas selected, and the active cell among them: a
+    /// line one device pixel thick on the gridlines around it, as Excel
+    /// draws them in place of the selection's border.
+    Area,
     /// A dashed line where the selection's border would lie: the outline
     /// of what was copied, of a reference being pointed at, and of where
     /// a drag would fill or drop.
@@ -57,7 +61,7 @@ pub(super) fn outline_box(
 ) -> ([f32; 4], f32) {
     match outline {
         // On the gridline before the range and on its own last one.
-        Outline::Spill => (
+        Outline::Spill | Outline::Area => (
             [
                 x0 - hairline,
                 y0 - hairline,

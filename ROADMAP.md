@@ -5905,12 +5905,54 @@ Names groups runs; none is shown disabled.
 - **S** Define Name, Create from Selection (top row, left column, bottom
   row, right column) and Use in Formula. Done when the names made from
   labels are those Excel's `Range.CreateNames` makes.
-- **L** Several areas selected: Ctrl+click and Ctrl+drag, Shift+F8, and
+- **L** ~~Several areas selected: Ctrl+click and Ctrl+drag, Shift+F8, and
   every command that reads a selection taking all its areas or refusing
   as Excel does ("This action won't work on multiple selections").
   Touches every command; done in steps: formatting, clearing, filling
-  and deleting first, then charts, sparklines and pivot grouping. Done
-  when each command is checked against Excel on a two-area selection.
+  and deleting first, then~~ charts, ~~sparklines and pivot grouping. Done
+  when each command is checked against Excel on a two-area selection.~~
+  Done 2026-12-23, but for charts and what is under Left. The other
+  areas are kept beside the grid's anchor and extent
+  (`zcel/src/state/areas.rs`): Ctrl+click and Ctrl+drag on cells and
+  headers add one, over selected cells take them out (Excel 365's
+  deselect), Shift+F8 is "Add or Remove Selection" until Escape, Enter
+  and Tab go through the areas in the order selected, and each area is
+  drawn shaded with a thin line round it and no fill handle. What each
+  command makes of several areas was read from Excel over COM
+  (`tools/oracle/windows/multi-areas.ps1`, 126 cases of 29 commands in
+  `crates/zcel_core/tests/oracle/multi-areas.txt`, which
+  `commands_over_several_areas_do_what_excels_do` runs in zcel):
+  every area for Clear Contents, Insert and Delete Cells (refused when
+  areas share cells), rows and columns (refused when lines are selected
+  twice), Merge and Merge Across, Fill Series, Ctrl+Enter, hiding and
+  Paste (each area a whole number of copies, or refused in Excel's
+  words); the fills together for the areas that span the same columns,
+  from the first row of the topmost, as `Range.FillDown` does; Copy for
+  areas that close up into a block; a refusal for Cut, Sort, Filter,
+  tables, Remove Duplicates, Text to Columns, Subtotal and Group.
+  Formats, borders (each area outlined by itself, as `BorderAround`
+  did), cell styles, number formats, Clear All and Clear Formats, row
+  heights and column widths, validation and conditional formats (one
+  rule over the areas), the print area, Define Name (a union, as
+  `Names.Add` wrote it), the status bar (a cell in two areas counted
+  twice, as `WorksheetFunction.Sum` counts it) and a PivotTable's labels
+  picked for Group Selection take every area too; the Format Painter,
+  Insert Link (disabled in Excel), sparklines, data tables and Insert
+  PivotTable refuse. A command run for each area is one undo step made
+  of the areas' steps (`Change::parts`), taken back whole when one area
+  refuses. Go To Special now selects every area found. Held by the
+  tests of `state/areas.rs` and `workbook/areas_tests.rs`.
+  Left: Insert Chart refuses several areas in words of its own, where
+  Excel draws a series from each (`chart_from_range` reads one block;
+  for the charts' owner); AutoSum, notes, the sparkline commands, Clear
+  Outline and Auto Outline take the active cell's area, unchecked
+  against Excel; the refusals of ribbon commands were read from
+  `Range` methods, whose words differ from the ribbon's ("This can't be
+  done on a multiple range selection"), so each says the sentence the
+  item names; a copy of several areas pastes once, not tiled; Ctrl+click
+  while a formula is typed does not add `,` and a reference; undo leaves
+  one area selected; F8's Extend Selection; the selection of several
+  areas is not written to `sheetView` (`docs/limitations.md`).
 - **M** ~~Go To Special and the Find & Select items: comments and notes,
   constants and formulas by kind, blanks, current region and array,
   objects, row and column differences, precedents and dependents,
@@ -5923,9 +5965,8 @@ Names groups runs; none is shown disabled.
   (`zcel_core/src/book/special_cells.rs`) gives every area found; its
   test holds the cells `Range.SpecialCells`, `RowDifferences`,
   `ColumnDifferences`, `CurrentArray` and `CurrentRegion` gave on one
-  sheet, for one cell and for a block selected. Left: of several areas
-  one is selected and the status bar says how many there are, until
-  several areas can be selected; Objects; Precedents and Dependents,
+  sheet, for one cell and for a block selected. Every area found is
+  selected since 2026-12-23. Left: Objects; Precedents and Dependents,
   which wait for the calculation lane's search; Select Objects and the
   Selection Pane.
 - **M** ~~Paste Special's rest: Paste Link, Comments and Notes, All Except

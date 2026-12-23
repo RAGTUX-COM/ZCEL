@@ -31,6 +31,37 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        // Several areas: each one's cells, the last first so that every
+        // area is where it was when its turn comes. Areas that share
+        // cells are refused, as in Excel, and so are whole lines selected
+        // along with cells.
+        if self.spreads() {
+            let mut areas = self.areas();
+            let whole = |a: &CellRange| a.is_whole_rows() || a.is_whole_columns();
+            if areas.iter().any(whole) {
+                if !areas.iter().all(CellRange::is_whole_rows)
+                    && !areas.iter().all(CellRange::is_whole_columns)
+                {
+                    return Err(super::MULTIPLE_SELECTIONS);
+                }
+            } else {
+                if super::areas::overlapping(&areas) {
+                    return Err(super::OVERLAPPING_SELECTIONS);
+                }
+                areas.sort_by_key(|a| {
+                    std::cmp::Reverse(match axis {
+                        Axis::Rows => (a.start.row, a.start.col),
+                        Axis::Cols => (a.start.col, a.start.row),
+                    })
+                });
+                let mut result = Ok(());
+                self.over_these(areas, |s| {
+                    result = s.shift_cells(insert, axis);
+                    result.is_ok()
+                });
+                return result;
+            }
+        }
         let (whole_cols, whole_rows) = self.whole_lines();
         if whole_rows || whole_cols {
             let axis = if whole_cols { Axis::Cols } else { Axis::Rows };

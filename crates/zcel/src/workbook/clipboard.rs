@@ -94,6 +94,8 @@ impl Workbook {
             return;
         }
         let Some(text) = self.state.copy(cut) else {
+            // Several areas that Excel will not copy either: said.
+            self.apply(cx, |_| {});
             return;
         };
         match self.state.clip().filter(|c| c.text() == text) {
