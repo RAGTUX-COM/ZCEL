@@ -313,6 +313,20 @@ impl Book {
         std::mem::replace(&mut grid.consolidation, consolidation.map(Box::new)).map(|c| *c)
     }
 
+    /// The references the sheets remember follow a sheet's new name.
+    pub(super) fn rename_sheet_in_consolidations(&mut self, old: &str, new: &str) {
+        for data in &mut self.sheets {
+            for source in data
+                .grid
+                .consolidation
+                .iter_mut()
+                .flat_map(|c| &mut c.sources)
+            {
+                *source = formula::rename_sheet_references(source, old, Some(new));
+            }
+        }
+    }
+
     /// The values of a line of cells.
     fn line_values(&self, sheet: SheetId, cells: CellRange) -> Vec<Option<CellValue>> {
         (cells.start.row..=cells.end.row)
@@ -819,6 +833,21 @@ mod tests {
             Err(ConsolidateError::Nothing) => Ok(book.apply_batch(S, vec![]).unwrap()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    #[test]
+    fn remembered_sources_follow_a_renamed_sheet() {
+        let mut book = Book::new();
+        let other = book.add_sheet(Some("Src"), None).unwrap();
+        let sources = vec!["Src!$A$2:$B$4".into(), "Zone".into()];
+        let remembered = Consolidation {
+            sources,
+            ..Consolidation::default()
+        };
+        book.set_consolidation(S, Some(remembered));
+        book.rename_sheet(other, "New one").unwrap();
+        let sources = &book.consolidation(S).unwrap().sources;
+        assert_eq!(sources, &["'New one'!$A$2:$B$4", "Zone"]);
     }
 
     #[test]
