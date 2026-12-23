@@ -580,6 +580,7 @@ impl Workbook {
                         // the window had.
                         let locale = wb.state.formula_locale();
                         wb.state = GridState::new(book);
+                        wb.task_panes.nav.forget();
                         wb.state.set_formula_locale(locale);
                         if let Some((original, copy)) = wb.restoring.take() {
                             // Recovered changes: they belong to the original

@@ -1,6 +1,6 @@
 //! Task panes docked at the right of the grid, as Excel docks them
 //! (`docs/design.md`, 3.17): PivotTable Fields, Comments, the Watch
-//! Window and, once the chart's options move into it, Format Chart Area.
+//! Window, Navigation and, once the chart's options move into it, Format Chart Area.
 //! The grid, its scroll
 //! bar and the sheet-tab bar end where the dock begins, so a pane covers
 //! nothing. A pane has a title row with a Close button, and its edge
@@ -34,6 +34,7 @@ use super::chrome::icon;
 use super::controls::{self, Button};
 use super::dialog::{self, Adjust, Extra};
 use super::dialog_keys::Kind;
+use super::navigation::NavUi;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Drag, Workbook, colors};
 
@@ -69,14 +70,16 @@ pub(super) enum PaneId {
     FormatChart,
     Comments,
     WatchWindow,
+    Navigation,
 }
 
 impl PaneId {
-    pub(super) const ALL: [PaneId; 4] = [
+    pub(super) const ALL: [PaneId; 5] = [
         Self::PivotFields,
         Self::FormatChart,
         Self::Comments,
         Self::WatchWindow,
+        Self::Navigation,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -85,6 +88,7 @@ impl PaneId {
             Self::FormatChart => "Format Chart Area",
             Self::Comments => "Comments",
             Self::WatchWindow => "Watch Window",
+            Self::Navigation => "Navigation",
         }
     }
 
@@ -95,6 +99,7 @@ impl PaneId {
             Self::FormatChart => "paint_brush",
             Self::Comments => "comment_multiple",
             Self::WatchWindow => "glasses",
+            Self::Navigation => "panel_left",
         }
     }
 
@@ -106,6 +111,7 @@ impl PaneId {
             Self::FormatChart => 285.,
             Self::Comments => 320.,
             Self::WatchWindow => 460.,
+            Self::Navigation => 341.,
         }
     }
 
@@ -124,7 +130,7 @@ impl PaneId {
 }
 
 /// The widths the user gave the panes in this run, for every window.
-static SESSION_WIDTHS: Mutex<[Option<f32>; 4]> = Mutex::new([None; 4]);
+static SESSION_WIDTHS: Mutex<[Option<f32>; 5]> = Mutex::new([None; 5]);
 
 fn session_width(pane: PaneId) -> Option<f32> {
     // Tests have Excel's widths, whatever another test dragged.
@@ -146,7 +152,7 @@ fn keep_session_width(pane: PaneId, width: f32) {
 pub(super) struct Dock {
     open: Vec<PaneId>,
     shown: Option<PaneId>,
-    widths: [f32; 4],
+    widths: [f32; 5],
 }
 
 impl Default for Dock {
@@ -267,6 +273,7 @@ pub(super) struct DockUi {
     pub(super) reply_at: Option<CellRef>,
     /// The Watch Window: the row chosen.
     pub(super) watch: Option<(SheetId, CellRef)>,
+    pub(super) nav: NavUi,
 }
 
 impl DockUi {
@@ -280,6 +287,7 @@ impl DockUi {
             reply: TextBuffer::default(),
             reply_at: None,
             watch: None,
+            nav: NavUi::new(cx),
         }
     }
 }
@@ -366,6 +374,7 @@ impl Workbook {
     pub(super) fn task_pane_focus(&self) -> &FocusHandle {
         match self.task_panes.dock.shown() {
             Some(PaneId::PivotFields) => &self.pivots.pane.focus,
+            Some(PaneId::Navigation) => &self.task_panes.nav.focus,
             _ => &self.task_panes.focus,
         }
     }
@@ -631,7 +640,7 @@ impl Workbook {
     /// The pane shown. This file draws Format Chart Area whole, whose
     /// frame is here for the chart's options to move into. Comments is
     /// in `comments_pane.rs`, PivotTable Fields in `pivot_fields.rs`, the
-    /// Watch Window in `watch_window.rs`.
+    /// Watch Window in `watch_window.rs`, Navigation in `navigation.rs`.
     pub(super) fn render_task_pane(
         &mut self,
         window: &Window,
@@ -641,6 +650,7 @@ impl Workbook {
             PaneId::PivotFields => Some(self.render_fields_pane(window, cx)),
             PaneId::Comments => Some(self.render_comments_pane(window, cx)),
             PaneId::WatchWindow => Some(self.render_watch_window(window, cx)),
+            PaneId::Navigation => Some(self.render_navigation(window, cx)),
             PaneId::FormatChart => {
                 let focus = self.task_panes.focus.clone();
                 let pane = self

@@ -52,9 +52,11 @@ mod styling;
 mod conditional;
 
 mod names;
+mod navigation;
 
 pub use names::NameInfo;
 use names::NameStep;
+pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
 mod hidden;

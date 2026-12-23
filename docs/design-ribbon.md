@@ -1610,7 +1610,7 @@ KeyTip W.
 | 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
 | 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
 | 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
-| 10 | Show | Navigation | toggle | large | W, K | missing | disabled | `panel_left` 32/16, filled |
+| 10 | Show | Navigation | toggle | large | W, K | `ToggleNavigation` | yes | `panel_left` 32/16, filled |
 | 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
 | 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |

@@ -343,6 +343,7 @@ mod more_colors;
 mod motion;
 mod name_box;
 mod names;
+mod navigation;
 mod notes;
 mod options;
 mod outline;
@@ -3548,6 +3549,7 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);

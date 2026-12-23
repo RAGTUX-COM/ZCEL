@@ -6139,8 +6139,20 @@ right to left, zeros and headings) shows as the file has it.
   Synchronous Scrolling, Reset Window Position, on each platform's
   windowing. Done when each arranges zcel's windows as Excel does its
   own.
-- **M** Navigation pane: a task pane listing sheets with their tables,
-  charts, pictures and names, going to each. After F2's panes.
+- **M** ~~Navigation pane: a task pane listing sheets with their tables,
+  charts, pictures and names, going to each. After F2's panes.~~ Done
+  2026-12-23: `Book::sheet_contents` (`book/contents.rs`) decides what a
+  sheet lists and in what order, held to the lists Excel 365 showed for
+  three books; `state/navigation.rs` has the rows, the search and going
+  to a thing, `workbook/navigation.rs` the pane. As in Excel a sheet
+  also lists the blocks of cells that are in no table or name. Decided:
+  a sheet draws at most 300 things and says how many more there are,
+  which the search finds, so that a sheet of thousands of blocks does
+  not slow the window. Left: Excel's menu on a row (Rename, Delete,
+  Hide), names whose range a formula works out (`OFFSET`), which Excel
+  lists. What a click, the menu and the search do in Excel's pane could
+  not be tried: it is a web page that takes no input from another
+  program.
 - **S** ~~Focus Cell: the active cell's row and column shaded in a chosen
   colour, as Excel draws it (measured).~~ Done 2026-12-23:
   `workbook/focus_cell.rs`. The colour lies at 22% over the cells and

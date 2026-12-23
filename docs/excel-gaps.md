@@ -181,7 +181,7 @@ on Microsoft's list is in zcel.
 | Right-to-left sheets | column A at the right, the grid, keys and selection mirrored | `rightToLeft` kept; drawn left to right | the mirrored grid, print and PDF too | L | none | Page Layout > Sheet Right-to-Left (Arabic and Hebrew editing languages) | 0.4-E |
 | Window commands | Arrange All, Hide and Unhide a window, View Side by Side, Synchronous Scrolling, Reset Window Position | several windows on a book, `zcel/src/workbook/windows.rs` | the commands per platform | M | none | View > Window | 0.4-E |
 | ~~Zoom dialog, Zoom to Selection, 10%~~ Done 2026-12-23 | a dialog of sizes, zoom fitting the selection, 10% to 400% | zoom from 25% to 400%, `zcel/src/state/view.rs` | the dialog, the fit, the lower bound | S | none | View > Zoom | 0.4-E |
-| Navigation pane | a pane listing sheets and their objects to go to | the name box | the pane | M | task panes (F2) | View > Show | 0.4-E |
+| ~~Navigation pane~~ Done 2026-12-23 | a pane listing sheets and their objects to go to | the name box | the pane | M | task panes (F2) | View > Show | 0.4-E |
 | ~~Focus Cell~~ Done 2026-12-23 | shades the active cell's row and column | none | the drawing and its colour choice | S | none | View > Show | 0.4-E |
 
 ## Formula auditing

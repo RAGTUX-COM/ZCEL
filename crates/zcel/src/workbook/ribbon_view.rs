@@ -1048,6 +1048,7 @@ impl Workbook {
         facts.focus_cell = self.focus_cell;
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
             for group in tab.groups {
@@ -1138,6 +1139,7 @@ impl Workbook {
         }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts
     }
 

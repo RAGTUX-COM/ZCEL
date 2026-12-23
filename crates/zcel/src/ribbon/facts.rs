@@ -75,6 +75,8 @@ pub struct Facts {
     pub comments_open: bool,
     /// The Watch Window is open in the dock.
     pub watch_open: bool,
+    /// The Navigation pane is.
+    pub navigation_open: bool,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -290,6 +292,7 @@ impl Facts {
             field_list_open: false,
             comments_open: false,
             watch_open: false,
+            navigation_open: false,
             modal: false,
         }
     }
@@ -530,6 +533,11 @@ pub fn show_comments(f: &Facts) -> ControlState {
 /// Formulas > Watch Window: on while the Watch Window is open.
 pub fn watch_window(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.watch_open)
+}
+
+/// View > Navigation: on while the Navigation pane is open.
+pub fn navigation(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.navigation_open)
 }
 
 /// A command on the selected chart.

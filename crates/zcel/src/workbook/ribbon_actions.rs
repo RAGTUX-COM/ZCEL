@@ -38,6 +38,7 @@ pub use super::insert_chart::InsertChartDialog;
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;
+pub use super::navigation::ToggleNavigation;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
 pub use super::options::OpenOptions;
 pub use super::outline::{

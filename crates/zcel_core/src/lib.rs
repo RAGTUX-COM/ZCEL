@@ -80,6 +80,7 @@ pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPl
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
+pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{

@@ -492,6 +492,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   data rows, by Delete Cells is refused, and structured references to
   table columns deleted that way are not rewritten to `#REF!`. An editable
   range all of whose cells are deleted is dropped.
+- **Navigation pane.** A row has no menu (Excel's renames, deletes and
+  hides), and a name whose range a formula works out, as with `OFFSET`,
+  is not listed. A sheet lists its first 300 things and says how many
+  more there are; the search finds those too. A hidden sheet is listed
+  but has to be unhidden before it can be gone to.
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.

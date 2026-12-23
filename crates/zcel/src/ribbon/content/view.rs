@@ -81,9 +81,10 @@ pub const VIEW: Tab = Tab {
                     "Navigation",
                     "K",
                     fluent("panel_left"),
-                    Run::Missing,
+                    act!(ra::ToggleNavigation),
                 )
-                .missing(),
+                .with(st::navigation)
+                .says("List the sheets and what is on them, to go to."),
                 check("view.show.ruler", "Ruler", "R", Run::Missing).with(st::ruler),
                 check(
                     "view.show.gridlines",

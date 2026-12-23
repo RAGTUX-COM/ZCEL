@@ -84,6 +84,9 @@ ordinary code changes meet the optimised build before a tag.
   with the print settings and the hidden rows, columns and filters if
   wanted, and goes back to it. Views are read from and written to
   Excel's files. As in Excel, a workbook with a table has none.
+- View > Navigation opens a pane listing the sheets with their tables,
+  PivotTables, names, charts, pictures, shapes and blocks of cells, with
+  a box to search them. A click or Enter goes to one.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
 - Data > Advanced: a list filtered by a range of criteria (computed ones
