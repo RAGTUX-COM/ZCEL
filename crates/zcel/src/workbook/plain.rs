@@ -278,9 +278,9 @@ impl Workbook {
     /// as they are, passing presses and drags on to the cell under the
     /// pointer.
     pub(super) fn plain_run(&self, row: u32, run: Run, cx: &mut Context<Self>) -> Div {
-        let width = match (run.first(), run.last()) {
-            (Some(first), Some(last)) => last.2 - first.1,
-            _ => 0.,
+        let (left, width) = match (run.first(), run.last()) {
+            (Some(first), Some(last)) => (first.1, last.2 - first.1),
+            _ => (0., 0.),
         };
         let run: Rc<[(u32, f32, f32)]> = run.into();
         // The run's edges are counted from the grid's left edge; a pane
@@ -297,9 +297,11 @@ impl Workbook {
         };
         let (down, menu, moved) = (cell_at.clone(), cell_at.clone(), cell_at);
         div()
+            .absolute()
+            .top_0()
+            .left(px(left))
             .w(px(width))
             .h(px(self.state.row_height(row)))
-            .flex_none()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {

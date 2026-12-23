@@ -11,8 +11,8 @@ use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, dialog, error_checking,
-    function_dialogs, series_dialog, special_dialog, what_if,
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, custom_views, dialog,
+    error_checking, function_dialogs, series_dialog, special_dialog, what_if, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -27,6 +27,9 @@ pub(super) enum Form {
     DataTable(what_if::DataTableDialog),
     Evaluate(Box<zcel_core::FormulaSteps>),
     Error(error_checking::ErrorDialog),
+    Zoom(zoom_dialog::ZoomDialog),
+    CustomViews(custom_views::CustomViewsDialog),
+    AddView(custom_views::AddViewDialog),
 }
 
 pub(super) struct FormsUi {
@@ -61,9 +64,15 @@ impl FormsUi {
             Form::CustomLists(d) => d.buffer(),
             Form::InsertFunction(d) => d.buffer(),
             Form::Arguments(d) => d.buffer(),
+            Form::Zoom(d) => d.buffer(),
+            Form::AddView(d) => Some(&mut d.name),
             Form::GoalSeek(d) => Some(d.buffer()),
             Form::DataTable(d) => Some(d.buffer()),
-            Form::Special(_) | Form::GoalStatus(_) | Form::Evaluate(_) | Form::Error(_) => None,
+            Form::Special(_)
+            | Form::GoalStatus(_)
+            | Form::Evaluate(_)
+            | Form::Error(_)
+            | Form::CustomViews(_) => None,
         }
     }
 
@@ -73,9 +82,15 @@ impl FormsUi {
             Form::CustomLists(d) => d.buffer_ref(),
             Form::InsertFunction(d) => d.buffer_ref(),
             Form::Arguments(d) => d.buffer_ref(),
+            Form::Zoom(d) => d.buffer_ref(),
+            Form::AddView(d) => Some(&d.name),
             Form::GoalSeek(d) => Some(d.buffer_ref()),
             Form::DataTable(d) => Some(d.buffer_ref()),
-            Form::Special(_) | Form::GoalStatus(_) | Form::Evaluate(_) | Form::Error(_) => None,
+            Form::Special(_)
+            | Form::GoalStatus(_)
+            | Form::Evaluate(_)
+            | Form::Error(_)
+            | Form::CustomViews(_) => None,
         }
     }
 
@@ -198,6 +213,9 @@ impl Workbook {
             Form::DataTable(d) => self.data_table_panel(d, window, cx),
             Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
             Form::Error(d) => self.error_panel(d, window, cx),
+            Form::Zoom(d) => self.zoom_panel(d, window, cx),
+            Form::CustomViews(d) => self.custom_views_panel(d, window, cx),
+            Form::AddView(d) => self.add_view_panel(d, window, cx),
         };
         let panel = self.text_keys(panel, TextTarget::Form, cx);
         // Function Arguments and the What-If dialogs leave the grid in

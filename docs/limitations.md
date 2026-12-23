@@ -520,8 +520,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
   keep no history of their own, and the sheet's is not theirs.
 - **Views.** Page Layout and Page Break Preview are not built; their
-  status bar buttons are shown disabled. Zoom goes from 25% to 400%
-  (Excel: 10% to 400%). The status bar has no Accessibility item and no
+  status bar buttons are shown disabled, and Ruler, which belongs to
+  Page Layout, is greyed. A book has one record of each sheet's zoom,
+  headings, gridlines and zeros: of two windows on it, the headings,
+  gridlines and zeros follow each other, where Excel keeps them apart,
+  and a save writes the zoom of the window saved from. Focus Cell offers the ten theme and ten
+  standard colours by name, without the theme colours' shades, and
+  its colour goes back to green when zcel is started again. Zoom to
+  Selection picks a percentage a point or two
+  from Excel's for some ranges, zcel's columns and rows not being
+  rounded as Excel's are. A custom view keeps the size and place of the
+  window for Excel, but showing it does not move zcel's window; the views
+  a file has of its chart sheets stay in the file as they were. Rows and
+  columns Excel froze out of sight are shown with the frozen ones. The status bar has no Accessibility item and no
   resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
@@ -566,7 +577,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   settings zcel has: the ribbon's display and the Office Theme
   (General), calculation and the formula language (Formulas),
   AutoRecover (Save), and for the sheet shown formulas, page breaks
-  and gridlines (Advanced). AutoRecover is every minute unless set
+  gridlines, headings, zeros and the formula bar (Advanced). AutoRecover is every minute unless set
   otherwise, where Excel's is every 10. The page-break switch is the
   window's, not kept with the sheet.
 - **Task panes.** PivotTable Fields is Excel's live pane. Ticking a
@@ -589,8 +600,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tab's menus they are Excel's letters, on the other tabs' menus the
   menus' own, which may not be. Of the Excel 2003 menu
   sequences zcel takes those of commands it has (Alt+E, S; Alt+D, S;
-  Alt+D, F, F; Alt+I, R; Alt+O, E; Alt+T, O and their like); Alt+V, Z
-  is not among them, zcel having no Zoom dialog. While a cell is edited zcel leaves
+  Alt+D, F, F; Alt+I, R; Alt+O, E; Alt+T, O; Alt+V, Z and their like).
+  While a cell is edited zcel leaves
   Cut, Copy, Paste, the font commands, Clear, Find & Select, Format and
   Switch Windows enabled, as Excel does; Excel also leaves AutoSum, the
   function library and Arrange All, which zcel lacks, and Clear All in

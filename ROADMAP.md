@@ -6097,22 +6097,43 @@ right to left, zeros and headings) shows as the file has it.
   codes), "Click to add data" pages, editing cells within pages. Done
   when the pages of the corpus lay out as Excel's print preview does and
   a header typed in place is written as Excel writes it.
-- **S** Zeros, headings, formula bar and ruler: `showZeros` and
+- **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
-  in Excel.
-- **S** The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
-  when zoom to selection picks Excel's percentage for a set of ranges.
+  in Excel.~~ Done 2026-12-23: `Book::hides_zero` decides what a cell,
+  a printed page and a CSV leave out (a format's own section for zeros
+  still shows them; the cases and answers are Excel's, in
+  `state/view.rs`), `workbook/views.rs` has the two commands and
+  `formula-bar` is kept in the settings. Ruler is ticked and greyed, as
+  in Excel's normal view, until there is a Page Layout view. The sheet's
+  zoom is read from and written to the file as well, each sheet with its
+  own. `crates/zcel_io/tests/views.rs` reads and keeps the settings of a
+  book Excel made (`tools/oracle/windows/make-views.ps1`).
+- **S** ~~The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
+  when zoom to selection picks Excel's percentage for a set of ranges.~~
+  Done 2026-12-23: `workbook/zoom_dialog.rs` and `state/zoom.rs`, whose
+  test has Excel's percentage for thirteen ranges in two window sizes
+  (within a fortieth: Excel's lines at a zoom are those of a font in
+  whole pixels). The percentage in the status bar opens the dialog, as
+  Excel's does, and Alt+V, Z too.
 - **L** Right-to-left sheets: column A at the right, headers, scroll
   bars, selection, the arrow keys and Tab mirrored, drawing and print
   too, Sheet Right-to-Left in Page Layout. Done when Excel's
   right-to-left sheets show mirrored with cells where Excel puts them,
   and print as Excel prints them.
-- **M** Custom Views: Add, Show and Delete with print settings and
+- **M** ~~Custom Views: Add, Show and Delete with print settings and
   hidden rows, columns and filters, read from and written to
   `customSheetViews` and its names, and refused in a book with a table
   as Excel refuses. Done when Excel's views round-trip and showing each
-  sets what Excel sets.
+  sets what Excel sets.~~ Done 2026-12-23: `book/custom_views.rs` keeps
+  each sheet's part of a view with the sheet, so that it moves with its
+  rows and columns; `zcel_io/src/custom_views.rs` reads and writes them,
+  and `workbook/custom_views.rs` has the dialogs. The tests show Excel's
+  six views in the order Excel was told to and compare each with what
+  Excel had then (`tools/oracle/windows/make-views.ps1`). Showing,
+  adding and deleting are each a step to undo. Of a protected sheet the
+  hidden rows, columns and filter stay, and of a protected workbook the
+  sheets it shows, and zcel says so; that was not compared with Excel.
 - **M** Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
@@ -6120,8 +6141,13 @@ right to left, zeros and headings) shows as the file has it.
   own.
 - **M** Navigation pane: a task pane listing sheets with their tables,
   charts, pictures and names, going to each. After F2's panes.
-- **S** Focus Cell: the active cell's row and column shaded in a chosen
-  colour, as Excel draws it (measured).
+- **S** ~~Focus Cell: the active cell's row and column shaded in a chosen
+  colour, as Excel draws it (measured).~~ Done 2026-12-23:
+  `workbook/focus_cell.rs`. The colour lies at 22% over the cells and
+  their text, as measured, but not over the selection; it is every
+  window's, off when zcel starts and in no file, as Excel's is. While
+  Find goes from match to match it shows by itself (Show
+  Auto-Highlight).
 
 ### 0.4-F. Formula auditing
 

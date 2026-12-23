@@ -919,6 +919,12 @@ impl NumberFormat {
         self.0.sections.first().is_some_and(Section::is_text)
     }
 
+    /// Whether a section of the format is for zeros alone, the third of
+    /// those for numbers: `0;-0;"none"`.
+    pub fn has_zero_section(&self) -> bool {
+        self.0.sections.iter().filter(|s| !s.is_text()).count() >= 3
+    }
+
     /// Formats a number for display, dates in the 1900 date system.
     pub fn format(&self, n: f64) -> String {
         self.format_in(n, DateSystem::From1900)

@@ -156,6 +156,8 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::action("Zoom In", ZoomIn),
         MenuItem::action("Zoom Out", ZoomOut),
         MenuItem::action("Actual Size", ZoomActual),
+        MenuItem::action("Zoom\u{2026}", super::zoom_dialog::OpenZoom),
+        MenuItem::action("Zoom to Selection", super::zoom_dialog::ZoomToSelection),
     ]
 }
 
@@ -440,10 +442,10 @@ impl Workbook {
             })
     }
 
-    /// The zoom as a percentage: a button that goes back to 100%.
+    /// The zoom as a percentage: a button that opens the Zoom dialog.
     fn render_zoom_level(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let text = percent(self.state.zoom());
-        let press: Press = Rc::new(|this, _, cx| this.update(cx, |s| s.set_zoom(1.)));
+        let press: Press = Rc::new(|this, window, cx| this.open_zoom(window, cx));
         let button = BarButton::new(
             Access::new(Role::Button, "Zoom Level").value(text.clone()),
             (PERCENT_W, CONTROL_H),

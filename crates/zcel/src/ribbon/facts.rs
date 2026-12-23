@@ -8,6 +8,7 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+use crate::workbook::ribbon_actions::FocusCell;
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -56,6 +57,11 @@ pub struct Facts {
     pub frozen: bool,
     pub split: bool,
     pub gridlines: bool,
+    pub headings: bool,
+    /// The formula bar is in the window. The view knows it, not the state.
+    pub formula_bar: bool,
+    /// Focus Cell and its choices, the view's too.
+    pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
     /// The Format Painter holds formats.
@@ -274,6 +280,9 @@ impl Facts {
             frozen: frozen.rows > 0 || frozen.cols > 0,
             split: state.split().is_some(),
             gridlines: state.show_gridlines(),
+            headings: state.show_headings(),
+            formula_bar: true,
+            focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
@@ -392,6 +401,35 @@ pub fn gridlines(f: &Facts) -> ControlState {
 
 pub fn painter(f: &Facts) -> ControlState {
     idle(f).toggled(f.painter)
+}
+
+/// The view the sheet is in. zcel has only the normal one, so it shows
+/// it pressed and greyed.
+pub fn normal_view(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
+}
+
+/// Custom Views, which Excel greys in a workbook with a table.
+pub fn custom_views(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.objects.tables == 0)
+}
+
+pub fn headings(f: &Facts) -> ControlState {
+    idle(f).toggled(f.headings)
+}
+
+pub fn formula_bar(f: &Facts) -> ControlState {
+    idle(f).toggled(f.formula_bar)
+}
+
+pub fn focus_cell(f: &Facts) -> ControlState {
+    idle(f).toggled(f.focus_cell.on)
+}
+
+/// The ruler belongs to Page Layout view: in the normal one Excel shows
+/// it ticked and greyed.
+pub fn ruler(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
 }
 
 pub fn formulas(f: &Facts) -> ControlState {

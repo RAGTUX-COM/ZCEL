@@ -1606,20 +1606,20 @@ KeyTip W.
 | 3 |  | Exit | button | small | W, V E | out of scope | left out | n/a |
 | 4 |  | New | button | small | W, V N | out of scope | left out | n/a |
 | 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
-| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing | left out | compose: table (toggled while no other view) |
-| 7 |  | Page Break Preview | toggle | large | W, I | missing | left out | `document_page_break` 24→32/20→16, filled |
-| 8 |  | Page Layout | toggle | large | W, P | missing | left out | `document_one_page` 32/16, filled |
-| 9 |  | Custom Views... | button | large | W, C | missing | left out | compose: table + eye |
+| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing (pressed: the only view) | disabled | compose: table (toggled while no other view) |
+| 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
+| 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
+| 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
 | 10 | Show | Navigation | toggle | large | W, K | missing | disabled | `panel_left` 32/16, filled |
 | 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
-| 13 |  | Formula Bar | checkbox (on) | small | W, V F | missing | disabled | none (check box) |
-| 14 |  | Headings | checkbox (on) | small | W, V H | missing | disabled | none (check box) |
+| 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |
+| 14 |  | Headings | checkbox (on) | small | W, V H | `ToggleHeadings` | yes | none (check box) |
 | 15 |  | Data Type Icons | checkbox (on) | small | W, V I | out of scope (online data types) | left out | none (check box) |
-| 16 |  | Focus Cell | split | small | W, E | missing | disabled | compose: table + target |
-| 17 | Zoom | Zoom... | button | large | W, Q | missing | disabled | `zoom_in` 32/16 |
+| 16 |  | Focus Cell | split | small | W, E | `ToggleFocusCell` | yes | compose: table + target |
+| 17 | Zoom | Zoom... | button | large | W, Q | `OpenZoom` | yes | `zoom_in` 32/16 |
 | 18 |  | 100% | button | large | W, J | `status::ZoomActual` | yes | text: 100, our own SVG |
-| 19 |  | Zoom to Selection | toggle | large | W, G | missing | disabled | `zoom_fit` 24→32/16, filled |
+| 19 |  | Zoom to Selection | toggle | large | W, G | `ZoomToSelection` | yes | `zoom_fit` 24→32/16, filled |
 | 20 | Window | New Window | button | large | W, N | `windows::NewWindowOnBook` | yes | `window_new` 32/16 |
 | 21 |  | Arrange All | button | large | W, A | missing | disabled | compose: window_multiple |
 | 22 |  | Freeze Panes | dropdown | large | W, F | menu: Freeze Panes or Unfreeze Panes (`FreezePanes`, `UnfreezePanes`), Freeze Top Row (`FreezeTopRow`), Freeze First Column (`FreezeFirstColumn`) | yes | `table_freeze_column_and_row` 28→32/16 |
