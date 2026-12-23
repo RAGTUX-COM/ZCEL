@@ -97,6 +97,7 @@ mod error_checks;
 mod shortcuts;
 mod stats;
 mod tracing;
+mod watches;
 mod what_if;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
@@ -106,6 +107,7 @@ pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
+pub use watches::Watch;
 pub use what_if::GoalSeekRefusal;
 
 use styling::FormatLayers;
@@ -170,6 +172,8 @@ struct Change {
     table_made: Option<zcel_core::DataTableEdit>,
     /// The errors a sheet ignored, to put back.
     ignored: Option<(SheetId, Vec<zcel_core::IgnoredError>)>,
+    /// The cells sheets watched, to put back.
+    watches: Vec<(SheetId, Vec<CellRef>)>,
     /// Row and column groups, to put back.
     outline: Option<outline::OutlineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
@@ -201,6 +205,7 @@ impl Change {
             batch: None,
             table_made: None,
             ignored: None,
+            watches: Vec::new(),
             outline: None,
             size: None,
             sheet: None,
@@ -1386,9 +1391,11 @@ impl GridState {
         (metrics::stored_to_px(chars, self.digit_width) * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
+            * self.formula_widening()
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
+        let pixels = pixels / self.formula_widening();
         metrics::px_to_stored((pixels / self.zoom).round(), self.digit_width)
     }
 
@@ -1471,6 +1478,7 @@ impl GridState {
         (self.default_col_px() * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
+            * self.formula_widening()
     }
 
     /// [`GridState::default_col_width`] at 100 %.
@@ -2935,6 +2943,11 @@ impl GridState {
         let ignored = change
             .ignored
             .map(|(sheet, before)| (sheet, self.book.set_ignored_errors(sheet, before)));
+        let watches = change
+            .watches
+            .into_iter()
+            .map(|(sheet, before)| (sheet, self.book.set_watches(sheet, before)))
+            .collect();
         let outline = change.outline.map(|step| outline::OutlineStep {
             undo: self.book.undo_outline(step.undo),
             hid: step.hid,
@@ -2974,6 +2987,7 @@ impl GridState {
             batch,
             table_made,
             ignored,
+            watches,
             outline,
             size,
             sheet: sheet_step,

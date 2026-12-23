@@ -1045,6 +1045,7 @@ impl Workbook {
         facts.modal = self.is_modal();
         facts.field_list_open = self.fields_pane_shown();
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
+        facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
             for group in tab.groups {
@@ -1132,6 +1133,7 @@ impl Workbook {
             }
         }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
+        facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts
     }
 

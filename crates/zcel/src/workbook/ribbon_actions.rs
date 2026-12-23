@@ -77,6 +77,7 @@ pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };
+pub use super::watch_window::WatchWindow;
 pub use super::windows::NewWindowOnBook;
 
 /// The items of the submenu called `name` among `items`.

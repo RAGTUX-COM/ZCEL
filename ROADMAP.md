@@ -6125,32 +6125,78 @@ right to left, zeros and headings) shows as the file has it.
 
 Exit: the Formula Auditing group runs in full.
 
-- **M** Trace Precedents, Trace Dependents and Trace Error, and Remove
+- **M** ~~Trace Precedents, Trace Dependents and Trace Error, and Remove
   Arrows: blue arrows a level per press, red to the source of an error,
   dashed with a sheet icon to other sheets and books, double-click to
   follow and a Go To list for off-sheet ones. Uses 0.4-A's precedents.
   Done when the arrows for a set of sheets join the cells Excel's
-  `ShowPrecedents` and `ShowDependents` join. The arrows and commands are
-  done (2026-12-14: `state/tracing.rs`, `workbook/tracing.rs`). Left:
-  following one by a double-click, the Go To list, the check in Excel.
-- **M** Error checking: green triangles on the cells 0.4-A's rules flag,
+  `ShowPrecedents` and `ShowDependents` join.~~ The arrows and commands
+  were done 2026-12-14 (`state/tracing.rs`, `workbook/tracing.rs`). Done
+  2026-12-23: a double-click on an arrow selects the cells at its other
+  end from the active cell (`GridState::follow_arrow`,
+  `Workbook::arrow_mouse_down`), and on a dashed one opens Go To listing
+  the cells on the other sheets (`arrow_elsewhere`,
+  `open_go_to_list`). Checked with Excel 365 over COM: for 18 formulas
+  and 11 cells on two sheets, `ShowPrecedents` and `ShowDependents`
+  followed by `NavigateArrow` join the cells that
+  `the_arrows_join_the_cells_excels_join` holds zcel to. One difference
+  was found and put right: Excel draws no arrow from a cell an array
+  spills into to a formula reading the whole array (`E1#`). Left: the
+  book's name in the Go To list (`[Book1]Sheet2!$A$1`), and which end a
+  double-click goes to from a cell at neither end was not watched in
+  Excel (zcel goes to the tail).
+- **M** ~~Error checking: green triangles on the cells 0.4-A's rules flag,
   the error's menu (its rule named, Convert to Number, Ignore Error,
   Edit in Formula Bar, Error Checking Options), the Error Checking
   dialog walking them, the rules switched in Options, `ignoredErrors`
   read and written. Done when ignoring an error in zcel writes what
-  Excel writes and Excel's ignored errors stay ignored. Done 2026-12-14: `state/error_checks.rs`,
+  Excel writes and Excel's ignored errors stay ignored.~~ Done 2026-12-14: `state/error_checks.rs`,
   `workbook/error_checking.rs`, `zcel_io/src/ignored_errors.rs`. Checked
   with Excel 365: it ignores the errors zcel wrote as ignored, six rules,
-  and zcel reads back those Excel added. Left: the fixes for omitted
-  cells, odd cells of a table column and misleading formats.
+  and zcel reads back those Excel added. Done 2026-12-23: the three
+  fixes that were left, in the menu and the dialog: Update Formula to
+  Include Cells (`Book::formula_including_cells`), Restore to
+  Calculated Column Formula (`column_formula_at`) and Update Format
+  (`format_read_by`), each one undo step (`state/error_checks.rs`
+  tests); and an ignored misleading number format is read and written
+  as Excel 365 writes it (`x16r3:misleadingFormat`, taken from a file
+  Excel saved; Excel reports the one zcel wrote as ignored,
+  `zcel_io/tests/ignored_errors.rs`). Not checked in Excel: the words
+  of the three fixes and how far Excel grows an omitting range, as its
+  menu is not reached over COM.
 - **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
   0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.
-- **M** Watch Window: a pane of watched cells (book, sheet, name, cell,
+- **M** ~~Watch Window: a pane of watched cells (book, sheet, name, cell,
   value, formula) updated as they change, `cellWatches` read and
-  written. After F2's panes. Done when Excel's watches round-trip.
-- **S** Show Formulas widens columns as Excel does. Done when column
-  widths under Show Formulas are Excel's.
+  written. After F2's panes. Done when Excel's watches round-trip.~~
+  Done 2026-12-23: the watched cells are the sheet's
+  (`zcel_core/src/book/watches.rs`; they follow inserted and deleted
+  lines), read and written by `zcel_io/src/watches.rs`, listed by
+  `state/watches.rs` and shown in a pane of the dock
+  (`workbook/watch_window.rs`) from Formulas > Watch Window, with Add
+  Watch (Excel's box, the selection offered; drawn in `go_to.rs`),
+  Delete Watch and a double-click or Enter to go to a row's cell.
+  Adding and deleting are undo steps. Checked with Excel 365 over COM:
+  a file it saved with three watches on two sheets is a fixture
+  (`tests/fixtures/excel-oracle/watches.xlsx`) that zcel reads and
+  keeps (`zcel_io/tests/watches.rs`); Excel counts the three watches
+  of a file zcel wrote and saves them back in their order with one it
+  added. Left: several rows chosen at once, columns sized or sorted by
+  their heads, picking the cells on the sheet while Add Watch is open,
+  and the watches of other open workbooks in one window.
+- **S** ~~Show Formulas widens columns as Excel does. Done when column
+  widths under Show Formulas are Excel's.~~ Done 2026-12-23: every
+  column is drawn twice its width while its sheet shows formulas
+  (`GridState::formula_widening` in `state/view.rs`, applied where
+  widths become pixels in `state.rs`); the widths in the book and the
+  file stay, and a column dragged meanwhile keeps half of what it was
+  dragged to. Measured in Excel 365 over COM: with `DisplayFormulas`
+  on, `Range.Width` was exactly twice what it was for 16 columns from
+  0.5 to 255 characters and the default, and `ColumnWidth` unchanged.
+  Held by `show_formulas_draws_every_column_twice_as_wide`. Not
+  checked: printing, and a split's position read from a file saved
+  with formulas shown.
 
 ### 0.4-G. Drawings: shapes, controls and pictures
 

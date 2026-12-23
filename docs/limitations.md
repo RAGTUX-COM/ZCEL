@@ -193,9 +193,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   reference in an argument is replaced by its value first is decided
   from a list, so a step may be shown that Excel does not show, or
   the other way round. The values are always the cell's own.
-- **Error checking** has no fix for a formula that omits
-  cells, a table column's odd cell or a misleading number format.
-  Ignoring a misleading number format is not saved in the file. Circular
+- **Error checking**: Update Formula to Include Cells grows the
+  formula's range over all the numbers typed next to it at both ends,
+  and Update Format gives the cell the number format of the cell its
+  formula reads; neither these two nor the words of Restore to
+  Calculated Column Formula were compared with Excel's menu. Circular
   References is disabled in the button's list. The rules follow what
   Excel's
   `Range.Errors` reported for 201 cells; beyond those cases, "formulas
@@ -203,6 +205,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   row or a column of typed numbers, "misleading number formats" only
   at a formula that is one cell reference, and "data entered in a
   table is invalid" marks nothing.
+- **The Watch Window** is a pane docked at the right, where Excel's
+  is a window that floats or docks at any side. It lists the watches
+  of its own workbook, not those of every open one. One row is chosen
+  at a time; the columns have fixed shares of the pane and are not
+  sorted by their heads. Add Watch takes a reference or a name typed
+  in its box, not cells picked on the sheet while it is open, and at
+  most 1,000 cells at once. Adding and deleting a watch are steps to
+  undo, which they are not in Excel.
 - **Precision as displayed** is in the engine only: no option turns
   it on and a file's setting is not read. A number already in a cell
   is not rounded again when the cell's format changes, until it is
@@ -214,9 +224,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
   formula's row or column.
 - **Trace arrows** go when a formula, a name or the rows and columns
-  change, all of them at once. An arrow from or to another sheet has a
-  picture of one but no list to go there by, and double-clicking an
-  arrow does not follow it. One press draws at most 2,000 arrows. Trace
+  change, all of them at once. The list a double-click on an arrow
+  from or to another sheet opens names the sheet without the workbook
+  (`Sheet2!$A$1`, where Excel writes `[Book1]Sheet2!$A$1`), and lists
+  no defined names beside them. A double-click on an arrow goes to its
+  tail when the active cell is at neither end, which was not checked in
+  Excel. One press draws at most 2,000 arrows. Trace
   Error follows one path. The arrows' colours and sizes are zcel's, not
   measured in Excel.
   A table named without brackets (`=ROWS(Sales)`) is not understood by
@@ -387,7 +400,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   text distributed from the top of a cell to its bottom is drawn as
   centred. A plain double underline is drawn as one thick line under
   wrapped, shrunk or merged text, text in runs and text that runs over the
-  next cell. Show Formulas does not widen columns. A reading
+  next cell. Show Formulas draws every column twice as wide on the
+  screen, as Excel does, but prints the columns at their own widths,
+  and whether Excel prints them doubled was not checked. A reading
   order (right-to-left or left-to-right) is kept but not drawn: text
   runs as its characters say. An accounting underline is drawn low and
   across the cell only under one line of plain text or a number; under
