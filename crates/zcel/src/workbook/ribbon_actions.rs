@@ -77,6 +77,7 @@ pub use super::validation::{
 };
 pub use super::views::{ToggleFormulaBar, ToggleHeadings};
 pub use super::windows::NewWindowOnBook;
+pub use super::zoom_dialog::{OpenZoom, ZoomToSelection};
 
 /// The items of the submenu called `name` among `items`.
 fn submenu(items: Vec<MenuItem>, name: &str) -> Vec<MenuItem> {

@@ -2069,6 +2069,7 @@ mod tests {
         use crate::workbook::{
             calc, charts, clipboard, conditional, edit_ranges, format_cells, pivot_dialogs, pivots,
             print, protection, sizes, sparkline_dialog, sparkline_edit, tables, validation,
+            zoom_dialog,
         };
         /// A step towards a dialog: an action, keys pressed in the
         /// dialog open (for a dialog of a dialog), a change to the grid,
@@ -2118,6 +2119,7 @@ mod tests {
                 vec![Act(Box::new(sizes::ColumnWidthDialog))],
             ),
             ("Sort", vec![Act(Box::new(SortDialog))]),
+            ("Zoom", vec![Act(Box::new(zoom_dialog::OpenZoom))]),
             (
                 "Sort Options",
                 vec![Act(Box::new(SortDialog)), Press("alt-o")],

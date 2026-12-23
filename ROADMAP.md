@@ -6081,8 +6081,13 @@ right to left, zeros and headings) shows as the file has it.
   zoom is read from and written to the file as well, each sheet with its
   own. `crates/zcel_io/tests/views.rs` reads and keeps the settings of a
   book Excel made (`tools/oracle/windows/make-views.ps1`).
-- **S** The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
-  when zoom to selection picks Excel's percentage for a set of ranges.
+- **S** ~~The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
+  when zoom to selection picks Excel's percentage for a set of ranges.~~
+  Done 2026-12-23: `workbook/zoom_dialog.rs` and `state/zoom.rs`, whose
+  test has Excel's percentage for thirteen ranges in two window sizes
+  (within a fortieth: Excel's lines at a zoom are those of a font in
+  whole pixels). The percentage in the status bar opens the dialog, as
+  Excel's does, and Alt+V, Z too.
 - **L** Right-to-left sheets: column A at the right, headers, scroll
   bars, selection, the arrow keys and Tab mirrored, drawing and print
   too, Sheet Right-to-Left in Page Layout. Done when Excel's

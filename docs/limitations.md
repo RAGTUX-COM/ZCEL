@@ -508,8 +508,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Page Layout, is greyed. A book has one record of each sheet's zoom,
   headings, gridlines and zeros: of two windows on it, the headings,
   gridlines and zeros follow each other, where Excel keeps them apart,
-  and a save writes the zoom of the window saved from. Zoom goes from 25% to 400%
-  (Excel: 10% to 400%). The status bar has no Accessibility item and no
+  and a save writes the zoom of the window saved from. Zoom to Selection picks a percentage a point or two
+  from Excel's for some ranges, zcel's columns and rows not being
+  rounded as Excel's are. The status bar has no Accessibility item and no
   resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
@@ -577,8 +578,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tab's menus they are Excel's letters, on the other tabs' menus the
   menus' own, which may not be. Of the Excel 2003 menu
   sequences zcel takes those of commands it has (Alt+E, S; Alt+D, S;
-  Alt+D, F, F; Alt+I, R; Alt+O, E; Alt+T, O and their like); Alt+V, Z
-  is not among them, zcel having no Zoom dialog. While a cell is edited zcel leaves
+  Alt+D, F, F; Alt+I, R; Alt+O, E; Alt+T, O; Alt+V, Z and their like).
+  While a cell is edited zcel leaves
   Cut, Copy, Paste, the font commands, Clear, Find & Select, Format and
   Switch Windows enabled, as Excel does; Excel also leaves AutoSum, the
   function library and Arrange All, which zcel lacks, and Clear All in

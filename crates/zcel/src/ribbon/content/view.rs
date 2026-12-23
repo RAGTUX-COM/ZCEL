@@ -85,9 +85,9 @@ pub const VIEW: Tab = Tab {
                     "Zoom...",
                     "Q",
                     fluent("zoom_in"),
-                    Run::Missing,
+                    act!(ra::OpenZoom),
                 )
-                .missing(),
+                .says("Choose how large the sheet is shown."),
                 button(
                     "view.zoom.zoom_100",
                     "100%",
@@ -101,9 +101,9 @@ pub const VIEW: Tab = Tab {
                     "Zoom to Selection",
                     "G",
                     fluent("zoom_fit"),
-                    Run::Missing,
+                    act!(ra::ZoomToSelection),
                 )
-                .missing(),
+                .says("Zoom so that the selected cells fill the window."),
             ],
             launcher: None,
             templates: &[Template(&[

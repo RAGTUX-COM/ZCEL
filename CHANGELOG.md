@@ -75,6 +75,9 @@ ordinary code changes meet the optimised build before a tag.
   both, with "Show a zero in cells that have zero value". A file's
   settings for headings and zeros are honoured. Each sheet has a zoom of
   its own, taken from the file and saved with it.
+- View > Zoom, or the percentage in the status bar, opens Excel's Zoom
+  dialog, and View > Zoom to Selection zooms so that the selected cells
+  fill the window. The least zoom is 10%, from 25%.
 
 ## [0.2.0] - 2026-12-15
 

@@ -96,6 +96,7 @@ mod shortcuts;
 mod stats;
 mod tracing;
 mod what_if;
+mod zoom;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
@@ -116,7 +117,8 @@ pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
 /// What a cell spends besides its text, in pixels: two of padding on each
 /// side plus the gridline, as in Excel.
 pub const CELL_CHROME: f32 = 5.;
-/// Columns cannot be narrower than this.
+/// Columns cannot be narrower than this at 100% and above; below, the
+/// limit shrinks with the sheet (see [`GridState::min_col_width`]).
 pub const MIN_COL_WIDTH: f32 = 8.;
 /// Height of a row nobody has resized, in pixels, in a book whose default
 /// font is Calibri 11 or a font with its metrics: Excel's 20, which is
@@ -1399,7 +1401,12 @@ impl GridState {
     fn chars_to_pixels(&self, chars: f32) -> f32 {
         (metrics::stored_to_px(chars, self.digit_width) * self.zoom)
             .round()
-            .max(MIN_COL_WIDTH)
+            .max(Self::min_col_width(self.zoom))
+    }
+
+    /// The narrowest a column is drawn at `zoom`.
+    fn min_col_width(zoom: f32) -> f32 {
+        (MIN_COL_WIDTH * zoom.min(1.)).round().max(1.)
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
@@ -1514,7 +1521,7 @@ impl GridState {
     pub fn default_col_width(&self) -> f32 {
         (self.default_col_px() * self.zoom)
             .round()
-            .max(MIN_COL_WIDTH)
+            .max(Self::min_col_width(self.zoom))
     }
 
     /// [`GridState::default_col_width`] at 100 %.
@@ -1535,6 +1542,15 @@ impl GridState {
             .map_or_else(|| self.default_col_width(), |c| self.chars_to_pixels(c))
     }
 
+    /// The width column `col` would have at `zoom`.
+    fn col_width_at(&self, col: u32, zoom: f32) -> f32 {
+        let natural = match self.book.col_width(self.sheet, col) {
+            Some(chars) => metrics::stored_to_px(chars, self.digit_width),
+            None => self.default_col_px(),
+        };
+        (natural * zoom).round().max(Self::min_col_width(zoom))
+    }
+
     /// Resizes a column to `width` pixels. The book keeps the width in
     /// characters, so it means the same in other spreadsheets. Dragged
     /// below the minimum width, the column hides instead, keeping its
@@ -1542,7 +1558,7 @@ impl GridState {
     /// without recording an undo step, for the steps of a drag;
     /// [`GridState::record_col_resize`] records the whole drag.
     pub fn set_col_width(&mut self, col: u32, width: f32) {
-        if width < MIN_COL_WIDTH {
+        if width < Self::min_col_width(self.zoom) {
             self.drag_shut(Axis::Cols, col, true);
             return;
         }
@@ -1684,6 +1700,13 @@ impl GridState {
     /// A row's height in pixels, hidden or not.
     pub fn row_height(&self, row: u32) -> f32 {
         self.points_to_pixels(self.book.row_points(self.sheet, row))
+    }
+
+    /// The height row `row` would have at `zoom`.
+    fn row_height_at(&self, row: u32, zoom: f32) -> f32 {
+        (metrics::height_px(self.book.row_points(self.sheet, row)) * zoom)
+            .round()
+            .max(MIN_ROW_H)
     }
 
     /// The space a row takes on screen: its height, or none when hidden.

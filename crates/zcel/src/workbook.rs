@@ -392,6 +392,7 @@ mod views;
 mod what_if;
 mod widgets;
 mod windows;
+mod zoom_dialog;
 
 use formula_aids::ToggleAbsolute;
 use keyboard::Part;
@@ -3474,6 +3475,7 @@ impl Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.view_actions(root, cx);
+        let root = self.zoom_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);
         let root = self.insert_chart_actions(root, cx);

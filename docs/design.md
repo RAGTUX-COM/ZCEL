@@ -1675,7 +1675,7 @@ Each is made here and can be reversed by whoever disagrees.
     Preview are drawn disabled, because zcel has neither view (its Page
     Breaks command draws the breaks in the normal view).
 27. The zoom slider has 100% at its middle tick, as Excel's has: the
-    left half runs evenly from 25% (zcel's least; Excel's is 10%) to
+    left half runs evenly from 10% to
     100%, the right half from 100% to 400%.
 28. The formula bar's chevron (Ctrl+Shift+U)
     keeps the bar three lines tall; the bar still grows with an entry
