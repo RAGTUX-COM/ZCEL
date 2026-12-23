@@ -452,6 +452,14 @@ struct Grid {
     /// The sheet shows formulas and the inputs of other cells in place
     /// of their values (`showFormulas="1"`).
     show_formulas: bool,
+    /// Cells holding zero show nothing (`showZeros="0"`).
+    zeros_hidden: bool,
+    /// The sheet shows no row numbers and column letters
+    /// (`showRowColHeaders="0"`).
+    headings_hidden: bool,
+    /// How large the cells are drawn, in percent, when known
+    /// (`zoomScale`).
+    zoom: Option<u16>,
     /// The view's split into panes that scroll on their own, if any.
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.
@@ -1730,8 +1738,12 @@ impl Book {
         self.appearance_changed();
     }
 
-    /// What a cell shows: its value, with numbers in the cell's format.
+    /// What a cell shows: its value, with numbers in the cell's format,
+    /// and nothing for a zero its sheet hides.
     pub fn display(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        if self.hides_zero(sheet, at) {
+            return Some(String::new());
+        }
         Some(match self.get(sheet, at)? {
             CellValue::Number(n) => match self.format_at(sheet, at) {
                 Some(format) => format.format_in(*n, self.date_system),
@@ -2030,6 +2042,53 @@ impl Book {
     pub fn set_show_formulas(&mut self, sheet: SheetId, show: bool) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.show_formulas = show;
+        }
+    }
+
+    /// Whether `sheet` shows the cells whose value is zero. Sheets do
+    /// unless told not to.
+    pub fn show_zeros(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.zeros_hidden)
+    }
+
+    pub fn set_show_zeros(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.zeros_hidden = !show;
+        }
+    }
+
+    /// Whether the cell's value is a zero its sheet does not show. A
+    /// format with a section of its own for zeros shows them all the
+    /// same, as in Excel; a value that only rounds to zero is not one.
+    pub fn hides_zero(&self, sheet: SheetId, at: CellRef) -> bool {
+        !self.show_zeros(sheet)
+            && matches!(self.get(sheet, at), Some(CellValue::Number(n)) if *n == 0.)
+            && !self
+                .format_at(sheet, at)
+                .is_some_and(NumberFormat::has_zero_section)
+    }
+
+    /// Whether `sheet` shows its row numbers and column letters. Sheets
+    /// do unless told not to.
+    pub fn show_headings(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.headings_hidden)
+    }
+
+    pub fn set_show_headings(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.headings_hidden = !show;
+        }
+    }
+
+    /// How large the sheet's cells were last drawn, in percent, when
+    /// known.
+    pub fn sheet_zoom(&self, sheet: SheetId) -> Option<u16> {
+        self.grid(sheet).and_then(|g| g.zoom)
+    }
+
+    pub fn set_sheet_zoom(&mut self, sheet: SheetId, percent: Option<u16>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.zoom = percent;
         }
     }
 

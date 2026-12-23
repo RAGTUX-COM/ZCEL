@@ -1078,6 +1078,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 book.set_frozen(sheet, layout.frozen);
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
+                book.set_show_zeros(sheet, !layout.zeros_hidden);
+                book.set_show_headings(sheet, !layout.headings_hidden);
+                book.set_sheet_zoom(sheet, layout.zoom);
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
                 for (at, code) in &layout.formats {
                     let format = parsed
@@ -1411,11 +1414,9 @@ fn write_xlsx(
             })
             .clone()
     };
-    // Package entries of the sheets that show formulas, which the writer
-    // cannot mark; see `patched`.
-    let mut formula_sheets = Vec::new();
-    // Package entries of the sheets whose outline bar is hidden.
-    let mut no_symbol_sheets = Vec::new();
+    // Package entries of the sheets whose views have settings the writer
+    // cannot mark, and those (see `view_flags` and `patched`).
+    let mut flagged_sheets: Vec<(String, String)> = Vec::new();
     // Package entries of the sheets whose columns have a default width of
     // their own, which the writer has no setting for; see `patched`.
     let mut col_default_sheets: Vec<(String, zcel_core::DefaultColWidth)> = Vec::new();
@@ -1434,11 +1435,9 @@ fn write_xlsx(
         if !book.show_gridlines(sheet) {
             worksheet.set_screen_gridlines(false);
         }
-        if book.show_formulas(sheet) {
-            formula_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
-        }
-        if !book.show_outline_symbols(sheet) {
-            no_symbol_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
+        let flags = view_flags(book, sheet);
+        if !flags.is_empty() {
+            flagged_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), flags));
         }
         let col_default = book.default_col_width(sheet);
         if col_default != zcel_core::DefaultColWidth::default() {
@@ -1728,8 +1727,10 @@ fn write_xlsx(
                 xml
             });
         }
-        let shows = formula_sheets.iter().any(|s| s == name);
-        let no_symbols = no_symbol_sheets.iter().any(|s| s == name);
+        let flags = flagged_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, f)| f);
         let runs = shared_sheets
             .iter()
             .find(|(s, _)| s == name)
@@ -1748,8 +1749,7 @@ fn write_xlsx(
             .map(|(_, t)| t);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
-            None if shows
-                || no_symbols
+            None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
                 || tables.is_some() =>
@@ -1762,15 +1762,9 @@ fn write_xlsx(
             Some(tables) => data_tables::write(&xml, tables),
             None => xml,
         };
-        let xml = if shows {
-            with_view_flag(&xml, "showFormulas=\"1\"")
-        } else {
-            xml
-        };
-        let xml = if no_symbols {
-            with_view_flag(&xml, "showOutlineSymbols=\"0\"")
-        } else {
-            xml
+        let xml = match flags {
+            Some(flags) => with_view_flags(&xml, flags),
+            None => xml,
         };
         let xml = match marks {
             Some(marks) => marks.write(&xml),
@@ -1862,14 +1856,37 @@ fn with_1904_dates(xml: &str) -> String {
     }
 }
 
-/// A worksheet part with `flag` (an attribute and its value, such as
+/// The attributes of the sheet's `<sheetView>` that the writer has no
+/// setting for: formulas shown, zeros, headings and the outline bar
+/// hidden, and the zoom.
+fn view_flags(book: &Book, sheet: SheetId) -> String {
+    let mut flags = Vec::new();
+    if book.show_formulas(sheet) {
+        flags.push("showFormulas=\"1\"".to_owned());
+    }
+    if !book.show_headings(sheet) {
+        flags.push("showRowColHeaders=\"0\"".to_owned());
+    }
+    if !book.show_zeros(sheet) {
+        flags.push("showZeros=\"0\"".to_owned());
+    }
+    if !book.show_outline_symbols(sheet) {
+        flags.push("showOutlineSymbols=\"0\"".to_owned());
+    }
+    if let Some(zoom) = book.sheet_zoom(sheet) {
+        flags.push(format!("zoomScale=\"{zoom}\" zoomScaleNormal=\"{zoom}\""));
+    }
+    flags.join(" ")
+}
+
+/// A worksheet part with `flags` (attributes and their values, such as
 /// `showFormulas="1"`) on its `<sheetView>`. The writer always writes one
 /// view, with attributes.
-fn with_view_flag(xml: &str, flag: &str) -> String {
+fn with_view_flags(xml: &str, flags: &str) -> String {
     match xml.find("<sheetView ") {
         Some(i) => {
             let (head, tail) = xml.split_at(i + "<sheetView".len());
-            format!("{head} {flag}{tail}")
+            format!("{head} {flags}{tail}")
         }
         None => xml.to_owned(),
     }
@@ -2859,6 +2876,47 @@ mod tests {
             .collect();
         assert_eq!(views, [(true, false), (false, false), (true, true)]);
         assert_eq!(loaded.input(ids[2], at("A1")).as_deref(), Some("=1+1"));
+    }
+
+    #[test]
+    fn xlsx_round_trips_zeros_headings_and_zoom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("views.xlsx");
+        let mut book = Book::new();
+        let plain = book.first_sheet();
+        let other = book.add_sheet(None, None).unwrap();
+        book.set_show_zeros(other, false);
+        book.set_show_headings(other, false);
+        book.set_sheet_zoom(other, Some(70));
+        save(&book, plain, &path).unwrap();
+        let settings = |book: &Book| -> Vec<(bool, bool, Option<u16>)> {
+            book.sheet_ids()
+                .into_iter()
+                .map(|s| {
+                    (
+                        book.show_zeros(s),
+                        book.show_headings(s),
+                        book.sheet_zoom(s),
+                    )
+                })
+                .collect()
+        };
+        let mut loaded = load(&path).unwrap().book;
+        assert_eq!(
+            settings(&loaded),
+            [(true, true, None), (false, false, Some(70))]
+        );
+        // Changed and saved over the file it came from, the file says so.
+        let ids = loaded.sheet_ids();
+        loaded.set_show_zeros(ids[0], false);
+        loaded.set_show_zeros(ids[1], true);
+        loaded.set_show_headings(ids[1], true);
+        loaded.set_sheet_zoom(ids[1], Some(100));
+        save(&loaded, ids[0], &path).unwrap();
+        assert_eq!(
+            settings(&load(&path).unwrap().book),
+            [(false, true, None), (true, true, Some(100))]
+        );
     }
 
     #[test]

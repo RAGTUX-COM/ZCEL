@@ -24,7 +24,7 @@ pub const VIEW: Tab = Tab {
                     Run::Missing,
                 )
                 .missing(),
-                check("view.show.ruler", "Ruler", "R", Run::Missing).missing(),
+                check("view.show.ruler", "Ruler", "R", Run::Missing).with(st::ruler),
                 check(
                     "view.show.gridlines",
                     "Gridlines",
@@ -33,8 +33,22 @@ pub const VIEW: Tab = Tab {
                 )
                 .with(st::gridlines)
                 .says("Show the lines between the cells."),
-                check("view.show.formula_bar", "Formula Bar", "VF", Run::Missing).missing(),
-                check("view.show.headings", "Headings", "VH", Run::Missing).missing(),
+                check(
+                    "view.show.formula_bar",
+                    "Formula Bar",
+                    "VF",
+                    act!(ra::ToggleFormulaBar),
+                )
+                .with(st::formula_bar)
+                .says("Show the formula bar, to see and edit what a cell holds."),
+                check(
+                    "view.show.headings",
+                    "Headings",
+                    "VH",
+                    act!(ra::ToggleHeadings),
+                )
+                .with(st::headings)
+                .says("Show the row numbers and column letters."),
                 split(
                     "view.show.focus_cell",
                     "Focus Cell",

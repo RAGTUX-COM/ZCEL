@@ -6069,10 +6069,18 @@ right to left, zeros and headings) shows as the file has it.
   codes), "Click to add data" pages, editing cells within pages. Done
   when the pages of the corpus lay out as Excel's print preview does and
   a header typed in place is written as Excel writes it.
-- **S** Zeros, headings, formula bar and ruler: `showZeros` and
+- **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
-  in Excel.
+  in Excel.~~ Done 2026-12-23: `Book::hides_zero` decides what a cell,
+  a printed page and a CSV leave out (a format's own section for zeros
+  still shows them; the cases and answers are Excel's, in
+  `state/view.rs`), `workbook/views.rs` has the two commands and
+  `formula-bar` is kept in the settings. Ruler is ticked and greyed, as
+  in Excel's normal view, until there is a Page Layout view. The sheet's
+  zoom is read from and written to the file as well, each sheet with its
+  own. `crates/zcel_io/tests/views.rs` reads and keeps the settings of a
+  book Excel made (`tools/oracle/windows/make-views.ps1`).
 - **S** The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
   when zoom to selection picks Excel's percentage for a set of ranges.
 - **L** Right-to-left sheets: column A at the right, headers, scroll

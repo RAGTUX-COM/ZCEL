@@ -66,6 +66,12 @@ pub struct SheetLayout {
     pub gridlines_hidden: bool,
     /// The first view shows formulas in place of values.
     pub show_formulas: bool,
+    /// The first view hides zeros (`showZeros="0"`).
+    pub zeros_hidden: bool,
+    /// The first view shows no row and column headings.
+    pub headings_hidden: bool,
+    /// The first view's zoom in normal view, in percent, when it says.
+    pub zoom: Option<u16>,
     /// The first view hides the outline bar (`showOutlineSymbols="0"`).
     pub outline_symbols_hidden: bool,
     /// Styles of cells that have one other than the default.
@@ -295,6 +301,22 @@ pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
     })
 }
 
+/// The zoom a `<sheetView>` has in normal view, in percent: its
+/// `zoomScale`, or `zoomScaleNormal` when it is in another view, whose
+/// zoom the first then is.
+fn normal_zoom(attrs: &HashMap<String, String>) -> Option<u16> {
+    let percent = |key: &str| {
+        attrs
+            .get(key)
+            .and_then(|v| v.parse::<u16>().ok())
+            .filter(|z| (10..=400).contains(z))
+    };
+    match attrs.get("view").map(String::as_str) {
+        None | Some("normal") => percent("zoomScale").or_else(|| percent("zoomScaleNormal")),
+        Some(_) => percent("zoomScaleNormal"),
+    }
+}
+
 /// Frozen panes from `<sheetViews>`, widths and groups from `<cols>`,
 /// formats, styles, hidden rows and groups in `<sheetData>`, and the
 /// `<autoFilter>` after it.
@@ -374,6 +396,9 @@ fn sheet_layout(
                         };
                         layout.gridlines_hidden = !flag("showGridLines", true);
                         layout.show_formulas = flag("showFormulas", false);
+                        layout.zeros_hidden = !flag("showZeros", true);
+                        layout.headings_hidden = !flag("showRowColHeaders", true);
+                        layout.zoom = normal_zoom(&attrs);
                         layout.outline_symbols_hidden = !flag("showOutlineSymbols", true);
                     }
                 }

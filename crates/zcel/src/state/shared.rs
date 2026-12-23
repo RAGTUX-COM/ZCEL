@@ -132,6 +132,7 @@ impl GridState {
             self.editor = None;
             let next = self.book.first_visible_sheet();
             self.sheet = next;
+            self.take_zoom();
             let a1 = CellRef::new(0, 0);
             let view = self.views.get(&next).copied();
             self.active = view.map_or(a1, |v| v.active);
@@ -154,6 +155,7 @@ impl GridState {
         let mut other = GridState::new(self.book.clone());
         other.adopt(self.document());
         other.zoom = self.zoom;
+        other.zooms = self.zooms.clone();
         other.digit_width = self.digit_width;
         other.full_view = self.full_view;
         other.views = self.views.clone();

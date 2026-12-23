@@ -126,7 +126,7 @@ pub const DEFAULT_ROW_H: f32 = 20.;
 /// Rows cannot be shorter than this.
 pub const MIN_ROW_H: f32 = 2.;
 /// The zoom range, as a factor.
-pub const MIN_ZOOM: f32 = 0.25;
+pub const MIN_ZOOM: f32 = 0.1;
 pub const MAX_ZOOM: f32 = 4.;
 /// A width no line of text reaches, for measuring text that does not wrap.
 pub const UNWRAPPED_WIDTH: f32 = 1e6;
@@ -545,8 +545,12 @@ pub struct GridState {
     entered: Vec<entry_width::Entered>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
-    /// How much larger than their natural size the cells are drawn.
+    /// How much larger than their natural size the cells of the sheet on
+    /// screen are drawn.
     zoom: f32,
+    /// The zoom this window last gave each sheet; the others have the
+    /// file's (see [`GridState::take_zoom`]).
+    zooms: HashMap<SheetId, f32>,
     /// Width of the widest digit of the book's default font, in whole
     /// pixels at 100 %: converts column widths, which files store in
     /// characters, to pixels.
@@ -660,6 +664,7 @@ impl GridState {
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,
+            zooms: HashMap::new(),
             digit_width: 7.,
             font_row: DEFAULT_ROW_H,
             header_digits: 3,
@@ -681,6 +686,7 @@ impl GridState {
             unlock_asked: None,
             unlock_then: None,
         };
+        state.take_zoom();
         // Splits the file kept, in this view's pixels.
         for sheet in state.book.sheet_ids() {
             let Some(file) = state.book.sheet_split(sheet) else {
@@ -694,7 +700,9 @@ impl GridState {
                 state.split = state.split_from_file(sheet, &file, origin);
                 state.active_pane = file.active;
             } else if let Some(view) = state.views.get(&sheet).copied() {
+                state.zoom = state.zoom_of(sheet);
                 let split = state.split_from_file(sheet, &file, view.origin);
+                state.take_zoom();
                 state.views.insert(
                     sheet,
                     View {
@@ -723,8 +731,15 @@ impl GridState {
                     top_left: v.origin,
                 }),
             );
+            // The bars are in the pixels of the sheet's own zoom.
+            self.zoom = self.zoom_of(sheet);
             let split = v.split.map(|s| self.split_to_file(sheet, &s, v.pane));
             self.book.set_sheet_split(sheet, split);
+        }
+        self.take_zoom();
+        for (&sheet, zoom) in &self.zooms {
+            let percent = (zoom * 100.).round() as u16;
+            self.book.set_sheet_zoom(sheet, Some(percent));
         }
         self.book.set_active_sheet(Some(self.sheet));
     }
@@ -801,6 +816,7 @@ impl GridState {
     fn restore(&mut self, view: View) {
         let keep_panes = view.sheet == self.sheet && self.split.is_some();
         self.sheet = view.sheet;
+        self.take_zoom();
         self.active = view.active;
         self.anchor = view.anchor;
         self.extent = view.extent;
@@ -1391,14 +1407,28 @@ impl GridState {
     }
 
     /// Height of the column headers, in pixels: a row of the book's
-    /// default font, as in Excel.
+    /// default font, as in Excel, or nothing on a sheet without headings.
     pub fn header_height(&self) -> f32 {
+        if self.show_headings() {
+            self.header_row_height()
+        } else {
+            0.
+        }
+    }
+
+    /// Height the column headers have where they show, which the outline
+    /// bar's buttons go by.
+    pub(super) fn header_row_height(&self) -> f32 {
         (self.font_row * self.zoom).round().max(MIN_ROW_H)
     }
 
     /// Width of the row headers, in pixels: room for three digits of the
-    /// default font, or for as many as the last row on screen has.
+    /// default font, or for as many as the last row on screen has. A
+    /// sheet without headings has none.
     pub fn header_width(&self) -> f32 {
+        if !self.show_headings() {
+            return 0.;
+        }
         (metrics::header_px(self.header_digits, self.digit_width) * self.zoom).round()
     }
 
@@ -1445,10 +1475,26 @@ impl GridState {
         self.zoom
     }
 
-    /// Draws the cells `zoom` times their natural size, between a quarter
-    /// and four times, keeping the top-left cell where it is.
+    /// Takes up the zoom of the sheet on screen: what this window last
+    /// gave it, else the file's, else 100%.
+    fn take_zoom(&mut self) {
+        self.zoom = self.zoom_of(self.sheet);
+    }
+
+    /// The zoom this window shows `sheet` at.
+    fn zoom_of(&self, sheet: SheetId) -> f32 {
+        let zoom = self.zooms.get(&sheet).copied().unwrap_or_else(|| {
+            let percent = self.book.sheet_zoom(sheet).unwrap_or(100);
+            f32::from(percent) / 100.
+        });
+        zoom.clamp(MIN_ZOOM, MAX_ZOOM)
+    }
+
+    /// Draws the sheet's cells `zoom` times their natural size, between a
+    /// tenth and four times, keeping the top-left cell where it is.
     pub fn set_zoom(&mut self, zoom: f32) {
         let zoom = (zoom.clamp(MIN_ZOOM, MAX_ZOOM) * 100.).round() / 100.;
+        self.zooms.insert(self.sheet, zoom);
         if zoom != self.zoom {
             self.zoom = zoom;
             self.fitted.clear();

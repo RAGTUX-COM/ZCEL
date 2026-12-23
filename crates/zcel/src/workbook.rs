@@ -388,6 +388,7 @@ mod title_bar;
 mod tokens;
 mod tracing;
 mod validation;
+mod views;
 mod what_if;
 mod widgets;
 mod windows;
@@ -1947,6 +1948,10 @@ impl Workbook {
             return Some(Cow::Owned(CellValue::Text(input.into_owned())));
         }
         let value = self.state.value(cell)?;
+        if self.state.book.hides_zero(self.state.sheet(), cell) {
+            // Shown empty, though not an empty cell to its neighbours.
+            return Some(Cow::Owned(CellValue::Text(String::new())));
+        }
         match value {
             CellValue::Number(n) if self.state.format_at(cell).is_some_and(|f| f.is_text()) => {
                 Some(Cow::Owned(CellValue::Text(format_general(*n))))
@@ -2167,18 +2172,22 @@ impl Workbook {
             .collect();
         // The headers' text is Excel's 10 points, in the window's font.
         let header_font = px(tokens::TYPE_TAB.size * self.state.zoom());
-        let column_headers = div()
-            .flex()
-            .text_size(header_font)
-            .child(corner)
-            .children(column_headers);
+        let headings = self.state.show_headings();
+        let column_headers = headings.then(|| {
+            div()
+                .flex()
+                .text_size(header_font)
+                .child(corner)
+                .children(column_headers)
+        });
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
         for row in rows {
-            let header = self
-                .line_header(Line::Row(row), selection.contains_row(row), cx)
-                .text_size(header_font);
+            let header = headings.then(|| {
+                self.line_header(Line::Row(row), selection.contains_row(row), cx)
+                    .text_size(header_font)
+            });
             let layout: Vec<_> = col_runs
                 .iter()
                 .flat_map(|run| self.row_layout(row, run, window))
@@ -2258,7 +2267,7 @@ impl Workbook {
                 div()
                     .relative()
                     .flex()
-                    .child(header)
+                    .children(header)
                     .children(cells)
                     .children(spills)
                     .children(self.border_lines(row, &cols))
@@ -2354,7 +2363,7 @@ impl Workbook {
             }))
             .child(a11y_actions)
             .child(plain::plain_layer(painted, (header_w, header_h)))
-            .child(column_headers)
+            .children(column_headers)
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
@@ -3464,6 +3473,7 @@ impl Workbook {
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
+        let root = self.view_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);
         let root = self.insert_chart_actions(root, cx);

@@ -52,6 +52,9 @@ pub struct Facts {
     pub frozen: bool,
     pub split: bool,
     pub gridlines: bool,
+    pub headings: bool,
+    /// The formula bar is in the window. The view knows it, not the state.
+    pub formula_bar: bool,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
     /// The Format Painter holds formats.
@@ -266,6 +269,8 @@ impl Facts {
             frozen: frozen.rows > 0 || frozen.cols > 0,
             split: state.split().is_some(),
             gridlines: state.show_gridlines(),
+            headings: state.show_headings(),
+            formula_bar: true,
             formulas: state.show_formulas(),
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
@@ -383,6 +388,20 @@ pub fn gridlines(f: &Facts) -> ControlState {
 
 pub fn painter(f: &Facts) -> ControlState {
     idle(f).toggled(f.painter)
+}
+
+pub fn headings(f: &Facts) -> ControlState {
+    idle(f).toggled(f.headings)
+}
+
+pub fn formula_bar(f: &Facts) -> ControlState {
+    idle(f).toggled(f.formula_bar)
+}
+
+/// The ruler belongs to Page Layout view: in the normal one Excel shows
+/// it ticked and greyed.
+pub fn ruler(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
 }
 
 pub fn formulas(f: &Facts) -> ControlState {

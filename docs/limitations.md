@@ -504,7 +504,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
   keep no history of their own, and the sheet's is not theirs.
 - **Views.** Page Layout and Page Break Preview are not built; their
-  status bar buttons are shown disabled. Zoom goes from 25% to 400%
+  status bar buttons are shown disabled, and Ruler, which belongs to
+  Page Layout, is greyed. A book has one record of each sheet's zoom,
+  headings, gridlines and zeros: of two windows on it, the headings,
+  gridlines and zeros follow each other, where Excel keeps them apart,
+  and a save writes the zoom of the window saved from. Zoom goes from 25% to 400%
   (Excel: 10% to 400%). The status bar has no Accessibility item and no
   resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
@@ -550,7 +554,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   settings zcel has: the ribbon's display and the Office Theme
   (General), calculation and the formula language (Formulas),
   AutoRecover (Save), and for the sheet shown formulas, page breaks
-  and gridlines (Advanced). AutoRecover is every minute unless set
+  gridlines, headings, zeros and the formula bar (Advanced). AutoRecover is every minute unless set
   otherwise, where Excel's is every 10. The page-break switch is the
   window's, not kept with the sheet.
 - **Task panes.** PivotTable Fields is Excel's live pane. Ticking a

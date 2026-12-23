@@ -989,7 +989,7 @@ fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
 }
 
 /// The first view with the original's zoom, direction and other settings
-/// under the generated gridlines, formulas, tab and pane; the original's
+/// under the generated gridlines, headings, zeros, formulas, tab and pane; the original's
 /// selection stays while the panes are as they were.
 fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     let gen_views = built.map(|g| children(&g.xml)).unwrap_or_default();
@@ -1005,12 +1005,19 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         Some((tag, _)) => (tag, children(&orig_views[0].xml)),
         None => (gen_tag.clone(), Vec::new()),
     };
+    // In another view than the normal one, which zcel keeps, the scale is
+    // that view's; the book's is the normal view's.
+    let normal = !matches!(tag.get("view"), Some(v) if v != "normal");
     for (k, v) in &gen_tag.attrs {
-        tag.set(k, v.clone());
+        if k != "zoomScale" || normal {
+            tag.set(k, v.clone());
+        }
     }
     for k in [
         "showGridLines",
         "showFormulas",
+        "showZeros",
+        "showRowColHeaders",
         "showOutlineSymbols",
         "tabSelected",
         "topLeftCell",

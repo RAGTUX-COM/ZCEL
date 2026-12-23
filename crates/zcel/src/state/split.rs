@@ -343,12 +343,18 @@ impl GridState {
 
     /// How far the headings and the outline bar push the cells from the
     /// view's edge, as a file counts it in a split's place: across (past
-    /// the rows' bar and headings) or down.
+    /// the rows' bar and headings) or down. Headings a sheet does not show
+    /// take nothing.
     fn heading_twips(&self, sheet: SheetId, across: bool) -> f32 {
         let (axis, heading) = if across {
             (Axis::Rows, HEADING_X_TWIPS)
         } else {
             (Axis::Cols, HEADING_Y_TWIPS)
+        };
+        let heading = if self.book.show_headings(sheet) {
+            heading
+        } else {
+            0.
         };
         let depth = self.book.outline_depth(sheet, axis);
         if depth == 0 || !self.book.show_outline_symbols(sheet) {
@@ -360,18 +366,20 @@ impl GridState {
 
     /// A split as a file stores it for `sheet`: bars measured as Excel lays
     /// the sheet out, from the view's edge headings included, in twentieths
-    /// of a point.
+    /// of a point, all of it at the zoom, which is `sheet`'s.
     pub(super) fn split_to_file(&self, sheet: SheetId, s: &Split, active: PaneId) -> PaneSplit {
         let geo = Geometry::WINDOWS;
         let x = if s.x > 0 {
             let px = self.excel_span(sheet, s.cols[0], s.x as f32, false, &geo);
-            (px * 0.75 * 20. + self.heading_twips(sheet, true)).round() as u32
+            let twips = px * 0.75 * 20. + self.heading_twips(sheet, true);
+            (twips * self.zoom).round() as u32
         } else {
             0
         };
         let y = if s.y > 0 {
             let points = self.excel_span(sheet, s.rows[0], s.y as f32, true, &geo);
-            (points * 20. + self.heading_twips(sheet, false)).round() as u32
+            let twips = points * 20. + self.heading_twips(sheet, false);
+            (twips * self.zoom).round() as u32
         } else {
             0
         };
@@ -397,13 +405,15 @@ impl GridState {
     ) -> Option<Split> {
         let geo = Geometry::WINDOWS;
         let x = if file.x > 0 {
-            let excel_px = ((file.x as f32 - self.heading_twips(sheet, true)) / 20. / 0.75).max(0.);
+            let twips = file.x as f32 / self.zoom;
+            let excel_px = ((twips - self.heading_twips(sheet, true)) / 20. / 0.75).max(0.);
             self.zcel_span(sheet, file.top_left.col, excel_px, false, &geo)
         } else {
             0.
         };
         let y = if file.y > 0 {
-            let points = ((file.y as f32 - self.heading_twips(sheet, false)) / 20.).max(0.);
+            let twips = file.y as f32 / self.zoom;
+            let points = ((twips - self.heading_twips(sheet, false)) / 20.).max(0.);
             self.zcel_span(sheet, file.top_left.row, points, true, &geo)
         } else {
             0.
