@@ -548,7 +548,7 @@ impl Workbook {
             file_name(&path)
         )));
         cx.notify();
-        let options = text.as_ref().map(|(o, _)| *o);
+        let options = text.as_ref().map(|(o, _)| o.clone());
         let load = cx.background_executor().spawn({
             let path = path.clone();
             async move {

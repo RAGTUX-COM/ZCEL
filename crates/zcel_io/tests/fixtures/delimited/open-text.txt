@@ -1,0 +1,110 @@
+case text keeps what a number would lose
+open . , 1:2,2:1,3:2
+text 007;7;1/2/2024
+text  5 ;5;"a;b"
+text TRUE;TRUE;1e3
+= A1 text 007
+= B1 number 7
+= C1 text 1/2/2024
+= A2 text  5 
+= B2 number 5
+= C2 text a;b
+= A3 text TRUE
+= B3 bool True
+= C3 text 1e3
+~ A1 @
+~ C1 @
+~ A2 @
+~ C2 @
+~ A3 @
+~ C3 @
+
+case skipped columns close up
+open . , 1:1,2:9,3:1,4:9,5:2
+text a;b;c;d;05
+text 1;2;3;4;5;6
+= A1 text a
+= B1 text c
+= C1 text 05
+= A2 number 1
+= B2 number 3
+= C2 text 5
+= D2 number 6
+~ C1 @
+~ C2 @
+
+case a date order for each column
+open . , 1:3,2:4,3:5,4:6,5:7,6:8
+text 1/2/2024;1/2/2024;24/1/2;1/24/2;1/24/2;24/1/2
+text 010224;010224;240102;012402;012402;240102
+text 2-Jan-24;2-Jan-24;24-Jan-2;Jan-24-2;2-24-Jan;24-2-Jan
+text x;13/13/2024;5;;abc;TRUE
+= A1 number 45293
+= B1 number 45323
+= C1 number 45293
+= D1 number 45293
+= E1 number 45323
+= F1 number 45323
+= A2 number 45293
+= B2 number 45323
+= C2 number 45293
+= D2 number 45293
+= E2 number 45323
+= F2 number 45323
+= A3 number 45293
+= B3 number 45293
+= C3 number 45293
+= D3 number 45293
+= E3 number 45293
+= F3 number 45293
+= A4 text x
+= B4 text 13/13/2024
+= C4 number 5
+= E4 text abc
+= F4 bool True
+~ A1 m/d/yyyy
+~ B1 m/d/yyyy
+~ C1 m/d/yyyy
+~ D1 m/d/yyyy
+~ E1 m/d/yyyy
+~ F1 m/d/yyyy
+~ A2 m/d/yyyy
+~ B2 m/d/yyyy
+~ C2 m/d/yyyy
+~ D2 m/d/yyyy
+~ E2 m/d/yyyy
+~ F2 m/d/yyyy
+~ A3 d-mmm-yy
+~ B3 d-mmm-yy
+~ C3 d-mmm-yy
+~ D3 d-mmm-yy
+~ E3 d-mmm-yy
+~ F3 d-mmm-yy
+
+case dates with a time in a date column
+open . , 1:3,2:4,3:4
+text 1/2/2024 10:30;15/03/2024 10:30;15/03/2024 10:30:15 PM
+= A1 number 45293.4375
+= B1 text 15/03/2024 10:30
+= C1 text 15/03/2024 10:30:15 PM
+~ A1 m/d/yyyy h:mm
+
+case dates in columns with decimal commas
+open , . 1:4,2:1,3:4
+text 1.2.2024;1.2.2024;12,55
+text 15/03/2024;15/03/2024;1.234,5
+text -5;5;1.555
+= A1 number 45323
+= B1 text 1.2.2024
+= C1 number 12.55
+= A2 number 45366
+= B2 text 15/03/2024
+= C2 number 1234.5
+= A3 number -5
+= B3 number 5
+= C3 number 1555
+~ A1 m/d/yyyy
+~ A2 m/d/yyyy
+~ C2 #,##0.00
+~ C3 #,##0
+

@@ -62,14 +62,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   outline's automatic styles (`applyStyles`) are kept from the file and
   not applied: Automatic Styles and Apply Styles are disabled in the
   Settings dialog.
-- **Text to Columns** takes the destination typed, not picked on the
-  grid, and on the current sheet only; its Advanced settings (other
-  decimal and thousands separators) are disabled; a column break is put
-  in and taken away with a click or Space, not dragged; and it starts
-  from Tab each time, not from the last delimiters used. A General piece
-  is read as zcel reads typing, which keeps as text some entries Excel
-  takes as numbers: `(5)`, `1 1/2`, `5-Jan-24`. A date without its year
-  (`1/2`) is not read in the order chosen.
+- **Text to Columns**: a column break is put in and taken away with a
+  click or Space, not dragged, and the wizard starts from Tab each time,
+  not from the last delimiters used. A General piece is read as zcel
+  reads typing, which keeps as text some entries Excel takes as numbers:
+  `(5)`, `1 1/2`, `5-Jan-24`. With a decimal comma chosen, Excel also
+  reads the commas of a formula among the pieces as decimal ones; zcel
+  takes the formula as it is written.
 - **Remove Duplicates** compares text as Windows does for case and for
   the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
   final sigma); other letters Windows takes for one another, and accents
@@ -100,16 +99,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   over all the results ends the table, and a cut moves a table only
   together with the row above it and the column to its left. Differences
   from Excel: zcel refuses to cut a table or one of its input cells to
-  another sheet; there is no Data Table dialog, so a table cannot be made
-  or its input cells changed; and "Automatic except for data tables" is
-  kept through a save but cannot be chosen.
-- **Advanced filters** (Data > Advanced) are kept, not run: a list
-  Excel filtered in place comes back filtered, with the rows hidden, and
-  Excel can clear it. zcel has no command that clears or reruns it yet;
-  select across the hidden rows and choose Unhide. The criteria and
-  copy-to ranges Excel remembers (`_xlnm.Criteria`, `_xlnm.Extract`)
-  stay only when saving into the file they came from and do not follow
-  inserted or deleted rows.
+  another sheet; and "Automatic except for data tables" is kept through
+  a save but cannot be chosen.
+- **Advanced filters** (Data > Advanced) give the rows Excel's do. A
+  list can be filtered in place only on the sheet shown. Copying a list
+  onto itself keeps the rows that pass, where Excel empties the list
+  first and copies nothing. The dialog and the refusals are worded from
+  memory where Excel does not tell its wording to a program.
+- **Consolidate** takes ranges of the open workbook only: Browse is
+  disabled, and a source in another file is kept in the file but not
+  listed. The rows and the column put in for links do not take the look
+  of those before them, as Excel's do. Results are rounded to the 15
+  digits a cell shows, where Excel keeps the digits beyond them.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -159,9 +160,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Very large packages** are refused: more than 100,000 zip entries, more
   than 4 GiB uncompressed, or an entry with an extreme compression ratio.
 - **CSV import** asks for the encoding, delimiter, decimal and thousands
-  separators and date order, but for the whole file: Excel's per-column
-  types (Text, Skip, a date order for one column) are not offered. A
-  trailing minus (`5-`) stays text, leading zeros stay (`007`, which
+  separators and date order for the whole file, and a type for each of
+  the first 100 columns. A trailing minus (`5-`) stays text, leading zeros stay (`007`, which
   Excel's General drops), and a date with a time stays text. Only UTF-8,
   UTF-16 and Windows-1252 are offered. Saving writes UTF-8, with or
   without a byte order mark, never the system code page Excel's plain

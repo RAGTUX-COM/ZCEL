@@ -28,7 +28,7 @@ pub(super) struct NameStep {
 }
 
 /// A range with `$` on every part, as definitions are written.
-fn absolute(range: CellRange) -> String {
+pub(super) fn absolute(range: CellRange) -> String {
     let cell = |at: CellRef| format!("${}${}", column_name(at.col), at.row + 1);
     if range.is_single() {
         cell(range.start)

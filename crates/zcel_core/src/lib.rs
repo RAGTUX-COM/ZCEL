@@ -48,7 +48,10 @@ pub use book::{
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::ArgumentValue;
-pub use book::{AdvancedFilter, AdvancedFilterUndo};
+pub use book::{
+    AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
+    AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
+};
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
     GroupBy, Grouping, PivotArea, PivotAreaKind, PivotAxis, PivotDim, PivotError, PivotField,
@@ -67,7 +70,8 @@ pub use book::{
 };
 pub use book::{BatchError, BatchUndo, SheetEdit};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
-pub use book::{ColumnType, DateFields, TextSplit, TextToColumns, TextToColumnsError};
+pub use book::{ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError};
+pub use book::{ConsolidateError, Consolidation};
 pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
 pub use book::{Duplicates, DuplicatesError};

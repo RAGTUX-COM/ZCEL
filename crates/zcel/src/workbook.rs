@@ -294,6 +294,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod advanced_filter;
 mod autosum;
 mod backstage;
 mod border_lines;
@@ -306,6 +307,7 @@ mod clipboard;
 mod command_search;
 mod comments_pane;
 mod conditional;
+mod consolidate;
 mod controls;
 mod custom_lists;
 mod data_tools;
@@ -1095,7 +1097,11 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() || self.arguments_open() || self.what_if_takes_cells() {
+            if self.charts.picking()
+                || self.arguments_open()
+                || self.what_if_takes_cells()
+                || self.data_takes_cells()
+            {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -1124,6 +1130,11 @@ impl Workbook {
         }
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, event.modifiers.shift, window, cx);
             self.drag = Drag::Cells;
             return;
         }
@@ -1236,6 +1247,10 @@ impl Workbook {
         // The What-If dialogs take one cell: the one the pointer is on.
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            return;
+        }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, true, window, cx);
             return;
         }
         if self.state.drag_to(cell) {
@@ -3753,6 +3768,11 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-g")), FindNext, ctx),
         KeyBinding::new(leak(format!("{m}-shift-g")), FindPrevious, ctx),
         KeyBinding::new(leak(format!("{m}-shift-l")), ToggleFilter, ctx),
+        KeyBinding::new(
+            leak(format!("{m}-alt-l")),
+            advanced_filter::ReapplyFilter,
+            ctx,
+        ),
         KeyBinding::new(leak(format!("{m}-q")), Quit, None),
     ]);
     // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other

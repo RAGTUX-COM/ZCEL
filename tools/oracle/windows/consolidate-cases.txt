@@ -1,0 +1,2118 @@
+case by position
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 false false false B2:C3,F2:G4
+
+case by position over the labels
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 false false false A1:C3,E1:G4
+
+case by the left column
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 false true false A2:C3,E2:G4
+
+case by the top row
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 true false false B1:C3,F1:G4
+
+case by both
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 true true false A1:C3,E1:G4
+
+case by both the other way round
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 true true false E1:G4,A1:C3
+
+case the function count
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4112 true true false A1:C3,E1:G4
+
+case the function average
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4106 true true false A1:C3,E1:G4
+
+case the function max
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4136 true true false A1:C3,E1:G4
+
+case the function min
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4139 true true false A1:C3,E1:G4
+
+case the function product
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4149 true true false A1:C3,E1:G4
+
+case the function numbers
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4113 true true false A1:C3,E1:G4
+
+case the function dev
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4155 true true false A1:C3,E1:G4
+
+case the function devp
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4156 true true false A1:C3,E1:G4
+
+case the function var
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4164 true true false A1:C3,E1:G4
+
+case the function varp
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4165 true true false A1:C3,E1:G4
+
+case one source alone
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+do J1 Consolidate -4157 true true false A1:C3
+
+case mixed cells sum
+set A1 x
+set A2 7
+set A3 =1/0
+set A4 TRUE
+set A5 7
+quote A6 5
+set B1 1
+set B3 2
+set B4 FALSE
+set B6 text
+set C1 2
+set C2 text
+do J1 Consolidate -4157 false false false A1:A6,B1:B6,C1:C6
+
+case mixed cells count
+set A1 x
+set A2 7
+set A3 =1/0
+set A4 TRUE
+set A5 7
+quote A6 5
+set B1 1
+set B3 2
+set B4 FALSE
+set B6 text
+set C1 2
+set C2 text
+do J1 Consolidate -4112 false false false A1:A6,B1:B6,C1:C6
+
+case mixed cells numbers
+set A1 x
+set A2 7
+set A3 =1/0
+set A4 TRUE
+set A5 7
+quote A6 5
+set B1 1
+set B3 2
+set B4 FALSE
+set B6 text
+set C1 2
+set C2 text
+do J1 Consolidate -4113 false false false A1:A6,B1:B6,C1:C6
+
+case mixed cells average
+set A1 x
+set A2 7
+set A3 =1/0
+set A4 TRUE
+set A5 7
+quote A6 5
+set B1 1
+set B3 2
+set B4 FALSE
+set B6 text
+set C1 2
+set C2 text
+do J1 Consolidate -4106 false false false A1:A6,B1:B6,C1:C6
+
+case mixed cells max
+set A1 x
+set A2 7
+set A3 =1/0
+set A4 TRUE
+set A5 7
+quote A6 5
+set B1 1
+set B3 2
+set B4 FALSE
+set B6 text
+set C1 2
+set C2 text
+do J1 Consolidate -4136 false false false A1:A6,B1:B6,C1:C6
+
+case mixed cells product
+set A1 x
+set A2 7
+set A3 =1/0
+set A4 TRUE
+set A5 7
+quote A6 5
+set B1 1
+set B3 2
+set B4 FALSE
+set B6 text
+set C1 2
+set C2 text
+do J1 Consolidate -4149 false false false A1:A6,B1:B6,C1:C6
+
+case mixed cells dev
+set A1 x
+set A2 7
+set A3 =1/0
+set A4 TRUE
+set A5 7
+quote A6 5
+set B1 1
+set B3 2
+set B4 FALSE
+set B6 text
+set C1 2
+set C2 text
+do J1 Consolidate -4155 false false false A1:A6,B1:B6,C1:C6
+
+case formats of the sources
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+fmt B2:C2 0.00
+fmt B3 $0
+fmt F2:G4 0%
+do J1 Consolidate -4157 false false false B2:C3,F2:G4
+
+case formats by labels
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+fmt B2:C2 0.00
+fmt B3 $0
+fmt F2:G4 0%
+fmt A2 @
+do J1 Consolidate -4157 true true false A1:C3,E1:G4
+
+case formats at the destination
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+fmt J1:K3 0.0
+do J1 Consolidate -4157 false false false B2:C3,F2:G4
+
+case over what is there
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J1 old
+set K2 old
+set J5 old
+set M1 old
+do J1 Consolidate -4157 false false false B2:C3,F2:G4
+
+case into one row of cells
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1:K1 Consolidate -4157 false false false B2:C3,F2:G4
+
+case into too few cells
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1:J2 Consolidate -4157 false false false B2:C3,F2:G4
+
+case into one column of cells
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1:J9 Consolidate -4157 false false false B2:C3,F2:G4
+
+case into more cells
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J5 old
+set L1 old
+set M9 old
+do J1:M9 Consolidate -4157 false false false B2:C3,F2:G4
+
+case into fewer cells by labels
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1:K2 Consolidate -4157 true true false A1:C3,E1:G4
+
+case labels in cells with other letter case and blanks
+set A1 k
+set B1 v
+set A2 North
+set B2 1
+set A3 north
+set B3 2
+set A4 NORTH 
+set B4 4
+set B5 8
+set A6 5
+set B6 16
+quote A7 5
+set B7 32
+set A8 5
+set B8 64
+do J1 Consolidate -4157 true true false A1:B8
+
+case labels with wildcards
+set A1 k
+set B1 v
+set A2 No*
+set B2 1
+set A3 North
+set B3 2
+set A4 N?
+set B4 4
+set A5 Na
+set B5 8
+do J1 Consolidate -4157 true true false A1:B5
+
+case labels at the destination
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J1 x
+set K1 Mar
+set L1 Jan
+set J2 West
+set J3 North
+do J1:L3 Consolidate -4157 true true false A1:C3,E1:G4
+
+case labels at the destination over columns
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set K1 Mar
+set L1 Jan
+do J1:L1 Consolidate -4157 true true false A1:C3,E1:G4
+
+case labels at the destination over rows
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J2 West
+set J3 North
+do J1:J3 Consolidate -4157 true true false A1:C3,E1:G4
+
+case labels at the destination cell
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set K1 Mar
+set L1 Jan
+set J2 West
+do J1 Consolidate -4157 true true false A1:C3,E1:G4
+
+case wildcards at the destination
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J2 *th
+set J3 W*
+do J1:J3 Consolidate -4157 false true false A2:C3,E2:G4
+
+case a column of text beside numbers
+set A1 k
+set B1 Who
+set C1 v
+set A2 a
+set B2 Ann
+set C2 1
+set A3 b
+set B3 Bob
+set C3 2
+do J1 Consolidate -4157 true true false A1:C3
+
+case labels in the middle
+set A1 k
+set B1 v
+set A2 a
+set B2 1
+set A3 c
+set B3 2
+set D1 k
+set E1 v
+set D2 a
+set E2 1
+set D3 b
+set E3 1
+set D4 c
+set E4 1
+set D5 d
+set E5 1
+set G1 k
+set H1 v
+set G2 z
+set H2 1
+set G3 a
+set H3 1
+set G4 q
+set H4 1
+set G5 c
+set H5 1
+do J1 Consolidate -4157 true true false A1:B3,D1:E5,G1:H5
+
+case labels in the middle of the top
+set A1 a
+set B1 c
+set A2 1
+set B2 2
+set A4 a
+set B4 b
+set C4 c
+set D4 d
+set A5 1
+set B5 1
+set C5 1
+set D5 1
+do J1 Consolidate -4157 true false false A1:B2,A4:D5
+
+case formulas in the sources
+set A1 =1+1
+set A2 =A1*2
+set B1 3
+do J1 Consolidate -4157 false false false A1:A2,B1:B2
+
+case nothing in the sources
+set A1 1
+do J1 Consolidate -4157 false false false C1:D2,E1:F2
+
+case into a source
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do B2 Consolidate -4157 false false false B2:C3,F2:G4
+
+case dates as labels
+set A1 1/1/2024
+set B1 1
+set A2 2/1/2024
+set B2 2
+set D1 2/1/2024
+set E1 5
+do J1 Consolidate -4157 false true false A1:B2,D1:E1
+
+case linked by position
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do B2 Consolidate -4157 false false true Other!B2:C3,Other!F2:G4
+
+case linked by labels
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do B2 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
+
+case linked by the left column
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do B2 Consolidate -4157 false true true Other!A2:C3,Other!E2:G4
+
+case linked by the top row
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do B2 Consolidate -4157 true false true Other!B1:C3,Other!F1:G4
+
+case linked with counts
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do B2 Consolidate -4112 true true true Other!A1:C3,Other!E1:G4
+
+case linked with an average
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do A1 Consolidate -4106 true true true Other!A1:C3,Other!E1:G4
+
+case linked to one source
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do A1 Consolidate -4157 true true true Other!A1:C3
+
+case linked with cells around
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set A5 below
+set E3 right
+set A1 above
+do B2 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
+
+case linked on the same sheet
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 true true true A1:C3,E1:G4
+
+case linked with formats
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set A1 x
+do B2 Consolidate -4157 false false true Other!A1:C3,Other!E1:G4
+
+case linked with a label twice in a source
+other A1 k
+other B1 v
+other A2 a
+other B2 1
+other A3 a
+other B3 2
+other A4 b
+other B4 3
+do A1 Consolidate -4157 true true true Other!A1:B4
+
+case linked with empty cells
+other A1 k
+other B1 v
+other C1 w
+other A2 a
+other B2 1
+other A3 b
+other C3 2
+other A4 c
+other E1 k
+other F1 v
+other E2 a
+other E3 b
+other F3 text
+do A1 Consolidate -4157 true true true Other!A1:C4,Other!E1:F3
+
+case sources in another order by position with formats
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+fmt B2:C3 0.0
+fmt F2:G4 0%
+do J1 Consolidate -4157 false false false F2:G4,B2:C3
+
+case sources ordered as text
+set A2 a
+set B2 1
+set A3 b
+set B3 2
+set A10 b
+set B10 4
+set A11 x
+set B11 5
+set A12 a
+set B12 8
+do J1 Consolidate -4157 false true false A2:B3,A10:B12
+
+case sources ordered as text the other way
+set A2 a
+set B2 1
+set A3 b
+set B3 2
+set A10 b
+set B10 4
+set A11 x
+set B11 5
+set A12 a
+set B12 8
+do J1 Consolidate -4157 false true false A10:B12,A2:B3
+
+case sources of two sheets
+set A1 a
+set B1 1
+set A2 b
+set B2 2
+other A1 b
+other B1 4
+other A2 x
+other B2 5
+other A3 a
+other B3 8
+do J1 Consolidate -4157 false true false A1:B2,Other!A1:B3
+
+case sources of two sheets the other way
+set A1 a
+set B1 1
+set A2 b
+set B2 2
+other A1 b
+other B1 4
+other A2 x
+other B2 5
+other A3 a
+other B3 8
+do J1 Consolidate -4157 false true false Other!A1:B3,A1:B2
+
+case a new label between two known ones
+set A1 a
+set B1 1
+set A2 b
+set B2 1
+set A3 c
+set B3 1
+set D1 c
+set E1 1
+set D2 x
+set E2 1
+set D3 y
+set E3 1
+set D4 a
+set E4 1
+set D5 z
+set E5 1
+set D6 w
+set E6 1
+do J1 Consolidate -4157 false true false A1:B3,D1:E6
+
+case new labels after the last known one
+set A1 a
+set B1 1
+set A2 b
+set B2 1
+set A3 c
+set B3 1
+set D1 b
+set E1 1
+set D2 x
+set E2 1
+set D3 y
+set E3 1
+do J1 Consolidate -4157 false true false A1:B3,D1:E3
+
+case all labels new
+set A1 a
+set B1 1
+set A2 b
+set B2 1
+set D1 x
+set E1 1
+set D2 y
+set E2 1
+set G1 q
+set H1 1
+set G2 x
+set H2 1
+do J1 Consolidate -4157 false true false A1:B2,D1:E2,G1:H2
+
+case nothing over what is there
+set A1 1
+set B1 t
+set A2 3
+set J1 old
+set K1 old
+set J2 old
+set K2 old
+do J1 Consolidate -4157 false false false A1:B2
+
+case labels over what is there
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set J1 old
+set L2 old
+set J5 old
+do J1 Consolidate -4157 true true false A1:C3
+
+case labels over formats
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+fmt J1:L4 0.00
+do J1 Consolidate -4157 true true false A1:C3
+
+case counts and formats
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+fmt B2:C2 0.00
+fmt B3 $0
+do J1 Consolidate -4112 false false false B2:C3,F2:G4
+
+case formats of empty cells and text
+set A1 t
+set B1 1
+set B2 2
+set A3 1
+set B3 2
+fmt A1:A2 0.0
+fmt B1:B3 0%
+do J1 Consolidate -4157 false false false A1:A3,B1:B3
+
+case formats of nothing
+set A1 t
+set A2 1
+fmt A1:A2 0.0
+fmt J1:J2 0%
+do J1 Consolidate -4157 false false false A1:A2
+
+case into a column with cells below and beside
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J5 old
+set K5 old
+set K9 old
+set L1 old
+set J10 old
+do J1:J9 Consolidate -4157 false false false B2:C3,F2:G4
+
+case into a row with cells below
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J5 old
+set L1 old
+set K6 old
+do J1:L1 Consolidate -4157 false false false B2:C3,F2:G4
+
+case into two rows by labels
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1:M3 Consolidate -4157 true true false A1:C3,E1:G4
+
+case into two columns by labels
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1:L9 Consolidate -4157 true true false A1:C3,E1:G4
+
+case some labels at the destination
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set K1 Mar
+set J3 North
+do J1:M4 Consolidate -4157 true true false A1:C3,E1:G4
+
+case unknown labels at the destination
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J1 None
+set J2 North
+do J1:J3 Consolidate -4157 false true false A2:C3,E2:G4
+
+case labels at the destination for numbers
+set A1 1
+set B1 5
+quote A2 1
+set B2 7
+set J1 1
+do J1:J2 Consolidate -4157 false true false A1:B2
+
+case labels in several cells of one source
+set A1 a
+set B1 1
+set C1 5
+set A2 a
+set B2 2
+set C2 6
+do J1 Consolidate -4106 false true false A1:C2
+
+case a heading twice in a source
+set A1 k
+set B1 v
+set C1 v
+set A2 a
+set B2 2
+set C2 6
+do J1 Consolidate -4157 true true false A1:C2
+
+case truth and errors as labels
+set A1 TRUE
+set B1 1
+set A2 #N/A
+set B2 2
+set A3 TRUE
+set B3 4
+quote A4 TRUE
+set B4 8
+do J1 Consolidate -4157 false true false A1:B4
+
+case labels alone
+set A1 a
+set A2 b
+do J1 Consolidate -4157 false true false A1:A2
+
+case one row by both
+set A1 a
+set B1 b
+do J1 Consolidate -4157 true true false A1:B1
+
+case truths and text of numbers
+set A1 TRUE
+set A2 TRUE
+quote A3 5
+set B1 FALSE
+do J1 Consolidate -4112 false false false A1:A3,B1:B3
+
+case linked counts of text
+other A1 t
+other B1 TRUE
+other A2 =1/0
+other C2 5
+do B2 Consolidate -4112 false false true Other!A1:C2
+
+case linked numbers of text
+other A1 t
+other B1 TRUE
+other A2 =1/0
+other C2 5
+do B2 Consolidate -4113 false false true Other!A1:C2
+
+case linked sum of text
+other A1 t
+other B1 TRUE
+other A2 =1/0
+other C2 5
+do B2 Consolidate -4157 false false true Other!A1:C2
+
+case linked into more cells
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set H9 old
+set C8 old
+set C12 old
+do B2:H9 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
+
+case linked into two rows
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do B2:F4 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
+
+case linked with labels given
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set B3 South
+set E2 Mar
+do B2:E3 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
+
+case linked in a group
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set A9 x
+do 2:9 Group
+do B2 Consolidate -4157 false false true Other!B2:C3
+
+case linked wildcard
+other A1 a*
+other B1 1
+other A2 ab
+other B2 2
+do B2 Consolidate -4157 false true true Other!A1:B2
+
+case linked with max
+other A1 1
+other A2 2
+do B2 Consolidate -4136 false false true Other!A1:A2
+
+case linked with min
+other A1 1
+other A2 2
+do B2 Consolidate -4139 false false true Other!A1:A2
+
+case linked with product
+other A1 1
+other A2 2
+do B2 Consolidate -4149 false false true Other!A1:A2
+
+case linked with numbers
+other A1 1
+other A2 2
+do B2 Consolidate -4113 false false true Other!A1:A2
+
+case linked with dev
+other A1 1
+other A2 2
+do B2 Consolidate -4155 false false true Other!A1:A2
+
+case linked with devp
+other A1 1
+other A2 2
+do B2 Consolidate -4156 false false true Other!A1:A2
+
+case linked with var
+other A1 1
+other A2 2
+do B2 Consolidate -4164 false false true Other!A1:A2
+
+case linked with varp
+other A1 1
+other A2 2
+do B2 Consolidate -4165 false false true Other!A1:A2
+
+case linked over a source on this sheet too
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+do J1 Consolidate -4157 true true true A1:C3,Other!E1:G4
+
+case sources up and left A5
+set A5 a
+set B5 1
+set A6 b
+set B6 2
+set D1 b
+set E1 4
+set D2 x
+set E2 5
+set D3 a
+set E3 8
+do J1 Consolidate -4157 false true false A5:B6,D1:E3
+
+case sources up and left D1
+set A5 a
+set B5 1
+set A6 b
+set B6 2
+set D1 b
+set E1 4
+set D2 x
+set E2 5
+set D3 a
+set E3 8
+do J1 Consolidate -4157 false true false D1:E3,A5:B6
+
+case numbers of errors alone
+set A1 =1/0
+set A2 1
+do J1 Consolidate -4113 false false false A1:A2
+
+case linked with formats of the sources
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+fmt Other!B2:C2 0.00
+fmt Other!F2:G4 0%
+do B2 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
+
+case linked counts with formats of the sources
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+fmt Other!B2:C2 0.00
+fmt Other!F2:G4 0%
+do B2 Consolidate -4112 false false true Other!B2:C3,Other!F2:G4
+
+case linked with cells of the inserted lines
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set C2 in
+set C1 up
+set B7 low
+fmt C2 0.0
+do B2 Consolidate -4157 true true true Other!A1:C3
+
+case linked again
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+do B2 Consolidate -4157 true true true Other!A1:C3
+do B2 Consolidate -4157 true true true Other!E1:G4
+
+case consolidated again
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+do J1 Consolidate -4157 true true false A1:C3
+do J1 Consolidate -4157 true true false E1:G4
+
+case label sensitivity of spaces and formats
+set A1 1/1/2024
+set B1 1
+quote A2 1/1/2024
+set B2 2
+set A3 45292
+set B3 4
+do J1 Consolidate -4157 false true false A1:B3
+
+case dates labels given a format
+set A1 1/1/2024
+set B1 1
+fmt J1 0.0
+do J1 Consolidate -4157 false true false A1:B1
+
+case labels at the destination with room for more
+set A1 k
+set B1 Jan
+set C1 Feb
+set A2 North
+set B2 1
+set C2 2
+set A3 South
+set B3 3
+set C3 4
+set E1 k
+set F1 Feb
+set G1 Mar
+set E2 South
+set F2 10
+set G2 20
+set E3 West
+set F3 30
+set G3 40
+set E4 North
+set F4 50
+set G4 60
+set J3 North
+set L1 Feb
+do J1:N6 Consolidate -4157 true true false A1:C3,E1:G4
+
+case labels at the destination with room for more, linked
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+set J3 North
+set L1 Feb
+do J1:N6 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
