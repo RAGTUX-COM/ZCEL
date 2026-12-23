@@ -687,9 +687,9 @@ pub const HOME: Tab = Tab {
                             MenuItem::separator(),
                             MenuItem::action("Filter", wb::ToggleFilter),
                             MenuItem::action("Clear", ra::ClearFilter)
-.disabled(!f.can_clear_filter),
+                                .disabled(!f.can_clear_filter),
                             MenuItem::action("Reapply", ra::ReapplyFilter)
-.disabled(!f.can_reapply_filter),
+                                .disabled(!f.can_reapply_filter),
                         ]
                     },
                 )
