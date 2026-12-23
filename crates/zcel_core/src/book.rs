@@ -147,7 +147,9 @@ pub use table_styles::{
     table_cell_look, under_table_look,
 };
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
-pub use text_to_columns::{ColumnType, DateFields, TextSplit, TextToColumns, TextToColumnsError};
+pub use text_to_columns::{
+    ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
+};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 

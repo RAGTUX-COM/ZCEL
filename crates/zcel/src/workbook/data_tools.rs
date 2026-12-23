@@ -8,7 +8,7 @@ use gpui::accesskit::Role;
 use gpui::{
     Context, Div, FocusHandle, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px,
 };
-use zcel_core::TextBuffer;
+use zcel_core::{CellRange, CellRef, SheetId, TextBuffer};
 
 use super::a11y_shell::Access;
 use super::text_input::TextTarget;
@@ -31,6 +31,11 @@ pub(super) struct DataUi {
     pub(super) focus: FocusHandle,
     /// What the Subtotal dialog was last confirmed with.
     pub(super) subtotal: Option<subtotal::SubtotalForm>,
+    /// The sheet the open dialog was opened on: cells can be pointed at
+    /// on another, and closing comes back to this one.
+    home: Option<SheetId>,
+    /// The cell a range being pointed at starts from.
+    pointed: Option<CellRef>,
 }
 
 impl DataUi {
@@ -39,6 +44,24 @@ impl DataUi {
             dialog: None,
             focus: cx.focus_handle(),
             subtotal: None,
+            home: None,
+            pointed: None,
+        }
+    }
+
+    /// Whether the open dialog asks for cells, so the grid stays in reach.
+    fn takes_cells(&self) -> bool {
+        match &self.dialog {
+            Some(DataDialog::TextToColumns(d)) => d.takes_cells(),
+            _ => false,
+        }
+    }
+
+    /// Whether the field being typed in is a reference.
+    fn points(&self) -> bool {
+        match &self.dialog {
+            Some(DataDialog::TextToColumns(d)) => d.takes_cells(),
+            _ => false,
         }
     }
 
@@ -85,22 +108,98 @@ impl Workbook {
             return;
         }
         self.data_ui.dialog = Some(dialog);
+        self.data_ui.home = Some(self.state.sheet());
+        self.data_ui.pointed = None;
         window.focus(&self.data_ui.focus, cx);
         cx.notify();
     }
 
     pub(super) fn close_data_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.data_dialog_home(cx);
         self.data_ui.dialog = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
+    /// Shows the sheet the dialog was opened on again, before its work is
+    /// done there.
+    pub(super) fn data_dialog_home(&mut self, cx: &mut Context<Self>) {
+        if let Some(home) = self.data_ui.home
+            && home != self.state.sheet()
+            && self.state.book.contains_sheet(home)
+        {
+            self.apply(cx, |s| s.switch_sheet(home));
+        }
+    }
+
+    /// Whether a press on the grid or a sheet's tab goes to the dialog.
+    pub(super) fn data_takes_cells(&self) -> bool {
+        self.data_ui.takes_cells()
+    }
+
+    /// A press on `cell`, or a drag to it with `extend`, while a dialog
+    /// here asks for cells: the reference goes into its current box.
+    pub(super) fn point_data_dialog(
+        &mut self,
+        cell: CellRef,
+        extend: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.data_ui.points() {
+            let anchor = self.data_ui.pointed.filter(|_| extend).unwrap_or(cell);
+            self.data_ui.pointed = Some(anchor);
+            let away = self.data_ui.home != Some(self.state.sheet());
+            let text = self.absolute_reference(CellRange::new(anchor, cell), away);
+            if let Some(b) = self.data_ui.buffer() {
+                *b = TextBuffer::new(text);
+            }
+            self.dialog_keys.enter_field();
+        }
+        window.focus(&self.data_ui.focus, cx);
+        cx.notify();
+    }
+
+    /// `range` of the sheet shown with `$` signs, and with the sheet's
+    /// name when `named`.
+    pub(super) fn absolute_reference(&self, range: CellRange, named: bool) -> String {
+        let cell = |at: CellRef| format!("${}${}", zcel_core::column_name(at.col), at.row + 1);
+        let cells = if range.is_single() {
+            cell(range.start)
+        } else {
+            format!("{}:{}", cell(range.start), cell(range.end))
+        };
+        if named {
+            let sheet = self.state.book.sheet_name(self.state.sheet());
+            format!("{}!{cells}", zcel_core::formula::quote_sheet_name(sheet))
+        } else {
+            cells
+        }
+    }
+
+    /// A press on the tab of `sheet` while a dialog here asks for cells:
+    /// the sheet shows, for cells to be pointed at on it.
+    pub(super) fn point_data_sheet(
+        &mut self,
+        sheet: SheetId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.data_ui.pointed = None;
+        self.apply(cx, |s| s.switch_sheet(sheet));
+        window.focus(&self.data_ui.focus, cx);
+        cx.notify();
+    }
+
     /// A dialog's panel over the backdrop that keeps the grid waiting,
-    /// with the keys text takes.
+    /// with the keys text takes. One that asks for cells has no backdrop.
     pub(super) fn data_dialog_layer(&self, panel: Stateful<Div>, cx: &mut Context<Self>) -> Div {
         let panel = panel
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.data_ui.focus);
+        if self.data_takes_cells() {
+            return div().child(self.text_keys(panel, TextTarget::DataTool, cx));
+        }
         div()
             .absolute()
             .top_0()

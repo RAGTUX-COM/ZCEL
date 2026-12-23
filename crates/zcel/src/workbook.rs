@@ -1090,7 +1090,11 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() || self.arguments_open() || self.what_if_takes_cells() {
+            if self.charts.picking()
+                || self.arguments_open()
+                || self.what_if_takes_cells()
+                || self.data_takes_cells()
+            {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -1119,6 +1123,11 @@ impl Workbook {
         }
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, event.modifiers.shift, window, cx);
             self.drag = Drag::Cells;
             return;
         }
@@ -1227,6 +1236,10 @@ impl Workbook {
         // The What-If dialogs take one cell: the one the pointer is on.
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            return;
+        }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, true, window, cx);
             return;
         }
         if self.state.drag_to(cell) {

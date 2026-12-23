@@ -5971,16 +5971,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   by hand. Excel's comparison is not of the values as shown alone: two
   numbers are alike when both the value and the text shown are. The
   dialog is `workbook/duplicates.rs`.
-- **M** Text to Columns: delimited (with consecutive delimiters as one
+- **M** ~~Text to Columns: delimited (with consecutive delimiters as one
   and a text qualifier) or fixed widths, a type per column (General,
   Text, Date in an order, Skip), and a destination; the same per-column
   types are offered by CSV import, closing its limitation. Done when
-  `Range.TextToColumns` with each option gives the same cells. The
-  wizard is done (2026-12-14): `zcel_core/src/book/text_to_columns.rs`,
-  held by 47 cases run in Excel (`tests/fixtures/text-to-columns.txt`),
-  and `workbook/text_to_columns.rs`. Left: the types per column in CSV
-  import (`ColumnType` is there for it), the Advanced settings, and
-  picking the destination on the grid.
+  `Range.TextToColumns` with each option gives the same cells.~~ Done
+  2026-12-23: `zcel_core/src/book/text_to_columns.rs`, held by 57 cases
+  run in Excel (`tests/fixtures/text-to-columns.txt`), the wizard in
+  `workbook/text_to_columns.rs` with its Advanced settings
+  (`TextNumbers`), and the destination pointed at on the grid (what a
+  dialog of `workbook/data_tools.rs` does with a press on the grid). The
+  types per column of CSV import are in the import prompt's preview,
+  held by 5 files opened through `Workbooks.OpenText`
+  (`tests/fixtures/delimited/open-text.txt`, made by
+  `tools/oracle/windows/open-text.ps1`).
 - **L** ~~Group and Outline: rows and columns grouped to eight levels,
   the outline bar beside the headers with level buttons and +/-, Group
   and Ungroup (Alt+Shift+Right and Left), Show and Hide Detail, Auto

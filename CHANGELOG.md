@@ -68,6 +68,21 @@ ordinary code changes meet the optimised build before a tag.
 
 ## [Unreleased]
 
+### Added
+
+- Text to Columns: the Advanced settings (decimal and thousands
+  separators, trailing minus), and the destination picked on the grid.
+- Opening a CSV or text file: a type for each column (General, Text, a
+  date order, or not imported), set over the preview.
+
+### Changed
+
+- Text to Columns reads a day and month without a year (`1/2`) in the
+  order chosen for the column, and leaves a date with a time to General,
+  as Excel does.
+- Opening a CSV file month first leaves dates written with points
+  (`1.2.2024`) as text, as Excel does.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
