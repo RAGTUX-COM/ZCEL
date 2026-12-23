@@ -123,6 +123,9 @@ ordinary code changes meet the optimised build before a tag.
   the rows added later. Every row used to read the cells of the first.
 - The calculated column formula in a saved table follows rows inserted
   above the table.
+- A formula that reads the criteria or the extract range of an advanced
+  filter by name (`=DSUM(A1:B9,"Sales",Criteria)`) is read from Excel's
+  files. It used to show `#NAME?`.
 
 ## [0.2.0] - 2026-12-15
 
