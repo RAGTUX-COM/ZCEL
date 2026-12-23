@@ -144,8 +144,8 @@ impl GridState {
     /// Carries out `plan`, as one undoable step: the deleted cells go, the
     /// cells past them move, and the formulas, names, rules, editable
     /// ranges, merged cells and tables the plan gives take their places.
-    /// Hyperlinks in the moving lanes and the ranges charts read follow
-    /// the cells as Excel moves them (see
+    /// Hyperlinks in the moving lanes, the cells watched there and the
+    /// ranges charts read follow the cells as Excel moves them (see
     /// [`zcel_core::Book::shift_links_in_lanes`] and
     /// [`zcel_core::Book::shift_cells_in_charts`]), not as the cut and
     /// paste that moves the cells would. The selection is kept.
@@ -177,6 +177,7 @@ impl GridState {
         let rules = ValidationStep::capture(self);
         let before = self.tables_undo();
         let (links, drawings) = (LinkStep::capture(self), DrawingStep::capture(self));
+        let watches = self.watches_as_they_are();
         let refusals = self.refusal_count();
         if let Some(merges) = &merges {
             // The merged cells that move are put back once they have; a
@@ -269,6 +270,11 @@ impl GridState {
         self.shift_cells_in_charts(drawings, &edit, lanes, undo_len);
         if moved.is_ok() && self.refusal_count() == refusals {
             self.shift_links_in_lanes(links, undo_len, &edit, lanes);
+            for (on, had) in watches.iter().filter(|(on, _)| *on == sheet) {
+                self.book.set_watches(*on, had.clone());
+            }
+            self.book.shift_watches_in_lanes(sheet, &edit, lanes);
+            self.record_watches_since(watches, undo_len);
         }
         moved.map_err(|_| "The cells can't move there")
     }

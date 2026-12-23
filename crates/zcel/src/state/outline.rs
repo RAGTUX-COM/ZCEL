@@ -195,7 +195,7 @@ impl GridState {
         if depth == 0 {
             return None;
         }
-        let header = (self.header_height() / hairline).round();
+        let header = (self.header_row_height() / hairline).round();
         let side = metrics::outline_button_d(self.zoom, 1. / hairline, header);
         Some(OutlineBar {
             levels: depth + 1,

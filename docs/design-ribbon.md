@@ -1412,7 +1412,7 @@ KeyTip H.
 | 42 | Editing | AutoSum | split | small | H, U | `autosum::AutoSum`; menu: Sum, Average, Count Numbers, Max, Min (`autosum::menu_items()`); More Functions missing | yes | `autosum` 16 |
 | 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Series (`FillSeries`); Across Worksheets, Justify, Flash Fill missing | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Hyperlinks (`links::RemoveHyperlink`); Clear Comments and Notes missing | yes | `eraser` 20→16 |
-| 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`); Clear, Reapply missing | yes | `arrow_sort` 28→32/16 |
+| 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
 | 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
 | 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
 
@@ -1551,14 +1551,14 @@ KeyTip A.
 | 14 |  | Sort Z to A | button | small | A, S D | `SortDescending` | yes | `text_sort_descending` 16 |
 | 15 |  | Sort... | button | large | A, S S | `sort::SortDialog` | yes | `arrow_sort` 28→32/16 |
 | 16 |  | Filter | toggle | large | A, T | `ToggleFilter` | yes | `filter` 32/16, filled |
-| 17 |  | Clear | button | small | A, C | missing | disabled | `filter_dismiss` 16 |
-| 18 |  | Reapply | button | small | A, Y | missing | disabled | `filter_sync` 16 |
-| 19 |  | Advanced... | button | small | A, Q | missing | disabled | compose: filter + settings |
+| 17 |  | Clear | button | small | A, C | `advanced_filter::ClearFilter` | yes | `filter_dismiss` 16 |
+| 18 |  | Reapply | button | small | A, Y | `advanced_filter::ReapplyFilter` | yes | `filter_sync` 16 |
+| 19 |  | Advanced... | button | small | A, Q | `advanced_filter::AdvancedFilterDialog` | yes | compose: filter + settings |
 | 20 | Data Tools | Text to Columns... | button | large | A, E | `text_to_columns::TextToColumnsWizard` | yes | draw our own |
 | 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
 | 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
-| 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
+| 24 |  | Consolidate... | button | large | A, N | `consolidate::ConsolidateDialog` | yes | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
 | 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager missing as an item; Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
@@ -1606,20 +1606,20 @@ KeyTip W.
 | 3 |  | Exit | button | small | W, V E | out of scope | left out | n/a |
 | 4 |  | New | button | small | W, V N | out of scope | left out | n/a |
 | 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
-| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing | left out | compose: table (toggled while no other view) |
-| 7 |  | Page Break Preview | toggle | large | W, I | missing | left out | `document_page_break` 24→32/20→16, filled |
-| 8 |  | Page Layout | toggle | large | W, P | missing | left out | `document_one_page` 32/16, filled |
-| 9 |  | Custom Views... | button | large | W, C | missing | left out | compose: table + eye |
+| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing (pressed: the only view) | disabled | compose: table (toggled while no other view) |
+| 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
+| 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
+| 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
 | 10 | Show | Navigation | toggle | large | W, K | missing | disabled | `panel_left` 32/16, filled |
 | 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
-| 13 |  | Formula Bar | checkbox (on) | small | W, V F | missing | disabled | none (check box) |
-| 14 |  | Headings | checkbox (on) | small | W, V H | missing | disabled | none (check box) |
+| 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |
+| 14 |  | Headings | checkbox (on) | small | W, V H | `ToggleHeadings` | yes | none (check box) |
 | 15 |  | Data Type Icons | checkbox (on) | small | W, V I | out of scope (online data types) | left out | none (check box) |
-| 16 |  | Focus Cell | split | small | W, E | missing | disabled | compose: table + target |
-| 17 | Zoom | Zoom... | button | large | W, Q | missing | disabled | `zoom_in` 32/16 |
+| 16 |  | Focus Cell | split | small | W, E | `ToggleFocusCell` | yes | compose: table + target |
+| 17 | Zoom | Zoom... | button | large | W, Q | `OpenZoom` | yes | `zoom_in` 32/16 |
 | 18 |  | 100% | button | large | W, J | `status::ZoomActual` | yes | text: 100, our own SVG |
-| 19 |  | Zoom to Selection | toggle | large | W, G | missing | disabled | `zoom_fit` 24→32/16, filled |
+| 19 |  | Zoom to Selection | toggle | large | W, G | `ZoomToSelection` | yes | `zoom_fit` 24→32/16, filled |
 | 20 | Window | New Window | button | large | W, N | `windows::NewWindowOnBook` | yes | `window_new` 32/16 |
 | 21 |  | Arrange All | button | large | W, A | missing | disabled | compose: window_multiple |
 | 22 |  | Freeze Panes | dropdown | large | W, F | menu: Freeze Panes or Unfreeze Panes (`FreezePanes`, `UnfreezePanes`), Freeze Top Row (`FreezeTopRow`), Freeze First Column (`FreezeFirstColumn`) | yes | `table_freeze_column_and_row` 28→32/16 |

@@ -54,10 +54,10 @@ const WORKSHEET_TYPE: &str =
 const XLSX_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const XLSM_MAIN: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
-const WORKBOOK: &str = "xl/workbook.xml";
+pub(crate) const WORKBOOK: &str = "xl/workbook.xml";
 const WORKBOOK_RELS: &str = "xl/_rels/workbook.xml.rels";
 const CONTENT_TYPES: &str = "[Content_Types].xml";
-const STYLES: &str = "xl/styles.xml";
+pub(crate) const STYLES: &str = "xl/styles.xml";
 const SHARED_STRINGS: &str = "xl/sharedStrings.xml";
 const METADATA: &str = "xl/metadata.xml";
 pub(crate) const THEME: &str = "xl/theme/theme1.xml";
@@ -81,6 +81,8 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "conditionalFormatting",
     "dataValidations",
     "hyperlinks",
+    "customSheetViews",
+    "cellWatches",
 ];
 
 /// Worksheet extensions the book models: x14 conditional formatting, x14
@@ -158,7 +160,7 @@ pub(crate) const WORKBOOK_ORDER: &[&str] = &[
 ];
 
 /// The order the schema gives the stylesheet's children.
-const STYLES_ORDER: &[&str] = &[
+pub(crate) const STYLES_ORDER: &[&str] = &[
     "numFmts",
     "fonts",
     "fills",
@@ -611,7 +613,8 @@ pub(crate) fn merge(
         .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
         .unwrap_or_default();
     // Built-in names are the original's to keep, except the filter range,
-    // print areas and print titles, which the book writes itself.
+    // an advanced filter's ranges, print areas and print titles, which the
+    // book writes itself.
     for child in orig_workbook
         .children_named("definedNames")
         .flat_map(|d| children(&d.xml))
@@ -622,6 +625,7 @@ pub(crate) fn merge(
         let name = tag.get("name").unwrap_or_default();
         if !name.starts_with("_xlnm.")
             || name == "_xlnm._FilterDatabase"
+            || crate::advanced_filter_name(&name).is_some()
             || crate::print::is_print_name(&name)
         {
             continue;
@@ -720,6 +724,20 @@ pub(crate) fn merge(
     workbook_replacements.insert("workbookPr", workbook_pr);
     workbook_replacements.insert("bookViews", book_views);
     workbook_replacements.insert("calcPr", calc_pr);
+    // Custom views are the book's too; the sheet each has in front goes
+    // by the file's numbers.
+    let file_number = |number: u32| {
+        let at = gen_sheets.iter().position(|s| s.sheet_id == number)?;
+        Some(placed[at].sheet_id)
+    };
+    workbook_replacements.insert(
+        "customWorkbookViews",
+        gen_workbook
+            .child("customWorkbookViews")
+            .map(|c| crate::custom_views::renumbered(&c.xml, file_number))
+            .into_iter()
+            .collect(),
+    );
     // Protection is the book's, as the generated part has it.
     workbook_replacements.insert(
         "workbookProtection",
@@ -936,6 +954,11 @@ fn merge_sheet(
         "extLst",
         merge_extensions(orig.child("extLst"), built.child("extLst")),
     );
+    // Consolidate's settings are the book's when it has them; a source in
+    // another file leaves the original's.
+    if let Some(c) = built.child("dataConsolidate") {
+        replace.insert("dataConsolidate", vec![c.xml.clone()]);
+    }
     // The sheet's phonetic font, like each string's, is the writer's
     // first: the original's numbering of fonts is not kept.
     if let Some(p) = orig.child("phoneticPr") {
@@ -989,7 +1012,7 @@ fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
 }
 
 /// The first view with the original's zoom, direction and other settings
-/// under the generated gridlines, formulas, tab and pane; the original's
+/// under the generated gridlines, headings, zeros, formulas, tab and pane; the original's
 /// selection stays while the panes are as they were.
 fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     let gen_views = built.map(|g| children(&g.xml)).unwrap_or_default();
@@ -1005,12 +1028,19 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         Some((tag, _)) => (tag, children(&orig_views[0].xml)),
         None => (gen_tag.clone(), Vec::new()),
     };
+    // In another view than the normal one, which zcel keeps, the scale is
+    // that view's; the book's is the normal view's.
+    let normal = !matches!(tag.get("view"), Some(v) if v != "normal");
     for (k, v) in &gen_tag.attrs {
-        tag.set(k, v.clone());
+        if k != "zoomScale" || normal {
+            tag.set(k, v.clone());
+        }
     }
     for k in [
         "showGridLines",
         "showFormulas",
+        "showZeros",
+        "showRowColHeaders",
         "showOutlineSymbols",
         "tabSelected",
         "topLeftCell",
@@ -1939,23 +1969,8 @@ pub(crate) fn with_filters(
             continue;
         };
         let doc = parse_part(&mut zip, &sheet.part)?;
-        let mut columns = String::new();
-        for (col, f) in &filter.columns {
-            if let Some(inner) = filter_column_xml(f, &mut dxfs) {
-                columns.push_str(&format!(
-                    r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
-                    col - filter.range.start.col
-                ));
-            }
-        }
-        let auto = if columns.is_empty() {
-            format!(r#"<autoFilter ref="{}"/>"#, filter.range)
-        } else {
-            format!(
-                r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
-                filter.range
-            )
-        };
+        let auto = filter_xml(filter, &mut dxfs);
+        let filtering = auto.contains("<filterColumn");
         let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         replace.insert("autoFilter", vec![auto]);
         if let Some(sort) = &filter.sort_state {
@@ -1981,7 +1996,7 @@ pub(crate) fn with_filters(
                 )],
             );
         }
-        if !columns.is_empty() {
+        if filtering {
             let pr = match doc.child("sheetPr").and_then(|c| split_element(&c.xml)) {
                 Some((mut tag, inner)) => {
                     tag.set("filterMode", "1");
@@ -2010,6 +2025,28 @@ pub(crate) fn with_filters(
         replaced.insert(STYLES.to_owned(), xml.into_bytes());
     }
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// The `<autoFilter>` for `filter`, adding the formats its colour filters
+/// refer to to `dxfs`.
+pub(crate) fn filter_xml(filter: &AutoFilter, dxfs: &mut Vec<String>) -> String {
+    let mut columns = String::new();
+    for (col, f) in &filter.columns {
+        if let Some(inner) = filter_column_xml(f, dxfs) {
+            columns.push_str(&format!(
+                r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
+                col - filter.range.start.col
+            ));
+        }
+    }
+    if columns.is_empty() {
+        format!(r#"<autoFilter ref="{}"/>"#, filter.range)
+    } else {
+        format!(
+            r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
+            filter.range
+        )
+    }
 }
 
 /// The content of a `<filterColumn>` for `filter`, adding the format a
@@ -2446,6 +2483,36 @@ pub(crate) fn with_advanced_filters(
         workbook.root.to_xml(&body.concat())
     );
     replaced.insert(WORKBOOK.to_owned(), xml.into_bytes());
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// The generated package with an element called `name` on some sheets, by
+/// their places among the book's.
+pub(crate) fn with_sheet_element(
+    generated: &[u8],
+    name: &str,
+    elements: &[(usize, String)],
+) -> Result<Vec<u8>, Error> {
+    if elements.is_empty() {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let entries = sheet_entries(&workbook, &rels);
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for (index, element) in elements {
+        let Some(sheet) = entries.get(*index) else {
+            continue;
+        };
+        let doc = parse_part(&mut zip, &sheet.part)?;
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert(name, vec![element.clone()]);
+        let body = merge_children(&doc.children, &replace, WORKSHEET_ORDER);
+        let xml = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+        replaced.insert(sheet.part.clone(), xml.into_bytes());
+    }
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
 }
 

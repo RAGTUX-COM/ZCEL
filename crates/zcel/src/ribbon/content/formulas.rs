@@ -288,9 +288,10 @@ pub const FORMULAS: Tab = Tab {
                     "Watch Window",
                     "W",
                     fluent("glasses"),
-                    Run::Missing,
+                    act!(ra::WatchWindow),
                 )
-                .missing(),
+                .with(st::watch_window)
+                .says("Show the window that lists the watched cells and their values."),
             ],
             launcher: None,
             templates: &[

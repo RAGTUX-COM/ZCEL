@@ -12,7 +12,7 @@ use std::ops::RangeInclusive;
 
 use super::duplicates::KeepUndo;
 use super::outline::{OutlineError, OutlineUndo};
-use super::{Book, CellInput, StyleEdit};
+use super::{Book, CellInput, Consolidation, FilterSnapshot, StyleEdit, Table};
 use crate::print::PageSetup;
 use crate::{
     Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, NumberFormat, SheetId, StylePatch,
@@ -45,6 +45,19 @@ pub enum SheetEdit {
     KeepRows { rows: CellRange, keep: Vec<u32> },
     /// Manual page breaks above rows, taken away and put in.
     RowBreaks { remove: Vec<u32>, add: Vec<u32> },
+    /// An advanced filter ran over `list`: any AutoFilter there goes, and
+    /// in place just the rows of `hidden` are hidden in the list.
+    AdvancedFilter {
+        list: CellRange,
+        hidden: Option<Vec<u32>>,
+    },
+    /// What the sheet remembers of Consolidate.
+    Consolidation(Option<Box<Consolidation>>),
+    /// A name of the sheet's own defined, or with `None` taken away.
+    Name {
+        name: &'static str,
+        formula: Option<String>,
+    },
 }
 
 /// What undoes one edit, or makes it again.
@@ -61,6 +74,11 @@ enum Step {
     Page(Box<PageSetup>),
     KeepUndo(Box<KeepUndo>),
     KeepRedo(CellRange, Vec<u32>),
+    /// The sheet's filters and hidden rows, and the book's tables, to put
+    /// back.
+    Filter(Box<(FilterSnapshot, Vec<Table>)>),
+    Name(&'static str, Option<String>),
+    Consolidation(Option<Box<Consolidation>>),
 }
 
 /// What [`Book::apply_batch`] did, for [`Book::undo_batch`] to take back;
@@ -222,7 +240,27 @@ impl Book {
                 self.set_page_setup(sheet, setup);
                 Step::Page(Box::new(before))
             }
+            SheetEdit::AdvancedFilter { list, hidden } => {
+                let before = (self.filter_snapshot(sheet), self.tables().to_vec());
+                self.lay_advanced_filter(sheet, list, hidden);
+                Step::Filter(Box::new(before))
+            }
+            SheetEdit::Consolidation(c) => {
+                Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
+            }
+            SheetEdit::Name { name, formula } => self.set_name(sheet, name, formula),
         })
+    }
+
+    /// Defines the sheet's own `name`, or takes it away.
+    fn set_name(&mut self, sheet: SheetId, name: &'static str, formula: Option<String>) -> Step {
+        let before = self.name_formula(name, Some(sheet)).map(str::to_owned);
+        match formula {
+            // The names and definitions the tools write are sound.
+            Some(formula) => drop(self.define_name(name, Some(sheet), &formula)),
+            None => drop(self.remove_name(name, Some(sheet))),
+        }
+        Step::Name(name, before)
     }
 
     /// Reverses one step, returning the step that reverses that. `None`
@@ -257,6 +295,19 @@ impl Book {
             Step::KeepRedo(rows, keep) => {
                 Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
             }
+            Step::Filter(before) => {
+                let now = (self.filter_snapshot(sheet), self.tables().to_vec());
+                let (filter, tables) = *before;
+                if tables != now.1 {
+                    self.set_tables(tables);
+                }
+                self.restore_filter(sheet, filter);
+                Step::Filter(Box::new(now))
+            }
+            Step::Consolidation(c) => {
+                Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
+            }
+            Step::Name(name, formula) => self.set_name(sheet, name, formula),
             Step::Page(setup) => {
                 let now = self.page_setup(sheet).clone();
                 self.set_page_setup(sheet, *setup);

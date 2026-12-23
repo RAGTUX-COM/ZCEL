@@ -329,47 +329,69 @@ impl Book {
     }
 
     fn omits_cells(&self, addr: Addr, formula: &str) -> bool {
-        let Some(expr) = self.cell(addr).and_then(Cell::formula).map(|f| f.expr()) else {
-            return false;
-        };
+        self.omitting_range(addr, formula).is_some()
+    }
+
+    /// Whether a number was typed into the cell.
+    pub(super) fn is_typed_number(&self, sheet: SheetId, at: CellRef) -> bool {
+        matches!(
+            self.cell(Addr { sheet, at }),
+            Some(Cell {
+                content: Content::Value(CellValue::Number(_)),
+                ..
+            })
+        )
+    }
+
+    /// The one range of the formula that leaves out numbers typed beside
+    /// it, and the step along it, by rows and columns.
+    pub(super) fn omitting_range(
+        &self,
+        addr: Addr,
+        formula: &str,
+    ) -> Option<(CellRange, (i64, i64))> {
+        let expr = self.cell(addr).and_then(Cell::formula).map(|f| f.expr())?;
         let mut ranges = Vec::new();
         collect_ranges(&expr, &mut ranges);
         let [range] = ranges.as_slice() else {
-            return false;
+            return None;
         };
         let range = *range;
         // Written without `$`: an absolute range is meant as it stands.
         if !formula.contains(&range.to_string()) {
-            return false;
+            return None;
         }
         let (rows, cols) = (range.rows(), range.cols());
         let step = match (rows, cols) {
-            (1, 1) => return false,
+            (1, 1) => return None,
             (_, 1) => (1, 0),
             (1, _) => (0, 1),
-            _ => return false,
+            _ => return None,
         };
-        let typed_number = |at: CellRef| {
-            matches!(
-                self.cell(Addr {
-                    sheet: addr.sheet,
-                    at
-                }),
-                Some(Cell {
-                    content: Content::Value(CellValue::Number(_)),
-                    ..
-                })
-            )
-        };
+        let typed_number = |at: CellRef| self.is_typed_number(addr.sheet, at);
         let before = neighbour(range.start, -step.0, -step.1);
         let after = neighbour(range.end, step.0, step.1);
         // The two cells beside it first: they settle most formulas, and
         // the range can be long.
-        [before, after]
+        ([before, after]
             .into_iter()
             .flatten()
             .any(|at| at != addr.at && typed_number(at))
-            && cells_of(&range).all(typed_number)
+            && cells_of(&range).all(typed_number))
+        .then_some((range, step))
+    }
+
+    /// The cell a formula that is one reference reads, when one of the
+    /// two is formatted as a date and the other is not.
+    pub(super) fn misleading_source(&self, addr: Addr) -> Option<(SheetId, CellRef)> {
+        let expr = self.cell(addr).and_then(Cell::formula).map(|f| f.expr())?;
+        let (sheet, at) = match &*expr {
+            Expr::Ref(at) => (addr.sheet, *at),
+            Expr::SheetRef(sheet, range) if range.start == range.end => (*sheet, range.start),
+            _ => return None,
+        };
+        let is_date = |sheet, at| self.format_at(sheet, at).is_some_and(|f| f.is_date());
+        (is_date(addr.sheet, addr.at) != is_date(sheet, at)).then_some((sheet, at))
     }
 
     fn reads_empty_cells(&self, addr: Addr) -> bool {
@@ -401,21 +423,12 @@ impl Book {
     }
 
     fn format_misleads(&self, addr: Addr) -> bool {
-        let Some(expr) = self.cell(addr).and_then(Cell::formula).map(|f| f.expr()) else {
-            return false;
-        };
-        let (sheet, at) = match &*expr {
-            Expr::Ref(at) => (addr.sheet, *at),
-            Expr::SheetRef(sheet, range) if range.start == range.end => (*sheet, range.start),
-            _ => return false,
-        };
-        let is_date = |sheet, at| self.format_at(sheet, at).is_some_and(|f| f.is_date());
-        is_date(addr.sheet, addr.at) != is_date(sheet, at)
+        self.misleading_source(addr).is_some()
     }
 }
 
 /// The cell `(rows, cols)` away, when it is on the sheet.
-fn neighbour(at: CellRef, rows: i64, cols: i64) -> Option<CellRef> {
+pub(super) fn neighbour(at: CellRef, rows: i64, cols: i64) -> Option<CellRef> {
     let row = u32::try_from(i64::from(at.row) + rows).ok()?;
     let col = u32::try_from(i64::from(at.col) + cols).ok()?;
     (row < crate::MAX_ROWS && col < crate::MAX_COLS).then(|| CellRef::new(row, col))

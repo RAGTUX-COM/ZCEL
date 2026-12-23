@@ -477,10 +477,7 @@ impl GridState {
             return;
         }
         let (sheet, view) = (self.sheet, self.view());
-        let step = match scope {
-            FilterScope::Sheet => DataStep::Filter(sheet, self.book.filter_snapshot(sheet)),
-            FilterScope::Table(_) => DataStep::Tables(Box::new(self.tables_undo())),
-        };
+        let step = self.filter_step(scope);
         self.book.set_column_filter_in(sheet, scope, col, filter);
         self.record(step, view);
     }

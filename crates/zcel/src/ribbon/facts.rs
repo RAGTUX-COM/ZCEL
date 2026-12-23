@@ -8,6 +8,7 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+use crate::workbook::ribbon_actions::FocusCell;
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -49,9 +50,18 @@ pub struct Facts {
     pub sparkline: Option<SparklineFacts>,
     /// The active cell is in a range with filter buttons.
     pub filtered: bool,
+    /// A filter hides rows by something, which Clear takes off.
+    pub can_clear_filter: bool,
+    /// There are criteria to filter by again.
+    pub can_reapply_filter: bool,
     pub frozen: bool,
     pub split: bool,
     pub gridlines: bool,
+    pub headings: bool,
+    /// The formula bar is in the window. The view knows it, not the state.
+    pub formula_bar: bool,
+    /// Focus Cell and its choices, the view's too.
+    pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
     /// The Format Painter holds formats.
@@ -63,6 +73,8 @@ pub struct Facts {
     pub field_list_open: bool,
     /// The Comments pane is open in the dock.
     pub comments_open: bool,
+    /// The Watch Window is open in the dock.
+    pub watch_open: bool,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -265,15 +277,21 @@ impl Facts {
             }),
             sparkline,
             filtered: state.filter_at(active).is_some(),
+            can_clear_filter: state.can_clear_filter(),
+            can_reapply_filter: state.can_reapply_filter(),
             frozen: frozen.rows > 0 || frozen.cols > 0,
             split: state.split().is_some(),
             gridlines: state.show_gridlines(),
+            headings: state.show_headings(),
+            formula_bar: true,
+            focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
             field_list_open: false,
             comments_open: false,
+            watch_open: false,
             modal: false,
             names: state.names_to_use().into_iter().map(Into::into).collect(),
         }
@@ -388,8 +406,45 @@ pub fn painter(f: &Facts) -> ControlState {
     idle(f).toggled(f.painter)
 }
 
+/// The view the sheet is in. zcel has only the normal one, so it shows
+/// it pressed and greyed.
+pub fn normal_view(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
+}
+
+/// Custom Views, which Excel greys in a workbook with a table.
+pub fn custom_views(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.objects.tables == 0)
+}
+
+pub fn headings(f: &Facts) -> ControlState {
+    idle(f).toggled(f.headings)
+}
+
+pub fn formula_bar(f: &Facts) -> ControlState {
+    idle(f).toggled(f.formula_bar)
+}
+
+pub fn focus_cell(f: &Facts) -> ControlState {
+    idle(f).toggled(f.focus_cell.on)
+}
+
+/// The ruler belongs to Page Layout view: in the normal one Excel shows
+/// it ticked and greyed.
+pub fn ruler(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
+}
+
 pub fn formulas(f: &Facts) -> ControlState {
     idle(f).toggled(f.formulas)
+}
+
+pub fn clear_filter(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.can_clear_filter)
+}
+
+pub fn reapply_filter(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.can_reapply_filter)
 }
 
 pub fn filter(f: &Facts) -> ControlState {
@@ -473,6 +528,11 @@ pub fn field_list(f: &Facts) -> ControlState {
 /// Review > Show Comments: on while the Comments pane is open.
 pub fn show_comments(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.comments_open)
+}
+
+/// Formulas > Watch Window: on while the Watch Window is open.
+pub fn watch_window(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.watch_open)
 }
 
 /// A command on the selected chart.

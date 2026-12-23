@@ -540,6 +540,11 @@ impl Workbook {
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     // Keep the root from refocusing itself after we choose focus.
                     cx.stop_propagation();
+                    // A dialog that asks for cells may want this sheet's.
+                    if this.data_takes_cells() {
+                        this.point_data_sheet(sheet, window, cx);
+                        return;
+                    }
                     window.focus(&this.focus, cx);
                     this.update(cx, |s| s.switch_sheet(sheet));
                     if event.click_count >= 2 {

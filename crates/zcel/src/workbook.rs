@@ -294,6 +294,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod advanced_filter;
 mod autosum;
 mod backstage;
 mod border_lines;
@@ -306,9 +307,11 @@ mod clipboard;
 mod command_search;
 mod comments_pane;
 mod conditional;
+mod consolidate;
 mod controls;
 mod create_names;
 mod custom_lists;
+mod custom_views;
 mod data_tools;
 mod dialog;
 mod dialog_field;
@@ -322,6 +325,7 @@ mod evaluate;
 mod filter;
 mod find;
 mod flyout;
+mod focus_cell;
 mod format_cells;
 mod format_painter;
 mod forms;
@@ -389,9 +393,12 @@ mod title_bar;
 mod tokens;
 mod tracing;
 mod validation;
+mod views;
+mod watch_window;
 mod what_if;
 mod widgets;
 mod windows;
+mod zoom_dialog;
 
 use formula_aids::ToggleAbsolute;
 use keyboard::Part;
@@ -790,10 +797,14 @@ pub struct Workbook {
     size_ui: sizes::SizeUi,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
+    /// The cell active before the last press on the cells, which a
+    /// double-click on a trace arrow follows the arrow from.
+    traced_from: Option<CellRef>,
     /// The user's custom lists (`custom_lists.rs`).
     user_lists: Vec<Vec<String>>,
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
+    focus_cell: focus_cell::FocusCell,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -929,7 +940,9 @@ impl Workbook {
             size_ui: sizes::SizeUi::new(cx),
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
+            traced_from: None,
             forms: forms::FormsUi::new(cx),
+            focus_cell: focus_cell::FocusCell::shared(cx),
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -1096,7 +1109,11 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() || self.arguments_open() || self.what_if_takes_cells() {
+            if self.charts.picking()
+                || self.arguments_open()
+                || self.what_if_takes_cells()
+                || self.data_takes_cells()
+            {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -1128,6 +1145,11 @@ impl Workbook {
             self.drag = Drag::Cells;
             return;
         }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, event.modifiers.shift, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
         window.focus(&self.focus, cx);
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
@@ -1151,6 +1173,10 @@ impl Workbook {
         // is taking a reference.
         if was_editing && cell == self.state.active() && !self.state.editing_points() {
             self.text_mouse_down(Surface::Cell, event, window, cx);
+            return;
+        }
+        // A double-click on a trace arrow follows it.
+        if !was_editing && !extend && self.arrow_mouse_down(event, window, cx) {
             return;
         }
         // Picking the selection up by its edge drags it to a new place.
@@ -1242,6 +1268,10 @@ impl Workbook {
         // The What-If dialogs take one cell: the one the pointer is on.
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            return;
+        }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, true, window, cx);
             return;
         }
         if self.state.drag_to(cell) {
@@ -1530,12 +1560,19 @@ impl Workbook {
             })
     }
 
-    /// Width that fits the widest displayed value in `col` (auto-fit).
+    /// Width that fits the widest displayed value in `col` (auto-fit), or
+    /// the widest formula while the sheet shows formulas, as in Excel.
     fn fitted_width(&self, col: u32, window: &Window) -> f32 {
         let column = CellRange::new(CellRef::new(0, col), CellRef::new(MAX_ROWS - 1, col));
         self.state
             .values_in(column)
-            .filter_map(|(at, _)| self.state.display(at))
+            .filter_map(|(at, _)| {
+                if self.state.show_formulas() {
+                    self.state.input(at).map(Cow::into_owned)
+                } else {
+                    self.state.display(at)
+                }
+            })
             .map(|text| text_width(window, &text).ceil() + crate::state::CELL_CHROME + 1.)
             .fold(None, |max: Option<f32>, w| {
                 Some(max.map_or(w, |m| m.max(w)))
@@ -1971,6 +2008,10 @@ impl Workbook {
             return Some(Cow::Owned(CellValue::Text(input.into_owned())));
         }
         let value = self.state.value(cell)?;
+        if self.state.book.hides_zero(self.state.sheet(), cell) {
+            // Shown empty, though not an empty cell to its neighbours.
+            return Some(Cow::Owned(CellValue::Text(String::new())));
+        }
         match value {
             CellValue::Number(n) if self.state.format_at(cell).is_some_and(|f| f.is_text()) => {
                 Some(Cow::Owned(CellValue::Text(format_general(*n))))
@@ -2170,6 +2211,7 @@ impl Workbook {
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
         let cell_nodes = self.grid_nodes(&rows, &cols, window);
+        let focus_layer = self.focus_layer(&rows, &cols);
         // The cells' node ids, known once the tree is built, for the
         // actions a reader asks of them.
         let a11y_ids = a11y::CellIds::default();
@@ -2187,22 +2229,33 @@ impl Workbook {
         );
         let column_headers: Vec<_> = cols
             .iter()
-            .map(|&col| self.line_header(Line::Column(col), self.state.col_in_selection(col), cx))
+            .map(|&col| {
+                // Placed one by one, as the rows are.
+                self.line_header(Line::Column(col), self.state.col_in_selection(col), cx)
+                    .absolute()
+                    .top_0()
+                    .left(px(header_w + self.state.col_offset(col)))
+            })
             .collect();
         // The headers' text is Excel's 10 points, in the window's font.
         let header_font = px(tokens::TYPE_TAB.size * self.state.zoom());
-        let column_headers = div()
-            .flex()
-            .text_size(header_font)
-            .child(corner)
-            .children(column_headers);
+        let headings = self.state.show_headings();
+        let column_headers = headings.then(|| {
+            div()
+                .flex()
+                .relative()
+                .text_size(header_font)
+                .child(corner)
+                .children(column_headers)
+        });
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
         for row in rows {
-            let header = self
-                .line_header(Line::Row(row), self.state.row_in_selection(row), cx)
-                .text_size(header_font);
+            let header = headings.then(|| {
+                self.line_header(Line::Row(row), self.state.row_in_selection(row), cx)
+                    .text_size(header_font)
+            });
             let layout: Vec<_> = col_runs
                 .iter()
                 .flat_map(|run| self.row_layout(row, run, window))
@@ -2269,7 +2322,11 @@ impl Workbook {
                         }
                         painted.push(self.cell_ground(cell, &layout, &shading));
                         cells.push(
-                            self.render_cell(cell, layout, window, cx)
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(header_w + self.state.col_offset(col)))
+                                .child(self.render_cell(cell, layout, window, cx))
                                 .into_any_element(),
                         );
                     }
@@ -2279,10 +2336,18 @@ impl Workbook {
                 cells.push(self.plain_run(row, run, cx).into_any_element());
             }
             body.push(
+                // Each row stands where the state has it: one under the
+                // other, their heights would each be rounded to the
+                // screen's pixels and the rows drift off the gridlines
+                // at zooms where a row is no whole number of them.
                 div()
-                    .relative()
+                    .absolute()
+                    .left_0()
+                    .top(px(header_h + self.state.row_offset(row)))
+                    .w_full()
+                    .h(px(self.state.row_height(row)))
                     .flex()
-                    .child(header)
+                    .children(header)
                     .children(cells)
                     .children(spills)
                     .children(self.border_lines(row, &cols))
@@ -2407,10 +2472,32 @@ impl Workbook {
             }))
             .child(a11y_actions)
             .child(plain::plain_layer(painted, (header_w, header_h)))
-            .child(column_headers)
+            .children(column_headers)
+            // Under the row headers, whose heights are rounded to the
+            // screen's pixels and may leave one between them.
+            .when(headings, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(header_h))
+                        .w(px(header_w))
+                        .h_full()
+                        .bg(colors::bg4()),
+                )
+            })
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(header_h))
+                    .left(px(header_w))
+                    .size_full()
+                    .overflow_hidden()
+                    .children(focus_layer),
+            )
             // The outlines lie over the cell area and the headers' edge
             // towards it, where the border of a selection in the first
             // row or column is drawn.
@@ -3520,10 +3607,15 @@ impl Workbook {
         let root = self.backstage_actions(root, cx);
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
+        let root = self.watch_window_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
+        let root = self.view_actions(root, cx);
+        let root = self.zoom_actions(root, cx);
+        let root = Self::custom_view_actions(root, cx);
+        let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);
         let root = self.insert_chart_actions(root, cx);
@@ -3798,6 +3890,11 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-g")), FindNext, ctx),
         KeyBinding::new(leak(format!("{m}-shift-g")), FindPrevious, ctx),
         KeyBinding::new(leak(format!("{m}-shift-l")), ToggleFilter, ctx),
+        KeyBinding::new(
+            leak(format!("{m}-alt-l")),
+            advanced_filter::ReapplyFilter,
+            ctx,
+        ),
         KeyBinding::new(leak(format!("{m}-q")), Quit, None),
     ]);
     // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other
@@ -4446,6 +4543,27 @@ mod areas_tests;
 mod header_edge_tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext, point};
+
+    /// As Excel's AutoFit does while the sheet shows formulas: the column
+    /// is as wide as the formula, and half that when it shows values.
+    #[gpui::test]
+    fn a_column_is_fitted_to_the_formulas_shown(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let formula = "=1+1+1+1+1+1+1+1+1+1+1+1+1+1";
+        book.set_input(sheet, "A1".parse().unwrap(), formula)
+            .unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            let values = wb.fitted_width(0, window);
+            wb.update(cx, GridState::toggle_show_formulas);
+            let shown = wb.fitted_width(0, window);
+            assert!(shown >= text_width(window, formula), "{shown} {values}");
+            assert!(shown > values);
+            wb.update(cx, |s| s.fit_col_width(0, shown));
+            assert!((wb.state.col_width(0) - shown).abs() <= 2.);
+        });
+    }
 
     #[gpui::test]
     fn a_press_just_past_a_column_edge_resizes_and_selects_nothing(cx: &mut TestAppContext) {

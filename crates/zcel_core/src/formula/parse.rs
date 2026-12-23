@@ -884,6 +884,31 @@ fn sheet_prefix(parts: &[&str]) -> String {
     }
 }
 
+/// Formula text with the names `f` answers for written as it says. A
+/// function's name, and a name after a sheet's, are not asked about.
+pub(crate) fn replace_names(src: &str, f: impl Fn(&str) -> Option<String>) -> String {
+    let tokens = rewrite_tokens(src);
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (i, (token, start, end)) in tokens.iter().enumerate() {
+        let Token::Ident(name) = token else {
+            continue;
+        };
+        let called = matches!(tokens.get(i + 1), Some((Token::LParen, _, _)));
+        let sheets = i > 0 && matches!(tokens[i - 1].0, Token::Sheet(_));
+        if called || sheets {
+            continue;
+        }
+        if let Some(new) = f(name) {
+            out.push_str(&src[copied..*start]);
+            out.push_str(&new);
+            copied = *end;
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Rewrites references to sheet `old` (matched case-insensitively): with
 /// `Some(new)` they name the renamed sheet; with `None` the sheet was
 /// deleted and each reference to it becomes `#REF!`. Text the parser

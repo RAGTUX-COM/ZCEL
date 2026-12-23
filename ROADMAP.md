@@ -6067,16 +6067,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   by hand. Excel's comparison is not of the values as shown alone: two
   numbers are alike when both the value and the text shown are. The
   dialog is `workbook/duplicates.rs`.
-- **M** Text to Columns: delimited (with consecutive delimiters as one
+- **M** ~~Text to Columns: delimited (with consecutive delimiters as one
   and a text qualifier) or fixed widths, a type per column (General,
   Text, Date in an order, Skip), and a destination; the same per-column
   types are offered by CSV import, closing its limitation. Done when
-  `Range.TextToColumns` with each option gives the same cells. The
-  wizard is done (2026-12-14): `zcel_core/src/book/text_to_columns.rs`,
-  held by 47 cases run in Excel (`tests/fixtures/text-to-columns.txt`),
-  and `workbook/text_to_columns.rs`. Left: the types per column in CSV
-  import (`ColumnType` is there for it), the Advanced settings, and
-  picking the destination on the grid.
+  `Range.TextToColumns` with each option gives the same cells.~~ Done
+  2026-12-23: `zcel_core/src/book/text_to_columns.rs`, held by 57 cases
+  run in Excel (`tests/fixtures/text-to-columns.txt`), the wizard in
+  `workbook/text_to_columns.rs` with its Advanced settings
+  (`TextNumbers`), and the destination pointed at on the grid (what a
+  dialog of `workbook/data_tools.rs` does with a press on the grid). The
+  types per column of CSV import are in the import prompt's preview,
+  held by 5 files opened through `Workbooks.OpenText`
+  (`tests/fixtures/delimited/open-text.txt`, made by
+  `tools/oracle/windows/open-text.ps1`).
 - **L** ~~Group and Outline: rows and columns grouped to eight levels,
   the outline bar beside the headers with level buttons and +/-, Group
   and Ungroup (Alt+Shift+Right and Left), Show and Hide Detail, Auto
@@ -6107,23 +6111,36 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   step in the grid `state/data_tools.rs`. Left: a long list with many
   groups is slow, since each row goes in by itself
   (`docs/limitations.md`).
-- **M** Advanced Filter, with Clear and Reapply: a criteria range (the
+- **M** ~~Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
-  criteria.
+  criteria.~~ Done 2026-12-23: `zcel_core/src/book/advanced_filter.rs`
+  plans the edits, held by 77 cases run in Excel
+  (`tests/fixtures/advanced-filter.txt`), and `book/batch.rs` makes them
+  as one step. The dialog is `workbook/advanced_filter.rs`, with its
+  ranges pointed at on the grid; Clear and Reapply (Ctrl+Alt+L) are in
+  `state/advanced_filter.rs`, on when they are in Excel. The names
+  `Criteria` and `Extract` are the sheet's names in zcel and
+  `_xlnm.Criteria` and `_xlnm.Extract` in files
+  (`zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
+  read from Excel. The database functions (DSUM and the others) still
+  ignore computed criteria.
 - **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
   `state/what_if.rs`. The dialogs' texts are from memory, not read from
   Excel.
-- **S** Data Table's dialog: row and column input cells over a
+- **S** ~~Data Table's dialog: row and column input cells over a
   selection, writing the block's `TABLE`, and edits inside a table
   refused with Excel's message. Done when Excel opens zcel's table and
-  computes the same values. The dialog is done (2026-12-14, the same
-  files). Excel opens tables of one row, one column and both as its
-  own, with the same values, also after a full calculation.
+  computes the same values.~~ Done 2026-12-23: the dialog
+  (2026-12-14, `workbook/what_if.rs` over `state/what_if.rs`) makes
+  tables, and made again over the same cells changes their input cells;
+  edits inside one are refused in `state/data_tables.rs`. Excel opens
+  tables of one row, one column and both as its own, with the same
+  values, also after a full calculation.
 - **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
@@ -6136,11 +6153,22 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   Summary and PivotTable reports, and the protection flag honoured.
   Done when Excel's scenarios round-trip, showing one sets Excel's
   values, and the summary sheet has Excel's cells.
-- **M** Consolidate: Sum and the other ten functions over references
+- **M** ~~Consolidate: Sum and the other ten functions over references
   by position or by top-row and left-column labels, Create Links to
   Source Data (formulas in an outline), the references kept in
   `dataConsolidate`. Needs Group and Outline for the links. Done when
-  `Range.Consolidate` with each option gives the same cells.
+  `Range.Consolidate` with each option gives the same cells.~~ Done
+  2026-12-23: `zcel_core/src/book/consolidate.rs` plans the edits, held
+  by 115 cases run in Excel (`tests/fixtures/consolidate.txt`), and
+  `book/batch.rs` makes them as one step. The dialog is
+  `workbook/consolidate.rs` over `state/consolidate.rs`, its ranges
+  pointed at on the grid. The choices are kept per sheet and written as
+  `dataConsolidate` (`zcel_io/src/consolidate.rs`,
+  `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
+  read from Excel. Left: sources in other workbooks (Browse is
+  disabled), and the rows and column put in for links taking the look of
+  those before them, as Excel's do: the cases leave that out, and Excel's
+  giving nothing when an error is a label in two sources.
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
@@ -6165,22 +6193,43 @@ right to left, zeros and headings) shows as the file has it.
   codes), "Click to add data" pages, editing cells within pages. Done
   when the pages of the corpus lay out as Excel's print preview does and
   a header typed in place is written as Excel writes it.
-- **S** Zeros, headings, formula bar and ruler: `showZeros` and
+- **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
-  in Excel.
-- **S** The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
-  when zoom to selection picks Excel's percentage for a set of ranges.
+  in Excel.~~ Done 2026-12-23: `Book::hides_zero` decides what a cell,
+  a printed page and a CSV leave out (a format's own section for zeros
+  still shows them; the cases and answers are Excel's, in
+  `state/view.rs`), `workbook/views.rs` has the two commands and
+  `formula-bar` is kept in the settings. Ruler is ticked and greyed, as
+  in Excel's normal view, until there is a Page Layout view. The sheet's
+  zoom is read from and written to the file as well, each sheet with its
+  own. `crates/zcel_io/tests/views.rs` reads and keeps the settings of a
+  book Excel made (`tools/oracle/windows/make-views.ps1`).
+- **S** ~~The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
+  when zoom to selection picks Excel's percentage for a set of ranges.~~
+  Done 2026-12-23: `workbook/zoom_dialog.rs` and `state/zoom.rs`, whose
+  test has Excel's percentage for thirteen ranges in two window sizes
+  (within a fortieth: Excel's lines at a zoom are those of a font in
+  whole pixels). The percentage in the status bar opens the dialog, as
+  Excel's does, and Alt+V, Z too.
 - **L** Right-to-left sheets: column A at the right, headers, scroll
   bars, selection, the arrow keys and Tab mirrored, drawing and print
   too, Sheet Right-to-Left in Page Layout. Done when Excel's
   right-to-left sheets show mirrored with cells where Excel puts them,
   and print as Excel prints them.
-- **M** Custom Views: Add, Show and Delete with print settings and
+- **M** ~~Custom Views: Add, Show and Delete with print settings and
   hidden rows, columns and filters, read from and written to
   `customSheetViews` and its names, and refused in a book with a table
   as Excel refuses. Done when Excel's views round-trip and showing each
-  sets what Excel sets.
+  sets what Excel sets.~~ Done 2026-12-23: `book/custom_views.rs` keeps
+  each sheet's part of a view with the sheet, so that it moves with its
+  rows and columns; `zcel_io/src/custom_views.rs` reads and writes them,
+  and `workbook/custom_views.rs` has the dialogs. The tests show Excel's
+  six views in the order Excel was told to and compare each with what
+  Excel had then (`tools/oracle/windows/make-views.ps1`). Showing,
+  adding and deleting are each a step to undo. Of a protected sheet the
+  hidden rows, columns and filter stay, and of a protected workbook the
+  sheets it shows, and zcel says so; that was not compared with Excel.
 - **M** Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
@@ -6188,39 +6237,90 @@ right to left, zeros and headings) shows as the file has it.
   own.
 - **M** Navigation pane: a task pane listing sheets with their tables,
   charts, pictures and names, going to each. After F2's panes.
-- **S** Focus Cell: the active cell's row and column shaded in a chosen
-  colour, as Excel draws it (measured).
+- **S** ~~Focus Cell: the active cell's row and column shaded in a chosen
+  colour, as Excel draws it (measured).~~ Done 2026-12-23:
+  `workbook/focus_cell.rs`. The colour lies at 22% over the cells and
+  their text, as measured, but not over the selection; it is every
+  window's, off when zcel starts and in no file, as Excel's is. While
+  Find goes from match to match it shows by itself (Show
+  Auto-Highlight).
 
 ### 0.4-F. Formula auditing
 
 Exit: the Formula Auditing group runs in full.
 
-- **M** Trace Precedents, Trace Dependents and Trace Error, and Remove
+- **M** ~~Trace Precedents, Trace Dependents and Trace Error, and Remove
   Arrows: blue arrows a level per press, red to the source of an error,
   dashed with a sheet icon to other sheets and books, double-click to
   follow and a Go To list for off-sheet ones. Uses 0.4-A's precedents.
   Done when the arrows for a set of sheets join the cells Excel's
-  `ShowPrecedents` and `ShowDependents` join. The arrows and commands are
-  done (2026-12-14: `state/tracing.rs`, `workbook/tracing.rs`). Left:
-  following one by a double-click, the Go To list, the check in Excel.
-- **M** Error checking: green triangles on the cells 0.4-A's rules flag,
+  `ShowPrecedents` and `ShowDependents` join.~~ The arrows and commands
+  were done 2026-12-14 (`state/tracing.rs`, `workbook/tracing.rs`). Done
+  2026-12-23: a double-click on an arrow selects the cells at its other
+  end from the active cell (`GridState::follow_arrow`,
+  `Workbook::arrow_mouse_down`), and on a dashed one opens Go To listing
+  the cells on the other sheets (`arrow_elsewhere`,
+  `open_go_to_list`). Checked with Excel 365 over COM: for 18 formulas
+  and 11 cells on two sheets, `ShowPrecedents` and `ShowDependents`
+  followed by `NavigateArrow` join the cells that
+  `the_arrows_join_the_cells_excels_join` holds zcel to. One difference
+  was found and put right: Excel draws no arrow from a cell an array
+  spills into to a formula reading the whole array (`E1#`). Left: the
+  book's name in the Go To list (`[Book1]Sheet2!$A$1`), and which end a
+  double-click goes to from a cell at neither end was not watched in
+  Excel (zcel goes to the tail).
+- **M** ~~Error checking: green triangles on the cells 0.4-A's rules flag,
   the error's menu (its rule named, Convert to Number, Ignore Error,
   Edit in Formula Bar, Error Checking Options), the Error Checking
   dialog walking them, the rules switched in Options, `ignoredErrors`
   read and written. Done when ignoring an error in zcel writes what
-  Excel writes and Excel's ignored errors stay ignored. Done 2026-12-14: `state/error_checks.rs`,
+  Excel writes and Excel's ignored errors stay ignored.~~ Done 2026-12-14: `state/error_checks.rs`,
   `workbook/error_checking.rs`, `zcel_io/src/ignored_errors.rs`. Checked
   with Excel 365: it ignores the errors zcel wrote as ignored, six rules,
-  and zcel reads back those Excel added. Left: the fixes for omitted
-  cells, odd cells of a table column and misleading formats.
+  and zcel reads back those Excel added. Done 2026-12-23: the three
+  fixes that were left, in the menu and the dialog: Update Formula to
+  Include Cells (`Book::formula_including_cells`), Restore to
+  Calculated Column Formula (`column_formula_at`) and Update Format
+  (`format_read_by`), each one undo step (`state/error_checks.rs`
+  tests); and an ignored misleading number format is read and written
+  as Excel 365 writes it (`x16r3:misleadingFormat`, taken from a file
+  Excel saved; Excel reports the one zcel wrote as ignored,
+  `zcel_io/tests/ignored_errors.rs`). Not checked in Excel: the words
+  of the three fixes and how far Excel grows an omitting range, as its
+  menu is not reached over COM.
 - **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
   0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.
-- **M** Watch Window: a pane of watched cells (book, sheet, name, cell,
+- **M** ~~Watch Window: a pane of watched cells (book, sheet, name, cell,
   value, formula) updated as they change, `cellWatches` read and
-  written. After F2's panes. Done when Excel's watches round-trip.
-- **S** Show Formulas widens columns as Excel does. Done when column
-  widths under Show Formulas are Excel's.
+  written. After F2's panes. Done when Excel's watches round-trip.~~
+  Done 2026-12-23: the watched cells are the sheet's
+  (`zcel_core/src/book/watches.rs`; they follow inserted and deleted
+  lines), read and written by `zcel_io/src/watches.rs`, listed by
+  `state/watches.rs` and shown in a pane of the dock
+  (`workbook/watch_window.rs`) from Formulas > Watch Window, with Add
+  Watch (Excel's box, the selection offered; drawn in `go_to.rs`),
+  Delete Watch and a double-click or Enter to go to a row's cell.
+  Adding and deleting are undo steps. Checked with Excel 365 over COM:
+  a file it saved with three watches on two sheets is a fixture
+  (`tests/fixtures/excel-oracle/watches.xlsx`) that zcel reads and
+  keeps (`zcel_io/tests/watches.rs`); Excel counts the three watches
+  of a file zcel wrote and saves them back in their order with one it
+  added. Left: several rows chosen at once, columns sized or sorted by
+  their heads, picking the cells on the sheet while Add Watch is open,
+  and the watches of other open workbooks in one window.
+- **S** ~~Show Formulas widens columns as Excel does. Done when column
+  widths under Show Formulas are Excel's.~~ Done 2026-12-23: every
+  column is drawn twice its width while its sheet shows formulas
+  (`GridState::formula_widening` in `state/view.rs`, applied where
+  widths become pixels in `state.rs`); the widths in the book and the
+  file stay, and a column dragged meanwhile keeps half of what it was
+  dragged to. Measured in Excel 365 over COM: with `DisplayFormulas`
+  on, `Range.Width` was exactly twice what it was for 16 columns from
+  0.5 to 255 characters and the default, and `ColumnWidth` unchanged.
+  Held by `show_formulas_draws_every_column_twice_as_wide`. Not
+  checked: printing, and a split's position read from a file saved
+  with formulas shown.
 
 ### 0.4-G. Drawings: shapes, controls and pictures
 

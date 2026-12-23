@@ -15,7 +15,7 @@ const NO_LIST: &str = "This can't be applied to the selected range. Select a sin
 impl GridState {
     /// The list a data tool works on: the cells selected, or around a
     /// single one the block of filled cells it is in.
-    fn tool_list(&self) -> CellRange {
+    pub(super) fn tool_list(&self) -> CellRange {
         let selection = self.selection();
         let region = self.book.current_region(self.sheet, self.active);
         if selection.is_single() {

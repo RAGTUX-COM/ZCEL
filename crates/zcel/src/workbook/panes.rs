@@ -107,6 +107,9 @@ pub(super) fn view_menu() -> gpui::Menu {
         .chain([
             MenuItem::separator(),
             MenuItem::action("Gridlines", ToggleGridlines),
+        ])
+        .chain(super::views::menu_items())
+        .chain([
             MenuItem::action("Show Formulas", ToggleFormulas),
             MenuItem::separator(),
             MenuItem::action("Collapse the Ribbon", super::ribbon_view::ToggleRibbon),

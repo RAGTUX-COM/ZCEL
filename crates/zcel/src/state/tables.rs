@@ -385,7 +385,7 @@ impl GridState {
             .ok_or(TableError::NoSuchTable.message())?;
         let row = table.range.end.row + 1 - table.totals_rows;
         let formulas: Vec<Option<String>> = (0..table.columns.len())
-            .map(|i| self.book.calculated_formula(&table, i))
+            .map(|i| self.book.calculated_input(&table, i, row))
             .collect();
         let room = self.book.plan_new_row_room(name).map_err(|e| e.message())?;
         let undo_len = self.undo_len();
@@ -407,7 +407,7 @@ impl GridState {
                 .enumerate()
                 .filter_map(|(i, f)| {
                     let at = CellRef::new(row, start + i as u32);
-                    Some((sheet, at, format!("={}", f?)))
+                    Some((sheet, at, f?))
                 })
                 .collect())
         });
@@ -1255,6 +1255,24 @@ mod tests {
         s.select(at("B3"), false);
         s.tab(true);
         assert_eq!(s.active(), at("C3"));
+    }
+
+    #[test]
+    fn a_formula_typed_in_a_column_reads_each_rows_own_cells() {
+        let mut s = table_with(&[("D2", "Dbl")]);
+        s.resize_table(range("B2", "D5")).unwrap();
+        s.select(at("D3"), false);
+        s.type_text("=C3*2");
+        s.confirm(true);
+        assert_eq!(s.input(at("D4")).as_deref(), Some("=C4*2"));
+        assert_eq!(s.input(at("D5")).as_deref(), Some("=C5*2"));
+        s.select(at("D5"), false);
+        s.tab(true);
+        assert_eq!(s.input(at("D6")).as_deref(), Some("=C6*2"));
+        s.undo();
+        s.undo();
+        assert_eq!(s.input(at("D3")), None);
+        assert_eq!(s.input(at("D4")), None);
     }
 
     /// The resize handle: dragged to a cell, the table keeps its top-left

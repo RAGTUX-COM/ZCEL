@@ -49,7 +49,7 @@ enum Target {
 
 /// A test applied to each cell of a criteria range.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Criterion {
+pub(crate) struct Criterion {
     op: Op,
     target: Target,
 }
@@ -112,6 +112,21 @@ pub(super) enum Unequal<'a> {
 }
 
 impl Criterion {
+    /// The test a cell of an advanced filter's criteria puts on the column
+    /// its heading names; `None` for an error, which nothing passes. Bare
+    /// text passes text that begins with it, unless it reads as a number.
+    pub fn of_cell(cell: &CellValue) -> Option<Self> {
+        Some(match cell {
+            CellValue::Number(n) => Self::equal_number(*n),
+            CellValue::Bool(b) => Self::equal_bool(*b),
+            CellValue::Error(_) => return None,
+            CellValue::Text(t) if t.starts_with(['<', '>', '=']) || text_as_number(t).is_some() => {
+                Self::parse(t)
+            }
+            CellValue::Text(t) => Self::parse(&format!("{t}*")),
+        })
+    }
+
     pub fn equal_number(n: f64) -> Self {
         Self {
             op: Op::Eq,
@@ -170,7 +185,7 @@ impl Criterion {
     /// What an equality criterion matches, when its cells can be looked
     /// up rather than tested one by one: never blanks, errors, or text by
     /// a wildcard pattern.
-    pub fn wanted(&self) -> Option<Wanted<'_>> {
+    pub(super) fn wanted(&self) -> Option<Wanted<'_>> {
         if self.op != Op::Eq {
             return None;
         }
@@ -200,7 +215,7 @@ impl Criterion {
 
     /// What a comparison (`<`, `<=`, `>`, `>=`) or an equality with a
     /// wildcard pattern passes, when an index can find those cells.
-    pub fn span(&self) -> Option<Span<'_>> {
+    pub(super) fn span(&self) -> Option<Span<'_>> {
         let order = match self.op {
             Op::Lt => Order::Lt,
             Op::Le => Order::Le,
@@ -225,7 +240,7 @@ impl Criterion {
 
     /// What a `<>` criterion with a value fails, when an index can count
     /// those cells.
-    pub fn unequal(&self) -> Option<Unequal<'_>> {
+    pub(super) fn unequal(&self) -> Option<Unequal<'_>> {
         if self.op != Op::Ne {
             return None;
         }
