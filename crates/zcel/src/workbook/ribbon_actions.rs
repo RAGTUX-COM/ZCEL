@@ -15,10 +15,8 @@ pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilte
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
-pub use super::charts::{
-    EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
-    InsertScatterChart,
-};
+pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu};
+pub use super::charts::EditChart;
 pub use super::clipboard::PasteSpecialDialog;
 pub use super::consolidate::ConsolidateDialog;
 pub use super::create_names::CreateFromSelection;
@@ -35,7 +33,9 @@ pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
 pub use super::function_dialogs::InsertFunction;
-pub use super::insert_chart::InsertChartDialog;
+pub use super::insert_chart::{
+    InsertChartDialog, InsertChartOn, Page as ChartPage, combo_items, form_items,
+};
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::{DefineName, NameManager};

@@ -301,6 +301,8 @@ mod border_lines;
 mod breaks;
 mod calc;
 mod cell_styles;
+mod chart_design;
+mod chart_sheets;
 mod charts;
 mod chrome;
 mod clipboard;
@@ -2113,6 +2115,14 @@ impl Workbook {
         // Columns are counted in the widest digit of the book's default
         // font and rows are as tall as a line of it, as it is drawn here.
         self.state.set_font_metrics(styling::book_font_metrics());
+        if self.state.on_chart_sheet() {
+            let height = f32::from(window.viewport_size().height)
+                - self.grid_top()
+                - STATUS_H
+                - tabs::TAB_BAR_H;
+            let room = (self.sheet_width(window), height);
+            return self.render_chart_sheet(room, window, cx);
+        }
         let viewport = window.viewport_size();
         let grid_h = f32::from(viewport.height)
             - self.formula_bar_top()
@@ -3373,6 +3383,7 @@ impl Workbook {
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
+        let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
@@ -3936,6 +3947,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(pivots::key_bindings(ctx));
     bindings.extend(outline::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
+    bindings.push(KeyBinding::new("f11", charts::InsertChartSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));

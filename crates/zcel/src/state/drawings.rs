@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use zcel_core::chart::{Chart, ChartType};
+use zcel_core::chart::{Chart, ChartChoice, ChartType, SeriesForm};
 use zcel_core::{
     Anchor, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows,
     LineEdit, Marker, Picture,
@@ -14,7 +14,7 @@ use super::{Change, GridState};
 
 /// Drawings to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
-pub(super) struct DrawingStep(DrawingSnapshot);
+pub(super) struct DrawingStep(pub(super) DrawingSnapshot);
 
 impl DrawingStep {
     pub(super) fn capture(state: &GridState) -> Self {
@@ -90,7 +90,7 @@ const MAX_INSERTED: f32 = 640.;
 
 /// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
 /// inches.
-const CHART_SIZE: (f32, f32) = (480., 288.);
+pub(super) const CHART_SIZE: (f32, f32) = (480., 288.);
 
 impl GridState {
     /// The current sheet's drawings, back to front.
@@ -98,9 +98,11 @@ impl GridState {
         self.book.drawings(self.sheet)
     }
 
-    /// The drawing that is selected, if one is.
+    /// The drawing that is selected, if one is: always the chart, on a
+    /// chart sheet.
     pub fn selected_drawing(&self) -> Option<&Drawing> {
-        self.book.drawing(self.sheet, self.drawing?)
+        self.book
+            .drawing(self.sheet, self.drawing.or_else(|| self.chart_of_sheet())?)
     }
 
     /// Selects a drawing of the current sheet (ending any entry first), or
@@ -256,6 +258,10 @@ impl GridState {
     /// Moves or resizes a drawing to `rect`, in sheet pixels, as one
     /// undoable step.
     pub fn place_drawing(&mut self, id: DrawingId, rect: Rect) {
+        // A chart sheet's chart is where it is.
+        if self.on_chart_sheet() {
+            return;
+        }
         let Some(drawing) = self.book.drawing(self.sheet, id) else {
             return;
         };
@@ -291,6 +297,10 @@ impl GridState {
     /// Takes the selected drawing off the sheet, as one undoable step.
     /// Says whether there was one.
     pub fn delete_drawing(&mut self) -> bool {
+        // A chart sheet's chart goes with its sheet.
+        if self.on_chart_sheet() {
+            return false;
+        }
         let Some(id) = self.selected_drawing().map(|d| d.id) else {
             return false;
         };
@@ -361,22 +371,62 @@ impl GridState {
         }
     }
 
-    /// Puts a chart of `kind` drawing the selection on the sheet, to the
+    /// Puts a chart of `choice` drawing the selection on the sheet, to the
     /// right of the cells it draws, and selects it. One undoable step.
-    pub fn insert_chart(&mut self, kind: ChartType) -> Result<(), &'static str> {
+    pub fn insert_chart(&mut self, choice: impl Into<ChartChoice>) -> Result<(), &'static str> {
         if !self.commit() {
             return Err("Finish the entry first");
         }
-        // Excel draws a series from each of several areas; zcel's charts
-        // read one block of cells (`docs/limitations.md`).
-        if self.several_areas() {
-            return Err("zcel charts one area of cells: select the data as one range");
+        self.one_area_to_chart()?;
+        let choice = choice.into();
+        let chart = self.chart_of_scope(choice).ok_or_else(|| {
+            match self.chart_of_scope(ChartType::Column) {
+                Some(columns) => match choice {
+                    ChartChoice::Form(form) => form.refusal(columns.all_series().count()),
+                    ChartChoice::Combo(_) => None,
+                }
+                .unwrap_or("A combination needs two series or more"),
+                None => "Select the numbers to chart, with their headings if they have them",
+            }
+        })?;
+        self.place_chart(chart);
+        Ok(())
+    }
+
+    /// Puts a combination chart of the selection on the sheet, each series
+    /// in the form and on the axis `forms` gives it, as
+    /// [`Self::insert_chart`] does.
+    pub fn insert_combo_chart(&mut self, forms: &[SeriesForm]) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Err("Finish the entry first");
         }
-        let scope = self.chart_scope();
-        let chart = self
-            .book
-            .chart_from_range(self.sheet, scope, kind)
+        self.one_area_to_chart()?;
+        let mut chart = self
+            .chart_of_scope(ChartType::Column)
             .ok_or("Select the numbers to chart, with their headings if they have them")?;
+        chart.set_series_forms(forms);
+        chart.style = chart.first_style();
+        self.place_chart(chart);
+        Ok(())
+    }
+
+    /// Excel draws a series from each of several areas; zcel's charts read
+    /// one block of cells (`docs/limitations.md`).
+    pub(super) fn one_area_to_chart(&self) -> Result<(), &'static str> {
+        match self.several_areas() {
+            true => Err("zcel charts one area of cells: select the data as one range"),
+            false => Ok(()),
+        }
+    }
+
+    pub(super) fn chart_of_scope(&self, choice: impl Into<ChartChoice>) -> Option<Chart> {
+        self.book
+            .chart_from_range(self.sheet, self.chart_scope(), choice)
+    }
+
+    /// Puts `chart`, made of the selection, beside it and selects it.
+    fn place_chart(&mut self, chart: Chart) {
+        let scope = self.chart_scope();
         // Drawn as the first style of its kind draws it, which it is
         // written in.
         let chart = zcel_io::chart_in_its_style(&chart, &self.book, self.sheet);
@@ -404,7 +454,6 @@ impl GridState {
         );
         self.drawing = id;
         self.record_drawings(before);
-        Ok(())
     }
 
     /// The selected drawing's chart, if it is one.

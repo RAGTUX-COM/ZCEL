@@ -6385,15 +6385,43 @@ dashed outline.
 Exit: every chart kind of Insert > Charts is drawn and can be made,
 and every chart element Excel can add can be added.
 
-- **M** Doughnut, stacked and combination charts made: the galleries'
+- **M** ~~Doughnut, stacked and combination charts made: the galleries'
   stacked and 100% forms, doughnut, and Change Chart Type's combo page
   with a secondary axis per series. Done when each opens in Excel as the
-  kind made.
+  kind made.~~ Done 2026-12-23: every form of columns, bars, lines and
+  areas (stacked, 100% stacked, with markers), doughnuts, scatter charts
+  with straight and smooth lines, and Excel's three combinations are made
+  from Insert > Charts' menus and from Insert Chart, whose Combo page
+  gives each series a form and an axis; the same dialog changes a chart
+  that is there (`chart/forms.rs`, `workbook/insert_chart.rs`). Each is
+  written in the style Excel makes it in and offers its gallery, after
+  charts Excel made (`chart-kinds.xlsx`, `make-chart-kinds.ps1`):
+  `a_new_chart_is_in_its_kinds_first_style_as_excels` and
+  `a_style_picked_formats_the_other_kinds_as_excel_does` compare the
+  parts, `every_kind_survives_a_save` reads each back. Excel 365 opens
+  `chart-forms` and `chart-forms-changed` (`write_files_for_excel`)
+  without repair and reports each chart's type, axes and style as made
+  (style 2 for a scatter chart made a combination, which keeps bare
+  vertical gridlines). Left: bars, pies and scatter series in a
+  combination.
 - **M** Chart elements and layout: Add Chart Element's missing elements
   (data table, drop lines, high-low lines, up/down bars, the rest), Quick
   Layout's layouts, Switch Row/Column, Move Chart (to a chart sheet),
   the Chart Elements box and the Format pane. After F2's panes. Done
-  when each writes what Excel writes.
+  when each writes what Excel writes. In part 2026-12-23: Add Chart
+  Element is Excel's menu, with the axes, axis titles, title, data table,
+  major gridlines, legend, drop and high-low lines and up/down bars shown,
+  hidden and drawn (`chart/elements.rs`, `chart/decor.rs`); Switch
+  Row/Column (`chart/switch.rs`) and Move Chart, to a chart sheet or a
+  worksheet, are one undo step each (`state/chart_design.rs`,
+  `workbook/chart_design.rs`). `zcel_io/tests/chart_elements.rs` holds
+  that each is written as in Excel's own charts
+  (`make-chart-elements.ps1`), and Excel 365 opens
+  `chart-elements-changed` (`write_files_for_excel`) without repair.
+  Left: Quick Layout, the Chart Elements box, the Format pane; in the
+  menu, data labels, error bars and trendlines (they are in Edit Chart),
+  minor gridlines, the overlaid title, the secondary axes and series
+  lines.
 - **L** Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
   quartiles, outliers) in `chart::layout`. The layouts can start now.
@@ -6403,11 +6431,35 @@ and every chart element Excel can add can be added.
   dark backgrounds and the style's fonts drawn; data labels kept apart
   where they overlap and leader lines drawn. Done when the 0.3-B chart
   styles' corpus draws within a few pixels of Excel's pictures.
-- **M** Chart sheets shown, with their tab, the chart filling the
+- **M** ~~Chart sheets shown, with their tab, the chart filling the
   window, edited as embedded charts are. Done when Excel's chart sheets
-  show and round-trip.
-- **M** Radar, bubble, stock and surface (contour and wireframe) drawn
-  and made. Done as for the kinds above.
+  show and round-trip.~~ Done 2026-12-23: a chart sheet is a sheet whose
+  one drawing is its chart (`book/chart_sheets.rs`), shown in place of
+  the cells in the proportions of its page (`workbook/chart_sheets.rs`)
+  and always selected, so Chart Design, Edit Chart and Change Chart Type
+  work on it; it is copied, renamed, coloured, printed on a page of its
+  own, and what is for cells is refused on it
+  (`state/chart_sheets.rs`). F11 makes one of the selection.
+  `zcel_io/tests/chart_sheets.rs` holds that Excel's
+  (`make-chart-sheets.ps1`) keep every byte when nothing changed and take
+  a chart, tab colour or page changed, and that a new one is written as
+  Excel writes it; Excel 365 opens `chart-sheets-made` and
+  `chart-sheets-changed` (`write_files_for_excel`) without repair. Left:
+  a zoom other than to fit, and pictures and shapes on a chart sheet.
+- **M** ~~Radar, bubble, stock and surface (contour and wireframe) drawn
+  and made. Done as for the kinds above.~~ Done 2026-12-23: radars
+  (lines, markers, filled), bubbles, the four stock charts (those with
+  volume keep the prices on the secondary axes) and the two contours are
+  laid out in `chart/radar.rs`, `chart/surface.rs` and `chart.rs`, made
+  from Insert > Charts and Insert Chart, and take their cells as Excel
+  does: pairs of values and sizes for bubbles, a set number of series
+  for a stock chart, two or more for a surface. A stock chart brought
+  drop lines, high-low lines and up/down bars into the model
+  (`Plot::lines`). The styles come from `chart-kinds.xlsx` as for the
+  kinds above, and the same tests compare the parts with Excel's; Excel
+  365 opens `chart-forms` and `chart-forms-changed` without repair and
+  reports each kind as made. Left: the 3-D surfaces, which a file's are
+  drawn as their contour, with the 3-D charts.
 - **M** Treemap and sunburst, after the `chartex` reader. Done when the
   rectangles and rings lie where Excel's do.
 - **M** Recommended Charts and Insert Chart's All Charts page. Done when
