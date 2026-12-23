@@ -5902,9 +5902,36 @@ Names groups runs; none is shown disabled.
   shows one form and does not ask which (Select Arguments); the boxes
   have no button that folds the dialog away; the menus list English names
   whatever the formula language.
-- **S** Define Name, Create from Selection (top row, left column, bottom
+- **S** ~~Define Name, Create from Selection (top row, left column, bottom
   row, right column) and Use in Formula. Done when the names made from
-  labels are those Excel's `Range.CreateNames` makes.
+  labels are those Excel's `Range.CreateNames` makes.~~
+  Done 2026-12-23. The engine reads the labels
+  (`zcel_core/src/book/create_names.rs`): `name_from_label` makes of a
+  label the name Excel makes (`Total Sales` → `Total_Sales`, `2024
+  Sales` → `_2024_Sales`, `Q1` → `Q1_`, `R1C1` → `_R1C1`, `C3PO` →
+  `_C3PO`; numbers, times, logical values and errors make none, dates
+  make one of what they show), `names_from_labels` gives each label its
+  column or row between the labels and a corner label all of them, and
+  `guess_label_sides` ticks the sides `CreateNames` picks when told
+  none. Read from Excel over COM by
+  `tools/oracle/windows/create-names.ps1` (199 labels and 65 blocks in
+  `crates/zcel_core/tests/oracle/create-names.txt`) and held by
+  `tests/create_names_oracle.rs`; four labels are left out there
+  because the cell typed is not the same cell in the two programs
+  (`TYPED_OTHERWISE`). In the window (`workbook/create_names.rs`,
+  `workbook/names.rs`): Create Names from Selection (Ctrl+Shift+F3) with
+  its four sides, one undo step for the names; Define Name opens New
+  Name by itself with the label beside the active cell proposed; Use
+  in Formula lists the names and puts the one picked into the entry,
+  starting a formula when none is typed.
+  Left: Excel asks before it replaces a name that is there ("Replace
+  existing definition of …?"), zcel replaces it; Paste Names (F3) and
+  Apply Names; names with `\` or `?`, which zcel's names cannot hold,
+  are counted and left out; what the dialog ticks was read from
+  `CreateNames` without its arguments, not from the dialog; the name
+  New Name proposes (the label in the cell, to its left or above it)
+  was not checked against Excel; the two buttons' icons are stand-ins
+  for the composed ones `docs/design-ribbon.md` names.
 - **L** ~~Several areas selected: Ctrl+click and Ctrl+drag, Shift+F8, and
   every command that reads a selection taking all its areas or refusing
   as Excel does ("This action won't work on multiple selections").

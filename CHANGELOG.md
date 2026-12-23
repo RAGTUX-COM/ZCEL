@@ -84,6 +84,11 @@ ordinary code changes meet the optimised build before a tag.
   Columns, Group, sparklines, data tables, the Format Painter and
   links refuse several areas as Excel does ("This action won't work on
   multiple selections."). Go To Special selects every area it finds.
+- Formulas > Create from Selection (Ctrl+Shift+F3): names from the
+  labels in the top row, left column, bottom row or right column of
+  the selection, the names Excel makes of the same labels. Define Name
+  opens New Name with the label beside the cell proposed, and Use in
+  Formula puts a name into the formula being typed.
 
 ## [0.2.0] - 2026-12-15
 

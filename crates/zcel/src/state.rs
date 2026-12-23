@@ -49,8 +49,10 @@ mod styling;
 
 mod conditional;
 
+mod create_names;
 mod names;
 
+pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
 

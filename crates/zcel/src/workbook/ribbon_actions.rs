@@ -19,6 +19,7 @@ pub use super::charts::{
     InsertScatterChart,
 };
 pub use super::clipboard::PasteSpecialDialog;
+pub use super::create_names::CreateFromSelection;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,
@@ -33,7 +34,7 @@ pub use super::function_dialogs::InsertFunction;
 pub use super::insert_chart::InsertChartDialog;
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
-pub use super::names::NameManager;
+pub use super::names::{DefineName, NameManager};
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
 pub use super::options::OpenOptions;
 pub use super::outline::{
@@ -147,6 +148,11 @@ pub fn autosum_menu() -> Vec<MenuItem> {
 /// A category's functions, for the Function Library.
 pub fn function_menu(category: zcel_core::formula::Category) -> Vec<MenuItem> {
     super::function_dialogs::category_menu(category)
+}
+
+/// Use in Formula's list of names.
+pub fn use_in_formula_menu(names: &[gpui::SharedString]) -> Vec<MenuItem> {
+    super::create_names::use_in_formula_menu(names)
 }
 
 pub fn recent_functions_menu() -> Vec<MenuItem> {

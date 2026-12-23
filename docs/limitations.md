@@ -658,6 +658,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
+  - *Create from Selection, Define Name, Use in Formula.* A name
+    that is there already is defined anew without the question Excel
+    asks first. A label that makes a name with `\` or `?` in it
+    (`a\b`), which Excel allows, makes none, and zcel says
+    how many were left out. Paste Names (F3) and Apply Names are not
+    there. The sides ticked when the dialog opens are those Excel's
+    object model picks for the selection, which were not compared with
+    the dialog itself.
   - *Name Manager.* The list has no Value column and no Filter; a
     name's comment is shown and not edited; what a name refers to is
     changed in Edit Name, not in the box under the list.

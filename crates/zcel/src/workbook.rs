@@ -307,6 +307,7 @@ mod command_search;
 mod comments_pane;
 mod conditional;
 mod controls;
+mod create_names;
 mod custom_lists;
 mod data_tools;
 mod dialog;
@@ -3381,6 +3382,9 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &names::NameManager, window, cx| {
                 this.open_name_manager(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &names::DefineName, window, cx| {
+                this.open_define_name(window, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &calc::CalculationOptions, window, cx| {
                     this.open_calc_dialog(window, cx);
@@ -3497,6 +3501,7 @@ impl Workbook {
         let root = Self::on_custom_list_actions(root, cx);
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
+        let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);

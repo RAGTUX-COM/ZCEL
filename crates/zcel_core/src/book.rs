@@ -41,6 +41,7 @@ mod cell_styles;
 mod cells;
 mod conditional;
 mod copies;
+mod create_names;
 mod data_table_calc;
 mod data_tables;
 mod deps;
@@ -94,6 +95,7 @@ pub use cell_styles::{
 };
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
+pub use create_names::{LabelSides, name_from_label};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{
