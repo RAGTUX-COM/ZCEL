@@ -164,6 +164,10 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        // The rows of every area selected, as in Excel.
+        if self.over_areas(|s| s.set_selected_row_points(points)) {
+            return;
+        }
         let rows = self.selected_range(Axis::Rows);
         if points == 0. {
             self.hide_for_size(Axis::Rows, rows);
@@ -204,6 +208,9 @@ impl GridState {
     /// hides them instead, each keeping its width.
     pub fn set_selected_col_chars(&mut self, chars: f32) {
         if !self.commit() {
+            return;
+        }
+        if self.over_areas(|s| s.set_selected_col_chars(chars)) {
             return;
         }
         let cols = self.selected_range(Axis::Cols);

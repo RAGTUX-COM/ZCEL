@@ -5902,15 +5902,84 @@ Names groups runs; none is shown disabled.
   shows one form and does not ask which (Select Arguments); the boxes
   have no button that folds the dialog away; the menus list English names
   whatever the formula language.
-- **S** Define Name, Create from Selection (top row, left column, bottom
+- **S** ~~Define Name, Create from Selection (top row, left column, bottom
   row, right column) and Use in Formula. Done when the names made from
-  labels are those Excel's `Range.CreateNames` makes.
-- **L** Several areas selected: Ctrl+click and Ctrl+drag, Shift+F8, and
+  labels are those Excel's `Range.CreateNames` makes.~~
+  Done 2026-12-23. The engine reads the labels
+  (`zcel_core/src/book/create_names.rs`): `name_from_label` makes of a
+  label the name Excel makes (`Total Sales` → `Total_Sales`, `2024
+  Sales` → `_2024_Sales`, `Q1` → `Q1_`, `R1C1` → `_R1C1`, `C3PO` →
+  `_C3PO`; numbers, times, logical values and errors make none, dates
+  make one of what they show), `names_from_labels` gives each label its
+  column or row between the labels and a corner label all of them, and
+  `guess_label_sides` ticks the sides `CreateNames` picks when told
+  none. Read from Excel over COM by
+  `tools/oracle/windows/create-names.ps1` (199 labels and 65 blocks in
+  `crates/zcel_core/tests/oracle/create-names.txt`) and held by
+  `tests/create_names_oracle.rs`; four labels are left out there
+  because the cell typed is not the same cell in the two programs
+  (`TYPED_OTHERWISE`). In the window (`workbook/create_names.rs`,
+  `workbook/names.rs`): Create Names from Selection (Ctrl+Shift+F3) with
+  its four sides, one undo step for the names; Define Name opens New
+  Name by itself with the label beside the active cell proposed; Use
+  in Formula lists the names and puts the one picked into the entry,
+  starting a formula when none is typed.
+  Left: Excel asks before it replaces a name that is there ("Replace
+  existing definition of …?"), zcel replaces it; Paste Names (F3) and
+  Apply Names; names with `\` or `?`, which zcel's names cannot hold,
+  are counted and left out; what the dialog ticks was read from
+  `CreateNames` without its arguments, not from the dialog; the name
+  New Name proposes (the label in the cell, to its left or above it)
+  was not checked against Excel; the two buttons' icons are stand-ins
+  for the composed ones `docs/design-ribbon.md` names.
+- **L** ~~Several areas selected: Ctrl+click and Ctrl+drag, Shift+F8, and
   every command that reads a selection taking all its areas or refusing
   as Excel does ("This action won't work on multiple selections").
   Touches every command; done in steps: formatting, clearing, filling
-  and deleting first, then charts, sparklines and pivot grouping. Done
-  when each command is checked against Excel on a two-area selection.
+  and deleting first, then~~ charts, ~~sparklines and pivot grouping. Done
+  when each command is checked against Excel on a two-area selection.~~
+  Done 2026-12-23, but for charts and what is under Left. The other
+  areas are kept beside the grid's anchor and extent
+  (`zcel/src/state/areas.rs`): Ctrl+click and Ctrl+drag on cells and
+  headers add one, over selected cells take them out (Excel 365's
+  deselect), Shift+F8 is "Add or Remove Selection" until Escape, Enter
+  and Tab go through the areas in the order selected, and each area is
+  drawn shaded with a thin line round it and no fill handle. What each
+  command makes of several areas was read from Excel over COM
+  (`tools/oracle/windows/multi-areas.ps1`, 126 cases of 29 commands in
+  `crates/zcel_core/tests/oracle/multi-areas.txt`, which
+  `commands_over_several_areas_do_what_excels_do` runs in zcel):
+  every area for Clear Contents, Insert and Delete Cells (refused when
+  areas share cells), rows and columns (refused when lines are selected
+  twice), Merge and Merge Across, Fill Series, Ctrl+Enter, hiding and
+  Paste (each area a whole number of copies, or refused in Excel's
+  words); the fills together for the areas that span the same columns,
+  from the first row of the topmost, as `Range.FillDown` does; Copy for
+  areas that close up into a block; a refusal for Cut, Sort, Filter,
+  tables, Remove Duplicates, Text to Columns, Subtotal and Group.
+  Formats, borders (each area outlined by itself, as `BorderAround`
+  did), cell styles, number formats, Clear All and Clear Formats, row
+  heights and column widths, validation and conditional formats (one
+  rule over the areas), the print area, Define Name (a union, as
+  `Names.Add` wrote it), the status bar (a cell in two areas counted
+  twice, as `WorksheetFunction.Sum` counts it) and a PivotTable's labels
+  picked for Group Selection take every area too; the Format Painter,
+  Insert Link (disabled in Excel), sparklines, data tables and Insert
+  PivotTable refuse. A command run for each area is one undo step made
+  of the areas' steps (`Change::parts`), taken back whole when one area
+  refuses. Go To Special now selects every area found. Held by the
+  tests of `state/areas.rs` and `workbook/areas_tests.rs`.
+  Left: Insert Chart refuses several areas in words of its own, where
+  Excel draws a series from each (`chart_from_range` reads one block;
+  for the charts' owner); AutoSum, notes, the sparkline commands, Clear
+  Outline and Auto Outline take the active cell's area, unchecked
+  against Excel; the refusals of ribbon commands were read from
+  `Range` methods, whose words differ from the ribbon's ("This can't be
+  done on a multiple range selection"), so each says the sentence the
+  item names; a copy of several areas pastes once, not tiled; Ctrl+click
+  while a formula is typed does not add `,` and a reference; undo leaves
+  one area selected; F8's Extend Selection; the selection of several
+  areas is not written to `sheetView` (`docs/limitations.md`).
 - **M** ~~Go To Special and the Find & Select items: comments and notes,
   constants and formulas by kind, blanks, current region and array,
   objects, row and column differences, precedents and dependents,
@@ -5923,9 +5992,8 @@ Names groups runs; none is shown disabled.
   (`zcel_core/src/book/special_cells.rs`) gives every area found; its
   test holds the cells `Range.SpecialCells`, `RowDifferences`,
   `ColumnDifferences`, `CurrentArray` and `CurrentRegion` gave on one
-  sheet, for one cell and for a block selected. Left: of several areas
-  one is selected and the status bar says how many there are, until
-  several areas can be selected; Objects; Precedents and Dependents,
+  sheet, for one cell and for a block selected. Every area found is
+  selected since 2026-12-23. Left: Objects; Precedents and Dependents,
   which wait for the calculation lane's search; Select Objects and the
   Selection Pane.
 - **M** ~~Paste Special's rest: Paste Link, Comments and Notes, All Except
@@ -5943,14 +6011,42 @@ Names groups runs; none is shown disabled.
   and Linked Picture, which need a picture of cells; links to another
   window's workbook; a cut leaves its formats and conditional formats
   behind.
-- **M** Sorting left to right, by font colour, by cell icon, and in a
+- **M** ~~Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
-  when Excel's sorts with those keys give the same rows or columns.
-- **S** Insert and Delete Cells' formats and overwriting moves: inserted
+  when Excel's sorts with those keys give the same rows or columns.~~
+  Done 2026-12-23: `SortKey` takes a font colour, an icon or a custom
+  list (`book/sort.rs`), `Book::sorted_columns` orders columns and
+  `GridState::sort_left_to_right` moves them as copies in one undo step
+  (`state/data.rs`); the dialog's Sort On, Order and Options offer them
+  (`workbook/sort.rs`). 24 `Sort.Apply` cases of
+  `tools/oracle/windows/sort-keys.ps1` are held by
+  `state/sort_keys.rs`, the moved formulas and fills by a test beside
+  it, the dialog by four window tests. Left: Excel's Custom Lists dialog
+  from the Order box (the lists are in the box instead), colours a
+  conditional format paints as sort keys, left to right in tables, on
+  protected sheets and over merged cells, hidden columns checked against
+  Excel, and writing the sort's keys to the file's `sortState`.
+- **S** ~~Insert and Delete Cells' formats and overwriting moves: inserted
   cells take the format of the cells above or to the left, a drag asks
   before overwriting, and a cut pasted over cells makes the formulas
   reading them `#REF!`, as in Excel (`docs/limitations.md`). Done when
-  Excel's results for the same edits match.
+  Excel's results for the same edits match.~~ Done 2026-12-23: Insert
+  Cells formats what it makes from the cell above or to the left, borders
+  left out (`state/shift.rs` `format_inserted`; 12 `Range.Insert` cases of
+  `tools/oracle/windows/insert-formats.ps1` held by
+  `inserted_cells_take_the_format_excel_gives_them`, with undo). A cut
+  pasted over cells rewrites formulas and defined names by
+  `formula::move_references_onto` (`#REF!`, clipped ranges, ranges
+  following their cut ends, across sheets; 28 `Range.Cut` cases of
+  `tools/oracle/windows/cut-over.ps1` held by `state/cut_over.rs`), and
+  names now follow a cut at all. A drag onto cells holding something asks
+  Excel's question first (`workbook/clipboard.rs` `drop_selection`,
+  `a_drop_on_cells_that_hold_something_asks_first`); its wording is from
+  Excel's box, which COM cannot raise, so it was not checked against a
+  running Excel. Left: a range cut into from two sides, references of
+  several areas, references in conditional formats, validation and charts
+  to cells pasted over, the Insert Options button, and the question's
+  "don't show again".
 - **M** Office Clipboard: the pane of the last 24 items copied in zcel,
   pasted from it, Paste All, Clear All. After F2's task panes. Done when
   copying several ranges and pasting each from the pane gives the cells

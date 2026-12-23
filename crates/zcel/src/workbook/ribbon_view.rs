@@ -1141,6 +1141,11 @@ impl Workbook {
         facts
     }
 
+    #[cfg(test)]
+    pub(super) fn ribbon_facts_for_tests(&self) -> Facts {
+        self.ribbon_facts()
+    }
+
     /// What a frame with `facts` shows.
     fn ribbon_frame_of(&self, facts: Facts, window: &Window, cx: &App) -> Frame {
         let tabs: Vec<&'static Tab> = content::tabs_for(&facts).collect();

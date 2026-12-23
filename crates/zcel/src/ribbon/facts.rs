@@ -78,6 +78,8 @@ pub struct Facts {
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
+    /// The names Use in Formula lists.
+    pub names: Vec<SharedString>,
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -291,6 +293,7 @@ impl Facts {
             comments_open: false,
             watch_open: false,
             modal: false,
+            names: state.names_to_use().into_iter().map(Into::into).collect(),
         }
     }
 

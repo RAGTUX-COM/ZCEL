@@ -77,9 +77,11 @@ impl PlainCell {
 
 /// What decides the shading of selected cells, worked out once for all
 /// the cells of a frame.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Shading {
     pub selection: CellRange,
+    /// The other areas selected, when several are.
+    pub others: Vec<CellRange>,
     /// The selection is one cell, merged or not.
     pub single: bool,
     pub active: CellRef,
@@ -89,13 +91,13 @@ pub(super) struct Shading {
 impl Shading {
     /// See [`shade_insets`].
     pub(super) fn insets(&self, cell: CellRange) -> Option<[f32; 4]> {
-        shade_insets(
-            self.selection,
-            self.single,
-            self.active,
-            cell,
-            self.hairline,
-        )
+        // With several areas selected every cell of each is shaded but
+        // the active one, an area of one cell too.
+        let single = self.single && self.others.is_empty();
+        let areas = std::iter::once(&self.selection).chain(&self.others);
+        areas
+            .filter_map(|area| shade_insets(*area, single, self.active, cell, self.hairline))
+            .next()
     }
 }
 
@@ -130,8 +132,12 @@ pub(super) fn shade_insets(
 impl Workbook {
     /// What decides which cells the frame being drawn shades as selected.
     pub(super) fn shading(&self) -> Shading {
+        let selection = self.state.selection();
+        let mut others = self.state.areas();
+        others.retain(|a| *a != selection);
         Shading {
-            selection: self.state.selection(),
+            selection,
+            others,
             single: self.state.selection_is_cell(),
             active: self.state.active(),
             hairline: styling::hairline(),

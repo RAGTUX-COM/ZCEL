@@ -31,8 +31,13 @@ impl GridState {
             self.error = Some(e.to_string());
             return;
         }
-        let selection = self.selection();
-        if u64::from(selection.rows()) * u64::from(selection.cols()) > MAX_TILED_EDITS {
+        // Every area selected is filled, as in Excel.
+        let areas = self.areas();
+        let cells: u64 = areas
+            .iter()
+            .map(|a| u64::from(a.rows()) * u64::from(a.cols()))
+            .sum();
+        if cells > MAX_TILED_EDITS {
             self.error = Some("The selection is too large to fill at once".to_owned());
             return;
         }
@@ -40,11 +45,16 @@ impl GridState {
             return;
         }
         let (sheet, active) = (self.sheet, self.active);
-        let mut edits = Vec::new();
-        for row in selection.start.row..=selection.end.row {
-            for col in selection.start.col..=selection.end.col {
+        let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+        let each = areas.iter().flat_map(|a| {
+            (a.start.row..=a.end.row)
+                .flat_map(move |row| (a.start.col..=a.end.col).map(move |col| (row, col)))
+        });
+        let mut seen = std::collections::HashSet::new();
+        for (row, col) in each {
+            {
                 let to = CellRef::new(row, col);
-                if self.merge_anchor(to) != to {
+                if self.merge_anchor(to) != to || (areas.len() > 1 && !seen.insert(to)) {
                     continue;
                 }
                 let input = match text.strip_prefix('=') {
@@ -149,6 +159,9 @@ impl GridState {
     /// notes, threaded comments and hyperlinks, as one undoable step.
     pub fn clear_all(&mut self) {
         if self.editor.is_some() || !self.commit() {
+            return;
+        }
+        if self.over_areas(Self::clear_all) {
             return;
         }
         let (sheet, range) = (self.sheet, self.selection());

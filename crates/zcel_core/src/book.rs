@@ -42,6 +42,7 @@ mod cells;
 mod conditional;
 mod consolidate;
 mod copies;
+mod create_names;
 mod custom_views;
 mod data_table_calc;
 mod data_tables;
@@ -102,6 +103,7 @@ pub use cell_styles::{
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
+pub use create_names::{LabelSides, name_from_label};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};

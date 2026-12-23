@@ -3,23 +3,35 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use super::{Addr, Book, Cell, Grid, Note};
 use crate::formula;
 use crate::{
-    CellRange, CellRef, CellStyle, CellValue, Color, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
-    StylePatch,
+    CellRange, CellRef, CellStyle, CellValue, Color, IconLook, MAX_COLS, MAX_ROWS, NumberFormat,
+    SheetId, StylePatch,
 };
 
-/// One column to sort by: its values, or with `color` the cells filled
-/// with that colour first (last when descending).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One column to sort by: its values, or with `color`, `font_color` or
+/// `icon` the cells filled with that colour, written in it or showing
+/// that icon first (last when descending). With `list` its values come
+/// in the order of a custom list.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SortKey {
     pub col: u32,
     pub descending: bool,
     /// Tell `a` from `A`; lower case sorts first, as Excel has it.
     pub case_sensitive: bool,
     pub color: Option<Color>,
+    /// The font colour to sort on; a cell written in the automatic
+    /// colour has none, black or not.
+    pub font_color: Option<Color>,
+    /// The conditional format's icon to sort on.
+    pub icon: Option<IconLook>,
+    /// The custom list whose order the values take: its entries first,
+    /// in its order whatever their case, then every other value as a
+    /// sort without it orders them. Descending is that order reversed.
+    pub list: Option<Arc<[String]>>,
 }
 
 impl SortKey {
@@ -29,6 +41,9 @@ impl SortKey {
             descending: false,
             case_sensitive: false,
             color: None,
+            font_color: None,
+            icon: None,
+            list: None,
         }
     }
 
@@ -38,6 +53,9 @@ impl SortKey {
             descending: true,
             case_sensitive: false,
             color: None,
+            font_color: None,
+            icon: None,
+            list: None,
         }
     }
 
@@ -50,6 +68,29 @@ impl SortKey {
     pub const fn by_color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
+    }
+
+    /// Sort on the cells' font colour rather than their values.
+    pub const fn by_font_color(mut self, color: Color) -> Self {
+        self.font_color = Some(color);
+        self
+    }
+
+    /// Sort on the icon a conditional format shows in the cells.
+    pub const fn by_icon(mut self, icon: IconLook) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Sort the values in a custom list's order.
+    pub fn by_list(mut self, list: &[String]) -> Self {
+        self.list = Some(list.into());
+        self
+    }
+
+    /// Whether the key sorts on how the cells look, not on what they hold.
+    const fn on_look(&self) -> bool {
+        self.color.is_some() || self.font_color.is_some() || self.icon.is_some()
     }
 }
 
@@ -130,6 +171,8 @@ impl SortUndo {
 /// before text (ignoring case), then FALSE, TRUE, then errors (all equal).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum SortValue {
+    /// An entry of the key's custom list, by its place in the list.
+    Listed(usize),
     Number(f64),
     /// The text lower-cased, and as written when case matters.
     Text(String, Option<String>),
@@ -155,16 +198,18 @@ impl SortValue {
 
     fn rank(&self) -> u8 {
         match self {
-            Self::Number(_) => 0,
-            Self::Text(..) => 1,
-            Self::Bool(_) => 2,
-            Self::Error => 3,
+            Self::Listed(_) => 0,
+            Self::Number(_) => 1,
+            Self::Text(..) => 2,
+            Self::Bool(_) => 3,
+            Self::Error => 4,
         }
     }
 
     /// Excel's ascending order.
     pub(super) fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
+            (Self::Listed(a), Self::Listed(b)) => a.cmp(b),
             (Self::Number(a), Self::Number(b)) => a.total_cmp(b),
             (Self::Text(a, ra), Self::Text(b, rb)) => a.cmp(b).then_with(|| match (ra, rb) {
                 // Same letters: lower case first, so `a` before `A`.
@@ -175,6 +220,20 @@ impl SortValue {
             _ => self.rank().cmp(&other.rank()),
         }
     }
+}
+
+/// The order a stable sort by `keys` puts rows (or columns) in, `keyed`
+/// holding what each key compares for each of them.
+fn sorted_order(keyed: &[Vec<Option<SortValue>>], keys: &[SortKey]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..keyed.len()).collect();
+    order.sort_by(|&a, &b| {
+        keys.iter()
+            .enumerate()
+            .map(|(i, k)| compare(keyed[a][i].as_ref(), keyed[b][i].as_ref(), k.descending))
+            .find(|o| o.is_ne())
+            .unwrap_or(Ordering::Equal)
+    });
+    order
 }
 
 /// How two cells compare when sorting: blanks (`None`) go last in either
@@ -238,6 +297,7 @@ impl Book {
         {
             return Err(SortError::DataTable);
         }
+        let eval = self.conditional_eval(sheet);
         let outlined = grid.outline.has_rows_in(range.start.row..=range.end.row);
         let rows: Vec<u32> = (range.start.row..=range.end.row)
             .filter(|r| !grid.hidden_rows.contains(r) || grid.outline.row_level(*r) > 0)
@@ -258,28 +318,11 @@ impl Book {
             .map(|unit| {
                 let row = rows[unit.key];
                 keys.iter()
-                    .map(|k| {
-                        let at = CellRef::new(row, k.col);
-                        if let Some(color) = k.color {
-                            // The chosen colour ranks first; others after it.
-                            let fill = self.style_at(sheet, at).shown_fill();
-                            let matches = fill.is_some_and(|f| f.to_rgb() == color.to_rgb());
-                            return Some(SortValue::Number(if matches { 0. } else { 1. }));
-                        }
-                        let cell = grid.cells.get(&at);
-                        cell.map(|c| SortValue::of_case(c.value(), k.case_sensitive))
-                    })
+                    .map(|k| self.sort_value(grid, &eval, CellRef::new(row, k.col), k))
                     .collect()
             })
             .collect();
-        let mut order: Vec<usize> = (0..units.len()).collect();
-        order.sort_by(|&a, &b| {
-            keys.iter()
-                .enumerate()
-                .map(|(i, k)| compare(keyed[a][i].as_ref(), keyed[b][i].as_ref(), k.descending))
-                .find(|o| o.is_ne())
-                .unwrap_or(Ordering::Equal)
-        });
+        let order = sorted_order(&keyed, keys);
         // Where each row that moves goes.
         let dest: HashMap<u32, u32> = order
             .iter()
@@ -289,6 +332,78 @@ impl Book {
             .map(|(to, from)| (rows[from], rows[to]))
             .collect();
         Ok(self.move_rows(sheet, range, keys, &dest, outlined, true))
+    }
+
+    /// The columns of `range` in the order a sort from left to right
+    /// puts them, a `keys` entry's `col` naming the row it sorts by:
+    /// entry `i` is the column whose cells go to the `i`th column of the
+    /// range. Columns that compare equal keep their order, and hidden
+    /// columns stay where they are. The caller moves the cells.
+    pub fn sorted_columns(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        keys: &[SortKey],
+    ) -> Result<Vec<u32>, SortError> {
+        if keys.is_empty() {
+            return Err(SortError::NoKeys);
+        }
+        if keys.iter().any(|k| !range.contains_row(k.col)) {
+            return Err(SortError::KeyOutsideRange);
+        }
+        let grid = self.grid(sheet).ok_or(SortError::NoSuchSheet)?;
+        if self.merges_in(sheet, range).next().is_some() {
+            return Err(SortError::MergedCells);
+        }
+        let eval = self.conditional_eval(sheet);
+        let cols: Vec<u32> = (range.start.col..=range.end.col)
+            .filter(|c| !grid.hidden_cols.contains(c))
+            .collect();
+        let keyed: Vec<Vec<Option<SortValue>>> = cols
+            .iter()
+            .map(|&col| {
+                keys.iter()
+                    .map(|k| self.sort_value(grid, &eval, CellRef::new(k.col, col), k))
+                    .collect()
+            })
+            .collect();
+        let mut sorted = sorted_order(&keyed, keys).into_iter();
+        Ok((range.start.col..=range.end.col)
+            .map(|col| match grid.hidden_cols.contains(&col) {
+                true => col,
+                false => sorted.next().map_or(col, |i| cols[i]),
+            })
+            .collect())
+    }
+
+    /// What `key` compares for the cell at `at`; `None` is a blank, which
+    /// a sort on values puts last.
+    fn sort_value(
+        &self,
+        grid: &Grid,
+        eval: &super::ConditionalEval,
+        at: CellRef,
+        key: &SortKey,
+    ) -> Option<SortValue> {
+        if key.on_look() {
+            // The chosen colour or icon ranks first; the others after it.
+            let same = |a: Option<Color>, b: Color| a.is_some_and(|a| a.to_rgb() == b.to_rgb());
+            let style = self.style_at(eval.sheet, at);
+            let matches = match (key.color, key.font_color, key.icon) {
+                (Some(fill), ..) => same(style.shown_fill(), fill),
+                (None, Some(font), _) => same(style.font_color, font),
+                (None, None, icon) => self.conditional_look(eval, at).and_then(|l| l.icon) == icon,
+            };
+            return Some(SortValue::Number(if matches { 0. } else { 1. }));
+        }
+        let value = grid.cells.get(&at)?.value();
+        if let (Some(list), CellValue::Text(text)) = (&key.list, value) {
+            let text = text.to_lowercase();
+            if let Some(place) = list.iter().position(|entry| entry.to_lowercase() == text) {
+                return Some(SortValue::Listed(place));
+            }
+        }
+        Some(SortValue::of_case(value, key.case_sensitive))
     }
 
     /// Moves the cells of `range` in each row of `dest` to the row it

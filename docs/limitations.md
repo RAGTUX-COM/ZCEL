@@ -364,6 +364,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
+- **Several areas selected.** Insert Chart draws one area and says so
+  for several, where Excel draws a series from each. AutoSum, notes,
+  error checking's menu, the sparkline commands, Clear Outline and Auto
+  Outline work on the area with the active cell alone. A copy of
+  several areas is pasted once at the selection's first cell, not
+  repeated over a larger selection. Undo puts back the cells of every
+  area but leaves only the last area selected. While a formula is
+  typed, Ctrl+click points at a cell as a plain click does and does not
+  add a comma and a second reference. Go To and the Name Box select
+  one area: a name or reference of several (`A1,C3`) is not gone to.
+  F8 (Extend Selection) is not there. A selection of several areas is
+  not written to the file: a saved sheet reopens with the last area
+  selected.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is
@@ -379,9 +392,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
-- **Cut and paste.** Formulas pointing at cells a paste overwrites are left
-  as they are (Excel makes them `#REF!`). Dragging cells to move them does
-  not ask before overwriting.
+- **Cut and paste.** A cut pasted over other cells changes the references
+  to them as Excel does for the cases in
+  `crates/zcel_core/tests/oracle/cut-over.txt` (`#REF!` for a reference
+  wholly pasted over, a range cut into from its end made shorter, a range
+  whose end rows or columns were cut following them); a range cut into
+  from two sides at once, and references of several areas joined by a
+  space or a comma, were not asked of Excel. References in conditional
+  formats, data validation and charts to cells pasted over are left as
+  they are. The question before dragged cells replace others is zcel's own
+  box with Excel's words, OK and Cancel; Excel's "don't show again" has no
+  counterpart, and the fill handle and a paste do not ask, as in Excel.
 - **Rich text.** While a cell is edited its runs are drawn in the cell,
   a line per line break rather than wrapped; the formula bar shows the
   text plain, as Excel's does. Bold and the other toggles switch the
@@ -485,9 +506,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   unmerges it. Custom table styles cannot be edited.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
-  cells are left unformatted (Excel takes the format of the cells above or
-  to the left), and formatting past the last value or note in the moving
-  lanes stays where it is. Deleting a table's totals row, or all of its
+  cells take the format of the cell above them or to their left without
+  its borders, as Excel's do (`tests/oracle/insert-formats.txt`); Excel's
+  Insert Options button (Format Same As Below or Right, Clear Formatting)
+  is not offered, conditional formats and data validation are not spread
+  into them, and Insert Sheet Rows and Columns keep their own rule.
+  Formatting past the last value or note in the moving lanes stays where
+  it is. Deleting a table's totals row, or all of its
   data rows, by Delete Cells is refused, and structured references to
   table columns deleted that way are not rewritten to `#REF!`. An editable
   range all of whose cells are deleted is dropped.
@@ -542,9 +567,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rows. The search looks for the words in zcel's own names and
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
-- **Go To Special.** Of several areas found one is selected: the one
-  with the active cell, or the first. Objects, Precedents and Dependents
-  are disabled. Last cell does not count cells that are only formatted.
+- **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
 - **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
@@ -656,11 +679,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel 16.0.20625; they are drawn inside the window and are not
   resizable. A control Excel has and zcel lacks is drawn disabled. By
   dialog:
-  - *Sort.* Sort On offers Cell Values and Cell Color; Font Color,
-    Conditional Formatting Icon and Custom List are disabled, as is
-    sorting left to right. A level set to Cell Color with No Cell Color
-    is left out of the sort. Columns are listed as "Name (A)" where
-    Excel shows "Name". The selected level follows the last level
+  - *Sort.* The orders are Excel's for the cases in
+    `crates/zcel_core/tests/oracle/sort-keys.txt`. In place of Excel's
+    "Custom List…", which opens Custom Lists, the Order box lists every
+    custom list, forwards and backwards; a list is made in File >
+    Options. A level set to Cell Color with No Cell Color, Font Color
+    with Automatic or an icon with No Cell Icon is left out of the sort.
+    Cell Color and Font Color go by the cells' own formats, not by what
+    a conditional format paints. An icon is named by its place in its
+    set ("Icon 1 of 3", the lowest values' first) where Excel shows the
+    picture alone. Sorting left to right moves each column as a copy and
+    paste would, so it is refused on a protected sheet, in a table and
+    over merged cells, and column widths stay; hidden columns stay where
+    they are, which was not asked of Excel. Columns are listed as
+    "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
   - *Data Validation.* The messages are typed on one line in a tall
     box. "Apply these changes to all other cells with the same
@@ -674,6 +706,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
+  - *Create from Selection, Define Name, Use in Formula.* A name
+    that is there already is defined anew without the question Excel
+    asks first. A label that makes a name with `\` or `?` in it
+    (`a\b`), which Excel allows, makes none, and zcel says
+    how many were left out. Paste Names (F3) and Apply Names are not
+    there. The sides ticked when the dialog opens are those Excel's
+    object model picks for the selection, which were not compared with
+    the dialog itself.
   - *Name Manager.* The list has no Value column and no Filter; a
     name's comment is shown and not edited; what a name refers to is
     changed in Edit Name, not in the box under the list.

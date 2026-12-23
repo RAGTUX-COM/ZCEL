@@ -92,7 +92,7 @@ impl Workbook {
         self.apply(cx, |s| found = s.select_special(what));
         match found {
             Ok(Some(more)) => self.notice = Some(Notice::info(more)),
-            Ok(None) => {}
+            Ok(None) => self.notice = None,
             Err(e) => self.notice = Some(Notice::error(e)),
         }
         cx.notify();
@@ -277,7 +277,7 @@ mod tests {
         vcx.simulate_keystrokes("alt-f enter");
         vcx.run_until_parked();
         assert_eq!(selected(vcx), ("B3:B4".into(), None));
-        // Several areas: the first is selected and the rest told of.
+        // Several areas found are all selected.
         vcx.dispatch_action(SelectSpecial {
             what: SpecialCells::Constants(SpecialValues::ALL),
         });
@@ -295,6 +295,8 @@ mod tests {
         vcx.run_until_parked();
         let (at, notice) = selected(vcx);
         assert_eq!(at, "B2");
-        assert!(notice.unwrap().contains("2 cells in 2 areas"));
+        assert_eq!(notice, None, "what was said of the search before is gone");
+        let areas = wb.read_with(vcx, |wb, _| wb.state.areas());
+        assert_eq!(areas.len(), 2, "both areas found are selected");
     }
 }
