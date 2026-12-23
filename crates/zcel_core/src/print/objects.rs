@@ -186,6 +186,56 @@ fn marks_to_items(
     }
 }
 
+/// Adds a chart sheet's chart to its page, filling `page`, the part of
+/// the paper within the margins, as Excel prints one.
+pub(super) fn chart_sheet(
+    book: &Book,
+    sheet: SheetId,
+    page: Rect,
+    measure: &dyn Measure,
+    items: &mut Vec<Item>,
+) {
+    if let Some(DrawingKind::Chart(chart)) = book.sheet_chart(sheet).map(|d| &d.kind) {
+        chart_items(
+            book,
+            sheet,
+            chart,
+            page,
+            POINTS_PER_PIXEL,
+            page,
+            measure,
+            items,
+        );
+    }
+}
+
+/// Adds `chart` laid out in `rect`, `k` points to the pixel, cut off at
+/// `clip`.
+#[allow(clippy::too_many_arguments)]
+fn chart_items(
+    book: &Book,
+    sheet: SheetId,
+    chart: &chart::Chart,
+    rect: Rect,
+    k: f32,
+    clip: Rect,
+    measure: &dyn Measure,
+    items: &mut Vec<Item>,
+) {
+    let data = book.chart_data(sheet, chart);
+    let text = |text: &str, size: f32, bold: bool| {
+        let font = Font {
+            family: CHART_FONT.to_owned(),
+            size: size * POINTS_PER_PIXEL,
+            bold,
+            italic: false,
+        };
+        measure.width(text, &font) / POINTS_PER_PIXEL
+    };
+    let marks = chart::layout(chart, &data, (rect.w / k, rect.h / k), &text);
+    marks_to_items(&marks, (rect.x, rect.y), k, clip, measure, items);
+}
+
 /// Adds the sheet's sparklines and drawings to a page whose regions are
 /// laid out.
 pub(super) fn objects(
@@ -267,18 +317,7 @@ pub(super) fn objects(
                     clip: region.clip,
                 }),
                 DrawingKind::Chart(c) => {
-                    let data = book.chart_data(sheet, c);
-                    let text = |text: &str, size: f32, bold: bool| {
-                        let font = Font {
-                            family: CHART_FONT.to_owned(),
-                            size: size * POINTS_PER_PIXEL,
-                            bold,
-                            italic: false,
-                        };
-                        measure.width(text, &font) / POINTS_PER_PIXEL
-                    };
-                    let marks = chart::layout(c, &data, (rect.w / k, rect.h / k), &text);
-                    marks_to_items(&marks, (rect.x, rect.y), k, region.clip, measure, items);
+                    chart_items(book, sheet, c, rect, k, region.clip, measure, items);
                 }
                 DrawingKind::Other(_) => {}
             }
@@ -425,6 +464,7 @@ mod tests {
                 }],
                 vary_colors: false,
                 secondary: false,
+                lines: Default::default(),
             }],
             ..Chart::default()
         };

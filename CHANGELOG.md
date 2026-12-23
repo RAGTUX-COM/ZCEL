@@ -70,6 +70,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
+  chart title, a data table, gridlines, the legend, drop lines, high-low
+  lines and up/down bars are shown, hidden and drawn from it, and written
+  as Excel writes them. Switch Row/Column turns the selected chart's rows
+  into its series and back, and Move Chart puts it on a chart sheet of its
+  own or on another worksheet.
+- Radar, bubble, stock (high-low-close, with opening prices, with
+  volume) and contour charts, drawn where a file has them and made from
+  Insert > Charts and Insert Chart in the style Excel gives them. Edit
+  Chart sets the sizes of a bubble chart's series.
+- Charts: stacked and 100% stacked columns, bars, lines and areas, lines
+  with markers, doughnuts, scatter charts with straight and smooth lines,
+  and combinations of columns, lines and areas with a secondary axis,
+  from the menus of Insert > Charts, Insert Chart and Change Chart Type,
+  whose Combo page gives each series a type and an axis. Each has the
+  Chart Styles gallery Excel gives it.
+- Chart sheets: a sheet that is one chart is shown, as large as the
+  window has room for, and its chart edited, restyled, printed and saved
+  as an embedded one is. F11 makes one of the selection.
 - Several areas selected at once: Ctrl+click and Ctrl+drag on cells and
   on row and column headers add an area, Ctrl+click or Ctrl+drag over
   selected cells takes them out, and Shift+F8 (Add or Remove Selection)
@@ -932,6 +951,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A chart title that Excel shows as "Chart Title", before anything is
+  typed in it, is shown so, and text typed in a title of a chart in a
+  style keeps the title's look.
+- A scatter chart's horizontal axis covers its x values. It was scaled
+  as if they were 1, 2, 3 and so on unless the chart had a trendline or
+  error bars, which put larger ones outside the plot.
 - Subtotal on long lists: 20,000 rows in 2,000 groups took 19 seconds
   and now take less than a tenth of one. Undo, Replace current
   subtotals and Remove All are faster too.

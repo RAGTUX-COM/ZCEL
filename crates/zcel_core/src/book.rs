@@ -39,6 +39,7 @@ mod calc;
 mod cell_style_presets;
 mod cell_styles;
 mod cells;
+mod chart_sheets;
 mod conditional;
 mod consolidate;
 mod copies;
@@ -100,6 +101,7 @@ pub use calc::CalcSettings;
 pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
+pub use chart_sheets::CHART_SHEET_SIZE;
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
@@ -505,6 +507,8 @@ struct Grid {
 struct SheetData {
     id: SheetId,
     name: String,
+    /// The sheet is one chart, without cells (see `chart_sheets.rs`).
+    chart_sheet: bool,
     grid: Grid,
     visibility: SheetVisibility,
     /// The `sheetId` the file this sheet was loaded from gave it, so a
@@ -737,6 +741,7 @@ impl Book {
             sheets: vec![SheetData {
                 id: SheetId(0),
                 name: "Sheet1".to_owned(),
+                chart_sheet: false,
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,
@@ -849,6 +854,7 @@ impl Book {
             SheetData {
                 id,
                 name,
+                chart_sheet: false,
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,

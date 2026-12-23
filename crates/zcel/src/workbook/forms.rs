@@ -11,8 +11,9 @@ use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, create_names, custom_lists, custom_views, dialog,
-    error_checking, function_dialogs, series_dialog, special_dialog, what_if, zoom_dialog,
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, chart_design, create_names, custom_lists,
+    custom_views, dialog, error_checking, function_dialogs, series_dialog, special_dialog, what_if,
+    zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -28,6 +29,7 @@ pub(super) enum Form {
     DataTable(what_if::DataTableDialog),
     Evaluate(Box<zcel_core::FormulaSteps>),
     Error(error_checking::ErrorDialog),
+    MoveChart(chart_design::MoveChartDialog),
     Zoom(zoom_dialog::ZoomDialog),
     CustomViews(custom_views::CustomViewsDialog),
     AddView(custom_views::AddViewDialog),
@@ -62,6 +64,7 @@ impl FormsUi {
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
         match self.dialog.as_mut()? {
             Form::Series(d) => d.buffer(),
+            Form::MoveChart(d) => d.buffer(),
             Form::CustomLists(d) => d.buffer(),
             Form::InsertFunction(d) => d.buffer(),
             Form::Arguments(d) => d.buffer(),
@@ -81,6 +84,7 @@ impl FormsUi {
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
         match self.dialog.as_ref()? {
             Form::Series(d) => d.buffer_ref(),
+            Form::MoveChart(d) => d.buffer_ref(),
             Form::CustomLists(d) => d.buffer_ref(),
             Form::InsertFunction(d) => d.buffer_ref(),
             Form::Arguments(d) => d.buffer_ref(),
@@ -217,6 +221,7 @@ impl Workbook {
             Form::DataTable(d) => self.data_table_panel(d, window, cx),
             Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
             Form::Error(d) => self.error_panel(d, window, cx),
+            Form::MoveChart(d) => self.move_chart_panel(d, window, cx),
             Form::Zoom(d) => self.zoom_panel(d, window, cx),
             Form::CustomViews(d) => self.custom_views_panel(d, window, cx),
             Form::AddView(d) => self.add_view_panel(d, window, cx),
