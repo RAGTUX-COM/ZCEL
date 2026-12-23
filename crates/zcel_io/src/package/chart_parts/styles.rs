@@ -3,11 +3,12 @@
 //! gives every element of the chart part, as Excel writes them.
 //!
 //! What each style writes was asked of Excel 365 for Windows: it made
-//! `chart-styles.xlsx` (`tools/oracle/windows/make-chart-styles.ps1`), a
-//! chart of each kind zcel makes in each style of its gallery, picked from
-//! the gallery, and zcel builds that file in. Restyling a part takes from the
-//! chart of the same kind and style, as Excel does when a style is
-//! picked: the chart space's fill, line and text, the title's, the plot
+//! `chart-styles.xlsx` and `chart-kinds.xlsx`
+//! (`tools/oracle/windows/make-chart-styles.ps1` and
+//! `make-chart-kinds.ps1`), a chart of each kind zcel makes in each style
+//! of its gallery, picked from the gallery, and zcel builds those files
+//! in. Restyling a part takes from the chart of the same kind and style,
+//! as Excel does when a style is picked: the chart space's fill, line and text, the title's, the plot
 //! area's fill, the plots' labels, gaps and drop lines, each series'
 //! shape, markers, labels (and a pie's slices), each axis' line, text,
 //! ticks and gridlines and whether it shows, and the legend. Series take
@@ -23,8 +24,8 @@ use std::io::{Cursor, Read};
 use std::sync::OnceLock;
 
 use zcel_core::chart::palette::Tone;
-use zcel_core::chart::styles::gallery_start;
-use zcel_core::chart::{Chart, ChartType};
+use zcel_core::chart::styles::Gallery;
+use zcel_core::chart::{Chart, PlotKind};
 
 use super::super::{Child, Doc, Rels, children, local, rels_part, split_element};
 use super::{child, declared, namespaces, rebuilt};
@@ -34,21 +35,46 @@ pub(crate) const STYLE_REL: &str =
     "http://schemas.microsoft.com/office/2011/relationships/chartStyle";
 pub(crate) const STYLE_TYPE: &str = "application/vnd.ms-office.chartstyle+xml";
 
-/// Excel's charts in each style, from `make-chart-styles.ps1`.
-static EXCELS: &[u8] = include_bytes!("chart-styles.xlsx");
+/// Excel's charts of the plain kinds in each style, from
+/// `make-chart-styles.ps1`, and of the others, from
+/// `make-chart-kinds.ps1`.
+static PLAIN: &[u8] = include_bytes!("chart-styles.xlsx");
+static OTHERS: &[u8] = include_bytes!("chart-kinds.xlsx");
 
-/// A chart Excel made in a style: the first style of its kind's gallery,
-/// the style's number, its chart part and its style part.
+/// A chart Excel made in a style: its gallery, the style's number, its
+/// chart part and its style part.
 struct Template {
-    first: u32,
+    gallery: Gallery,
     id: u32,
+    /// The kinds of its plots, by their elements' names.
+    plots: Vec<String>,
     chart: Doc,
     style: String,
 }
 
-fn templates() -> &'static [Template] {
-    static TEMPLATES: OnceLock<Vec<Template>> = OnceLock::new();
-    TEMPLATES.get_or_init(|| read_templates(EXCELS).unwrap_or_default())
+/// The charts of one of the files, read when first wanted.
+fn templates(plain: bool) -> &'static [Template] {
+    static OF_PLAIN: OnceLock<Vec<Template>> = OnceLock::new();
+    static OF_OTHERS: OnceLock<Vec<Template>> = OnceLock::new();
+    let (cell, bytes) = if plain {
+        (&OF_PLAIN, PLAIN)
+    } else {
+        (&OF_OTHERS, OTHERS)
+    };
+    cell.get_or_init(|| read_templates(bytes).unwrap_or_default())
+}
+
+/// Whether the charts of `gallery` are in the file of the plain kinds.
+fn is_plain(gallery: Gallery) -> bool {
+    matches!(
+        gallery,
+        Gallery::Column
+            | Gallery::Bar
+            | Gallery::Line
+            | Gallery::Pie
+            | Gallery::Scatter
+            | Gallery::Area
+    )
 }
 
 fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
@@ -64,24 +90,51 @@ fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
         let Some(xml) = text(&name) else {
             break;
         };
-        let rels = Rels::parse(&text(&rels_part(&name))?)?;
+        // Excel gives a surface chart no style part.
+        let Some(rels) = text(&rels_part(&name)) else {
+            continue;
+        };
+        let rels = Rels::parse(&rels)?;
         let rel = rels.all().into_iter().find(|r| r.kind == STYLE_REL)?;
         let style = text(&rel.part("xl/charts"))?;
         let chart = crate::charts::read(&xml, zcel_core::chart::OFFICE_ACCENTS)?;
-        let kind = ChartType::of(&chart.plots.first()?.kind)?;
+        let doc = Doc::parse(&xml)?;
+        let Some(gallery) = Gallery::of(&chart) else {
+            continue;
+        };
+        let plots = find(&doc.children, "chart")
+            .and_then(|c| find(&children(&c.xml), "plotArea").map(|a| children(&a.xml)))?
+            .iter()
+            .map(|k| local(&k.name).to_owned())
+            .filter(|name| name.ends_with("Chart"))
+            .collect();
         out.push(Template {
-            first: gallery_start(kind),
+            gallery,
             id: style_id(&style)?,
-            chart: Doc::parse(&xml)?,
+            plots,
+            chart: doc,
             style,
         });
     }
     Some(out)
 }
 
+/// Excel's chart of `chart`'s gallery in style `id`; of a combination,
+/// the one with the most of its kinds of plot.
 fn template(chart: &Chart, id: u32) -> Option<&'static Template> {
-    let first = chart.first_style()?;
-    templates().iter().find(|t| t.first == first && t.id == id)
+    let gallery = Gallery::of(chart)?;
+    let has = |name: &str| {
+        chart.plots.iter().any(|p| match &p.kind {
+            PlotKind::Area { .. } => name == "areaChart",
+            PlotKind::Bar { .. } => name == "barChart",
+            PlotKind::Line { .. } => name == "lineChart",
+            _ => false,
+        })
+    };
+    templates(is_plain(gallery))
+        .iter()
+        .filter(|t| t.gallery == gallery && t.id == id)
+        .max_by_key(|t| t.plots.iter().filter(|name| has(name)).count())
 }
 
 /// The number a style part (`cs:chartStyle`) gives its style.
@@ -91,8 +144,9 @@ pub(crate) fn style_id(xml: &str) -> Option<u32> {
 
 /// Excel's style part for style `id`, as it writes it.
 pub(crate) fn style_part(id: u32) -> Option<&'static str> {
-    templates()
-        .iter()
+    [true, false]
+        .into_iter()
+        .flat_map(templates)
         .find(|t| t.id == id)
         .map(|t| t.style.as_str())
 }
@@ -277,7 +331,8 @@ fn put(kids: &mut Vec<Child>, names: &[&str], from: &[Child], order: &[&str], de
 /// them only when the style is given ([`restyle`]'s `whole`), else
 /// formatted as the style's where the part and the style both have them
 /// and otherwise left as the part has them.
-const SHOWN: [&str; 5] = [
+const SHOWN: [&str; 6] = [
+    "holeSize",
     "dLbls",
     "delete",
     "majorGridlines",
@@ -299,7 +354,9 @@ fn put_look(
         // Labels shown stay, in the style's look.
         if !whole && *name == "dLbls" {
             match (position(kids, name), find(from, name)) {
-                (Some(i), Some(theirs)) => {
+                (Some(i), Some(theirs))
+                    if !(shows_nothing(&kids[i].xml) && shows_nothing(&theirs.xml)) =>
+                {
                     let mut parts = children(&kids[i].xml);
                     put(
                         &mut parts,
@@ -313,7 +370,7 @@ fn put_look(
                     }
                 }
                 // Labels that show nothing, as Excel writes on a plot.
-                (None, Some(theirs)) if shows_nothing(&theirs.xml) => {
+                (_, Some(theirs)) if shows_nothing(&theirs.xml) => {
                     put(kids, &[name], from, order, decls);
                 }
                 _ => {}
@@ -321,7 +378,7 @@ fn put_look(
             continue;
         }
         let shown = SHOWN.contains(name);
-        let keep = name == &"delete" || name == &"legendPos";
+        let keep = matches!(*name, "delete" | "legendPos" | "holeSize");
         if !whole && shown && (keep || position(kids, name).is_none() || find(from, name).is_none())
         {
             continue;
@@ -425,6 +482,13 @@ fn restyle_title(title: &str, from: &[Child], decls: &str) -> Option<String> {
     rebuilt(title, &kids)
 }
 
+/// Whether a series' `marker` marks its points.
+fn marks(marker: &str) -> bool {
+    find(&children(marker), "symbol")
+        .and_then(|s| val_of(&s.xml))
+        .is_some_and(|symbol| symbol != "none")
+}
+
 /// A series of index `index` given the look of `from`, Excel's series of
 /// index `from_index` in the style, in the colours `chart` gives it.
 fn restyle_series(
@@ -470,6 +534,15 @@ fn restyle_series(
             }
         }
     }
+    // Points a style picked marks or does not are; one kept follows what
+    // the chart has.
+    if !whole
+        && let (Some(own), Some(theirs)) = (find(&kids, "marker"), find(&look, "marker"))
+        && marks(&own.xml) != marks(&theirs.xml)
+    {
+        look.retain(|k| local(&k.name) != "marker");
+        look.push(own.clone());
+    }
     let names: &[&str] = if pie {
         &["spPr", "explosion", "dPt", "dLbls"]
     } else {
@@ -513,7 +586,7 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
     let pie = chart
         .plots
         .first()
-        .is_some_and(|p| matches!(p.kind, zcel_core::chart::PlotKind::Pie { .. }));
+        .is_some_and(|p| matches!(p.kind, PlotKind::Pie { .. }));
     for plot in area
         .iter_mut()
         .filter(|k| local(&k.name).ends_with("Chart"))
@@ -535,6 +608,7 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
                 "overlap",
                 "marker",
                 "smooth",
+                "holeSize",
             ],
             &their_plot,
             PLOT,
@@ -547,16 +621,30 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
             .map(|k| children(&k.xml))
             .collect();
         if !their_series.is_empty() {
-            for part in parts.iter_mut().filter(|k| local(&k.name) == "ser") {
+            for (place, part) in parts
+                .iter_mut()
+                .filter(|k| local(&k.name) == "ser")
+                .enumerate()
+            {
                 let index: u32 = find(&children(&part.xml), "idx")
                     .and_then(|k| val_of(&k.xml))
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(0);
-                let from = (index as usize) % their_series.len();
+                // By its colour, or in a combination, whose plots have
+                // series further on, by its place in the plot.
+                let from = if template.plots.len() > 1 {
+                    place
+                } else {
+                    index as usize
+                } % their_series.len();
+                let from_index = find(&their_series[from], "idx")
+                    .and_then(|k| val_of(&k.xml))
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(from as u32);
                 part.xml = restyle_series(
                     &part.xml,
                     &their_series[from],
-                    from as u32,
+                    from_index,
                     chart,
                     pie,
                     decls,
@@ -566,7 +654,8 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
         }
         plot.xml = rebuilt(&plot.xml, &parts)?;
     }
-    // Each axis as Excel's on the same side.
+    // Each axis as Excel's on the same side: the first there as its first,
+    // the secondary one as its second, which is not shown.
     let side = |axis: &Child| {
         let pos = find(&children(&axis.xml), "axPos").and_then(|p| val_of(&p.xml));
         (local(&axis.name).to_owned(), pos)
@@ -575,8 +664,12 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
         .iter()
         .filter(|k| local(&k.name).ends_with("Ax"))
         .collect();
+    let mut seen: Vec<(String, Option<String>)> = Vec::new();
     for axis in area.iter_mut().filter(|k| local(&k.name).ends_with("Ax")) {
-        let Some(theirs) = their_axes.iter().find(|t| side(t) == side(axis)) else {
+        let place = side(axis);
+        let nth = seen.iter().filter(|s| **s == place).count();
+        seen.push(place.clone());
+        let Some(theirs) = their_axes.iter().filter(|t| side(t) == place).nth(nth) else {
             continue;
         };
         let mut parts = children(&axis.xml);
@@ -637,15 +730,19 @@ mod tests {
 
     #[test]
     fn excels_charts_give_each_gallery_its_styles() {
-        let mut have: Vec<(u32, u32)> = templates().iter().map(|t| (t.first, t.id)).collect();
-        have.sort_unstable();
         let mut want = Vec::new();
-        for kind in ChartType::ALL {
-            let gallery = zcel_core::chart::styles::gallery(kind);
-            want.extend(gallery.iter().map(|id| (gallery[0], *id)));
+        for gallery in Gallery::ALL {
+            want.extend(gallery.styles().iter().map(|id| (gallery, *id)));
         }
-        want.sort_unstable();
-        assert_eq!(have, want);
+        for (gallery, id) in &want {
+            let made = templates(is_plain(*gallery))
+                .iter()
+                .filter(|t| t.gallery == *gallery && t.id == *id)
+                .count();
+            // A combination is of columns with a line, and with an area.
+            let wanted = if *gallery == Gallery::Combo { 2 } else { 1 };
+            assert_eq!(made, wanted, "{gallery:?} {id}");
+        }
         for (_, id) in want {
             let part = style_part(id).unwrap();
             assert_eq!(style_id(part), Some(id));

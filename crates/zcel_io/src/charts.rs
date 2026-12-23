@@ -660,6 +660,7 @@ fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> 
             .at(&["marker", "symbol"])
             .and_then(|s| s.attr("val"))
             .map(|symbol| symbol != "none"),
+        smooth: node.flag("smooth").unwrap_or(false),
         point_fills: node
             .all("dPt")
             .filter_map(|pt| {

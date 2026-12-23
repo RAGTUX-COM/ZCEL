@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use zcel_core::chart::{Chart, ChartType};
+use zcel_core::chart::{Chart, ChartChoice, ChartType, SeriesForm};
 use zcel_core::{
     Anchor, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows,
     LineEdit, Marker, Picture,
@@ -361,17 +361,47 @@ impl GridState {
         }
     }
 
-    /// Puts a chart of `kind` drawing the selection on the sheet, to the
+    /// Puts a chart of `choice` drawing the selection on the sheet, to the
     /// right of the cells it draws, and selects it. One undoable step.
-    pub fn insert_chart(&mut self, kind: ChartType) -> Result<(), &'static str> {
+    pub fn insert_chart(&mut self, choice: impl Into<ChartChoice>) -> Result<(), &'static str> {
         if !self.commit() {
             return Err("Finish the entry first");
         }
-        let scope = self.chart_scope();
-        let chart = self
-            .book
-            .chart_from_range(self.sheet, scope, kind)
+        let choice = choice.into();
+        let chart = self.chart_of_scope(choice).ok_or_else(|| {
+            match self.chart_of_scope(ChartType::Column) {
+                Some(_) => "A combination needs two series or more",
+                None => "Select the numbers to chart, with their headings if they have them",
+            }
+        })?;
+        self.place_chart(chart);
+        Ok(())
+    }
+
+    /// Puts a combination chart of the selection on the sheet, each series
+    /// in the form and on the axis `forms` gives it, as
+    /// [`Self::insert_chart`] does.
+    pub fn insert_combo_chart(&mut self, forms: &[SeriesForm]) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Err("Finish the entry first");
+        }
+        let mut chart = self
+            .chart_of_scope(ChartType::Column)
             .ok_or("Select the numbers to chart, with their headings if they have them")?;
+        chart.set_series_forms(forms);
+        chart.style = chart.first_style();
+        self.place_chart(chart);
+        Ok(())
+    }
+
+    fn chart_of_scope(&self, choice: impl Into<ChartChoice>) -> Option<Chart> {
+        self.book
+            .chart_from_range(self.sheet, self.chart_scope(), choice)
+    }
+
+    /// Puts `chart`, made of the selection, beside it and selects it.
+    fn place_chart(&mut self, chart: Chart) {
+        let scope = self.chart_scope();
         // Drawn as the first style of its kind draws it, which it is
         // written in.
         let chart = zcel_io::chart_in_its_style(&chart, &self.book, self.sheet);
@@ -399,7 +429,6 @@ impl GridState {
         );
         self.drawing = id;
         self.record_drawings(before);
-        Ok(())
     }
 
     /// The selected drawing's chart, if it is one.

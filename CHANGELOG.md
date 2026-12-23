@@ -68,6 +68,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ## [Unreleased]
 
+### Added
+
+- Charts: stacked and 100% stacked columns, bars, lines and areas, lines
+  with markers, doughnuts, scatter charts with straight and smooth lines,
+  and combinations of columns, lines and areas with a secondary axis,
+  from the menus of Insert > Charts, Insert Chart and Change Chart Type,
+  whose Combo page gives each series a type and an axis. Each has the
+  Chart Styles gallery Excel gives it.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

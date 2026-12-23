@@ -10,7 +10,10 @@
 //! which a save writes afresh, carrying over what the file had that zcel
 //! does not draw; see `Chart::same_plots` and `Chart::set_type`.
 
-use super::{AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source, palette};
+use super::{
+    AxisOptions, Chart, ChartChoice, ChartForm, Grouping, LegendPos, Plot, PlotKind, Series,
+    Source, palette,
+};
 use crate::formula::quote_sheet_name;
 use crate::print::absolute_range;
 use crate::{Book, CellRange, CellRef, CellValue, SheetId};
@@ -51,28 +54,7 @@ impl ChartType {
 
     /// The plot a new chart of this kind has, with Excel's defaults.
     pub fn plot_kind(self) -> PlotKind {
-        match self {
-            Self::Column | Self::Bar => PlotKind::Bar {
-                horizontal: self == Self::Bar,
-                grouping: Grouping::Standard,
-                gap: 2.19,
-            },
-            Self::Line => PlotKind::Line {
-                grouping: Grouping::Standard,
-                markers: false,
-            },
-            Self::Pie => PlotKind::Pie {
-                hole: 0.,
-                first_angle: 0.,
-            },
-            Self::Scatter => PlotKind::Scatter {
-                lines: false,
-                markers: true,
-            },
-            Self::Area => PlotKind::Area {
-                grouping: Grouping::Standard,
-            },
-        }
+        ChartForm::from(self).plot_kind()
     }
 
     /// The kind a plot is, as near as this list comes.
@@ -201,14 +183,9 @@ impl Chart {
         self.plots.iter_mut().flat_map(|p| &mut p.series).nth(n)
     }
 
-    /// Makes the chart a plot of `kind` holding all its series, and a
-    /// second one of that kind for the series on a secondary axis. Formats
-    /// the old kind implied (a scatter's missing lines, markers) go. Data
-    /// labels, trendlines and error bars stay where `kind` can have them,
-    /// as Excel keeps them: a pie has no trendlines, error bars or axes,
-    /// and only a scatter chart has error bars along x. Unlike Excel, which
-    /// moves every series onto the primary axis, a secondary axis stays.
-    /// [`Chart::type_warning`] says what is lost.
+    /// Makes the chart one of `kind`, in the first form of its gallery,
+    /// unless it is one already, in whatever form (see
+    /// [`Chart::set_form`]).
     pub fn set_type(&mut self, kind: ChartType) {
         let one_each = |secondary: bool| {
             self.plots
@@ -227,73 +204,20 @@ impl Chart {
         {
             return;
         }
-        let pie = kind == ChartType::Pie;
-        let flat: Vec<bool> = self
-            .plots
-            .iter()
-            .flat_map(|p| p.series.iter().map(|_| p.secondary))
-            .collect();
-        // The formulas outside the series follow the cells still if every
-        // element holding one stays, in the order it was.
-        let keeps_formulas = !pie && self.lost_by_type(kind).is_empty() && flat.is_sorted();
-        let (mut primary, mut secondary) = (Vec::new(), Vec::new());
-        for plot in self.plots.drain(..) {
-            for mut s in plot.series {
-                s.no_line = kind == ChartType::Scatter;
-                s.markers = (kind == ChartType::Line).then_some(false);
-                s.point_fills.clear();
-                if pie {
-                    s.extras.trendlines = 0;
-                    s.extras.error_bars = 0;
-                }
-                if kind != ChartType::Scatter {
-                    s.extras.x_error_bars = 0;
-                }
-                if plot.secondary && !pie {
-                    secondary.push(s);
-                } else {
-                    primary.push(s);
-                }
-            }
-        }
-        // A chart has its primary axes first.
-        if primary.is_empty() {
-            primary = std::mem::take(&mut secondary);
-        }
-        let plot = |series, secondary| Plot {
-            kind: kind.plot_kind(),
-            series,
-            vary_colors: pie,
-            secondary,
-        };
-        self.plots = vec![plot(primary, false)];
-        if !secondary.is_empty() {
-            self.plots.push(plot(secondary, true));
-        }
-        if !keeps_formulas {
-            self.other_formulas.clear();
-        }
-        if pie && self.legend.is_none() {
-            self.legend = Some(LegendPos::Right);
-        }
-        // A style stays when the new kind's gallery has it, as Excel's
-        // does; else the chart takes the first of that gallery, so that
-        // the part written for it says how it is formatted. A chart
-        // without one stays without.
-        if self.style.is_some() {
-            self.style = self.gallery_style();
-        }
+        self.set_form(kind.into());
     }
 
-    /// What the chart has that a chart of `kind` cannot, and changing to
+    /// What the chart has that a chart of `form` cannot, and changing to
     /// it takes away.
-    pub fn lost_by_type(&self, kind: ChartType) -> Vec<&'static str> {
+    pub fn lost_by_type(&self, form: impl Into<ChartForm>) -> Vec<&'static str> {
+        let form = form.into();
+        let kind = form.chart_type();
         let extras = || self.all_series().map(|s| s.extras);
         let mut lost = Vec::new();
+        if !form.has_trendlines() && extras().any(|e| e.trendlines > 0) {
+            lost.push("trendlines");
+        }
         if kind == ChartType::Pie {
-            if extras().any(|e| e.trendlines > 0) {
-                lost.push("trendlines");
-            }
             if extras().any(|e| e.error_bars > 0 || e.x_error_bars > 0) {
                 lost.push("error bars");
             }
@@ -306,19 +230,25 @@ impl Chart {
         lost
     }
 
-    /// A warning to show before the chart becomes a chart of `kind`, if
+    /// A warning to show before the chart becomes a chart of `form`, if
     /// that takes something away.
-    pub fn type_warning(&self, kind: ChartType) -> Option<String> {
-        let lost = self.lost_by_type(kind);
+    pub fn type_warning(&self, form: impl Into<ChartForm>) -> Option<String> {
+        let form = form.into();
+        let lost = self.lost_by_type(form);
         let (last, rest) = lost.split_last()?;
         let list = if rest.is_empty() {
             (*last).to_owned()
         } else {
             format!("{} or {last}", rest.join(", "))
         };
+        // Named for its form where that is what cannot have them.
+        let name = match form.grouping() {
+            Grouping::Standard => form.chart_type().name(),
+            _ => form.name(),
+        };
         Some(format!(
             "A {} chart cannot have {list}: they are removed on OK.",
-            kind.name().to_lowercase()
+            name.to_lowercase()
         ))
     }
 
@@ -415,6 +345,7 @@ impl Chart {
                 s.no_line,
                 s.line_width,
                 s.markers,
+                s.smooth,
                 points,
             )
         };
@@ -579,6 +510,7 @@ impl Chart {
                 no_line: last.no_line,
                 line_width: last.line_width,
                 markers: last.markers,
+                smooth: last.smooth,
                 ..Series::default()
             },
             None => Series {
@@ -875,7 +807,7 @@ impl Book {
             .sum()
     }
 
-    /// A chart of `kind` drawing the cells of `range` on `sheet`, with its
+    /// A chart of `choice` drawing the cells of `range` on `sheet`, with its
     /// series found as Excel finds them: a first row of text holds the
     /// series' names and a first column of text (or dates) their
     /// categories, a blank top-left cell making both labels; series run
@@ -886,8 +818,16 @@ impl Book {
         &self,
         sheet: SheetId,
         range: CellRange,
-        kind: ChartType,
+        choice: impl Into<ChartChoice>,
     ) -> Option<Chart> {
+        let choice = choice.into();
+        // A combination starts as columns, which its series are then
+        // given forms from.
+        let form = match choice {
+            ChartChoice::Form(form) => form,
+            ChartChoice::Combo(_) => ChartForm::ClusteredColumn,
+        };
+        let kind = form.chart_type();
         let range = if range.is_single() {
             self.current_region(sheet, range.start)
         } else {
@@ -1012,15 +952,16 @@ impl Book {
         let series: Vec<Series> = lines
             .iter()
             .enumerate()
-            .map(|(i, &line)| Series {
-                index: i as u32,
-                name: name_cell(line).map(|c| Source::reading(at(CellRange::single(c)))),
-                categories: categories.map(|r| Source::reading(at(r))),
-                values: Some(Source::reading(at(line_range(line)))),
-                no_line: kind == ChartType::Scatter,
-                // Excel's line chart has no markers.
-                markers: (kind == ChartType::Line).then_some(false),
-                ..Series::default()
+            .map(|(i, &line)| {
+                let mut series = Series {
+                    index: i as u32,
+                    name: name_cell(line).map(|c| Source::reading(at(CellRange::single(c)))),
+                    categories: categories.map(|r| Source::reading(at(r))),
+                    values: Some(Source::reading(at(line_range(line)))),
+                    ..Series::default()
+                };
+                form.dress(&mut series);
+                series
             })
             .collect();
         let several = series.len() > 1;
@@ -1028,9 +969,9 @@ impl Book {
             gridlines: true,
             ..AxisOptions::default()
         };
-        Some(Chart {
+        let mut chart = Chart {
             plots: vec![Plot {
-                kind: kind.plot_kind(),
+                kind: form.plot_kind(),
                 series,
                 vary_colors: kind == ChartType::Pie,
                 secondary: false,
@@ -1047,10 +988,18 @@ impl Book {
             },
             value_axis: gridlines,
             accents: self.chart_accents(),
-            // The first style of its kind's gallery, as Excel's new chart.
-            style: crate::chart::styles::first_style(&kind.plot_kind()),
             ..Chart::default()
-        })
+        };
+        if let ChartChoice::Combo(_) = choice {
+            // It takes two to combine.
+            if !several {
+                return None;
+            }
+            chart.set_choice(choice);
+        }
+        // The style Excel's new chart of the kind has.
+        chart.style = chart.first_style();
+        Some(chart)
     }
 }
 

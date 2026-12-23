@@ -721,11 +721,12 @@ pub(super) fn draw_labels(
     }
 }
 
-/// The labels of a pie's slices; `slices` gives each slice's index and
+/// The labels of the slices of series `n` of a pie; `slices` gives each slice's index and
 /// the angle of its middle, clockwise from the top.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pie_labels(
     chart: &Chart,
+    n: usize,
     d: &SeriesData,
     total: f64,
     (cx, cy): (f32, f32),
@@ -735,7 +736,7 @@ pub(super) fn pie_labels(
     marks: &mut Vec<Mark>,
 ) {
     let plot = &chart.plots[0];
-    let Some(labels) = plot.series.first().and_then(|s| s.detail.labels.as_ref()) else {
+    let Some(labels) = plot.series.get(n).and_then(|s| s.detail.labels.as_ref()) else {
         return;
     };
     let position = label_position(&plot.kind, labels.position);

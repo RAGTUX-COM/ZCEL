@@ -14,10 +14,7 @@ use crate::state::PivotDesign;
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
-pub use super::charts::{
-    EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
-    InsertScatterChart,
-};
+pub use super::charts::EditChart;
 pub use super::clipboard::PasteSpecialDialog;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
@@ -30,7 +27,9 @@ pub use super::evaluate::EvaluateFormula;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
 pub use super::function_dialogs::InsertFunction;
-pub use super::insert_chart::InsertChartDialog;
+pub use super::insert_chart::{
+    InsertChartDialog, InsertChartOn, Page as ChartPage, combo_items, form_items,
+};
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;

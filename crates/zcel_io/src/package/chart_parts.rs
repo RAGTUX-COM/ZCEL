@@ -20,7 +20,7 @@
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
 use zcel_core::chart::{
-    AxisOptions, Chart, ChartType, Grouping, LegendPos, Plot, PlotKind, Series, Source,
+    AxisOptions, Chart, ChartForm, ChartType, Grouping, LegendPos, Plot, PlotKind, Series, Source,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
@@ -296,7 +296,7 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
         out += &format!("<c:{val}>{}</c:{val}>", data.numbers(values));
     }
     if lined {
-        out += r#"<c:smooth val="0"/>"#;
+        out += &format!(r#"<c:smooth val="{}"/>"#, bool_val(series.smooth));
     }
     out + &kept.ext + "</c:ser>"
 }
@@ -377,7 +377,10 @@ fn plot_xml(plot: &Plot, data: &Data<'_>, carried: &Carried) -> Option<String> {
             }
         }
         PlotKind::Scatter { lines, markers } => {
+            let smooth = plot.series.iter().any(|s| s.smooth);
             let style = match (lines, markers) {
+                // Excel's name for smooth lines, marked or not.
+                (true, _) if smooth => "smoothMarker",
                 (true, true) => "lineMarker",
                 (true, false) => "line",
                 (false, _) => "marker",
@@ -453,6 +456,39 @@ fn category_axis(opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
     )
 }
 
+/// Whether the plots on the primary or the secondary axes show each
+/// category as shares of 100%.
+fn percent(chart: &Chart, secondary: bool) -> bool {
+    let of = |p: &Plot| {
+        matches!(
+            p.kind,
+            PlotKind::Bar {
+                grouping: Grouping::PercentStacked,
+                ..
+            } | PlotKind::Line {
+                grouping: Grouping::PercentStacked,
+                ..
+            } | PlotKind::Area {
+                grouping: Grouping::PercentStacked,
+            }
+        )
+    };
+    chart
+        .plots
+        .iter()
+        .any(|p| p.secondary == secondary && of(p))
+}
+
+/// A value axis' number format: its own, or the data's, which for shares
+/// of 100% is a percentage.
+fn value_format(opts: &AxisOptions, percent: bool) -> String {
+    match &opts.format {
+        Some(f) => format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)),
+        None if percent => r#"<c:numFmt formatCode="0%" sourceLinked="1"/>"#.to_owned(),
+        None => r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned(),
+    }
+}
+
 fn value_axis(
     id: u32,
     cross: u32,
@@ -461,10 +497,7 @@ fn value_axis(
     between: bool,
     data: &Data<'_>,
 ) -> String {
-    let format = match &opts.format {
-        Some(f) => format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)),
-        None => r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned(),
-    };
+    let format = value_format(opts, percent(data.chart, id == SECONDARY_VALUE_AXIS));
     let unit = opts
         .major_unit
         .map(|u| format!(r#"<c:majorUnit val="{}"/>"#, num(u)))
@@ -697,13 +730,13 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
         date1904 = bool_val(book.date_system() == DateSystem::From1904),
         deleted = bool_val(chart.auto_title_deleted),
         visible = bool_val(chart.visible_only),
-        // Excel's new area chart takes blank cells as zero, its others
-        // leave gaps.
-        blanks = if chart
-            .plots
-            .first()
-            .is_some_and(|p| matches!(p.kind, PlotKind::Area { .. }))
-        {
+        // Excel's new area and stacked line charts take blank cells as
+        // zero, its others leave gaps.
+        blanks = if chart.plots.iter().all(|p| match p.kind {
+            PlotKind::Area { .. } => true,
+            PlotKind::Line { grouping, .. } => grouping != Grouping::Standard,
+            _ => false,
+        }) {
             "zero"
         } else {
             "gap"
@@ -818,11 +851,18 @@ impl Carried {
             return parts;
         };
         let pie = matches!(kind, PlotKind::Pie { .. });
+        // Excel has no trendlines on stacked plots.
+        let stacked = matches!(
+            kind,
+            PlotKind::Bar { grouping, .. }
+            | PlotKind::Line { grouping, .. }
+            | PlotKind::Area { grouping } if *grouping != Grouping::Standard
+        );
         let mut error_bars = 0;
         for kid in kept {
             match local(&kid.name) {
                 "dLbls" => parts.before_data += &labels_for(&kid.xml, kind),
-                "trendline" if !pie => parts.before_data += &kid.xml,
+                "trendline" if !pie && !stacked => parts.before_data += &kid.xml,
                 "errBars" if !pie => {
                     // A bar or line series has error bars along its values
                     // only, one set.
@@ -983,10 +1023,7 @@ fn secondary_axes(
                 .as_ref()
                 .map(|t| axis_title(t, !sideways, data))
                 .unwrap_or_default();
-            let format = match &opts.format {
-                Some(f) => format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)),
-                None => r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned(),
-            };
+            let format = value_format(opts, percent(data.chart, true));
             let unit = opts
                 .major_unit
                 .map(|u| format!(r#"<c:majorUnit val="{}"/>"#, num(u)))
@@ -1044,14 +1081,30 @@ pub(crate) fn patched(
     style: Option<u32>,
 ) -> Option<String> {
     let edited = reconciled(xml, chart, book, sheet, palette);
+    // Whether points are marked is a style's to change, no other kind.
     let kinds = |c: &Chart| {
         c.plots
             .iter()
-            .map(|p| (ChartType::of(&p.kind), p.secondary))
+            .map(|p| {
+                let form = ChartForm::of(p);
+                let lines = form.is_some_and(|f| f.chart_type() == ChartType::Scatter)
+                    && form != Some(ChartForm::Scatter);
+                (
+                    form.map(|f| (f.chart_type(), f.grouping(), f == ChartForm::Doughnut)),
+                    lines,
+                    p.secondary,
+                )
+            })
             .collect::<Vec<_>>()
     };
-    let rekinded =
-        crate::charts::read(xml, chart.accents).is_some_and(|was| kinds(&was) != kinds(chart));
+    let rekinded = crate::charts::read(xml, chart.accents).is_some_and(|was| {
+        // Lines made in their first style and since given markers, or
+        // rid of them, are in the first style of what they are now.
+        let remarked = was.form() != chart.form()
+            && style == was.first_style()
+            && chart.style == chart.first_style();
+        kinds(&was) != kinds(chart) || remarked
+    });
     // A style given shows what it shows; a chart of a new kind keeps
     // what it showed, in its style.
     let restyled = chart

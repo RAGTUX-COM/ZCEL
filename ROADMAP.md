@@ -6189,10 +6189,25 @@ dashed outline.
 Exit: every chart kind of Insert > Charts is drawn and can be made,
 and every chart element Excel can add can be added.
 
-- **M** Doughnut, stacked and combination charts made: the galleries'
+- **M** ~~Doughnut, stacked and combination charts made: the galleries'
   stacked and 100% forms, doughnut, and Change Chart Type's combo page
   with a secondary axis per series. Done when each opens in Excel as the
-  kind made.
+  kind made.~~ Done 2026-12-23: every form of columns, bars, lines and
+  areas (stacked, 100% stacked, with markers), doughnuts, scatter charts
+  with straight and smooth lines, and Excel's three combinations are made
+  from Insert > Charts' menus and from Insert Chart, whose Combo page
+  gives each series a form and an axis; the same dialog changes a chart
+  that is there (`chart/forms.rs`, `workbook/insert_chart.rs`). Each is
+  written in the style Excel makes it in and offers its gallery, after
+  charts Excel made (`chart-kinds.xlsx`, `make-chart-kinds.ps1`):
+  `a_new_chart_is_in_its_kinds_first_style_as_excels` and
+  `a_style_picked_formats_the_other_kinds_as_excel_does` compare the
+  parts, `every_kind_survives_a_save` reads each back. Excel 365 opens
+  `chart-forms` and `chart-forms-changed` (`write_files_for_excel`)
+  without repair and reports each chart's type, axes and style as made
+  (style 2 for a scatter chart made a combination, which keeps bare
+  vertical gridlines). Left: bars, pies and scatter series in a
+  combination.
 - **M** Chart elements and layout: Add Chart Element's missing elements
   (data table, drop lines, high-low lines, up/down bars, the rest), Quick
   Layout's layouts, Switch Row/Column, Move Chart (to a chart sheet),

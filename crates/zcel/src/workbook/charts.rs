@@ -13,27 +13,17 @@ use gpui::{
     actions, div, prelude::*, px, rgb,
 };
 use zcel_core::chart::{
-    AxisField, AxisPart, Chart, ChartType, LegendPos, SeriesPart, Source, palette,
+    AxisField, AxisPart, Chart, ChartChoice, ChartType, LegendPos, SeriesPart, Source, palette,
 };
 use zcel_core::{CellRange, DrawingId, TextBuffer};
 
 use super::document::Notice;
+use super::insert_chart::InsertChart;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
 use crate::workbook::tokens;
 
-actions!(
-    zcel,
-    [
-        InsertColumnChart,
-        InsertBarChart,
-        InsertLineChart,
-        InsertPieChart,
-        InsertScatterChart,
-        InsertAreaChart,
-        EditChart,
-    ]
-);
+actions!(zcel, [EditChart]);
 
 const DIALOG_W: f32 = 500.;
 const PICKER_W: f32 = 460.;
@@ -645,14 +635,13 @@ impl ChartsUi {
 
 /// The chart kinds, as menu items that make one of the selection.
 pub(super) fn insert_items() -> Vec<MenuItem> {
-    vec![
-        MenuItem::action("Column", InsertColumnChart),
-        MenuItem::action("Bar", InsertBarChart),
-        MenuItem::action("Line", InsertLineChart),
-        MenuItem::action("Pie", InsertPieChart),
-        MenuItem::action("Scatter", InsertScatterChart),
-        MenuItem::action("Area", InsertAreaChart),
-    ]
+    ChartType::ALL
+        .into_iter()
+        .map(|kind| {
+            let choice = kind.into();
+            MenuItem::action(kind.name(), InsertChart { choice })
+        })
+        .collect()
 }
 
 /// The Edit menu's chart items.
@@ -669,33 +658,19 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 
 impl Workbook {
     pub(super) fn chart_actions(root: Div, cx: &mut Context<Self>) -> Div {
-        macro_rules! inserts {
-            ($root:expr, { $($action:ty => $kind:expr),* $(,)? }) => {
-                $root$(.on_action(cx.listener(|this, _: &$action, _, cx| {
-                    this.insert_chart($kind, cx);
-                })))*
-            };
-        }
-        let root = inserts!(root, {
-            InsertColumnChart => ChartType::Column,
-            InsertBarChart => ChartType::Bar,
-            InsertLineChart => ChartType::Line,
-            InsertPieChart => ChartType::Pie,
-            InsertScatterChart => ChartType::Scatter,
-            InsertAreaChart => ChartType::Area,
-        });
         root.on_action(cx.listener(|this, _: &EditChart, window, cx| {
             this.open_chart_dialog(window, cx);
         }))
     }
 
     /// Makes a chart of the selection, saying why not if it cannot.
-    fn insert_chart(&mut self, kind: ChartType, cx: &mut Context<Self>) {
+    pub(super) fn insert_chart(&mut self, choice: impl Into<ChartChoice>, cx: &mut Context<Self>) {
         if self.is_modal() {
             return;
         }
+        let choice = choice.into();
         let mut result = Ok(());
-        self.update(cx, |s| result = s.insert_chart(kind));
+        self.update(cx, |s| result = s.insert_chart(choice));
         if let Err(why) = result {
             self.notice = Some(Notice::error(why));
             cx.notify();

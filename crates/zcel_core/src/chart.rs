@@ -3,18 +3,21 @@
 //! polygons and text) that anything can paint: the window, a printed page.
 //!
 //! The common kinds are drawn: column and bar (clustered, stacked,
-//! percent), line, area, pie and doughnut, and scatter, with their data
+//! percent), line, area, pie and doughnut, and scatter, and combinations
+//! of those over a category axis, with their data
 //! labels, trendlines, error bars and a secondary value axis. A chart of
 //! another kind is laid out as a frame saying so.
 
 mod decor;
 mod edit;
 mod fit;
+mod forms;
 pub mod palette;
 pub mod styles;
 
 pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use fit::{Fit, error_extents, fit};
+pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
 
 use crate::formula::{self, Expr};
 use crate::{Book, CellError, CellRange, CellValue, NumberFormat, SheetId, format_general};
@@ -100,6 +103,8 @@ pub struct Series {
     pub line_width: Option<f32>,
     /// Whether points are marked, when the series says.
     pub markers: Option<bool>,
+    /// A line or scatter series' line is smoothed.
+    pub smooth: bool,
     /// Fills of single points, by index (pie slices, mostly).
     pub point_fills: Vec<(u32, u32)>,
     /// What the file gives the series that zcel keeps without drawing.
@@ -1087,7 +1092,46 @@ fn pie(
     let PlotKind::Pie { hole, first_angle } = chart.plots[0].kind else {
         return;
     };
-    let Some(series) = data.plots[0].first() else {
+    let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
+    let radius = ((r - l).min(b - t) / 2. - 2.).max(4.);
+    let inner = radius * hole.clamp(0., 0.95);
+    if hole <= 0. {
+        // A pie draws its first series only.
+        ring(
+            chart,
+            data,
+            0,
+            (cx, cy),
+            (radius, 0.),
+            first_angle,
+            measure,
+            marks,
+        );
+        return;
+    }
+    // A doughnut has a ring for each series, the first innermost.
+    let count = data.plots[0].len();
+    let width = (radius - inner) / count.max(1) as f32;
+    for n in 0..count {
+        let inside = inner + width * n as f32;
+        let edges = (inside + width, inside);
+        ring(chart, data, n, (cx, cy), edges, first_angle, measure, marks);
+    }
+}
+
+/// Series `n` of a pie or a doughnut, its slices between two radii.
+#[allow(clippy::too_many_arguments)]
+fn ring(
+    chart: &Chart,
+    data: &ChartData,
+    n: usize,
+    (cx, cy): (f32, f32),
+    (radius, inner): (f32, f32),
+    first_angle: f32,
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+    marks: &mut Vec<Mark>,
+) {
+    let (Some(spec), Some(series)) = (chart.plots[0].series.get(n), data.plots[0].get(n)) else {
         return;
     };
     let values: Vec<f64> = series
@@ -1099,9 +1143,6 @@ fn pie(
     if total <= 0. {
         return;
     }
-    let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
-    let radius = ((r - l).min(b - t) / 2. - 2.).max(4.);
-    let inner = radius * hole.clamp(0., 0.95);
     // Angles run clockwise from the top.
     let at = |angle: f64, radius: f32| {
         (
@@ -1133,13 +1174,7 @@ fn pie(
         }
         marks.push(Mark::Polygon {
             points,
-            fill: point_color(
-                chart,
-                &chart.plots[0].series[0],
-                i as u32,
-                values.len(),
-                true,
-            ),
+            fill: point_color(chart, spec, i as u32, values.len(), true),
         });
         // A white line between slices, as Excel draws.
         if values.len() > 1 {
@@ -1151,8 +1186,19 @@ fn pie(
         }
         start += sweep;
     }
+    // And one between rings.
+    if n > 0 {
+        marks.push(Mark::Line {
+            points: (0..=90)
+                .map(|s| at(f64::from(s) / 90. * std::f64::consts::TAU, inner))
+                .collect(),
+            color: BACKGROUND,
+            width: 1.5,
+        });
+    }
     decor::pie_labels(
         chart,
+        n,
         series,
         total,
         (cx, cy),
@@ -1731,7 +1777,7 @@ fn cartesian(
                         }));
                         if !s.no_line && points.len() > 1 {
                             marks.push(Mark::Line {
-                                points,
+                                points: if s.smooth { smoothed(&points) } else { points },
                                 color,
                                 width,
                             });
@@ -1757,7 +1803,11 @@ fn cartesian(
                     let points: Vec<(f32, f32)> = at.iter().map(|a| a.1).collect();
                     if *lines && !s.no_line && points.len() > 1 {
                         marks.push(Mark::Line {
-                            points: points.clone(),
+                            points: if s.smooth {
+                                smoothed(&points)
+                            } else {
+                                points.clone()
+                            },
                             color,
                             width: s.line_width.map_or(2.25, |w| w.clamp(0.25, 12.)) * 96. / 72.,
                         });
@@ -1799,6 +1849,33 @@ fn runs(span: &[Span]) -> Vec<Vec<(usize, (f64, f64))>> {
         }
     }
     out.retain(|run| !run.is_empty());
+    out
+}
+
+/// A curve through `points`: between each two, a cubic whose ends head
+/// the way the points on either side of them lie, as a smoothed line of
+/// Excel's does.
+fn smoothed(points: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let steps = 12;
+    let mut out = Vec::with_capacity(points.len() * steps);
+    out.extend(points.first());
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i]);
+        let before = points[i.saturating_sub(2)];
+        let after = points[(i + 1).min(points.len() - 1)];
+        let (c, d) = (
+            (a.0 + (b.0 - before.0) / 6., a.1 + (b.1 - before.1) / 6.),
+            (b.0 - (after.0 - a.0) / 6., b.1 - (after.1 - a.1) / 6.),
+        );
+        for s in 1..=steps {
+            let t = s as f32 / steps as f32;
+            let u = 1. - t;
+            let at = |a: f32, c: f32, d: f32, b: f32| {
+                u * u * u * a + 3. * u * u * t * c + 3. * u * t * t * d + t * t * t * b
+            };
+            out.push((at(a.0, c.0, d.0, b.0), at(a.1, c.1, d.1, b.1)));
+        }
+    }
     out
 }
 

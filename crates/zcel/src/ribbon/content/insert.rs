@@ -2,7 +2,31 @@
 //! none of their commands), Forms, Icons, 3D Models and Maps (online
 //! services).
 
+use zcel_core::chart::{ChartForm, ChartType};
+
 use super::*;
+
+/// The last item of a chart menu: the Insert Chart dialog on `page`.
+fn more_charts(label: &'static str, page: ra::ChartPage) -> [MenuItem; 2] {
+    [
+        MenuItem::separator(),
+        MenuItem::action(label, ra::InsertChartOn { page }),
+    ]
+}
+
+/// A chart menu: the forms of each of `kinds`, a line between them, then
+/// `more`.
+fn chart_menu(kinds: &[ChartType], more: &'static str) -> Vec<MenuItem> {
+    let mut items = Vec::new();
+    for (n, kind) in kinds.iter().enumerate() {
+        if n > 0 {
+            items.push(MenuItem::separator());
+        }
+        items.extend(ra::form_items(ChartForm::of_type(*kind)));
+    }
+    items.extend(more_charts(more, ra::ChartPage::Type(kinds[0])));
+    items
+}
 
 pub const INSERT: Tab = Tab {
     id: "insert",
@@ -133,10 +157,10 @@ pub const INSERT: Tab = Tab {
                     "C1",
                     fluent("data_bar_vertical"),
                     |_| {
-                        vec![
-                            MenuItem::action("Column", ra::InsertColumnChart),
-                            MenuItem::action("Bar", ra::InsertBarChart),
-                        ]
+                        chart_menu(
+                            &[ChartType::Column, ChartType::Bar],
+                            "More Column Charts...",
+                        )
                     },
                 )
                 .says("Chart the selection as columns or bars."),
@@ -145,12 +169,7 @@ pub const INSERT: Tab = Tab {
                     "Insert Line or Area Chart",
                     "N1",
                     fluent("data_line"),
-                    |_| {
-                        vec![
-                            MenuItem::action("Line", ra::InsertLineChart),
-                            MenuItem::action("Area", ra::InsertAreaChart),
-                        ]
-                    },
+                    |_| chart_menu(&[ChartType::Line, ChartType::Area], "More Line Charts..."),
                 )
                 .says("Chart the selection as lines or areas."),
                 dropdown(
@@ -158,14 +177,9 @@ pub const INSERT: Tab = Tab {
                     "Insert Pie or Doughnut Chart",
                     "Q",
                     fluent("data_pie"),
-                    |_| {
-                        vec![
-                            MenuItem::action("Pie", ra::InsertPieChart),
-                            ra::missing_item("Doughnut"),
-                        ]
-                    },
+                    |_| chart_menu(&[ChartType::Pie], "More Pie Charts..."),
                 )
-                .says("Chart the selection as the slices of a pie."),
+                .says("Chart the selection as the slices of a pie or the rings of a doughnut."),
                 dropdown(
                     "insert.charts.hierarchy",
                     "Insert Hierarchy Chart",
@@ -188,10 +202,13 @@ pub const INSERT: Tab = Tab {
                     "D",
                     fluent("data_scatter"),
                     |_| {
-                        vec![
-                            MenuItem::action("Scatter", ra::InsertScatterChart),
-                            ra::missing_item("Bubble"),
-                        ]
+                        let mut items = ra::form_items(ChartForm::of_type(ChartType::Scatter));
+                        items.push(ra::missing_item("Bubble"));
+                        items.extend(more_charts(
+                            "More Scatter Charts...",
+                            ra::ChartPage::Type(ChartType::Scatter),
+                        ));
+                        items
                     },
                 )
                 .says("Chart pairs of numbers as points."),
@@ -208,9 +225,16 @@ pub const INSERT: Tab = Tab {
                     "Insert Combo Chart",
                     "SD",
                     fluent("chart_multiple"),
-                    no_menu,
+                    |_| {
+                        let mut items = ra::combo_items();
+                        items.extend(more_charts(
+                            "Create Custom Combo Chart...",
+                            ra::ChartPage::Combo,
+                        ));
+                        items
+                    },
                 )
-                .missing(),
+                .says("Chart the selection as columns with lines or areas."),
                 split(
                     "insert.charts.pivotchart",
                     "PivotChart",

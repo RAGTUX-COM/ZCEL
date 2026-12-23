@@ -7,7 +7,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use zcel_core::chart::{Chart, ChartType, LegendPos, SeriesPart, Source};
+use zcel_core::chart::{
+    Chart, ChartChoice, ChartForm, ChartType, Combo, LegendPos, SeriesPart, Source,
+};
 use zcel_core::{Anchor, Book, CellRange, CellRef, DrawingKind, Follows, Marker, SheetId};
 
 fn corpus(name: &str) -> PathBuf {
@@ -114,7 +116,7 @@ fn beside() -> Anchor {
     }
 }
 
-fn add_chart(book: &mut Book, kind: ChartType) -> Chart {
+fn add_chart(book: &mut Book, kind: impl Into<ChartChoice>) -> Chart {
     let sheet = book.first_sheet();
     let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
     let chart = book.chart_from_range(sheet, range, kind).unwrap();
@@ -210,18 +212,21 @@ fn a_new_chart_is_written_and_read_back() {
 #[test]
 fn every_kind_survives_a_save() {
     let dir = tempfile::tempdir().unwrap();
-    for kind in ChartType::ALL {
+    let forms = ChartForm::ALL.map(|f| (f.name(), ChartChoice::from(f)));
+    let combos = Combo::ALL.map(|c| (c.name(), ChartChoice::from(c)));
+    for (name, kind) in forms.into_iter().chain(combos) {
         let mut book = sales();
         let chart = add_chart(&mut book, kind);
-        let out = dir.path().join(format!("{}.xlsx", kind.name()));
+        let out = dir.path().join(format!("{name}.xlsx"));
         zcel_io::save(&book, book.first_sheet(), &out).unwrap();
         let again = zcel_io::load(&out).unwrap().book;
         let read = charts(&again, again.first_sheet());
         let mut expected = chart.clone();
-        if kind == ChartType::Pie {
+        if chart.chart_type() == Some(ChartType::Pie) {
             expected.value_axis = Default::default();
         }
-        assert_eq!(bare(&read[0]), expected, "{kind:?}");
+        assert_eq!(bare(&read[0]), expected, "{name}");
+        assert_eq!(read[0].series_forms(), chart.series_forms(), "{name}");
     }
 }
 
