@@ -388,6 +388,7 @@ mod title_bar;
 mod tokens;
 mod tracing;
 mod validation;
+mod watch_window;
 mod what_if;
 mod widgets;
 mod windows;
@@ -785,6 +786,9 @@ pub struct Workbook {
     size_ui: sizes::SizeUi,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
+    /// The cell active before the last press on the cells, which a
+    /// double-click on a trace arrow follows the arrow from.
+    traced_from: Option<CellRef>,
     /// The user's custom lists (`custom_lists.rs`).
     user_lists: Vec<Vec<String>>,
     /// The editing dialog open, if any (`forms.rs`).
@@ -923,6 +927,7 @@ impl Workbook {
             size_ui: sizes::SizeUi::new(cx),
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
+            traced_from: None,
             forms: forms::FormsUi::new(cx),
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
@@ -1137,6 +1142,10 @@ impl Workbook {
         // is taking a reference.
         if was_editing && cell == self.state.active() && !self.state.editing_points() {
             self.text_mouse_down(Surface::Cell, event, window, cx);
+            return;
+        }
+        // A double-click on a trace arrow follows it.
+        if !was_editing && !extend && self.arrow_mouse_down(event, window, cx) {
             return;
         }
         // Picking the selection up by its edge drags it to a new place.
@@ -3460,6 +3469,7 @@ impl Workbook {
         let root = self.backstage_actions(root, cx);
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
+        let root = self.watch_window_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);

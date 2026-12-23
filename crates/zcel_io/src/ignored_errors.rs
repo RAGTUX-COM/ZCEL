@@ -1,6 +1,7 @@
 //! The errors a worksheet says to ignore, `<ignoredErrors>`: read into
-//! the book and written from it. The rule Excel has no attribute for
-//! (misleading number formats) is not written.
+//! the book and written from it. The rule the standard has no attribute
+//! for (misleading number formats) is written as Excel 365 writes it,
+//! in a namespace of its own.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -12,6 +13,16 @@ use crate::layout::elements;
 use crate::package::{Doc, WORKSHEET_ORDER, merge_children};
 
 const ELEMENT: &str = "ignoredErrors";
+/// Excel's attribute for the misleading format rule, and the namespace
+/// it declares on the element that has it.
+const MISLEADING: &str = "x16r3:misleadingFormat";
+const MISLEADING_NS: &str =
+    r#"xmlns:x16r3="http://schemas.microsoft.com/office/spreadsheetml/2018/08/main""#;
+
+/// The attribute of an `<ignoredError>` that ignores the rule.
+fn attribute(check: ErrorCheck) -> &'static str {
+    check.file_attribute().unwrap_or(MISLEADING)
+}
 
 /// Reads each sheet's (`sheet_named` gives a sheet by its file name).
 pub(crate) fn read(
@@ -41,9 +52,7 @@ fn parse(xml: &str) -> Vec<IgnoredError> {
             let checks: Vec<ErrorCheck> = ErrorCheck::ALL
                 .into_iter()
                 .filter(|check| {
-                    check
-                        .file_attribute()
-                        .and_then(|name| a.get(name))
+                    a.get(attribute(*check))
                         .is_some_and(|v| v == "1" || v == "true")
                 })
                 .collect();
@@ -66,11 +75,7 @@ fn parse(xml: &str) -> Vec<IgnoredError> {
 fn to_xml(ignored: &[IgnoredError]) -> Option<String> {
     let mut groups: Vec<(Vec<&str>, Vec<String>)> = Vec::new();
     for one in ignored {
-        let mut names: Vec<&str> = one
-            .checks
-            .iter()
-            .filter_map(|check| check.file_attribute())
-            .collect();
+        let mut names: Vec<&str> = one.checks.iter().map(|c| attribute(*c)).collect();
         names.sort_unstable();
         names.dedup();
         if names.is_empty() {
@@ -89,6 +94,9 @@ fn to_xml(ignored: &[IgnoredError]) -> Option<String> {
     for (names, ranges) in groups {
         out.push_str(&format!(r#"<ignoredError sqref="{}""#, ranges.join(" ")));
         for name in names {
+            if name == MISLEADING {
+                out.push_str(&format!(" {MISLEADING_NS}"));
+            }
             out.push_str(&format!(r#" {name}="1""#));
         }
         out.push_str("/>");
@@ -163,6 +171,11 @@ mod tests {
         );
         assert_eq!(parse(&written), ignored);
         assert_eq!(to_xml(&[]), None);
+        // As Excel 365 wrote it for a misleading number format.
+        let excel = r#"<ignoredErrors><ignoredError sqref="G1" xmlns:x16r3="http://schemas.microsoft.com/office/spreadsheetml/2018/08/main" x16r3:misleadingFormat="1"/><ignoredError sqref="H1" numberStoredAsText="1"/></ignoredErrors>"#;
+        let ignored = parse(excel);
+        assert_eq!(ignored[0].checks, [ErrorCheck::MisleadingFormat]);
+        assert_eq!(to_xml(&ignored).as_deref(), Some(excel));
     }
 
     #[test]

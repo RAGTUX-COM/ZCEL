@@ -2,8 +2,9 @@
 //! (`error_check.rs`): the cells they mark, in order, and what would put
 //! right the cell one marks.
 
+use super::error_check::neighbour;
 use super::{Addr, Book, Content, ErrorCheck, ErrorCheckOptions};
-use crate::{CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId, formula};
+use crate::{CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, formula};
 
 impl Book {
     /// The cells of `range` a rule marks, row by row, and the rule.
@@ -117,6 +118,69 @@ impl Book {
             (after? == before).then(|| (formula::from_r1c1(&before, at), above))
         })
     }
+
+    /// The cell's formula with its range grown over the numbers typed
+    /// next to it at both ends: what a formula that omits cells is put
+    /// right by.
+    pub fn formula_including_cells(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        let text = self.input(sheet, at)?;
+        let (range, step) = self.omitting_range(Addr { sheet, at }, &text)?;
+        let grown = |mut end: CellRef, sign: i64| {
+            while let Some(next) = neighbour(end, sign * step.0, sign * step.1)
+                .filter(|next| *next != at && self.is_typed_number(sheet, *next))
+            {
+                end = next;
+            }
+            end
+        };
+        let wider = CellRange::new(grown(range.start, -1), grown(range.end, 1));
+        // The range as written, not a part of a longer reference.
+        let written = range.to_string();
+        let part_of_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '$' | '_' | '.');
+        let start = text.match_indices(&written).map(|(i, _)| i).find(|&i| {
+            !text[..i].chars().next_back().is_some_and(part_of_name)
+                && !text[i + written.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(part_of_name)
+        })?;
+        let rest = &text[start + written.len()..];
+        Some(format!("{}{wider}{rest}", &text[..start]))
+    }
+
+    /// The formula of the calculated column the cell is in, as it is
+    /// for the cell's row: what an odd cell of the column is put right
+    /// by.
+    pub fn column_formula_at(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        let table = self.table_at(sheet, at)?;
+        let data = table.data_range().filter(|d| d.contains(at))?;
+        let column = table
+            .columns
+            .get((at.col - table.range.start.col) as usize)?;
+        let kept = column.calculated_formula.as_ref()?;
+        // A formula of another row says how the references move.
+        let beside = (data.start.row..=data.end.row)
+            .filter(|row| *row != at.row)
+            .find_map(|row| {
+                let side = CellRef::new(row, at.col);
+                let text = self.input(sheet, side)?;
+                text.starts_with('=')
+                    .then(|| formula::from_r1c1(&formula::to_r1c1(&text, side), at))
+            });
+        Some(beside.unwrap_or_else(|| format!("={kept}")))
+    }
+
+    /// The number format of the cell that the formula here, one
+    /// reference, reads: what a misleading number format is put right
+    /// by.
+    pub fn format_read_by(&self, sheet: SheetId, at: CellRef) -> Option<NumberFormat> {
+        let (on, read) = self.misleading_source(Addr { sheet, at })?;
+        Some(
+            self.format_at(on, read)
+                .cloned()
+                .unwrap_or_else(NumberFormat::general),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -206,5 +270,57 @@ mod tests {
             Some(("=B1*2".to_owned(), false))
         );
         assert_eq!(b.formula_of_neighbours(s, at("A1")), None);
+    }
+
+    #[test]
+    fn a_range_grows_over_the_numbers_beside_it() {
+        let numbers = [
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("A4", "4"),
+            ("A5", "5"),
+        ];
+        let mut cells = numbers.to_vec();
+        cells.extend([("A6", "=SUM(A2:A3)"), ("C1", "=SUM(A2:A3)+LEN(\"A2:A3\")")]);
+        let (b, s) = book(&cells);
+        // Up to the formula's own cell, and not past it.
+        assert_eq!(
+            b.formula_including_cells(s, at("A6")).as_deref(),
+            Some("=SUM(A1:A5)")
+        );
+        assert_eq!(
+            b.formula_including_cells(s, at("C1")).as_deref(),
+            Some("=SUM(A1:A5)+LEN(\"A2:A3\")")
+        );
+        let (b, s) = book(&[("B1", "1"), ("C1", "2"), ("D1", "3"), ("F1", "=SUM(B1:C1)")]);
+        assert_eq!(
+            b.formula_including_cells(s, at("F1")).as_deref(),
+            Some("=SUM(B1:D1)")
+        );
+        // Nothing is left out: nothing to put right.
+        let (b, s) = book(&[("A1", "1"), ("A2", "2"), ("A3", "=SUM(A1:A2)")]);
+        assert_eq!(b.formula_including_cells(s, at("A3")), None);
+    }
+
+    #[test]
+    fn a_misleading_format_is_put_right_by_the_format_read() {
+        let (mut b, s) = book(&[("A1", "45000"), ("B1", "=A1"), ("B2", "=A1+1")]);
+        b.set_format(
+            s,
+            CellRange::single(at("A1")),
+            NumberFormat::new("m/d/yyyy"),
+        );
+        assert_eq!(
+            b.format_read_by(s, at("B1")),
+            Some(NumberFormat::new("m/d/yyyy"))
+        );
+        assert_eq!(b.format_read_by(s, at("B2")), None);
+        b.set_format(
+            s,
+            CellRange::single(at("B1")),
+            NumberFormat::new("m/d/yyyy"),
+        );
+        assert_eq!(b.format_read_by(s, at("B1")), None);
     }
 }

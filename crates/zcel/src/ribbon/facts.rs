@@ -63,6 +63,8 @@ pub struct Facts {
     pub field_list_open: bool,
     /// The Comments pane is open in the dock.
     pub comments_open: bool,
+    /// The Watch Window is open in the dock.
+    pub watch_open: bool,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -272,6 +274,7 @@ impl Facts {
             workbook_protected: state.workbook_protected(),
             field_list_open: false,
             comments_open: false,
+            watch_open: false,
             modal: false,
         }
     }
@@ -470,6 +473,11 @@ pub fn field_list(f: &Facts) -> ControlState {
 /// Review > Show Comments: on while the Comments pane is open.
 pub fn show_comments(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.comments_open)
+}
+
+/// Formulas > Watch Window: on while the Watch Window is open.
+pub fn watch_window(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.watch_open)
 }
 
 /// A command on the selected chart.

@@ -3,7 +3,9 @@
 //! them over the cells. Which arrows there are is the grid's to know
 //! (`state/tracing.rs`).
 
-use gpui::{Context, Div, MenuItem, Rgba, Window, actions, canvas, div, prelude::*, px};
+use gpui::{
+    Context, Div, MenuItem, MouseDownEvent, Rgba, Window, actions, canvas, div, prelude::*, px,
+};
 use zcel_core::{CellRange, CellRef};
 
 use super::{Workbook, sheet_look};
@@ -33,6 +35,8 @@ const SHEET_OFF: f32 = 26.;
 /// How far past the cell area a line is drawn: an end scrolled a million
 /// rows away would be past what the renderer can place.
 const REACH: f32 = 4_000.;
+/// How near an arrow's line a double-click follows it.
+const NEAR: f32 = 4.;
 
 /// The Remove Arrows button's list.
 pub(super) fn menu_items() -> Vec<MenuItem> {
@@ -83,7 +87,68 @@ fn clipped(a: Point, b: Point, (w, h): (f32, f32)) -> Option<(Point, Point)> {
     (start <= end).then(|| (at(start), at(end)))
 }
 
+/// How far `p` is from the line between `a` and `b`.
+fn distance(p: Point, a: Point, b: Point) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length = dx * dx + dy * dy;
+    let along = if length == 0. {
+        0.
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length).clamp(0., 1.)
+    };
+    (p.0 - a.0 - dx * along).hypot(p.1 - a.1 - dy * along)
+}
+
 impl Workbook {
+    /// A press on the cells, before it selects one. The first of two
+    /// notes the active cell, since the press moves it; the second, on
+    /// an arrow, follows the arrow from there: to the cells at its
+    /// other end, or to Go To's list of them when they are on other
+    /// sheets. Says whether the press was taken.
+    pub(super) fn arrow_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if event.click_count < 2 {
+            self.traced_from = Some(self.state.active());
+            return false;
+        }
+        let (dx, dy) = self.pane_shift();
+        let (header_w, header_h) = self.header_size();
+        let at = (
+            f32::from(event.position.x) - dx - self.grid_left() - header_w,
+            f32::from(event.position.y) - dy - self.grid_top() - header_h,
+        );
+        let Some(arrow) = self.arrow_at(at) else {
+            return false;
+        };
+        let from = self.traced_from.unwrap_or(self.state.active());
+        let mut places = Vec::new();
+        self.update(cx, |s| places = s.follow_arrow(&arrow, from));
+        if !places.is_empty() {
+            self.open_go_to_list(places, window, cx);
+        }
+        true
+    }
+
+    /// The arrow whose line passes nearest `at` of the cell area, within
+    /// `NEAR` of it.
+    fn arrow_at(&self, at: Point) -> Option<TraceArrow> {
+        let near = NEAR * self.state.zoom().max(1.);
+        self.state
+            .trace_arrows()
+            .into_iter()
+            .filter_map(|arrow| {
+                let drawn = self.lay_out_arrow(&arrow, (0., 0.))?;
+                let off = distance(at, drawn.from, drawn.to);
+                (off <= near).then_some((off, arrow))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, arrow)| arrow)
+    }
+
     pub(super) fn on_tracing_actions(root: Div, cx: &mut Context<Self>) -> Div {
         use TraceDirection::{Dependents, Precedents};
         root.on_action(cx.listener(|this, _: &TracePrecedents, _, cx| {
@@ -361,6 +426,69 @@ mod tests {
             // C1 is in the first row: the sheet's picture is below it.
             assert!(drawn[1].sheet.unwrap().1 > c1.1);
         });
+        // A point on the line from the cells summed is on that arrow,
+        // and one well off both lines is on none.
+        wb.read_with(vcx, |wb, _| {
+            let a1 = wb.trace_point("A1".parse().unwrap());
+            let c1 = wb.trace_point("C1".parse().unwrap());
+            let middle = ((a1.0 + c1.0) / 2., (a1.1 + c1.1) / 2. + 2.);
+            let arrow = wb.arrow_at(middle).unwrap();
+            assert_eq!(
+                arrow.to,
+                TraceEnd::Cells(CellRange::single("C1".parse().unwrap()))
+            );
+            assert!(matches!(arrow.from, TraceEnd::Cells(r) if !r.is_single()));
+            assert!(wb.arrow_at((middle.0, middle.1 + 60.)).is_none());
+        });
+        // Two presses on the line go to the cells summed, and two more
+        // from there back to the formula.
+        wb.update_in(vcx, |wb, window, cx| {
+            let a1 = wb.trace_point("A1".parse().unwrap());
+            let c1 = wb.trace_point("C1".parse().unwrap());
+            let (dx, dy) = wb.pane_shift();
+            let (header_w, header_h) = wb.header_size();
+            let position = gpui::point(
+                px((a1.0 + c1.0) / 2. + dx + wb.grid_left() + header_w),
+                px((a1.1 + c1.1) / 2. + dy + wb.grid_top() + header_h),
+            );
+            let mut press = |wb: &mut Workbook, click_count| {
+                let event = MouseDownEvent {
+                    button: gpui::MouseButton::Left,
+                    position,
+                    modifiers: gpui::Modifiers::default(),
+                    click_count,
+                    first_mouse: false,
+                };
+                wb.cell_mouse_down("B1".parse().unwrap(), &event, window, cx);
+            };
+            press(wb, 1);
+            press(wb, 2);
+            assert_eq!(wb.state.selection().to_string(), "A1:A2");
+            assert!(wb.state.editor().is_none());
+            press(wb, 1);
+            press(wb, 2);
+            assert_eq!(wb.state.selection().to_string(), "C1");
+            wb.drag = crate::workbook::Drag::None;
+        });
+        // Following the arrow from another sheet lists where it leads,
+        // and OK goes there.
+        wb.update_in(vcx, |wb, window, cx| {
+            let elsewhere = wb.state.trace_arrows()[1];
+            let places = wb.state.follow_arrow(&elsewhere, "C1".parse().unwrap());
+            assert_eq!(places, [format!("{name}!$A$1")]);
+            wb.open_go_to_list(places, window, cx);
+        });
+        vcx.run_until_parked();
+        wb.update(vcx, |wb, cx| wb.pick_go_to(0, cx));
+        vcx.dispatch_action(crate::workbook::Confirm);
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.go_to_ui.dialog.is_none());
+            assert_eq!(wb.state.sheet(), other);
+            assert_eq!(wb.state.active(), "A1".parse().unwrap());
+        });
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.switch_sheet(sheet)));
+        assert!(!wb.read_with(vcx, |wb, _| wb.state.trace_arrows().is_empty()));
         vcx.dispatch_action(RemoveArrows);
         vcx.run_until_parked();
         assert!(wb.read_with(vcx, |wb, _| wb.state.trace_arrows().is_empty()));
