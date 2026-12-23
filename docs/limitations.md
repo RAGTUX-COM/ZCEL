@@ -108,9 +108,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   memory where Excel does not tell its wording to a program.
 - **Consolidate** takes ranges of the open workbook only: Browse is
   disabled, and a source in another file is kept in the file but not
-  listed. The rows and the column put in for links do not take the look
-  of those before them, as Excel's do. Results are rounded to the 15
-  digits a cell shows, where Excel keeps the digits beyond them.
+  listed. Results are rounded to the 15 digits a cell shows, where Excel
+  keeps the digits beyond them.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -262,8 +261,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   compared: binary searches (approximate VLOOKUP, MATCH, LOOKUP and
   XLOOKUP's binary modes) over unsorted data with empty cells among it,
   where zcel searches the filled cells and Excel may land elsewhere.
-  Database criteria under a heading the table lacks (computed criteria)
-  are ignored.
+  The database functions are checked against 638 more. Excel refuses to
+  enter one whose first argument is not a reference; zcel takes the
+  formula and gives `#VALUE!`.
 - **Odd-period bonds.** ODDFYIELD with a negative yield returns the
   exact root, where Excel's iteration can stop a little short of it or
   land on a value that is not a root (Excel's own ODDFPRICE then rejects

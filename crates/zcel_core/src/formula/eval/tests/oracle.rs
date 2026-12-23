@@ -311,6 +311,41 @@ fn filterxml_agrees_with_excel() {
 }
 
 #[test]
+fn database_functions_agree_with_excel() {
+    let reason = "Excel refuses a formula whose list is not a reference";
+    let known = [
+        ("DSUM({\"Key\",\"d\";\"a\",1},2,G1:G2)", reason),
+        ("DSUM(5,5,G1:G2)", reason),
+        ("DSUM(#N/A,5,G1:G2)", reason),
+    ];
+    let n = run(include_str!("oracle/database.txt"), Close::USUAL, &known);
+    assert!(n >= 630, "{n} cases");
+}
+
+/// A computed criterion reads cells the function is not given: they are
+/// followed even when the criterion itself still says the same.
+#[test]
+fn a_database_function_follows_what_its_computed_criteria_read() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    for (cell, input) in [
+        ("A1", "Qty"),
+        ("A2", "10"),
+        ("A3", "20"),
+        ("A4", "30"),
+        ("C1", "15"),
+        ("E2", "=A2>$C$1"),
+        ("G1", "=DSUM(A1:A4,1,E1:E2)"),
+    ] {
+        book.set_input(s, at(cell), input).unwrap();
+    }
+    let sum = |book: &Book| book.value(s, at("G1")).cloned();
+    assert_eq!(sum(&book), Some(CellValue::Number(50.)));
+    book.set_input(s, at("C1"), "25").unwrap();
+    assert_eq!(sum(&book), Some(CellValue::Number(30.)));
+}
+
+#[test]
 fn cell_prefix_agrees_with_excel() {
     let n = run(include_str!("oracle/cell-prefix.txt"), Close::USUAL, &[]);
     assert!(n >= 64, "{n} cases");

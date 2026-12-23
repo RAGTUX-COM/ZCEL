@@ -112,6 +112,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The database functions (DSUM, DCOUNT, DGET and the others) read their
+  criteria as Excel does: computed criteria are evaluated for each
+  record, `5` kept as text no longer finds `50`, an error finds the cells
+  with that error, and a blank or misspelt field gives `#VALUE!`.
+- Consolidate with links: the rows and the column put in take the
+  formats of those before them, and errors among the labels are listed
+  as Excel lists them.
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
 

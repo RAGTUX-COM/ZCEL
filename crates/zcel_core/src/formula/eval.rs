@@ -29,6 +29,7 @@ mod groupby;
 mod index;
 mod info;
 mod lambda;
+mod list_criteria;
 mod math;
 mod matrix;
 mod pivot;
@@ -42,8 +43,9 @@ mod thai;
 mod xml;
 mod xpath;
 
-pub(crate) use criteria::{Criterion, wildcard_span};
+pub(crate) use criteria::wildcard_span;
 pub use index::LookupCache;
+pub(crate) use list_criteria::{ListCriteria, list_headings};
 pub use pivot::{
     PivotBody, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };

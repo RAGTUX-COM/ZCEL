@@ -1,10 +1,8 @@
 //! Excel's Advanced Filter (Data > Sort & Filter > Advanced): the rows of
 //! a list that pass a range of criteria, shown in place or copied.
 //!
-//! The criteria have headings in their first row; the tests of a row must
-//! all hold, and any row holding passes a record. Under a heading of the
-//! list a cell tests that column; under any other, or none, it is a
-//! computed test, a formula written for the list's first record.
+//! The criteria are read as the database functions read theirs
+//! (`formula/eval/list_criteria.rs`).
 //!
 //! What a filter leaves on a sheet is the list it filtered, which Excel
 //! keeps as the sheet's hidden name `_xlnm._FilterDatabase`, and whether
@@ -16,10 +14,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::conditional::RelativeFormula;
 use super::data_table_calc::value_as_input;
 use super::{Book, Grid, SheetEdit};
-use crate::formula::{self, Criterion};
+use crate::formula::{self, ListCriteria, list_headings};
 use crate::lines::LineEdit;
 use crate::{
     CellRange, CellRef, CellStyle, CellValue, MAX_ROWS, NumberFormat, SheetId, StylePatch,
@@ -103,17 +100,6 @@ pub struct AdvancedFilterEdits {
     pub overflows: bool,
 }
 
-/// One cell of the criteria.
-#[derive(Debug)]
-enum Test {
-    /// A test of a column of the list.
-    Column(u32, Criterion),
-    /// A computed test, written for the first record.
-    Formula(RelativeFormula),
-    /// The same answer for every record.
-    Constant(bool),
-}
-
 /// A value as records alike compare it: text ignoring case.
 #[derive(Debug, PartialEq, Eq, Hash)]
 enum Key {
@@ -137,15 +123,6 @@ impl Key {
     }
 }
 
-/// Whether a computed test's answer lets a record pass.
-fn passes(answer: Option<&CellValue>) -> bool {
-    match answer {
-        Some(CellValue::Number(n)) => *n != 0.,
-        Some(CellValue::Bool(b)) => *b,
-        _ => false,
-    }
-}
-
 /// `range` with `$` signs after its sheet's name, as a name's definition.
 fn definition(book: &Book, sheet: SheetId, range: CellRange) -> String {
     let cell = |at: CellRef| format!("${}${}", column_name(at.col), at.row + 1);
@@ -161,64 +138,6 @@ fn definition(book: &Book, sheet: SheetId, range: CellRange) -> String {
 }
 
 impl Book {
-    /// The lower-cased headings of a range's first row, by column.
-    fn filter_headings(&self, sheet: SheetId, range: CellRange) -> Vec<String> {
-        (range.start.col..=range.end.col)
-            .map(|col| {
-                self.get(sheet, CellRef::new(range.start.row, col))
-                    .map(|v| v.to_string().to_lowercase())
-                    .unwrap_or_default()
-            })
-            .collect()
-    }
-
-    /// The rows of tests in `criteria` for the records of `list`, which
-    /// ends with its last filled row. No rows let every record pass.
-    fn filter_tests(
-        &self,
-        (list_sheet, list): (SheetId, CellRange),
-        headings: &[String],
-        (sheet, criteria): (SheetId, CellRange),
-    ) -> Vec<Vec<Test>> {
-        let first = CellRef::new(list.start.row + 1, list.start.col);
-        // Below the last filled row the rows are all empty: one stands for
-        // them all.
-        let used = self.used_range(sheet).map_or(0, |u| u.end.row);
-        let end = criteria.end.row.min(used.max(criteria.start.row) + 1);
-        let names = self.filter_headings(sheet, criteria);
-        let test = |at: CellRef, name: &str| {
-            let value = self.get(sheet, at);
-            let column = headings.iter().position(|h| h == name);
-            if let Some(column) = column.filter(|_| !name.is_empty()) {
-                return Some(match Criterion::of_cell(value?) {
-                    Some(c) => Test::Column(list.start.col + column as u32, c),
-                    None => Test::Constant(false),
-                });
-            }
-            if !self.is_formula(sheet, at) {
-                return Some(Test::Constant(passes(Some(value?))));
-            }
-            let input = self.input(sheet, at)?;
-            // A heading in the formula is the record's cell under it.
-            let text = formula::replace_names(input.trim_start_matches('='), |name| {
-                let column = headings.iter().position(|h| *h == name.to_lowercase())?;
-                let defined = self.name_formula(name, None).is_some()
-                    || self.name_formula(name, Some(list_sheet)).is_some();
-                (!defined && name.parse::<CellRef>().is_err())
-                    .then(|| CellRef::new(first.row, list.start.col + column as u32).to_string())
-            });
-            Some(Test::Formula(RelativeFormula::new(self, &text, first)))
-        };
-        (criteria.start.row + 1..=end)
-            .map(|row| {
-                (criteria.start.col..)
-                    .zip(&names)
-                    .filter_map(|(col, name)| test(CellRef::new(row, col), name))
-                    .collect()
-            })
-            .collect()
-    }
-
     /// The columns of `list` that go to `to`, how many rows of it they may
     /// fill (`None`: as many as there are), and whether the headings are
     /// to be written.
@@ -229,7 +148,7 @@ impl Book {
         list: CellRange,
         headings: &[String],
     ) -> Result<(CellRange, Vec<u32>, bool), AdvancedFilterError> {
-        let names = self.filter_headings(sheet, to);
+        let names = list_headings(self, sheet, to);
         if names.iter().all(String::is_empty) {
             let mut to = to;
             if to.cols() == 1 {
@@ -268,24 +187,15 @@ impl Book {
         let mut list = given;
         let used = self.used_range(list_sheet).map_or(0, |u| u.end.row);
         list.end.row = list.end.row.min(used.max(list.start.row));
-        let headings = self.filter_headings(list_sheet, list);
+        let headings = list_headings(self, list_sheet, list);
         let extract = options
             .copy_to
             .map(|to| self.extract_columns(sheet, to, list, &headings))
             .transpose()?;
 
-        let tests = options
+        let criteria = options
             .criteria
-            .map(|criteria| self.filter_tests((list_sheet, list), &headings, criteria))
-            .unwrap_or_default();
-        let holds = |test: &Test, row: u32| match test {
-            Test::Column(col, c) => c.matches(self.get(list_sheet, CellRef::new(row, *col))),
-            Test::Formula(f) => {
-                let at = CellRef::new(row, list.start.col);
-                passes(f.value(self, list_sheet, at).as_ref())
-            }
-            Test::Constant(passes) => *passes,
-        };
+            .map(|criteria| ListCriteria::read(self, (list_sheet, list), &headings, criteria));
         let compared: Vec<u32> = match &extract {
             Some((_, columns, _)) => columns.clone(),
             None => (list.start.col..=list.end.col).collect(),
@@ -294,7 +204,7 @@ impl Book {
         let records = list.start.row + 1..=list.end.row;
         let total = records.clone().count() as u32;
         let (found, failing): (Vec<u32>, Vec<u32>) = records.partition(|&row| {
-            (tests.is_empty() || tests.iter().any(|all| all.iter().all(|t| holds(t, row))))
+            criteria.as_ref().is_none_or(|c| c.passes(self, row))
                 && (!options.unique
                     || seen.insert(
                         compared
@@ -574,7 +484,7 @@ mod tests {
     #[test]
     fn filters_as_excel_does() {
         let fixture = include_str!("../../tests/fixtures/advanced-filter.txt");
-        assert_eq!(tool_cases::check(fixture, run), 77);
+        assert_eq!(tool_cases::check(fixture, run), 91);
     }
 
     #[test]

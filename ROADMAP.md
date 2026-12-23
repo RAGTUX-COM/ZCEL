@@ -6021,7 +6021,7 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
   criteria.~~ Done 2026-12-23: `zcel_core/src/book/advanced_filter.rs`
-  plans the edits, held by 77 cases run in Excel
+  plans the edits, held by 91 cases run in Excel
   (`tests/fixtures/advanced-filter.txt`), and `book/batch.rs` makes them
   as one step. The dialog is `workbook/advanced_filter.rs`, with its
   ranges pointed at on the grid; Clear and Reapply (Ctrl+Alt+L) are in
@@ -6029,8 +6029,14 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `Criteria` and `Extract` are the sheet's names in zcel and
   `_xlnm.Criteria` and `_xlnm.Extract` in files
   (`zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. The database functions (DSUM and the others) still
-  ignore computed criteria.
+  read from Excel. The database functions (DSUM and the others) read
+  their criteria with the same code since 2026-12-23
+  (`formula/eval/list_criteria.rs`), held by 638 formulas run in Excel
+  (`function-cases/database.txt`): computed criteria are evaluated for
+  each record, bare text that reads as a number is that number, an error
+  picks out the cells with that error, and a field must be a heading as it
+  is written. In a computed criterion a reference whose row moves with the
+  record sees the list's records only, and is `#REF!` past them.
 - **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
@@ -6063,16 +6069,15 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `dataConsolidate`. Needs Group and Outline for the links. Done when
   `Range.Consolidate` with each option gives the same cells.~~ Done
   2026-12-23: `zcel_core/src/book/consolidate.rs` plans the edits, held
-  by 115 cases run in Excel (`tests/fixtures/consolidate.txt`), and
+  by 125 cases run in Excel (`tests/fixtures/consolidate.txt`), and
   `book/batch.rs` makes them as one step. The dialog is
   `workbook/consolidate.rs` over `state/consolidate.rs`, its ranges
   pointed at on the grid. The choices are kept per sheet and written as
   `dataConsolidate` (`zcel_io/src/consolidate.rs`,
   `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. Left: sources in other workbooks (Browse is
-  disabled), and the rows and column put in for links taking the look of
-  those before them, as Excel's do: the cases leave that out, and Excel's
-  giving nothing when an error is a label in two sources.
+  read from Excel. The rows and column put in for links take the look of
+  those before them, and an error is a label of its own each time it is
+  met. Left: sources in other workbooks (Browse is disabled).
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
