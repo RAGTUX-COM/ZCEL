@@ -71,6 +71,7 @@ pub use book::{
 pub use book::{BatchError, BatchUndo, SheetEdit};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError};
+pub use book::{ConsolidateError, Consolidation};
 pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
 pub use book::{Duplicates, DuplicatesError};

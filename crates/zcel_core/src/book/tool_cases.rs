@@ -25,7 +25,11 @@ fn dump(book: &Book) -> Vec<String> {
                 // Text kept as text has no mark in `Range.Formula`, and
                 // a number typed as a date or a percentage is a number.
                 let number = match book.get(S, at) {
-                    Some(CellValue::Number(n)) if !book.is_formula(S, at) => Some(n.to_string()),
+                    Some(CellValue::Number(n)) if !book.is_formula(S, at) => {
+                        // To the 15 digits Excel shows.
+                        let n: f64 = format!("{n:.14e}").parse().unwrap();
+                        Some(n.to_string())
+                    }
                     _ => None,
                 };
                 let input = number
@@ -167,11 +171,24 @@ pub(super) fn check(
                     }
                     book.set_input(S, on.parse().unwrap(), &input).unwrap();
                 }
+                "other" => {
+                    let other = match book.sheet_by_name("Other") {
+                        Some(other) => other,
+                        None => book.add_sheet(Some("Other"), None).unwrap(),
+                    };
+                    book.set_input(other, on.parse().unwrap(), with).unwrap();
+                }
                 "quote" => {
                     let input = format!("'{with}").replace("\\t", "\t").replace("\\n", "\n");
                     book.set_input(S, on.parse().unwrap(), &input).unwrap();
                 }
-                "fmt" => book.set_format(S, range(on), NumberFormat::new(with)),
+                "fmt" => match on.strip_prefix("Other!") {
+                    Some(cells) => {
+                        let other = book.sheet_by_name("Other").unwrap();
+                        book.set_format(other, range(cells), NumberFormat::new(with));
+                    }
+                    None => book.set_format(S, range(on), NumberFormat::new(with)),
+                },
                 "do" => {
                     let words: Vec<&str> = with.split(' ').collect();
                     if prepare(&mut book, on, words[0], &words[1..]) {

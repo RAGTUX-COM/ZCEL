@@ -12,7 +12,7 @@ use std::ops::RangeInclusive;
 
 use super::duplicates::KeepUndo;
 use super::outline::{OutlineError, OutlineUndo};
-use super::{Book, CellInput, FilterSnapshot, StyleEdit, Table};
+use super::{Book, CellInput, Consolidation, FilterSnapshot, StyleEdit, Table};
 use crate::print::PageSetup;
 use crate::{
     Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, NumberFormat, SheetId, StylePatch,
@@ -51,6 +51,8 @@ pub enum SheetEdit {
         list: CellRange,
         hidden: Option<Vec<u32>>,
     },
+    /// What the sheet remembers of Consolidate.
+    Consolidation(Option<Box<Consolidation>>),
     /// A name of the sheet's own defined, or with `None` taken away.
     Name {
         name: &'static str,
@@ -76,6 +78,7 @@ enum Step {
     /// back.
     Filter(Box<(FilterSnapshot, Vec<Table>)>),
     Name(&'static str, Option<String>),
+    Consolidation(Option<Box<Consolidation>>),
 }
 
 /// What [`Book::apply_batch`] did, for [`Book::undo_batch`] to take back;
@@ -242,6 +245,9 @@ impl Book {
                 self.lay_advanced_filter(sheet, list, hidden);
                 Step::Filter(Box::new(before))
             }
+            SheetEdit::Consolidation(c) => {
+                Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
+            }
             SheetEdit::Name { name, formula } => self.set_name(sheet, name, formula),
         })
     }
@@ -297,6 +303,9 @@ impl Book {
                 }
                 self.restore_filter(sheet, filter);
                 Step::Filter(Box::new(now))
+            }
+            Step::Consolidation(c) => {
+                Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
             }
             Step::Name(name, formula) => self.set_name(sheet, name, formula),
             Step::Page(setup) => {

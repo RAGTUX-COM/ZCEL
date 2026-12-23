@@ -77,6 +77,9 @@ ordinary code changes meet the optimised build before a tag.
   asked.
 - Data > Clear and Reapply (Ctrl+Alt+L), for filters by the heading
   buttons, tables' filters and, for Clear, advanced filters.
+- Data > Consolidate: ranges of any sheets worked into one with Sum or
+  ten other functions, by position or by labels, with links to the
+  source data if asked.
 - Opening a CSV or text file: a type for each column (General, Text, a
   date order, or not imported), set over the preview.
 

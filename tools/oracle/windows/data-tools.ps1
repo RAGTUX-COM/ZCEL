@@ -9,9 +9,11 @@
 #   case <name>
 #   set <cell> <input>     one line per cell, in order; \t and \n in it are
 #                          a tab and a line break
+#   other <cell> <input>   the same on a second sheet, Other
 #   quote <cell> <text>    the text kept as text by an apostrophe, the
 #                          cell's format left as it is
-#   fmt <range> <format>   the number format of some cells
+#   fmt <range> <format>   the number format of some cells, of Other's
+#                          when it is Other!A1:B2
 #   do <range> <command>   the command run on the range, as one of
 #     Subtotal <column> <function> <column,...> <replace> <breaks> <below>
 #     RemoveSubtotal
@@ -39,6 +41,10 @@
 #                            the criteria range, or - for none
 #     ShowAll                Data > Clear
 #     AutoFilter <column> <value>
+#     Consolidate <function> <top> <left> <links> <range>,...
+#                            into the range, by the labels of the top row
+#                            and the left column or by position; a source
+#                            is A1:B2, or Other!A1:B2 on the second sheet
 # and is printed back followed by what Excel left:
 #   error <message>        when the command raised one
 #   = <cell> <formula>     each cell that is not empty, by rows
@@ -65,7 +71,7 @@ $text = Get-Content $Cases -Raw
 
 $Commands = 'Subtotal', 'RemoveSubtotal', 'Group', 'ClearOutline', 'PageBreak', 'Hide',
     'RemoveDuplicates', 'TextToColumns',
-    'AdvancedFilter', 'ShowAll', 'AutoFilter'
+    'AdvancedFilter', 'ShowAll', 'AutoFilter', 'Consolidate'
 
 # Runs one line of a case on the sheet.
 function Invoke-Tool($ws, [string] $on, [string] $name, [string[]] $with) {
@@ -97,6 +103,15 @@ function Invoke-Tool($ws, [string] $on, [string] $name, [string[]] $with) {
             }
         }
         'AutoFilter' { [void]$range.AutoFilter([int]$with[0], $with[1]) }
+        'Consolidate' {
+            $sources = [object[]]@($with[4] -split ',' | ForEach-Object {
+                $sheet, $cells = $ws, $_
+                if ($_.StartsWith('Other!')) { $sheet, $cells = $ws.Parent.Worksheets.Item('Other'), $_.Substring(6) }
+                "'$($sheet.Name)'!" + $sheet.Range($cells).Address($true, $true, -4150)
+            })
+            [void]$range.Consolidate($sources, [int]$with[0], $with[1] -eq 'true',
+                $with[2] -eq 'true', $with[3] -eq 'true')
+        }
         'ShowAll' { $ws.ShowAllData() }
         'TextToColumns' {
             $none = [Type]::Missing
@@ -137,6 +152,8 @@ try {
     $wb = $x.Workbooks.Add()
     $blocks = ($text -replace "`r", '') -split "`n`n+" | Where-Object { $_.Trim() }
     foreach ($block in $blocks) {
+        foreach ($old in @($wb.Worksheets | Where-Object { $_.Name -eq 'Other' })) { $old.Delete() }
+        if ($block -match "(?m)^other ") { $wb.Worksheets.Add().Name = 'Other' }
         $ws = $wb.Worksheets.Add()
         $out = @()
         foreach ($line in ($block.Trim() -split "`n")) {
@@ -147,10 +164,14 @@ try {
                 $entry = $Matches[2] -creplace '\\t', "`t" -creplace '\\n', "`n"
                 if ($entry.StartsWith("'")) { $cell.NumberFormat = '@'; $cell.Value2 = $entry.Substring(1) }
                 else { $cell.Formula = $entry }
+            } elseif ($line -match '^other (\S+) (.*)$') {
+                $wb.Worksheets.Item('Other').Range($Matches[1]).Formula = $Matches[2]
             } elseif ($line -match '^quote (\S+) (.*)$') {
                 $ws.Range($Matches[1]).Value2 = "'" + $Matches[2]
             } elseif ($line -match '^fmt (\S+) (.*)$') {
-                $ws.Range($Matches[1]).NumberFormat = $Matches[2]
+                $sheet, $cells = $ws, $Matches[1]
+                if ($cells.StartsWith('Other!')) { $sheet, $cells = $wb.Worksheets.Item('Other'), $cells.Substring(6) }
+                $sheet.Range($cells).NumberFormat = $Matches[2]
             } elseif ($line -match '^do (\S+) (\w+) ?(.*)$') {
                 $on, $name, $with = $Matches[1], $Matches[2], ($Matches[3] -split ' ')
                 if ($name -cnotin $Commands) { throw "no command $name" }

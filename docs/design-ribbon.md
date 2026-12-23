@@ -1558,7 +1558,7 @@ KeyTip A.
 | 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
 | 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
-| 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
+| 24 |  | Consolidate... | button | large | A, N | `consolidate::ConsolidateDialog` | yes | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
 | 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager missing as an item; Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |

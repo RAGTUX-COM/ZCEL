@@ -132,7 +132,7 @@ impl Condition {
 /// Whether `text` matches `pattern`, where `*` stands for any text, `?`
 /// for any one character, and `~` before either (or itself) for that
 /// character.
-fn wildcard_match(pattern: &str, text: &str) -> bool {
+pub(super) fn wildcard_match(pattern: &str, text: &str) -> bool {
     fn go(p: &[char], t: &[char]) -> bool {
         match p.split_first() {
             None => t.is_empty(),

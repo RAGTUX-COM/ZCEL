@@ -106,6 +106,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   onto itself keeps the rows that pass, where Excel empties the list
   first and copies nothing. The dialog and the refusals are worded from
   memory where Excel does not tell its wording to a program.
+- **Consolidate** takes ranges of the open workbook only: Browse is
+  disabled, and a source in another file is kept in the file but not
+  listed. The rows and the column put in for links do not take the look
+  of those before them, as Excel's do. Results are rounded to the 15
+  digits a cell shows, where Excel keeps the digits beyond them.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or

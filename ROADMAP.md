@@ -6057,11 +6057,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   Summary and PivotTable reports, and the protection flag honoured.
   Done when Excel's scenarios round-trip, showing one sets Excel's
   values, and the summary sheet has Excel's cells.
-- **M** Consolidate: Sum and the other ten functions over references
+- **M** ~~Consolidate: Sum and the other ten functions over references
   by position or by top-row and left-column labels, Create Links to
   Source Data (formulas in an outline), the references kept in
   `dataConsolidate`. Needs Group and Outline for the links. Done when
-  `Range.Consolidate` with each option gives the same cells.
+  `Range.Consolidate` with each option gives the same cells.~~ Done
+  2026-12-23: `zcel_core/src/book/consolidate.rs` plans the edits, held
+  by 115 cases run in Excel (`tests/fixtures/consolidate.txt`), and
+  `book/batch.rs` makes them as one step. The dialog is
+  `workbook/consolidate.rs` over `state/consolidate.rs`, its ranges
+  pointed at on the grid. The choices are kept per sheet and written as
+  `dataConsolidate` (`zcel_io/src/consolidate.rs`,
+  `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
+  read from Excel. Left: sources in other workbooks (Browse is
+  disabled).
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line

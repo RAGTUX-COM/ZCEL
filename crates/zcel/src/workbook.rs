@@ -307,6 +307,7 @@ mod clipboard;
 mod command_search;
 mod comments_pane;
 mod conditional;
+mod consolidate;
 mod controls;
 mod custom_lists;
 mod data_tools;

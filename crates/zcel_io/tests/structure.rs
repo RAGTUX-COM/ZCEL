@@ -776,6 +776,46 @@ fn an_advanced_filter_survives_a_load_and_save() {
     assert_eq!(filter_databases(&out)[0], "0 Filtered!$A$1:$A$9");
 }
 
+#[test]
+fn what_consolidate_did_survives_a_load_and_save() {
+    let mut book = Book::new();
+    let first = book.first_sheet();
+    let second = book.add_sheet(Some("It's \"data\" & more"), None).unwrap();
+    let settings = zcel_core::Consolidation {
+        function: zcel_core::SubtotalFunction::CountNumbers,
+        top: true,
+        left: false,
+        links: true,
+        sources: vec!["'It''s \"data\" & more'!$A$1:$B$5".into(), "Zone".into()],
+    };
+    book.set_consolidation(first, Some(settings.clone()));
+    book.set_consolidation(second, Some(Default::default()));
+    let dir = tempfile::tempdir().unwrap();
+    let made = dir.path().join("made.xlsx");
+    zcel_io::save(&book, first, &made).unwrap();
+    let sheet = zip_part(&made, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(sheet.contains(
+        r#"<dataConsolidate function="countNums" topLabels="1" link="1"><dataRefs count="2">"#
+    ));
+    let again = zcel_io::load(&made).unwrap().book;
+    let sheets = again.sheet_ids().to_vec();
+    assert_eq!(again.consolidation(sheets[0]), Some(&settings));
+    assert_eq!(again.consolidation(sheets[1]), Some(&Default::default()));
+
+    // Saved into the file it came from, a new choice takes the old's place.
+    let mut changed = again.clone();
+    let other = zcel_core::Consolidation {
+        links: false,
+        ..settings
+    };
+    changed.set_consolidation(sheets[0], Some(other.clone()));
+    let out = save_into(&changed, &made, dir.path(), "changed.xlsx");
+    let xml = zip_part(&out, "xl/worksheets/sheet1.xml").unwrap();
+    assert_eq!(xml.matches("<dataConsolidate").count(), 1);
+    let book = zcel_io::load(&out).unwrap().book;
+    assert_eq!(book.consolidation(book.sheet_ids()[0]), Some(&other));
+}
+
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
     let out = dir.join("zcel");
@@ -919,4 +959,25 @@ fn write_files_for_excel() {
         book.apply_batch(sheet, plan.edits).unwrap();
     }
     zcel_io::save(&book, sheet, &out.join("advanced-filter-made.xlsx")).unwrap();
+
+    // Two ranges consolidated with links.
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let data = book.add_sheet(Some("My data"), None).unwrap();
+    for (cell, input) in [("A1", "a"), ("B1", "1"), ("D1", "a"), ("E1", "2")] {
+        book.set_input(data, at(cell), input).unwrap();
+    }
+    let settings = zcel_core::Consolidation {
+        left: true,
+        links: true,
+        sources: vec!["'My data'!$A$1:$B$1".into(), "'My data'!$D$1:$E$1".into()],
+        ..Default::default()
+    };
+    let sources = [("A1", "B1"), ("D1", "E1")].map(|(a, b)| (data, CellRange::new(at(a), at(b))));
+    let to = CellRange::single(at("B2"));
+    let edits = book
+        .consolidate_edits(sheet, to, &sources, &settings, "Book")
+        .unwrap();
+    book.apply_batch(sheet, edits).unwrap();
+    zcel_io::save(&book, sheet, &out.join("consolidated.xlsx")).unwrap();
 }

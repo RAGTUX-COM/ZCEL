@@ -20,6 +20,7 @@ pub use super::charts::{
     InsertScatterChart,
 };
 pub use super::clipboard::PasteSpecialDialog;
+pub use super::consolidate::ConsolidateDialog;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,

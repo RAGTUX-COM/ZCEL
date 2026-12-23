@@ -222,9 +222,10 @@ pub const DATA: Tab = Tab {
                     "Consolidate...",
                     "N",
                     fluent("table_cells_merge"),
-                    Run::Missing,
+                    act!(ra::ConsolidateDialog),
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Work several ranges into one, by position or by labels."),
                 dropdown(
                     "data.data_tools.data_model",
                     "Data Model",
