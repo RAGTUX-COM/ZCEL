@@ -109,6 +109,7 @@ impl GridState {
         self.pane = zcel_core::PaneId::BottomRight;
         self.active_pane = zcel_core::PaneId::BottomRight;
         self.fitted.clear();
+        self.resizes += 1;
         self.take_zoom();
         self.take_file_splits();
         let (height, width) = self.full_view;

@@ -71,15 +71,19 @@ impl Book {
         if self.is_col_hidden(sheet, line) {
             return 0.;
         }
-        if let Some(chars) = self.col_width(sheet, line) {
-            return geo.width_px(chars);
-        }
         let default = self.default_col_width(sheet);
-        match (default.width, default.base) {
-            (Some(width), _) => geo.width_px(width),
+        let width = match (self.col_width(sheet, line).or(default.width), default.base) {
+            (Some(chars), _) => geo.width_px(chars),
             (None, Some(base)) => crate::print::base_col_px(base, geo.digit_px),
             (None, None) => geo.default_col_px,
-        }
+        };
+        width * self.formula_widening(sheet)
+    }
+
+    /// How many times its width a column of `sheet` is drawn: twice while
+    /// the sheet shows formulas.
+    pub fn formula_widening(&self, sheet: SheetId) -> f32 {
+        if self.show_formulas(sheet) { 2. } else { 1. }
     }
 
     fn zoom_factor(&self, sheet: SheetId) -> f32 {

@@ -294,6 +294,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod advanced_filter;
 mod autosum;
 mod backstage;
 mod border_lines;
@@ -306,6 +307,7 @@ mod clipboard;
 mod command_search;
 mod comments_pane;
 mod conditional;
+mod consolidate;
 mod controls;
 mod custom_lists;
 mod custom_views;
@@ -391,6 +393,7 @@ mod tokens;
 mod tracing;
 mod validation;
 mod views;
+mod watch_window;
 mod what_if;
 mod widgets;
 mod windows;
@@ -789,6 +792,9 @@ pub struct Workbook {
     size_ui: sizes::SizeUi,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
+    /// The cell active before the last press on the cells, which a
+    /// double-click on a trace arrow follows the arrow from.
+    traced_from: Option<CellRef>,
     /// The user's custom lists (`custom_lists.rs`).
     user_lists: Vec<Vec<String>>,
     /// The editing dialog open, if any (`forms.rs`).
@@ -928,6 +934,7 @@ impl Workbook {
             size_ui: sizes::SizeUi::new(cx),
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
+            traced_from: None,
             forms: forms::FormsUi::new(cx),
             focus_cell: focus_cell::FocusCell::shared(cx),
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
@@ -1096,7 +1103,11 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() || self.arguments_open() || self.what_if_takes_cells() {
+            if self.charts.picking()
+                || self.arguments_open()
+                || self.what_if_takes_cells()
+                || self.data_takes_cells()
+            {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -1128,6 +1139,11 @@ impl Workbook {
             self.drag = Drag::Cells;
             return;
         }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, event.modifiers.shift, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
         window.focus(&self.focus, cx);
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
@@ -1143,6 +1159,10 @@ impl Workbook {
         // is taking a reference.
         if was_editing && cell == self.state.active() && !self.state.editing_points() {
             self.text_mouse_down(Surface::Cell, event, window, cx);
+            return;
+        }
+        // A double-click on a trace arrow follows it.
+        if !was_editing && !extend && self.arrow_mouse_down(event, window, cx) {
             return;
         }
         // Picking the selection up by its edge drags it to a new place.
@@ -1233,6 +1253,10 @@ impl Workbook {
         // The What-If dialogs take one cell: the one the pointer is on.
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            return;
+        }
+        if self.data_takes_cells() {
+            self.point_data_dialog(cell, true, window, cx);
             return;
         }
         if self.state.drag_to(cell) {
@@ -3516,6 +3540,7 @@ impl Workbook {
         let root = self.backstage_actions(root, cx);
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
+        let root = self.watch_window_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
@@ -3796,6 +3821,11 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-g")), FindNext, ctx),
         KeyBinding::new(leak(format!("{m}-shift-g")), FindPrevious, ctx),
         KeyBinding::new(leak(format!("{m}-shift-l")), ToggleFilter, ctx),
+        KeyBinding::new(
+            leak(format!("{m}-alt-l")),
+            advanced_filter::ReapplyFilter,
+            ctx,
+        ),
         KeyBinding::new(leak(format!("{m}-q")), Quit, None),
     ]);
     // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other

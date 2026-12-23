@@ -197,6 +197,15 @@ mod tests {
             (shown(&s, "H3"), shown(&s, "H4")),
             ("30".into(), "40".into())
         );
+        // Made again over the same cells, a table takes another input.
+        s.make_data_table("", "J1").unwrap();
+        assert_eq!(
+            (shown(&s, "H3"), shown(&s, "H4")),
+            ("20".into(), "20".into())
+        );
+        assert_eq!(s.book.data_tables(s.sheet()).len(), 1);
+        s.undo();
+        assert_eq!(shown(&s, "H4"), "40");
         // A selection with no room for results.
         s.select(at("K1"), false);
         assert_eq!(

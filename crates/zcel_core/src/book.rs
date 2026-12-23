@@ -40,6 +40,7 @@ mod cell_style_presets;
 mod cell_styles;
 mod cells;
 mod conditional;
+mod consolidate;
 mod copies;
 mod custom_views;
 mod data_table_calc;
@@ -86,8 +87,12 @@ mod spill;
 mod split_lines;
 mod validation;
 mod views;
+mod watches;
 
-pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
+pub use advanced_filter::{
+    AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
+    AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
+};
 pub use arguments::ArgumentValue;
 pub use batch::{BatchError, BatchUndo, SheetEdit};
 pub use calc::CalcSettings;
@@ -96,6 +101,7 @@ pub use cell_styles::{
 };
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
+pub use consolidate::{ConsolidateError, Consolidation};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
@@ -151,7 +157,9 @@ pub use table_styles::{
     table_cell_look, under_table_look,
 };
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
-pub use text_to_columns::{ColumnType, DateFields, TextSplit, TextToColumns, TextToColumnsError};
+pub use text_to_columns::{
+    ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
+};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
@@ -417,9 +425,13 @@ struct Grid {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// What Consolidate last did here (see `consolidate.rs`).
+    consolidation: Option<Box<consolidate::Consolidation>>,
     /// The error-checking rules ignored for ranges of the sheet (see
     /// `error_check.rs`).
     ignored_errors: Vec<error_check::IgnoredError>,
+    /// The cells the Watch Window lists (see `watches.rs`).
+    watches: Vec<CellRef>,
     /// Number formats applied to ranges, later layers on top.
     formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
@@ -643,6 +655,7 @@ struct Layout {
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     ignored_errors: Vec<error_check::IgnoredError>,
     custom_views: BTreeMap<String, SheetCustomView>,
+    watches: Vec<CellRef>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -2172,6 +2185,7 @@ impl Book {
             advanced_filter: grid.advanced_filter,
             ignored_errors: grid.ignored_errors.clone(),
             custom_views: grid.custom_views.clone(),
+            watches: grid.watches.clone(),
         };
         let names = self.names.clone();
         let validations = self.validation_snapshot();
@@ -2266,6 +2280,7 @@ impl Book {
             grid.advanced_filter = layout.advanced_filter;
             grid.ignored_errors = layout.ignored_errors;
             grid.custom_views = layout.custom_views;
+            grid.watches = layout.watches;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2389,6 +2404,7 @@ impl Book {
                 outline::shift_lines(grid, edit);
                 data_tables::shift_lines(grid, edit);
                 error_check::shift_lines(grid, edit);
+                watches::shift_lines(grid, edit);
                 advanced_filter::shift_lines(grid, edit);
                 filter::shift_lines(grid, edit);
                 grid.frozen = grid.frozen.after(edit);

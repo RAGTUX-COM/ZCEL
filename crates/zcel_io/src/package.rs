@@ -82,6 +82,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "dataValidations",
     "hyperlinks",
     "customSheetViews",
+    "cellWatches",
 ];
 
 /// Worksheet extensions the book models: x14 conditional formatting, x14
@@ -612,7 +613,8 @@ pub(crate) fn merge(
         .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
         .unwrap_or_default();
     // Built-in names are the original's to keep, except the filter range,
-    // print areas and print titles, which the book writes itself.
+    // an advanced filter's ranges, print areas and print titles, which the
+    // book writes itself.
     for child in orig_workbook
         .children_named("definedNames")
         .flat_map(|d| children(&d.xml))
@@ -623,6 +625,7 @@ pub(crate) fn merge(
         let name = tag.get("name").unwrap_or_default();
         if !name.starts_with("_xlnm.")
             || name == "_xlnm._FilterDatabase"
+            || crate::advanced_filter_name(&name).is_some()
             || crate::print::is_print_name(&name)
         {
             continue;
@@ -951,6 +954,11 @@ fn merge_sheet(
         "extLst",
         merge_extensions(orig.child("extLst"), built.child("extLst")),
     );
+    // Consolidate's settings are the book's when it has them; a source in
+    // another file leaves the original's.
+    if let Some(c) = built.child("dataConsolidate") {
+        replace.insert("dataConsolidate", vec![c.xml.clone()]);
+    }
     // The sheet's phonetic font, like each string's, is the writer's
     // first: the original's numbering of fonts is not kept.
     if let Some(p) = orig.child("phoneticPr") {
@@ -2475,6 +2483,36 @@ pub(crate) fn with_advanced_filters(
         workbook.root.to_xml(&body.concat())
     );
     replaced.insert(WORKBOOK.to_owned(), xml.into_bytes());
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// The generated package with an element called `name` on some sheets, by
+/// their places among the book's.
+pub(crate) fn with_sheet_element(
+    generated: &[u8],
+    name: &str,
+    elements: &[(usize, String)],
+) -> Result<Vec<u8>, Error> {
+    if elements.is_empty() {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let entries = sheet_entries(&workbook, &rels);
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for (index, element) in elements {
+        let Some(sheet) = entries.get(*index) else {
+            continue;
+        };
+        let doc = parse_part(&mut zip, &sheet.part)?;
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert(name, vec![element.clone()]);
+        let body = merge_children(&doc.children, &replace, WORKSHEET_ORDER);
+        let xml = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+        replaced.insert(sheet.part.clone(), xml.into_bytes());
+    }
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
 }
 

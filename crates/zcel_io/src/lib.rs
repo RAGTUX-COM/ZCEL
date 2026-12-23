@@ -12,6 +12,7 @@ mod cells;
 mod charts;
 mod compare;
 mod conditional;
+mod consolidate;
 mod custom_views;
 mod data_tables;
 pub mod delimited;
@@ -33,6 +34,7 @@ mod styles;
 mod survey;
 mod tables;
 mod validation;
+mod watches;
 
 use std::fmt;
 use std::io::Write;
@@ -627,6 +629,28 @@ fn add_sheets(names: &[String], report: &mut LoadReport) -> Result<(Book, Vec<Sh
     Ok((book, sheets))
 }
 
+/// How files spell the names an advanced filter gives a sheet.
+const ADVANCED_FILTER_NAMES: [(&str, &str); 2] = [
+    ("_xlnm.Criteria", zcel_core::CRITERIA_NAME),
+    ("_xlnm.Extract", zcel_core::EXTRACT_NAME),
+];
+
+/// The name `file_name` is in the book, when it is an advanced filter's.
+fn advanced_filter_name(file_name: &str) -> Option<&'static str> {
+    ADVANCED_FILTER_NAMES
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(file_name))
+        .map(|(_, name)| *name)
+}
+
+/// The name a file gives `name`.
+fn name_in_file(name: &zcel_core::DefinedName) -> &str {
+    ADVANCED_FILTER_NAMES
+        .iter()
+        .find(|(_, n)| name.scope().is_some() && n.eq_ignore_ascii_case(name.name()))
+        .map_or(name.name(), |(file, _)| file)
+}
+
 /// Defines the file's names, before any formula, so formulas link to what
 /// they name.
 fn define_names(
@@ -638,7 +662,15 @@ fn define_names(
     let mut names_skipped = 0;
     for def in defined {
         // Built-in names (print areas, the filter range) are not ours to
-        // keep; the writer adds the filter range itself.
+        // keep; the writer adds the filter range itself. The ranges of an
+        // advanced filter are the sheet's names, as Excel shows them.
+        let mut def = def;
+        if let Some(name) = advanced_filter_name(&def.name) {
+            if def.sheet.is_none() {
+                continue;
+            }
+            def.name = name.to_owned();
+        }
         if def.name.starts_with("_xlnm.") {
             continue;
         }
@@ -957,6 +989,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     // After the cells, so each sheet's part is read without them.
     protection::read(&archive, &mut book, &sheet_named);
     ignored_errors::read(&archive, &mut book, &sheet_named);
+    watches::read(&archive, &mut book, &sheet_named);
     let print_names = print::load(&archive, &mut book, &named);
     report.not_understood(NotUnderstood::Names, None, print_names);
     custom_views::load(&archive, &mut book, &named);
@@ -1084,6 +1117,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 book.set_show_zeros(sheet, !layout.zeros_hidden);
                 book.set_show_headings(sheet, !layout.headings_hidden);
                 book.set_sheet_zoom(sheet, layout.zoom);
+                book.set_consolidation(sheet, layout.consolidation.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
                 for (at, code) in &layout.formats {
                     let format = parsed
@@ -1645,7 +1679,7 @@ fn write_xlsx(
             Some(sheet) => format!(
                 "{}!{}",
                 formula::quote_sheet_name(book.sheet_name(sheet)),
-                name.name()
+                name_in_file(name)
             ),
             None => name.name().to_owned(),
         };
@@ -1664,7 +1698,7 @@ fn write_xlsx(
         .iter()
         .filter(|n| n.hidden() || n.comment().is_some())
         .map(|n| package::NameDetails {
-            name: n.name().to_owned(),
+            name: name_in_file(n).to_owned(),
             sheet: n.scope().and_then(|s| book.sheet_index(s)),
             hidden: n.hidden(),
             comment: n.comment().map(str::to_owned),
@@ -1707,11 +1741,19 @@ fn write_xlsx(
         })
         .collect();
     let bytes = package::with_advanced_filters(&bytes, &advanced)?;
+    let consolidated: Vec<(usize, String)> = book
+        .sheet_ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &s)| Some((index, consolidate::element(book.consolidation(s)?))))
+        .collect();
+    let bytes = package::with_sheet_element(&bytes, "dataConsolidate", &consolidated)?;
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = custom_views::with_custom_views(bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
+    let bytes = watches::with_watches(bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;

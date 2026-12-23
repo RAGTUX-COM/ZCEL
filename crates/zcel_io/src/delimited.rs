@@ -1,6 +1,6 @@
 //! Reading delimited text with the choices Excel's Text Import Wizard
 //! offers: the delimiter, the decimal and thousands separators, the order
-//! typed dates are in and the file's encoding.
+//! typed dates are in, a type for each column and the file's encoding.
 //!
 //! Excel's `Workbooks.OpenText` (with `DecimalSeparator`,
 //! `ThousandsSeparator` and a `FieldInfo` date order) is the model, as the
@@ -11,7 +11,7 @@
 //! would be (so `3/15/2024` is still a date with day-first chosen, as in
 //! Excel).
 
-use zcel_core::{Book, CellValue};
+use zcel_core::{Book, CellValue, ColumnType, NumberFormat, TextNumbers};
 
 use crate::{Error, cell_at, data_input};
 
@@ -114,14 +114,17 @@ impl Encoding {
 }
 
 /// The choices of the import prompt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportOptions {
     pub delimiter: char,
     /// The decimal separator: `.` or `,`.
     pub decimal: char,
     /// The thousands separator, which must differ from the decimal one.
     pub thousands: char,
+    /// The order of the dates in the General columns.
     pub date_order: DateOrder,
+    /// The columns' types, in order; General for those after the last.
+    pub types: Vec<ColumnType>,
     pub encoding: Encoding,
 }
 
@@ -133,6 +136,7 @@ impl Default for ImportOptions {
             decimal: '.',
             thousands: ',',
             date_order: DateOrder::Mdy,
+            types: Vec::new(),
             encoding: Encoding::Utf8,
         }
     }
@@ -168,21 +172,41 @@ impl ImportOptions {
         }
     }
 
-    /// Sets the decimal separator, moving the thousands separator off it
-    /// (to a period for a decimal comma, as in German, else a comma).
-    pub fn set_decimal(&mut self, decimal: char) {
-        self.decimal = decimal;
-        if self.thousands == decimal {
-            self.thousands = if decimal == ',' { '.' } else { ',' };
+    pub fn type_of(&self, column: usize) -> ColumnType {
+        self.types.get(column).copied().unwrap_or_default()
+    }
+
+    pub fn set_type(&mut self, column: usize, kind: ColumnType) {
+        if self.types.len() <= column {
+            self.types.resize(column + 1, ColumnType::General);
         }
+        self.types[column] = kind;
+    }
+
+    /// The separators numbers are read with.
+    fn numbers(&self) -> TextNumbers {
+        TextNumbers {
+            decimal: self.decimal,
+            thousands: self.thousands,
+            ..TextNumbers::default()
+        }
+    }
+
+    /// Changes the separators, which stay apart.
+    fn set_numbers(&mut self, change: impl FnOnce(&mut TextNumbers)) {
+        let mut numbers = self.numbers();
+        change(&mut numbers);
+        (self.decimal, self.thousands) = (numbers.decimal, numbers.thousands);
+    }
+
+    /// Sets the decimal separator (see [`TextNumbers::set_decimal`]).
+    pub fn set_decimal(&mut self, decimal: char) {
+        self.set_numbers(|n| n.set_decimal(decimal));
     }
 
     /// Sets the thousands separator, moving the decimal separator off it.
     pub fn set_thousands(&mut self, thousands: char) {
-        self.thousands = thousands;
-        if self.decimal == thousands {
-            self.decimal = if thousands == '.' { ',' } else { '.' };
-        }
+        self.set_numbers(|n| n.set_thousands(thousands));
     }
 }
 
@@ -209,30 +233,55 @@ pub fn read_text(text: &str, options: &ImportOptions) -> Result<Book, Error> {
     let mut book = Book::new();
     let sheet = book.first_sheet();
     let mut edits = Vec::new();
+    let mut formats = Vec::new();
     for (row, fields) in zcel_core::delimited::parse(text, options.delimiter)
         .into_iter()
         .enumerate()
     {
-        for (col, field) in fields.into_iter().enumerate() {
+        // The columns after a skipped one take its place.
+        let kept = fields
+            .into_iter()
+            .enumerate()
+            .map(|(i, field)| (options.type_of(i), field))
+            .filter(|(kind, _)| *kind != ColumnType::Skip);
+        for (col, (kind, field)) in kept.enumerate() {
             if field.is_empty() {
                 continue;
             }
             let at = cell_at(row, col).ok_or(Error::TooLarge)?;
-            edits.push((sheet, at, field_input(&field, options)));
+            let (input, format) = match kind {
+                ColumnType::Text => (format!("'{field}"), Some("@")),
+                ColumnType::Date(order) => order
+                    .input(&field)
+                    .unwrap_or_else(|| (field_input(&field, options), None)),
+                ColumnType::General | ColumnType::Skip => (field_input(&field, options), None),
+            };
+            edits.push((sheet, at, input));
+            formats.extend(format.map(|code| (at, code)));
         }
     }
     book.apply(&edits);
+    for (at, code) in formats {
+        book.set_cell_format(sheet, at, Some(NumberFormat::new(code)));
+    }
     Ok(book)
 }
 
 /// The first `rows` lines of the file as the cells they would become,
-/// shown as the sheet would show them, for the prompt's preview.
+/// shown as the sheet would show them, for the prompt's preview. The
+/// columns to skip are there as well, as the file has them.
 pub fn preview(bytes: &[u8], options: &ImportOptions, rows: usize) -> Vec<Vec<String>> {
     let text = options.encoding.decode(head(bytes));
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     // Whole lines only: the last one read may have been cut short.
     let lines: Vec<&str> = text.split_inclusive('\n').take(rows).collect();
-    let Ok(book) = read_text(&lines.concat(), options) else {
+    let mut options = options.clone();
+    for kind in &mut options.types {
+        if *kind == ColumnType::Skip {
+            *kind = ColumnType::Text;
+        }
+    }
+    let Ok(book) = read_text(&lines.concat(), &options) else {
         return Vec::new();
     };
     let sheet = book.first_sheet();
@@ -259,37 +308,11 @@ pub fn field_input(field: &str, options: &ImportOptions) -> String {
     if let Some(date) = date_input(field.trim(), options.date_order) {
         return date;
     }
-    let is_number = |s: &str| matches!(CellValue::parse_input(s), Some(CellValue::Number(_)));
-    let mapped = en_us_number(field, options);
-    if let Some(mapped) = &mapped
-        && is_number(mapped)
-    {
-        return data_input(mapped);
-    }
-    if mapped.as_deref() != Some(field) && is_number(field) {
+    match options.numbers().typed(field) {
+        Some(typed) => data_input(&typed),
         // `1.5` with a decimal comma: Excel keeps it as text.
-        return format!("'{field}");
+        None => format!("'{field}"),
     }
-    data_input(field)
-}
-
-/// `field` with the chosen separators turned into en-US ones, or `None`
-/// when it has a `.` or `,` that is neither.
-fn en_us_number(field: &str, options: &ImportOptions) -> Option<String> {
-    field
-        .chars()
-        .map(|c| {
-            if c == options.thousands {
-                Some(',')
-            } else if c == options.decimal {
-                Some('.')
-            } else if matches!(c, '.' | ',') {
-                None
-            } else {
-                Some(c)
-            }
-        })
-        .collect()
 }
 
 /// A date of three numbers split by `/`, `-` or `.` in `order` (or with
@@ -297,7 +320,11 @@ fn en_us_number(field: &str, options: &ImportOptions) -> Option<String> {
 /// date with Excel's short date format, `m/d/yyyy`. Two-digit years are
 /// 1930 to 2029, as Excel takes them.
 fn date_input(field: &str, order: DateOrder) -> Option<String> {
-    let sep = field.chars().find(|c| matches!(c, '/' | '-' | '.'))?;
+    // Month first is how General reads, to which points make no date.
+    let points = order != DateOrder::Mdy;
+    let sep = field
+        .chars()
+        .find(|c| matches!(c, '/' | '-') || (points && *c == '.'))?;
     let parts: Vec<&str> = field.split(sep).collect();
     let [a, b, c] = parts[..] else {
         return None;
@@ -528,6 +555,82 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0], ["name", "amount", "when", "count"]);
         assert_eq!(rows[1], ["a", "1.5", "3/15/2024", "1,234"]);
+    }
+
+    /// `Workbooks.OpenText` with a type for each column, run by
+    /// `tools/oracle/windows/open-text.ps1`. (zcel keeps the leading zeros
+    /// of a General field and leaves a minus at the end, where Excel makes
+    /// numbers of both, so the cases have neither.)
+    #[test]
+    fn a_type_for_each_column_gives_excels_cells() {
+        let fixture = String::from_utf8(fixture("open-text.txt")).unwrap();
+        let mut cases = 0;
+        let fixture = fixture.replace('\r', "");
+        for case in fixture.split("\n\n").filter(|c| !c.trim().is_empty()) {
+            let (mut options, mut file, mut want) =
+                (ImportOptions::default(), String::new(), vec![]);
+            options.delimiter = ';';
+            let mut name = "";
+            for line in case.trim_matches('\n').split('\n') {
+                let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+                match word {
+                    "case" => name = rest,
+                    "open" => {
+                        let words: Vec<&str> = rest.split(' ').collect();
+                        options.decimal = words[0].chars().next().unwrap();
+                        options.thousands = words[1].chars().next().unwrap();
+                        for pair in words[2].split(',') {
+                            let (col, kind) = pair.split_once(':').unwrap();
+                            let kind = match kind.parse::<usize>().unwrap() {
+                                1 => ColumnType::General,
+                                2 => ColumnType::Text,
+                                9 => ColumnType::Skip,
+                                n => ColumnType::Date(zcel_core::DateFields::ALL[n - 3]),
+                            };
+                            options.set_type(col.parse::<usize>().unwrap() - 1, kind);
+                        }
+                    }
+                    "text" => file += &format!("{rest}\n"),
+                    "" => {}
+                    _ => want.push(line.to_owned()),
+                }
+            }
+            let book = read_text(&file, &options).unwrap();
+            let sheet = book.first_sheet();
+            let (mut got, mut formats) = (Vec::new(), Vec::new());
+            let used = book.used_range(sheet).unwrap();
+            for row in 0..=used.end.row {
+                for col in 0..=used.end.col {
+                    let at = CellRef::new(row, col);
+                    match book.get(sheet, at) {
+                        Some(CellValue::Number(n)) => got.push(format!("= {at} number {n}")),
+                        Some(CellValue::Text(t)) => got.push(format!("= {at} text {t}")),
+                        Some(CellValue::Bool(b)) => {
+                            let b = if *b { "True" } else { "False" };
+                            got.push(format!("= {at} bool {b}"));
+                        }
+                        _ => {}
+                    }
+                    if let Some(f) = book.format_at(sheet, at).filter(|f| f.code() != "General") {
+                        formats.push(format!("~ {at} {}", f.code()));
+                    }
+                }
+            }
+            got.extend(formats);
+            assert_eq!(got, want, "{name}");
+            cases += 1;
+        }
+        assert_eq!(cases, 5);
+    }
+
+    #[test]
+    fn a_skipped_column_stays_in_the_preview() {
+        let mut options = ImportOptions::default();
+        options.set_type(1, ColumnType::Skip);
+        let bytes = b"a,01,c\nd,2,f\n";
+        assert_eq!(preview(bytes, &options, 8)[0], ["a", "01", "c"]);
+        let book = read(bytes, &options).unwrap();
+        assert_eq!(cell(&book, "B2").0, text("f"));
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::{
 };
 use crate::state::PivotDesign;
 
+pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
@@ -19,6 +20,7 @@ pub use super::charts::{
     InsertScatterChart,
 };
 pub use super::clipboard::PasteSpecialDialog;
+pub use super::consolidate::ConsolidateDialog;
 pub use super::custom_views::OpenCustomViews;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
@@ -78,6 +80,7 @@ pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };
 pub use super::views::{ToggleFormulaBar, ToggleHeadings};
+pub use super::watch_window::WatchWindow;
 pub use super::windows::NewWindowOnBook;
 pub use super::zoom_dialog::{OpenZoom, ZoomToSelection};
 

@@ -49,6 +49,9 @@ pub struct SheetLayout {
     pub data_tables: Vec<zcel_core::DataTable>,
     /// Rows are hidden by a filter (`<sheetPr filterMode="1">`).
     pub filter_mode: bool,
+    /// What Consolidate last did on the sheet, unless a source of it is
+    /// in another file.
+    pub consolidation: Option<zcel_core::Consolidation>,
     pub row_levels: Vec<(u32, u8)>,
     pub collapsed_rows: Vec<u32>,
     pub summary_above: bool,
@@ -458,6 +461,15 @@ fn sheet_layout(
                     layout.filter_mode = attributes(&e)
                         .get("filterMode")
                         .is_some_and(|v| v == "1" || v == "true");
+                }
+                "dataConsolidate" => {
+                    layout.consolidation = Some(crate::consolidate::settings(&attributes(&e)));
+                }
+                "dataRef" => {
+                    layout.consolidation = layout.consolidation.take().and_then(|mut c| {
+                        c.sources.push(crate::consolidate::source(&attributes(&e))?);
+                        Some(c)
+                    });
                 }
                 "outlinePr" => {
                     let attrs = attributes(&e);

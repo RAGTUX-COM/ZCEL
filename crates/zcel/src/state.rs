@@ -28,6 +28,8 @@ mod find;
 pub use cell_styles::NORMAL;
 pub use find::Replaced;
 
+mod advanced_filter;
+mod consolidate;
 mod custom_views;
 mod data;
 mod data_tables;
@@ -96,6 +98,7 @@ mod error_checks;
 mod shortcuts;
 mod stats;
 mod tracing;
+mod watches;
 mod what_if;
 mod zoom;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
@@ -106,6 +109,7 @@ pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
+pub use watches::Watch;
 pub use what_if::GoalSeekRefusal;
 
 use styling::FormatLayers;
@@ -171,6 +175,8 @@ struct Change {
     table_made: Option<zcel_core::DataTableEdit>,
     /// The errors a sheet ignored, to put back.
     ignored: Option<(SheetId, Vec<zcel_core::IgnoredError>)>,
+    /// The cells sheets watched, to put back.
+    watches: Vec<(SheetId, Vec<CellRef>)>,
     /// Row and column groups, to put back.
     outline: Option<outline::OutlineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
@@ -204,6 +210,7 @@ impl Change {
             batch: None,
             table_made: None,
             ignored: None,
+            watches: Vec::new(),
             outline: None,
             size: None,
             sheet: None,
@@ -1410,6 +1417,7 @@ impl GridState {
         (metrics::stored_to_px(chars, self.digit_width) * self.zoom)
             .round()
             .max(Self::min_col_width(self.zoom))
+            * self.formula_widening()
     }
 
     /// The narrowest a column is drawn at `zoom`.
@@ -1418,6 +1426,7 @@ impl GridState {
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
+        let pixels = pixels / self.formula_widening();
         metrics::px_to_stored((pixels / self.zoom).round(), self.digit_width)
     }
 
@@ -1530,6 +1539,7 @@ impl GridState {
         (self.default_col_px() * self.zoom)
             .round()
             .max(Self::min_col_width(self.zoom))
+            * self.formula_widening()
     }
 
     /// [`GridState::default_col_width`] at 100 %.
@@ -1556,7 +1566,7 @@ impl GridState {
             Some(chars) => metrics::stored_to_px(chars, self.digit_width),
             None => self.default_col_px(),
         };
-        (natural * zoom).round().max(Self::min_col_width(zoom))
+        (natural * zoom).round().max(Self::min_col_width(zoom)) * self.formula_widening()
     }
 
     /// Resizes a column to `width` pixels. The book keeps the width in
@@ -3010,6 +3020,11 @@ impl GridState {
         let ignored = change
             .ignored
             .map(|(sheet, before)| (sheet, self.book.set_ignored_errors(sheet, before)));
+        let watches = change
+            .watches
+            .into_iter()
+            .map(|(sheet, before)| (sheet, self.book.set_watches(sheet, before)))
+            .collect();
         let outline = change.outline.map(|step| outline::OutlineStep {
             undo: self.book.undo_outline(step.undo),
             hid: step.hid,
@@ -3056,6 +3071,7 @@ impl GridState {
             batch,
             table_made,
             ignored,
+            watches,
             outline,
             size,
             sheet: sheet_step,

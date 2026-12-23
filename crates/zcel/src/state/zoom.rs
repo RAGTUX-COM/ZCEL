@@ -226,4 +226,16 @@ mod tests {
         s.zoom_to_selection();
         assert_eq!(s.origin.to_string(), "B2");
     }
+
+    #[test]
+    fn columns_that_show_formulas_are_fitted_twice_as_wide() {
+        let mut s = GridState::new(Book::new());
+        s.set_full_view(600., 1000.);
+        select(&mut s, "A1:H2");
+        s.zoom_to_selection();
+        let zoom = s.zoom();
+        s.toggle_show_formulas();
+        s.zoom_to_selection();
+        assert!((s.zoom() * 2. - zoom).abs() < 0.1, "{} {zoom}", s.zoom());
+    }
 }

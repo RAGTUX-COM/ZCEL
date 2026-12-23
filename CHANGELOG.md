@@ -84,9 +84,50 @@ ordinary code changes meet the optimised build before a tag.
   with the print settings and the hidden rows, columns and filters if
   wanted, and goes back to it. Views are read from and written to
   Excel's files. As in Excel, a workbook with a table has none.
+- Text to Columns: the Advanced settings (decimal and thousands
+  separators, trailing minus), and the destination picked on the grid.
+- Data > Advanced: a list filtered by a range of criteria (computed ones
+  too), in place or copied to another place, unique records only if
+  asked.
+- Data > Clear and Reapply (Ctrl+Alt+L), for filters by the heading
+  buttons, tables' filters and, for Clear, advanced filters.
+- Data > Consolidate: ranges of any sheets worked into one with Sum or
+  ten other functions, by position or by labels, with links to the
+  source data if asked.
+- Opening a CSV or text file: a type for each column (General, Text, a
+  date order, or not imported), set over the preview.
+- Trace arrows are followed: a double-click on an arrow selects the
+  cells at its other end, and on a dashed arrow to another sheet opens
+  Go To with the cells there to choose from.
+
+- Error checking puts right the three rules it only named before: a
+  formula that omits cells is updated to include them, an odd cell of
+  a table's calculated column gets the column's formula back, and a
+  misleading number format becomes that of the cell the formula reads.
+  Each is in the menu beside the cell and in the Error Checking dialog,
+  and is one step to undo.
+- Ignoring a misleading number format is saved in the file as Excel
+  saves it, and read from Excel's files.
+
+- Formulas > Watch Window: a pane listing the watched cells of the
+  workbook with their sheet, name, value and formula as they change,
+  with Add Watch, Delete Watch and a double-click to go to a cell. The
+  watches are kept with the file as Excel keeps them (`cellWatches`).
+- Show Formulas draws every column twice as wide, as Excel does, and
+  gives the widths back when it is switched off.
+
+### Changed
+
+- Text to Columns reads a day and month without a year (`1/2`) in the
+  order chosen for the column, and leaves a date with a time to General,
+  as Excel does.
+- Opening a CSV file month first leaves dates written with points
+  (`1.2.2024`) as text, as Excel does.
 
 ### Fixed
 
+- Trace Dependents draws no arrow from a cell an array spills into to a
+  formula that reads the whole array (`=SUM(E1#)`), as in Excel.
 - At zooms where a row or a column is no whole number of the screen's
   pixels, the headings and some cells' contents drifted away from the
   gridlines down and across the sheet.

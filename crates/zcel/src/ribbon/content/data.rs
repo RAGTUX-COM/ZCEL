@@ -125,25 +125,28 @@ pub const DATA: Tab = Tab {
                     "Clear",
                     "C",
                     fluent("filter_dismiss"),
-                    Run::Missing,
+                    act!(ra::ClearFilter),
                 )
-                .missing(),
+                .with(st::clear_filter)
+                .says("Show the rows the filter hides, and keep its buttons."),
                 button(
                     "data.sort_filter.reapply",
                     "Reapply",
                     "Y",
                     fluent("filter_sync"),
-                    Run::Missing,
+                    act!(ra::ReapplyFilter),
                 )
-                .missing(),
+                .with(st::reapply_filter)
+                .says("Filter again by the same criteria, after the cells changed."),
                 button(
                     "data.sort_filter.advanced",
                     "Advanced...",
                     "Q",
                     fluent("filter_add"),
-                    Run::Missing,
+                    act!(ra::AdvancedFilterDialog),
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Filter by a range of criteria, in place or to another place."),
             ],
             launcher: None,
             templates: &[
@@ -219,9 +222,10 @@ pub const DATA: Tab = Tab {
                     "Consolidate...",
                     "N",
                     fluent("table_cells_merge"),
-                    Run::Missing,
+                    act!(ra::ConsolidateDialog),
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Work several ranges into one, by position or by labels."),
                 dropdown(
                     "data.data_tools.data_model",
                     "Data Model",

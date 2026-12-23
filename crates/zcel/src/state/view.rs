@@ -32,6 +32,17 @@ impl GridState {
         let show = !self.show_formulas();
         self.book.set_show_formulas(self.sheet, show);
         self.revision += 1;
+        // Every column is another width now.
+        self.resizes += 1;
+        self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// How many times its width a column is drawn: twice while the sheet
+    /// shows formulas, as Excel 365 draws it (`Range.Width` is twice what
+    /// it was for every width tried, and `ColumnWidth` stays). The widths
+    /// kept in the book and the file do not change.
+    pub(super) fn formula_widening(&self) -> f32 {
+        self.book.formula_widening(self.sheet)
     }
 
     /// Whether the current sheet shows its row numbers and column letters.
@@ -164,5 +175,33 @@ mod tests {
         assert_eq!(s.book.sheet_zoom(second), Some(70));
         s.set_zoom(0.01);
         assert_eq!(s.zoom(), 0.1, "Excel's least");
+    }
+
+    #[test]
+    fn show_formulas_draws_every_column_twice_as_wide() {
+        let mut s = GridState::new(Book::new());
+        s.set_col_width(1, 150.);
+        let default = s.default_col_width();
+        let kept = s.book.col_width(s.sheet(), 1);
+        s.toggle_show_formulas();
+        assert_eq!(s.default_col_width(), 2. * default);
+        assert_eq!(s.col_width(1), 300.);
+        assert_eq!(s.col_span(0, 2), 2. * default + 300.);
+        // The book's widths are as they were.
+        assert_eq!(s.book.col_width(s.sheet(), 1), kept);
+        // A column dragged to a width is kept at half of it, and one
+        // dragged to the default's width has no width of its own.
+        s.set_col_width(2, 400.);
+        s.set_col_width(1, 2. * default);
+        assert_eq!(s.col_width(2), 400.);
+        assert_eq!(s.book.col_width(s.sheet(), 1), None);
+        s.toggle_show_formulas();
+        assert_eq!(s.col_width(2), 200.);
+        assert_eq!(s.col_width(1), default);
+        assert_eq!(s.default_col_width(), default);
+        // Another sheet is not widened by this one.
+        s.toggle_show_formulas();
+        s.add_sheet();
+        assert_eq!(s.default_col_width(), default);
     }
 }

@@ -420,9 +420,12 @@ impl GridState {
             if self.book.is_col_hidden(sheet, line) {
                 return (0., 0.);
             }
+            // These are as the sheet in front draws them, which Show
+            // Formulas widens.
+            let wide = self.book.formula_widening(sheet) / self.formula_widening();
             match self.book.col_width(sheet, line) {
-                Some(chars) => self.chars_to_pixels(chars),
-                None => self.default_col_width(),
+                Some(chars) => wide * self.chars_to_pixels(chars),
+                None => wide * self.default_col_width(),
             }
         };
         (ours, excel)

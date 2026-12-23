@@ -14,13 +14,19 @@
 //!   its end makes a number negative. Text is kept as it is in a cell
 //!   formatted as text. A date is read in the order chosen, with or
 //!   without separators or with a month's name, and what is no date in
-//!   that order is taken as General.
+//!   that order (or has a time beside it) is taken as General. Two figures
+//!   are a month and a day in the orders MDY, MYD and DYM, and a day and a
+//!   month in the others.
+//! - The Advanced settings say which characters a General number has for
+//!   its decimal and thousands separators; a number written with others is
+//!   text.
 //! - The cells written are the rows of the column by the most pieces any
 //!   row has, so those beside a shorter row (or an empty one) are
 //!   emptied. Their formats stay.
 //! - A cell that holds a number, a boolean or a formula is split by the
 //!   text it is edited as; one that does not split keeps what it holds.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use super::{Book, SheetEdit};
@@ -85,12 +91,82 @@ pub enum TextSplit {
     Fixed(Vec<u32>),
 }
 
+/// How the numbers of a text are written: the Advanced settings of the
+/// wizard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextNumbers {
+    pub decimal: char,
+    pub thousands: char,
+    /// A minus at the end makes a number negative.
+    pub trailing_minus: bool,
+}
+
+impl Default for TextNumbers {
+    fn default() -> Self {
+        Self {
+            decimal: '.',
+            thousands: ',',
+            trailing_minus: true,
+        }
+    }
+}
+
+impl TextNumbers {
+    /// Sets the decimal separator, moving the thousands separator off it
+    /// (to a period for a decimal comma, as in German, else a comma).
+    pub fn set_decimal(&mut self, decimal: char) {
+        self.decimal = decimal;
+        if self.thousands == decimal {
+            self.thousands = if decimal == ',' { '.' } else { ',' };
+        }
+    }
+
+    /// Sets the thousands separator, moving the decimal separator off it.
+    pub fn set_thousands(&mut self, thousands: char) {
+        self.thousands = thousands;
+        if self.decimal == thousands {
+            self.decimal = if thousands == '.' { ',' } else { '.' };
+        }
+    }
+
+    /// The input `text` amounts to with these separators, as it is typed
+    /// with a decimal point; `None` when it reads as a number only with
+    /// the separators it does not have, and is text.
+    pub fn typed<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
+        if (self.decimal, self.thousands) == ('.', ',') {
+            return Some(Cow::Borrowed(text));
+        }
+        // Whether typing it gives a number, not a date.
+        let is_number = |text: &str| {
+            matches!(
+                CellValue::parse_input_with_format(text),
+                Some((CellValue::Number(_), format)) if format.as_ref().is_none_or(|f| !f.is_date())
+            )
+        };
+        let mapped: Option<String> = text
+            .chars()
+            .map(|c| match c {
+                _ if c == self.thousands => Some(','),
+                _ if c == self.decimal => Some('.'),
+                '.' | ',' => None,
+                _ => Some(c),
+            })
+            .collect();
+        match mapped {
+            Some(mapped) if is_number(&mapped) => Some(Cow::Owned(mapped)),
+            _ if text.contains(['.', ',']) && is_number(text) => None,
+            _ => Some(Cow::Borrowed(text)),
+        }
+    }
+}
+
 /// What Text to Columns is asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextToColumns {
     pub split: TextSplit,
     /// The pieces' types, in order; General for those after the last.
     pub types: Vec<ColumnType>,
+    pub numbers: TextNumbers,
     /// The first cell written.
     pub destination: CellRef,
 }
@@ -227,41 +303,57 @@ fn fixed(text: &str, breaks: &[u32]) -> Vec<String> {
 }
 
 /// What typing a General piece amounts to: a trailing minus goes first.
-fn general_input(piece: &str) -> String {
+fn general_input(piece: &str, numbers: TextNumbers) -> String {
     if piece.starts_with('\'') {
         // The apostrophe is one of the piece's characters.
         return format!("'{piece}");
     }
-    let negative = piece
+    if piece.starts_with('=') {
+        return piece.to_owned();
+    }
+    let Some(typed) = numbers.typed(piece) else {
+        return format!("'{piece}");
+    };
+    let Some(rest) = piece
         .trim()
         .strip_suffix('-')
         .map(str::trim_end)
         .filter(|rest| !rest.starts_with(['-', '+']))
-        .filter(|rest| {
-            matches!(
-                CellValue::parse_input_with_format(rest),
-                Some((CellValue::Number(_), format)) if format.as_ref().is_none_or(|f| !f.is_date())
-            )
-        });
-    match negative {
-        Some(rest) => format!("-{rest}"),
+    else {
+        return typed.into_owned();
+    };
+    let positive = numbers.typed(rest).filter(|rest| {
+        matches!(
+            CellValue::parse_input_with_format(rest),
+            Some((CellValue::Number(_), format)) if format.as_ref().is_none_or(|f| !f.is_date())
+        )
+    });
+    match positive {
+        Some(rest) if numbers.trailing_minus => format!("-{rest}"),
+        Some(_) => format!("'{piece}"),
         None => piece.to_owned(),
     }
 }
 
-/// `piece` as a date in the order of `fields`, as it is typed (`1/2/2024`,
-/// and the time if it has one), and whether its month was a name.
+/// `piece` as a date in the order of `fields`, as it is typed (`1/2/2024`),
+/// and whether its month was a name.
 fn date_input(piece: &str, fields: DateFields) -> Option<(String, bool)> {
-    let piece = piece.trim();
-    let (date, time) = match piece.split_once(':') {
-        Some((before, _)) => {
-            let at = before.trim_end().rfind(' ')?;
-            (&piece[..at], &piece[at..])
-        }
-        None => (piece, ""),
+    let is_date = |input: &str| {
+        matches!(
+            CellValue::parse_input_with_format(input),
+            Some((CellValue::Number(_), Some(format))) if format.is_date()
+        )
     };
-    let parts = date_parts(date)?;
+    let parts = date_parts(piece.trim())?;
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    if let [a, b] = parts[..] {
+        let short = |p: &str| p.len() <= 2 && p.bytes().all(|b| b.is_ascii_digit());
+        let input = match fields {
+            DateFields::Mdy | DateFields::Myd | DateFields::Dym => format!("{a}/{b}"),
+            DateFields::Dmy | DateFields::Ymd | DateFields::Ydm => format!("{b}/{a}"),
+        };
+        return (short(a) && short(b) && is_date(&input)).then_some((input, false));
+    }
     let [a, b, c] = parts[..] else {
         return None;
     };
@@ -306,13 +398,9 @@ fn date_input(piece: &str, fields: DateFields) -> Option<(String, bool)> {
         _ => return None,
     };
     let day: u32 = day.parse().ok().filter(|_| day.len() <= 2)?;
-    let input = format!("{month}/{day}/{year}{time}");
+    let input = format!("{month}/{day}/{year}");
     // Only what typing takes as a date: not the 30th of February.
-    matches!(
-        CellValue::parse_input_with_format(&input),
-        Some((CellValue::Number(_), Some(format))) if format.is_date()
-    )
-    .then_some((input, month_name.is_some()))
+    is_date(&input).then_some((input, month_name.is_some()))
 }
 
 const MONTH_NAMES: [&str; 12] = [
@@ -387,24 +475,31 @@ fn run_together(piece: &str, fields: DateFields) -> Option<String> {
     Some(format!("{a}/{b}/{c}"))
 }
 
+impl DateFields {
+    /// The input that gives `piece` read as a date in this order, and the
+    /// format it brings, a month's name for one with a name in it. `None`
+    /// when it is no such date.
+    pub fn input(self, piece: &str) -> Option<(String, Option<&'static str>)> {
+        let spelled = run_together(piece, self);
+        date_input(spelled.as_deref().unwrap_or(piece), self)
+            .map(|(input, named)| (input, named.then_some("d-mmm-yy")))
+    }
+}
+
 impl ColumnType {
     /// The input a piece is stored as, and the format it brings: text is
     /// formatted as such, and a date with a month's name shows one.
-    fn input(self, piece: &str) -> (String, Option<&'static str>) {
+    fn input(self, piece: &str, numbers: TextNumbers) -> (String, Option<&'static str>) {
         if piece.is_empty() {
             return (String::new(), None);
         }
         match self {
-            Self::General => (general_input(piece), None),
+            Self::General => (general_input(piece, numbers), None),
             Self::Text => (format!("'{piece}"), Some("@")),
             Self::Skip => (String::new(), None),
-            Self::Date(fields) => {
-                let spelled = run_together(piece, fields);
-                match date_input(spelled.as_deref().unwrap_or(piece), fields) {
-                    Some((input, named)) => (input, named.then_some("d-mmm-yy")),
-                    None => (general_input(piece), None),
-                }
-            }
+            Self::Date(fields) => fields
+                .input(piece)
+                .unwrap_or_else(|| (general_input(piece, numbers), None)),
         }
     }
 }
@@ -504,7 +599,7 @@ impl Book {
                     Some("@") => ColumnType::Text,
                     _ => kind,
                 };
-                let (input, format) = kind.input(piece);
+                let (input, format) = kind.input(piece, options.numbers);
                 written.push(input);
                 // A date's format gives way to one the cell has.
                 let Some(code) = format.filter(|code| {
@@ -565,6 +660,23 @@ mod tests {
 
     fn run(book: &mut Book, on: &str, words: &[&str]) -> Result<crate::BatchUndo, String> {
         assert_eq!(words[0], "TextToColumns");
+        let mut words = words.to_vec();
+        let mut numbers = TextNumbers::default();
+        if let Some(read) = words.last().and_then(|w| w.strip_prefix("read:")) {
+            let sign = |name: &str| match name {
+                "comma" => ',',
+                "period" => '.',
+                "space" => ' ',
+                _ => '\'',
+            };
+            let read: Vec<&str> = read.split(',').collect();
+            numbers = TextNumbers {
+                decimal: sign(read[0]),
+                thousands: sign(read[1]),
+                trailing_minus: read[2] == "yes",
+            };
+            words.pop();
+        }
         let pairs = |text: &str| -> Vec<(u32, ColumnType)> {
             text.split(',')
                 .map(|pair| {
@@ -605,6 +717,7 @@ mod tests {
         let options = TextToColumns {
             split,
             types,
+            numbers,
             destination: words[1].parse().unwrap(),
         };
         let (_, edits) = book
@@ -616,7 +729,7 @@ mod tests {
     #[test]
     fn the_pieces_are_the_cells_excel_writes() {
         let fixture = include_str!("../../tests/fixtures/text-to-columns.txt");
-        assert_eq!(check(fixture, run), 47);
+        assert_eq!(check(fixture, run), 57);
     }
 
     #[test]
