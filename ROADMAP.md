@@ -6011,9 +6011,21 @@ Names groups runs; none is shown disabled.
   and Linked Picture, which need a picture of cells; links to another
   window's workbook; a cut leaves its formats and conditional formats
   behind.
-- **M** Sorting left to right, by font colour, by cell icon, and in a
+- **M** ~~Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
-  when Excel's sorts with those keys give the same rows or columns.
+  when Excel's sorts with those keys give the same rows or columns.~~
+  Done 2026-12-23: `SortKey` takes a font colour, an icon or a custom
+  list (`book/sort.rs`), `Book::sorted_columns` orders columns and
+  `GridState::sort_left_to_right` moves them as copies in one undo step
+  (`state/data.rs`); the dialog's Sort On, Order and Options offer them
+  (`workbook/sort.rs`). 24 `Sort.Apply` cases of
+  `tools/oracle/windows/sort-keys.ps1` are held by
+  `state/sort_keys.rs`, the moved formulas and fills by a test beside
+  it, the dialog by four window tests. Left: Excel's Custom Lists dialog
+  from the Order box (the lists are in the box instead), colours a
+  conditional format paints as sort keys, left to right in tables, on
+  protected sheets and over merged cells, hidden columns checked against
+  Excel, and writing the sort's keys to the file's `sortState`.
 - **S** ~~Insert and Delete Cells' formats and overwriting moves: inserted
   cells take the format of the cells above or to the left, a drag asks
   before overwriting, and a cut pasted over cells makes the formulas

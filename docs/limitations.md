@@ -652,11 +652,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel 16.0.20625; they are drawn inside the window and are not
   resizable. A control Excel has and zcel lacks is drawn disabled. By
   dialog:
-  - *Sort.* Sort On offers Cell Values and Cell Color; Font Color,
-    Conditional Formatting Icon and Custom List are disabled, as is
-    sorting left to right. A level set to Cell Color with No Cell Color
-    is left out of the sort. Columns are listed as "Name (A)" where
-    Excel shows "Name". The selected level follows the last level
+  - *Sort.* The orders are Excel's for the cases in
+    `crates/zcel_core/tests/oracle/sort-keys.txt`. In place of Excel's
+    "Custom List…", which opens Custom Lists, the Order box lists every
+    custom list, forwards and backwards; a list is made in File >
+    Options. A level set to Cell Color with No Cell Color, Font Color
+    with Automatic or an icon with No Cell Icon is left out of the sort.
+    Cell Color and Font Color go by the cells' own formats, not by what
+    a conditional format paints. An icon is named by its place in its
+    set ("Icon 1 of 3", the lowest values' first) where Excel shows the
+    picture alone. Sorting left to right moves each column as a copy and
+    paste would, so it is refused on a protected sheet, in a table and
+    over merged cells, and column widths stay; hidden columns stay where
+    they are, which was not asked of Excel. Columns are listed as
+    "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
   - *Data Validation.* The messages are typed on one line in a tall
     box. "Apply these changes to all other cells with the same

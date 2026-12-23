@@ -14,7 +14,15 @@ pub enum FilterKind {
     Date,
 }
 
-use super::{Change, GridState};
+use super::{Change, GridState, PasteSpecial, PasteWhat};
+
+/// What the cells of a sort level show that they can be sorted by.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SortLooks {
+    pub fills: Vec<Color>,
+    pub fonts: Vec<Color>,
+    pub icons: Vec<zcel_core::IconLook>,
+}
 
 /// Reversing a sort or a filter change.
 #[derive(Debug, Clone)]
@@ -124,6 +132,144 @@ impl GridState {
         Some((range, header))
     }
 
+    /// The cells of `range` a sort level looks at: those of the column
+    /// `line` under the heading when `header`, or `across` (a sort from
+    /// left to right) those of the row `line`.
+    fn sort_cells(
+        range: CellRange,
+        line: u32,
+        header: bool,
+        across: bool,
+    ) -> impl Iterator<Item = CellRef> {
+        let first = range.start.row + u32::from(header && !across);
+        let rows = first..=range.end.row.min(first.saturating_add(10_000));
+        let cols = range.start.col..=range.end.col;
+        let (down, along) = if across {
+            (None, Some(cols))
+        } else {
+            (Some(rows), None)
+        };
+        let down = down
+            .into_iter()
+            .flatten()
+            .map(move |row| CellRef::new(row, line));
+        let along = along
+            .into_iter()
+            .flatten()
+            .map(move |col| CellRef::new(line, col));
+        down.chain(along)
+    }
+
+    /// The fill colours, font colours and conditional format icons the
+    /// cells of a sort level show, each once in the order met: what Sort
+    /// On can sort them by.
+    pub fn sort_looks(&self, range: CellRange, line: u32, header: bool, across: bool) -> SortLooks {
+        let mut looks = SortLooks::default();
+        let eval = self.book.conditional_eval(self.sheet);
+        let add = |colors: &mut Vec<Color>, color: Option<Color>| {
+            if let Some(color) = color
+                && !colors.iter().any(|c| c.to_rgb() == color.to_rgb())
+            {
+                colors.push(color);
+            }
+        };
+        for at in Self::sort_cells(range, line, header, across) {
+            let style = self.style_at(at);
+            add(&mut looks.fills, style.shown_fill());
+            add(&mut looks.fonts, style.font_color);
+            let icon = self.book.conditional_look(&eval, at).and_then(|l| l.icon);
+            if let Some(icon) = icon.filter(|icon| !looks.icons.contains(icon)) {
+                looks.icons.push(icon);
+            }
+        }
+        looks
+            .icons
+            .sort_by_key(|icon| (icon.style as u8, icon.index));
+        looks
+    }
+
+    /// The custom lists a sort can take its order from, the built-in
+    /// days and months first.
+    pub fn custom_lists(&self) -> &[Vec<String>] {
+        &self.custom_lists
+    }
+
+    /// Sorts the columns of `range` by `keys`, whose `col` names a row
+    /// (Sort Options' Sort left to right), as one undoable step. A
+    /// column's cells go as a copy and paste takes them: with their
+    /// formats, notes and validation, and their formulas rewritten as if
+    /// copied; conditional formats stay with the places.
+    pub fn sort_left_to_right(
+        &mut self,
+        range: CellRange,
+        keys: Vec<SortKey>,
+    ) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let sheet = self.sheet;
+        let tables = self.book.tables();
+        if tables
+            .iter()
+            .any(|t| t.sheet == sheet && t.range.intersection(&range).is_some())
+        {
+            return Err("A table's columns cannot be sorted from left to right");
+        }
+        if self.book.active_protection(sheet).is_some() {
+            return Err("Unprotect the sheet to sort from left to right");
+        }
+        let order = self
+            .book
+            .sorted_columns(sheet, range, &keys)
+            .map_err(|e| match e {
+                SortError::MergedCells => "To sort from left to right, unmerge the cells first",
+                _ => "Those columns cannot be sorted",
+            })?;
+        let column = |col| {
+            CellRange::new(
+                CellRef::new(range.start.row, col),
+                CellRef::new(range.end.row, col),
+            )
+        };
+        let moves = (range.start.col..)
+            .zip(order)
+            .filter(|(to, from)| to != from);
+        let (selection, undo_len) = (self.selection(), self.undo.len());
+        let clips: Vec<_> = moves
+            .map(|(to, from)| {
+                self.copy_range(column(from), false);
+                (to, self.clip.take())
+            })
+            .collect();
+        let special = PasteSpecial {
+            what: PasteWhat::Sorted,
+            ..PasteSpecial::default()
+        };
+        let mut result = Ok(());
+        for (to, clip) in clips {
+            self.select(CellRef::new(range.start.row, to), false);
+            result = result.and(self.try_paste_from(clip, None, &special));
+        }
+        self.merge_changes_since(undo_len);
+        self.clip = None;
+        self.select_range(selection);
+        if result.is_err() || self.take_refusal().is_some() {
+            // Some column would not go: none does.
+            if self.undo.len() > undo_len {
+                self.undo();
+                self.redo.pop();
+            }
+            return Err("Those columns cannot be sorted");
+        }
+        Ok(())
+    }
+
+    /// What the Sort dialog calls a row of `range`, for a sort from left
+    /// to right.
+    pub fn sort_row_label(row: u32) -> String {
+        format!("Row {}", row + 1)
+    }
+
     /// What the Sort dialog calls a column of `range`: its heading when
     /// `header`, else its letter.
     pub fn sort_column_label(&self, range: CellRange, col: u32, header: bool) -> String {
@@ -140,39 +286,16 @@ impl GridState {
     /// Whether the first value in `col` of `range`'s data rows is a number:
     /// the Sort dialog then names the orders "Smallest to Largest" and
     /// "Largest to Smallest", as Excel does, and "A to Z" otherwise.
-    pub fn sort_column_is_numeric(&self, range: CellRange, col: u32, header: bool) -> bool {
-        let first = range.start.row + u32::from(header);
-        let column = CellRange::new(
-            CellRef::new(first.min(range.end.row), col),
-            CellRef::new(range.end.row, col),
-        );
-        if header && range.rows() < 2 {
-            return false;
-        }
-        self.book
-            .values_in(self.sheet, column)
-            .min_by_key(|(at, _)| at.row)
-            .is_some_and(|(_, v)| matches!(v, zcel_core::CellValue::Number(_)))
-    }
-
-    /// The fill colours used in `col` of `range`'s data rows, for sorting
-    /// by colour.
-    pub fn sort_colors(&self, range: CellRange, col: u32, header: bool) -> Vec<Color> {
-        let first = if header {
-            range.start.row + 1
-        } else {
-            range.start.row
-        };
-        let mut out: Vec<Color> = Vec::new();
-        for row in first..=range.end.row.min(first + 10_000) {
-            let style = self.style_at(CellRef::new(row, col));
-            if let Some(fill) = style.shown_fill()
-                && !out.iter().any(|c| c.to_rgb() == fill.to_rgb())
-            {
-                out.push(fill);
-            }
-        }
-        out
+    pub fn sort_column_is_numeric(
+        &self,
+        range: CellRange,
+        col: u32,
+        header: bool,
+        across: bool,
+    ) -> bool {
+        Self::sort_cells(range, col, header, across)
+            .find_map(|at| self.value(at))
+            .is_some_and(|v| matches!(v, zcel_core::CellValue::Number(_)))
     }
 
     /// Sorts `range` by `keys` (the first deciding first), leaving out
@@ -506,7 +629,10 @@ mod tests {
         s.select(at("B5"), false);
         s.set_fill(Some(Color::rgb(0xFFFF00)));
         s.select(at("B3"), false);
-        assert_eq!(s.sort_colors(range, 1, true), [Color::rgb(0xFFFF00)]);
+        assert_eq!(
+            s.sort_looks(range, 1, true, false).fills,
+            [Color::rgb(0xFFFF00)]
+        );
         let keys = vec![SortKey::ascending(1).by_color(Color::rgb(0xFFFF00))];
         s.sort_with_keys(range, header, keys).unwrap();
         assert_eq!(column(&s, "B", 2..=6), ["Name", "bee", "cat", "Ant", "ant"]);

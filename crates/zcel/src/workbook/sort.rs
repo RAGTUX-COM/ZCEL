@@ -1,7 +1,9 @@
 //! The Sort dialog, laid out as Excel's: a row of buttons that add,
 //! delete, copy and move levels, the list of levels with a combo box each
 //! for the column, what to sort on and the order, and Options for the
-//! case of letters.
+//! case of letters and for sorting columns from left to right. The
+//! order is that of the values, of a custom list, or a colour or a
+//! conditional format's icon on top or at the bottom.
 
 use std::rc::Rc;
 
@@ -9,11 +11,12 @@ use gpui::{
     Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
     Window, actions, div, prelude::*, px,
 };
-use zcel_core::{CellRange, Color, SheetId, SortKey};
+use zcel_core::{CellRange, Color, IconLook, SheetId, SortKey};
 
 use super::controls::Glyph;
-use super::dialog_field::{self, error_line, glyph_button};
+use super::dialog_field::{error_line, glyph_button};
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
+use crate::state::GridState;
 use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [SortDialog]);
@@ -34,7 +37,7 @@ const DIALOG_CONTEXT: &str = "SortDialog";
 /// As many levels as Excel takes.
 const MAX_KEYS: usize = 64;
 
-/// What Excel sorts on, in its order. zcel sorts on the first two.
+/// What Excel sorts on, in its order.
 const SORT_ON: [&str; 4] = [
     "Cell Values",
     "Cell Color",
@@ -42,16 +45,33 @@ const SORT_ON: [&str; 4] = [
     "Conditional Formatting Icon",
 ];
 
+/// What a level sorts on, in the order of [`SORT_ON`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum On {
+    Values,
+    Fill,
+    Font,
+    Icon,
+}
+
+const ON: [On; 4] = [On::Values, On::Fill, On::Font, On::Icon];
+
 /// One level of the sort.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Level {
+    /// The column sorted by, or the row when sorting left to right.
     col: u32,
     descending: bool,
-    /// Sort on the cells' fill colour, not their values.
-    by_color: bool,
-    /// The colour that goes on top or on the bottom; `None` is Excel's
-    /// "No Cell Color", which zcel cannot sort on, so the level waits.
+    on: On,
+    /// The fill or font colour that goes on top or on the bottom; `None`
+    /// is Excel's "No Cell Color" or "Automatic", which zcel cannot sort
+    /// on, so the level waits.
     color: Option<Color>,
+    /// The icon that goes on top or on the bottom; `None` waits too.
+    icon: Option<IconLook>,
+    /// The custom list whose order the values take, by its place among
+    /// the lists.
+    list: Option<usize>,
 }
 
 impl Level {
@@ -59,23 +79,29 @@ impl Level {
         Self {
             col,
             descending: false,
-            by_color: false,
+            on: On::Values,
             color: None,
+            icon: None,
+            list: None,
         }
     }
 
     /// The level as the sort takes it, or `None` when it sorts nothing.
-    fn key(&self, case_sensitive: bool) -> Option<SortKey> {
+    fn key(&self, case_sensitive: bool, lists: &[Vec<String>]) -> Option<SortKey> {
         let key = if self.descending {
             SortKey::descending(self.col)
         } else {
             SortKey::ascending(self.col)
         }
         .with_case(case_sensitive);
-        match (self.by_color, self.color) {
-            (false, _) => Some(key),
-            (true, Some(color)) => Some(key.by_color(color)),
-            (true, None) => None,
+        match self.on {
+            On::Values => Some(match self.list.and_then(|at| lists.get(at)) {
+                Some(list) => key.by_list(list),
+                None => key,
+            }),
+            On::Fill => self.color.map(|color| key.by_color(color)),
+            On::Font => self.color.map(|color| key.by_font_color(color)),
+            On::Icon => self.icon.map(|icon| key.by_icon(icon)),
         }
     }
 }
@@ -85,12 +111,14 @@ pub(super) struct SortDialogState {
     range: CellRange,
     header: bool,
     case_sensitive: bool,
+    /// Sort the columns from left to right, by rows.
+    across: bool,
     levels: Vec<Level>,
     /// The level Delete, Copy and the two Move buttons act on.
     selected: usize,
     /// The Sort Options dialog over this one, with its Case sensitive box
-    /// as it stands there.
-    options: Option<bool>,
+    /// and whether it sorts left to right as they stand there.
+    options: Option<(bool, bool)>,
     error: Option<String>,
 }
 
@@ -121,9 +149,19 @@ impl SortDialogState {
         }
     }
 
+    /// The first column of the range, or its first row when sorting left
+    /// to right: what a new level sorts by.
+    const fn first_line(&self) -> u32 {
+        if self.across {
+            self.range.start.row
+        } else {
+            self.range.start.col
+        }
+    }
+
     fn add(&mut self) {
         if self.levels.len() < MAX_KEYS {
-            self.levels.push(Level::on(self.range.start.col));
+            self.levels.push(Level::on(self.first_line()));
             self.selected = self.levels.len() - 1;
         }
     }
@@ -165,6 +203,7 @@ impl Workbook {
             range,
             header,
             case_sensitive: false,
+            across: false,
             levels: vec![Level::on(self.state.active().col)],
             selected: 0,
             options: None,
@@ -202,19 +241,26 @@ impl Workbook {
         let Some(d) = self.sort_ui.dialog.as_ref() else {
             return;
         };
+        let lists = self.state.custom_lists();
         let keys: Vec<SortKey> = d
             .levels
             .iter()
-            .filter_map(|l| l.key(d.case_sensitive))
+            .filter_map(|l| l.key(d.case_sensitive, lists))
             .collect();
         // With no level there is nothing to sort, as in Excel.
         if keys.is_empty() {
             self.close_sort_dialog(window, cx);
             return;
         }
-        let (range, header) = (d.range, d.header);
+        let (range, header, across) = (d.range, d.header, d.across);
         let mut result = Ok(());
-        self.apply(cx, |s| result = s.sort_with_keys(range, header, keys));
+        self.apply(cx, |s| {
+            result = if across {
+                s.sort_left_to_right(range, keys)
+            } else {
+                s.sort_with_keys(range, header, keys)
+            };
+        });
         match result {
             Ok(()) => self.close_sort_dialog(window, cx),
             Err(e) => self.edit_sort_dialog(cx, |d| d.error = Some(e.to_owned())),
@@ -231,7 +277,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let level = d.levels[i];
-        let (range, header) = (d.range, d.header);
+        let (range, header, across) = (d.range, d.header, d.across);
         let lead = if i == 0 { "Sort by" } else { "Then by" };
         let labels: Vec<SharedString> = columns.iter().map(|(_, label)| label.clone()).collect();
         let cols: Rc<[u32]> = columns.iter().map(|(col, _)| *col).collect();
@@ -251,69 +297,45 @@ impl Workbook {
                 });
             },
         );
-        let colors_here = self.state.sort_colors(range, level.col, header);
-        let first_color = colors_here.first().copied();
-        // Without a filled cell in the column there is no colour to sort
-        // on; the font's colour and icons zcel does not sort on.
-        let unavailable: &[usize] = if colors_here.is_empty() {
-            &[1, 2, 3]
-        } else {
-            &[2, 3]
-        };
+        let looks = self.state.sort_looks(range, level.col, header, across);
+        // Without a filled cell, a coloured font or an icon among the
+        // cells there is none to sort on.
+        let unavailable: Vec<usize> = [
+            (1, looks.fills.is_empty()),
+            (2, looks.fonts.is_empty()),
+            (3, looks.icons.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(at, none)| none.then_some(at))
+        .collect();
         let on = SORT_ON.map(SharedString::new_static);
+        let (first_fill, first_font) = (looks.fills.first().copied(), looks.fonts.first().copied());
+        let first_icon = looks.icons.first().copied();
         let sort_on = widgets::combo(
             "Sort On",
             &on,
-            Some(usize::from(level.by_color)),
-            unavailable,
+            ON.iter().position(|on| *on == level.on),
+            &unavailable,
             SORT_ON_W,
             cx,
             move |this, at, _, cx| {
                 this.edit_sort_level(i, cx, |l| {
-                    l.by_color = at == 1;
-                    l.color = if l.by_color { first_color } else { None };
-                    l.descending = false;
+                    *l = Level {
+                        on: ON[at],
+                        color: match ON[at] {
+                            On::Fill => first_fill,
+                            On::Font => first_font,
+                            On::Values | On::Icon => None,
+                        },
+                        icon: first_icon.filter(|_| ON[at] == On::Icon),
+                        ..Level::on(l.col)
+                    };
                 });
             },
         );
-        let order = if level.by_color {
-            let swatches: Vec<widgets::Swatch> = colors_here
-                .iter()
-                .map(|c| {
-                    let name = SharedString::from(format!("#{:06X}", c.to_rgb()));
-                    (name, super::styling::color(*c))
-                })
-                .collect();
-            let selected = match level.color {
-                None => Some(0),
-                Some(c) => colors_here
-                    .iter()
-                    .position(|h| h.to_rgb() == c.to_rgb())
-                    .map(|at| at + 1),
-            };
-            let other = level.color.map(|c| {
-                let name = SharedString::from(format!("#{:06X}", c.to_rgb()));
-                (name, super::styling::color(c))
-            });
-            let color = widgets::color_combo(
-                "Order",
-                "No Cell Color",
-                &swatches,
-                selected,
-                other,
-                8,
-                false,
-                ORDER_W - POSITION_W - 6.,
-                cx,
-                move |this, at, _, cx| {
-                    let color = at
-                        .checked_sub(1)
-                        .and_then(|at| colors_here.get(at).copied());
-                    this.edit_sort_level(i, cx, |l| l.color = color);
-                },
-            );
-            let places = ["On Top", "On Bottom"].map(SharedString::new_static);
-            let place = widgets::combo(
+        let places = ["On Top", "On Bottom"].map(SharedString::new_static);
+        let place = |cx: &mut Context<Self>| {
+            widgets::combo(
                 "Position",
                 &places,
                 Some(usize::from(level.descending)),
@@ -321,25 +343,107 @@ impl Workbook {
                 POSITION_W,
                 cx,
                 move |this, at, _, cx| this.edit_sort_level(i, cx, |l| l.descending = at == 1),
-            );
-            div().flex().gap_1p5().child(color).child(place)
-        } else {
-            let numeric = self.state.sort_column_is_numeric(range, level.col, header);
-            let orders = if numeric {
-                ["Smallest to Largest", "Largest to Smallest", CUSTOM_LIST]
-            } else {
-                ["A to Z", "Z to A", CUSTOM_LIST]
+            )
+        };
+        let order = match level.on {
+            On::Fill | On::Font => {
+                let (colors_here, none) = if level.on == On::Fill {
+                    (looks.fills, "No Cell Color")
+                } else {
+                    (looks.fonts, "Automatic")
+                };
+                let swatch = |c: Color| -> widgets::Swatch {
+                    let name = SharedString::from(format!("#{:06X}", c.to_rgb()));
+                    (name, super::styling::color(c))
+                };
+                let swatches: Vec<widgets::Swatch> =
+                    colors_here.iter().copied().map(swatch).collect();
+                let selected = match level.color {
+                    None => Some(0),
+                    Some(c) => colors_here
+                        .iter()
+                        .position(|h| h.to_rgb() == c.to_rgb())
+                        .map(|at| at + 1),
+                };
+                let color = widgets::color_combo(
+                    "Order",
+                    none,
+                    &swatches,
+                    selected,
+                    level.color.map(swatch),
+                    8,
+                    false,
+                    ORDER_W - POSITION_W - 6.,
+                    cx,
+                    move |this, at, _, cx| {
+                        let color = at
+                            .checked_sub(1)
+                            .and_then(|at| colors_here.get(at).copied());
+                        this.edit_sort_level(i, cx, |l| l.color = color);
+                    },
+                );
+                div().flex().gap_1p5().child(color).child(place(cx))
             }
-            .map(SharedString::new_static);
-            div().child(widgets::combo(
-                "Order",
-                &orders,
-                Some(usize::from(level.descending)),
-                &[2],
-                ORDER_W,
-                cx,
-                move |this, at, _, cx| this.edit_sort_level(i, cx, |l| l.descending = at == 1),
-            ))
+            On::Icon => {
+                let icons = looks.icons;
+                let names: Vec<SharedString> = std::iter::once(SharedString::new_static(NO_ICON))
+                    .chain(icons.iter().map(|icon| icon_name(*icon)))
+                    .collect();
+                let selected = match level.icon {
+                    None => Some(0),
+                    Some(icon) => icons.iter().position(|i| *i == icon).map(|at| at + 1),
+                };
+                let icon = widgets::combo(
+                    "Order",
+                    &names,
+                    selected,
+                    &[],
+                    ORDER_W - POSITION_W - 6.,
+                    cx,
+                    move |this, at, _, cx| {
+                        let icon = at.checked_sub(1).and_then(|at| icons.get(at).copied());
+                        this.edit_sort_level(i, cx, |l| l.icon = icon);
+                    },
+                );
+                div().flex().gap_1p5().child(icon).child(place(cx))
+            }
+            On::Values => {
+                let numeric = self
+                    .state
+                    .sort_column_is_numeric(range, level.col, header, across);
+                let plain = if numeric {
+                    ["Smallest to Largest", "Largest to Smallest"]
+                } else {
+                    ["A to Z", "Z to A"]
+                };
+                // Under them each custom list, from its first entry and
+                // from its last.
+                let lists = self.state.custom_lists().iter().flat_map(|list| {
+                    let backwards: Vec<&str> = list.iter().rev().map(String::as_str).collect();
+                    [list.join(", "), backwards.join(", ")].map(SharedString::from)
+                });
+                let orders: Vec<SharedString> = plain
+                    .map(SharedString::new_static)
+                    .into_iter()
+                    .chain(lists)
+                    .collect();
+                let selected =
+                    level.list.map_or(0, |list| 2 + 2 * list) + usize::from(level.descending);
+                div().child(widgets::combo(
+                    "Order",
+                    &orders,
+                    Some(selected),
+                    &[],
+                    ORDER_W,
+                    cx,
+                    move |this, at, _, cx| {
+                        this.edit_sort_level(i, cx, |l| {
+                            l.list = at.checked_sub(2).map(|at| at / 2);
+                            l.descending = at % 2 == 1;
+                        });
+                    },
+                ))
+            }
         };
         // An id of its own, so that the levels' controls, made alike, are
         // told apart.
@@ -364,14 +468,24 @@ impl Workbook {
             )
     }
 
-    /// Sort Options, over the Sort dialog: whether case counts, and the
-    /// orientation, of which zcel has Excel's first.
-    fn render_sort_options(&self, case: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// Sort Options, over the Sort dialog: whether case counts, and
+    /// whether rows are sorted (top to bottom) or columns (left to right).
+    fn render_sort_options(
+        &self,
+        (case, across): (bool, bool),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let orient = |to: bool| {
+            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.edit_sort_dialog(cx, |d| d.options = d.options.map(|(case, _)| (case, to)));
+            }
+        };
         let orientation = dialog::group(
             "Orientation",
             [
-                dialog::choice("Sort &top to bottom", true, cx, |_, _, _| {}),
-                dialog_field::disabled_choice("Sort &left to right", false),
+                dialog::choice("Sort &top to bottom", !across, cx, orient(false)),
+                dialog::choice("Sort &left to right", across, cx, orient(true)),
             ],
         )
         .flex_col()
@@ -387,7 +501,9 @@ impl Workbook {
         .track_focus(&self.sort_ui.focus)
         .child(
             dialog::checkbox("&Case sensitive", case, cx, |this, _, cx| {
-                this.edit_sort_dialog(cx, |d| d.options = d.options.map(|case| !case));
+                this.edit_sort_dialog(cx, |d| {
+                    d.options = d.options.map(|(case, across)| (!case, across));
+                });
             })
             .mt_1(),
         )
@@ -416,8 +532,15 @@ impl Workbook {
 
     fn apply_sort_options(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.edit_sort_dialog(cx, |d| {
-            if let Some(case) = d.options.take() {
+            if let Some((case, across)) = d.options.take() {
                 d.case_sensitive = case;
+                if across != d.across {
+                    // The levels named columns, or rows: they start over.
+                    d.across = across;
+                    d.levels = vec![Level::on(d.first_line())];
+                    d.selected = 0;
+                    d.error = None;
+                }
             }
         });
     }
@@ -437,12 +560,21 @@ impl Workbook {
             return None;
         }
         let d = self.sort_ui.dialog.as_ref()?;
-        let (range, header) = (d.range, d.header);
-        let columns: Vec<(u32, SharedString)> = (range.start.col..=range.end.col)
+        let (range, header, across) = (d.range, d.header, d.across);
+        let lines = if across {
+            range.start.row..=range.end.row
+        } else {
+            range.start.col..=range.end.col
+        };
+        let columns: Vec<(u32, SharedString)> = lines
             .take(256)
-            .map(|col| {
-                let label = self.state.sort_column_label(range, col, header);
-                (col, SharedString::from(label))
+            .map(|line| {
+                let label = if across {
+                    GridState::sort_row_label(line)
+                } else {
+                    self.state.sort_column_label(range, line, header)
+                };
+                (line, SharedString::from(label))
             })
             .collect();
         let count = d.levels.len();
@@ -491,15 +623,17 @@ impl Workbook {
             .child(glyph_button("Move Up", Glyph::ChevronUp, cx, up))
             .child(glyph_button("Move Down", Glyph::ChevronDown, cx, down))
             .child(dialog::button("&Options\u{2026}", cx, |this, _, cx| {
-                this.edit_sort_dialog(cx, |d| d.options = Some(d.case_sensitive));
+                this.edit_sort_dialog(cx, |d| d.options = Some((d.case_sensitive, d.across)));
             }))
             .child(div().flex_1())
-            .child(dialog::checkbox(
-                "My data has &headers",
-                d.header,
-                cx,
-                |this, _, cx| this.edit_sort_dialog(cx, |d| d.header ^= true),
-            ));
+            // Columns sorted from left to right have no heading row.
+            .child(if across {
+                dialog::disabled_checkbox("My data has &headers", false)
+            } else {
+                dialog::checkbox("My data has &headers", d.header, cx, |this, _, cx| {
+                    this.edit_sort_dialog(cx, |d| d.header ^= true);
+                })
+            });
         let heading = div()
             .h(px(controls::LIST_ROW_H + 4.))
             .pl_0p5()
@@ -513,7 +647,7 @@ impl Workbook {
                 div()
                     .pl_1()
                     .w(px(LEAD_W + COLUMN_GAP + COLUMN_W))
-                    .child("Column"),
+                    .child(if across { "Row" } else { "Column" }),
             )
             .child(div().pl_1().w(px(SORT_ON_W)).child("Sort On"))
             .child(div().pl_1().child("Order"));
@@ -556,7 +690,7 @@ impl Workbook {
                     cx.listener(|this, _: &Cancel, window, cx| this.close_sort_dialog(window, cx)),
                 )
         };
-        let over = options.map(|case| dialog::scope(|| self.render_sort_options(case, window, cx)));
+        let over = options.map(|now| dialog::scope(|| self.render_sort_options(now, window, cx)));
         Some(
             div()
                 .absolute()
@@ -574,8 +708,16 @@ impl Workbook {
 const COLUMN_GAP: f32 = 8.;
 /// The width of the combo box that says where a colour goes.
 const POSITION_W: f32 = 84.;
-/// Excel's third order, which opens its Custom Lists; zcel has none.
-const CUSTOM_LIST: &str = "Custom List\u{2026}";
+/// The icon order that sorts nothing, as Excel names it.
+const NO_ICON: &str = "No Cell Icon";
+
+/// What the Order box calls an icon: the icon and its place in its set,
+/// the lowest values' icon first.
+fn icon_name(icon: IconLook) -> SharedString {
+    let (glyph, _) = icon.style.glyph(icon.index);
+    let (place, count) = (icon.index + 1, icon.style.count());
+    SharedString::from(format!("{glyph} Icon {place} of {count}"))
+}
 
 #[cfg(test)]
 mod tests {
@@ -745,7 +887,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn options_holds_the_case_and_shows_what_zcel_lacks_disabled(cx: &mut TestAppContext) {
+    fn options_holds_the_case_and_the_orientation(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
         vcx.simulate_keystrokes("alt-o");
         vcx.run_until_parked();
@@ -755,7 +897,7 @@ mod tests {
                 .iter()
                 .any(|a| a.role == Role::Dialog && a.label == "Sort Options")
         );
-        assert!(of(Role::RadioButton, "Sort left to right").disabled);
+        assert!(!of(Role::RadioButton, "Sort left to right").disabled);
         assert_eq!(
             of(Role::RadioButton, "Sort top to bottom")
                 .shortcut
@@ -786,12 +928,11 @@ mod tests {
     #[gpui::test]
     fn a_column_with_filled_cells_is_sorted_on_its_colour(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
-        // Nothing is filled yet: Cell Color waits, as the two kinds zcel
-        // does not sort on do.
+        // Nothing is filled yet: Cell Color waits.
         let key = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
             wb.read_with(vcx, |wb, _| {
                 let d = wb.sort_ui.dialog.as_ref().unwrap();
-                d.levels[0].key(false)
+                d.levels[0].key(false, &[])
             })
         };
         assert!(key(&wb, vcx).is_some_and(|k| k.color.is_none()));
@@ -825,7 +966,7 @@ mod tests {
             of(Role::ComboBox, "Position").value.as_deref(),
             Some("On Top")
         );
-        // Font Color is stepped over: Down stays.
+        // No cell has a font colour or an icon: Down steps over both.
         vcx.simulate_keystrokes("down");
         vcx.run_until_parked();
         assert_eq!(
@@ -839,5 +980,148 @@ mod tests {
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert_eq!(column(&wb, vcx, "A"), ["Item", "apple", "pear", "Apple"]);
+    }
+
+    /// Tab to the level's Sort On box.
+    fn to_sort_on(vcx: &mut VisualTestContext) {
+        for _ in 0..7 {
+            vcx.simulate_keystrokes("tab");
+        }
+        assert_eq!(current(), "Sort On");
+    }
+
+    #[gpui::test]
+    fn the_order_box_offers_the_custom_lists_both_ways(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_keystrokes("escape");
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                let mut lists = s.custom_lists().to_vec();
+                lists.push(vec!["pear".into(), "apple".into()]);
+                s.set_custom_lists(lists);
+            });
+        });
+        vcx.dispatch_action(SortDialog);
+        vcx.run_until_parked();
+        to_sort_on(vcx);
+        vcx.simulate_keystrokes("tab");
+        assert_eq!(current(), "Order");
+        // A to Z, Z to A, then each list and the list backwards: the
+        // days first, as Excel's Custom Lists has them.
+        vcx.simulate_keystrokes("down down");
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Order").value.as_deref(),
+            Some("Sun, Mon, Tue, Wed, Thu, Fri, Sat")
+        );
+        // Past the days and the months, short and long, both ways.
+        for _ in 0..8 {
+            vcx.simulate_keystrokes("down");
+        }
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Order").value.as_deref(),
+            Some("pear, apple")
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(column(&wb, vcx, "A"), ["Item", "pear", "Apple", "apple"]);
+        assert_eq!(column(&wb, vcx, "B"), ["Size", "3", "1", "2"]);
+    }
+
+    #[gpui::test]
+    fn a_column_is_sorted_on_its_font_colour_and_its_icons(cx: &mut TestAppContext) {
+        use zcel_core::conditional::{IconSet, IconStyle, Rule};
+        let (wb, vcx) = open(cx);
+        vcx.simulate_keystrokes("escape");
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.select("B4".parse().unwrap(), false);
+                s.set_font_color(Some(Color::rgb(0xFF0000)));
+            });
+        });
+        vcx.dispatch_action(SortDialog);
+        vcx.run_until_parked();
+        to_sort_on(vcx);
+        // Size has no fill: Down goes to Font Color, and the order is the
+        // colour found and where it goes.
+        vcx.simulate_keystrokes("down");
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Sort On").value.as_deref(),
+            Some("Font Color")
+        );
+        assert_eq!(
+            of(Role::ComboBox, "Order").value.as_deref(),
+            Some("#FF0000")
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(column(&wb, vcx, "B"), ["Size", "2", "3", "1"]);
+        // With 3 Arrows over the sizes, the lowest's icon goes last.
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                let sizes = CellRange::new("B2".parse().unwrap(), "B4".parse().unwrap());
+                let set = Rule::IconSet(IconSet::new(IconStyle::Arrows3));
+                let rule = zcel_core::ConditionalRule::new(vec![sizes], set, Default::default());
+                s.book.add_conditional_rule(s.sheet(), rule).unwrap();
+            });
+        });
+        vcx.dispatch_action(SortDialog);
+        vcx.run_until_parked();
+        to_sort_on(vcx);
+        vcx.simulate_keystrokes("down down");
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Sort On").value.as_deref(),
+            Some("Conditional Formatting Icon")
+        );
+        let lowest = of(Role::ComboBox, "Order").value.unwrap_or_default();
+        assert!(lowest.ends_with("Icon 1 of 3"), "{lowest}");
+        vcx.simulate_keystrokes("tab tab down");
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Position").value.as_deref(),
+            Some("On Bottom")
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(column(&wb, vcx, "B"), ["Size", "2", "3", "1"]);
+    }
+
+    #[gpui::test]
+    fn options_sorts_the_columns_from_left_to_right(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_keystrokes("alt-o");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("alt-l enter");
+        vcx.run_until_parked();
+        // The levels name rows now, and there is no heading row to tick.
+        assert_eq!(
+            of(Role::ComboBox, "Sort by").value.as_deref(),
+            Some("Row 1")
+        );
+        assert!(of(Role::CheckBox, "My data has headers").disabled);
+        // By row 3 (Apple, 1) the sizes' column comes first...
+        wb.update(vcx, |wb, cx| {
+            wb.edit_sort_level(0, cx, |l| {
+                l.col = 2;
+                l.descending = false;
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Sort by").value.as_deref(),
+            Some("Row 3")
+        );
+        assert_eq!(of(Role::ComboBox, "Order").value.as_deref(), Some("A to Z"));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        // ...numbers before text, as Excel orders them.
+        assert_eq!(column(&wb, vcx, "A"), ["Size", "3", "1", "2"]);
+        assert_eq!(column(&wb, vcx, "B"), ["Item", "pear", "Apple", "apple"]);
+        // One undo puts the columns back.
+        wb.update(vcx, |wb, cx| wb.apply(cx, GridState::undo));
+        assert_eq!(column(&wb, vcx, "A"), ["Item", "pear", "Apple", "apple"]);
     }
 }

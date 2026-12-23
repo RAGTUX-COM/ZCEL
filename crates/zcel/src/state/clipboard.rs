@@ -237,6 +237,9 @@ pub enum PasteWhat {
     ExceptBorders,
     /// All merging conditional formats.
     MergeConditional,
+    /// What a sort moves with a cell: all but the conditional formats,
+    /// which stay with the places. Not one of Paste Special's choices.
+    Sorted,
 }
 
 impl PasteWhat {
@@ -244,7 +247,11 @@ impl PasteWhat {
     fn everything(self) -> bool {
         matches!(
             self,
-            Self::All | Self::SourceTheme | Self::ExceptBorders | Self::MergeConditional
+            Self::All
+                | Self::SourceTheme
+                | Self::ExceptBorders
+                | Self::MergeConditional
+                | Self::Sorted
         )
     }
 
@@ -270,7 +277,7 @@ impl PasteWhat {
             // Pasted with the inputs (`GridState::pasted_merges`).
             merges: false,
             conditional: match self {
-                _ if cut || numbers => PaintConditional::Leave,
+                _ if cut || numbers || self == Self::Sorted => PaintConditional::Leave,
                 Self::MergeConditional => PaintConditional::Merge,
                 _ => PaintConditional::Replace,
             },
@@ -495,7 +502,7 @@ impl GridState {
     }
 
     /// Copies (or cuts) `source`, returning the clipboard text.
-    fn copy_range(&mut self, source: CellRange, cut: bool) -> String {
+    pub(super) fn copy_range(&mut self, source: CellRange, cut: bool) -> String {
         let (book, sheet) = (&self.book, self.sheet);
         let cells: Vec<(CellRef, String)> = book
             .inputs_in(sheet, source)

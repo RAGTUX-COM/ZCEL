@@ -89,6 +89,10 @@ ordinary code changes meet the optimised build before a tag.
   the selection, the names Excel makes of the same labels. Define Name
   opens New Name with the label beside the cell proposed, and Use in
   Formula puts a name into the formula being typed.
+- Data > Sort sorts on Font Color and Conditional Formatting Icon as
+  well as Cell Color, in the order of a custom list (each list, forwards
+  and backwards, is in the Order box), and with Options > Sort left to
+  right the columns by the values of a row.
 
 ### Changed
 
