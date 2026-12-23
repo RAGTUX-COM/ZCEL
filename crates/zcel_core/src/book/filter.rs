@@ -475,6 +475,35 @@ impl AutoFilter {
         }
     }
 
+    /// The filter after an edit to the sheet's rows or columns; `None`
+    /// when its cells are all deleted.
+    pub(super) fn after(self, edit: &LineEdit) -> Option<Self> {
+        let range = edit.map_range(self.range)?;
+        let columns = match edit.axis {
+            Axis::Rows => self.columns,
+            Axis::Cols => self
+                .columns
+                .into_iter()
+                .filter_map(|(col, f)| Some((edit.map_line(col)?, f)))
+                .collect(),
+        };
+        let sort_state = self.sort_state.and_then(|s| {
+            Some(SortState {
+                range: edit.map_range(s.range)?,
+                keys: s
+                    .keys
+                    .into_iter()
+                    .filter_map(|(r, d)| Some((edit.map_range(r)?, d)))
+                    .collect(),
+            })
+        });
+        Some(Self {
+            range,
+            columns,
+            sort_state,
+        })
+    }
+
     pub fn header_row(&self) -> u32 {
         self.range.start.row
     }
@@ -1000,36 +1029,13 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     let Some(filter) = grid.filter.take() else {
         return;
     };
-    match edit.map_range(filter.range) {
-        Some(range) => {
-            let columns = match edit.axis {
-                Axis::Rows => filter.columns,
-                Axis::Cols => filter
-                    .columns
-                    .into_iter()
-                    .filter_map(|(col, f)| Some((edit.map_line(col)?, f)))
-                    .collect(),
-            };
-            let sort_state = filter.sort_state.and_then(|s| {
-                Some(SortState {
-                    range: edit.map_range(s.range)?,
-                    keys: s
-                        .keys
-                        .into_iter()
-                        .filter_map(|(r, d)| Some((edit.map_range(r)?, d)))
-                        .collect(),
-                })
-            });
-            grid.filter = Some(AutoFilter {
-                range,
-                columns,
-                sort_state,
-            });
-        }
+    let data = filter.data();
+    match filter.after(edit) {
+        Some(filter) => grid.filter = Some(filter),
         // Deleted rows took their hidden rows with them; deleted columns
         // leave the rows, which should show again.
         None if edit.axis == Axis::Cols => {
-            if let Some(data) = filter.data() {
+            if let Some(data) = data {
                 let rows: Vec<u32> = grid
                     .hidden_rows
                     .range(data.start.row..=data.end.row)

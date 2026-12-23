@@ -19,6 +19,7 @@ pub use super::charts::{
     InsertScatterChart,
 };
 pub use super::clipboard::PasteSpecialDialog;
+pub use super::custom_views::OpenCustomViews;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,

@@ -6093,11 +6093,19 @@ right to left, zeros and headings) shows as the file has it.
   too, Sheet Right-to-Left in Page Layout. Done when Excel's
   right-to-left sheets show mirrored with cells where Excel puts them,
   and print as Excel prints them.
-- **M** Custom Views: Add, Show and Delete with print settings and
+- **M** ~~Custom Views: Add, Show and Delete with print settings and
   hidden rows, columns and filters, read from and written to
   `customSheetViews` and its names, and refused in a book with a table
   as Excel refuses. Done when Excel's views round-trip and showing each
-  sets what Excel sets.
+  sets what Excel sets.~~ Done 2026-12-23: `book/custom_views.rs` keeps
+  each sheet's part of a view with the sheet, so that it moves with its
+  rows and columns; `zcel_io/src/custom_views.rs` reads and writes them,
+  and `workbook/custom_views.rs` has the dialogs. The tests show Excel's
+  six views in the order Excel was told to and compare each with what
+  Excel had then (`tools/oracle/windows/make-views.ps1`). Showing,
+  adding and deleting are each a step to undo. Of a protected sheet the
+  hidden rows, columns and filter stay, and of a protected workbook the
+  sheets it shows, and zcel says so; that was not compared with Excel.
 - **M** Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's

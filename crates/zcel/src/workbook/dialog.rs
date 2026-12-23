@@ -2067,9 +2067,9 @@ mod tests {
     #[gpui::test]
     fn every_dialog_draws_one_default_button_and_enter_presses_it(cx: &mut TestAppContext) {
         use crate::workbook::{
-            calc, charts, clipboard, conditional, edit_ranges, format_cells, pivot_dialogs, pivots,
-            print, protection, sizes, sparkline_dialog, sparkline_edit, tables, validation,
-            zoom_dialog,
+            calc, charts, clipboard, conditional, custom_views, edit_ranges, format_cells,
+            pivot_dialogs, pivots, print, protection, sizes, sparkline_dialog, sparkline_edit,
+            tables, validation, zoom_dialog,
         };
         /// A step towards a dialog: an action, keys pressed in the
         /// dialog open (for a dialog of a dialog), a change to the grid,
@@ -2120,6 +2120,14 @@ mod tests {
             ),
             ("Sort", vec![Act(Box::new(SortDialog))]),
             ("Zoom", vec![Act(Box::new(zoom_dialog::OpenZoom))]),
+            (
+                "Custom Views",
+                vec![Act(Box::new(custom_views::OpenCustomViews))],
+            ),
+            (
+                "Add View",
+                vec![Act(Box::new(custom_views::OpenCustomViews)), Press("alt-a")],
+            ),
             (
                 "Sort Options",
                 vec![Act(Box::new(SortDialog)), Press("alt-o")],

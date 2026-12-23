@@ -513,7 +513,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   its colour goes back to green when zcel is started again. Zoom to
   Selection picks a percentage a point or two
   from Excel's for some ranges, zcel's columns and rows not being
-  rounded as Excel's are. The status bar has no Accessibility item and no
+  rounded as Excel's are. A custom view keeps the size and place of the
+  window for Excel, but showing it does not move zcel's window; the views
+  a file has of its chart sheets stay in the file as they were. Rows and
+  columns Excel froze out of sight are shown with the frozen ones. The status bar has no Accessibility item and no
   resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other

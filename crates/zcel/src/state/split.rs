@@ -18,7 +18,7 @@
 //! Excel lays a sheet out) and not an undo step.
 
 use zcel_core::print::Geometry;
-use zcel_core::{Axis, CellRef, MAX_COLS, MAX_ROWS, PaneId, PaneSplit, SheetId};
+use zcel_core::{CellRef, MAX_COLS, MAX_ROWS, PaneId, PaneSplit, SheetId};
 
 use super::{GridState, MIN_COL_WIDTH, MIN_ROW_H};
 
@@ -26,17 +26,6 @@ use super::{GridState, MIN_COL_WIDTH, MIN_ROW_H};
 pub const SPLIT_BAR: f32 = 6.;
 /// A bar dragged closer than this to an edge goes.
 const SNAP: f32 = 12.;
-/// Excel's row headings are this wide, and its column headings this high,
-/// in twentieths of a point, at 100 % (as files measure a split from the
-/// view's edge).
-const HEADING_X_TWIPS: f32 = 390.;
-const HEADING_Y_TWIPS: f32 = 300.;
-/// The outline bar's share of the same, in pixels at 96 to the inch: a
-/// square for each level and the margins. Excel wrote 77.7 for four
-/// levels and 58.9 for three on a screen at 175 %.
-const OUTLINE_LEVEL_PX: f32 = 19.;
-const OUTLINE_MARGINS_PX: f32 = 2.;
-
 /// Where a view is split, in whole pixels from the cell area's top-left
 /// corner, and where each band of panes is scrolled to. `x` is the width
 /// of the left panes and `y` the height of the top ones, 0 for no bar;
@@ -341,29 +330,6 @@ impl GridState {
 
     // ---- Files ---------------------------------------------------------
 
-    /// How far the headings and the outline bar push the cells from the
-    /// view's edge, as a file counts it in a split's place: across (past
-    /// the rows' bar and headings) or down. Headings a sheet does not show
-    /// take nothing.
-    fn heading_twips(&self, sheet: SheetId, across: bool) -> f32 {
-        let (axis, heading) = if across {
-            (Axis::Rows, HEADING_X_TWIPS)
-        } else {
-            (Axis::Cols, HEADING_Y_TWIPS)
-        };
-        let heading = if self.book.show_headings(sheet) {
-            heading
-        } else {
-            0.
-        };
-        let depth = self.book.outline_depth(sheet, axis);
-        if depth == 0 || !self.book.show_outline_symbols(sheet) {
-            return heading;
-        }
-        let bar = f32::from(depth + 1) * OUTLINE_LEVEL_PX + OUTLINE_MARGINS_PX;
-        heading + bar * 0.75 * 20.
-    }
-
     /// A split as a file stores it for `sheet`: bars measured as Excel lays
     /// the sheet out, from the view's edge headings included, in twentieths
     /// of a point, all of it at the zoom, which is `sheet`'s.
@@ -371,14 +337,14 @@ impl GridState {
         let geo = Geometry::WINDOWS;
         let x = if s.x > 0 {
             let px = self.excel_span(sheet, s.cols[0], s.x as f32, false, &geo);
-            let twips = px * 0.75 * 20. + self.heading_twips(sheet, true);
+            let twips = px * 0.75 * 20. + self.book.heading_twips(sheet, true);
             (twips * self.zoom).round() as u32
         } else {
             0
         };
         let y = if s.y > 0 {
             let points = self.excel_span(sheet, s.rows[0], s.y as f32, true, &geo);
-            let twips = points * 20. + self.heading_twips(sheet, false);
+            let twips = points * 20. + self.book.heading_twips(sheet, false);
             (twips * self.zoom).round() as u32
         } else {
             0
@@ -406,14 +372,14 @@ impl GridState {
         let geo = Geometry::WINDOWS;
         let x = if file.x > 0 {
             let twips = file.x as f32 / self.zoom;
-            let excel_px = ((twips - self.heading_twips(sheet, true)) / 20. / 0.75).max(0.);
+            let excel_px = ((twips - self.book.heading_twips(sheet, true)) / 20. / 0.75).max(0.);
             self.zcel_span(sheet, file.top_left.col, excel_px, false, &geo)
         } else {
             0.
         };
         let y = if file.y > 0 {
             let twips = file.y as f32 / self.zoom;
-            let points = ((twips - self.heading_twips(sheet, false)) / 20.).max(0.);
+            let points = ((twips - self.book.heading_twips(sheet, false)) / 20.).max(0.);
             self.zcel_span(sheet, file.top_left.row, points, true, &geo)
         } else {
             0.
@@ -444,29 +410,22 @@ impl GridState {
     /// A line's size on `sheet` in this view's pixels, and as Excel sizes
     /// it: pixels at 96 to the inch for columns, points for rows.
     fn line_sizes(&self, sheet: SheetId, line: u32, rows: bool, geo: &Geometry) -> (f32, f32) {
-        if rows {
+        let excel = self.book.excel_line_size(sheet, line, rows, geo);
+        let ours = if rows {
             if self.book.is_row_hidden(sheet, line) {
                 return (0., 0.);
             }
-            let points = self.book.row_points(sheet, line);
-            (self.points_to_pixels(points), points)
+            self.points_to_pixels(excel)
         } else {
             if self.book.is_col_hidden(sheet, line) {
                 return (0., 0.);
             }
             match self.book.col_width(sheet, line) {
-                Some(chars) => (self.chars_to_pixels(chars), geo.width_px(chars)),
-                None => {
-                    let default = self.book.default_col_width(sheet);
-                    let excel = match (default.width, default.base) {
-                        (Some(width), _) => geo.width_px(width),
-                        (None, Some(base)) => super::metrics::base_col_px(base, geo.digit_px),
-                        (None, None) => geo.default_col_px,
-                    };
-                    (self.default_col_width(), excel)
-                }
+                Some(chars) => self.chars_to_pixels(chars),
+                None => self.default_col_width(),
             }
-        }
+        };
+        (ours, excel)
     }
 
     /// How far Excel reaches across the lines from `first` that take
@@ -519,7 +478,7 @@ impl GridState {
 mod tests {
     use super::super::DEFAULT_ROW_H;
     use super::*;
-    use zcel_core::{Book, Direction, Frozen};
+    use zcel_core::{Axis, Book, Direction, Frozen};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()

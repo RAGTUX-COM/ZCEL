@@ -12,6 +12,7 @@ mod cells;
 mod charts;
 mod compare;
 mod conditional;
+mod custom_views;
 mod data_tables;
 pub mod delimited;
 mod ignored_errors;
@@ -827,7 +828,8 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
             book.set_file_sheet_id(sheet, Some(id));
         }
     }
-    let defined = names::read_defined_names(&archive).unwrap_or_default();
+    let mut defined = names::read_defined_names(&archive).unwrap_or_default();
+    custom_views::leave_out_names(&archive, &mut defined);
     // The list each sheet's filter ran over: an advanced filter's, where
     // the sheet turns out to have no AutoFilter.
     let filter_databases: HashMap<String, zcel_core::CellRange> = defined
@@ -957,6 +959,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     ignored_errors::read(&archive, &mut book, &sheet_named);
     let print_names = print::load(&archive, &mut book, &named);
     report.not_understood(NotUnderstood::Names, None, print_names);
+    custom_views::load(&archive, &mut book, &named);
     validation::load(&archive, &mut book, &named, &mut report);
     match package::read_hyperlinks(&archive) {
         Some(links) => {
@@ -1705,6 +1708,7 @@ fn write_xlsx(
         .collect();
     let bytes = package::with_advanced_filters(&bytes, &advanced)?;
     let bytes = print::with_print_settings(&bytes, book)?;
+    let bytes = custom_views::with_custom_views(bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;

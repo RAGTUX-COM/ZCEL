@@ -1263,6 +1263,14 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/zcel/zcel_conditional_formatting_32_regular.svg"),
     ),
     (
+        "icons/zcel/zcel_custom_views_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_custom_views_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_custom_views_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_custom_views_32_regular.svg"),
+    ),
+    (
         "icons/zcel/zcel_data_validation_16_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_data_validation_16_regular.svg"),
     ),

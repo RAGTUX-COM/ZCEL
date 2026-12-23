@@ -394,6 +394,17 @@ pub fn painter(f: &Facts) -> ControlState {
     idle(f).toggled(f.painter)
 }
 
+/// The view the sheet is in. zcel has only the normal one, so it shows
+/// it pressed and greyed.
+pub fn normal_view(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
+}
+
+/// Custom Views, which Excel greys in a workbook with a table.
+pub fn custom_views(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.objects.tables == 0)
+}
+
 pub fn headings(f: &Facts) -> ControlState {
     idle(f).toggled(f.headings)
 }

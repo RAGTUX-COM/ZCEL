@@ -28,6 +28,7 @@ mod find;
 pub use cell_styles::NORMAL;
 pub use find::Replaced;
 
+mod custom_views;
 mod data;
 mod data_tables;
 mod data_tools;
@@ -177,6 +178,8 @@ struct Change {
     size: Option<SizeStep>,
     /// A sheet added, taken out or renamed, to reverse.
     sheet: Option<SheetStep>,
+    /// The custom views, or what showing one changed, to put back.
+    custom_views: Option<custom_views::ViewsStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -204,6 +207,7 @@ impl Change {
             outline: None,
             size: None,
             sheet: None,
+            custom_views: None,
             view,
         }
     }
@@ -689,23 +693,29 @@ impl GridState {
             unlock_then: None,
         };
         state.take_zoom();
-        // Splits the file kept, in this view's pixels.
-        for sheet in state.book.sheet_ids() {
-            let Some(file) = state.book.sheet_split(sheet) else {
+        state.take_file_splits();
+        state.origin = state.clamp_origin(state.origin);
+        state
+    }
+
+    /// Takes up the splits the book has for its sheets, in this view's
+    /// pixels.
+    fn take_file_splits(&mut self) {
+        for sheet in self.book.sheet_ids() {
+            let Some(file) = self.book.sheet_split(sheet) else {
                 continue;
             };
-            if !state.book.frozen(sheet).is_none() {
+            if !self.book.frozen(sheet).is_none() {
                 continue;
             }
-            if sheet == state.sheet {
-                let origin = state.origin;
-                state.split = state.split_from_file(sheet, &file, origin);
-                state.active_pane = file.active;
-            } else if let Some(view) = state.views.get(&sheet).copied() {
-                state.zoom = state.zoom_of(sheet);
-                let split = state.split_from_file(sheet, &file, view.origin);
-                state.take_zoom();
-                state.views.insert(
+            if sheet == self.sheet {
+                self.split = self.split_from_file(sheet, &file, self.origin);
+                self.active_pane = file.active;
+            } else if let Some(view) = self.views.get(&sheet).copied() {
+                self.zoom = self.zoom_of(sheet);
+                let split = self.split_from_file(sheet, &file, view.origin);
+                self.take_zoom();
+                self.views.insert(
                     sheet,
                     View {
                         split,
@@ -715,8 +725,6 @@ impl GridState {
                 );
             }
         }
-        state.origin = state.clamp_origin(state.origin);
-        state
     }
 
     /// Hands the book where every sheet was left and which is in front, so
@@ -3008,9 +3016,14 @@ impl GridState {
         });
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
+        let (custom_views, went) = change
+            .custom_views
+            .map(|step| self.revert_views(step))
+            .unzip();
         self.revision += 1;
         // Show the change where it happened (or stay, if that sheet went).
-        let view = if self.book.contains_sheet(change.view.sheet) {
+        let went = went == Some(true);
+        let view = if self.book.contains_sheet(change.view.sheet) && !went {
             change.view
         } else {
             self.view()
@@ -3020,7 +3033,9 @@ impl GridState {
         }
         self.restore(view);
         self.clip = None;
-        self.scroll_into_view(view.active);
+        if !went {
+            self.scroll_into_view(view.active);
+        }
         // A sheet just put back is shown.
         if let Some(SheetStep::Added(id)) = &sheet_step {
             self.switch_sheet(*id);
@@ -3044,6 +3059,7 @@ impl GridState {
             outline,
             size,
             sheet: sheet_step,
+            custom_views,
             view,
         }
     }

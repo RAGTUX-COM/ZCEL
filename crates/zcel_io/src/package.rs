@@ -54,10 +54,10 @@ const WORKSHEET_TYPE: &str =
 const XLSX_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const XLSM_MAIN: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
-const WORKBOOK: &str = "xl/workbook.xml";
+pub(crate) const WORKBOOK: &str = "xl/workbook.xml";
 const WORKBOOK_RELS: &str = "xl/_rels/workbook.xml.rels";
 const CONTENT_TYPES: &str = "[Content_Types].xml";
-const STYLES: &str = "xl/styles.xml";
+pub(crate) const STYLES: &str = "xl/styles.xml";
 const SHARED_STRINGS: &str = "xl/sharedStrings.xml";
 const METADATA: &str = "xl/metadata.xml";
 pub(crate) const THEME: &str = "xl/theme/theme1.xml";
@@ -81,6 +81,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "conditionalFormatting",
     "dataValidations",
     "hyperlinks",
+    "customSheetViews",
 ];
 
 /// Worksheet extensions the book models: x14 conditional formatting, x14
@@ -158,7 +159,7 @@ pub(crate) const WORKBOOK_ORDER: &[&str] = &[
 ];
 
 /// The order the schema gives the stylesheet's children.
-const STYLES_ORDER: &[&str] = &[
+pub(crate) const STYLES_ORDER: &[&str] = &[
     "numFmts",
     "fonts",
     "fills",
@@ -720,6 +721,20 @@ pub(crate) fn merge(
     workbook_replacements.insert("workbookPr", workbook_pr);
     workbook_replacements.insert("bookViews", book_views);
     workbook_replacements.insert("calcPr", calc_pr);
+    // Custom views are the book's too; the sheet each has in front goes
+    // by the file's numbers.
+    let file_number = |number: u32| {
+        let at = gen_sheets.iter().position(|s| s.sheet_id == number)?;
+        Some(placed[at].sheet_id)
+    };
+    workbook_replacements.insert(
+        "customWorkbookViews",
+        gen_workbook
+            .child("customWorkbookViews")
+            .map(|c| crate::custom_views::renumbered(&c.xml, file_number))
+            .into_iter()
+            .collect(),
+    );
     // Protection is the book's, as the generated part has it.
     workbook_replacements.insert(
         "workbookProtection",
@@ -1946,23 +1961,8 @@ pub(crate) fn with_filters(
             continue;
         };
         let doc = parse_part(&mut zip, &sheet.part)?;
-        let mut columns = String::new();
-        for (col, f) in &filter.columns {
-            if let Some(inner) = filter_column_xml(f, &mut dxfs) {
-                columns.push_str(&format!(
-                    r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
-                    col - filter.range.start.col
-                ));
-            }
-        }
-        let auto = if columns.is_empty() {
-            format!(r#"<autoFilter ref="{}"/>"#, filter.range)
-        } else {
-            format!(
-                r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
-                filter.range
-            )
-        };
+        let auto = filter_xml(filter, &mut dxfs);
+        let filtering = auto.contains("<filterColumn");
         let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         replace.insert("autoFilter", vec![auto]);
         if let Some(sort) = &filter.sort_state {
@@ -1988,7 +1988,7 @@ pub(crate) fn with_filters(
                 )],
             );
         }
-        if !columns.is_empty() {
+        if filtering {
             let pr = match doc.child("sheetPr").and_then(|c| split_element(&c.xml)) {
                 Some((mut tag, inner)) => {
                     tag.set("filterMode", "1");
@@ -2017,6 +2017,28 @@ pub(crate) fn with_filters(
         replaced.insert(STYLES.to_owned(), xml.into_bytes());
     }
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// The `<autoFilter>` for `filter`, adding the formats its colour filters
+/// refer to to `dxfs`.
+pub(crate) fn filter_xml(filter: &AutoFilter, dxfs: &mut Vec<String>) -> String {
+    let mut columns = String::new();
+    for (col, f) in &filter.columns {
+        if let Some(inner) = filter_column_xml(f, dxfs) {
+            columns.push_str(&format!(
+                r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
+                col - filter.range.start.col
+            ));
+        }
+    }
+    if columns.is_empty() {
+        format!(r#"<autoFilter ref="{}"/>"#, filter.range)
+    } else {
+        format!(
+            r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
+            filter.range
+        )
+    }
 }
 
 /// The content of a `<filterColumn>` for `filter`, adding the format a

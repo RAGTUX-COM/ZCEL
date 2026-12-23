@@ -2,9 +2,10 @@
 //! 365 for Windows was told to show without zeros, headings and
 //! gridlines and at other zooms (`tools/oracle/windows/make-views.ps1`).
 
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
-use zcel_core::Book;
+use zcel_core::{Book, CellRef, PaneId, PaneSplit, SheetId, SheetView, SheetVisibility};
 use zcel_io::{load, save};
 
 fn fixture() -> PathBuf {
@@ -41,4 +42,232 @@ fn excels_view_settings_are_read_and_kept() {
     let path = dir.path().join("views.xlsx");
     save(&book, book.first_sheet(), &path).unwrap();
     assert_eq!(settings(&load(&path).unwrap().book), expected);
+}
+
+/// What `views.txt` says of a sheet after a view is shown: its zoom;
+/// whether it shows gridlines, headings, zeros and formulas; the
+/// selection; the frozen rows and columns; the hidden rows and columns,
+/// as Excel numbers them; and whether a filter hides rows.
+type Shown = (u16, [bool; 4], String, (u32, u32), Vec<u32>, Vec<u32>, bool);
+
+fn shown(book: &Book, sheet: SheetId) -> Shown {
+    (
+        book.sheet_zoom(sheet).unwrap_or(100),
+        [
+            book.show_gridlines(sheet),
+            book.show_headings(sheet),
+            book.show_zeros(sheet),
+            book.show_formulas(sheet),
+        ],
+        book.sheet_view(sheet)
+            .unwrap_or_default()
+            .selection
+            .to_string(),
+        (book.frozen(sheet).rows, book.frozen(sheet).cols),
+        book.hidden_rows(sheet).map(|r| r + 1).collect(),
+        book.hidden_cols(sheet).map(|c| c + 1).collect(),
+        book.auto_filter(sheet)
+            .is_some_and(|f| !f.columns.is_empty()),
+    )
+}
+
+fn show(book: &mut Book, name: &str) {
+    let view = book.custom_views().iter().find(|v| v.name == name);
+    let id = view.unwrap().id.clone();
+    assert!(book.show_custom_view(&id), "{name}");
+}
+
+/// Shows the views in the order Excel did and checks each against what
+/// Excel had then.
+fn check_views(mut book: Book) {
+    let names: Vec<&str> = book.custom_views().iter().map(|v| &*v.name).collect();
+    let made = ["Filt", "Neither", "HiddenOnly", "PrintOnly", "All", "Plain"];
+    assert_eq!(names, made);
+    let ids = book.sheet_ids();
+    let plain = || {
+        let look = [true, true, true, false];
+        (100, look, "A1".to_owned(), (0, 0), vec![], vec![], false)
+    };
+    let one = |rows: &[u32], cols: &[u32], filter: bool| {
+        let look = [false, true, false, false];
+        let selected = "B2:C5".to_owned();
+        (
+            70,
+            look,
+            selected,
+            (0, 0),
+            rows.to_vec(),
+            cols.to_vec(),
+            filter,
+        )
+    };
+    let two = || {
+        let look = [true, false, true, true];
+        (150, look, "C13".to_owned(), (12, 2), vec![], vec![], false)
+    };
+    let (some, filtered): (&[u32], &[u32]) = (&[3, 4], &[2, 3, 4, 5, 6]);
+    for (name, front, expected) in [
+        ("Plain", 0, None),
+        ("All", 1, Some(one(some, &[4, 5], false))),
+        ("Filt", 0, Some(one(filtered, &[4, 5], true))),
+        ("PrintOnly", 1, Some(one(filtered, &[4, 5], true))),
+        ("HiddenOnly", 1, Some(one(some, &[4, 5], false))),
+        ("Neither", 1, Some(one(some, &[4, 5], false))),
+        ("Plain", 0, None),
+        ("Neither", 1, Some(one(&[], &[], false))),
+        ("PrintOnly", 1, Some(one(&[], &[], false))),
+        ("HiddenOnly", 1, Some(one(some, &[4, 5], false))),
+    ] {
+        show(&mut book, name);
+        assert_eq!(book.active_sheet(), Some(ids[front]), "{name}");
+        let third = book.sheet_visibility(ids[2]) == SheetVisibility::Visible;
+        assert_eq!(third, expected.is_none(), "{name}");
+        let (first, second) = match expected {
+            Some(first) => (first, two()),
+            None => (plain(), plain()),
+        };
+        assert_eq!(shown(&book, ids[0]), first, "{name}");
+        assert_eq!(shown(&book, ids[1]), second, "{name}");
+    }
+}
+
+#[test]
+fn showing_excels_custom_views_sets_what_excel_sets() {
+    check_views(load(&fixture()).unwrap().book);
+}
+
+/// The part `name` of the package at `path`.
+fn part(path: &Path, name: &str) -> String {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut text = String::new();
+    let mut entry = zip.by_name(name).unwrap();
+    entry.read_to_string(&mut text).unwrap();
+    text
+}
+
+fn element<'a>(xml: &'a str, name: &str) -> &'a str {
+    let start = xml.find(&format!("<{name}>")).unwrap();
+    let end = format!("</{name}>");
+    &xml[start..xml.find(&end).unwrap() + end.len()]
+}
+
+#[test]
+fn custom_views_are_written_as_excel_writes_them() {
+    let loaded = load(&fixture()).unwrap();
+    assert!(
+        loaded
+            .book
+            .names()
+            .iter()
+            .all(|n| !n.name().contains("wvu"))
+    );
+    let dir = tempfile::tempdir().unwrap();
+    // Over the file they came from, and as a file of zcel's own.
+    let over = dir.path().join("over.xlsx");
+    std::fs::copy(fixture(), &over).unwrap();
+    let new = dir.path().join("new.xlsx");
+    for path in [&over, &new] {
+        save(&loaded.book, loaded.book.first_sheet(), path).unwrap();
+        let back = load(path).unwrap().book;
+        assert_eq!(back.custom_views(), loaded.book.custom_views());
+        for (a, b) in back.sheet_ids().into_iter().zip(loaded.book.sheet_ids()) {
+            for view in back.custom_views() {
+                assert_eq!(
+                    back.sheet_custom_view(a, &view.id),
+                    loaded.book.sheet_custom_view(b, &view.id),
+                    "{}",
+                    view.name
+                );
+            }
+        }
+        let (ours, excels) = (
+            part(path, "xl/workbook.xml"),
+            part(&fixture(), "xl/workbook.xml"),
+        );
+        assert_eq!(
+            element(&ours, "customWorkbookViews"),
+            element(&excels, "customWorkbookViews")
+        );
+        let names = |xml: &str| {
+            let list = element(xml, "definedNames");
+            let mut names: Vec<String> = list
+                .split("<definedName ")
+                .filter(|n| n.contains(".wvu."))
+                .map(|n| n.replace("</definedNames>", "").replace("'One'", "One"))
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&ours), names(&excels));
+        assert_eq!(names(&ours).len(), 14);
+        // Frozen with ten rows scrolled away above it.
+        let sheet = part(path, "xl/worksheets/sheet2.xml");
+        assert!(sheet.contains(r#"topLeftCell="A11"><pane xSplit="2" ySplit="2""#));
+        check_views(back);
+    }
+}
+
+#[test]
+fn a_view_made_here_is_kept_and_a_deleted_one_is_not() {
+    let mut book = load(&fixture()).unwrap().book;
+    let one = book.first_sheet();
+    show(&mut book, "All");
+    for view in book.custom_views().to_vec() {
+        book.delete_custom_view(&view.id);
+    }
+    book.add_custom_view("Mine & yours", true, true, Vec::new());
+    let id = book.custom_views()[0].id.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("views.xlsx");
+    std::fs::copy(fixture(), &path).unwrap();
+    save(&book, one, &path).unwrap();
+    let back = load(&path).unwrap().book;
+    let [view] = back.custom_views() else {
+        panic!("{:?}", back.custom_views());
+    };
+    assert_eq!((&*view.name, &view.id), ("Mine & yours", &id));
+    assert_eq!(view.active, Some(back.sheet_ids()[1]));
+    assert_eq!(
+        back.sheet_custom_view(back.first_sheet(), &id),
+        book.sheet_custom_view(one, &id)
+    );
+    // With none left nothing of them stays.
+    book.delete_custom_view(&id);
+    save(&book, one, &path).unwrap();
+    assert!(load(&path).unwrap().book.custom_views().is_empty());
+    assert!(!part(&path, "xl/workbook.xml").contains("wvu"));
+    assert!(!part(&path, "xl/worksheets/sheet1.xml").contains("customSheet"));
+}
+
+#[test]
+fn a_split_in_a_view_is_counted_in_lines() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    // After column B and row 5, as a sheet's own view measures it.
+    let split = PaneSplit {
+        x: 2310,
+        y: 1800,
+        top_left: CellRef::new(0, 0),
+        active: PaneId::TopLeft,
+    };
+    book.set_sheet_split(sheet, Some(split));
+    book.set_sheet_view(
+        sheet,
+        Some(SheetView {
+            top_left: CellRef::new(5, 2),
+            ..SheetView::default()
+        }),
+    );
+    book.add_custom_view("both", false, false, Vec::new());
+    book.set_sheet_split(sheet, None);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("split.xlsx");
+    save(&book, sheet, &path).unwrap();
+    // As Excel writes it, which leaves out the selection of A1.
+    let xml = part(&path, "xl/worksheets/sheet1.xml");
+    let excels = r#"<pane xSplit="2" ySplit="5" topLeftCell="C6"/>"#;
+    assert!(xml.contains(excels), "{xml}");
+    let mut back = load(&path).unwrap().book;
+    show(&mut back, "both");
+    assert_eq!(back.sheet_split(back.first_sheet()), Some(split));
 }

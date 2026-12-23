@@ -41,6 +41,7 @@ mod cell_styles;
 mod cells;
 mod conditional;
 mod copies;
+mod custom_views;
 mod data_table_calc;
 mod data_tables;
 mod deps;
@@ -82,6 +83,7 @@ mod sparklines;
 mod spatial;
 mod special_cells;
 mod spill;
+mod split_lines;
 mod validation;
 mod views;
 
@@ -94,6 +96,7 @@ pub use cell_styles::{
 };
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
+pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{
@@ -138,6 +141,7 @@ pub use sparklines::{
     SparklineRangeError, SparklineSnapshot, Sparklines, layout as sparkline_layout,
 };
 pub use special_cells::{SpecialCells, SpecialValues};
+pub use split_lines::LineSplit;
 pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
@@ -478,6 +482,9 @@ struct Grid {
     conditional: Indexed<ConditionalRule>,
     /// How the sheet prints, when not the default (see `print.rs`).
     page: Option<Box<crate::print::PageSetup>>,
+    /// How each custom view shows the sheet, by the view's id (see
+    /// `custom_views.rs`).
+    custom_views: BTreeMap<String, SheetCustomView>,
 }
 
 #[derive(Debug, Clone)]
@@ -635,6 +642,7 @@ struct Layout {
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     ignored_errors: Vec<error_check::IgnoredError>,
+    custom_views: BTreeMap<String, SheetCustomView>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -664,6 +672,8 @@ pub struct Book {
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
     active_sheet: Option<SheetId>,
+    /// The custom views, the newest first (see `custom_views.rs`).
+    custom_views: Vec<CustomView>,
     /// Tables, in the order they were added (see `tables.rs`).
     tables: Vec<tables::Table>,
     /// Other workbooks' cells, as the file cached them.
@@ -733,6 +743,7 @@ impl Book {
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,
             active_sheet: None,
+            custom_views: Vec::new(),
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
             pivots: Vec::new(),
@@ -2160,6 +2171,7 @@ impl Book {
             data_tables: grid.data_tables.clone(),
             advanced_filter: grid.advanced_filter,
             ignored_errors: grid.ignored_errors.clone(),
+            custom_views: grid.custom_views.clone(),
         };
         let names = self.names.clone();
         let validations = self.validation_snapshot();
@@ -2253,6 +2265,7 @@ impl Book {
             grid.data_tables = layout.data_tables;
             grid.advanced_filter = layout.advanced_filter;
             grid.ignored_errors = layout.ignored_errors;
+            grid.custom_views = layout.custom_views;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2385,6 +2398,7 @@ impl Book {
                 drawings::shift_lines(grid, edit);
                 styles::shift_line_styles(grid, edit);
                 print::shift_lines(grid, edit);
+                custom_views::shift_lines(grid, edit);
                 grid.protected_ranges = std::mem::take(&mut grid.protected_ranges)
                     .iter()
                     .filter_map(|r| r.after(edit))

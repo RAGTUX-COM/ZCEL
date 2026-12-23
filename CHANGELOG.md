@@ -80,6 +80,10 @@ ordinary code changes meet the optimised build before a tag.
   fill the window. The least zoom is 10%, from 25%.
 - View > Focus Cell shades the active cell's row and column, in a colour
   of your choice, and while Find goes from match to match.
+- View > Custom Views keeps how the workbook is looked at under a name,
+  with the print settings and the hidden rows, columns and filters if
+  wanted, and goes back to it. Views are read from and written to
+  Excel's files. As in Excel, a workbook with a table has none.
 
 ### Fixed
 

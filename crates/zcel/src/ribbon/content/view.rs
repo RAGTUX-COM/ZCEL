@@ -1,5 +1,5 @@
-//! The View tab. Left out: Sheet View (co-authoring), Workbook Views
-//! and Macros (zcel has none of their commands), Data Type Icons.
+//! The View tab. Left out: Sheet View (co-authoring), Macros (zcel has
+//! none of its commands), Data Type Icons.
 
 use super::*;
 
@@ -10,6 +10,66 @@ pub const VIEW: Tab = Tab {
     context: None,
     steps: steps::VIEW,
     groups: &[
+        Group {
+            id: "view.workbook_views",
+            label: "Workbook Views",
+            keytip: "ZV",
+            icon: fluent("table"),
+            controls: &[
+                toggle(
+                    "view.workbook_views.normal",
+                    "Normal",
+                    "L",
+                    fluent("table"),
+                    Run::Missing,
+                )
+                .with(st::normal_view),
+                toggle(
+                    "view.workbook_views.page_break_preview",
+                    "Page Break Preview",
+                    "I",
+                    fluent("document_page_break"),
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "view.workbook_views.page_layout",
+                    "Page Layout",
+                    "P",
+                    fluent("document_one_page"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "view.workbook_views.custom_views",
+                    "Custom Views...",
+                    "C",
+                    zcel("custom_views"),
+                    act!(ra::OpenCustomViews),
+                )
+                .with(st::custom_views)
+                .says("Keep how the workbook is looked at under a name, and go back to it."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("normal"),
+                    Large("page_break_preview"),
+                    Large("page_layout"),
+                    Large("custom_views"),
+                ]),
+                Template(&[
+                    Large("normal"),
+                    Large("page_break_preview"),
+                    Stack(2, &[Lab("page_layout"), Lab("custom_views")]),
+                ]),
+                Template(&[
+                    Large("normal"),
+                    Large("page_break_preview"),
+                    Stack(2, &[Ico("page_layout"), Ico("custom_views")]),
+                ]),
+            ],
+        },
         Group {
             id: "view.show",
             label: "Show",
