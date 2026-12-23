@@ -6070,7 +6070,9 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `dataConsolidate` (`zcel_io/src/consolidate.rs`,
   `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
   read from Excel. Left: sources in other workbooks (Browse is
-  disabled).
+  disabled), and the rows and column put in for links taking the look of
+  those before them, as Excel's do: the cases leave that out, and Excel's
+  giving nothing when an error is a label in two sources.
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
