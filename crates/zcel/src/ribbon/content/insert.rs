@@ -203,7 +203,8 @@ pub const INSERT: Tab = Tab {
                     fluent("data_scatter"),
                     |_| {
                         let mut items = ra::form_items(ChartForm::of_type(ChartType::Scatter));
-                        items.push(ra::missing_item("Bubble"));
+                        items.push(MenuItem::separator());
+                        items.extend(ra::form_items([ChartForm::Bubble]));
                         items.extend(more_charts(
                             "More Scatter Charts...",
                             ra::ChartPage::Type(ChartType::Scatter),
@@ -211,15 +212,33 @@ pub const INSERT: Tab = Tab {
                         items
                     },
                 )
-                .says("Chart pairs of numbers as points."),
+                .says("Chart pairs of numbers as points, or bubbles of the size of a third."),
                 dropdown(
                     "insert.charts.waterfall",
                     "Insert Waterfall, Funnel, Stock, Surface, or Radar Chart",
                     "I1",
                     fluent("data_waterfall"),
-                    no_menu,
+                    |_| {
+                        let mut items = vec![
+                            ra::missing_item("Waterfall"),
+                            ra::missing_item("Funnel"),
+                            MenuItem::separator(),
+                        ];
+                        items.extend(ra::form_items(ChartForm::of_type(ChartType::Stock)));
+                        items.push(MenuItem::separator());
+                        items.push(ra::missing_item("3-D Surface"));
+                        items.push(ra::missing_item("Wireframe 3-D Surface"));
+                        items.extend(ra::form_items(ChartForm::of_type(ChartType::Surface)));
+                        items.push(MenuItem::separator());
+                        items.extend(ra::form_items(ChartForm::of_type(ChartType::Radar)));
+                        items.extend(more_charts(
+                            "More Stock Charts...",
+                            ra::ChartPage::Type(ChartType::Stock),
+                        ));
+                        items
+                    },
                 )
-                .missing(),
+                .says("Chart prices, heights over a grid, or values around a middle."),
                 dropdown(
                     "insert.charts.combo",
                     "Insert Combo Chart",

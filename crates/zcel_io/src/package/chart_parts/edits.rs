@@ -182,7 +182,7 @@ fn patch_series(
     points: u32,
     ctx: &Ctx<'_>,
 ) -> Option<String> {
-    let lined = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. });
+    let lined = plot.kind.is_lined();
     let (old_auto, new_auto) = (
         ctx.was.automatic_color(old.index),
         ctx.chart.automatic_color(new.index),
@@ -1097,10 +1097,7 @@ pub(super) fn apply(
     }
 
     if chart.has_axes() {
-        let scatter = chart
-            .plots
-            .first()
-            .is_some_and(|p| matches!(p.kind, PlotKind::Scatter { .. }));
+        let scatter = chart.plots.first().is_some_and(|p| p.kind.has_x_values());
         let (category, value) = primary_axes(&area, scatter);
         let secondary = chart
             .plots

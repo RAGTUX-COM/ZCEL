@@ -3,7 +3,10 @@
 //! combinations of them, a form and an axis for each series. Their
 //! defaults are what Excel 365 gives a chart it makes.
 
-use super::{Chart, ChartType, Grouping, LegendPos, Plot, PlotKind, Series};
+use super::{
+    AxisOptions, Chart, ChartType, Grouping, LegendPos, Plot, PlotKind, PlotLines, Series,
+    UpDownBars,
+};
 
 /// A chart as Excel's galleries have it: a subtype of a [`ChartType`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -30,10 +33,20 @@ pub enum ChartForm {
     ScatterSmooth,
     ScatterLinesMarkers,
     ScatterLines,
+    Bubble,
+    HighLowClose,
+    OpenHighLowClose,
+    VolumeHighLowClose,
+    VolumeOpenHighLowClose,
+    Contour,
+    WireframeContour,
+    Radar,
+    RadarMarkers,
+    FilledRadar,
 }
 
 impl ChartForm {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 32] = [
         Self::ClusteredColumn,
         Self::StackedColumn,
         Self::PercentColumn,
@@ -56,6 +69,16 @@ impl ChartForm {
         Self::ScatterSmooth,
         Self::ScatterLinesMarkers,
         Self::ScatterLines,
+        Self::Bubble,
+        Self::HighLowClose,
+        Self::OpenHighLowClose,
+        Self::VolumeHighLowClose,
+        Self::VolumeOpenHighLowClose,
+        Self::Contour,
+        Self::WireframeContour,
+        Self::Radar,
+        Self::RadarMarkers,
+        Self::FilledRadar,
     ];
 
     /// The forms Excel's combinations can give a series that zcel draws
@@ -100,6 +123,16 @@ impl ChartForm {
             Self::ScatterSmooth => "Scatter with Smooth Lines",
             Self::ScatterLinesMarkers => "Scatter with Straight Lines and Markers",
             Self::ScatterLines => "Scatter with Straight Lines",
+            Self::Bubble => "Bubble",
+            Self::HighLowClose => "High-Low-Close",
+            Self::OpenHighLowClose => "Open-High-Low-Close",
+            Self::VolumeHighLowClose => "Volume-High-Low-Close",
+            Self::VolumeOpenHighLowClose => "Volume-Open-High-Low-Close",
+            Self::Contour => "Contour",
+            Self::WireframeContour => "Wireframe Contour",
+            Self::Radar => "Radar",
+            Self::RadarMarkers => "Radar with Markers",
+            Self::FilledRadar => "Filled Radar",
         }
     }
 
@@ -121,6 +154,13 @@ impl ChartForm {
             | Self::ScatterSmooth
             | Self::ScatterLinesMarkers
             | Self::ScatterLines => ChartType::Scatter,
+            Self::Bubble => ChartType::Bubble,
+            Self::HighLowClose
+            | Self::OpenHighLowClose
+            | Self::VolumeHighLowClose
+            | Self::VolumeOpenHighLowClose => ChartType::Stock,
+            Self::Contour | Self::WireframeContour => ChartType::Surface,
+            Self::Radar | Self::RadarMarkers | Self::FilledRadar => ChartType::Radar,
         }
     }
 
@@ -157,6 +197,7 @@ impl ChartForm {
                 | Self::Scatter
                 | Self::ScatterSmoothMarkers
                 | Self::ScatterLinesMarkers
+                | Self::RadarMarkers
         )
     }
 
@@ -187,7 +228,107 @@ impl ChartForm {
                 markers: true,
             },
             ChartType::Area => PlotKind::Area { grouping },
+            ChartType::Bubble => PlotKind::Bubble {
+                scale: 1.,
+                by_width: false,
+                negative: false,
+            },
+            ChartType::Stock => PlotKind::Stock,
+            ChartType::Surface => PlotKind::Surface {
+                wireframe: self == Self::WireframeContour,
+            },
+            // As Excel has it, each series saying when it has no markers.
+            ChartType::Radar => PlotKind::Radar {
+                markers: self != Self::FilledRadar,
+                filled: self == Self::FilledRadar,
+            },
         }
+    }
+
+    /// Whether a stock chart of this form draws its first series as
+    /// columns of volume.
+    pub(super) const fn has_volume(self) -> bool {
+        matches!(
+            self,
+            Self::VolumeHighLowClose | Self::VolumeOpenHighLowClose
+        )
+    }
+
+    /// What a plot of this form draws between its series.
+    fn plot_lines(self) -> PlotLines {
+        PlotLines {
+            drop: false,
+            high_low: self.chart_type() == ChartType::Stock,
+            up_down: matches!(self, Self::OpenHighLowClose | Self::VolumeOpenHighLowClose).then(
+                || UpDownBars {
+                    gap: 2.19,
+                    ..UpDownBars::default()
+                },
+            ),
+        }
+    }
+
+    /// The plots that draw `series` in this form: one, but for the volume
+    /// of a stock chart, which has columns of its own with the prices on
+    /// the secondary axes.
+    pub(super) fn plots(self, mut series: Vec<Series>) -> Vec<Plot> {
+        let mut out = Vec::new();
+        if self.has_volume() && !series.is_empty() {
+            let mut volume = series.remove(0);
+            Self::ClusteredColumn.dress(&mut volume);
+            out.push(Plot::new(Self::ClusteredColumn.plot_kind(), vec![volume]));
+        }
+        let count = series.len();
+        for (n, s) in series.iter_mut().enumerate() {
+            self.dress(s);
+            // The close is marked where no bar ends at it.
+            if self.chart_type() == ChartType::Stock {
+                s.markers = Some(n + 1 == count && self.plot_lines().up_down.is_none());
+            }
+        }
+        out.push(Plot {
+            vary_colors: self.chart_type() == ChartType::Pie,
+            secondary: self.has_volume(),
+            lines: self.plot_lines(),
+            ..Plot::new(self.plot_kind(), series)
+        });
+        out
+    }
+
+    /// The first form of `kind` that draws `count` series, or its first.
+    pub fn for_count(kind: ChartType, count: usize) -> Self {
+        Self::of_type(kind)
+            .find(|form| form.refusal(count).is_none())
+            .unwrap_or_else(|| kind.into())
+    }
+
+    /// Why `count` series cannot be drawn in this form, if they cannot: a
+    /// stock chart takes a number of them in an order of its own, and a
+    /// surface lies between two or more.
+    pub fn refusal(self, count: usize) -> Option<&'static str> {
+        let (fits, why) = match self {
+            Self::HighLowClose => (
+                count == 3,
+                "This stock chart needs three series, in this order: high, low, close",
+            ),
+            Self::OpenHighLowClose => (
+                count == 4,
+                "This stock chart needs four series, in this order: open, high, low, close",
+            ),
+            Self::VolumeHighLowClose => (
+                count == 4,
+                "This stock chart needs four series, in this order: volume, high, low, close",
+            ),
+            Self::VolumeOpenHighLowClose => (
+                count == 5,
+                "This stock chart needs five series, in this order: volume, open, high, low, close",
+            ),
+            Self::Contour | Self::WireframeContour => {
+                (count >= 2, "A surface chart needs two series or more")
+            }
+            _ => return None,
+        };
+        (!fits).then_some(why)
     }
 
     /// The form a plot has: a line or scatter plot's by what its series
@@ -253,26 +394,59 @@ impl ChartForm {
                     (true, false, false) => Self::ScatterLines,
                 }
             }
+            PlotKind::Bubble { .. } => Self::Bubble,
+            PlotKind::Stock if plot.lines.up_down.is_some() => Self::OpenHighLowClose,
+            PlotKind::Stock => Self::HighLowClose,
+            PlotKind::Surface { wireframe: true } => Self::WireframeContour,
+            PlotKind::Surface { .. } => Self::Contour,
+            PlotKind::Radar { filled: true, .. } => Self::FilledRadar,
+            PlotKind::Radar { markers, .. } if marked(markers) => Self::RadarMarkers,
+            PlotKind::Radar { .. } => Self::Radar,
             PlotKind::Other(_) => return None,
         })
     }
 
     /// Whether a series of this form can have trendlines: Excel gives
-    /// none to stacked plots or pies.
+    /// none to stacked plots, pies, radars or surfaces.
     pub fn has_trendlines(self) -> bool {
-        self.grouping() == Grouping::Standard && self.chart_type() != ChartType::Pie
+        self.grouping() == Grouping::Standard
+            && !matches!(
+                self.chart_type(),
+                ChartType::Pie | ChartType::Radar | ChartType::Surface
+            )
+    }
+
+    /// Whether a series of this form can have error bars.
+    pub const fn has_error_bars(self) -> bool {
+        !matches!(
+            self.chart_type(),
+            ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
+        )
+    }
+
+    /// Whether a chart of this form can draw series on secondary axes
+    /// that are its own to choose.
+    const fn has_secondary_axes(self) -> bool {
+        !matches!(
+            self.chart_type(),
+            ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
+        )
     }
 
     /// Draws `series` as this form draws them: its line, its markers and
     /// whether it is smoothed.
     pub(super) fn dress(self, series: &mut Series) {
-        series.no_line = self == Self::Scatter;
+        series.no_line = self == Self::Scatter || self.chart_type() == ChartType::Stock;
         series.markers = match self.chart_type() {
-            ChartType::Line => Some(self.markers()),
+            ChartType::Line | ChartType::Stock => Some(self.markers()),
+            ChartType::Radar if self != Self::FilledRadar => Some(self.markers()),
             ChartType::Scatter if self != Self::Scatter => Some(self.markers()),
             _ => None,
         };
         series.smooth = matches!(self, Self::ScatterSmooth | Self::ScatterSmoothMarkers);
+        if self != Self::Bubble {
+            series.sizes = None;
+        }
     }
 }
 
@@ -286,6 +460,10 @@ impl From<ChartType> for ChartForm {
             ChartType::Pie => Self::Pie,
             ChartType::Scatter => Self::Scatter,
             ChartType::Area => Self::Area,
+            ChartType::Bubble => Self::Bubble,
+            ChartType::Stock => Self::HighLowClose,
+            ChartType::Surface => Self::Contour,
+            ChartType::Radar => Self::Radar,
         }
     }
 }
@@ -400,8 +578,22 @@ pub fn set_series_form(forms: &mut [SeriesForm], at: usize, form: ChartForm, sec
 }
 
 impl Chart {
-    /// The form of the chart, if all its plots have the one.
+    /// The form of the chart, if all its plots have the one, or together
+    /// are a stock chart with its volume.
     pub fn form(&self) -> Option<ChartForm> {
+        if let [volume, prices] = self.plots.as_slice()
+            && prices.secondary
+            && !volume.secondary
+            && volume.series.len() == 1
+            && ChartForm::of(volume) == Some(ChartForm::ClusteredColumn)
+            && prices.kind == PlotKind::Stock
+        {
+            return Some(if prices.lines.up_down.is_some() {
+                ChartForm::VolumeOpenHighLowClose
+            } else {
+                ChartForm::VolumeHighLowClose
+            });
+        }
         let mut forms = self.plots.iter().map(ChartForm::of);
         let first = forms.next()??;
         forms.all(|f| f == Some(first)).then_some(first)
@@ -508,20 +700,22 @@ impl Chart {
                     }
                     _ => {}
                 }
+                // Lines between the series of a plot stay with one of its
+                // kind on its axes.
+                let lines = old
+                    .iter()
+                    .find(|p| ChartType::of(&p.kind) == Some(kind) && p.secondary == secondary)
+                    .map(|p| p.lines.clone())
+                    .unwrap_or_default();
                 self.plots.push(Plot {
-                    kind: plot_kind,
-                    series: of_kind.map(|(_, s)| s.clone()).collect(),
-                    vary_colors: false,
                     secondary,
+                    lines,
+                    ..Plot::new(plot_kind, of_kind.map(|(_, s)| s.clone()).collect())
                 });
             }
         }
         let after: Vec<u32> = self.all_series().map(|s| s.index).collect();
-        if before != after
-            || old
-                .iter()
-                .any(|p| matches!(p.kind, PlotKind::Scatter { .. }))
-        {
+        if before != after || old.iter().any(|p| p.kind.has_x_values()) {
             self.other_formulas.clear();
         }
         self.keep_style(first);
@@ -578,7 +772,8 @@ impl Chart {
     /// stacked plot no trendlines, and only a scatter chart has error bars
     /// along x. Unlike Excel, which moves every series onto the primary
     /// axis, a secondary axis stays. [`Chart::type_warning`] says what is
-    /// lost.
+    /// lost. A chart whose series the form cannot draw
+    /// ([`ChartForm::refusal`]) stays as it is.
     pub fn set_form(&mut self, form: ChartForm) {
         let one_each = |secondary: bool| {
             self.plots
@@ -588,6 +783,9 @@ impl Chart {
                 <= 1
         };
         if self.form() == Some(form) && one_each(false) && one_each(true) {
+            return;
+        }
+        if form.refusal(self.all_series().count()).is_some() {
             return;
         }
         let first = self.is_in_first_style();
@@ -601,6 +799,11 @@ impl Chart {
         // The formulas outside the series follow the cells still if every
         // element holding one stays, in the order it was.
         let keeps_formulas = !pie && self.lost_by_type(form).is_empty() && flat.is_sorted();
+        // The prices of a stock chart are on the secondary axes for its
+        // volume's sake, not for their own.
+        let apart =
+            form.has_secondary_axes() && !self.plots.iter().any(|p| p.kind == PlotKind::Stock);
+        let had_volume = self.form().is_some_and(ChartForm::has_volume);
         let (mut primary, mut secondary) = (Vec::new(), Vec::new());
         for plot in self.plots.drain(..) {
             let same_kind = ChartType::of(&plot.kind) == Some(kind);
@@ -614,13 +817,13 @@ impl Chart {
                 if !form.has_trendlines() {
                     s.extras.trendlines = 0;
                 }
-                if pie {
+                if !form.has_error_bars() {
                     s.extras.error_bars = 0;
                 }
-                if kind != ChartType::Scatter {
+                if !form.plot_kind().has_x_values() {
                     s.extras.x_error_bars = 0;
                 }
-                if plot.secondary && !pie {
+                if plot.secondary && apart {
                     secondary.push(s);
                 } else {
                     primary.push(s);
@@ -631,15 +834,24 @@ impl Chart {
         if primary.is_empty() {
             primary = std::mem::take(&mut secondary);
         }
-        let plot = |series, secondary| Plot {
-            kind: form.plot_kind(),
-            series,
-            vary_colors: pie,
-            secondary,
-        };
-        self.plots = vec![plot(primary, false)];
+        if kind == ChartType::Stock {
+            primary.sort_by_key(|s| s.index);
+        }
+        self.plots = form.plots(primary);
+        // The prices beside a stock chart's volume have gridlines, which go
+        // with their axis.
+        if form.has_volume() != had_volume {
+            self.secondary_value_axis = AxisOptions {
+                gridlines: form.has_volume(),
+                ..AxisOptions::default()
+            };
+        }
         if !secondary.is_empty() {
-            self.plots.push(plot(secondary, true));
+            self.plots
+                .extend(form.plots(secondary).into_iter().map(|p| Plot {
+                    secondary: true,
+                    ..p
+                }));
         }
         if !keeps_formulas {
             self.other_formulas.clear();

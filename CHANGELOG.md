@@ -70,6 +70,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Radar, bubble, stock (high-low-close, with opening prices, with
+  volume) and contour charts, drawn where a file has them and made from
+  Insert > Charts and Insert Chart in the style Excel gives them. Edit
+  Chart sets the sizes of a bubble chart's series.
 - Charts: stacked and 100% stacked columns, bars, lines and areas, lines
   with markers, doughnuts, scatter charts with straight and smooth lines,
   and combinations of columns, lines and areas with a secondary axis,
@@ -832,6 +836,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A scatter chart's horizontal axis covers its x values. It was scaled
+  as if they were 1, 2, 3 and so on unless the chart had a trendline or
+  error bars, which put larger ones outside the plot.
 - Subtotal on long lists: 20,000 rows in 2,000 groups took 19 seconds
   and now take less than a tenth of one. Undo, Replace current
   subtotals and Remove All are faster too.

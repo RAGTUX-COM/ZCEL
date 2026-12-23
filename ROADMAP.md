@@ -6237,8 +6237,20 @@ and every chart element Excel can add can be added.
   Excel writes it; Excel 365 opens `chart-sheets-made` and
   `chart-sheets-changed` (`write_files_for_excel`) without repair. Left:
   a zoom other than to fit, and pictures and shapes on a chart sheet.
-- **M** Radar, bubble, stock and surface (contour and wireframe) drawn
-  and made. Done as for the kinds above.
+- **M** ~~Radar, bubble, stock and surface (contour and wireframe) drawn
+  and made. Done as for the kinds above.~~ Done 2026-12-23: radars
+  (lines, markers, filled), bubbles, the four stock charts (those with
+  volume keep the prices on the secondary axes) and the two contours are
+  laid out in `chart/radar.rs`, `chart/surface.rs` and `chart.rs`, made
+  from Insert > Charts and Insert Chart, and take their cells as Excel
+  does: pairs of values and sizes for bubbles, a set number of series
+  for a stock chart, two or more for a surface. A stock chart brought
+  drop lines, high-low lines and up/down bars into the model
+  (`Plot::lines`). The styles come from `chart-kinds.xlsx` as for the
+  kinds above, and the same tests compare the parts with Excel's; Excel
+  365 opens `chart-forms` and `chart-forms-changed` without repair and
+  reports each kind as made. Left: the 3-D surfaces, which a file's are
+  drawn as their contour, with the 3-D charts.
 - **M** Treemap and sunburst, after the `chartex` reader. Done when the
   rectangles and rings lie where Excel's do.
 - **M** Recommended Charts and Insert Chart's All Charts page. Done when

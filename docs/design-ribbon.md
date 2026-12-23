@@ -1440,8 +1440,8 @@ KeyTip N.
 | 15 |  | Insert Pie or Doughnut Chart | dropdown | small | N, Q | menu: Pie, Doughnut (`insert_chart::InsertChart`), More Pie Charts | yes | `data_pie` 16 |
 | 16 |  | Insert Hierarchy Chart | dropdown | small | N, H I | missing | disabled | `data_treemap` 20→16 |
 | 17 |  | Insert Statistic Chart | dropdown | small | N, S A | missing | disabled | `data_histogram` 16 |
-| 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: the scatter subtypes (`insert_chart::InsertChart`), More Scatter Charts; Bubble missing | yes | `data_scatter` 20→16 |
-| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | missing | disabled | `data_waterfall` 20→16 |
+| 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: the scatter subtypes (`insert_chart::InsertChart`), Bubble, More Scatter Charts | yes | `data_scatter` 20→16 |
+| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: the stock charts, contours and radars (`insert_chart::InsertChart`), More Stock Charts; Waterfall, Funnel and the 3-D surfaces missing | yes | `data_waterfall` 20→16 |
 | 20 |  | Insert Combo Chart | dropdown | small | N, S D | menu: Excel's three combinations (`insert_chart::InsertChart`), Create Custom Combo Chart | yes | compose: data_bar_vertical + data_line |
 | 21 |  | Maps | dropdown | large | N, M 2 | out of scope (Bing geocoding) | left out | n/a |
 | 22 |  | PivotChart | split | large | N, S Z | missing | disabled | compose: data_bar_vertical + arrow_rotate_clockwise |

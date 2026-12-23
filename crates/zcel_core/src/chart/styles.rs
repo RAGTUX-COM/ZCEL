@@ -40,10 +40,17 @@ pub enum Gallery {
     ScatterMarkers,
     /// Plots of several kinds.
     Combo,
+    Bubble,
+    /// Stock charts, without opening prices and with them.
+    Stock,
+    StockOpen,
+    Radar,
+    RadarMarkers,
+    FilledRadar,
 }
 
 impl Gallery {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 18] = [
         Self::Column,
         Self::Bar,
         Self::Line,
@@ -56,6 +63,12 @@ impl Gallery {
         Self::ScatterLines,
         Self::ScatterMarkers,
         Self::Combo,
+        Self::Bubble,
+        Self::Stock,
+        Self::StockOpen,
+        Self::Radar,
+        Self::RadarMarkers,
+        Self::FilledRadar,
     ];
 
     /// Its styles, in its order.
@@ -78,12 +91,20 @@ impl Gallery {
             }
             Self::Doughnut => &[251, 252, 253, 254, 255, 256, 257, 258, 261],
             Self::Combo => &[322, 323, 325, 326, 221, 328, 225, 352],
+            Self::Bubble => &[269, 270, 271, 272, 246, 242, 273, 248, 274, 275, 343],
+            Self::Stock | Self::StockOpen => {
+                &[322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 352]
+            }
+            Self::Radar | Self::RadarMarkers | Self::FilledRadar => {
+                &[317, 318, 206, 319, 320, 207, 321, 351]
+            }
         }
     }
 
-    /// The gallery for charts of `form`.
-    pub fn of_form(form: ChartForm) -> Self {
-        match form.chart_type() {
+    /// The gallery for charts of `form`. Excel gives a surface chart no
+    /// style part, so it has none.
+    pub fn of_form(form: ChartForm) -> Option<Self> {
+        Some(match form.chart_type() {
             ChartType::Column if form.grouping() != Grouping::Standard => Self::StackedColumn,
             ChartType::Bar if form.grouping() != Grouping::Standard => Self::StackedBar,
             ChartType::Column => Self::Column,
@@ -97,7 +118,18 @@ impl Gallery {
                 ChartForm::ScatterLines | ChartForm::ScatterSmooth => Self::ScatterLines,
                 _ => Self::ScatterMarkers,
             },
-        }
+            ChartType::Bubble => Self::Bubble,
+            ChartType::Stock => match form {
+                ChartForm::HighLowClose | ChartForm::VolumeHighLowClose => Self::Stock,
+                _ => Self::StockOpen,
+            },
+            ChartType::Radar => match form {
+                ChartForm::FilledRadar => Self::FilledRadar,
+                ChartForm::RadarMarkers => Self::RadarMarkers,
+                _ => Self::Radar,
+            },
+            ChartType::Surface => return None,
+        })
     }
 
     /// The gallery for `chart`: its form's, or the combinations'. `None`
@@ -105,7 +137,8 @@ impl Gallery {
     /// has no styles for.
     pub fn of(chart: &Chart) -> Option<Self> {
         match chart.plots.as_slice() {
-            [plot] if !plot.secondary => ChartForm::of(plot).map(Self::of_form),
+            [plot] if !plot.secondary => Self::of_form(ChartForm::of(plot)?),
+            [_, _] if chart.chart_type() == Some(ChartType::Stock) => Self::of_form(chart.form()?),
             [_, _, ..] if chart.is_combo() && !chart.series_forms().is_empty() => Some(Self::Combo),
             _ => None,
         }
@@ -121,6 +154,11 @@ pub const fn gallery(kind: ChartType) -> &'static [u32] {
         ChartType::Pie => Gallery::Pie,
         ChartType::Scatter => Gallery::Scatter,
         ChartType::Area => Gallery::Area,
+        ChartType::Bubble => Gallery::Bubble,
+        ChartType::Stock => Gallery::Stock,
+        ChartType::Radar => Gallery::Radar,
+        // Excel gives a surface chart no style part.
+        ChartType::Surface => return &[],
     }
     .styles()
 }
@@ -172,6 +210,7 @@ mod tests {
                 series: Vec::new(),
                 vary_colors: false,
                 secondary: false,
+                lines: Default::default(),
             }],
             ..Chart::default()
         }
@@ -183,7 +222,8 @@ mod tests {
             .iter()
             .map(|k| of(k.plot_kind()).first_style())
             .collect();
-        // Column, bar, line, pie, scatter, area.
+        // Column, bar, line, pie, scatter, area, bubble, stock, surface
+        // (which Excel gives no style part), radar.
         assert_eq!(
             firsts,
             [
@@ -192,7 +232,11 @@ mod tests {
                 Some(227),
                 Some(251),
                 Some(240),
-                Some(276)
+                Some(276),
+                Some(269),
+                Some(322),
+                None,
+                Some(317)
             ]
         );
         // Excel's gallery, which skips 204.

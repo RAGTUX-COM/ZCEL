@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 
 use zcel_core::chart::palette::Tone;
 use zcel_core::chart::styles::Gallery;
-use zcel_core::chart::{Chart, PlotKind};
+use zcel_core::chart::{Chart, ChartForm, ChartType, PlotKind};
 
 use super::super::{Child, Doc, Rels, children, local, rels_part, split_element};
 use super::{child, declared, namespaces, rebuilt};
@@ -44,13 +44,20 @@ static OTHERS: &[u8] = include_bytes!("chart-kinds.xlsx");
 /// A chart Excel made in a style: its gallery, the style's number, its
 /// chart part and its style part.
 struct Template {
-    gallery: Gallery,
+    /// `None` for a surface chart, which has no gallery.
+    gallery: Option<Gallery>,
     id: u32,
     /// The kinds of its plots, by their elements' names.
     plots: Vec<String>,
+    /// Lines only, of a surface.
+    wireframe: bool,
     chart: Doc,
     style: String,
 }
+
+/// The style Excel makes a surface chart in. It writes no style part
+/// for one, so a chart zcel reads has none: this is only its look.
+pub(super) const SURFACE: u32 = 307;
 
 /// The charts of one of the files, read when first wanted.
 fn templates(plain: bool) -> &'static [Template] {
@@ -90,16 +97,23 @@ fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
         let Some(xml) = text(&name) else {
             break;
         };
-        // Excel gives a surface chart no style part.
-        let Some(rels) = text(&rels_part(&name)) else {
-            continue;
-        };
-        let rels = Rels::parse(&rels)?;
-        let rel = rels.all().into_iter().find(|r| r.kind == STYLE_REL)?;
-        let style = text(&rel.part("xl/charts"))?;
         let chart = crate::charts::read(&xml, zcel_core::chart::OFFICE_ACCENTS)?;
         let doc = Doc::parse(&xml)?;
-        let Some(gallery) = Gallery::of(&chart) else {
+        let gallery = Gallery::of(&chart);
+        let wireframe = chart.form() == Some(ChartForm::WireframeContour);
+        let style = if gallery.is_some() {
+            let rels = Rels::parse(&text(&rels_part(&name))?)?;
+            let rel = rels.all().into_iter().find(|r| r.kind == STYLE_REL)?;
+            text(&rel.part("xl/charts"))?
+        } else if chart.chart_type() == Some(ChartType::Surface)
+            && !out
+                .iter()
+                .any(|t: &Template| t.gallery.is_none() && t.wireframe == wireframe)
+        {
+            // Excel gives a surface chart no style part; the first of each
+            // form is in the style it makes one in.
+            String::new()
+        } else {
             continue;
         };
         let plots = find(&doc.children, "chart")
@@ -110,8 +124,12 @@ fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
             .collect();
         out.push(Template {
             gallery,
-            id: style_id(&style)?,
+            id: match gallery {
+                Some(_) => style_id(&style)?,
+                None => SURFACE,
+            },
             plots,
+            wireframe,
             chart: doc,
             style,
         });
@@ -122,7 +140,11 @@ fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
 /// Excel's chart of `chart`'s gallery in style `id`; of a combination,
 /// the one with the most of its kinds of plot.
 fn template(chart: &Chart, id: u32) -> Option<&'static Template> {
-    let gallery = Gallery::of(chart)?;
+    let gallery = Gallery::of(chart);
+    if gallery.is_none() && chart.chart_type() != Some(ChartType::Surface) {
+        return None;
+    }
+    let wireframe = chart.form() == Some(ChartForm::WireframeContour);
     let has = |name: &str| {
         chart.plots.iter().any(|p| match &p.kind {
             PlotKind::Area { .. } => name == "areaChart",
@@ -131,9 +153,9 @@ fn template(chart: &Chart, id: u32) -> Option<&'static Template> {
             _ => false,
         })
     };
-    templates(is_plain(gallery))
+    templates(gallery.is_some_and(is_plain))
         .iter()
-        .filter(|t| t.gallery == gallery && t.id == id)
+        .filter(|t| t.gallery == gallery && t.id == id && t.wireframe == wireframe)
         .max_by_key(|t| t.plots.iter().filter(|name| has(name)).count())
 }
 
@@ -147,7 +169,7 @@ pub(crate) fn style_part(id: u32) -> Option<&'static str> {
     [true, false]
         .into_iter()
         .flat_map(templates)
-        .find(|t| t.id == id)
+        .find(|t| t.id == id && t.gallery.is_some())
         .map(|t| t.style.as_str())
 }
 
@@ -197,6 +219,8 @@ const PLOT_AREA: &[&str] = &["layout", "*Chart", "*Ax", "dTable", "spPr", "extLs
 const PLOT: &[&str] = &[
     "barDir",
     "scatterStyle",
+    "radarStyle",
+    "wireframe",
     "grouping",
     "varyColors",
     "ser",
@@ -211,6 +235,11 @@ const PLOT: &[&str] = &[
     "smooth",
     "firstSliceAng",
     "holeSize",
+    "bubble3D",
+    "bubbleScale",
+    "showNegBubbles",
+    "sizeRepresents",
+    "bandFmts",
     "axId",
     "extLst",
 ];
@@ -232,6 +261,8 @@ const SERIES: &[&str] = &[
     "val",
     "xVal",
     "yVal",
+    "bubbleSize",
+    "bubble3D",
     "shape",
     "smooth",
     "extLst",
@@ -331,9 +362,12 @@ fn put(kids: &mut Vec<Child>, names: &[&str], from: &[Child], order: &[&str], de
 /// them only when the style is given ([`restyle`]'s `whole`), else
 /// formatted as the style's where the part and the style both have them
 /// and otherwise left as the part has them.
-const SHOWN: [&str; 6] = [
+const SHOWN: [&str; 9] = [
     "holeSize",
     "dLbls",
+    "dropLines",
+    "hiLowLines",
+    "upDownBars",
     "delete",
     "majorGridlines",
     "minorGridlines",
@@ -579,10 +613,13 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
         kids[i].xml = restyle_title(&kids[i].xml, &children(&title.xml), decls)?;
     }
 
-    let area_at = position(&kids, "plotArea")?;
-    let mut area = children(&kids[area_at].xml);
+    let mut area = children(&kids[position(&kids, "plotArea")?].xml);
     let their_area = children(&find(&theirs, "plotArea")?.xml);
     put(&mut area, &["spPr"], &their_area, PLOT_AREA, decls);
+    if super::is_surface(chart) {
+        let walls = ["floor", "sideWall", "backWall"];
+        put(&mut kids, &walls, &theirs, CHART, decls);
+    }
     let pie = chart
         .plots
         .first()
@@ -609,6 +646,7 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
                 "marker",
                 "smooth",
                 "holeSize",
+                "bandFmts",
             ],
             &their_plot,
             PLOT,
@@ -696,6 +734,7 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
         );
         axis.xml = rebuilt(&axis.xml, &parts)?;
     }
+    let area_at = position(&kids, "plotArea")?;
     kids[area_at].xml = rebuilt(&kids[area_at].xml, &area)?;
 
     // The legend as the style has it: where, how it looks, or none.
@@ -737,7 +776,7 @@ mod tests {
         for (gallery, id) in &want {
             let made = templates(is_plain(*gallery))
                 .iter()
-                .filter(|t| t.gallery == *gallery && t.id == *id)
+                .filter(|t| t.gallery == Some(*gallery) && t.id == *id)
                 .count();
             // A combination is of columns with a line, and with an area.
             let wanted = if *gallery == Gallery::Combo { 2 } else { 1 };

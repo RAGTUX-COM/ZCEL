@@ -380,7 +380,11 @@ impl GridState {
         let choice = choice.into();
         let chart = self.chart_of_scope(choice).ok_or_else(|| {
             match self.chart_of_scope(ChartType::Column) {
-                Some(_) => "A combination needs two series or more",
+                Some(columns) => match choice {
+                    ChartChoice::Form(form) => form.refusal(columns.all_series().count()),
+                    ChartChoice::Combo(_) => None,
+                }
+                .unwrap_or("A combination needs two series or more"),
                 None => "Select the numbers to chart, with their headings if they have them",
             }
         })?;

@@ -222,7 +222,7 @@ on Microsoft's list is in zcel.
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ~~Doughnut, combo and stacked charts made~~ Done 2026-12-23 but for the rest of this row | bars, pies, doughnuts and scatter series in a combination | every form, and combinations of columns, lines and areas (`zcel_core/src/chart/forms.rs`) | those kinds in Change Chart Type's combo page | M | none | Insert > Charts | 0.4-H |
-| Radar, bubble, stock and surface | drawn and made | "a frame saying so" (`PlotKind::Other` in `zcel_core/src/chart.rs`) | layouts in `chart::layout`, galleries | M | none | Insert > Charts | 0.4-H |
+| ~~Radar, bubble, stock and surface~~ Done 2026-12-23 but for the rest of this row | the 3-D surfaces | radars, bubbles, stock charts and contours (`zcel_core/src/chart/`) | the 3-D charts' projection | M | none | Insert > Charts | 0.4-H |
 | Waterfall, funnel, histogram, Pareto, box and whisker | the `cx:chart` kinds, with their binning and totals | kept; a frame | reading `chartex` parts, layouts, galleries | L | none | Insert > Statistic, Waterfall charts | 0.4-H |
 | Treemap and sunburst | hierarchical charts from label columns | kept; a frame | the layouts Excel uses | M | the `chartex` reader | Insert > Hierarchy | 0.4-H |
 | 3-D charts | 3-D column, bar, line, pie, area and surface with rotation and depth | drawn flat | a projection of the plot | L | none | Insert > Charts | 0.4-H |

@@ -13,7 +13,8 @@ use gpui::{
     actions, div, prelude::*, px, rgb,
 };
 use zcel_core::chart::{
-    AxisField, AxisPart, Chart, ChartChoice, ChartType, LegendPos, SeriesPart, Source, palette,
+    AxisField, AxisPart, Chart, ChartChoice, ChartForm, ChartType, LegendPos, Series, SeriesPart,
+    Source, palette,
 };
 use zcel_core::{CellRange, DrawingId, TextBuffer};
 
@@ -31,7 +32,9 @@ const DIALOG_CONTEXT: &str = "ChartDialog";
 const LABEL_W: f32 = 76.;
 /// The combo boxes, and a cell of the gallery of chart types.
 const COMBO_W: f32 = 160.;
-const TYPE_W: f32 = 58.;
+const TYPE_W: f32 = 86.;
+/// How many of the kinds of chart stand in a row.
+const TYPE_COLUMNS: usize = 5;
 const SWATCH: f32 = 14.;
 
 /// Excel's standard colours, offered after the theme's accents.
@@ -179,7 +182,27 @@ fn series_fields(chart: &Chart, index: u32) -> Vec<(Field, String)> {
             Field::Series(index, SeriesPart::Values),
             source_input(s.values.as_ref()),
         ),
+        (
+            Field::Series(index, SeriesPart::Sizes),
+            // Sizes written in the chart are Excel's for bubbles all alike.
+            source_input(s.sizes.as_ref().filter(|s| s.formula.is_some())),
+        ),
     ]
+}
+
+/// What `part` of a series is read from.
+fn part_source(s: &Series, part: SeriesPart) -> Option<&Source> {
+    match part {
+        SeriesPart::Name => s.name.as_ref(),
+        SeriesPart::Categories => s.categories.as_ref(),
+        SeriesPart::Values => s.values.as_ref(),
+        SeriesPart::Sizes => s.sizes.as_ref().filter(|s| s.formula.is_some()),
+    }
+}
+
+/// Whether the chart's points stand at numbers along x.
+fn has_x_values(chart: &Chart) -> bool {
+    chart.plots.first().is_some_and(|p| p.kind.has_x_values())
 }
 
 impl ChartDialog {
@@ -256,7 +279,7 @@ impl ChartDialog {
     /// Whether `field` is shown for the chart as it is: axes only where
     /// the chart has them, the secondary one only with plots on it, and
     /// bounds and units along the categories only for a scatter chart's x
-    /// values.
+    /// values, and sizes for bubbles.
     fn shows(&self, field: Field) -> bool {
         match field {
             Field::Axis(AxisPart::SecondaryValue, _) => self.chart.has_secondary_axis(),
@@ -264,7 +287,10 @@ impl ChartDialog {
                 self.chart.has_axes()
                     && (axis == AxisPart::Value
                         || matches!(f, AxisField::Title | AxisField::Format)
-                        || self.chart.chart_type() == Some(ChartType::Scatter))
+                        || has_x_values(&self.chart))
+            }
+            Field::Series(_, SeriesPart::Sizes) => {
+                self.chart.chart_type() == Some(ChartType::Bubble)
             }
             _ => true,
         }
@@ -293,6 +319,11 @@ impl ChartDialog {
     /// Makes the chart one of `kind`, from the chart as it was with the
     /// legend, series and looks as picked.
     fn set_type(&mut self, kind: ChartType) {
+        let count = self.base.all_series().count();
+        if let Some(why) = ChartForm::for_count(kind, count).refusal(count) {
+            self.error = Some(why.to_owned());
+            return;
+        }
         self.kind = Some(kind);
         self.rebuild();
     }
@@ -486,7 +517,7 @@ impl ChartDialog {
 
     /// The label of field `index`, for the picker's line.
     fn label(&self, index: usize) -> String {
-        let scatter = self.chart.chart_type() == Some(ChartType::Scatter);
+        let scatter = has_x_values(&self.chart);
         match self.fields[index].0 {
             Field::Series(i, part) => {
                 let n = position(&self.chart, i).map_or(0, |n| n + 1);
@@ -496,6 +527,7 @@ impl ChartDialog {
                     SeriesPart::Categories => "categories",
                     SeriesPart::Values if scatter => "Y values",
                     SeriesPart::Values => "values",
+                    SeriesPart::Sizes => "bubble sizes",
                 };
                 format!("Series {n} {what}")
             }
@@ -543,17 +575,17 @@ impl ChartDialog {
                         .map_err(|e| format!("{name}: {e}"))?;
                 }
                 Field::Series(index, part) => {
+                    if !self.shows(*field) {
+                        continue;
+                    }
                     let Some(n) = position(&chart, index) else {
                         continue;
                     };
                     let label = format!("Series {}", n + 1);
                     // Keep a field as it was unless it was changed, so
                     // text that cannot be typed back (a cache) is kept.
-                    let was = self.chart.all_series().nth(n).and_then(|s| match part {
-                        SeriesPart::Name => s.name.as_ref(),
-                        SeriesPart::Categories => s.categories.as_ref(),
-                        SeriesPart::Values => s.values.as_ref(),
-                    });
+                    let was = self.chart.all_series().nth(n);
+                    let was = was.and_then(|s| part_source(s, part));
                     if source_input(was) == *text {
                         continue;
                     }
@@ -565,11 +597,7 @@ impl ChartDialog {
                             .is_none_or(|f| book.chart_formula_reads_cells(sheet, f))
                     };
                     let series = chart.all_series().nth(n);
-                    let source = series.and_then(|s| match part {
-                        SeriesPart::Name => s.name.as_ref(),
-                        SeriesPart::Categories => s.categories.as_ref(),
-                        SeriesPart::Values => s.values.as_ref(),
-                    });
+                    let source = series.and_then(|s| part_source(s, part));
                     if !reads(source) {
                         return Err(format!(
                             "{label}: \u{201c}{text}\u{201d} is not a range of cells"
@@ -1098,7 +1126,7 @@ impl Workbook {
     /// The axes' fields, for a chart that has axes.
     fn chart_axes(&self, d: &ChartDialog, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut axes = div().flex().flex_col();
-        let scatter = d.chart.chart_type() == Some(ChartType::Scatter);
+        let scatter = has_x_values(&d.chart);
         for (axis, name) in [
             (
                 AxisPart::Category,
@@ -1232,7 +1260,7 @@ impl Workbook {
                         widgets::gallery_cell(
                             k.name(),
                             kind == Some(k),
-                            ChartType::ALL.len(),
+                            TYPE_COLUMNS,
                             cell,
                             cx,
                             move |this, _, cx| {
@@ -1306,7 +1334,7 @@ impl Workbook {
                     .child(dialog::section("Style"))
                     .child(div().mt_1().flex().child(self.chart_styles(d, styles, cx)));
             }
-            let scatter = kind == Some(ChartType::Scatter);
+            let scatter = has_x_values(&d.chart);
             let mut series = div().flex().flex_col();
             // The series in the chart's order, each under an id of its own so
             // that their controls, made alike, are told apart.
@@ -1335,8 +1363,14 @@ impl Workbook {
                                 }
                             })),
                     );
-                for part in [SeriesPart::Name, SeriesPart::Categories, SeriesPart::Values] {
-                    let Some(at) = d.field_index(Field::Series(index, part)) else {
+                for part in [
+                    SeriesPart::Name,
+                    SeriesPart::Categories,
+                    SeriesPart::Values,
+                    SeriesPart::Sizes,
+                ] {
+                    let field = Field::Series(index, part);
+                    let Some(at) = d.field_index(field).filter(|_| d.shows(field)) else {
                         continue;
                     };
                     let label = match part {
@@ -1345,6 +1379,7 @@ impl Workbook {
                         SeriesPart::Categories => "Categories",
                         SeriesPart::Values if scatter => "Y values",
                         SeriesPart::Values => "Values",
+                        SeriesPart::Sizes => "Bubble sizes",
                     };
                     one = one.child(Self::labelled(
                         label,
@@ -1574,7 +1609,8 @@ mod tests {
             .collect();
         assert_eq!(
             series,
-            ["=Sheet1!$B$1", "=Sheet1!$A$2:$A$3", "=Sheet1!$B$2:$B$3"]
+            // The last is a bubble's sizes, shown for that kind only.
+            ["=Sheet1!$B$1", "=Sheet1!$A$2:$A$3", "=Sheet1!$B$2:$B$3", ""]
         );
         // Untouched, nothing changes.
         assert_eq!(d.result(&book, sheet).unwrap(), chart);
@@ -1598,6 +1634,19 @@ mod tests {
                 .as_deref(),
             Some("Sheet1!$B$2:$B$2")
         );
+
+        // As bubbles, a series has sizes; without them all are alike. A
+        // kind the chart has not the series for is refused.
+        let mut bubbles = ChartDialog::new(DrawingId(1), chart.clone());
+        bubbles.set_type(ChartType::Bubble);
+        let sizes = Field::Series(0, SeriesPart::Sizes);
+        type_in(&mut bubbles, sizes, "=Sheet1!$B$2:$B$3");
+        let made = bubbles.result(&book, sheet).unwrap();
+        assert_eq!(made.chart_type(), Some(ChartType::Bubble));
+        let sized = made.plots[0].series[0].sizes.as_ref().unwrap();
+        assert_eq!(sized.formula.as_deref(), Some("Sheet1!$B$2:$B$3"));
+        bubbles.set_type(ChartType::Surface);
+        assert_eq!(bubbles.chart.chart_type(), Some(ChartType::Bubble));
 
         d.buffer = TextBuffer::new("=SUM(1)".to_owned());
         assert!(d.result(&book, sheet).is_err(), "not a range");
@@ -1817,6 +1866,7 @@ mod tests {
             }],
             vary_colors: false,
             secondary: true,
+            lines: Default::default(),
         });
         let mut d = ChartDialog::new(DrawingId(1), chart);
         assert!(d.shows(secondary(AxisField::Max)));

@@ -3,17 +3,20 @@
 //! polygons and text) that anything can paint: the window, a printed page.
 //!
 //! The common kinds are drawn: column and bar (clustered, stacked,
-//! percent), line, area, pie and doughnut, and scatter, and combinations
-//! of those over a category axis, with their data
-//! labels, trendlines, error bars and a secondary value axis. A chart of
-//! another kind is laid out as a frame saying so.
+//! percent), line, area, pie and doughnut, scatter and bubble, radar,
+//! stock and surface (seen from above), and combinations of those over a
+//! category axis, with their data labels, trendlines, error bars, drop
+//! and high-low lines, up/down bars and a secondary value axis. A chart
+//! of another kind is laid out as a frame saying so.
 
 mod decor;
 mod edit;
 mod fit;
 mod forms;
 pub mod palette;
+mod radar;
 pub mod styles;
+mod surface;
 
 pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use fit::{Fit, error_extents, fit};
@@ -61,8 +64,94 @@ pub enum PlotKind {
         lines: bool,
         markers: bool,
     },
+    /// Points as bubbles of the area (or `by_width`, the width) of a
+    /// third number; `scale` is their size against Excel's own.
+    Bubble {
+        scale: f32,
+        by_width: bool,
+        /// Bubbles of a size below zero are shown.
+        negative: bool,
+    },
+    /// The categories around a middle, each series a line through its
+    /// values, or a shape when `filled`.
+    Radar {
+        /// Points are marked unless a series says otherwise.
+        markers: bool,
+        filled: bool,
+    },
+    /// Prices: lines that are not drawn, seen through the plot's high-low
+    /// lines and up/down bars ([`Plot::lines`]).
+    Stock,
+    /// Heights over a grid of categories and series, seen from above: in
+    /// bands of colour, or as the lines between them (`wireframe`).
+    Surface {
+        wireframe: bool,
+    },
     /// A kind zcel does not draw, by its element's name.
     Other(String),
+}
+
+impl PlotKind {
+    /// Whether its series are lines, with a width and markers.
+    pub fn is_lined(&self) -> bool {
+        matches!(
+            self,
+            Self::Line { .. }
+                | Self::Scatter { .. }
+                | Self::Stock
+                | Self::Radar { filled: false, .. }
+        )
+    }
+
+    /// Whether its points stand at numbers along x rather than in
+    /// categories.
+    pub fn has_x_values(&self) -> bool {
+        matches!(self, Self::Scatter { .. } | Self::Bubble { .. })
+    }
+
+    /// How its series share a category.
+    pub fn grouping(&self) -> Grouping {
+        match self {
+            Self::Bar { grouping, .. } | Self::Line { grouping, .. } | Self::Area { grouping } => {
+                *grouping
+            }
+            _ => Grouping::Standard,
+        }
+    }
+}
+
+/// What a plot draws between its series at each category (Add Chart
+/// Element > Lines and Up/Down Bars).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlotLines {
+    /// From the highest point down to the axis (line and area plots).
+    pub drop: bool,
+    /// From the highest point to the lowest (line and stock plots).
+    pub high_low: bool,
+    /// Bars from the first series to the last (line and stock plots).
+    pub up_down: Option<UpDownBars>,
+}
+
+/// Up/down bars.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpDownBars {
+    /// The space between them as a share of a bar's width.
+    pub gap: f32,
+    /// The fill of bars where the last series is above the first, and of
+    /// those where it is below, when the file sets one.
+    pub up: Option<u32>,
+    pub down: Option<u32>,
+}
+
+impl Default for UpDownBars {
+    fn default() -> Self {
+        Self {
+            // As Excel's new ones have it.
+            gap: 1.5,
+            up: None,
+            down: None,
+        }
+    }
 }
 
 /// Where a series gets text or numbers from: a formula naming cells, with
@@ -93,6 +182,8 @@ pub struct Series {
     /// Category labels, or the x values of a scatter series.
     pub categories: Option<Source>,
     pub values: Option<Source>,
+    /// How large the bubbles of a bubble series are; all alike without.
+    pub sizes: Option<Source>,
     /// The fill, as `0xRRGGBB`, when the file sets one.
     pub fill: Option<u32>,
     /// The line colour, when the file sets one.
@@ -271,6 +362,20 @@ pub struct Plot {
     /// The plot is drawn against the second pair of axes (a secondary
     /// axis), with a value axis of its own on the far side.
     pub secondary: bool,
+    pub lines: PlotLines,
+}
+
+impl Plot {
+    /// A plot of `kind` drawing `series` on the primary axes.
+    pub fn new(kind: PlotKind, series: Vec<Series>) -> Self {
+        Self {
+            kind,
+            series,
+            vary_colors: false,
+            secondary: false,
+            lines: PlotLines::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -385,6 +490,7 @@ impl Chart {
             source(&mut series.name, &text);
             source(&mut series.categories, &[]);
             source(&mut series.values, &number);
+            source(&mut series.sizes, &number);
         }
         chart
             .other_formulas
@@ -400,6 +506,7 @@ impl Chart {
                 .iter()
                 .chain(s.categories.iter())
                 .chain(s.values.iter())
+                .chain(s.sizes.iter())
         });
         self.title
             .iter()
@@ -448,6 +555,8 @@ pub struct SeriesData {
     /// The categories as numbers, for scatter plots.
     pub xs: Vec<Option<f64>>,
     pub values: Vec<Option<f64>>,
+    /// The sizes of a bubble series' bubbles; empty for all alike.
+    pub sizes: Vec<Option<f64>>,
     /// The number format of its first value cell.
     pub format: Option<NumberFormat>,
     /// What each of its custom error bars reads, in the order of
@@ -640,6 +749,7 @@ impl Book {
                             xs: cats.iter().map(|(n, _)| *n).collect(),
                             categories: cats.into_iter().map(|(_, t)| t).collect(),
                             values: values.into_iter().map(|(n, _)| n).collect(),
+                            sizes: numbers(&series.sizes),
                             format,
                             errors,
                         }
@@ -766,6 +876,12 @@ impl Chart {
 /// it ends and the step between labels. Starts at zero unless the values
 /// sit in a narrow band well away from it, as Excel's automatic axis does.
 pub fn nice_scale(lo: f64, hi: f64, opts: &AxisOptions) -> (f64, f64, f64) {
+    axis_scale(lo, hi, opts, 0.05)
+}
+
+/// [`nice_scale`], with `room` left beyond the values as a share of what
+/// they span: Excel leaves none on a radar chart or a surface.
+fn axis_scale(lo: f64, hi: f64, opts: &AxisOptions, room: f64) -> (f64, f64, f64) {
     let (mut lo, mut hi) = if lo.is_finite() && hi.is_finite() && lo <= hi {
         (lo, hi)
     } else {
@@ -806,8 +922,8 @@ pub fn nice_scale(lo: f64, hi: f64, opts: &AxisOptions) -> (f64, f64, f64) {
             }
     });
     // Room above the largest value, as Excel leaves, then out to a step.
-    let top = if hi > 0. { hi + span * 0.05 } else { hi };
-    let bottom = if lo < 0. { lo - span * 0.05 } else { lo };
+    let top = if hi > 0. { hi + span * room } else { hi };
+    let bottom = if lo < 0. { lo - span * room } else { lo };
     // Whole steps, clear of the dust multiplying leaves.
     let clean = |v: f64| (v * 1e12).round() / 1e12;
     let start = opts
@@ -820,6 +936,33 @@ pub fn nice_scale(lo: f64, hi: f64, opts: &AxisOptions) -> (f64, f64, f64) {
         end = start + step;
     }
     (start, end, step)
+}
+
+/// The values an axis is labelled at, from its scale.
+fn steps((start, end, step): (f64, f64, f64)) -> Vec<f64> {
+    let n = ((end - start) / step).round().clamp(1., 200.) as usize;
+    (0..=n).map(|i| start + step * i as f64).collect()
+}
+
+/// The text at `v` on a value axis labelled every `step`: in the axis'
+/// own number format, or the data's (`data`).
+fn axis_label(axis: &AxisOptions, data: Option<&NumberFormat>, step: f64, v: f64) -> String {
+    // Clear of the dust that adding steps leaves.
+    let v = (v / step).round() * step;
+    let own = axis
+        .format
+        .as_deref()
+        .filter(|f| !f.eq_ignore_ascii_case("general"))
+        .map(NumberFormat::new);
+    match own.as_ref().or(data) {
+        Some(f) if !f.is_general() => f.format(v),
+        _ => format_general(v),
+    }
+}
+
+/// The width a lined series is drawn in, in pixels.
+fn line_width(series: &Series) -> f32 {
+    series.line_width.map_or(2.25, |w| w.clamp(0.25, 12.)) * 96. / 72.
 }
 
 /// Lays a chart out in a box `w` by `h` pixels. `measure` gives the width
@@ -863,6 +1006,8 @@ pub fn layout(
     }
     let series_count: usize = data.plots.iter().map(Vec::len).sum();
     let is_pie = matches!(chart.plots[0].kind, PlotKind::Pie { .. });
+    let is_radar = matches!(chart.plots[0].kind, PlotKind::Radar { .. });
+    let is_surface = matches!(chart.plots[0].kind, PlotKind::Surface { .. });
     let pad = 8.;
     let (mut left, mut top, mut right, mut bottom) = (pad, pad, w - pad, h - pad);
 
@@ -888,9 +1033,16 @@ pub fn layout(
     // The legend: a key per series, or per slice of a pie (or of a single
     // series told to vary its colours).
     let by_point = is_pie || (chart.plots[0].vary_colors && series_count == 1);
-    // Each entry: its text, its colour, and whether its key is a line
-    // (a trendline's).
-    let mut entries: Vec<(String, u32, bool)> = if by_point {
+    // Each entry: its text, its colour (none for a series that draws
+    // nothing of its own, as a stock chart's), and whether its key is a
+    // line (a trendline's).
+    let mut entries: Vec<(String, Option<u32>, bool)> = if is_surface {
+        // A surface's bands of values.
+        surface::bands(chart, data)
+            .into_iter()
+            .map(|(label, color)| (label, Some(color), false))
+            .collect()
+    } else if by_point {
         let (plot, series) = (&chart.plots[0], data.plots[0].first());
         series.map_or_else(Vec::new, |s| {
             (0..s.values.len())
@@ -903,7 +1055,13 @@ pub fn layout(
                         .unwrap_or_else(|| (i + 1).to_string());
                     (
                         label,
-                        point_color(chart, &plot.series[0], i as u32, s.values.len(), true),
+                        Some(point_color(
+                            chart,
+                            &plot.series[0],
+                            i as u32,
+                            s.values.len(),
+                            true,
+                        )),
                         false,
                     )
                 })
@@ -915,15 +1073,17 @@ pub fn layout(
             .iter()
             .zip(&data.plots)
             .flat_map(|(plot, series)| {
-                plot.series
-                    .iter()
-                    .zip(series)
-                    .map(|(s, d)| (d.name.clone(), series_color(chart, plot, s), false))
+                plot.series.iter().zip(series).map(|(s, d)| {
+                    let bare =
+                        plot.kind == PlotKind::Stock && s.no_line && !s.markers.unwrap_or(true);
+                    let color = (!bare).then(|| series_color(chart, plot, s));
+                    (d.name.clone(), color, false)
+                })
             })
             .collect()
     };
     // Trendlines follow, as Excel lists them.
-    if !is_pie {
+    if !(is_pie || is_radar || is_surface) {
         for (p, (plot, series)) in chart.plots.iter().zip(&data.plots).enumerate() {
             for (n, (s, d)) in plot.series.iter().zip(series).enumerate() {
                 for trend in s
@@ -934,7 +1094,7 @@ pub fn layout(
                 {
                     entries.push((
                         decor::trend_name(trend, &d.name),
-                        decor::trend_color(chart, p, n, trend),
+                        Some(decor::trend_color(chart, p, n, trend)),
                         true,
                     ));
                 }
@@ -953,37 +1113,40 @@ pub fn layout(
             })
             .collect();
         let line = LABEL_SIZE * LINE + 4.;
-        let draw =
-            |marks: &mut Vec<Mark>, x: f32, y: f32, (label, color, line): &(String, u32, bool)| {
-                let middle = y + LABEL_SIZE * LINE / 2.;
-                let key = if *line {
-                    marks.push(Mark::Line {
-                        points: vec![(x, middle), (x + key * 2., middle)],
-                        color: *color,
+        let draw = |marks: &mut Vec<Mark>,
+                    x: f32,
+                    y: f32,
+                    (label, color, line): &(String, Option<u32>, bool)| {
+            let middle = y + LABEL_SIZE * LINE / 2.;
+            let key = if *line { key * 2. } else { key };
+            marks.extend(color.map(|color| {
+                if *line {
+                    Mark::Line {
+                        points: vec![(x, middle), (x + key, middle)],
+                        color,
                         width: 2.,
-                    });
-                    key * 2.
+                    }
                 } else {
-                    marks.push(Mark::Rect {
+                    Mark::Rect {
                         x,
                         y: middle - key / 2.,
                         w: key,
                         h: key,
-                        fill: Some(*color),
+                        fill: Some(color),
                         stroke: None,
-                    });
-                    key
-                };
-                marks.push(Mark::Text {
-                    x: x + key + 5.,
-                    y,
-                    text: label.clone(),
-                    size: LABEL_SIZE,
-                    bold: false,
-                    color: TEXT,
-                    align: Align::Start,
-                });
-            };
+                    }
+                }
+            }));
+            marks.push(Mark::Text {
+                x: x + key + 5.,
+                y,
+                text: label.clone(),
+                size: LABEL_SIZE,
+                bold: false,
+                color: TEXT,
+                align: Align::Start,
+            });
+        };
         match pos {
             LegendPos::Right | LegendPos::Left => {
                 let widest = widths.iter().copied().fold(0., f32::max).min(w * 0.4);
@@ -1032,11 +1195,13 @@ pub fn layout(
     if right - left < 16. || bottom - top < 16. {
         return marks;
     }
-    if is_pie {
-        pie(chart, data, (left, top, right, bottom), measure, &mut marks);
-    } else {
-        cartesian(chart, data, (left, top, right, bottom), measure, &mut marks);
-    }
+    let draw = match chart.plots[0].kind {
+        PlotKind::Pie { .. } => pie,
+        PlotKind::Radar { .. } => radar::draw,
+        PlotKind::Surface { .. } => surface::draw,
+        _ => cartesian,
+    };
+    draw(chart, data, (left, top, right, bottom), measure, &mut marks);
     marks
 }
 
@@ -1053,8 +1218,7 @@ fn axis_title(chart: &Chart, data: &ChartData, n: usize) -> Option<String> {
 
 /// The colour of a series: the file's, or its automatic one.
 fn series_color(chart: &Chart, plot: &Plot, series: &Series) -> u32 {
-    let lined = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. });
-    let explicit = if lined {
+    let explicit = if plot.kind.is_lined() {
         series.line.or(series.fill)
     } else {
         series.fill.or(series.line)
@@ -1219,7 +1383,7 @@ fn cartesian(
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
 ) {
-    let scatter = matches!(chart.plots[0].kind, PlotKind::Scatter { .. });
+    let scatter = chart.plots[0].kind.has_x_values();
     let horizontal = matches!(
         chart.plots[0].kind,
         PlotKind::Bar {
@@ -1234,19 +1398,7 @@ fn cartesian(
     let group_of = |p: usize| usize::from(two_axes && chart.plots[p].secondary);
     let percent = [0, 1].map(|group| {
         chart.plots.iter().enumerate().any(|(p, plot)| {
-            group_of(p) == group
-                && matches!(
-                    plot.kind,
-                    PlotKind::Bar {
-                        grouping: Grouping::PercentStacked,
-                        ..
-                    } | PlotKind::Line {
-                        grouping: Grouping::PercentStacked,
-                        ..
-                    } | PlotKind::Area {
-                        grouping: Grouping::PercentStacked,
-                    }
-                )
+            group_of(p) == group && plot.kind.grouping() == Grouping::PercentStacked
         })
     });
     let categories: Vec<String> = data
@@ -1271,15 +1423,9 @@ fn cartesian(
 
     // Where each value is drawn from and to, plot by plot, series by
     // series, point by point: stacking turns a value into a span.
-    let stacked = |kind: &PlotKind| match kind {
-        PlotKind::Bar { grouping, .. }
-        | PlotKind::Line { grouping, .. }
-        | PlotKind::Area { grouping } => *grouping,
-        _ => Grouping::Standard,
-    };
     let mut spans: Vec<Vec<Vec<Span>>> = Vec::new();
     for (plot, series) in chart.plots.iter().zip(&data.plots) {
-        let grouping = stacked(&plot.kind);
+        let grouping = plot.kind.grouping();
         let mut plot_spans: Vec<Vec<Span>> = Vec::new();
         let (mut up, mut down) = (vec![0f64; count], vec![0f64; count]);
         let totals: Vec<f64> = (0..count)
@@ -1337,6 +1483,20 @@ fn cartesian(
             x_extent = (x_extent.0.min(x), x_extent.1.max(x));
         }
     };
+    // Where the points of a scatter or bubble chart are.
+    let point_at = |d: &SeriesData, i: usize| match d.xs.get(i) {
+        Some(x) => *x,
+        None => Some((i + 1) as f64),
+    };
+    if scatter {
+        for d in data.plots.iter().flatten() {
+            for i in 0..d.values.len() {
+                if let (Some(x), Some(_)) = (point_at(d, i), d.values[i]) {
+                    widen_x(x);
+                }
+            }
+        }
+    }
     for e in &errors {
         for &(_, _, lo, hi) in &e.points {
             if e.along_x {
@@ -1356,6 +1516,23 @@ fn cartesian(
             }
         }
     }
+    // Room for the bubbles about the outermost points.
+    let bubbles = chart
+        .plots
+        .iter()
+        .any(|p| matches!(p.kind, PlotKind::Bubble { .. }));
+    if bubbles {
+        let (w, h) = (r - l, b - t);
+        let roomy = |(lo, hi): (f64, f64), length: f32| {
+            let reach = f64::from(BUBBLE * w.min(h) / 2. / length);
+            let room = (hi - lo.min(0.)) * reach / (1. - 2. * reach);
+            (lo - room, hi + room)
+        };
+        x_extent = roomy(x_extent, w);
+        for e in &mut extent {
+            *e = roomy(*e, h);
+        }
+    }
     let axes = [&chart.value_axis, &chart.secondary_value_axis];
     let scales: [(f64, f64, f64); 2] = [0, 1].map(|group| {
         if percent[group] {
@@ -1372,34 +1549,14 @@ fn cartesian(
         .filter(|(p, _)| p.secondary)
         .flat_map(|(_, s)| s)
         .find_map(|s| s.format.clone());
-    let formats: Vec<Option<NumberFormat>> = axes
-        .iter()
-        .zip([data.value_format.clone(), secondary_format])
-        .map(|(axis, data_format)| {
-            axis.format
-                .as_deref()
-                .filter(|f| !f.eq_ignore_ascii_case("general"))
-                .map(NumberFormat::new)
-                .or(data_format)
-        })
-        .collect();
+    let formats = [data.value_format.clone(), secondary_format];
     let label = |group: usize, v: f64| -> String {
-        // Clear of the dust that adding steps leaves.
-        let step = scales[group].2;
-        let v = (v / step).round() * step;
         if percent[group] {
             return format!("{}%", (v * 100.).round());
         }
-        match &formats[group] {
-            Some(f) if !f.is_general() => f.format(v),
-            _ => format_general(v),
-        }
+        axis_label(axes[group], formats[group].as_ref(), scales[group].2, v)
     };
-    let ticks = |start: f64, end: f64, step: f64| -> Vec<f64> {
-        let n = ((end - start) / step).round().clamp(1., 200.) as usize;
-        (0..=n).map(|i| start + step * i as f64).collect()
-    };
-    let value_ticks = scales.map(|(v0, v1, step)| ticks(v0, v1, step));
+    let value_ticks = scales.map(steps);
     let value_labels: Vec<Vec<String>> = (0..2)
         .map(|g| value_ticks[g].iter().map(|v| label(g, *v)).collect())
         .collect();
@@ -1589,9 +1746,9 @@ fn cartesian(
             color: AXIS,
             width: 1.,
         });
-        if let Some((x0, x1, xstep)) = x_scale {
+        if let Some(scale) = x_scale {
             if chart.category_axis.gridlines {
-                for x in ticks(x0, x1, xstep) {
+                for x in steps(scale) {
                     marks.push(Mark::Line {
                         points: vec![(frame.x_at(x), plot_top), (frame.x_at(x), b)],
                         color: GRID,
@@ -1599,11 +1756,11 @@ fn cartesian(
                     });
                 }
             }
-            for x in ticks(x0, x1, xstep) {
+            for x in steps(scale) {
                 marks.push(Mark::Text {
                     x: frame.x_at(x),
                     y: b + 6.,
-                    text: format_general((x / xstep).round() * xstep),
+                    text: format_general((x / scale.2).round() * scale.2),
                     size: LABEL_SIZE,
                     bold: false,
                     color: TEXT,
@@ -1661,6 +1818,11 @@ fn cartesian(
         let (plot, series, plot_spans) = (&chart.plots[p], &data.plots[p], &spans[p]);
         let group = group_of(p);
         let value_at = |v: f64| frame.value_at(group, frame.clamp(group, v));
+        // Under the lines, but over the areas.
+        let over = matches!(plot.kind, PlotKind::Area { .. });
+        if !over {
+            decor::draw_plot_lines(&frame, group, plot, plot_spans, marks);
+        }
         match &plot.kind {
             PlotKind::Bar { grouping, gap, .. } => {
                 let side_by_side = if *grouping == Grouping::Standard {
@@ -1751,16 +1913,18 @@ fn cartesian(
                     }
                 }
             }
-            PlotKind::Line { markers, .. } => {
+            PlotKind::Line { .. } | PlotKind::Stock => {
+                // A stock plot marks its points unless told not to.
+                let marked = !matches!(plot.kind, PlotKind::Line { markers: false, .. });
                 for (n, (s, span)) in plot.series.iter().zip(plot_spans).enumerate() {
                     let color = series_color(chart, plot, s);
-                    let width = s.line_width.map_or(2.25, |w| w.clamp(0.25, 12.)) * 96. / 72.;
+                    let width = line_width(s);
                     let point = |&(i, (_, to)): &(usize, (f64, f64))| {
                         (frame.band_start(i) + band / 2., value_at(to))
                     };
                     for run in runs(span) {
                         let points: Vec<(f32, f32)> = run.iter().map(point).collect();
-                        if s.markers.unwrap_or(*markers) {
+                        if s.markers.unwrap_or(marked) {
                             marks.extend(points.iter().map(|p| dot(*p, 3.5, color)));
                         }
                         placed.extend(run.iter().zip(&points).map(|(&(i, _), &(x, y))| {
@@ -1793,11 +1957,7 @@ fn cartesian(
                         .iter()
                         .enumerate()
                         .filter_map(|(i, y)| {
-                            let x = match d.xs.get(i) {
-                                Some(x) => (*x)?,
-                                None => (i + 1) as f64,
-                            };
-                            Some((i, (frame.x_at(x), value_at((*y)?))))
+                            Some((i, (frame.x_at(point_at(d, i)?), value_at((*y)?))))
                         })
                         .collect();
                     let points: Vec<(f32, f32)> = at.iter().map(|a| a.1).collect();
@@ -1809,7 +1969,7 @@ fn cartesian(
                                 points.clone()
                             },
                             color,
-                            width: s.line_width.map_or(2.25, |w| w.clamp(0.25, 12.)) * 96. / 72.,
+                            width: line_width(s),
                         });
                     }
                     if s.markers.unwrap_or(*markers) {
@@ -1827,12 +1987,64 @@ fn cartesian(
                     }));
                 }
             }
-            PlotKind::Pie { .. } | PlotKind::Other(_) => {}
+            PlotKind::Bubble {
+                scale,
+                by_width,
+                negative,
+            } => {
+                let size = |d: &SeriesData, i: usize| match d.sizes.get(i) {
+                    Some(size) => size.unwrap_or(0.),
+                    None if d.sizes.is_empty() => 1.,
+                    None => 0.,
+                };
+                let largest = series
+                    .iter()
+                    .flat_map(|d| (0..d.values.len()).map(|i| size(d, i).abs()))
+                    .fold(0., f64::max);
+                let full = (r - l).min(b - plot_top) * BUBBLE / 2. * scale.max(0.);
+                for (n, (s, d)) in plot.series.iter().zip(series).enumerate() {
+                    // Seen through a little, as Excel fills them.
+                    let color = faded(series_color(chart, plot, s), 0.75);
+                    let mut drawn: Vec<(f32, Mark)> = Vec::new();
+                    for (i, y) in d.values.iter().enumerate() {
+                        let (Some(x), Some(y), size) = (point_at(d, i), *y, size(d, i)) else {
+                            continue;
+                        };
+                        if size == 0. || (size < 0. && !negative) {
+                            continue;
+                        }
+                        let share = (size.abs() / largest) as f32;
+                        let radius = full * if *by_width { share } else { share.sqrt() };
+                        let at = (frame.x_at(x), value_at(y));
+                        drawn.push((radius, disc(at, radius, color)));
+                        placed.push(decor::Placed {
+                            plot: p,
+                            series: n,
+                            point: i,
+                            anchor: decor::Anchor::Point {
+                                x: at.0,
+                                y: at.1,
+                                centred: false,
+                            },
+                        });
+                    }
+                    // The largest first, for none to hide a smaller one.
+                    drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    marks.extend(drawn.into_iter().map(|(_, mark)| mark));
+                }
+            }
+            PlotKind::Pie { .. }
+            | PlotKind::Radar { .. }
+            | PlotKind::Surface { .. }
+            | PlotKind::Other(_) => {}
+        }
+        if over {
+            decor::draw_plot_lines(&frame, group, plot, plot_spans, marks);
         }
     }
     decor::draw_error_bars(&frame, chart, &errors, &placed, &group_of, marks);
     decor::draw_trendlines(&frame, chart, &fits, &group_of, measure, marks);
-    decor::draw_labels(&frame, chart, data, &placed, marks);
+    decor::draw_labels(frame.horizontal, chart, data, &placed, marks);
 }
 
 /// Where a value is drawn from and to along the value axis, if there is
@@ -1879,12 +2091,33 @@ fn smoothed(points: &[(f32, f32)]) -> Vec<(f32, f32)> {
     out
 }
 
+/// The largest bubble's width as a share of the shorter side of the
+/// plot, as Excel draws one at a scale of 100%.
+const BUBBLE: f32 = 0.25;
+
+/// `rgb` as seen over white when it lets through all but `share`.
+fn faded(rgb: u32, share: f32) -> u32 {
+    [16, 8, 0].into_iter().fold(0, |out, shift| {
+        let c = ((rgb >> shift) & 0xFF) as f32;
+        out | (((c * share + 255. * (1. - share)).round() as u32) << shift)
+    })
+}
+
 /// A round marker.
-fn dot((x, y): (f32, f32), radius: f32, fill: u32) -> Mark {
+fn dot(at: (f32, f32), radius: f32, fill: u32) -> Mark {
+    round(at, radius, fill, 12)
+}
+
+/// A circle of any size.
+fn disc(at: (f32, f32), radius: f32, fill: u32) -> Mark {
+    round(at, radius, fill, 48)
+}
+
+fn round((x, y): (f32, f32), radius: f32, fill: u32, corners: u32) -> Mark {
     Mark::Polygon {
-        points: (0..12)
+        points: (0..corners)
             .map(|i| {
-                let a = i as f32 / 12. * std::f32::consts::TAU;
+                let a = i as f32 / corners as f32 * std::f32::consts::TAU;
                 (x + radius * a.cos(), y + radius * a.sin())
             })
             .collect(),
@@ -1947,6 +2180,7 @@ mod tests {
                 series: vec![series(0, 'B'), series(1, 'C')],
                 vary_colors: false,
                 secondary: false,
+                lines: Default::default(),
             }],
             legend: Some(LegendPos::Right),
             value_axis: AxisOptions {
@@ -2650,6 +2884,7 @@ mod tests {
             series: vec![series(1, 'D')],
             vary_colors: false,
             secondary: true,
+            lines: Default::default(),
         });
         chart.plots[1].series[0].detail.labels = Some(labelled(true));
         let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
@@ -2688,5 +2923,182 @@ mod tests {
             .collect();
         assert_eq!(starts.first(), Some(&"0.1"));
         assert_eq!(starts.last(), Some(&"0.4"));
+    }
+
+    /// Rows from A1 charted as `form`, laid out in 480 by 300.
+    fn drawn(rows: &[&str], form: ChartForm) -> Vec<Mark> {
+        let mut book = Book::new();
+        let mut end = crate::CellRef::new(0, 0);
+        for (r, row) in rows.iter().enumerate() {
+            for (c, text) in row.split(' ').enumerate() {
+                end = crate::CellRef::new(r as u32, c as u32);
+                book.set_input(S, end, text).unwrap();
+            }
+        }
+        let range = CellRange::new(crate::CellRef::new(0, 0), end);
+        let chart = book.chart_from_range(S, range, form).unwrap();
+        layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure)
+    }
+
+    fn polygons(marks: &[Mark]) -> Vec<(&[(f32, f32)], u32)> {
+        marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Polygon { points, fill } => Some((points.as_slice(), *fill)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The width of a shape.
+    fn across(points: &[(f32, f32)]) -> f32 {
+        let xs = || points.iter().map(|p| p.0);
+        xs().fold(f32::MIN, f32::max) - xs().fold(f32::MAX, f32::min)
+    }
+
+    #[test]
+    fn a_scatter_chart_axis_covers_its_x_values() {
+        let marks = drawn(&["X Y", "100 1", "150 4", "190 2"], ChartForm::Scatter);
+        let texts = texts(&marks);
+        assert!(texts.contains(&"200") && texts.contains(&"0"), "{texts:?}");
+        // The points stand apart, inside the chart.
+        let dots = polygons(&marks);
+        assert_eq!(dots.len(), 3);
+        assert!(dots.iter().all(|(p, _)| p[0].0 < 480.));
+        assert!(dots[1].0[0].0 - dots[0].0[0].0 > 60.);
+    }
+
+    #[test]
+    fn a_bubble_is_as_large_in_area_as_its_size() {
+        let marks = drawn(
+            &["W H S", "1 10 4", "2 40 16", "3 25 -9", "4 35 1"],
+            ChartForm::Bubble,
+        );
+        // Largest first, a size below zero left out.
+        let bubbles: Vec<f32> = polygons(&marks).iter().map(|(p, _)| across(p)).collect();
+        assert_eq!(bubbles.len(), 3);
+        assert!((bubbles[0] / bubbles[1] - 2.).abs() < 0.01, "{bubbles:?}");
+        assert!((bubbles[0] / bubbles[2] - 4.).abs() < 0.01, "{bubbles:?}");
+        // Every bubble is whole, inside the plot.
+        for (points, _) in polygons(&marks) {
+            assert!(points.iter().all(|p| p.0 > 0. && p.0 < 480. && p.1 < 300.));
+        }
+    }
+
+    #[test]
+    fn a_radar_goes_round_from_the_top() {
+        let rows = ["M N", "Jan 40", "Feb 20", "Mar 40", "Apr 0"];
+        let marks = drawn(&rows, ChartForm::Radar);
+        // Its axis ends at the largest value, no room left above it.
+        let shown = texts(&marks);
+        for label in ["0", "40", "Jan", "Feb", "Mar", "Apr"] {
+            assert!(shown.contains(&label), "{label}: {shown:?}");
+        }
+        assert!(!shown.contains(&"50"));
+        let color = automatic_color(&OFFICE_ACCENTS, 0);
+        let line = marks
+            .iter()
+            .find_map(|m| match m {
+                Mark::Line {
+                    points, color: c, ..
+                } if *c == color => Some(points),
+                _ => None,
+            })
+            .unwrap();
+        // Closed: back to where it started.
+        assert_eq!((line.len(), line[0]), (5, line[4]));
+        let middle = (line[0].1 + line[2].1) / 2.;
+        assert!(line[0].1 < middle && (line[0].0 - line[2].0).abs() < 0.01);
+        // Feb is halfway out to the right; Apr is at the middle.
+        assert!((line[1].0 - line[0].0 - (middle - line[0].1) / 2.).abs() < 0.1);
+        assert!((line[3].0 - line[0].0).abs() < 0.01 && (line[3].1 - middle).abs() < 0.01);
+        // Filled, it is one shape.
+        assert_eq!(polygons(&drawn(&rows, ChartForm::FilledRadar)).len(), 1);
+    }
+
+    #[test]
+    fn stock_charts_draw_the_day_from_high_to_low() {
+        let rows = [
+            "Day Open High Low Close",
+            "Mon 20 30 12 24",
+            "Tue 24 35 18 22",
+        ];
+        let marks = drawn(&rows, ChartForm::OpenHighLowClose);
+        // Closing above the opening price is white, below it dark.
+        let bars: Vec<(f32, f32, u32)> = marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Rect {
+                    y,
+                    h,
+                    fill: Some(fill),
+                    stroke: Some(_),
+                    x,
+                    ..
+                } if *x > 0. => Some((*y, *h, *fill)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!([bars[0].2, bars[1].2], [0xFFFFFF, 0x404040]);
+        assert!((bars[0].1 / bars[1].1 - 2.).abs() < 0.05, "4 against 2");
+        let ranges: Vec<f32> = marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Line { points, color, .. } if *color == 0x404040 => {
+                    Some((points[0].1 - points[1].1).abs())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ranges.len(), 2);
+        assert!((ranges[0] / ranges[1] - 18. / 17.).abs() < 0.01);
+        // The series draw nothing of their own, so have no key.
+        assert!(polygons(&marks).is_empty());
+        assert!(texts(&marks).contains(&"High"));
+    }
+
+    #[test]
+    fn a_contour_is_coloured_in_bands_named_in_its_legend() {
+        let rows = ["M N S", "Jan 10 30", "Feb 40 25", "Mar 25 15"];
+        let marks = drawn(&rows, ChartForm::Contour);
+        let shown = texts(&marks);
+        for label in ["0-10", "10-20", "30-40", "Jan", "Mar", "N", "S"] {
+            assert!(shown.contains(&label), "{label}: {shown:?}");
+        }
+        // The lowest corner is in the band above it, the highest in the
+        // last, and all of the plot is covered.
+        let fills: Vec<u32> = polygons(&marks).iter().map(|p| p.1).collect();
+        assert!(fills.contains(&OFFICE_ACCENTS[1]) && fills.contains(&OFFICE_ACCENTS[3]));
+        // Only lines, in the bands' colours, when it is a wireframe.
+        let marks = drawn(&rows, ChartForm::WireframeContour);
+        assert!(polygons(&marks).is_empty());
+        assert!(
+            marks
+                .iter()
+                .any(|m| matches!(m, Mark::Line { color, .. } if *color == OFFICE_ACCENTS[2]))
+        );
+    }
+
+    #[test]
+    fn a_line_plot_draws_its_drop_lines_high_low_lines_and_bars() {
+        let mut chart = chart(PlotKind::Line {
+            grouping: Grouping::Standard,
+            markers: false,
+        });
+        let book = book();
+        let count =
+            |chart: &Chart| layout(chart, &book.chart_data(S, chart), (480., 300.), &measure).len();
+        let plain = count(&chart);
+        chart.plots[0].lines.drop = true;
+        assert_eq!(count(&chart), plain + 3);
+        chart.plots[0].lines.high_low = true;
+        assert_eq!(count(&chart), plain + 6);
+        chart.plots[0].lines.up_down = Some(UpDownBars::default());
+        assert_eq!(count(&chart), plain + 9);
+        // Columns have none of them.
+        chart.plots[0].kind = columns();
+        let with = count(&chart);
+        chart.plots[0].lines = PlotLines::default();
+        assert_eq!(count(&chart), with);
     }
 }

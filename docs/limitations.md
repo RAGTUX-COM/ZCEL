@@ -796,8 +796,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 - **Charts** can be made from a selection (columns, bars, lines and
   areas, stacked and 100% stacked too, lines with markers, pies,
-  doughnuts, scatter charts with straight and smooth lines, and
-  combinations), and their kind, title and legend edited, series added
+  doughnuts, scatter charts with straight and smooth lines, radars,
+  bubbles, stock charts, contours and combinations), and their kind, title and legend edited, series added
   and removed, the ranges they read typed or picked on the grid, a
   series' colour and a line's width and markers set, a bar, column or
   slice given a colour of its own, the palette changed (Change Colors),
@@ -840,8 +840,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lines, label fonts and fills, and a label or trendline label moved by
   hand in Excel are not drawn as set; error bars on percent-stacked
   plots and a secondary category axis are not drawn. 3-D depth is not
-  drawn; radar, bubble, stock, surface and the
-  newer kinds (waterfall, treemap and so on) show a frame saying so. Text uses the window font.
+  drawn: a 3-D surface is drawn as its contour, seen from above. The
+  newer kinds (waterfall, treemap and so on) show a frame saying so.
+  Text uses the window font.
+- **Bubble, stock and surface charts.** Given an odd number of columns
+  of numbers, Excel takes the headings of a new bubble chart into its
+  values or reads it by rows; zcel always takes the first column as the
+  x values and the rest in pairs of values and sizes, by columns or rows
+  as for other kinds. The axes of a bubble chart may leave less room
+  around the bubbles than Excel's. A stock chart of the wrong number of
+  series is refused with a message of zcel's own. A contour's facets are
+  flat where Excel shades them, and it fills the chart's area where
+  Excel keeps it nearly square. Surfaces have no Chart Styles gallery in
+  zcel.
 - **Chart sheets** always fit the window: a zoom set in Excel is kept in
   the file and not shown, and the zoom of the window does nothing on
   one. Pictures and shapes cannot be put on one, and those a file has

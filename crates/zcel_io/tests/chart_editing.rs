@@ -72,6 +72,9 @@ fn bare(chart: &Chart) -> Chart {
         clear(&mut s.name);
         clear(&mut s.categories);
         clear(&mut s.values);
+        // Sizes a bubble chart writes for bubbles all alike are none.
+        clear(&mut s.sizes);
+        s.sizes = s.sizes.take().filter(|s| s.formula.is_some());
         for c in [&mut s.fill, &mut s.line] {
             if *c == Some(auto) {
                 *c = None;
@@ -101,6 +104,18 @@ fn sales() -> Book {
         ("A4", "Mar"),
         ("B4", "50"),
         ("C4", "20"),
+        ("D1", "East"),
+        ("D2", "12"),
+        ("D3", "8"),
+        ("D4", "31"),
+        ("E1", "West"),
+        ("E2", "7"),
+        ("E3", "9"),
+        ("E4", "21"),
+        ("F1", "Rest"),
+        ("F2", "5"),
+        ("F3", "16"),
+        ("F4", "3"),
     ] {
         book.set_input(sheet, at.parse().unwrap(), text).unwrap();
     }
@@ -118,8 +133,22 @@ fn beside() -> Anchor {
 
 fn add_chart(book: &mut Book, kind: impl Into<ChartChoice>) -> Chart {
     let sheet = book.first_sheet();
-    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+    let kind = kind.into();
+    // A stock chart takes as many series as it has prices.
+    let columns = match kind {
+        ChartChoice::Form(form) => (2..6).find(|n| form.refusal(*n).is_none()).unwrap(),
+        ChartChoice::Combo(_) => 2,
+    };
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, columns as u32));
     let chart = book.chart_from_range(sheet, range, kind).unwrap();
+    assert_eq!(chart.all_series().last().unwrap().index as usize + 1, {
+        // Bubbles take their columns in pairs.
+        if kind == ChartForm::Bubble.into() {
+            1
+        } else {
+            columns
+        }
+    });
     book.add_drawing(
         sheet,
         beside(),

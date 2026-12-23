@@ -2,7 +2,7 @@
 //! labels, placed as Excel 365 places them.
 
 use super::{
-    Align, Chart, ChartData, DataLabels, ErrorBars, Grouping, LINE, LabelPos, Mark, PlotKind,
+    Align, Chart, ChartData, DataLabels, ErrorBars, Grouping, LINE, LabelPos, Mark, Plot, PlotKind,
     SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit, series_color,
 };
 use crate::{NumberFormat, format_general};
@@ -169,21 +169,6 @@ impl TrendDraw {
     }
 }
 
-fn stacked(kind: &PlotKind) -> bool {
-    matches!(
-        kind,
-        PlotKind::Bar {
-            grouping: Grouping::Stacked | Grouping::PercentStacked,
-            ..
-        } | PlotKind::Line {
-            grouping: Grouping::Stacked | Grouping::PercentStacked,
-            ..
-        } | PlotKind::Area {
-            grouping: Grouping::Stacked | Grouping::PercentStacked,
-        }
-    )
-}
-
 /// The points of series `d`: x (the category's number from 1, or the x
 /// value of a scatter point) and value.
 fn points(d: &SeriesData, scatter: bool) -> Vec<(f64, f64)> {
@@ -205,7 +190,7 @@ fn points(d: &SeriesData, scatter: bool) -> Vec<(f64, f64)> {
 pub(super) fn trend_fits(chart: &Chart, data: &ChartData, scatter: bool) -> Vec<TrendDraw> {
     let mut out = Vec::new();
     for (p, (plot, series)) in chart.plots.iter().zip(&data.plots).enumerate() {
-        if stacked(&plot.kind) || matches!(plot.kind, PlotKind::Pie { .. }) {
+        if plot.kind.grouping() != Grouping::Standard || matches!(plot.kind, PlotKind::Pie { .. }) {
             continue;
         }
         for (s, (spec, d)) in plot.series.iter().zip(series).enumerate() {
@@ -258,14 +243,9 @@ pub(super) fn error_ends(
 ) -> Vec<ErrorDraw> {
     let mut out = Vec::new();
     for (p, (plot, series)) in chart.plots.iter().zip(&data.plots).enumerate() {
-        let skip = match &plot.kind {
-            PlotKind::Bar { grouping, .. }
-            | PlotKind::Line { grouping, .. }
-            | PlotKind::Area { grouping } => *grouping == Grouping::PercentStacked,
-            PlotKind::Pie { .. } | PlotKind::Other(_) => true,
-            PlotKind::Scatter { .. } => false,
-        };
-        if skip {
+        if plot.kind.grouping() == Grouping::PercentStacked
+            || matches!(plot.kind, PlotKind::Pie { .. } | PlotKind::Other(_))
+        {
             continue;
         }
         for (s, (spec, d)) in plot.series.iter().zip(series).enumerate() {
@@ -404,6 +384,65 @@ pub(super) fn draw_error_bars(
                     segment((cx - cap, cy), (cx + cap, cy), color, width)
                 });
             }
+        }
+    }
+}
+
+/// The fills Excel gives up and down bars, and the line round them and
+/// of drop and high-low lines.
+const UP_BAR: u32 = 0xFFFFFF;
+const DOWN_BAR: u32 = 0x404040;
+const PLOT_LINE: u32 = 0x404040;
+const BAR_EDGE: u32 = 0x595959;
+
+/// A plot's drop lines, high-low lines and up/down bars.
+pub(super) fn draw_plot_lines(
+    frame: &Frame,
+    group: usize,
+    plot: &Plot,
+    spans: &[Vec<Span>],
+    marks: &mut Vec<Mark>,
+) {
+    let lines = &plot.lines;
+    let line_like = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Stock);
+    let drop = lines.drop && (line_like || matches!(plot.kind, PlotKind::Area { .. }));
+    let at = |v: f64| frame.value_at(group, frame.clamp(group, v));
+    for i in 0..frame.count {
+        let x = frame.band_start(i) + frame.band() / 2.;
+        let ends = || spans.iter().filter_map(|s| Some(s.get(i).copied()??.1));
+        let high = ends().fold(f64::NEG_INFINITY, f64::max);
+        let low = ends().fold(f64::INFINITY, f64::min);
+        if !high.is_finite() {
+            continue;
+        }
+        if drop {
+            // To the axis, which is where the values cross zero.
+            marks.push(segment((x, at(high)), (x, at(0.)), PLOT_LINE, 1.));
+        }
+        if line_like && lines.high_low && high > low {
+            marks.push(segment((x, at(high)), (x, at(low)), PLOT_LINE, 1.));
+        }
+        if let Some(bars) = lines.up_down.as_ref().filter(|_| line_like)
+            && spans.len() > 1
+            && let (Some(Some((_, first))), Some(Some((_, last)))) = (
+                spans.first().and_then(|s| s.get(i)),
+                spans.last().and_then(|s| s.get(i)),
+            )
+        {
+            let w = frame.band() / (1. + bars.gap.max(0.));
+            let (a, z) = (at(*first), at(*last));
+            marks.push(Mark::Rect {
+                x: x - w / 2.,
+                y: a.min(z),
+                w,
+                h: (a - z).abs().max(1.),
+                fill: Some(if last >= first {
+                    bars.up.unwrap_or(UP_BAR)
+                } else {
+                    bars.down.unwrap_or(DOWN_BAR)
+                }),
+                stroke: Some((BAR_EDGE, 1.)),
+            });
         }
     }
 }
@@ -573,12 +612,14 @@ pub(super) fn label_position(kind: &PlotKind, given: Option<LabelPos>) -> LabelP
             ..
         } => (&[Center, InsideEnd, InsideBase, OutsideEnd], OutsideEnd),
         PlotKind::Bar { .. } => (&[Center, InsideEnd, InsideBase], Center),
-        PlotKind::Line { .. } | PlotKind::Scatter { .. } => {
-            (&[Center, Left, Right, Above, Below], Right)
-        }
+        PlotKind::Line { .. }
+        | PlotKind::Scatter { .. }
+        | PlotKind::Bubble { .. }
+        | PlotKind::Stock => (&[Center, Left, Right, Above, Below], Right),
+        PlotKind::Radar { .. } => (&[], Above),
         PlotKind::Pie { hole, .. } if *hole > 0. => (&[], Center),
         PlotKind::Pie { .. } => (&[Center, InsideEnd, OutsideEnd, BestFit], BestFit),
-        PlotKind::Area { .. } | PlotKind::Other(_) => (&[], Center),
+        PlotKind::Area { .. } | PlotKind::Surface { .. } | PlotKind::Other(_) => (&[], Center),
     };
     given.filter(|p| allowed.contains(p)).unwrap_or(default)
 }
@@ -659,7 +700,7 @@ fn draw_label(lines: &[String], x: f32, y: f32, align: Align, marks: &mut Vec<Ma
 
 /// The data labels of a chart with axes, by the points they label.
 pub(super) fn draw_labels(
-    frame: &Frame,
+    horizontal: bool,
     chart: &Chart,
     data: &ChartData,
     placed: &[Placed],
@@ -678,7 +719,7 @@ pub(super) fn draw_labels(
         let position = label_position(&plot.kind, labels.position);
         let gap = 3.;
         let (x, y, align) = match at.anchor {
-            Anchor::Bar { base, end, across } if frame.horizontal => {
+            Anchor::Bar { base, end, across } if horizontal => {
                 // Rightwards for a positive value, unless reversed: the
                 // far end is `end` that way, the near one `base`.
                 let sign = if end >= base { 1. } else { -1. };

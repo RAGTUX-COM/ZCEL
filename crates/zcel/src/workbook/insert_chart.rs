@@ -93,15 +93,27 @@ pub enum Page {
 }
 
 /// The types in the order of Excel's list, with its names for them.
-const PAGES: [(Page, &str); 7] = [
+const PAGES: [(Page, &str); 10] = [
     (Page::Type(ChartType::Column), "Column"),
     (Page::Type(ChartType::Line), "Line"),
     (Page::Type(ChartType::Pie), "Pie"),
     (Page::Type(ChartType::Bar), "Bar"),
     (Page::Type(ChartType::Area), "Area"),
     (Page::Type(ChartType::Scatter), "X Y (Scatter)"),
+    (Page::Type(ChartType::Stock), "Stock"),
+    (Page::Type(ChartType::Surface), "Surface"),
+    (Page::Type(ChartType::Radar), "Radar"),
     (Page::Combo, "Combo"),
 ];
+
+/// The type whose page `form` is on: Excel lists bubble charts with the
+/// scatter charts.
+fn page_of(form: ChartForm) -> ChartType {
+    match form.chart_type() {
+        ChartType::Bubble => ChartType::Scatter,
+        kind => kind,
+    }
+}
 
 /// What is chosen in the open dialog.
 #[derive(Debug, Clone, PartialEq)]
@@ -119,7 +131,7 @@ impl Choosing {
     /// Opens on `form`.
     fn new(form: ChartForm) -> Self {
         Self {
-            page: Page::Type(form.chart_type()),
+            page: Page::Type(page_of(form)),
             form,
             combo: Some(Combo::ColumnLine),
             series: Vec::new(),
@@ -130,7 +142,7 @@ impl Choosing {
     pub(super) fn turn(&mut self, page: Page) {
         self.page = page;
         if let Page::Type(kind) = page
-            && self.form.chart_type() != kind
+            && page_of(self.form) != kind
         {
             self.form = kind.into();
         }
@@ -160,6 +172,14 @@ impl Choosing {
             Page::Combo => chart.set_series_forms(&self.series),
         }
         chart
+    }
+
+    /// Why `count` series cannot be charted as chosen, if they cannot.
+    fn refusal(&self, count: usize) -> Option<&'static str> {
+        match self.page {
+            Page::Type(_) => self.form.refusal(count),
+            Page::Combo => (count < 2).then_some(ONE_SERIES),
+        }
     }
 }
 
@@ -276,6 +296,10 @@ impl Workbook {
         let mut result = Ok(());
         if choosing.page == Page::Combo && choosing.series.len() < 2 {
             result = Err(ONE_SERIES);
+        } else if let Some((_, chart)) = self.state.selected_chart()
+            && let Some(why) = choosing.refusal(chart.all_series().count())
+        {
+            result = Err(why);
         } else if let Some((id, chart)) = self.state.selected_chart() {
             let (book, sheet) = (&self.state.book, self.state.sheet());
             let chart = zcel_io::chart_in_its_style(&choosing.applied(&chart), book, sheet);
@@ -312,7 +336,11 @@ impl Workbook {
                 book.chart_from_range(sheet, self.state.chart_scope(), choosing.form)?
             }
             _ => {
-                let mut chart = choosing.applied(&self.chart_to_change()?);
+                let chart = self.chart_to_change()?;
+                if choosing.refusal(chart.all_series().count()).is_some() {
+                    return None;
+                }
+                let mut chart = choosing.applied(&chart);
                 if self.state.selected_chart().is_none() {
                     chart.style = chart.first_style();
                 }
@@ -477,7 +505,10 @@ impl Workbook {
         let mut cells: Vec<AnyElement> = Vec::new();
         let subtype = match choosing.page {
             Page::Type(kind) => {
-                let forms: Vec<ChartForm> = ChartForm::of_type(kind).collect();
+                let forms: Vec<ChartForm> = ChartForm::ALL
+                    .into_iter()
+                    .filter(|form| page_of(*form) == kind)
+                    .collect();
                 for form in forms.iter().copied() {
                     let shown = Choosing {
                         form,
@@ -539,7 +570,11 @@ impl Workbook {
             None => div()
                 .w(px(PREVIEW.0))
                 .text_color(colors::fg3())
-                .child(NOTHING_TO_CHART)
+                .child(
+                    self.chart_to_change()
+                        .and_then(|chart| choosing.refusal(chart.all_series().count()))
+                        .unwrap_or(NOTHING_TO_CHART),
+                )
                 .into_any_element(),
         };
         let mut right = column()
@@ -636,7 +671,7 @@ mod tests {
             .skip_while(|a| !(a.role == Role::ListBox && a.label == "Chart Types"))
             .filter(|a| a.role == Role::ListBoxOption)
             .map(|a| a.label.as_str())
-            .take(7)
+            .take(10)
             .collect();
         assert_eq!(
             types,
@@ -647,6 +682,9 @@ mod tests {
                 "Bar",
                 "Area",
                 "X Y (Scatter)",
+                "Stock",
+                "Surface",
+                "Radar",
                 "Combo"
             ]
         );

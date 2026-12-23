@@ -464,6 +464,7 @@ mod tests {
                 }],
                 vary_colors: false,
                 secondary: false,
+                lines: Default::default(),
             }],
             ..Chart::default()
         };
