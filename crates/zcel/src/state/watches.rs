@@ -131,6 +131,40 @@ impl GridState {
         });
     }
 
+    /// The watched cells of every sheet, to give
+    /// [`GridState::record_watches_since`].
+    pub(super) fn watches_as_they_are(&self) -> Vec<(SheetId, Vec<CellRef>)> {
+        let sheets = self.book.sheet_ids().into_iter();
+        sheets
+            .map(|sheet| (sheet, self.book.watches(sheet).to_vec()))
+            .collect()
+    }
+
+    /// Makes a change to the watches (from `before`) undoable, as part of
+    /// the step pushed since the undo stack was `undo_len` long or as a
+    /// step of its own. Does nothing if they did not change.
+    pub(super) fn record_watches_since(
+        &mut self,
+        mut before: Vec<(SheetId, Vec<CellRef>)>,
+        undo_len: usize,
+    ) {
+        before.retain(|(sheet, had)| self.book.watches(*sheet) != had.as_slice());
+        if before.is_empty() {
+            return;
+        }
+        if self.undo.len() > undo_len
+            && let Some(change) = self.undo.last_mut()
+        {
+            for (sheet, had) in before {
+                if !change.watches.iter().any(|(s, _)| *s == sheet) {
+                    change.watches.push((sheet, had));
+                }
+            }
+            return;
+        }
+        self.record_watches(before, self.view());
+    }
+
     /// Goes to a watched cell, on its sheet, as a double-click on its
     /// row does.
     pub fn go_to_watch(&mut self, sheet: SheetId, at: CellRef) {
@@ -144,6 +178,8 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
+    use zcel_core::Axis;
+
     use super::super::tests::state;
     use super::*;
 
@@ -220,5 +256,111 @@ mod tests {
         s.undo();
         s.undo();
         assert_eq!(rows(&s).len(), 2);
+    }
+
+    /// The watched cells as `Sheet!Cell`.
+    fn watched(s: &GridState) -> String {
+        let rows = s.watches();
+        let cells: Vec<String> = rows
+            .iter()
+            .map(|w| format!("{}!{}", w.sheet_name, w.at))
+            .collect();
+        cells.join(" ")
+    }
+
+    fn select(s: &mut GridState, a: &str, b: &str) {
+        s.select(at(a), false);
+        s.select(at(b), true);
+    }
+
+    /// What `Application.Watches` of Excel 365 held after the same steps,
+    /// each undone and done again here.
+    #[test]
+    fn watches_follow_cells_cut_inserted_and_deleted() {
+        let mut s = GridState::new(zcel_core::Book::new());
+        for cell in ["B2", "B3", "B4", "D5"] {
+            s.set_cell(at(cell), "1").unwrap();
+            assert_eq!(s.add_watches(cell), Ok(1));
+        }
+        fn step(s: &mut GridState, act: impl FnOnce(&mut GridState), excel: &str) {
+            let before = watched(s);
+            act(s);
+            assert_eq!(watched(s), excel);
+            s.undo();
+            assert_eq!(watched(s), before);
+            s.redo();
+            assert_eq!(watched(s), excel);
+        }
+        let cut = |s: &mut GridState, from: &str, to: &str| {
+            s.select(at(from), false);
+            s.copy(true);
+            s.select(at(to), false);
+            s.paste(None);
+        };
+        step(
+            &mut s,
+            |s| cut(s, "D5", "F8"),
+            "Sheet1!B2 Sheet1!B3 Sheet1!B4 Sheet1!F8",
+        );
+        step(
+            &mut s,
+            |s| {
+                select(s, "A2", "B2");
+                s.shift_cells(true, Axis::Rows).unwrap();
+            },
+            "Sheet1!B3 Sheet1!B4 Sheet1!B5 Sheet1!F8",
+        );
+        // Deleted cells are watched no longer; those under them move up.
+        step(
+            &mut s,
+            |s| {
+                select(s, "B3", "B3");
+                s.shift_cells(false, Axis::Rows).unwrap();
+            },
+            "Sheet1!B3 Sheet1!B4 Sheet1!F8",
+        );
+        // A cut pasted on a watched cell takes its watch away.
+        s.set_cell(at("H1"), "5").unwrap();
+        step(&mut s, |s| cut(s, "H1", "B3"), "Sheet1!B4 Sheet1!F8");
+        step(&mut s, |s| cut(s, "B4", "F8"), "Sheet1!F8");
+        // To another sheet, and a copy takes no watch along.
+        step(
+            &mut s,
+            |s| {
+                s.select(at("F8"), false);
+                s.copy(false);
+                s.select(at("G9"), false);
+                s.paste(None);
+            },
+            "Sheet1!F8",
+        );
+        let first = s.sheet();
+        s.add_sheet();
+        let second = s.sheet();
+        s.switch_sheet(first);
+        step(
+            &mut s,
+            |s| {
+                s.select(at("F8"), false);
+                s.copy(true);
+                s.switch_sheet(second);
+                s.select(at("H8"), false);
+                s.paste(None);
+            },
+            "Sheet2!H8",
+        );
+    }
+
+    #[test]
+    fn a_watch_on_an_empty_cell_past_the_others_shifts_too() {
+        let mut s = GridState::new(zcel_core::Book::new());
+        s.set_cell(at("B2"), "1").unwrap();
+        s.add_watches("B50").unwrap();
+        s.add_watches("C50").unwrap();
+        select(&mut s, "B1", "B1");
+        s.shift_cells(true, Axis::Rows).unwrap();
+        assert_eq!(watched(&s), "Sheet1!B51 Sheet1!C50");
+        s.undo();
+        assert_eq!(watched(&s), "Sheet1!B50 Sheet1!C50");
     }
 }

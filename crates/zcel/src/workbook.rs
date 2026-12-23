@@ -1530,12 +1530,19 @@ impl Workbook {
             })
     }
 
-    /// Width that fits the widest displayed value in `col` (auto-fit).
+    /// Width that fits the widest displayed value in `col` (auto-fit), or
+    /// the widest formula while the sheet shows formulas, as in Excel.
     fn fitted_width(&self, col: u32, window: &Window) -> f32 {
         let column = CellRange::new(CellRef::new(0, col), CellRef::new(MAX_ROWS - 1, col));
         self.state
             .values_in(column)
-            .filter_map(|(at, _)| self.state.display(at))
+            .filter_map(|(at, _)| {
+                if self.state.show_formulas() {
+                    self.state.input(at).map(Cow::into_owned)
+                } else {
+                    self.state.display(at)
+                }
+            })
             .map(|text| text_width(window, &text).ceil() + crate::state::CELL_CHROME + 1.)
             .fold(None, |max: Option<f32>, w| {
                 Some(max.map_or(w, |m| m.max(w)))
@@ -4411,6 +4418,27 @@ mod scroll_drag_tests {
 mod header_edge_tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext, point};
+
+    /// As Excel's AutoFit does while the sheet shows formulas: the column
+    /// is as wide as the formula, and half that when it shows values.
+    #[gpui::test]
+    fn a_column_is_fitted_to_the_formulas_shown(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let formula = "=1+1+1+1+1+1+1+1+1+1+1+1+1+1";
+        book.set_input(sheet, "A1".parse().unwrap(), formula)
+            .unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            let values = wb.fitted_width(0, window);
+            wb.update(cx, GridState::toggle_show_formulas);
+            let shown = wb.fitted_width(0, window);
+            assert!(shown >= text_width(window, formula), "{shown} {values}");
+            assert!(shown > values);
+            wb.update(cx, |s| s.fit_col_width(0, shown));
+            assert!((wb.state.col_width(0) - shown).abs() <= 2.);
+        });
+    }
 
     #[gpui::test]
     fn a_press_just_past_a_column_edge_resizes_and_selects_nothing(cx: &mut TestAppContext) {

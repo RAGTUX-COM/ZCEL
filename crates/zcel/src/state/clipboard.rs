@@ -553,6 +553,11 @@ impl GridState {
                     first.drawings = first.drawings.or(step.drawings);
                     first.size = first.size.or(step.size);
                     first.data_tables = first.data_tables.or(step.data_tables);
+                    for (sheet, had) in step.watches {
+                        if !first.watches.iter().any(|(s, _)| *s == sheet) {
+                            first.watches.push((sheet, had));
+                        }
+                    }
                     first
                 }
             });
@@ -864,8 +869,8 @@ impl GridState {
     /// one pushed since the stack was `undo_len` long). As in Excel, the
     /// notes in the pasted area go, unless blanks are skipped and nothing
     /// lands on them, and so do its sparklines; a cut moves the notes and
-    /// sparklines of its cells, and sparklines and charts anywhere reading
-    /// them follow.
+    /// sparklines of its cells and their watches, and sparklines and
+    /// charts anywhere reading them follow.
     /// Hyperlinks come as Excel brings them (see
     /// [`zcel_core::Book::paste_links`] and [`zcel_core::Book::move_links`]),
     /// but not onto a protected sheet that does not allow inserting them.
@@ -907,6 +912,9 @@ impl GridState {
                 }
                 self.book
                     .move_chart_ranges(from, clip.source, sheet, dest.start);
+                let watches = self.watches_as_they_are();
+                self.book.move_watches(from, clip.source, sheet, dest.start);
+                self.record_watches_since(watches, undo_len);
             }
             from => {
                 let offsets: Vec<(i64, i64)> = origins

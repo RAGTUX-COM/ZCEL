@@ -402,7 +402,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   wrapped, shrunk or merged text, text in runs and text that runs over the
   next cell. Show Formulas draws every column twice as wide on the
   screen, as Excel does, but prints the columns at their own widths,
-  and whether Excel prints them doubled was not checked. A reading
+  where Excel prints them doubled (a sheet of two pages took five). A reading
   order (right-to-left or left-to-right) is kept but not drawn: text
   runs as its characters say. An accounting underline is drawn low and
   across the cell only under one line of plain text or a number; under
@@ -479,7 +479,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   only when released, since which cells it fills is not known before.
   Format Cells can still change the Locked flag where formatting is
   allowed. Protecting clears the undo history, as in Excel.
-- **Tables.** Where a table is to move down for its header row and a
+- **Tables.** A formula typed over one cell of a calculated column
+  changes that cell alone; Excel gives the whole column the new formula.
+  Where a table is to move down for its header row and a
   merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. Custom table styles cannot be edited.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
