@@ -11,7 +11,8 @@
 //!   label another adds goes before the next label of its own that is
 //!   there already, or at the end.
 //! - Labels are alike when their values are, letter case aside. One with
-//!   wildcards also gathers the rows it matches.
+//!   wildcards also gathers the rows it matches. An error is like no other
+//!   label: it is written each time it is met, and gathers nothing.
 //! - Labels already in the range to consolidate to, when more than a cell
 //!   is given, are kept, and as many are added after them as it has room for. A
 //!   single row or column of cells bounds the results one way only.
@@ -28,13 +29,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::ops::RangeInclusive;
 
 use super::data_table_calc::value_as_input;
 use super::filter::wildcard_match;
 use super::{Book, SheetEdit, SubtotalFunction};
 use crate::{
-    Axis, CellError, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, NumberFormat,
-    SheetId, column_name, formula,
+    Axis, CellError, CellRange, CellRef, CellStyle, CellValue, LineEdit, MAX_COLS, MAX_ROWS,
+    NumberFormat, SheetId, StylePatch, column_name, formula,
 };
 
 /// The choices of the Consolidate dialog, which a sheet remembers.
@@ -139,12 +141,14 @@ impl Labels {
         let mut count = self.list.len();
         for label in source.iter().flatten() {
             let key = Key::of(label);
-            if before.contains(&key) {
+            // An error is a label of its own each time.
+            let error = matches!(key, Key::Error(_));
+            if before.contains(&key) && !error {
                 if self.kept {
                     continue;
                 }
                 ahead.entry(key).or_default().append(&mut waiting);
-            } else if count < room && self.known.insert(key) {
+            } else if count < room && (self.known.insert(key) || error) {
                 waiting.push(label.clone());
                 count += 1;
             }
@@ -456,6 +460,11 @@ impl Book {
             }
         }
 
+        // Labels alone are not written.
+        if gathered.is_empty() {
+            return Err(ConsolidateError::Nothing);
+        }
+
         // The cells the results take, wherever the range given ends.
         let area = CellRange::new(
             to.start,
@@ -577,6 +586,15 @@ impl Book {
         if shift > 0 {
             let beside = LineEdit::insert(Axis::Cols, start.col + 1, 1);
             edits.push(SheetEdit::Lines(beside));
+            // It looks as the column before it does.
+            let line = (start.col, self.looks_end(p.sheet, Axis::Rows));
+            self.line_looks(p.sheet, Axis::Cols, line, |rows, look| {
+                let cells = |row| CellRef::new(row, start.col + 1);
+                look.lay(
+                    CellRange::new(cells(*rows.start()), cells(*rows.end())),
+                    &mut edits,
+                );
+            });
         }
         let cleared = self.cleared(p, shift);
         if !cleared.is_empty() {
@@ -587,6 +605,8 @@ impl Book {
         let mut formats = Vec::new();
         let mut levels = Vec::new();
         let mut hidden = Vec::new();
+        let mut looks = Vec::new();
+        let looks_end = self.looks_end(p.sheet, Axis::Cols);
         // The row each result ends up on.
         let mut places = Vec::with_capacity(lines.len());
         let mut row = first;
@@ -604,6 +624,20 @@ impl Book {
             )));
             // Between rows in a group, or beside one, they are one deeper.
             let base = first + r as u32;
+            // They look as the row before them does, where the column put in
+            // looks as the one before it.
+            if base > 0 {
+                self.line_looks(p.sheet, Axis::Rows, (base - 1, looks_end), |cols, look| {
+                    let (from, to) = (*cols.start(), *cols.end());
+                    let from = if from > start.col { from + shift } else { from };
+                    let to = if to >= start.col { to + shift } else { to };
+                    let cells = CellRange::new(
+                        CellRef::new(row, from),
+                        CellRef::new(result - 1, to.min(MAX_COLS - 1)),
+                    );
+                    look.lay(cells, &mut looks);
+                });
+            }
             let level = [base.saturating_sub(1), base]
                 .map(|row| self.outline_level(p.sheet, Axis::Rows, row))
                 .into_iter()
@@ -648,6 +682,7 @@ impl Book {
         for (at, label) in p.labels(shift, |r| places[r as usize] - first) {
             inputs.insert(at, value_as_input(label));
         }
+        edits.append(&mut looks);
         // The cells are where the lines put in left them, so every format
         // is laid.
         edits.extend(runs_of(formats).map(|(range, f)| SheetEdit::Format(range, f)));
@@ -666,6 +701,55 @@ impl Book {
                 .map(|rows| SheetEdit::HideRows(rows, true)),
         );
         Ok(edits)
+    }
+
+    /// How far along `axis` cells have looks of their own: those past it
+    /// look like the one there.
+    fn looks_end(&self, sheet: SheetId, axis: Axis) -> u32 {
+        let last = axis.size() - 1;
+        let styles = self.style_layers(sheet).iter().map(|(range, _)| *range);
+        let formats = self.format_layers(sheet).iter().map(|(range, _)| *range);
+        let layers = styles.chain(formats).map(|range| axis.of(range.end));
+        let used = self.used_range(sheet).map(|u| u.end);
+        let formatted = self.grid(sheet).into_iter();
+        let formatted = formatted.flat_map(|g| g.cell_formats.keys().copied());
+        let cells = self.styled_cells(sheet).into_iter();
+        let cells = cells.chain(formatted).chain(used).map(|at| axis.of(at));
+        let end = layers.filter(|end| *end < last).chain(cells).max();
+        end.map_or(0, |end| (end + 1).min(last))
+    }
+
+    /// Gives the looks of the cells of a row or column (a line of `axis`)
+    /// to `take`, each with the run of cells along it that has it. `end` is
+    /// what [`Book::looks_end`] says of the other axis.
+    fn line_looks(
+        &self,
+        sheet: SheetId,
+        axis: Axis,
+        (line, end): (u32, u32),
+        mut take: impl FnMut(RangeInclusive<u32>, &Look),
+    ) {
+        let last = axis.other().size() - 1;
+        let look = |other: u32| {
+            let at = match axis {
+                Axis::Rows => CellRef::new(line, other),
+                Axis::Cols => CellRef::new(other, line),
+            };
+            Look {
+                style: Some(self.style_at(sheet, at)).filter(|s| *s != CellStyle::default()),
+                format: self.applied_format(sheet, at).cloned(),
+            }
+        };
+        let mut run = (0, look(0));
+        for other in 1..=end {
+            let next = look(other);
+            if next != run.1 {
+                take(run.0..=other - 1, &run.1);
+                run = (other, next);
+            }
+        }
+        // The cells past the end look like the one there.
+        take(run.0..=last, &run.1);
     }
 
     /// The filled cells of the area the results take, emptied: where they
@@ -701,6 +785,24 @@ impl Book {
         runs_of(formats.into_iter().filter(other).collect())
             .map(|(range, format)| SheetEdit::Format(range, format))
             .collect()
+    }
+}
+
+/// The style and number format a cell has been given.
+#[derive(Debug, PartialEq)]
+struct Look {
+    style: Option<CellStyle>,
+    format: Option<NumberFormat>,
+}
+
+impl Look {
+    fn lay(&self, cells: CellRange, edits: &mut Vec<SheetEdit>) {
+        if let Some(style) = self.style {
+            edits.push(SheetEdit::Style(cells, StylePatch::from_style(style)));
+        }
+        if let Some(format) = &self.format {
+            edits.push(SheetEdit::Format(cells, format.clone()));
+        }
     }
 }
 
@@ -824,6 +926,40 @@ mod tests {
     #[test]
     fn consolidates_as_excel_does() {
         let fixture = include_str!("../../tests/fixtures/consolidate.txt");
-        assert_eq!(check(fixture, run), 115);
+        assert_eq!(check(fixture, run), 125);
+    }
+
+    #[test]
+    fn lines_put_in_for_links_look_as_those_before_them() {
+        let mut book = Book::new();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        for (at, input) in [("A1", "a"), ("B1", "1"), ("A2", "b"), ("B2", "2")] {
+            book.set_input(other, at.parse().unwrap(), input).unwrap();
+        }
+        let bold = StylePatch {
+            bold: Some(true),
+            ..Default::default()
+        };
+        // The row above, and part of the column before.
+        book.set_style(S, range("A1:F1"), bold);
+        book.set_style(S, range("A2:A9"), bold);
+        let words = "Consolidate -4157 false true true Other!A1:B2";
+        run(&mut book, "A2", &words.split(' ').collect::<Vec<_>>()).unwrap();
+        let bold = |cell: &str| book.style_at(S, cell.parse().unwrap()).bold;
+        // Rows 2 and 4 are of links, 3 and 5 of results; B is put in.
+        for (cell, want) in [
+            ("A2", true),
+            ("B2", true),
+            ("G2", true),
+            ("H2", false),
+            ("B3", true),
+            ("C3", false),
+            ("B4", true),
+            ("C4", false),
+            ("B11", true),
+            ("B12", false),
+        ] {
+            assert_eq!(bold(cell), want, "{cell}");
+        }
     }
 }
