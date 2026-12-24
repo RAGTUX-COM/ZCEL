@@ -16,6 +16,9 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        if self.several_areas() {
+            return self.auto_sum_areas(function);
+        }
         let selection = if self.selection_is_cell() {
             CellRange::single(self.active)
         } else {
@@ -78,6 +81,36 @@ impl GridState {
                 function,
             } => self.total_table_column(&table, column, function),
         }
+    }
+
+    /// AutoSum over several areas, as Excel does it: each area gets what
+    /// it would get selected alone, but that a formula for one cell is
+    /// written at once and not proposed. One undoable step; the areas
+    /// stay selected, each grown over the totals put under or beside it.
+    fn auto_sum_areas(&mut self, function: AutoSumFunction) -> Result<(), &'static str> {
+        let (sheet, active) = (self.sheet, self.active);
+        let mut edits = Vec::new();
+        let mut selected = Vec::new();
+        for area in self.areas() {
+            let first = self.merge_anchor(area.start);
+            match auto_sum(&self.book, sheet, area, first, function) {
+                AutoSum::Propose { at, formula, .. } => {
+                    edits.push((sheet, at, formula));
+                    selected.push(area);
+                }
+                AutoSum::Write { cells, selection } => {
+                    edits.extend(cells.into_iter().map(|(at, formula)| (sheet, at, formula)));
+                    selected.push(selection);
+                }
+                AutoSum::Total { .. } => return Err(super::MULTIPLE_SELECTIONS),
+            }
+        }
+        let refusals = self.refusal_count();
+        self.apply(edits);
+        if self.refusal_count() == refusals {
+            self.select_areas(selected, active);
+        }
+        Ok(())
     }
 }
 
@@ -213,5 +246,78 @@ mod tests {
         s.undo();
         assert_eq!(s.book.table_named(&name).unwrap().totals_rows, 0);
         assert_eq!(input(&s, "B4"), "");
+    }
+
+    #[test]
+    fn several_areas_each_get_their_totals_at_once() {
+        // Excel's, by `ExecuteMso("AutoSum")` on a block of numbers in
+        // A1:E4 with the cells named selected.
+        let block = || {
+            let mut s = GridState::new(Book::new());
+            for row in 1..=4 {
+                for (i, col) in ["A", "B", "C", "D", "E"].iter().enumerate() {
+                    let value = (row * 10 + i + 1).to_string();
+                    s.set_cell(at(&format!("{col}{row}")), &value).unwrap();
+                }
+            }
+            s
+        };
+        type Case = (
+            &'static str,
+            &'static [(&'static str, &'static str)],
+            &'static str,
+        );
+        let cases: [Case; 5] = [
+            (
+                "A5,C5",
+                &[("A5", "=SUM(A1:A4)"), ("C5", "=SUM(C1:C4)")],
+                "A5,C5",
+            ),
+            (
+                "A5:B5,D5",
+                &[
+                    ("A5", "=SUM(A1:A4)"),
+                    ("B5", "=SUM(B1:B4)"),
+                    ("D5", "=SUM(D1:D4)"),
+                ],
+                "A5:B5,D5",
+            ),
+            (
+                "A1:A4,C1:C4",
+                &[("A5", "=SUM(A1:A4)"), ("C5", "=SUM(C1:C4)")],
+                "A1:A5,C1:C5",
+            ),
+            (
+                "F1,F3",
+                &[("F1", "=SUM(A1:E1)"), ("F3", "=SUM(A3:E3)")],
+                "F1,F3",
+            ),
+            (
+                "A5,F2",
+                &[("A5", "=SUM(A1:A4)"), ("F2", "=SUM(A2:E2)")],
+                "A5,F2",
+            ),
+        ];
+        for (selection, formulas, after) in cases {
+            let mut s = block();
+            crate::state::areas::tests::selecting(&mut s, selection);
+            let steps = s.undo_len();
+            s.auto_sum(AutoSumFunction::Sum).unwrap();
+            assert!(s.editor().is_none(), "{selection}: nothing is proposed");
+            for (cell, formula) in formulas {
+                assert_eq!(input(&s, cell), *formula, "{selection}");
+            }
+            assert_eq!(crate::state::areas::tests::shown(&s), after, "{selection}");
+            assert_eq!(s.undo_len(), steps + 1, "{selection}: one step");
+            s.undo();
+            for (cell, _) in formulas {
+                assert_eq!(input(&s, cell), "", "{selection}");
+            }
+            assert_eq!(
+                crate::state::areas::tests::shown(&s),
+                selection,
+                "{selection}: undo selects the areas again"
+            );
+        }
     }
 }

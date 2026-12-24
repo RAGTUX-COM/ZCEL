@@ -127,7 +127,7 @@ impl Workbook {
         window: &Window,
     ) -> Option<Rc<[Mark]>> {
         let (book, sheet) = (&self.state.book, self.state.sheet());
-        let chart = book.chart_from_range(sheet, self.state.chart_scope(), kind)?;
+        let chart = book.chart_from_areas(sheet, &self.state.chart_areas(), kind)?;
         let chart = zcel_io::chart_in_its_style(&chart, book, sheet);
         let data = book.chart_data(sheet, &chart);
         let measure = |text: &str, size: f32, bold: bool| {

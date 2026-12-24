@@ -5932,13 +5932,19 @@ Names groups runs; none is shown disabled.
   New Name proposes (the label in the cell, to its left or above it)
   was not checked against Excel; the two buttons' icons are stand-ins
   for the composed ones `docs/design-ribbon.md` names.
+  2026-12-23: which names read as references is Excel's now
+  (`formula::looks_like_reference`, from 56 names given to `Names.Add`):
+  a row or column past the sheet's last is a name (`R1048577`, `C0`,
+  `R0C1`), and anything starting with a row or column the sheet has in
+  R1C1's way is none (`R2X`, `C1R1`, `R1C0`). `RC2X` and the like, `R`
+  or `C` without a number followed by more, were not asked.
 - **L** ~~Several areas selected: Ctrl+click and Ctrl+drag, Shift+F8, and
   every command that reads a selection taking all its areas or refusing
   as Excel does ("This action won't work on multiple selections").
   Touches every command; done in steps: formatting, clearing, filling
-  and deleting first, then~~ charts, ~~sparklines and pivot grouping. Done
+  and deleting first, then charts, sparklines and pivot grouping. Done
   when each command is checked against Excel on a two-area selection.~~
-  Done 2026-12-23, but for charts and what is under Left. The other
+  Done 2026-12-23, but for what is under Left. The other
   areas are kept beside the grid's anchor and extent
   (`zcel/src/state/areas.rs`): Ctrl+click and Ctrl+drag on cells and
   headers add one, over selected cells take them out (Excel 365's
@@ -5969,17 +5975,40 @@ Names groups runs; none is shown disabled.
   of the areas' steps (`Change::parts`), taken back whole when one area
   refuses. Go To Special now selects every area found. Held by the
   tests of `state/areas.rs` and `workbook/areas_tests.rs`.
-  Left: Insert Chart refuses several areas in words of its own, where
-  Excel draws a series from each (`chart_from_range` reads one block;
-  for the charts' owner); AutoSum, notes, the sparkline commands, Clear
-  Outline and Auto Outline take the active cell's area, unchecked
-  against Excel; the refusals of ribbon commands were read from
-  `Range` methods, whose words differ from the ribbon's ("This can't be
-  done on a multiple range selection"), so each says the sentence the
-  item names; a copy of several areas pastes once, not tiled; Ctrl+click
-  while a formula is typed does not add `,` and a reference; undo leaves
-  one area selected; F8's Extend Selection; the selection of several
-  areas is not written to `sheetView` (`docs/limitations.md`).
+  Continued 2026-12-23 (second pass), each read from Excel first
+  (`ExecuteMso`, `Worksheet.Paste`, `Shapes.AddChart2` and a saved
+  file): undo and redo select every area the step was made from (the
+  areas are part of the history's `View`); a paste is repeated along a
+  selection one row high or one column wide when the other way fits,
+  and a copy of several areas is repeated as a copy of one block is
+  (`GridState::tiles`, 18 cases in
+  `a_paste_tiles_over_the_selection_as_excels_does`); AutoSum gives
+  each area what it gives it alone, a single cell's formula written and
+  not proposed (`auto_sum_areas`, five cases); Insert Chart charts the
+  block the areas close up into (`Book::chart_from_areas`, nine cases in
+  `several_areas_chart_as_the_block_they_close_up_into`); F8 is Extend
+  Selection until F8 or Escape (`toggle_extending`); the areas of each
+  sheet are written to `sheetView`'s `selection` (`sqref` with every
+  area, `activeCellId`) and read from it
+  (`xlsx_round_trips_a_selection_of_several_areas`,
+  `Book::selection_areas`). The drawing was looked at in a running zcel
+  beside Excel (a file saved by Excel with three areas, both windows
+  captured with PrintWindow): the line round an area is now Excel's
+  grey, the gridline under the selection's fill, where it was green.
+  Left: areas that make no block, and series reading cells that are
+  apart, are not charted (Excel writes a reference of several areas into
+  the series); a block of as many rows as columns is charted by
+  columns where Excel charts it by rows, for one area too (the charts'
+  owner's rule in `chart_from_areas`, found here, not changed); notes,
+  the sparkline commands, Clear Outline and Auto Outline take the active
+  cell's area, unchecked against Excel; the refusals of ribbon commands
+  were read from `Range` methods, whose words differ from the ribbon's
+  ("This can't be done on a multiple range selection"), so each says the
+  sentence the item names; Ctrl+click while a formula is typed does not
+  add `,` and a reference; whether Excel ends Extend Selection at other
+  moments than F8 and Escape was not checked; Excel's white line inside
+  each area's edge and its active cell's line drawn a pixel inside
+  (`docs/limitations.md`).
 - **M** ~~Go To Special and the Find & Select items: comments and notes,
   constants and formulas by kind, blanks, current region and array,
   objects, row and column differences, precedents and dependents,

@@ -1172,6 +1172,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 }
                 book.set_tab_color(sheet, layout.tab_color);
                 book.set_sheet_view(sheet, layout.view);
+                book.set_selection_areas(sheet, layout.view_areas.clone());
                 book.set_sheet_split(sheet, layout.split);
                 // CELL reads formats, styles and widths, applied just now.
                 book.calculate_now();
@@ -1720,7 +1721,12 @@ fn write_xlsx(
         .iter()
         .map(|&s| book.sheet_view(s))
         .collect();
-    let bytes = package::with_views(&bytes, &views)?;
+    let areas: Vec<&[zcel_core::CellRange]> = book
+        .sheet_ids()
+        .iter()
+        .map(|&s| book.selection_areas(s))
+        .collect();
+    let bytes = package::with_views(&bytes, &views, &areas)?;
     let bytes = panes::with_splits(&bytes, book)?;
     let filters: Vec<Option<&zcel_core::AutoFilter>> = book
         .sheet_ids()
@@ -3077,6 +3083,59 @@ mod tests {
             book.hyperlink_at(other, at("A1")).map(|l| l.target.clone()),
             Some(LinkTarget::Location("Sheet1!A1".into()))
         );
+    }
+
+    #[test]
+    fn xlsx_round_trips_a_selection_of_several_areas() {
+        use zcel_core::{CellRange, SheetView};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("areas.xlsx");
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        // What Excel wrote for B2:B3, D2:E3 and G1 selected with D3 active:
+        // `<selection activeCell="D3" activeCellId="1" sqref="B2:B3 D2:E3 G1"/>`.
+        let areas = vec![range("B2", "B3"), range("D2", "E3"), range("G1", "G1")];
+        let view = SheetView {
+            active: at("D3"),
+            selection: areas[1],
+            top_left: at("A1"),
+        };
+        book.set_sheet_view(sheet, Some(view));
+        book.set_selection_areas(sheet, areas.clone());
+        save(&book, sheet, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),
+            &mut xml,
+        )
+        .unwrap();
+        assert!(
+            xml.contains(r#"<selection activeCell="D3" sqref="B2:B3 D2:E3 G1" activeCellId="1"/>"#)
+                || xml.contains(
+                    r#"<selection activeCell="D3" activeCellId="1" sqref="B2:B3 D2:E3 G1"/>"#
+                ),
+            "{xml}"
+        );
+        let loaded = load(&path).unwrap().book;
+        let sheet = loaded.first_sheet();
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert_eq!(loaded.selection_areas(sheet), areas);
+        // Saved again from the loaded book, through the package it kept.
+        let again = dir.path().join("again.xlsx");
+        save(&loaded, sheet, &again).unwrap();
+        let loaded = load(&again).unwrap().book;
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert_eq!(loaded.selection_areas(sheet), areas);
+        // One area again: the others are gone from the file.
+        let mut book = loaded;
+        book.set_selection_areas(sheet, Vec::new());
+        save(&book, sheet, &again).unwrap();
+        let loaded = load(&again).unwrap().book;
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert!(loaded.selection_areas(sheet).is_empty());
     }
 
     #[test]

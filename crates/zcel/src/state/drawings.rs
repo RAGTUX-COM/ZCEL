@@ -91,6 +91,11 @@ const MAX_INSERTED: f32 = 640.;
 /// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
 /// inches.
 const CHART_SIZE: (f32, f32) = (480., 288.);
+/// What Insert Chart says of several areas it cannot chart: ones that
+/// do not close up into a block, or whose series would read cells that
+/// are apart (`docs/limitations.md`).
+const SEVERAL_AREAS_CHART: &str = "zcel charts several areas when they line up as one block of \
+     rows and columns, and each series reads cells side by side";
 
 impl GridState {
     /// The current sheet's drawings, back to front.
@@ -361,22 +366,33 @@ impl GridState {
         }
     }
 
+    /// The areas a chart made now draws: every area selected, or what
+    /// [`GridState::chart_scope`] gives for one.
+    pub fn chart_areas(&self) -> Vec<CellRange> {
+        if self.several_areas() {
+            self.areas()
+        } else {
+            vec![self.chart_scope()]
+        }
+    }
+
     /// Puts a chart of `kind` drawing the selection on the sheet, to the
     /// right of the cells it draws, and selects it. One undoable step.
     pub fn insert_chart(&mut self, kind: ChartType) -> Result<(), &'static str> {
         if !self.commit() {
             return Err("Finish the entry first");
         }
-        // Excel draws a series from each of several areas; zcel's charts
-        // read one block of cells (`docs/limitations.md`).
-        if self.several_areas() {
-            return Err("zcel charts one area of cells: select the data as one range");
-        }
-        let scope = self.chart_scope();
-        let chart = self
-            .book
-            .chart_from_range(self.sheet, scope, kind)
-            .ok_or("Select the numbers to chart, with their headings if they have them")?;
+        // Several areas are charted as the block they close up into.
+        let areas = self.chart_areas();
+        let scope = areas.iter().skip(1).fold(areas[0], |all, a| all.union(a));
+        let chart =
+            self.book
+                .chart_from_areas(self.sheet, &areas, kind)
+                .ok_or(if areas.len() > 1 {
+                    SEVERAL_AREAS_CHART
+                } else {
+                    "Select the numbers to chart, with their headings if they have them"
+                })?;
         // Drawn as the first style of its kind draws it, which it is
         // written in.
         let chart = zcel_io::chart_in_its_style(&chart, &self.book, self.sheet);

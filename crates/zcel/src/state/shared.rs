@@ -134,7 +134,7 @@ impl GridState {
             self.sheet = next;
             self.take_zoom();
             let a1 = CellRef::new(0, 0);
-            let view = self.views.get(&next).copied();
+            let view = self.views.get(&next);
             self.active = view.map_or(a1, |v| v.active);
             self.anchor = view.map_or(a1, |v| v.anchor);
             self.extent = view.map_or(a1, |v| v.extent);

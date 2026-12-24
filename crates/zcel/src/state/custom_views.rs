@@ -125,6 +125,7 @@ impl GridState {
             active: view.active,
             anchor: view.selection.start,
             extent: view.selection.end,
+            areas: None,
             origin: view.top_left,
             split: None,
             pane: zcel_core::PaneId::BottomRight,

@@ -893,62 +893,101 @@ impl Book {
         } else {
             range
         };
+        self.chart_from_areas(sheet, &[range], kind)
+    }
+
+    /// [`Book::chart_from_range`] for the areas of a selection, which
+    /// Excel charts as the block they make once the rows and columns
+    /// between them are closed up (`A1:A5,C1:C5` gives column C drawn
+    /// over the labels in A), whatever order they were selected in.
+    /// `None` also when the areas make no such block, or when a series
+    /// would read cells that are apart: Excel then writes a reference of
+    /// several areas into the series, which zcel's charts do not read.
+    pub fn chart_from_areas(
+        &self,
+        sheet: SheetId,
+        areas: &[CellRange],
+        kind: ChartType,
+    ) -> Option<Chart> {
         // A whole row or column stops where the sheet's cells do.
         let used = self.used_range(sheet)?;
-        let range = CellRange::new(
-            range.start,
-            CellRef::new(
-                range.end.row.min(used.end.row).max(range.start.row),
-                range.end.col.min(used.end.col).max(range.start.col),
-            ),
-        );
-        let (top, left) = (range.start.row, range.start.col);
-        let (rows, cols) = (range.end.row - top + 1, range.end.col - left + 1);
-        let value = |row: u32, col: u32| self.get(sheet, CellRef::new(row, col));
-        let blank = |row: u32, col: u32| match value(row, col) {
+        let areas: Vec<CellRange> = areas
+            .iter()
+            .map(|range| {
+                CellRange::new(
+                    range.start,
+                    CellRef::new(
+                        range.end.row.min(used.end.row).max(range.start.row),
+                        range.end.col.min(used.end.col).max(range.start.col),
+                    ),
+                )
+            })
+            .collect();
+        // The spans of rows and of columns the areas cover: every pairing
+        // of one with another has to be an area, each once.
+        let spans = |of: &dyn Fn(&CellRange) -> (u32, u32)| {
+            let mut spans: Vec<(u32, u32)> = areas.iter().map(of).collect();
+            spans.sort_unstable();
+            spans.dedup();
+            let apart = spans.windows(2).all(|w| w[0].1 < w[1].0);
+            apart.then_some(spans)
+        };
+        let row_spans = spans(&|a| (a.start.row, a.end.row))?;
+        let col_spans = spans(&|a| (a.start.col, a.end.col))?;
+        let mut distinct = areas.clone();
+        distinct.sort_unstable_by_key(|a| (a.start.row, a.start.col, a.end.row, a.end.col));
+        distinct.dedup();
+        if distinct.len() != areas.len() || row_spans.len() * col_spans.len() != areas.len() {
+            return None;
+        }
+        // The block's rows and columns, as the sheet numbers them.
+        let lines_of = |spans: &[(u32, u32)]| -> Vec<u32> {
+            spans.iter().flat_map(|&(from, to)| from..=to).collect()
+        };
+        let (row_lines, col_lines) = (lines_of(&row_spans), lines_of(&col_spans));
+        let (top, left) = (*row_lines.first()?, *col_lines.first()?);
+        let (rows, cols) = (row_lines.len(), col_lines.len());
+        let value =
+            |row: usize, col: usize| self.get(sheet, CellRef::new(row_lines[row], col_lines[col]));
+        let blank = |row: usize, col: usize| match value(row, col) {
             None => true,
             Some(CellValue::Text(t)) => t.is_empty(),
             _ => false,
         };
         // A label is text, or nothing; a date counts as one down the
         // first column.
-        let label = |row: u32, col: u32, dates: bool| match value(row, col) {
+        let label = |row: usize, col: usize, dates: bool| match value(row, col) {
             None | Some(CellValue::Text(_)) => true,
             Some(CellValue::Number(_)) => {
                 dates
                     && self
-                        .format_at(sheet, CellRef::new(row, col))
+                        .format_at(sheet, CellRef::new(row_lines[row], col_lines[col]))
                         .is_some_and(crate::NumberFormat::is_date)
             }
             _ => false,
         };
-        let corner_blank = rows > 1 && cols > 1 && blank(top, left);
+        let corner_blank = rows > 1 && cols > 1 && blank(0, 0);
         let header_row = corner_blank
             || (rows > 1
-                && (left + u32::from(cols > 1)..=range.end.col).all(|c| label(top, c, false))
-                && (left..=range.end.col).any(|c| !blank(top, c)));
-        let first = top + u32::from(header_row);
+                && (usize::from(cols > 1)..cols).all(|c| label(0, c, false))
+                && (0..cols).any(|c| !blank(0, c)));
+        let first = usize::from(header_row);
         let label_col = corner_blank
             || (cols > 1
-                && first <= range.end.row
-                && (first..=range.end.row).all(|r| label(r, left, true))
-                && (first..=range.end.row).any(|r| !blank(r, left)));
-        let data = CellRange::new(CellRef::new(first, left + u32::from(label_col)), range.end);
-        if data.start.row > data.end.row || data.start.col > data.end.col {
+                && first < rows
+                && (first..rows).all(|r| label(r, 0, true))
+                && (first..rows).any(|r| !blank(r, 0)));
+        let first_col = usize::from(label_col);
+        if first >= rows || first_col >= cols {
             return None;
         }
-        let numbers = (data.start.row..=data.end.row).any(|r| {
-            (data.start.col..=data.end.col)
-                .any(|c| matches!(value(r, c), Some(CellValue::Number(_))))
-        });
+        let numbers = (first..rows)
+            .any(|r| (first_col..cols).any(|c| matches!(value(r, c), Some(CellValue::Number(_)))));
         if !numbers {
             return None;
         }
-        let (data_rows, data_cols) = (
-            data.end.row - data.start.row + 1,
-            data.end.col - data.start.col + 1,
-        );
-        let by_rows = data_cols > data_rows;
+        let (data_rows, data_cols) = (&row_lines[first..], &col_lines[first_col..]);
+        let by_rows = data_cols.len() > data_rows.len();
         let at = |r: CellRange| {
             format!(
                 "{}!{}",
@@ -957,23 +996,22 @@ impl Book {
             )
         };
         // Lines across the data: columns, or rows when series run along
-        // them.
-        let lines: Vec<u32> = if by_rows {
-            (data.start.row..=data.end.row).collect()
+        // them. What a series reads along its line has to be one run of
+        // cells.
+        let (lines, along) = if by_rows {
+            (data_rows, data_cols)
         } else {
-            (data.start.col..=data.end.col).collect()
+            (data_cols, data_rows)
         };
+        let (from, to) = (*along.first()?, *along.last()?);
+        if (to - from) as usize + 1 != along.len() {
+            return None;
+        }
         let line_range = |line: u32| {
             if by_rows {
-                CellRange::new(
-                    CellRef::new(line, data.start.col),
-                    CellRef::new(line, data.end.col),
-                )
+                CellRange::new(CellRef::new(line, from), CellRef::new(line, to))
             } else {
-                CellRange::new(
-                    CellRef::new(data.start.row, line),
-                    CellRef::new(data.end.row, line),
-                )
+                CellRange::new(CellRef::new(from, line), CellRef::new(to, line))
             }
         };
         let name_cell = |line: u32| {
@@ -988,21 +1026,9 @@ impl Book {
         };
         let mut categories = {
             let has = if by_rows { header_row } else { label_col };
-            has.then(|| {
-                if by_rows {
-                    CellRange::new(
-                        CellRef::new(top, data.start.col),
-                        CellRef::new(top, data.end.col),
-                    )
-                } else {
-                    CellRange::new(
-                        CellRef::new(data.start.row, left),
-                        CellRef::new(data.end.row, left),
-                    )
-                }
-            })
+            has.then(|| line_range(if by_rows { top } else { left }))
         };
-        let mut lines = lines.as_slice();
+        let mut lines = lines;
         // A scatter chart takes its x values from the first line of
         // numbers when there are no labels and more than one line.
         if kind == ChartType::Scatter && categories.is_none() && lines.len() > 1 {
@@ -1150,6 +1176,86 @@ mod tests {
                 .is_none(),
             "no numbers"
         );
+    }
+
+    #[test]
+    fn several_areas_chart_as_the_block_they_close_up_into() {
+        // The series Excel made (`Shapes.AddChart2` with the areas
+        // selected) of months in A2:A5 under a blank corner, three
+        // headed columns of numbers beside them.
+        let mut cells: Vec<(String, String)> = vec![
+            ("B1".into(), "East".into()),
+            ("C1".into(), "West".into()),
+            ("D1".into(), "North".into()),
+        ];
+        for (i, month) in ["Jan", "Feb", "Mar", "Apr"].iter().enumerate() {
+            let row = i + 2;
+            cells.push((format!("A{row}"), (*month).into()));
+            for (j, col) in ["B", "C", "D"].iter().enumerate() {
+                cells.push((format!("{col}{row}"), (row * 10 + j + 2).to_string()));
+            }
+        }
+        let cells: Vec<(&str, &str)> = cells
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let book = book(&cells);
+        let of = |areas: &str| {
+            let areas: Vec<CellRange> = areas.split(',').map(range).collect();
+            book.chart_from_areas(S, &areas, ChartType::Column)
+                .map(|chart| series(&chart))
+        };
+        let cats = Some("Sheet1!$A$2:$A$5");
+        let west = s(Some("Sheet1!$C$1"), cats, "Sheet1!$C$2:$C$5");
+        assert_eq!(of("A1:A5,C1:C5"), Some(vec![west.clone()]));
+        assert_eq!(of("C1:C5,A1:A5"), Some(vec![west.clone()]), "in any order");
+        assert_eq!(
+            of("A1:D1,A3:D3"),
+            Some(vec![s(
+                Some("Sheet1!$A$3"),
+                Some("Sheet1!$B$1:$D$1"),
+                "Sheet1!$B$3:$D$3"
+            )])
+        );
+        assert_eq!(
+            of("B1:B5,D1:D5"),
+            Some(vec![
+                s(Some("Sheet1!$B$1"), None, "Sheet1!$B$2:$B$5"),
+                s(Some("Sheet1!$D$1"), None, "Sheet1!$D$2:$D$5"),
+            ])
+        );
+        assert_eq!(
+            of("A1:A5,C1:D5"),
+            Some(vec![
+                west.clone(),
+                s(Some("Sheet1!$D$1"), cats, "Sheet1!$D$2:$D$5"),
+            ])
+        );
+        assert_eq!(
+            of("B2:B5,D2:D5"),
+            Some(vec![
+                s(None, None, "Sheet1!$B$2:$B$5"),
+                s(None, None, "Sheet1!$D$2:$D$5"),
+            ])
+        );
+        assert_eq!(
+            of("A1:A5,D1:D5,B1:B5"),
+            Some(vec![
+                s(Some("Sheet1!$B$1"), cats, "Sheet1!$B$2:$B$5"),
+                s(Some("Sheet1!$D$1"), cats, "Sheet1!$D$2:$D$5"),
+            ])
+        );
+        assert_eq!(
+            of("A2:A5,C2:C5"),
+            Some(vec![s(None, cats, "Sheet1!$C$2:$C$5")])
+        );
+        // Excel reads cells that are apart into one series here, and
+        // charts areas that make no block in ways of its own; zcel
+        // makes no chart of either.
+        assert_eq!(of("A1:A3,C1:C3,A5:A5,C5:C5"), None);
+        assert_eq!(of("A1:B2,D4:D5"), None);
+        assert_eq!(of("A1:A5,C2:C5"), None);
+        assert_eq!(of("B2:B5,B2:B5"), None);
     }
 
     #[test]
