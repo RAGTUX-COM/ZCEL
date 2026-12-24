@@ -368,6 +368,9 @@ impl GridState {
         if target == s || target.start != s.start && target.end != s.end {
             return;
         }
+        if self.over_group(|s| s.fill_to_with(target, series)) {
+            return;
+        }
         if self.fill_meets_merges(s, target) {
             return;
         }

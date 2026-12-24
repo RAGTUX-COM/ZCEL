@@ -482,6 +482,9 @@ impl Workbook {
     ) {
         cx.stop_propagation();
         self.update(cx, |s| s.select_drawing(Some(id)));
+        if self.state.is_grouped() {
+            return;
+        }
         if let Some((_, slicer)) = self.state.selected_slicer() {
             let items = self.slicer_menu(&slicer);
             self.open_menu(items, position, cx);

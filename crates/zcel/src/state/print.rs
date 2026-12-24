@@ -13,10 +13,16 @@ impl GridState {
         self.book.page_setup(self.sheet)
     }
 
-    /// Changes how the sheet shown prints.
+    /// Changes how the sheet shown prints. What is changed goes to every
+    /// sheet grouped with it, as in Excel, and the rest of theirs stays.
     pub fn set_page_setup(&mut self, setup: PageSetup) {
         if !self.commit() || &setup == self.page_setup() || self.refuse_final() {
             return;
+        }
+        for sheet in self.group_others() {
+            let mut theirs = self.book.page_setup(sheet).clone();
+            theirs.take_changes(self.page_setup(), &setup);
+            self.book.set_page_setup(sheet, theirs);
         }
         self.book.set_page_setup(self.sheet, setup);
         self.revision += 1;
