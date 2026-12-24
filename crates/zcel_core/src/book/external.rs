@@ -416,6 +416,20 @@ impl Book {
         path.or_else(|| places.named.get(&folded).copied().flatten())
     }
 
+    /// Whether a formula reads what another program gives (a DDE or OLE
+    /// link of a file), which only the file knows the value of.
+    pub(super) fn reads_program(&self, expr: &Expr) -> bool {
+        let is_program = |book: &str| {
+            let index = self.external_index(book);
+            index.is_some_and(|i| self.links.books[i].path.is_empty())
+        };
+        super::inspect::reads(expr, &|e| match e {
+            Expr::External(e) => is_program(&e.book),
+            Expr::ExternalName(n) => is_program(&n.book),
+            _ => false,
+        })
+    }
+
     /// Adds a link to the workbook at `path`, or finds the one there is.
     pub fn add_external(&mut self, path: &str) -> usize {
         if let Some(index) = self.external_index(path) {

@@ -1455,7 +1455,7 @@ impl Book {
     /// could type: a file's.
     pub fn reads_formula(&self, src: &str) -> bool {
         formula::parse_with(src, &|name| self.worksheet_by_name(name))
-            .is_ok_and(|expr| self.check_tables(&expr).is_ok())
+            .is_ok_and(|expr| self.check_tables(&expr).is_ok() && !self.reads_program(&expr))
     }
 
     /// Every table a formula names must exist, as Excel insists on entry.

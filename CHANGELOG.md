@@ -701,6 +701,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A cell that reads another program (a DDE or OLE link) shows the value the
+  file has for it, and is saved as it was; it showed `#REF!`.
+- A formula with a name that stands for one cell of another workbook is
+  saved as typed; Excel showed it with an `@`.
+- After a link is broken or led to another workbook, what a table's
+  calculated columns, older form controls and linked objects read is saved
+  with the right workbook.
 - A table with a line break in a column's header is saved so that Excel
   opens the file, and its header is read as it is.
 - A PivotTable of dates in January and February 1900 is saved with the

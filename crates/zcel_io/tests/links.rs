@@ -522,3 +522,102 @@ fn what_reads_a_link_follows_its_number() {
     assert_eq!(again.external_books().len(), 1);
     assert_eq!(again.external_books()[0].path, two);
 }
+
+/// Excel's links to other programs are not read, and stay as they are when
+/// a link before them goes: only their numbers in formulas change.
+#[test]
+fn links_to_other_programs_are_kept_byte_for_byte() {
+    use std::io::Write;
+    const DDE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="Quotes" ddeTopic="Live &amp; late"><ddeItems><ddeItem name="Price" advise="1"><values rows="2"><value><val>4.5</val></value><value t="str"><val> x </val></value></values></ddeItem></ddeItems></ddeLink></externalLink>"#;
+    const OLE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><oleLink xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1" progId="Word.Document.12"><oleItems><oleItem name="'" icon="1" preferPic="1"/></oleItems></oleLink></externalLink>"#;
+    const OLE_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="file:///\\\\no-such-computer\\share\\a.docx" TargetMode="External"/></Relationships>"#;
+    let dir = tempfile::tempdir().unwrap();
+    let step = |n: u32| dir.path().join(format!("{n}.xlsx"));
+    with_part(
+        &fixture("links-src.xlsx"),
+        &step(1),
+        "[Content_Types].xml",
+        |xml| {
+            let one = |n: u32| {
+                format!(
+                    r#"<Override PartName="/xl/externalLinks/externalLink{n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/>"#
+                )
+            };
+            xml.replace("</Types>", &format!("{}{}</Types>", one(8), one(9)))
+        },
+    );
+    with_part(&step(1), &step(2), "xl/_rels/workbook.xml.rels", |xml| {
+        let one = |n: u32| {
+            format!(
+                r#"<Relationship Id="rId90{n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="externalLinks/externalLink{n}.xml"/>"#
+            )
+        };
+        xml.replace(
+            "</Relationships>",
+            &format!("{}{}</Relationships>", one(8), one(9)),
+        )
+    });
+    with_part(&step(2), &step(3), "xl/workbook.xml", |xml| {
+        xml.replace(
+            "</externalReferences>",
+            r#"<externalReference r:id="rId908"/><externalReference r:id="rId909"/></externalReferences>"#,
+        )
+    });
+    with_part(&step(3), &step(4), "xl/worksheets/sheet1.xml", |xml| {
+        xml.replace(
+            "</sheetData>",
+            r#"<row r="90"><c r="A90"><f>[3]!Price</f><v>4.5</v></c></row></sheetData>"#,
+        )
+    });
+    let full = step(4);
+    {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&full);
+        let mut zip = zip::ZipWriter::new_append(file.unwrap()).unwrap();
+        for (name, xml) in [
+            ("xl/externalLinks/externalLink8.xml", DDE),
+            ("xl/externalLinks/externalLink9.xml", OLE),
+            ("xl/externalLinks/_rels/externalLink9.xml.rels", OLE_RELS),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let mut book = open(&full);
+    let kept = |path: &Path| {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut found = [false; 3];
+        for i in 0..zip.len() {
+            let mut bytes = Vec::new();
+            let mut entry = zip.by_index(i).unwrap();
+            entry.read_to_end(&mut bytes).unwrap();
+            for (found, part) in found.iter_mut().zip([DDE, OLE, OLE_RELS]) {
+                *found |= bytes == part.as_bytes();
+            }
+        }
+        found
+    };
+    let out = dir.path().join("out.xlsx");
+    save_as(&book, book.first_sheet(), &out, Some(&full)).unwrap();
+    assert_eq!(kept(&out), [true; 3], "saved as it is");
+    let sheet = part(&out, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(
+        sheet.contains("<f>[3]!Price</f><v>4.5</v>"),
+        "with its value: {sheet}"
+    );
+
+    book.remove_name("FarAway", None);
+    let edits = book.break_link(0);
+    book.apply_inputs(&edits.cells);
+    save_as(&book, book.first_sheet(), &out, Some(&full)).unwrap();
+    assert_eq!(kept(&out), [true; 3], "saved with a link gone");
+    let sheet = part(&out, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(sheet.contains("<f>[2]!Price</f><v>4.5</v>"), "{sheet}");
+}
