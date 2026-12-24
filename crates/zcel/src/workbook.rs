@@ -4554,7 +4554,11 @@ pub fn refresh_menus(cx: &mut App) {
 
 /// The application menu bar, with the recent files as they are now.
 pub fn menus() -> Vec<gpui::Menu> {
-    let recent = recent::recent_files();
+    menus_with(&recent::recent_files())
+}
+
+/// The menu bar with these files under Open Recent.
+fn menus_with(recent: &[std::path::PathBuf]) -> Vec<gpui::Menu> {
     vec![
         Menu {
             disabled: false,
@@ -4567,7 +4571,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             items: vec![
                 MenuItem::action("New", NewWindow),
                 MenuItem::action("Open…", Open),
-                recent::menu(&recent),
+                recent::menu(recent),
                 MenuItem::separator(),
                 MenuItem::action("Close", CloseWindow),
                 MenuItem::action("Save", Save),

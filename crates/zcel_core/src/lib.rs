@@ -57,7 +57,7 @@ pub use book::{
 };
 pub use book::{
     DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
-    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
+    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource, SlicerTies,
 };
 pub use book::{
     DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,

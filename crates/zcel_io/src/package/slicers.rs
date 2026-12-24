@@ -86,7 +86,7 @@ struct FileCache {
 
 /// An `i` of a cache: the value's place among those the pivot cache lists,
 /// whether it is selected, and whether it has no data (`nd`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct FileItem {
     x: usize,
     selected: bool,
@@ -420,7 +420,7 @@ pub(super) fn renamed(element: &str, xml: &str, name: &str) -> String {
             && let Some(mut tag) = Tag::parse(&out[start..end])
             && tag.get("name").as_deref() == Some(&*was)
         {
-            tag.set("name", escape(name));
+            tag.set("name", super::drawings::attribute(name));
             let mut new = tag.to_xml("");
             // An element with children (a link) is opened, not closed.
             if !out[start..end].ends_with("/>") {
@@ -629,7 +629,7 @@ pub(crate) fn read(
             .filter_map(|d| Some((d.id, shown_in(&d.source.as_ref()?.0)?)))
             .collect();
         for (id, name) in shown {
-            let Some(slicer) = looks.remove(&name) else {
+            let Some(slicer) = looks.get(&name).cloned() else {
                 continue;
             };
             let cache = caches
@@ -637,9 +637,12 @@ pub(crate) fn read(
                 .find(|c| c.name == slicer.cache && c.source != SlicerSource::Unknown);
             if let Some(cache) = cache {
                 cache.bare = false;
+                looks.remove(&name);
                 book.set_drawing_kind(sheet, id, DrawingKind::Slicer(Arc::new(slicer)));
             }
         }
+        // Those of a data model and those in groups.
+        book.keep_slicer_names(looks.into_keys());
     }
     // Excel gives each cache a name in the workbook, which it shows nobody
     // and which stands for nothing; the writer gives them again.
@@ -985,11 +988,33 @@ pub(super) fn cache_number<'c>(
     }
     let ids: HashSet<u32> = all.filter_map(|p| pivot_cache_id(&out.read(p)?)).collect();
     let id = (1..).find(|id| !ids.contains(id))?;
-    let ext = format!(
-        r#"<ext uri="{PIVOT_CACHE_EXT}" xmlns:x14="{X14_NS}"><x14:pivotCacheDefinition pivotCacheId="{id}"/></ext>"#
-    );
-    out.write(part, with_ext(&definition, &ext));
+    out.write(part, with_cache_id(&definition, id));
     Some(id)
+}
+
+/// A pivot cache's definition with `id` for the slicers and timelines of
+/// its tables. Excel writes the extension the id is in without one while a
+/// table has neither, and opens no file with that extension twice.
+fn with_cache_id(definition: &str, id: u32) -> String {
+    let has = Doc::parse(definition).and_then(|doc| {
+        let list = &doc.child("extLst")?.xml;
+        let ext = children(list).into_iter().find(|c| {
+            Tag::parse(&c.xml).is_some_and(|t| t.get("uri").as_deref() == Some(PIVOT_CACHE_EXT))
+        })?;
+        let (outer, inner) = split_element(&ext.xml)?;
+        let (mut tag, rest) = split_element(inner.trim())?;
+        tag.set("pivotCacheId", id.to_string());
+        Some((ext.xml.clone(), outer.to_xml(&tag.to_xml(rest))))
+    });
+    match has {
+        Some((old, new)) => definition.replacen(&old, &new, 1),
+        None => with_ext(
+            definition,
+            &format!(
+                r#"<ext uri="{PIVOT_CACHE_EXT}" xmlns:x14="{X14_NS}"><x14:pivotCacheDefinition pivotCacheId="{id}"/></ext>"#
+            ),
+        ),
+    }
 }
 
 /// The part of the pivot cache slicers and timelines know by `id`.
@@ -1075,19 +1100,24 @@ fn file_cache(
     now.pivot_cache = Some(id);
     let values = listed_values(&definition, &cache.field).unwrap_or_default();
     let items = book.every_slicer_item(&cache.name, &[]);
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    for (at, value) in values.iter().enumerate() {
+        places.entry(value).or_insert(at);
+    }
     now.items = items
         .iter()
         .filter_map(|i| {
             Some(FileItem {
-                x: values.iter().position(|v| *v == i.item)?,
+                x: *places.get(i.item.as_str())?,
                 selected: i.selected,
                 no_data: !i.has_data,
             })
         })
         .collect();
     // Values listed that no table shows any more.
+    let listed: HashSet<usize> = now.items.iter().map(|i| i.x).collect();
     for x in 0..values.len() {
-        if !now.items.iter().any(|i| i.x == x) {
+        if !listed.contains(&x) {
             now.items.push(FileItem {
                 x,
                 selected: true,
@@ -1100,7 +1130,8 @@ fn file_cache(
     if let Some(was) = was
         && was.settings() == now.settings()
         && was.items.len() == now.items.len()
-        && now.items.iter().all(|i| was.items.contains(i))
+        && let was_items = was.items.iter().collect::<HashSet<_>>()
+        && now.items.iter().all(|i| was_items.contains(i))
     {
         now.items.clone_from(&was.items);
     }

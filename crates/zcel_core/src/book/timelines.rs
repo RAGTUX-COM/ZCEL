@@ -27,6 +27,12 @@ use crate::format::{DateTime, date_serial, serial_to_datetime};
 
 /// The size of a new timeline in EMU.
 pub const TIMELINE_SIZE: (i64, i64) = (3_336_425, 1_371_600);
+/// The last day there is, December 31, 9999.
+const LAST_DAY: f64 = 2_958_465.;
+
+/// The last day a timeline's bounds can end on, 31 December 9998: Excel
+/// does not open a file with a later one.
+const LAST_END: f64 = 2_958_100.;
 /// The style timelines have that name none.
 pub const DEFAULT_TIMELINE_STYLE: &str = "TimeSlicerStyleLight1";
 
@@ -46,7 +52,7 @@ const MONTHS: [&str; 12] = [
 
 /// The date a day is, those outside the years dates have taken in.
 fn date(day: f64) -> DateTime {
-    serial_to_datetime(day.floor().clamp(1., 2_958_465.)).unwrap_or_default()
+    serial_to_datetime(day.floor().clamp(1., LAST_DAY)).unwrap_or_default()
 }
 
 fn month_name(d: &DateTime) -> &'static str {
@@ -401,10 +407,33 @@ impl Book {
         let fields = self.pivots.get(index).map_or(0, |p| p.fields.len());
         (0..fields)
             .filter(|f| {
-                self.pivots[index].fields[*f].formula.is_none()
-                    && self.pivot_field_kind(index, *f) == FieldKind::Dates
+                self.pivots[index].fields[*f].formula.is_none() && self.takes_timeline(index, *f)
             })
             .collect()
+    }
+
+    /// Whether the values of field `field` of PivotTable `index` are what a
+    /// timeline can be of: dates alone, and none after the year 9997, of
+    /// which Excel makes none.
+    fn takes_timeline(&self, index: usize, field: usize) -> bool {
+        self.pivot_field_kind(index, field) == FieldKind::Dates
+            && self
+                .field_days(index, field)
+                .is_none_or(|(_, last)| TimelineLevel::Years.next(last) <= LAST_END)
+    }
+
+    /// The first and the last date of field `field` of PivotTable `index`.
+    fn field_days(&self, index: usize, field: usize) -> Option<(f64, f64)> {
+        let system = self.date_system();
+        let days = self.pivot_field_cells(index, field).into_iter();
+        let days = days.filter_map(|c| match c {
+            Some(CellValue::Number(n)) => Some(system.to_1900(*n)),
+            _ => None,
+        });
+        days.fold(None, |met: Option<(f64, f64)>, day| {
+            let (low, high) = met.unwrap_or((day, day));
+            Some((low.min(day), high.max(day)))
+        })
     }
 
     /// Makes a timeline of field `field` of PivotTable `index` and puts it
@@ -472,27 +501,28 @@ impl Book {
         let of = self.timeline_cache(cache)?;
         let mut held = of.clone();
         (held.kept, held.bounds) = (self.timeline_test(of), self.timeline_bounds(of));
-        let pivots = self.timeline_pivots(cache).into_iter();
         Some(TimelineTies {
             cache: held,
-            pivots: pivots
-                .map(|i| (self.pivots[i].sheet, self.pivots[i].name.clone()))
-                .collect(),
+            pivots: self.places_of(&self.timeline_pivots(cache)),
+        })
+    }
+
+    /// Whether the cache a copied timeline was of is still there.
+    fn has_timeline_cache_of(&self, ties: &TimelineTies) -> bool {
+        self.timeline_cache(&ties.cache.name).is_some_and(|c| {
+            let now = self.timeline_pivots(&c.name);
+            c.field.eq_ignore_ascii_case(&ties.cache.field)
+                && self.same_data(&now, &self.pivots_at(&ties.pivots))
         })
     }
 
     /// The PivotTables pasting a timeline of `ties` connects again: those it
     /// had, when it was cut and no other timeline of its cache is left.
     pub fn tied_pivots(&self, ties: &TimelineTies) -> Vec<usize> {
-        if self.timeline_cache(&ties.cache.name).is_some() {
-            return Vec::new();
+        match self.has_timeline_cache_of(ties) {
+            true => Vec::new(),
+            false => self.pivots_at(&ties.pivots),
         }
-        let of = |(sheet, name): &(SheetId, String)| {
-            let mut all = self.pivots.iter();
-            let found = all.position(|p| p.sheet == *sheet && p.name == *name)?;
-            self.contains_sheet(*sheet).then_some(found)
-        };
-        ties.pivots.iter().filter_map(of).collect()
     }
 
     /// Puts a copied or cut timeline of this book on `sheet`. As in Excel a
@@ -513,10 +543,26 @@ impl Book {
         timeline.file_name = None;
         let name = timeline.name.clone();
         let again = self.tied_pivots(ties);
-        if self.timeline_cache(&ties.cache.name).is_none() {
-            self.timeline_caches.push(ties.cache.clone());
-            for index in &again {
-                self.connect_timeline(&ties.cache.name, *index, true);
+        if !self.has_timeline_cache_of(ties) {
+            let mut cache = ties.cache.clone();
+            let had = self.timeline_caches.iter().find(|c| {
+                let shared = |i: &usize| self.pivots[*i].timelines.contains(&c.name);
+                c.field == cache.field && !again.is_empty() && again.iter().all(shared)
+            });
+            if let Some(had) = had {
+                timeline.cache.clone_from(&had.name);
+            } else {
+                if self.is_cache_name_taken(&cache.name) {
+                    (cache.name, cache.part) =
+                        (self.fresh_cache_name("NativeTimeline_", &cache.field), None);
+                }
+                cache.bare = false;
+                timeline.cache.clone_from(&cache.name);
+                let name = cache.name.clone();
+                self.timeline_caches.push(cache);
+                for index in &again {
+                    self.connect_timeline(&name, *index, true);
+                }
             }
         }
         // Its element in the file names the one it is a copy of.
@@ -553,7 +599,7 @@ impl Book {
                     || (self.contains_sheet(p.sheet)
                         && timeline
                             .place(p)
-                            .is_some_and(|f| self.pivot_field_kind(*i, f) == FieldKind::Dates)
+                            .is_some_and(|f| self.takes_timeline(*i, f))
                         && like(i))
             })
             .collect()
@@ -639,23 +685,19 @@ impl Book {
         let index = self.timeline_pivots(&cache.name).into_iter().next();
         let found = index.and_then(|index| {
             let field = cache.place(&self.pivots[index])?;
-            let system = self.date_system();
-            let days = self.pivot_field_cells(index, field).into_iter();
-            let days = days.filter_map(|c| match c {
-                Some(CellValue::Number(n)) => Some(system.to_1900(*n)),
-                _ => None,
-            });
-            days.fold(None, |met: Option<(f64, f64)>, day| {
-                let (low, high) = met.unwrap_or((day, day));
-                Some((low.min(day), high.max(day)))
-            })
+            self.field_days(index, field)
         });
         match found {
             Some((low, high)) => {
                 let years = TimelineLevel::Years;
-                Some((years.start(low), years.next(high)))
+                Some((years.start(low), years.next(high).min(LAST_END)))
             }
-            None => cache.bounds,
+            // A file can say anything.
+            None => {
+                let (start, end) = cache.bounds?;
+                let (start, end) = (start.clamp(0., LAST_END), end.clamp(0., LAST_END));
+                (start < end).then_some((start, end))
+            }
         }
     }
 
@@ -813,7 +855,8 @@ impl Book {
 
     /// Takes away the timelines of PivotTable `index`, just refreshed,
     /// whose field no longer holds dates alone, with their filters, as
-    /// Excel does. Returns the PivotTables to work out again.
+    /// Excel does, or has one after the year 9997, where Excel refuses to
+    /// refresh the table. Returns the PivotTables to work out again.
     pub fn drop_timelines_without_dates(&mut self, index: usize) -> Vec<usize> {
         let Some(pivot) = self.pivots.get(index) else {
             return Vec::new();
@@ -825,7 +868,7 @@ impl Book {
             .filter(|c| {
                 self.pivot_source(pivot).is_some()
                     && c.place(pivot)
-                        .is_some_and(|f| self.pivot_field_kind(index, f) != FieldKind::Dates)
+                        .is_some_and(|f| !self.takes_timeline(index, f))
             })
             .cloned()
             .collect();

@@ -79,11 +79,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
-- **Data-loss risk: converting `.ods` to `.xlsx`.** This format is read
-  as cells, formulas, merges, defined names and sheet visibility only.
-  Formatting, column widths, charts, pictures, comments and everything
-  else in the original file are not read, so the `.xlsx` you save does not
-  contain them. The same goes for an `.xls` file older than Excel 97.
+- **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
+  read much like the `.xlsx` Excel saves of it, except for these, which the
+  `.xlsx` you save does not contain: shapes, text boxes and form controls,
+  PivotTables and what-if tables (their cells stay, as plain values), links
+  to other files (the last values stay), macros, tracked changes and the
+  passwords of protected sheets, which are then protected without one. The
+  message shown on opening names those the file has. Cells past Excel's
+  last row or column are left out, and of cells that a file only repeats,
+  those past about three million. An `.ods` file with a password to open
+  is refused.
+- **Data-loss risk: converting old `.xls` files.** An `.xls` file older
+  than Excel 97 is read as cells, formulas, merges, defined names and
+  sheet visibility only.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
@@ -1464,9 +1472,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Embedded objects** (Insert > Object) show the picture their program
   left and are kept in the file, but cannot be opened, made or copied.
 - **Copying drawings.** Charts, shapes and pictures are copied within and
-  between workbooks open in the same zcel, and timelines within their
-  workbook; form controls and slicers are not copied. Another application is given an image, not a
-  drawing it can edit, and what Excel puts on the clipboard comes into
+  between workbooks open in the same zcel, and slicers and timelines
+  within their workbook; form controls are not copied. Another
+  application is given an image, not a drawing it can edit, and what Excel puts on the clipboard comes into
   zcel as an image too. A chart pasted in another workbook holds the
   values it showed, where Excel links it to the first workbook, and is
   written afresh (dropping formatting zcel does not model); a shape linked
@@ -1531,20 +1539,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   pivot table is refused.
 - Timelines: those of PivotTables are drawn, filter and are saved; those
   of a data model are kept as such slicers are. The items a slicer dims
-  follow a timeline at once, where Excel waits for the next refresh. In a
-  timeline Enter, the arrows (with Shift for a run), Tab and Alt+C work;
-  Excel's own keys there are not known. A timeline style of the
+  follow a timeline at once, where Excel waits for the next refresh. The
+  keys in a timeline are Excel's but for Shift with an arrow, which
+  chooses a run, and Enter on the time level, which opens its menu. Dates
+  after the year 9997 among a timeline's, where Excel refuses to refresh
+  the PivotTable, take the timeline away. A timeline style of the
   workbook's own is kept, and drawn as Timeline Style Light 1. Where a
   timeline is scrolled to is each window's and is not saved. Timelines are
   not copied with their sheet, whose PivotTables are not either. Pasted in
   another workbook a timeline is a picture, where Excel puts one there
-  that filters nothing. Size and Properties has no pane.
+  that filters nothing. Size and Properties has no pane. With the cursor
+  in no table or PivotTable, Insert Timeline and Insert Slicer ask for one,
+  where Excel lists the connections and the data model.
 - Slicers: those of tables and PivotTables are drawn, filter and are
   saved. Those of a data model (an OLAP source) are kept in the file and
   shown as a frame with their name, and opening the file says so. A slicer style of
   the workbook's own is kept, and drawn as Slicer Style Light 1. Slicers
-  are not copied, by themselves or with their sheet, where Excel copies
-  both. A slicer whose table has no filter buttons turns them on when it
+  are not copied with their sheet, where Excel copies them. One is not
+  pasted in another workbook, which does not have what it filters. A
+  slicer or timeline on a sheet
+  that runs from right to left is mirrored on screen, and not on paper or
+  in the image another application is given. A slicer whose table has no filter buttons turns them on when it
   is clicked; Excel filters without them. Position and layout, and the
   lock against moving, have no dialog: a locked slicer read from a file
   stays put. A slicer that filters no PivotTable any more keeps its items

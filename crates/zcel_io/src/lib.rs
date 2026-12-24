@@ -695,65 +695,6 @@ pub fn write_delimited(book: &Book, sheet: SheetId, delimiter: char) -> String {
     text
 }
 
-/// A formula as an OpenDocument file writes it (`of:=[.B1]*2`,
-/// `[Sheet2.A1:.B3]`, arguments split by `;`) in Excel's form.
-pub(crate) fn odf_formula(text: &str) -> String {
-    let src = text
-        .strip_prefix("of:")
-        .or_else(|| text.strip_prefix("oooc:"))
-        .unwrap_or(text);
-    let src = src.strip_prefix('=').unwrap_or(src);
-    let mut out = String::with_capacity(src.len());
-    let mut chars = src.chars().peekable();
-    let mut in_string = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => {
-                in_string = !in_string;
-                out.push(c);
-            }
-            _ if in_string => out.push(c),
-            ';' => out.push(','),
-            '[' => {
-                let mut inner = String::new();
-                for c in chars.by_ref() {
-                    if c == ']' {
-                        break;
-                    }
-                    inner.push(c);
-                }
-                out.push_str(&odf_reference(&inner));
-            }
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-/// `Sheet.A1:.B3` or `.A1` as `Sheet!A1:B3` or `A1`.
-fn odf_reference(inner: &str) -> String {
-    let mut sheet: Option<String> = None;
-    let mut cells = Vec::new();
-    for part in inner.split(':') {
-        let (s, cell) = match part.rsplit_once('.') {
-            Some((s, cell)) => (s.trim_start_matches('$'), cell),
-            None => ("", part),
-        };
-        if !s.is_empty() {
-            sheet = Some(s.to_owned());
-        }
-        cells.push(cell.to_owned());
-    }
-    let range = cells.join(":");
-    match sheet {
-        Some(s) => format!(
-            "{}!{range}",
-            formula::quote_sheet_name(&s.replace('\'', ""))
-        ),
-        None => range,
-    }
-}
-
 /// Creates a sheet for each of `names` in a new book, so formulas can
 /// refer to any of them; a name the book refuses gets one of its own,
 /// which the report mentions.
@@ -859,12 +800,9 @@ fn define_names(
 }
 
 /// A formula's text as zcel writes it, from the text in a file:
-/// OpenDocument's form translated, the function prefixes taken off and
-/// other workbooks named rather than numbered.
+/// the function prefixes taken off and other workbooks named rather than
+/// numbered.
 fn formula_source(text: &str, book_name: &dyn Fn(&str) -> Option<String>) -> String {
-    if text.starts_with("of:") || text.starts_with("oooc:") {
-        return odf_formula(text);
-    }
     let src = arrays::from_file(text);
     // Only a reference in brackets can name another book.
     if src.contains('[') {
@@ -1587,13 +1525,11 @@ fn names_user_function(src: &str) -> bool {
 /// the format.
 type OtherFile = std::io::Cursor<std::sync::Arc<[u8]>>;
 
-/// Reads a spreadsheet zcel only reads (.xls, .xlsb, .ods) through
-/// calamine, as cells, formulas and names only: the package readers for
+/// Reads a spreadsheet that none of zcel's own readers took, an .xls file
+/// from before Excel 97, through calamine, as cells, formulas and names only: the package readers for
 /// layout and the rest do not apply.
 fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
     let file = OtherFile::new(bytes.into());
-    // .xlsb and .ods files are zip packages too; one past the limits is
-    // refused before calamine inflates it.
     let none = || Error::Corrupt("it holds no workbook".into());
     if file.get_ref().starts_with(&encryption::COMPOUND_FILE) {
         // One from before Excel 97, whose workbook had another name from
@@ -1610,10 +1546,7 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
         if zip.by_name(package::WORKBOOK).is_ok() {
             return read_package(file.get_ref().to_vec(), None);
         }
-        // Only an .ods file is left for calamine.
-        if zip.by_name("content.xml").is_err() {
-            return Err(none());
-        }
+        return Err(none());
     }
     let mut report = LoadReport::new();
     let mut workbook = calamine::open_workbook_auto_from_rs(file)?;

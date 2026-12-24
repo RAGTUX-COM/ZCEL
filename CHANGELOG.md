@@ -214,7 +214,9 @@ ordinary code changes meet the optimised build before a tag.
   its caption, Report Connections (one timeline for several PivotTables),
   Excel's twelve styles, its size and which of its parts are shown. A
   copy filters with the first, and one cut and pasted on another sheet
-  goes on filtering its PivotTables.
+  goes on filtering its PivotTables. Tab takes the keyboard into it as in
+  Excel: the arrows, Home, End, Page Up and Page Down go from period to
+  period, and Enter or Space chooses one.
   Timelines in Excel's files are drawn and work, and those made or changed
   in zcel are timelines in Excel.
 - Slicers. Insert > Slicer, Insert Slicer on Table Design and on
@@ -223,7 +225,9 @@ ordinary code changes meet the optimised build before a tag.
   adds or takes one, Shift+click and a drag choose a run, and the header
   has Multi-Select (Alt+S) and Clear Filter (Alt+C); items the other
   filters leave no data for are dimmed and come last. A slicer is moved
-  and sized as a picture is, and Enter takes the keyboard into it. The
+  and sized as a picture is, and Tab takes the keyboard into it. A copy
+  of one filters with the first, and one cut and pasted goes on filtering
+  what it filtered. On a sheet from right to left it is mirrored. The
   Slicer tab has its caption, Slicer Settings (its name, the order of
   its items, those with no data), Report Connections (one slicer for
   several PivotTables), Excel's fourteen styles, the columns and size of
@@ -247,6 +251,13 @@ ordinary code changes meet the optimised build before a tag.
   Those with a password to open, or a protected structure, open too.
   Charts, pictures, shapes, tables, PivotTables and macros are still left
   out, which the message on opening says.
+- `.ods` workbooks (OpenDocument, as LibreOffice and Excel save them) are
+  read with their formats and styles, widths and heights, notes,
+  hyperlinks, conditional formats, validation, filters, protection, frozen
+  panes, print settings, document properties, pictures and charts, where
+  only their cells, formulas, names and merges were. Saving one as `.xlsx`
+  keeps them. Shapes, form controls, PivotTables, macros and links to
+  other files are still left out, which the message on opening says.
 - Page Layout > Themes, Colors and Fonts are galleries: each theme as a
   picture in its colours and heading font, each colour set as a row of
   its swatches, each pair of fonts in the fonts themselves, with the
@@ -684,6 +695,9 @@ ordinary code changes meet the optimised build before a tag.
   billions of empty rows, thousands of sheets, notes or links to other
   workbooks that share one content, and fonts or number formats repeated
   for each use. Work and memory now go by the size of the file.
+- An `.ods` file of a kilobyte that repeats one cell over millions of
+  others took minutes to open, or was refused as of an unknown format. It
+  is now read up to a limit, which the message on opening says.
 - In every Excel format, an array formula over a whole sheet, or thousands
   of sheets that share one content, could use all the memory there is;
   the first is now kept as the file has it, the second refused. Workbooks
@@ -706,6 +720,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A table with a line break in a column's header is saved so that Excel
+  opens the file, and its header is read as it is.
+- A PivotTable of dates in January and February 1900 is saved with the
+  days Excel has there, and one of dates out of range no longer stops
+  zcel.
 - Insert Chart, Text Box, Shapes and Protect Sheet are refused while
   sheets are grouped from wherever they are given; from a shortcut or a
   second place in the ribbon they ran on the sheet shown.

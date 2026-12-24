@@ -5954,13 +5954,29 @@ found") come back from zcel's save with nothing dropped, and
   `binary/xls.rs` too would end that and calamine's part in `.xls`: the
   records are nearly the same, with text of one byte a character in the
   file's code page, no shared strings, and narrower references.
-- **L** `.ods`. Still read through calamine, as cells, formulas, merges
-  and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
-  Found 2026-12-24: a file of a kilobyte whose one cell is repeated over
-  32 million takes minutes to open (in a debug build), and one with a value in A1 and
-  another in XFD1048576 is refused as of an unknown format, since
-  calamine keeps every cell between them. A reader of zcel's own is to
-  keep repeats as runs and bound what they come to.
+- **L** ~~`.ods`.~~ Done 2026-12-24: `binary/ods.rs` and `binary/ods/`
+  turn an OpenDocument spreadsheet into the `.xlsx` package that says the
+  same, as the readers of the two formats above do: values, formulas and
+  names out of OpenFormula, array formulas, merges, widths, heights and
+  hidden rows, columns and sheets, styles and number formats, conditional
+  formats, validation, filters and database ranges, notes, links,
+  protection, views, page settings, properties, pictures and charts.
+  Tests: `twins.rs` finds four workbooks Excel saved as `.ods` alike to
+  what Excel makes of them when it opens them again; `ods.rs` reads
+  LibreOffice's files of the same four, files made for one thing each and
+  files made to do harm. Decided: where a file is LibreOffice's and Excel
+  does less with it than Excel could, zcel does more (names of several
+  areas, titles to print, functions Excel knows by another name, frozen
+  panes and the active sheet from `settings.xml`). Excel calls a file that
+  goes past its grid damaged; zcel clips it and says so. What is only
+  repeated is kept as runs and written out up to about three million cells
+  (`MAX_REPEATED`), where Excel fills all 32 million of a test file in
+  six seconds; past that zcel says that cells were left out. Left: links
+  to other files (the values stay), shapes, text boxes and form controls,
+  PivotTables, tracked changes, what-if tables
+  (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
+  protection, files with a password to open; saving as `.ods` is an item
+  of 0.4-K.
 
 ### 0.4-C. Everyday editing
 
@@ -7261,8 +7277,28 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   buttons turns them on. Left: the workbook's own slicer styles, which
   are kept and drawn as the first built-in one; New Slicer Style; the
   Format Slicer pane (position, layout, locking); slicers of a data
-  model, kept and not drawn; copying a slicer, by itself or with its
-  sheet.
+  model, kept and not drawn; copying a slicer with its sheet.
+  Reviewed with timelines, by another engineer, the same day. What was
+  asked of Excel (COM, and keys posted to its own window) and changed:
+  slicers are copied, cut, pasted and duplicated, a copy being one more
+  slicer of the same cache named "Region 1", names shared with timelines
+  and with the slicers of a data model kept in the file; the name in the
+  Selection pane is the slicer's own, and one taken is refused; Tab goes
+  into a slicer, to its buttons, its first item and the next drawing, and
+  Home, End and the page keys work there, while Enter, which went in, does
+  nothing; Escape goes to the cells; a sheet from right to left mirrors
+  it; deleting its sheet takes away the filter of a field in no area; a
+  PivotTable no longer keeps the name of a cache that is gone; caches are
+  named as Excel names them, for any header; look-ups no longer grow with
+  the square of the items; and the first slicer or timeline of a
+  PivotTable made in Excel numbers its cache in the extension Excel has
+  there already, where a second one made a file Excel did not open. Excel
+  opened every file `zcel_io/tests/slicers_kept_whole.rs` writes, and the
+  374 fixtures with a table or PivotTable, each saved with a slicer of
+  every one. Left: a new slicer whose
+  PivotTables are all deleted before the first save is not saved, where
+  Excel saves it; printing a sheet from right to left mirrors nothing;
+  slicers grouped with other drawings are kept and not drawn.
 - **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are
@@ -7410,14 +7446,25 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   `zcel_io/tests/timelines.rs` holds it. The layout and the colours were
   measured in Excel's window. Opening a file with a frame zcel keeps and
   does not draw (a slicer of a data model, a diagram) says so again.
-  Decisions: Enter goes into a timeline, Left and Right choose the period
-  beside, Shift grows the run, Alt+C clears and Tab goes round, since
-  Excel's own keys could not be read; the grips at the ends of the run
-  show under the pointer. Copied, cut, pasted and duplicated within its
+  The keys were read later the same day from an Excel that was posted
+  them: Tab goes to Clear Filter, the time level, the periods and the next
+  drawing; on a period the arrows, Home, End, Page Up and Page Down only
+  move and Enter or Space chooses it; elsewhere the arrows move the
+  timeline; Escape goes to the cells. On a sheet from right to left
+  everything in it is mirrored, and the Left key goes on. Decisions: Shift
+  with an arrow grows the run and Enter on the time level opens its menu,
+  zcel's own (no modifier reached that Excel, and Enter showed nothing
+  there); slicers follow a timeline at once, where Excel dims their items
+  at the next refresh, since a filter already in force is what they show;
+  the grips at the ends of the run show under the pointer. Excel makes no
+  timeline of dates after 9997 and opens no file with bounds past 9998, so
+  such dates take the timeline away at a refresh and the bounds are cut
+  off in the file. Copied, cut, pasted and duplicated within its
   workbook as in Excel, which was asked over COM: a copy is one more
   timeline of the same cache with the next number in its name, and one
   cut and pasted is connected and chosen in as before
-  (`state/copy_drawings.rs`, `Book::paste_timeline`). Excel makes
+  (`state/copy_drawings.rs`, `Book::paste_timeline`, and
+  `Book::paste_slicer`). Excel makes
   timelines for PivotTables only. Left: the workbook's own timeline
   styles, drawn as the first built-in one; copying a timeline with its
   sheet, which waits for PivotTables that are copied so, and as itself

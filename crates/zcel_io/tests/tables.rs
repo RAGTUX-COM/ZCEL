@@ -268,3 +268,18 @@ fn file_table_styles_and_theme_are_read() {
         Some(0xFFFFFF)
     );
 }
+
+#[test]
+fn a_header_of_two_lines_is_the_columns_name_in_the_table() {
+    let (mut book, s) = made_in_zcel();
+    apply(&mut book, s, vec![(at("C2"), "Net\nsales".to_owned())]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("lines.xlsx");
+    zcel_io::save(&book, s, &out).unwrap();
+    let xml = &entries(&out)["xl/tables/table1.xml"];
+    // A bare line break in an attribute reads as a space, which is not the
+    // header's text: Excel does not open such a file.
+    assert!(xml.contains(r#"name="Net_x000A_sales""#), "{xml}");
+    let back = zcel_io::load(&out).unwrap().book;
+    assert_eq!(back.tables()[0].columns[1].name, "Net\nsales");
+}
