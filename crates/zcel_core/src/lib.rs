@@ -84,6 +84,7 @@ pub use book::CHART_SHEET_SIZE;
 pub use book::FileResult;
 pub use book::ThemeSnapshot;
 pub use book::marked_decorative;
+pub use book::picture_place;
 pub use book::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
 pub use book::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
@@ -152,6 +153,6 @@ pub use style::{
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,
     ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, ThemeFont, Underline, VAlign,
 };
-pub use theme::{Theme, ThemeColors, ThemeFonts};
+pub use theme::{EffectLooks, Theme, ThemeColors, ThemeEffects, ThemeFonts};
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
-pub use value::{CellError, CellValue, format_general};
+pub use value::{CellError, CellPicture, CellValue, format_general};

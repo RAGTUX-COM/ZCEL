@@ -114,6 +114,17 @@ fn differences(name: &str) -> Vec<String> {
         without_objects(&mut ours);
         without_objects(&mut theirs);
     }
+    if name.ends_with(".xls") {
+        // The theme Excel puts in an .xls file does not say its family.
+        for (part, xml) in &mut ours {
+            if part.starts_with("xl/theme/")
+                && let Some(start) = xml.rfind("<a:extLst>")
+            {
+                let end = xml.rfind("</a:extLst>").unwrap() + "</a:extLst>".len();
+                xml.replace_range(start..end, "");
+            }
+        }
+    }
     if name == "looks.xls" {
         // Two rows as high as their text, which Excel measured again as it
         // made the twin.

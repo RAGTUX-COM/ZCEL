@@ -4,7 +4,7 @@
 //! in Excel, leaves plain text.
 
 use zcel_core::{
-    CellInput, CellValue, Color, FontSize, RunFont, StylePatch, TextBuffer, VertAlign,
+    CellInput, CellValue, Color, FontFamily, FontSize, RunFont, StylePatch, TextBuffer, VertAlign,
 };
 
 use super::{Editor, GridState};
@@ -53,6 +53,34 @@ impl GridState {
             Some(font)
         });
         e.point = None;
+        true
+    }
+
+    /// Insert > Symbol: puts `c` at the caret of the entry, in `family` if
+    /// one is chosen; what is typed next has the font from before. With no
+    /// entry in progress the cell is edited, as Excel does it, with the
+    /// caret at the end of what it holds. A formula has one font, and takes
+    /// the character alone. Says whether it was put in: a locked cell takes
+    /// none.
+    pub fn insert_symbol(&mut self, c: char, family: Option<FontFamily>) -> bool {
+        if self.editor.is_none() {
+            self.begin_edit();
+        }
+        let before = self.entry_font();
+        let Some(e) = &mut self.editor else {
+            return false;
+        };
+        e.buffer.insert(&c.to_string());
+        e.point = None;
+        let end = e.buffer.cursor();
+        if let (Some(family), Some(before)) = (family, before) {
+            e.buffer.select(end - c.len_utf8()..end);
+            self.restyle_entry(|f| f.family = Some(family));
+            if let Some(e) = &mut self.editor {
+                e.buffer.move_to(end, false);
+            }
+            self.restyle_entry(|f| *f = before.clone());
+        }
         true
     }
 
@@ -231,10 +259,12 @@ fn font_patch(from: &RunFont, to: &RunFont, default_size: FontSize) -> StylePatc
 
 #[cfg(test)]
 mod tests {
-    use super::super::GridState;
     use super::super::styling::FontToggle;
     use super::super::tests::state;
-    use zcel_core::{CellRef, Color, FontFamily, FontSize, RichText, RunFont, TextRun, VertAlign};
+    use super::super::{EditKind, GridState};
+    use zcel_core::{
+        Book, CellRef, Color, FontFamily, FontSize, RichText, RunFont, TextRun, VertAlign,
+    };
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -331,6 +361,45 @@ mod tests {
 
     fn pairs(v: &[(&str, bool)]) -> Vec<(String, bool)> {
         v.iter().map(|(t, b)| ((*t).to_owned(), *b)).collect()
+    }
+
+    #[test]
+    fn a_symbol_goes_at_the_caret_in_its_font() {
+        let mut s = GridState::new(Book::new());
+        // As Excel does: the cell is edited, and the symbol goes at its end.
+        s.type_text("abc");
+        assert!(s.commit());
+        s.select(at("A1"), false);
+        let depth = s.undo.len();
+        assert!(s.insert_symbol('\u{20AC}', None));
+        let e = s.editor().unwrap();
+        assert_eq!((e.buffer.text(), e.kind), ("abc\u{20AC}", EditKind::Edit));
+        assert!(!e.buffer.is_rich());
+        let wingdings = FontFamily::named("Wingdings");
+        assert!(s.insert_symbol('\u{FC}', Some(wingdings)));
+        s.type_text("d");
+        assert!(s.commit());
+        assert_eq!(s.undo.len(), depth + 1);
+        let rich = s.book.rich_text(s.sheet, at("A1")).unwrap();
+        let runs: Vec<_> = rich
+            .runs
+            .iter()
+            .map(|r| {
+                let family = r.font.as_ref().and_then(|f| f.family);
+                (r.text.as_str(), family == Some(wingdings))
+            })
+            .collect();
+        assert_eq!(
+            runs,
+            [("abc\u{20AC}", false), ("\u{FC}", true), ("d", false)]
+        );
+        // In a formula, the character alone.
+        s.select(at("B1"), false);
+        s.type_text("=\"");
+        assert!(s.insert_symbol('\u{FC}', Some(wingdings)));
+        s.type_text("\"");
+        assert!(s.commit());
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=\"\u{FC}\""));
     }
 
     #[test]

@@ -1,0 +1,11 @@
+names.z and blocks.txt are made by tools/unicode/names.py from two files of
+the Unicode Character Database, version 17.0.0:
+
+https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt
+(SHA-256 2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c)
+https://www.unicode.org/Public/17.0.0/ucd/Blocks.txt
+(SHA-256 c0edefaf1a19771e830a82735472716af6bf3c3975f6c2a23ffbe2580fbbcb15)
+
+names.z holds the characters' codes and names, compressed; blocks.txt the
+blocks they are in. LICENSE is https://www.unicode.org/license.txt, the
+Unicode License V3, unchanged.

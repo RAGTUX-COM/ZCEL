@@ -694,6 +694,7 @@ impl Book {
                         CellInput::Typed(if *b { "TRUE" } else { "FALSE" }.to_owned())
                     }
                     Some(CellValue::Error(e)) => CellInput::Typed(e.as_str().to_owned()),
+                    Some(CellValue::Picture(p)) => CellInput::Picture(p.clone()),
                 };
                 (sheet, cell, input)
             })

@@ -290,6 +290,7 @@ impl Workbook {
             .point_range()
             .is_some_and(|r| r.contains(anchor) || m.contains(r.start));
 
+        let filled = style.shown_fill().is_some() || style.gradient.is_some();
         let cell = div()
             .absolute()
             .left(px(x))
@@ -298,6 +299,7 @@ impl Workbook {
             .h(px(h))
             .flex()
             .bg(colors::cell_bg())
+            .children(self.background_of(anchor).filter(|_| !filled && !pointed))
             .when_some(style.shown_fill().map(super::styling::color), |d, fill| {
                 d.bg(fill)
             })
@@ -322,7 +324,6 @@ impl Workbook {
             );
         // Its gridlines, one device pixel on its right and bottom edge
         // as for single cells, which a fill covers.
-        let filled = style.shown_fill().is_some() || style.gradient.is_some();
         let gridlines = (!filled && self.state.show_gridlines()).then(|| {
             let line = || div().absolute().bg(colors::grid_line());
             [

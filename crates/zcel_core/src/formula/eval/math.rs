@@ -452,7 +452,7 @@ impl Eval<'_> {
                     Value::Bool(_) => 4.,
                     Value::Error(_) => 16.,
                     Value::Array(_) => 64.,
-                    Value::Lambda(_) => 128.,
+                    Value::Picture(_) | Value::Lambda(_) => 128.,
                 },
             },
             "ERROR.TYPE" => match one() {
@@ -480,7 +480,7 @@ impl Eval<'_> {
                 Value::Bool(b) => f64::from(u8::from(b)),
                 Value::Text(_) | Value::Blank | Value::Array(_) => 0.,
                 Value::Error(e) => return Err(e),
-                Value::Lambda(_) => return Err(CellError::Value),
+                Value::Picture(_) | Value::Lambda(_) => return Err(CellError::Value),
             },
             _ => return Err(CellError::Name),
         }))

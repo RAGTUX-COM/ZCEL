@@ -3,9 +3,10 @@
 //! values.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::criteria::{Glob, glob, glob_match_folded, text_as_number};
-use crate::{CellError, CellValue};
+use crate::{CellError, CellPicture, CellValue};
 
 /// The most texts compared with patterns; past it, text with wildcards
 /// only equals itself.
@@ -21,6 +22,7 @@ pub(crate) struct EqualCounts {
     texts: HashMap<String, u32>,
     bools: [u32; 2],
     errors: HashMap<CellError, u32>,
+    pictures: Vec<(Arc<CellPicture>, u32)>,
     blanks: u32,
     /// How many texts each text with wildcards in it matches.
     patterns: HashMap<String, u32>,
@@ -50,6 +52,16 @@ impl EqualCounts {
             }
             CellValue::Bool(b) => &mut self.bools[usize::from(*b)],
             CellValue::Error(e) => self.errors.entry(*e).or_default(),
+            CellValue::Picture(p) => {
+                let i = match self.pictures.iter().position(|(q, _)| q == p) {
+                    Some(i) => i,
+                    None => {
+                        self.pictures.push((p.clone(), 0));
+                        self.pictures.len() - 1
+                    }
+                };
+                &mut self.pictures[i].1
+            }
         };
         *count = count.saturating_add(1);
     }
@@ -93,6 +105,10 @@ impl EqualCounts {
             }
             CellValue::Bool(b) => self.bools[usize::from(*b)],
             CellValue::Error(e) => of(self.errors.get(e)),
+            CellValue::Picture(p) => {
+                let found = self.pictures.iter().find(|(q, _)| q == p);
+                of(found.map(|(_, count)| count))
+            }
         }
     }
 }

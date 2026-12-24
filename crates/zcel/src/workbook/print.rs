@@ -1733,6 +1733,12 @@ fn print_with_shell(path: &Path) -> std::process::Command {
 /// status bar says happened.
 fn send_to_printer(path: &Path) -> Result<String, String> {
     use std::process::Command;
+    // A test runs every command, Print among them, and paper is not to
+    // come out of the printer of whoever runs the tests: the pages are
+    // written and the rest is taken as done.
+    if cfg!(test) {
+        return Ok("The pages went to the PDF viewer's Print command.".to_owned());
+    }
     let run = |command: &mut Command| -> Result<(), String> {
         let status = command.status().map_err(|e| e.to_string())?;
         if status.success() {

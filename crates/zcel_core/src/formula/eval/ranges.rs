@@ -9,7 +9,7 @@ use super::criteria::{Criterion, Glob, glob, glob_match_folded, glob_prefix, has
 use super::fold::{FoldedText, cmp_text};
 use super::index::{Key, MIN_INDEXED_CELLS, RangeIndex, fewest};
 use super::{Arg, Eval, Result, Value, Watch, compare};
-use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
+use crate::{CellError, CellPicture, CellRange, CellRef, CellValue, SheetId};
 
 /// How a lookup picks its match among the values of a row or column.
 #[derive(Debug, Clone, Copy)]
@@ -41,6 +41,8 @@ enum Item<'a> {
     Number(f64),
     Text(&'a str),
     Bool(bool),
+    /// A picture in a cell, which only the same one finds.
+    Picture(&'a CellPicture),
 }
 
 impl<'a> Item<'a> {
@@ -50,6 +52,7 @@ impl<'a> Item<'a> {
             Self::Number(_) => 0,
             Self::Text(_) => 1,
             Self::Bool(_) => 2,
+            Self::Picture(_) => 3,
         }
     }
 
@@ -58,6 +61,7 @@ impl<'a> Item<'a> {
             CellValue::Number(n) => Some(Self::Number(*n)),
             CellValue::Text(t) => Some(Self::Text(t)),
             CellValue::Bool(b) => Some(Self::Bool(*b)),
+            CellValue::Picture(p) => Some(Self::Picture(p)),
             CellValue::Error(_) => None,
         }
     }
@@ -67,6 +71,7 @@ impl<'a> Item<'a> {
             Value::Number(n) => Some(Self::Number(*n)),
             Value::Text(t) => Some(Self::Text(t)),
             Value::Bool(b) => Some(Self::Bool(*b)),
+            Value::Picture(p) => Some(Self::Picture(p)),
             Value::Blank | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => None,
         }
     }
@@ -79,6 +84,7 @@ enum Needle {
     Text(FoldedText),
     Bool(bool),
     Pattern(Vec<Glob>),
+    Picture(std::sync::Arc<CellPicture>),
 }
 
 impl Needle {
@@ -94,6 +100,7 @@ impl Needle {
                 }
             }
             Value::Bool(b) => Self::Bool(*b),
+            Value::Picture(p) => Self::Picture(p.clone()),
             Value::Blank | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => return None,
         })
     }
@@ -104,7 +111,7 @@ impl Needle {
             Self::Number(n) => Some(Key::Number(*n)),
             Self::Text(t) => Some(Key::Text(t)),
             Self::Bool(b) => Some(Key::Bool(*b)),
-            Self::Pattern(_) => None,
+            Self::Pattern(_) | Self::Picture(_) => None,
         }
     }
 
@@ -116,6 +123,7 @@ impl Needle {
             (Self::Text(t), Item::Text(x)) => t.eq(x),
             (Self::Bool(b), Item::Bool(x)) => x == *b,
             (Self::Pattern(p), Item::Text(x)) => glob_match_folded(p, x),
+            (Self::Picture(p), Item::Picture(x)) => **p == *x,
             _ => false,
         }
     }
@@ -128,7 +136,7 @@ impl Needle {
             (Self::Number(n), Item::Number(x)) => exact(x, *n),
             (Self::Text(t), Item::Text(x)) => t.cmp_text(x),
             (Self::Bool(b), Item::Bool(x)) => x.cmp(b),
-            (Self::Pattern(_), _) => return None,
+            (Self::Pattern(_) | Self::Picture(_), _) => return None,
             (Self::Number(_), _) => v.rank().cmp(&0),
             (Self::Text(_), _) => v.rank().cmp(&1),
             (Self::Bool(_), _) => v.rank().cmp(&2),
@@ -179,6 +187,7 @@ impl Best {
                 self.text.push_str(t);
             }
             Item::Bool(b) => self.bool = b,
+            Item::Picture(_) => {}
         }
     }
 
@@ -191,6 +200,7 @@ impl Best {
             Item::Number(n) => exact(n, self.number),
             Item::Text(t) => cmp_text(t, &self.text),
             Item::Bool(b) => b.cmp(&self.bool),
+            Item::Picture(_) => Ordering::Equal,
         }
     }
 }
@@ -358,7 +368,7 @@ impl Eval<'_> {
             Value::Number(_) => 1,
             Value::Text(_) => 2,
             Value::Bool(_) => 3,
-            Value::Error(_) | Value::Array(_) | Value::Lambda(_) => 4,
+            Value::Error(_) | Value::Picture(_) | Value::Array(_) | Value::Lambda(_) => 4,
         };
         let cmp = |v: &Value| -> Ordering {
             let (rv, rt) = (rank(v), rank(target));
@@ -651,6 +661,7 @@ impl Eval<'_> {
             Value::Blank | Value::Array(_) => Criterion::equal_number(0.),
             Value::Bool(b) => Criterion::equal_bool(b),
             Value::Text(t) => Criterion::parse(&t),
+            Value::Picture(p) => Criterion::equal_picture(p),
             Value::Error(e) => return Err(e),
             Value::Lambda(_) => return Err(CellError::Value),
         })
@@ -868,6 +879,9 @@ impl Eval<'_> {
             }
             CellValue::Error(e) => {
                 error.get_or_insert(*e);
+            }
+            CellValue::Picture(_) => {
+                error.get_or_insert(CellError::Value);
             }
             CellValue::Text(_) | CellValue::Bool(_) => {}
         };

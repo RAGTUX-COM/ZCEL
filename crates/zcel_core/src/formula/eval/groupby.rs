@@ -154,6 +154,7 @@ fn group_hash(v: &Value) -> u64 {
         Value::Text(t) => (2, fold_hash(t)),
         Value::Bool(b) => (3, u64::from(*b)),
         Value::Error(e) => (4, *e as u64),
+        Value::Picture(p) => (6, super::dynamic::picture_hash(p)),
         Value::Array(_) | Value::Lambda(_) => (5, 0),
     };
     bits.rotate_left(3) ^ kind
@@ -168,6 +169,7 @@ fn same_group(a: &Value, b: &Value) -> bool {
         (Value::Text(x), Value::Text(y)) => cmp_text(x, y).is_eq(),
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Error(x), Value::Error(y)) => x == y,
+        (Value::Picture(x), Value::Picture(y)) => x == y,
         (Value::Array(_) | Value::Lambda(_), Value::Array(_) | Value::Lambda(_)) => true,
         _ => false,
     }

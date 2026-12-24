@@ -565,6 +565,7 @@ pub(super) fn value_as_input(value: &CellValue) -> String {
         CellValue::Number(n) => n.to_string(),
         CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
         CellValue::Error(e) => e.to_string(),
+        CellValue::Picture(p) => super::rich::text_input(p.label()),
         CellValue::Text(t) => match CellValue::parse_input(t) {
             Some(CellValue::Text(_)) if !t.starts_with('\'') => t.clone(),
             _ => format!("'{t}"),

@@ -2,12 +2,13 @@
 //! `"app*"`, `"<>"`), and wildcard text matching.
 
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 use super::compare_numbers;
 use super::fold::FoldedText;
 use crate::entry::{Place, number_from_text};
 use crate::format::DateSystem;
-use crate::{CellError, CellValue};
+use crate::{CellError, CellPicture, CellValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
@@ -40,6 +41,7 @@ enum Target {
     Text(FoldedText, Option<Box<[Glob]>>),
     Bool(bool),
     Error(CellError),
+    Picture(Arc<CellPicture>),
     /// An empty criterion: `""` matches blank cells and empty text, while
     /// `"="` (strict) matches only blank cells.
     Empty {
@@ -112,6 +114,14 @@ pub(super) enum Unequal<'a> {
 }
 
 impl Criterion {
+    /// Cells holding this picture.
+    pub fn equal_picture(picture: Arc<CellPicture>) -> Self {
+        Self {
+            op: Op::Eq,
+            target: Target::Picture(picture),
+        }
+    }
+
     /// The test a cell of a list's criteria puts on the column its heading
     /// names. Bare text passes text that begins with it, unless it reads as
     /// a number, a truth value or an error.
@@ -123,6 +133,7 @@ impl Criterion {
                 op: Op::Eq,
                 target: Target::Error(*e),
             },
+            CellValue::Picture(p) => Self::equal_picture(p.clone()),
             CellValue::Text(t) => {
                 let test = Self::parse(t);
                 match test.target {
@@ -221,7 +232,10 @@ impl Criterion {
             Target::Number(n) => Some(Wanted::Number(*n)),
             Target::Text(pattern, None) => Some(Wanted::Text(pattern)),
             Target::Bool(b) => Some(Wanted::Bool(*b)),
-            Target::Text(_, Some(_)) | Target::Error(_) | Target::Empty { .. } => None,
+            Target::Text(_, Some(_))
+            | Target::Error(_)
+            | Target::Picture(_)
+            | Target::Empty { .. } => None,
         }
     }
 
@@ -262,7 +276,7 @@ impl Criterion {
             // Comparisons order text by the pattern as written.
             Target::Text(pattern, _) => Some(Span::Texts(order, pattern)),
             Target::Bool(b) => Some(Span::Bools(order, *b)),
-            Target::Error(_) | Target::Empty { .. } => None,
+            Target::Error(_) | Target::Picture(_) | Target::Empty { .. } => None,
         }
     }
 
@@ -277,7 +291,7 @@ impl Criterion {
             Target::Text(pattern, None) => Some(Unequal::Text(pattern)),
             Target::Text(_, Some(glob)) => Some(Unequal::Pattern(glob)),
             Target::Bool(b) => Some(Unequal::Bool(*b)),
-            Target::Error(_) | Target::Empty { .. } => None,
+            Target::Error(_) | Target::Picture(_) | Target::Empty { .. } => None,
         }
     }
 
@@ -309,6 +323,9 @@ impl Criterion {
             }
             (Target::Bool(b), Some(CellValue::Bool(x))) => Some(x.cmp(b)),
             (Target::Error(e), Some(CellValue::Error(x))) => (x == e).then_some(Ordering::Equal),
+            (Target::Picture(p), Some(CellValue::Picture(x))) => {
+                (x == p).then_some(Ordering::Equal)
+            }
             (Target::Text(pattern, glob), Some(CellValue::Text(t))) => {
                 if matches!(op, Op::Eq | Op::Ne) {
                     let hit = match glob {

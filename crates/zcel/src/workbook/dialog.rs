@@ -2346,6 +2346,10 @@ mod tests {
                 ))],
             ),
             (
+                "Symbol",
+                vec![Act(Box::new(crate::workbook::symbol::InsertSymbol))],
+            ),
+            (
                 "New Formatting Rule",
                 vec![Act(Box::new(conditional::NewRule))],
             ),

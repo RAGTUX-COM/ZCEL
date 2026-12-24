@@ -226,6 +226,8 @@ pub fn same(cached: &CellValue, computed: Option<&CellValue>) -> bool {
         // versions, with the real kind in value metadata (`vm`) that is
         // not read here.
         (CellValue::Error(E::Value), Some(CellValue::Error(E::Spill | E::Calc))) => true,
+        // Nor is a picture, which is one to a reader that knows none.
+        (CellValue::Error(E::Value), Some(CellValue::Picture(_))) => true,
         // An empty string saved for a formula is what a blank shows as.
         (CellValue::Text(s), None) => s.is_empty(),
         (a, Some(b)) => a == b,
