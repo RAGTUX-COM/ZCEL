@@ -288,6 +288,20 @@ impl PivotField {
             .is_none_or(|f| f.test.passes(item, self.item_caption(item), today, system))
     }
 
+    /// Whether the field's date filter lets a record through whose cell
+    /// holds `value`.
+    pub(super) fn date_passes(
+        &self,
+        value: Option<&CellValue>,
+        today: f64,
+        system: DateSystem,
+    ) -> bool {
+        self.label_filter.as_ref().is_none_or(|f| match value {
+            Some(CellValue::Number(n)) => f.test.passes(&n.to_string(), "", today, system),
+            _ => false,
+        })
+    }
+
     /// Whether the field has a filter of its own, or items hidden.
     pub fn is_filtered(&self) -> bool {
         self.label_filter.is_some() || self.value_filter.is_some() || !self.hidden.is_empty()
@@ -679,8 +693,13 @@ impl Book {
         if !by_today {
             return 0.;
         }
+        self.today()
+    }
+
+    /// Today as a 1900 serial, as `TODAY` gives it.
+    pub fn today(&self) -> f64 {
         let today = Expr::Call("TODAY".into(), Box::default());
-        match formula::evaluate(&today, self, pivot.sheet) {
+        match formula::evaluate(&today, self, self.first_sheet()) {
             CellValue::Number(n) => self.date_system().to_1900(n),
             _ => 0.,
         }
