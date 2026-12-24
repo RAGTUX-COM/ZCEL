@@ -133,6 +133,7 @@ pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups
 pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc]  # pivot filters on several items, Show Values As, groups, calculated fields
 pwsh tools/oracle/windows/make-pivot-drill.ps1 [-Like name]  # pivot items collapsed, buttons and headers hidden, and the records of Show Details
 pwsh tools/oracle/windows/make-pivot-filters.ps1 [-Like name]  # pivot fields sorted (AutoSort) and filtered (PivotFilters.Add2)
+pwsh tools/oracle/windows/make-pivot-subtotals.ps1 [-Like name]  # subtotals by functions, new items in a manual filter, page breaks
 pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-formats.xlsx: named styles, rarer formats, gradients, [DBNum], checkboxes
@@ -233,8 +234,11 @@ refreshes each again in zcel and compares every cell.
 there, and **make-pivot-filters** `pivot-sort-*.xlsx` and
 `pivot-filter2-*.xlsx`: the corpus table collapsed, sorted and filtered in
 each way its script lists, which `pivot_layouts_match_excel` refreshes
-again in zcel. `sorting_and_filters_are_written_as_excel_writes_them` takes
-the sorts and filters off, sets them again and compares what is saved.
+again in zcel. `field_settings_are_written_as_excel_writes_them` takes the sorts
+and filters off, sets them again and compares what is saved.
+**make-pivot-subtotals** writes `pivot-subtotal-*.xlsx`,
+`pivot-newitems-*.xlsx` and `pivot-break.xlsx`, what Field Settings does,
+which the same two tests read.
 **make-pivot-hand-groups** writes `pivot-hand-*.xlsx` there: one table of
 sales by city taken through what Group Selection and Ungroup do to the
 labels selected (`Range.Group` and `Range.Ungroup` on a union of label

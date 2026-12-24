@@ -95,7 +95,7 @@ $cases = [ordered] @{
     'subtotal-inner-three'  = { Place $pt @('Region', 'Product', 'Quarter') @(); Total $pt 'Quarter' 2 }
     'subtotal-alone'        = { Place $pt 'Region' 'Quarter'; Total $pt 'Region' 4 }
     'subtotal-three'        = { Place $pt @('Region', 'Product', 'Quarter') @(); Total $pt 'Region' 2, 3; Total $pt 'Product' 4, 5 }
-    'subtotal-values'       = { Place $pt 'Region', 'Product' @(); Second $pt; Total $pt 'Region' 2, 4 }
+    'subtotal-values'       = { Place $pt 'Region', 'Product' @(); Second $pt; Busy { $pt.ShowValuesRow = $false }; Total $pt 'Region' 2, 4 }
     'subtotal-values-down'  = { Place $pt 'Region', 'Product' 'Quarter'; Second $pt; Busy { $pt.DataPivotField.Orientation = 1 }; Total $pt 'Region' 2, 4 }
     'subtotal-values-down-one' = { Place $pt 'Region', 'Product' 'Quarter'; Second $pt; Busy { $pt.DataPivotField.Orientation = 1 }; Total $pt 'Region' 4 }
     'subtotal-values-first' = { Place $pt 'Region', 'Product' @(); Second $pt; Busy { $pt.DataPivotField.Orientation = 1; $pt.DataPivotField.Position = 1 }; Total $pt 'Region' 2, 4 }

@@ -19,7 +19,7 @@ use super::Book;
 use super::filter::{DynamicKind, wildcard_match};
 use super::pivot_groups::FieldGroup;
 use super::pivots::{
-    DataField, PIVOT_FOLDED, PivotDim, PivotField, PivotLine, PivotTable, item_order,
+    DataField, PivotDim, PivotField, PivotLine, PivotTable, is_pivot_item, item_order,
 };
 use crate::formula::{self, Expr};
 use crate::{CellRef, CellValue, DateSystem};
@@ -429,7 +429,7 @@ impl PivotTable {
         };
         let items = dims.into_iter().zip(keys.get(place as usize)?);
         let line = items.filter_map(|(dim, item)| match dim {
-            PivotDim::Field(f) if item != PIVOT_FOLDED => {
+            PivotDim::Field(f) if is_pivot_item(item) => {
                 Some((self.fields.get(f)?.name.clone(), item.clone()))
             }
             _ => None,

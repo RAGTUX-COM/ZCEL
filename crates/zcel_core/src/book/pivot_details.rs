@@ -4,7 +4,7 @@
 //! gave the tables of `tools/oracle/windows/make-pivot-drill.ps1`.
 
 use super::pivot_hand::label_in;
-use super::pivots::{PIVOT_FOLDED, PivotDim, PivotLine, PivotTable};
+use super::pivots::{PivotDim, PivotLine, PivotTable, is_pivot_item};
 use super::rich::text_input;
 use super::{Book, CellInput, TableError};
 use crate::{CellRange, CellRef, CellValue, NumberFormat, SheetId};
@@ -132,7 +132,7 @@ impl Book {
             dims.into_iter()
                 .zip(key)
                 .filter_map(|(dim, item)| match dim {
-                    PivotDim::Field(f) if item != PIVOT_FOLDED => Some((f, item.clone())),
+                    PivotDim::Field(f) if is_pivot_item(item) => Some((f, item.clone())),
                     _ => None,
                 })
                 .collect()
@@ -150,8 +150,11 @@ impl Book {
         if calculated {
             return None;
         }
-        let on = |key: &[String], items: &[(usize, String)]| {
-            key.iter().zip(items).all(|(k, (_, item))| k == item)
+        let on = |fields: &[usize], key: &[String], items: &[(usize, String)]| {
+            items.iter().all(|(field, item)| {
+                let at = fields.iter().position(|f| f == field);
+                at.and_then(|at| key.get(at)) == Some(item)
+            })
         };
         // Sorted by the innermost row field first, then the ones around
         // it, then the column fields the same way; the page's fields
@@ -165,7 +168,7 @@ impl Book {
         let mut found: Vec<(Vec<usize>, u32)> = worked
             .records
             .iter()
-            .filter(|(r, c, _)| on(r, &down) && on(c, &across))
+            .filter(|(r, c, _)| on(&pivot.rows, r, &down) && on(&pivot.cols, c, &across))
             .map(|(r, c, row)| {
                 let rows = pivot.rows.iter().zip(r).rev();
                 let cols = pivot.cols.iter().zip(c).rev();

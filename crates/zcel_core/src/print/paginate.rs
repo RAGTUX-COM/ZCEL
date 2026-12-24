@@ -292,7 +292,8 @@ pub fn paginate_with(
     } else {
         setup.scale_factor()
     };
-    let breaks = Some(kept_breaks(setup));
+    let row_breaks = pivot_breaks(book, sheet, setup);
+    let breaks = Some(kept_breaks(setup, &row_breaks));
     let mut pages = Vec::new();
     for (index, area) in areas.iter().enumerate() {
         let (rows, cols) = area.bands(setup, printable, scale, breaks);
@@ -328,16 +329,34 @@ pub fn paginate_with(
     }
 }
 
+/// The manual breaks across the rows, with those the sheet's pivot tables
+/// ask for after the items of a field (Field Settings).
+fn pivot_breaks<'a>(
+    book: &Book,
+    sheet: SheetId,
+    setup: &'a PageSetup,
+) -> std::borrow::Cow<'a, BTreeSet<u32>> {
+    let asked = book.pivot_page_breaks(sheet);
+    if asked.is_empty() {
+        return std::borrow::Cow::Borrowed(&setup.row_breaks);
+    }
+    let own = setup.row_breaks.iter().copied();
+    std::borrow::Cow::Owned(own.chain(asked).collect())
+}
+
 /// The manual breaks that count: all of them, except across an axis
 /// fitted to a number of pages.
-fn kept_breaks(setup: &PageSetup) -> (&BTreeSet<u32>, &BTreeSet<u32>) {
+fn kept_breaks<'a>(
+    setup: &'a PageSetup,
+    rows: &'a BTreeSet<u32>,
+) -> (&'a BTreeSet<u32>, &'a BTreeSet<u32>) {
     static NONE: BTreeSet<u32> = BTreeSet::new();
     let fitted = |pages: u32| setup.fit_to_page && pages > 0;
     (
         if fitted(setup.fit_height) {
             &NONE
         } else {
-            &setup.row_breaks
+            rows
         },
         if fitted(setup.fit_width) {
             &NONE
@@ -420,7 +439,12 @@ fn fit_scale(setup: &PageSetup, areas: &[AreaLines], printable: (f32, f32)) -> f
     let fits = |percent: u32| {
         let scale = percent as f32 / 100.;
         areas.iter().all(|a| {
-            let (rows, cols) = a.bands(setup, printable, scale, Some(kept_breaks(setup)));
+            let (rows, cols) = a.bands(
+                setup,
+                printable,
+                scale,
+                Some(kept_breaks(setup, &setup.row_breaks)),
+            );
             (setup.fit_width == 0 || cols.len() as u32 <= setup.fit_width)
                 && (setup.fit_height == 0 || rows.len() as u32 <= setup.fit_height)
         })

@@ -81,6 +81,24 @@ impl Aggregate {
         }
     }
 
+    /// The item a file marks a subtotal by this function with (`t="avg"`),
+    /// and the start of the flag that asks for it (`avgSubtotal`).
+    pub const fn subtotal_name(self) -> &'static str {
+        match self {
+            Self::Sum => "sum",
+            Self::Count => "countA",
+            Self::Average => "avg",
+            Self::Max => "max",
+            Self::Min => "min",
+            Self::Product => "product",
+            Self::CountNumbers => "count",
+            Self::StdDev => "stdDev",
+            Self::StdDevP => "stdDevP",
+            Self::Var => "var",
+            Self::VarP => "varP",
+        }
+    }
+
     /// What Excel calls it in a value field's name: "Sum of Amount".
     pub const fn label(self) -> &'static str {
         match self {
@@ -195,6 +213,16 @@ pub struct PivotField {
     pub cache_items: Vec<String>,
     /// Outer levels show a subtotal for each of this field's items.
     pub subtotal: bool,
+    /// The functions its subtotals are worked out by, those of
+    /// [`Aggregate::ALL`] marked; with none, each value field's own
+    /// (Field Settings' Automatic).
+    pub functions: SubtotalFunctions,
+    /// A page break after each item's group when printed
+    /// (`insertPageBreak`).
+    pub page_break: bool,
+    /// With items hidden by hand, an item the data has anew is shown
+    /// (`includeNewItemsInFilter`) rather than hidden with them.
+    pub new_items: bool,
     /// Each item's label has a line of its own above the items under it
     /// (the outline and compact forms); when not, the label goes on the
     /// line of the first item under it (the tabular form).
@@ -244,6 +272,9 @@ impl Default for PivotField {
             show_all: false,
             cache_items: Vec::new(),
             subtotal: true,
+            functions: [false; Aggregate::ALL.len()],
+            page_break: false,
+            new_items: false,
             outline: true,
             compact: true,
             subtotal_top: true,
@@ -272,6 +303,12 @@ impl PivotField {
             .map_or(item, |(_, name)| name)
     }
 
+    /// The functions its subtotals go by, none for the automatic one.
+    pub fn subtotal_functions(&self) -> Vec<Aggregate> {
+        let marked = Aggregate::ALL.into_iter().zip(self.functions);
+        marked.filter(|(_, on)| *on).map(|(f, _)| f).collect()
+    }
+
     /// Whether this field's labels are in the compact form: the next
     /// field's go under them in the same column.
     pub const fn is_compact(&self) -> bool {
@@ -296,6 +333,9 @@ impl PivotField {
             blank_row: self.blank_row,
             repeat_labels: self.repeat_labels,
             show_all: self.show_all,
+            functions: self.functions,
+            page_break: self.page_break,
+            new_items: self.new_items,
         }
     }
 
@@ -317,8 +357,14 @@ impl PivotField {
         self.blank_row = layout.blank_row;
         self.repeat_labels = layout.repeat_labels;
         self.show_all = layout.show_all;
+        self.functions = layout.functions;
+        self.page_break = layout.page_break;
+        self.new_items = layout.new_items;
     }
 }
+
+/// Which of [`Aggregate::ALL`] a field's subtotals are worked out by.
+pub type SubtotalFunctions = [bool; Aggregate::ALL.len()];
 
 /// One field's layout, as Excel's Field Settings dialog sets it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,6 +379,12 @@ pub struct FieldLayout {
     pub repeat_labels: bool,
     /// Items with no data shown too.
     pub show_all: bool,
+    /// The functions of its subtotals; none for the automatic one.
+    pub functions: SubtotalFunctions,
+    /// A page break after each item's group.
+    pub page_break: bool,
+    /// New items shown where a manual filter hides others.
+    pub new_items: bool,
 }
 
 /// The forms Excel's Report Layout command offers.
@@ -596,9 +648,11 @@ pub enum PivotLine {
     Item {
         level: u8,
     },
-    /// The subtotal of an item at `level`.
+    /// The subtotal of an item at `level`, by `function` where the field
+    /// asks for functions of its own.
     Subtotal {
         level: u8,
+        function: Option<Aggregate>,
     },
     /// The blank line after the group of an item at `level`.
     Blank {
@@ -1071,6 +1125,9 @@ impl PivotTable {
             field.blank_row = from.blank_row;
             field.repeat_labels = from.repeat_labels;
             field.show_all = from.show_all;
+            field.functions = from.functions;
+            field.page_break = from.page_break;
+            field.new_items = from.new_items;
             field.collapsed.clone_from(&from.collapsed);
             field.sort.clone_from(&from.sort);
             field.label_filter.clone_from(&from.label_filter);
@@ -1100,8 +1157,11 @@ struct RowForm {
     values: Vec<bool>,
     /// The items of each level shown without what is under them.
     collapsed: Vec<Vec<String>>,
-    /// The value fields' names.
+    /// The functions of each level's subtotals, none for the automatic.
+    functions: Vec<Vec<Aggregate>>,
+    /// The value fields' names, and those of the fields they sum.
     names: Vec<String>,
+    sources: Vec<String>,
     /// The items each level shows under names of their own.
     item_names: Vec<Vec<(String, String)>>,
 }
@@ -1138,8 +1198,41 @@ struct BodyLine {
     labels: BTreeMap<u32, CellValue>,
     /// It shows the summaries of `key`...
     values: bool,
-    /// ...of this value field, where its key does not say.
+    /// ...of this value field, where its key does not say...
     data: Option<usize>,
+    /// ...by this function rather than the value field's own.
+    function: Option<Aggregate>,
+}
+
+/// The totals of `item`: "North Total", or "North Sum of Amount" for each
+/// of the value fields `names` where they are a level inside it (`each`);
+/// by functions of their own, "North Average", or "North Average of
+/// Amount" for each value field, `sources` the fields those sum.
+fn total_lines(
+    item: &str,
+    functions: &[Aggregate],
+    each: Option<(&[String], &[String])>,
+) -> Vec<(Option<usize>, Option<Aggregate>, String)> {
+    let Some((names, sources)) = each else {
+        if functions.is_empty() {
+            return vec![(None, None, format!("{item} Total"))];
+        }
+        let one = |f: &Aggregate| (None, Some(*f), format!("{item} {}", f.label()));
+        return functions.iter().map(one).collect();
+    };
+    if functions.is_empty() {
+        let one = |(d, name): (usize, &String)| (Some(d), None, format!("{item} {name}"));
+        return names.iter().enumerate().map(one).collect();
+    }
+    functions
+        .iter()
+        .flat_map(|f| {
+            sources.iter().enumerate().map(move |(d, name)| {
+                let text = format!("{item} {} of {name}", f.label());
+                (Some(d), Some(*f), text)
+            })
+        })
+        .collect()
 }
 
 /// The lines for `keys`, the row items of the records in order, all
@@ -1187,6 +1280,7 @@ fn lay_lines(
             labels: BTreeMap::new(),
             values: false,
             data: None,
+            function: None,
         };
         if group[0].len() == level + 1 {
             out.push(BodyLine {
@@ -1195,6 +1289,7 @@ fn lay_lines(
                 labels: labels(carried, Some(own)),
                 values: true,
                 data: None,
+                function: None,
             });
             if level + 1 < depth && form.blank[level] {
                 out.push(blank());
@@ -1212,31 +1307,30 @@ fn lay_lines(
                 labels: labels(carried, Some(own)),
                 values: form.subtotal[level] && form.top[level],
                 data: None,
+                function: form.functions[level]
+                    .first()
+                    .copied()
+                    .filter(|_| !collapsed),
             });
         } else {
             carried.insert(col, own);
         }
         lay_lines(group, level + 1, form, carried, &inner, out);
         if form.subtotal[level] && !collapsed && !(form.own_line[level] && form.top[level]) {
-            // One total, or one for each value field: "North Sum of
-            // Amount".
+            // One total, or one for each function and value field.
+            let each = form.split[level].then_some((&form.names[..], &form.sources[..]));
             let item = form.total_name(level, item);
-            let each: Vec<(Option<usize>, String)> = if form.split[level] {
-                form.names
-                    .iter()
-                    .enumerate()
-                    .map(|(d, name)| (Some(d), format!("{item} {name}")))
-                    .collect()
-            } else {
-                vec![(None, format!("{item} Total"))]
-            };
-            for (data, text) in each {
+            for (data, function, text) in total_lines(item, &form.functions[level], each) {
                 out.push(BodyLine {
                     labels: labels(&mut BTreeMap::new(), Some(CellValue::Text(text))),
                     key: key.clone(),
-                    kind: PivotLine::Subtotal { level: level8 },
+                    kind: PivotLine::Subtotal {
+                        level: level8,
+                        function,
+                    },
                     values: true,
                     data,
+                    function,
                 });
             }
         }
@@ -1323,7 +1417,9 @@ fn show_as(field: &DataField, cx: &ShowContext<'_>) -> Option<CellValue> {
         (r, c)
     };
     // The cell's item of the base field, where it has one.
-    let own = axis.and_then(|(rows, at)| if rows { cx.r.get(at) } else { cx.c.get(at) });
+    let own = axis
+        .and_then(|(rows, at)| if rows { cx.r.get(at) } else { cx.c.get(at) })
+        .filter(|i| *i != PIVOT_ANY);
     Some(match field.show_as {
         ShowAs::Normal => value,
         ShowAs::PercentOfTotal => share(v, sum(&[], &[])),
@@ -1499,6 +1595,20 @@ const EMPTY_COLS: u64 = 3;
 /// What a line's key holds for a field inside a collapsed item, where a
 /// value field further in follows it: no item's text.
 pub const PIVOT_FOLDED: &str = "\u{0}";
+
+/// What the key of a total of an innermost item holds for the fields
+/// around it, whose items it sums over whichever they are: no item's text.
+pub const PIVOT_ANY: &str = "\u{1}";
+
+/// Whether `text`, of a line's key, is an item.
+pub(super) fn is_pivot_item(text: &str) -> bool {
+    text != PIVOT_FOLDED && text != PIVOT_ANY
+}
+
+/// Whether a record's items `key` are those a line's items `of` sum.
+fn sums(of: &[String], key: &[String]) -> bool {
+    of.len() <= key.len() && of.iter().zip(key).all(|(o, k)| o == k || o == PIVOT_ANY)
+}
 
 /// What refreshing a table puts on the sheet.
 #[derive(Debug, Clone, PartialEq)]
@@ -1742,6 +1852,13 @@ impl Book {
             .used_range(source_sheet)
             .map_or(source.start.row, |u| u.end.row)
             .min(source.end.row);
+        // An item the data has anew is hidden where a manual filter hides
+        // others, unless the field takes new ones in.
+        let hides = |field: usize, item: &str| {
+            let f = &pivot.fields[field];
+            f.hidden.iter().any(|i| i == item)
+                || (!f.hidden.is_empty() && !f.new_items && !f.items.iter().any(|i| i == item))
+        };
         let mut note = |field: usize, text: &str| {
             if !items[field].iter().any(|i| i == text) {
                 items[field].push(text.to_owned());
@@ -1788,14 +1905,11 @@ impl Book {
                 // every item it does not hide.
                 passes &= match item {
                     Some(i) => *i == value,
-                    None => !pivot.fields[*field].hidden.contains(&value),
+                    None => !hides(*field, &value),
                 };
             }
             let hidden = |fields: &[usize], keys: &[String]| {
-                fields
-                    .iter()
-                    .zip(keys)
-                    .any(|(f, k)| pivot.fields[*f].hidden.contains(k))
+                fields.iter().zip(keys).any(|(f, k)| hides(*f, k))
             };
             if passes && itemised {
                 every.push((r.clone(), c.clone(), row));
@@ -1837,9 +1951,8 @@ impl Book {
                     .collect()
             })
             .collect();
-        let is_out = |field: usize, item: &String| {
-            pivot.fields[field].hidden.contains(item) || left_out[field].contains(item)
-        };
+        let is_out =
+            |field: usize, item: &String| hides(field, item) || left_out[field].contains(item);
         records.retain(|(r, c, _)| {
             let mut both = pivot.rows.iter().zip(r).chain(pivot.cols.iter().zip(c));
             !both.any(|(f, i)| left_out[*f].contains(i))
@@ -1946,7 +2059,7 @@ impl Book {
         let mut col_fields = field_keys(&pivot.cols, &|r| &r.1, &col_calc);
         // The summary of value field `data` over the records in source
         // rows `rows`.
-        let of_rows = |rows: &[u32], data: usize| -> Option<CellValue> {
+        let of_rows = |rows: &[u32], data: usize, by: Option<Aggregate>| -> Option<CellValue> {
             let Some(col) = data_cols[data] else {
                 // A calculated field: its formula over the sums of the
                 // fields it names, 0 where no records are behind the cell
@@ -1973,7 +2086,7 @@ impl Book {
                 .iter()
                 .filter_map(|row| self.get(source_sheet, CellRef::new(*row, col)))
                 .collect();
-            pivot.data[data].function.of(&cells)
+            by.unwrap_or(pivot.data[data].function).of(&cells)
         };
         // With calculated items: the records behind each finest cell, one
         // item of every row and column field, and each such cell the
@@ -1983,7 +2096,9 @@ impl Book {
             by_cell.entry((r, c)).or_default().push(*row);
         }
         let record_value = |r: &[String], c: &[String], data: usize| {
-            by_cell.get(&(r, c)).and_then(|rows| of_rows(rows, data))
+            by_cell
+                .get(&(r, c))
+                .and_then(|rows| of_rows(rows, data, None))
         };
         let finest = Finest {
             book: self,
@@ -1997,21 +2112,23 @@ impl Book {
             std::cell::RefCell::default();
         // The summary of value field `data` over those of `records` whose
         // row items start with `r` and column items with `c`; with
-        // calculated items, over the cells of the axes' finest `leaves`.
+        // calculated items, over the cells of the axes' finest `leaves`; by
+        // the value field's function, or by `by`.
         type Leaves<'a> = (&'a [Vec<String>], &'a [Vec<String>]);
         let summary_of = |records: &[Record],
                           leaves: Leaves,
                           r: &[String],
                           c: &[String],
-                          data: usize|
+                          data: usize,
+                          by: Option<Aggregate>|
          -> Option<CellValue> {
             if !itemised {
                 let rows: Vec<u32> = records
                     .iter()
-                    .filter(|rec| rec.0.starts_with(r) && rec.1.starts_with(c))
+                    .filter(|rec| sums(r, &rec.0) && sums(c, &rec.1))
                     .map(|rec| rec.2)
                     .collect();
-                return of_rows(&rows, data);
+                return of_rows(&rows, data, by);
             }
             // Every total over a field with calculated items is the value
             // field's function over the finest cells under it.
@@ -2020,8 +2137,8 @@ impl Book {
             let none: [Vec<String>; 1] = [Vec::new()];
             let rows = if leaves.0.is_empty() { &none } else { leaves.0 };
             let cols = if leaves.1.is_empty() { &none } else { leaves.1 };
-            for rl in rows.iter().filter(|l| l.starts_with(r)) {
-                for cl in cols.iter().filter(|l| l.starts_with(c)) {
+            for rl in rows.iter().filter(|l| sums(r, l)) {
+                for cl in cols.iter().filter(|l| sums(c, l)) {
                     let key = (rl.clone(), cl.clone(), data);
                     let known = finest_values.borrow().get(&key).cloned();
                     let value = known.unwrap_or_else(|| {
@@ -2032,7 +2149,7 @@ impl Book {
                     values.extend(value);
                 }
             }
-            pivot_items::combined(pivot.data[data].function, &values)
+            pivot_items::combined(by.unwrap_or(pivot.data[data].function), &values)
         };
         // The value filters, in turn, each over what the ones before it
         // left. The lines of the other axis stay, though empty.
@@ -2040,7 +2157,7 @@ impl Book {
             let kept = {
                 let value = |own: &[String], other: &[String], data: usize| {
                     let (r, c) = if on_rows { (own, other) } else { (other, own) };
-                    summary_of(&records, (&row_fields, &col_fields), r, c, data)
+                    summary_of(&records, (&row_fields, &col_fields), r, c, data, None)
                 };
                 let keys = if on_rows { &row_fields } else { &col_fields };
                 kept_by_value(filter, level, keys, &value)
@@ -2055,7 +2172,7 @@ impl Book {
             }
         }
         let summed = |r: &[String], c: &[String], data: usize| {
-            summary_of(&records, (&row_fields, &col_fields), r, c, data)
+            summary_of(&records, (&row_fields, &col_fields), r, c, data, None)
         };
         // The keys of an axis in order, with the values a level of it each
         // of those once for each value field (its index the item).
@@ -2163,15 +2280,20 @@ impl Book {
             out
         };
         // What the cell shows of value field `data` for row items `r` and
-        // column items `c`: its summary, or that summary as "Show Values
-        // As" has it.
-        let summary = |r: &[String], c: &[String], data: Option<usize>| -> Option<CellValue> {
+        // column items `c`: its summary, by a subtotal's function `by`
+        // perhaps, or that summary as "Show Values As" has it.
+        let summary = |r: &[String],
+                       c: &[String],
+                       data: Option<usize>,
+                       by: Option<Aggregate>|
+         -> Option<CellValue> {
             let (r, rd) = split(&row_dims, r);
             let (c, cd) = split(&col_dims, c);
             let data = data.or(rd).or(cd).unwrap_or(0);
             // A table with no value fields has labels and no summaries.
             pivot.data.get(data)?;
-            let value = summed(&r, &c, data);
+            let leaves = (&row_fields[..], &col_fields[..]);
+            let value = summary_of(&records, leaves, &r, &c, data, by);
             let field = &pivot.data[data];
             if field.show_as == ShowAs::Normal {
                 return value;
@@ -2191,28 +2313,54 @@ impl Book {
             )
         };
         let names: Vec<String> = pivot.data.iter().map(|d| d.name.clone()).collect();
-        // One total, or one for each value field (`each` names them):
-        // "North Total", or "North Sum of Amount" and "North Sum of Units".
-        let totals = |each: bool, item: &str, prefix: bool| -> Vec<(Option<usize>, String)> {
+        // The fields the value fields sum, which a subtotal by a function
+        // of its own names.
+        let sources: Vec<String> = pivot
+            .data
+            .iter()
+            .map(|d| pivot.fields[d.field].name.clone())
+            .collect();
+        // One grand total, or one for each value field.
+        let grand = |each: bool| -> Vec<(Option<usize>, String)> {
             if each {
-                names
-                    .iter()
-                    .enumerate()
-                    .map(|(d, name)| {
-                        let text = if prefix {
-                            format!("Total {name}")
-                        } else {
-                            format!("{item} {name}")
-                        };
-                        (Some(d), text)
-                    })
-                    .collect()
-            } else if prefix {
+                let one = |(d, name): (usize, &String)| (Some(d), format!("Total {name}"));
+                names.iter().enumerate().map(one).collect()
+            } else {
                 let caption = pivot.grand_total_caption.as_deref();
                 vec![(None, caption.unwrap_or("Grand Total").to_owned())]
-            } else {
-                vec![(None, format!("{item} Total"))]
             }
+        };
+        // The totals of an axis's innermost items over all the items
+        // around them, which Excel puts before the grand totals where the
+        // innermost field asks for functions: each its key, value field,
+        // function and label. None while anything on the axis is
+        // collapsed.
+        let inner_totals = |dims: &[PivotDim], shown: &[Vec<String>], keys: &[Vec<String>]| {
+            let mut out = Vec::new();
+            let Some((PivotDim::Field(last), outer)) = dims.split_last() else {
+                return out;
+            };
+            let field = &pivot.fields[*last];
+            let functions = field.subtotal_functions();
+            let nested = outer.iter().any(|d| matches!(d, PivotDim::Field(_)));
+            if !nested || !field.subtotal || functions.is_empty() || shown != keys {
+                return out;
+            }
+            let mut inner: Vec<&String> = keys.iter().filter_map(|k| k.last()).collect();
+            inner.sort_by_key(|i| rank(*last, i));
+            inner.dedup();
+            let each = outer.contains(&PivotDim::Values);
+            let each = each.then_some((&names[..], &sources[..]));
+            for item in inner {
+                let mut key = vec![PIVOT_ANY.to_owned(); outer.len()];
+                key.push(item.clone());
+                for (data, function, text) in
+                    total_lines(field.item_caption(item), &functions, each)
+                {
+                    out.push((key.clone(), data, function, text));
+                }
+            }
+            out
         };
         // Whether the level `level` of `dims` is a field with one under it,
         // and so a subtotal to show.
@@ -2257,7 +2405,13 @@ impl Book {
             && !row_dims.is_empty()
             && !names.is_empty();
         let captioned = pivot.show_headers || value_named;
-        type Column = (Vec<String>, Option<usize>, Vec<Option<CellValue>>);
+        // Last, the function of a subtotal that has its own.
+        type Column = (
+            Vec<String>,
+            Option<usize>,
+            Vec<Option<CellValue>>,
+            Option<Aggregate>,
+        );
         let mut columns: Vec<Column> = Vec::new();
         let header_rows: u32;
         if pivot.cols.is_empty() {
@@ -2270,13 +2424,14 @@ impl Book {
                 let heading = values_row
                     .is_none()
                     .then(|| CellValue::Text(names[0].clone()));
-                columns.push((Vec::new(), None, vec![heading]));
+                columns.push((Vec::new(), None, vec![heading], None));
             } else {
                 for (d, name) in names.iter().enumerate() {
                     columns.push((
                         vec![d.to_string()],
                         None,
                         vec![Some(CellValue::Text(name.clone()))],
+                        None,
                     ));
                 }
             }
@@ -2294,7 +2449,7 @@ impl Book {
                         heading[level + 1] = Some(label(col_dims[level], &key[level]));
                     }
                 }
-                columns.push((key.clone(), None, heading));
+                columns.push((key.clone(), None, heading, None));
                 // The totals of the groups this column ends, innermost
                 // first.
                 for level in (0..key.len().min(depth - 1)).rev() {
@@ -2309,19 +2464,29 @@ impl Book {
                         continue;
                     }
                     let each = values_col.is_some_and(|v| v > level);
+                    let each = each.then_some((&names[..], &sources[..]));
                     let item = total_name(col_dims[level], &key[level]);
-                    for (data, text) in totals(each, &item, false) {
+                    let functions = match col_dims[level] {
+                        PivotDim::Field(f) => pivot.fields[f].subtotal_functions(),
+                        PivotDim::Values => Vec::new(),
+                    };
+                    for (data, function, text) in total_lines(&item, &functions, each) {
                         let mut heading = vec![None; depth + 1];
                         heading[level + 1] = Some(CellValue::Text(text));
-                        columns.push((key[..=level].to_vec(), data, heading));
+                        columns.push((key[..=level].to_vec(), data, heading, function));
                     }
                 }
             }
+            for (key, data, function, text) in inner_totals(&col_dims, &col_shown, &col_keys) {
+                let mut heading = vec![None; depth + 1];
+                heading[depth] = Some(CellValue::Text(text));
+                columns.push((key, data, heading, function));
+            }
             if pivot.row_grand_totals {
-                for (data, text) in totals(values_col.is_some(), "", true) {
+                for (data, text) in grand(values_col.is_some()) {
                     let mut heading = vec![None; depth + 1];
                     heading[1] = Some(CellValue::Text(text));
-                    columns.push((Vec::new(), data, heading));
+                    columns.push((Vec::new(), data, heading, None));
                 }
             }
         }
@@ -2348,8 +2513,9 @@ impl Book {
             // nor has an item's line room for several.
             top: (0..depth)
                 .map(|l| {
-                    field_of(row_dims[l]).is_some_and(|f| f.subtotal_top && f.outline)
-                        && !split_at(l)
+                    field_of(row_dims[l]).is_some_and(|f| {
+                        f.subtotal_top && f.outline && f.subtotal_functions().len() < 2
+                    }) && !split_at(l)
                 })
                 .collect(),
             split: (0..depth).map(split_at).collect(),
@@ -2370,7 +2536,12 @@ impl Book {
                 })
                 .collect(),
             values: row_dims.iter().map(|d| *d == PivotDim::Values).collect(),
+            functions: row_dims
+                .iter()
+                .map(|d| field_of(*d).map_or_else(Vec::new, PivotField::subtotal_functions))
+                .collect(),
             names: names.clone(),
+            sources: sources.clone(),
             item_names: row_dims
                 .iter()
                 .map(|d| field_of(*d).map_or_else(Vec::new, |f| f.item_names.clone()))
@@ -2409,16 +2580,32 @@ impl Book {
                 labels,
                 values: true,
                 data: None,
+                function: None,
+            });
+        }
+        for (key, data, function, text) in inner_totals(&row_dims, &row_shown, &row_keys) {
+            let level = key.len() - 1;
+            lines.push(BodyLine {
+                key,
+                kind: PivotLine::Subtotal {
+                    level: level as u8,
+                    function,
+                },
+                labels: BTreeMap::from([(form.cols[level], CellValue::Text(text))]),
+                values: true,
+                data,
+                function,
             });
         }
         if pivot.col_grand_totals && !pivot.rows.is_empty() {
-            for (data, text) in totals(values_row.is_some(), "", true) {
+            for (data, text) in grand(values_row.is_some()) {
                 lines.push(BodyLine {
                     key: Vec::new(),
                     kind: PivotLine::Grand,
                     labels: BTreeMap::from([(0, CellValue::Text(text))]),
                     values: true,
                     data,
+                    function: None,
                 });
             }
         }
@@ -2471,7 +2658,7 @@ impl Book {
             let only = match item {
                 Some(item) => Some(item.as_str()),
                 None => {
-                    let mut left = items[*f].iter().filter(|i| !field.hidden.contains(i));
+                    let mut left = items[*f].iter().filter(|i| !hides(*f, i));
                     match (field.hidden.is_empty(), left.next(), left.next()) {
                         (false, Some(one), None) => Some(one.as_str()),
                         _ => None,
@@ -2527,7 +2714,7 @@ impl Book {
         for (col, head) in label_heads {
             cells.push((at(header_rows - 1, col), head));
         }
-        for (c, (_, _, heading)) in columns.iter().enumerate() {
+        for (c, (_, _, heading, _)) in columns.iter().enumerate() {
             for (r, value) in heading.iter().enumerate() {
                 if let Some(value) = value {
                     let r = r as u32 - uncaptioned;
@@ -2553,9 +2740,14 @@ impl Book {
             if !line.values {
                 continue;
             }
-            for (c, (col_key, data, _)) in columns.iter().enumerate() {
+            for (c, (col_key, data, _, function)) in columns.iter().enumerate() {
                 let col = label_cols + c as u32;
-                if let Some(value) = summary(&line.key, col_key, line.data.or(*data)) {
+                // Two subtotals by different functions cross in nothing.
+                let crossed = matches!((line.function, function), (Some(a), Some(b)) if a != *b);
+                let by = line.function.or(*function);
+                let value =
+                    (!crossed).then(|| summary(&line.key, col_key, line.data.or(*data), by));
+                if let Some(value) = value.flatten() {
                     cells.push((at(row, col), value));
                 }
                 if formatted {
@@ -2613,7 +2805,7 @@ impl Book {
             PivotDim::Field(f) => Some(f),
             PivotDim::Values => None,
         };
-        for (c, (_, _, heading)) in columns.iter().enumerate() {
+        for (c, (_, _, heading, _)) in columns.iter().enumerate() {
             for (r, value) in heading.iter().enumerate().skip(1) {
                 if value.is_some() {
                     let dim = col_dims.get(r - 1).copied().and_then(field_at);
@@ -2667,7 +2859,13 @@ impl Book {
         let collapsed_cols = pivot.collapsed_in(&col_dims);
         let column_kinds = columns
             .iter()
-            .map(|(key, _, _)| {
+            .map(|(key, _, _, function)| {
+                if function.is_some() {
+                    return PivotLine::Subtotal {
+                        level: key.len().saturating_sub(1) as u8,
+                        function: *function,
+                    };
+                }
                 // One that ends before the last level is an item where that
                 // is collapsed, or a value field of one that is.
                 let ends = key.len().saturating_sub(1);
@@ -2686,6 +2884,7 @@ impl Book {
                 } else {
                     PivotLine::Subtotal {
                         level: key.len() as u8 - 1,
+                        function: None,
                     }
                 }
             })
@@ -2794,6 +2993,12 @@ impl Book {
             let kept = items.iter().filter(|i| field.items.contains(i));
             if !kept.eq(&field.items) {
                 pivot.rearranged = true;
+            }
+            // New items a manual filter hides with the ones it does.
+            if !field.hidden.is_empty() && !field.new_items {
+                let new = items.iter().filter(|i| !field.items.contains(i));
+                let new: Vec<String> = new.cloned().collect();
+                field.hidden.extend(new);
             }
             field.items = items;
         }
@@ -3325,7 +3530,10 @@ mod tests {
         );
         assert_eq!(
             book.pivot_tables()[index].lines[4],
-            PivotLine::Subtotal { level: 0 }
+            PivotLine::Subtotal {
+                level: 0,
+                function: None
+            }
         );
     }
 
@@ -3659,7 +3867,13 @@ mod tests {
         assert_eq!(g[1][7..9], ["Q1 Sum of Amount", "Q1 Sum of Units"]);
         assert_eq!(g[4][7..9], ["285", "25"]);
         let pivot = &book.pivot_tables()[index];
-        assert_eq!(pivot.columns[6..8], [PivotLine::Subtotal { level: 0 }; 2]);
+        assert_eq!(
+            pivot.columns[6..8],
+            [PivotLine::Subtotal {
+                level: 0,
+                function: None
+            }; 2]
+        );
     }
 
     #[test]
@@ -3735,6 +3949,9 @@ mod tests {
                 blank_row: true,
                 repeat_labels: true,
                 show_all: true,
+                functions: Default::default(),
+                page_break: false,
+                new_items: false,
             });
         });
         let field = &book.pivot_tables()[index].fields[0];
@@ -4337,5 +4554,111 @@ mod tests {
         let g = grid(&book, index);
         assert_eq!(g[2], ["North", "200", "270", "470"]);
         assert_eq!(g.last().unwrap(), &["Grand Total", "390", "585", "975"]);
+    }
+
+    /// Where Excel 365 broke the pages it printed of tables laid out so.
+    #[test]
+    fn a_page_break_goes_under_each_items_group_but_the_last() {
+        type Arrange = fn(&mut PivotTable);
+        let cases: [(&str, Arrange, &[u32]); 9] = [
+            ("compact", |_| {}, &[9, 13]),
+            ("bottom", |p| p.fields[0].subtotal_top = false, &[10, 15]),
+            ("tabular", |p| p.set_layout(PivotLayout::Tabular), &[9, 13]),
+            (
+                "repeated",
+                |p| {
+                    p.set_layout(PivotLayout::Tabular);
+                    p.fields[0].repeat_labels = true;
+                },
+                &[9, 13],
+            ),
+            ("innermost", |p| p.rows = vec![0], &[]),
+            // The first collapsed item ends the breaks.
+            (
+                "first collapsed",
+                |p| p.fields[0].collapsed = vec!["North".to_owned()],
+                &[],
+            ),
+            (
+                "second collapsed",
+                |p| {
+                    p.set_layout(PivotLayout::Tabular);
+                    p.fields[0].collapsed = vec!["South".to_owned()];
+                },
+                &[9],
+            ),
+            (
+                "last collapsed",
+                |p| p.fields[0].collapsed = vec!["East".to_owned()],
+                &[9, 13],
+            ),
+            // A field between two others: under its last item too, where
+            // the next region starts.
+            (
+                "middle",
+                |p| {
+                    (p.rows, p.cols) = (vec![0, 1, 2], vec![]);
+                    (p.fields[0].page_break, p.fields[1].page_break) = (false, true);
+                },
+                &[8, 11, 13, 17, 19, 21, 24, 26],
+            ),
+        ];
+        for (name, arrange, expected) in cases {
+            let (mut book, sheet, index) = book();
+            book.arrange_pivot(index, |p| {
+                (p.rows, p.cols) = (vec![0, 1], vec![2]);
+                p.fields[0].page_break = true;
+                arrange(p);
+            });
+            book.refresh_pivot(index).unwrap();
+            // Rows as Excel numbers them.
+            let breaks: Vec<u32> = book
+                .pivot_page_breaks(sheet)
+                .iter()
+                .map(|r| r + 1)
+                .collect();
+            assert_eq!(breaks, expected, "{name}");
+            let pages = crate::print::paginate(&book, sheet, book.page_setup(sheet));
+            assert_eq!(pages.pages.len(), expected.len() + 1, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_new_item_is_hidden_with_the_others_of_a_manual_filter() {
+        for taken_in in [false, true] {
+            let (mut book, sheet, index) = book();
+            book.arrange_pivot(index, |p| {
+                p.fields[0].hidden = vec!["South".to_owned()];
+                p.fields[0].new_items = taken_in;
+            });
+            book.refresh_pivot(index).unwrap();
+            let data = book.first_sheet();
+            book.set_input(data, at("A2"), "West").unwrap();
+            book.refresh_pivot(index).unwrap();
+            let shown =
+                (0..40).any(|r| book.display(sheet, CellRef::new(r, 0)).as_deref() == Some("West"));
+            assert_eq!(shown, taken_in);
+            let hidden = &book.pivot_tables()[index].fields[0].hidden;
+            assert_eq!(hidden.contains(&"West".to_owned()), !taken_in);
+        }
+    }
+
+    #[test]
+    fn several_subtotals_have_no_one_value_for_getpivotdata() {
+        let (mut book, sheet, index) = book();
+        book.arrange_pivot(index, |p| {
+            p.fields[0].functions[Aggregate::Average as usize] = true;
+        });
+        book.refresh_pivot(index).unwrap();
+        let ask = "=GETPIVOTDATA(\"Amount\",A3,\"Region\",\"North\")";
+        book.set_input(sheet, at("Z1"), ask).unwrap();
+        assert_eq!(book.get(sheet, at("Z1")), Some(&CellValue::Number(94.)));
+        book.arrange_pivot(index, |p| {
+            p.fields[0].functions[Aggregate::Max as usize] = true;
+        });
+        book.refresh_pivot(index).unwrap();
+        book.set_input(sheet, at("Z1"), ask).unwrap();
+        let refused = CellValue::Error(crate::CellError::Ref);
+        assert_eq!(book.get(sheet, at("Z1")), Some(&refused));
     }
 }

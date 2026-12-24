@@ -824,7 +824,7 @@ impl GridState {
                 // A label down the side: the level of its line, or of the
                 // first in its column.
                 match pivot.lines.get((row - pivot.header_rows) as usize) {
-                    Some(PivotLine::Item { level } | PivotLine::Subtotal { level })
+                    Some(PivotLine::Item { level } | PivotLine::Subtotal { level, .. })
                         if pivot.label_place(usize::from(*level)).map(|(c, _)| c) == Some(col) =>
                     {
                         field(rows.get(usize::from(*level)))
@@ -1255,6 +1255,9 @@ mod tests {
             blank_row: true,
             repeat_labels: true,
             show_all: false,
+            functions: Default::default(),
+            page_break: false,
+            new_items: false,
         };
         state.set_pivot_field_layout(0, 0, None, layout).unwrap();
         let pivot = &state.book.pivot_tables()[0];

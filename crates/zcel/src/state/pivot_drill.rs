@@ -210,6 +210,20 @@ impl GridState {
         })
     }
 
+    /// What Active Field shows: the value field the active cell is a value
+    /// of, or else the field at it.
+    pub fn active_pivot_field_name(&self) -> Option<String> {
+        if self.at_pivot_value()
+            && let Some((index, data)) = self.active_pivot_value()
+        {
+            let pivot = &self.book.pivot_tables()[index];
+            return Some(pivot.data.get(data)?.name.clone());
+        }
+        let (index, field) = self.active_pivot_field()?;
+        let pivot = &self.book.pivot_tables()[index];
+        Some(pivot.fields.get(field)?.shown_name().to_owned())
+    }
+
     /// Whether the field at the active cell has another under it.
     pub fn active_pivot_field_can_collapse(&self) -> bool {
         self.active_pivot_field().is_some_and(|(index, field)| {

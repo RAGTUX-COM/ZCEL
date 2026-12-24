@@ -48,6 +48,9 @@ pub struct Facts {
     /// The field at the active cell has another under it, so its items
     /// can be expanded and collapsed.
     pub pivot_collapses: bool,
+    /// What the PivotTable and the field at the active cell are called.
+    pub pivot_name: String,
+    pub pivot_field_name: String,
     /// The PivotTable shows its + and - buttons, and its field headers.
     pub pivot_buttons: bool,
     pub pivot_headers: bool,
@@ -267,6 +270,11 @@ impl Facts {
                 .filter(|d| state.pivot_design_is(*d) == Some(true))
                 .collect(),
             pivot_collapses: state.active_pivot_field_can_collapse(),
+            pivot_name: state
+                .active_pivot()
+                .map(|i| state.book.pivot_tables()[i].name.clone())
+                .unwrap_or_default(),
+            pivot_field_name: state.active_pivot_field_name().unwrap_or_default(),
             pivot_buttons: state
                 .active_pivot()
                 .is_some_and(|i| state.book.pivot_tables()[i].show_buttons),
@@ -491,6 +499,14 @@ pub fn filter_buttons(f: &Facts) -> ControlState {
 /// A command on the PivotTable of the active cell.
 pub fn pivot(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::PivotTable))
+}
+
+pub fn pivot_name(f: &Facts) -> ControlState {
+    pivot(f).value(f.pivot_name.clone())
+}
+
+pub fn pivot_field_name(f: &Facts) -> ControlState {
+    pivot(f).value(f.pivot_field_name.clone())
 }
 
 /// Show Details, on a value of a PivotTable.

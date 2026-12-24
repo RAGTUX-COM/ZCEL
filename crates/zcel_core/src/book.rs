@@ -137,9 +137,9 @@ pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
-    Aggregate, BaseItem, DataField, FieldLayout, PIVOT_FOLDED, PivotDim, PivotError, PivotField,
-    PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, ShowAs,
+    Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
 };
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,

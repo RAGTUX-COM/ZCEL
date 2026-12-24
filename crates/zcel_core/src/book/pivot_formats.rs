@@ -27,7 +27,7 @@
 //!   the first column field, and dropped there or in the filters.
 
 use super::Book;
-use super::pivots::{PIVOT_FOLDED, PivotDim, PivotLine, PivotTable};
+use super::pivots::{PivotDim, PivotLine, PivotTable, is_pivot_item};
 use crate::{
     Border, BorderStyle, CellRange, CellRef, CellStyle, Color, ConditionalRule, SheetId, StylePatch,
 };
@@ -358,7 +358,7 @@ impl PivotTable {
         if area.offset.is_some() {
             if area.references.iter().any(|re| re.subtotal) {
                 for (i, line) in self.lines.iter().enumerate() {
-                    if let PivotLine::Subtotal { level } = line
+                    if let PivotLine::Subtotal { level, .. } = line
                         && rows.fits(i, false)
                         && rows.refs.iter().all(|(l, _)| *l <= usize::from(*level))
                         && let Some((col, _)) = self.label_place(usize::from(*level))
@@ -500,7 +500,7 @@ impl Axis<'_> {
                     .value(n)
                     .is_some_and(|v| re.items.is_empty() || re.items.contains(&v.to_string()));
             }
-            let Some(item) = key.get(*level).filter(|i| *i != PIVOT_FOLDED) else {
+            let Some(item) = key.get(*level).filter(|i| is_pivot_item(i)) else {
                 return false;
             };
             if re.items.is_empty() {

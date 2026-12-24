@@ -10,7 +10,7 @@ use std::borrow::Cow;
 
 use super::Book;
 use super::pivot_groups::{FieldGroup, GroupBy, remove_group_fields};
-use super::pivots::{PIVOT_FOLDED, PivotDim, PivotField, PivotLine, PivotTable};
+use super::pivots::{PivotDim, PivotField, PivotLine, PivotTable, is_pivot_item};
 use crate::{CellRange, CellRef};
 
 /// The keys of an axis: a table's own, or worked out.
@@ -131,7 +131,7 @@ pub(super) fn label_in(
         at.col - pivot.range.start.col,
     );
     let item = |dim: Option<PivotDim>, key: Option<&String>| match (dim, key) {
-        (Some(PivotDim::Field(f)), Some(item)) if item != PIVOT_FOLDED => Some((f, item.clone())),
+        (Some(PivotDim::Field(f)), Some(item)) if is_pivot_item(item) => Some((f, item.clone())),
         _ => None,
     };
     if col < pivot.label_cols && row >= pivot.header_rows {

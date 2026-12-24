@@ -54,7 +54,7 @@ pub use book::{
 };
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
-    GroupBy, Grouping, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
+    GroupBy, Grouping, PIVOT_ANY, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
     PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
     PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput,
     PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,

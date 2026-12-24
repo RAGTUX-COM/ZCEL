@@ -431,6 +431,7 @@ pub(super) fn with_sorting(
                 changed = true;
                 set_flag(&mut tag, "measureFilter", by_value, false);
                 if sorted {
+                    super::pivots::in_field_order(&mut tag);
                     return Some(tag.to_xml(inner));
                 }
                 match &field.sort {

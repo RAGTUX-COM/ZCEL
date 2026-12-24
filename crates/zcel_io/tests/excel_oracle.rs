@@ -244,7 +244,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 209);
+    assert_eq!(paths.len(), 258);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -413,21 +413,23 @@ fn details_of_a_value_are_excels() {
     assert_eq!(cases, 19);
 }
 
-/// The sorting and filters of each table `make-pivot-filters.ps1` made,
-/// taken off in zcel and saved, are gone from the file; set again and
+/// The sorting and filters of each table `make-pivot-filters.ps1` made, and
+/// the field settings of `make-pivot-subtotals.ps1`'s, taken off in zcel and saved, are gone from the file; set again and
 /// saved, they are written as Excel wrote them.
 #[test]
-fn sorting_and_filters_are_written_as_excel_writes_them() {
+fn field_settings_are_written_as_excel_writes_them() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| {
             let name = p.file_name().unwrap().to_string_lossy();
-            name.starts_with("pivot-sort-") || name.starts_with("pivot-filter2-")
+            ["sort-", "filter2-", "subtotal-", "newitems-", "break"]
+                .iter()
+                .any(|kind| name.starts_with(&format!("pivot-{kind}")))
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 77);
+    assert_eq!(paths.len(), 126);
     let dir = tempfile::tempdir().unwrap();
     let (off, on) = (dir.path().join("off.xlsx"), dir.path().join("on.xlsx"));
     let mut failed = Vec::new();
@@ -439,12 +441,23 @@ fn sorting_and_filters_are_written_as_excel_writes_them() {
         book.arrange_pivot(0, |p| {
             for f in &mut p.fields {
                 (f.sort, f.label_filter, f.value_filter) = (None, None, None);
+                f.functions = Default::default();
+                (f.page_break, f.new_items) = (false, false);
             }
         });
         book.refresh_pivot(0).unwrap();
         zcel_io::save_as(&book, book.first_sheet(), &off, Some(&path)).unwrap();
         let plain = with_format_codes(&off);
-        for gone in ["sortType", "autoSortScope", "<filters", "measureFilter"] {
+        for gone in [
+            "sortType",
+            "autoSortScope",
+            "<filters",
+            "measureFilter",
+            "avgSubtotal",
+            "t=\"sum\"",
+            "insertPageBreak",
+            "includeNewItems",
+        ] {
             assert!(!plain.contains(gone), "{file}: {gone} is left");
         }
         let mut book = zcel_io::load(&off).unwrap().book;
@@ -453,6 +466,8 @@ fn sorting_and_filters_are_written_as_excel_writes_them() {
                 f.sort.clone_from(&was.sort);
                 f.label_filter.clone_from(&was.label_filter);
                 f.value_filter.clone_from(&was.value_filter);
+                f.functions = was.functions;
+                (f.page_break, f.new_items) = (was.page_break, was.new_items);
             }
         });
         book.refresh_pivot(0).unwrap();
@@ -4183,7 +4198,7 @@ fn write_files_for_excel() {
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");
     type Arrange = fn(&mut zcel_core::PivotTable);
-    let layouts: [(&str, Arrange); 20] = [
+    let layouts: [(&str, Arrange); 22] = [
         // Items collapsed, one and a whole field, down and across, with
         // the values under them; and no buttons or headers.
         ("drill-one", |p| {
@@ -4250,6 +4265,9 @@ fn write_files_for_excel() {
                 blank_row: true,
                 repeat_labels: true,
                 show_all: false,
+                functions: Default::default(),
+                page_break: false,
+                new_items: false,
             });
             let quarter = zcel_core::FieldLayout {
                 subtotals: PivotSubtotals::Hidden,
@@ -4265,7 +4283,23 @@ fn write_files_for_excel() {
                 blank_row: false,
                 repeat_labels: false,
                 show_all: true,
+                functions: Default::default(),
+                page_break: false,
+                new_items: false,
             });
+        }),
+        // Subtotals by functions, of an outer and of the innermost field,
+        // a page break after each item and new items let in.
+        ("subtotals", |p| {
+            p.fields[0].functions[0] = true;
+            p.fields[0].functions[2] = true;
+            p.fields[0].page_break = true;
+            p.fields[1].functions[3] = true;
+            p.fields[1].new_items = true;
+        }),
+        ("subtotals-tabular", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.fields[0].functions = [true; 11];
         }),
         // Sorted by its values and by one column's, and filtered by both
         // kinds of filter.

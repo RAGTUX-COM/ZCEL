@@ -15,9 +15,9 @@ use std::io::Cursor;
 use zip::ZipArchive;
 
 use zcel_core::{
-    Aggregate, BaseItem, Book, DataField, DateUnit, FieldGroup, GroupBy, PIVOT_FOLDED, PivotDim,
-    PivotField, PivotFormatKind, PivotLine, PivotNumFmt, PivotSource, PivotStyleInfo, PivotTable,
-    SheetId, ShowAs,
+    Aggregate, BaseItem, Book, DataField, DateUnit, FieldGroup, GroupBy, PIVOT_ANY, PIVOT_FOLDED,
+    PivotDim, PivotField, PivotFormatKind, PivotLine, PivotNumFmt, PivotSource, PivotStyleInfo,
+    PivotTable, SheetId, ShowAs,
 };
 
 use super::{
@@ -122,6 +122,11 @@ fn fill_down(field: &Node) -> Option<bool> {
         .map(|v| !matches!(v, "0" | "false"))
 }
 
+/// The function of a subtotal a file marks `t`.
+fn subtotal_function(t: &str) -> Option<Aggregate> {
+    Aggregate::ALL.into_iter().find(|f| f.subtotal_name() == t)
+}
+
 /// What each `i` of a `rowItems` or `colItems` is: an item at the level
 /// its `r` (the levels it shares with the line before) and its `x`s come
 /// to, a subtotal or blank line at the level of `r`, or the grand total.
@@ -131,15 +136,17 @@ fn line_kinds(items: Option<&Node>) -> Vec<PivotLine> {
         .flat_map(|items| items.all("i"))
         .map(|i| {
             let from = i.attr("r").and_then(|r| r.parse::<u8>().ok()).unwrap_or(0);
+            let level = from + (i.all("x").count() as u8).saturating_sub(1);
             match i.attr("t") {
                 Some("grand") => PivotLine::Grand,
                 Some("blank") => PivotLine::Blank { level: from },
-                Some("default" | "sum" | "count" | "avg" | "max" | "min") => {
-                    PivotLine::Subtotal { level: from }
+                Some(t) if t == "default" || subtotal_function(t).is_some() => {
+                    PivotLine::Subtotal {
+                        level,
+                        function: subtotal_function(t),
+                    }
                 }
-                _ => PivotLine::Item {
-                    level: from + (i.all("x").count() as u8).saturating_sub(1),
-                },
+                _ => PivotLine::Item { level },
             }
         })
         .collect()
@@ -332,7 +339,11 @@ fn read_table_in(
                 })
                 .collect(),
         );
-        target.subtotal = flag(field, "defaultSubtotal", true);
+        target.functions =
+            Aggregate::ALL.map(|f| flag(field, &format!("{}Subtotal", f.subtotal_name()), false));
+        target.subtotal = flag(field, "defaultSubtotal", true) || target.functions.contains(&true);
+        target.page_break = flag(field, "insertPageBreak", false);
+        target.new_items = flag(field, "includeNewItemsInFilter", false);
         target.outline = flag(field, "outline", true);
         target.compact = flag(field, "compact", true);
         target.subtotal_top = flag(field, "subtotalTop", true);
@@ -646,14 +657,21 @@ fn item_xml(field: &PivotField, item: &str, x: usize) -> String {
     format!(r#"<item{attrs} x="{x}"/>"#)
 }
 
-/// The item of a field's subtotals, collapsed where all its items are.
-fn default_item_xml(field: &PivotField) -> String {
+/// The items of a field's subtotals, one or one for each function they go
+/// by, collapsed where all its items are.
+fn subtotal_items_xml(field: &PivotField) -> Vec<String> {
     let shut = if all_collapsed(field) {
         r#" sd="0""#
     } else {
         ""
     };
-    format!(r#"<item t="default"{shut}/>"#)
+    let functions = field.subtotal_functions();
+    let mut names: Vec<&str> = functions.iter().map(|f| f.subtotal_name()).collect();
+    if names.is_empty() {
+        names.push("default");
+    }
+    let item = |t: &&str| format!(r#"<item t="{t}"{shut}/>"#);
+    names.iter().map(item).collect()
 }
 
 /// Whether the whole of `field` is collapsed.
@@ -711,6 +729,9 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
                 attrs.push_str(&format!(r#" {key}="{}""#, u8::from(value)));
             }
         }
+        for function in field.subtotal_functions() {
+            attrs.push_str(&format!(r#" {}Subtotal="1""#, function.subtotal_name()));
+        }
         let mut inner = String::new();
         // A field on an axis lists its items, by where each is in the
         // cache's list, when the cache can name them all (a filter's item
@@ -751,7 +772,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             }
         }
         if (axis.is_some() || grouping) && field.subtotal {
-            items.push(default_item_xml(field));
+            items.extend(subtotal_items_xml(field));
         }
         if !items.is_empty() {
             inner.push_str(&format!(
@@ -1420,7 +1441,7 @@ fn table_flags(pivot: &PivotTable) -> [(&'static str, bool, bool); 4] {
 
 /// The layout attributes of a `pivotField`, in the order Excel writes
 /// them: name, value, default.
-fn field_flags(field: &PivotField) -> [(&'static str, bool, bool); 7] {
+fn field_flags(field: &PivotField) -> [(&'static str, bool, bool); 9] {
     [
         ("compact", field.compact, true),
         ("outline", field.outline, true),
@@ -1428,6 +1449,8 @@ fn field_flags(field: &PivotField) -> [(&'static str, bool, bool); 7] {
         ("multipleItemSelectionAllowed", field.multiple, false),
         ("showAll", field.show_all, true),
         ("insertBlankRow", field.blank_row, false),
+        ("insertPageBreak", field.page_break, false),
+        ("includeNewItemsInFilter", field.new_items, false),
         ("defaultSubtotal", field.subtotal, true),
     ]
 }
@@ -1463,34 +1486,48 @@ pub(super) fn set_flag(tag: &mut Tag, key: &str, want: bool, default: bool) {
 /// labels. What it says that zcel does not model stays as written.
 fn patched_field(xml: &str, field: &PivotField) -> Option<String> {
     let (mut tag, inner) = split_element(xml)?;
-    let had_subtotal = tag_flag(&tag, "defaultSubtotal", true);
+    // The kinds of subtotal it asks for, before and after.
+    let kinds = |tag: &Tag| -> Vec<&'static str> {
+        let on = |f: &Aggregate| tag_flag(tag, &format!("{}Subtotal", f.subtotal_name()), false);
+        let own: Vec<_> = Aggregate::ALL.into_iter().filter(on).collect();
+        match (own.is_empty(), tag_flag(tag, "defaultSubtotal", true)) {
+            (true, true) => vec!["default"],
+            (true, false) => Vec::new(),
+            _ => own.iter().map(|f| f.subtotal_name()).collect(),
+        }
+    };
+    let had = kinds(&tag);
+    for (f, on) in Aggregate::ALL.into_iter().zip(field.functions) {
+        let on = on && field.subtotal;
+        set_flag(
+            &mut tag,
+            &format!("{}Subtotal", f.subtotal_name()),
+            on,
+            false,
+        );
+    }
     for (key, value, default) in field_flags(field) {
         set_flag(&mut tag, key, value, default);
     }
+    let same = had == kinds(&tag);
     let had_fill = Node::parse(xml)
         .as_ref()
         .and_then(|doc| fill_down(doc.child("pivotField")?))
         .unwrap_or(false);
-    if had_subtotal == field.subtotal && had_fill == field.repeat_labels {
+    if same && had_fill == field.repeat_labels {
         return Some(tag.to_xml(inner));
     }
     let mut parts: Vec<String> = children(xml).into_iter().map(|c| c.xml).collect();
-    if had_subtotal != field.subtotal {
+    if !same {
         for part in &mut parts {
             if Tag::parse(part).is_none_or(|t| local(&t.name) != "items") {
                 continue;
             }
             let (mut items_tag, _) = split_element(part)?;
             let mut items: Vec<String> = children(part).into_iter().map(|c| c.xml).collect();
-            let is_default = |x: &String| {
-                Tag::parse(x).is_some_and(|t| t.get("t").as_deref() == Some("default"))
-            };
+            items.retain(|x| Tag::parse(x).is_none_or(|t| t.get("t").is_none()));
             if field.subtotal {
-                if !items.iter().any(is_default) {
-                    items.push(default_item_xml(field));
-                }
-            } else {
-                items.retain(|x| !is_default(x));
+                items.extend(subtotal_items_xml(field));
             }
             items_tag.set("count", items.len().to_string());
             *part = items_tag.to_xml(&items.concat());
@@ -1653,7 +1690,20 @@ const FIELD_KEYS: &[&str] = &[
     "multipleItemSelectionAllowed",
     "showAll",
     "insertBlankRow",
+    "insertPageBreak",
+    "includeNewItemsInFilter",
     "defaultSubtotal",
+    "sumSubtotal",
+    "countASubtotal",
+    "avgSubtotal",
+    "maxSubtotal",
+    "minSubtotal",
+    "productSubtotal",
+    "countSubtotal",
+    "stdDevSubtotal",
+    "stdDevPSubtotal",
+    "varSubtotal",
+    "varPSubtotal",
 ];
 
 /// The attributes of a `pivotField` in the schema's order.
@@ -1691,6 +1741,17 @@ const FIELD_ATTR_ORDER: &[&str] = &[
     "nonAutoSortDefault",
     "rankBy",
     "defaultSubtotal",
+    "sumSubtotal",
+    "countASubtotal",
+    "avgSubtotal",
+    "maxSubtotal",
+    "minSubtotal",
+    "productSubtotal",
+    "countSubtotal",
+    "stdDevSubtotal",
+    "stdDevPSubtotal",
+    "varSubtotal",
+    "varPSubtotal",
 ];
 
 /// The attributes of a field's `item` that zcel writes.
@@ -1905,9 +1966,10 @@ fn items_xml(
     // field by its index).
     let place = |level: usize, text: &str| -> Option<usize> {
         match dims.get(level)? {
+            PivotDim::Values if text == PIVOT_ANY => Some(FOLDED_X),
             PivotDim::Values => text.parse().ok(),
             // A field inside a collapsed item, passed over.
-            PivotDim::Field(_) if text == PIVOT_FOLDED => Some(FOLDED_X),
+            PivotDim::Field(_) if text == PIVOT_FOLDED || text == PIVOT_ANY => Some(FOLDED_X),
             PivotDim::Field(f) => pivot.fields.get(*f)?.items.iter().position(|i| i == text),
         }
     };
@@ -1973,13 +2035,14 @@ fn items_xml(
     let mut open = vec![0usize; depth];
     // How many levels of the line before are still open.
     let mut shared = 0usize;
+    let same_items = |n: usize| keys.is_none_or(|keys| keys[n] == keys[n - 1]);
     // The totals in a row of the same kind and level: one for each value
     // field, where the values are a level below them.
     let mut run: Option<(PivotLine, usize)> = None;
     let mut out = String::new();
     for (n, line) in lines.iter().enumerate() {
         let nth = match run {
-            Some((kind, n)) if kind == *line => n + 1,
+            Some((kind, before)) if kind == *line && (n == 0 || same_items(n)) => before + 1,
             _ => 0,
         };
         run = Some((*line, nth));
@@ -2034,15 +2097,29 @@ fn items_xml(
                 out.push_str(&format!("{}>{xs}</i>", data(d)));
                 shared = level + 1;
             }
-            PivotLine::Subtotal { level } | PivotLine::Blank { level } => {
-                let kind = if matches!(line, PivotLine::Blank { .. }) {
-                    "blank"
-                } else {
-                    "default"
+            PivotLine::Subtotal { level, .. } | PivotLine::Blank { level } => {
+                let kind = match line {
+                    PivotLine::Blank { .. } => "blank",
+                    PivotLine::Subtotal {
+                        function: Some(f), ..
+                    } => f.subtotal_name(),
+                    _ => "default",
                 };
                 let level = usize::from(level).min(depth - 1);
                 if let Some(places) = keyed(n, level) {
                     open[..=level].copy_from_slice(&places);
+                }
+                // The totals of the innermost items over all those around
+                // them, which the first names as levels passed over.
+                let over_all =
+                    |n: usize| keys.is_some_and(|keys| keys[n].iter().any(|i| i == PIVOT_ANY));
+                if over_all(n) {
+                    let from = if n > 0 && over_all(n - 1) { level } else { 0 };
+                    let xs: String = open[from..=level].iter().map(|v| x(*v)).collect();
+                    let d = if values.is_some() { nth } else { 0 };
+                    out.push_str(&format!(r#"<i t="{kind}"{}{}>{xs}</i>"#, r(from), data(d)));
+                    shared = level;
+                    continue;
                 }
                 let d = if kind == "blank" {
                     0
@@ -2914,7 +2991,10 @@ mod tests {
             [
                 PivotLine::Item { level: 0 },
                 PivotLine::Item { level: 1 },
-                PivotLine::Subtotal { level: 0 },
+                PivotLine::Subtotal {
+                    level: 0,
+                    function: None
+                },
                 PivotLine::Grand
             ]
         );
@@ -2952,10 +3032,16 @@ mod tests {
         tabular.lines = vec![
             PivotLine::Item { level: 1 },
             PivotLine::Item { level: 1 },
-            PivotLine::Subtotal { level: 0 },
+            PivotLine::Subtotal {
+                level: 0,
+                function: None,
+            },
             PivotLine::Blank { level: 0 },
             PivotLine::Item { level: 1 },
-            PivotLine::Subtotal { level: 0 },
+            PivotLine::Subtotal {
+                level: 0,
+                function: None,
+            },
             PivotLine::Grand,
         ];
         tabular.rows = vec![0, 2];

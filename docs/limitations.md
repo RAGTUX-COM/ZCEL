@@ -298,7 +298,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives
-  `#REF!`. Grouped fields, calculated items and values shown as a share
+  `#REF!`. A subtotal by one of several functions is `#REF!` too, and the
+  older form that names it (`"Region[North;Sum]"`) is not read. Grouped fields, calculated items and values shown as a share
   were not compared with Excel. It is recalculated with every change, as
   NOW is, rather than only when its table changes.
 - **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which
@@ -717,8 +718,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     not dragged.
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
-    Model (PivotTable from table or range); Custom subtotals, new items
-    in a manual filter and page breaks (Field Settings); and in
+    Model (PivotTable from table or range); and in
     PivotTable Options everything but the name, the two grand totals
     and Autofit column widths on update. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
@@ -726,8 +726,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     nor numbers opens it with its items to tick. Calculated fields and
     items already there are picked in a box of their own, not from the
     name's, and Insert Calculated Item lists the items of its own field
-    only. The ribbon's PivotTable Name box is disabled; the name is in
-    Options.
+    only. The ribbon's PivotTable Name and Active Field boxes show the
+    names and open the dialog they are changed in; nothing is typed in
+    the ribbon. Group Field can be pressed on any field and says when it
+    has no dates or numbers, where Excel disables it.
   - *Conditional formatting.* The Rules Manager lists the rules of the
     sheet shown; it cannot show another sheet's or the selection's. New
     Rule, Duplicate Rule and Apply are disabled: a rule is made from
@@ -882,7 +884,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; the tables of 209 files Excel for Windows made
+  and calculated items; the tables of 258 files Excel for Windows made
   are compared cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
@@ -907,9 +909,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not average (nor take deviations or variances) with calculated items;
   "Show Values As" over calculated items was not checked against Excel. "Show items with no data" is followed only on the innermost
   fields: on a field above one that does not show its own, it changes
-  nothing until Excel refreshes the table. Field Settings turns the
-  automatic subtotal on or off, without Excel's choice of functions for
-  it. Show Details lists the
+  nothing until Excel refreshes the table. Subtotals by functions chosen
+  in Field Settings leave a calculated field's value as it is, whatever
+  the function, which was not compared with Excel. The row "Values" Excel
+  writes over several value fields when nothing else is across the top
+  (its option "Show the Values row") goes on a refresh. Show Details lists the
   records as the source has them now, where Excel lists those of the last
   refresh, and always in the table style new tables get (Excel uses the
   book's default table style); it does not follow the option of a file's

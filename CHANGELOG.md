@@ -70,6 +70,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- PivotTable Field Settings: subtotals by one or several functions
+  (Custom), new items let into a field filtered by hand, and a page break
+  after each item. All three are read from and written to files, where a
+  refresh used to put the plain subtotal back. The ribbon shows the
+  PivotTable's and the active field's names, and has Group Field.
 - PivotTables sort and filter from the buttons on their headings: up or
   down by labels or by a value field (its totals or one line's values),
   label, date, value and Top 10 filters, and items ticked from a list with
@@ -118,6 +123,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- An item new in the source is hidden in a PivotTable field whose items
+  are ticked by hand, as in Excel, unless Field Settings lets it in; it
+  used to be shown.
 - A field put in a PivotTable made in zcel lists its items A to Z
   (numbers up, blanks last), as Excel does, rather than in the order of
   the data.

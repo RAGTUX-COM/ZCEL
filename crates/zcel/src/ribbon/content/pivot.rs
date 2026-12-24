@@ -25,9 +25,10 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "N",
                     Kind::TextField { width: 98. },
                     Icon::None,
-                    Run::Missing,
+                    act!(ra::PivotOptions),
                 )
-                .missing(),
+                .with(st::pivot_name)
+                .says("The PivotTable's name, changed in its options."),
                 split(
                     "pivot_analyze.pivottable.options",
                     "Options",
@@ -67,9 +68,16 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "M",
                     Kind::TextField { width: 712. / 7. },
                     Icon::None,
-                    Run::Missing,
+                    Run::Action(|f| {
+                        if f.pivot_value {
+                            Box::new(ra::PivotValueSettings)
+                        } else {
+                            Box::new(ra::PivotFieldSettings)
+                        }
+                    }),
                 )
-                .missing(),
+                .with(st::pivot_field_name)
+                .says("The name of the active field, changed in its settings."),
                 button(
                     "pivot_analyze.active_field.field_settings",
                     "Field Settings",
@@ -170,9 +178,10 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "Group Field",
                     "R",
                     fluent("group_list"),
-                    Run::Missing,
+                    act!(ra::PivotGroupField),
                 )
-                .missing(),
+                .with(st::pivot)
+                .says("Group the active field's dates or numbers by a step."),
             ],
             launcher: None,
             templates: &[Template(&[Stack(

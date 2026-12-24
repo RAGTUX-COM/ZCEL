@@ -6363,11 +6363,21 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   beside its cell, as in Excel, not in the pane; Create PivotTable makes
   an empty table. Left: the date field under its groups and collapsed
   groups, and Expand All, Collapse All and Group Related Tables.
-- **S** Field and value settings in full: subtotal functions, layout and
-  print, number formats, the PivotField Name box, Group Field. Layout, a
-  field's caption, a value field's name and its number format were done
-  2026-12-14. Left: subtotal functions, page breaks, new items in a
-  manual filter, the PivotField Name box, Group Field.
+- **S** ~~Field and value settings in full: subtotal functions, layout and
+  print, number formats, the PivotField Name box, Group Field.~~ Done
+  2026-12-23. Layout, a field's caption, a value field's name and its
+  number format were done 2026-12-14; now Custom subtotals by any of the
+  eleven functions, Include new items in manual filter, a page break
+  after each item, and Group Field. Checked against 49 tables of Excel
+  365 (`tools/oracle/windows/make-pivot-subtotals.ps1`), refreshed cell
+  for cell and written as Excel writes them. Page breaks go where Excel's
+  went in 18 tables: under each item's group but the last, none for the
+  innermost field, for one across the top, or from the first collapsed
+  item on (that last rule is read from four tables). Decisions: the PivotTable
+  Name and Active Field boxes show the names and open the dialog a name is
+  changed in, as Table Name does; Group Field is enabled on every field
+  and says so where the field has no dates or numbers (Excel disables
+  it), since telling them apart reads the whole source.
 - **S** GETPIVOTDATA written by clicking a value while typing a formula,
   with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
