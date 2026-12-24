@@ -182,7 +182,7 @@ pub(super) fn jump(s: &mut GridState, dir: Direction, extend: bool) {
             }),
         }
     } else {
-        s.jump(dir, extend);
+        s.key_jump(dir, extend);
     }
 }
 

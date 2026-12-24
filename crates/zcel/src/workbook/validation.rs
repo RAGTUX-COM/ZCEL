@@ -1015,13 +1015,12 @@ impl Workbook {
             return out;
         }
         let (x, y) = (self.col_x(active.col), self.row_y(active.row));
-        let right = x + self.state.col_width(active.col);
         let row_h = self.state.row_height(active.row);
         if self.state.has_list_dropdown() {
             // Just right of the cell, over the outer pixel of the
             // selection's border, its bottom a pixel above the gridline.
-            let (left, top, side) =
-                sheet_look::dropdown_place(right, row_h, self.state.zoom(), true);
+            let (left, top, side) = self.dropdown_at(active.col, row_h, true);
+            let left = left - self.state.header_width();
             let button = Access::new(Role::Button, "Show list")
                 .popup(HasPopup::Listbox)
                 .apply(div().id("validation-dropdown"))

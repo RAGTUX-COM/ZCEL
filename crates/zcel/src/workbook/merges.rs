@@ -7,7 +7,7 @@
 //! and follows column widths the way the cells under it do.
 
 use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px};
-use zcel_core::{Border, CellRange, CellRef, CellValue, Side};
+use zcel_core::{Axis, Border, CellRange, CellRef, CellValue, Side};
 
 use super::document::Notice;
 use super::{FillDown, FillRight, Workbook, colors, fit_number, styling};
@@ -125,7 +125,11 @@ impl Workbook {
     /// pane from column A, the scrolling one from the scroll origin.
     fn pane_x(&self, col: u32, scrolls: bool) -> f32 {
         if scrolls {
-            self.state.frozen_width() + self.state.col_span(self.state.origin().col, col)
+            // In Page Layout view the first column in view has its
+            // page's edge and margin before it.
+            self.state.frozen_width()
+                + self.state.origin_lead(Axis::Cols)
+                + self.state.col_span(self.state.origin().col, col)
         } else {
             self.state.col_span(0, col)
         }
@@ -135,7 +139,9 @@ impl Workbook {
     /// take no space.
     fn pane_y(&self, row: u32, scrolls: bool) -> f32 {
         if scrolls {
-            self.state.frozen_height() + self.state.row_span(self.state.origin().row, row)
+            self.state.frozen_height()
+                + self.state.origin_lead(Axis::Rows)
+                + self.state.row_span(self.state.origin().row, row)
         } else {
             self.state.row_span(0, row)
         }
@@ -195,13 +201,18 @@ impl Workbook {
                         in_rows && in_cols
                     })
                     .filter_map(|m| {
+                        // To the end of its last column and row, not to
+                        // the start of the next, which in Page Layout
+                        // view can be a page on.
                         let (x0, x1) = (
                             self.pane_x(m.start.col, cols.scrolls),
-                            self.pane_x(m.end.col + 1, cols.scrolls),
+                            self.pane_x(m.end.col, cols.scrolls)
+                                + self.state.shown_col_width(m.end.col),
                         );
                         let (y0, y1) = (
                             self.pane_y(m.start.row, rows.scrolls),
-                            self.pane_y(m.end.row + 1, rows.scrolls),
+                            self.pane_y(m.end.row, rows.scrolls)
+                                + self.state.shown_row_height(m.end.row),
                         );
                         let shown = y1 > y0
                             && x1 > cols.start
@@ -209,7 +220,15 @@ impl Workbook {
                             && y1 > rows.start
                             && y0 < rows.end;
                         shown.then(|| {
-                            let at = (x0 - cols.start, y0 - rows.start);
+                            // Placed the way the sheet runs, and turned
+                            // within its pane for a right-to-left one.
+                            let x = crate::state::direction::mirrored(
+                                self.state.right_to_left(),
+                                cols.end - cols.start,
+                                x0 - cols.start,
+                                x1 - x0,
+                            );
+                            let at = (x, y0 - rows.start);
                             self.merged_cell(*m, at, (x1 - x0, y1 - y0), window)
                         })
                     })
@@ -218,7 +237,7 @@ impl Workbook {
                     panes.push(
                         div()
                             .absolute()
-                            .left(px(cols.start))
+                            .left(px(self.state.view_x(cols.start, cols.end - cols.start)))
                             .top(px(rows.start))
                             .w(px(cols.end - cols.start))
                             .h(px(rows.end - rows.start))
@@ -307,7 +326,11 @@ impl Workbook {
         let gridlines = (!filled && self.state.show_gridlines()).then(|| {
             let line = || div().absolute().bg(colors::grid_line());
             [
-                line().top_0().right_0().w(px(hairline)).h_full(),
+                if self.state.right_to_left() {
+                    line().top_0().left_0().w(px(hairline)).h_full()
+                } else {
+                    line().top_0().right_0().w(px(hairline)).h_full()
+                },
                 line().left_0().bottom_0().h(px(hairline)).w_full(),
             ]
         });
@@ -326,6 +349,7 @@ impl Workbook {
             .into_iter()
             .filter_map(|side| {
                 let border = self.merged_border(m, side)?;
+                let side = super::border_lines::seen(side, self.state.right_to_left());
                 Some(super::border_lines::side_line(border, side, 0., (w, h)))
             })
             .collect();
@@ -371,5 +395,33 @@ impl Workbook {
             .children(gridlines.into_iter().flatten())
             .children(content)
             .children(lines)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+    use zcel_core::{Book, SheetViewMode};
+
+    /// A merged cell is drawn where its first cell is and as far as its
+    /// last one ends: in Page Layout view too, where the first column and
+    /// row in view have their page's margin before them.
+    #[gpui::test]
+    fn a_merged_cell_lies_over_its_cells_in_page_layout_view(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.set_view_mode(SheetViewMode::PageLayout));
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let s = &wb.state;
+            assert!(s.origin_lead(Axis::Cols) > 0. && s.origin_lead(Axis::Rows) > 0.);
+            for line in [0, 1, 3] {
+                assert_eq!(wb.pane_x(line, true), s.col_offset(line));
+                assert_eq!(wb.pane_y(line, true), s.row_offset(line));
+            }
+        });
     }
 }

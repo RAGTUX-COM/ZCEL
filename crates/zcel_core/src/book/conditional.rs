@@ -974,6 +974,7 @@ fn bar_look(bar: &DataBar, n: f64, lo: f64, hi: f64) -> BarLook {
         border,
         gradient: bar.gradient,
         leftward,
+        with_sheet: bar.direction == BarDirection::Context,
         axis: axis.map(|a| (a, bar.axis_color.unwrap_or(crate::Color::rgb(0)))),
     }
 }

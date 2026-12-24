@@ -116,10 +116,11 @@ pub(super) fn link_look(mut style: CellStyle, linked: bool) -> CellStyle {
 impl Workbook {
     /// The cell's style as drawn, link look included.
     pub(super) fn shown_style(&self, cell: CellRef) -> CellStyle {
-        link_look(
+        let style = link_look(
             self.state.style_at(cell),
             self.state.link_target(cell).is_some(),
-        )
+        );
+        self.sided(cell, style)
     }
 
     /// Opens Insert Hyperlink on the active cell's link, or empty for a

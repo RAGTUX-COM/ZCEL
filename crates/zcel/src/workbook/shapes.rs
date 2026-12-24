@@ -222,7 +222,10 @@ impl Workbook {
         }
         let (dx, dy) = self.pane_shift();
         let (header_w, header_h) = self.header_size();
-        let x = f32::from(position.x) - dx - self.grid_left() - header_w;
+        // Counted the way the sheet runs, as the drawings' places are.
+        let x = self
+            .state
+            .sheet_x(f32::from(position.x) - dx - self.grid_left() - header_w);
         let y = f32::from(position.y) - dy - self.grid_top() - header_h;
         let zoom = self.state.zoom();
         let frozen = (self.state.frozen_width(), self.state.frozen_height());
@@ -239,7 +242,12 @@ impl Workbook {
                     return false;
                 }
                 let Rect { x: rx, y: ry, w, h } = self.state.drawing_rect(&drawing.anchor);
-                let (x, y) = (x - rx, y - ry);
+                // The shape itself is not mirrored.
+                let rtl = self.state.right_to_left();
+                let (x, y) = (
+                    crate::state::direction::mirrored(rtl, w, x - rx, 0.),
+                    y - ry,
+                );
                 // A control is pressed anywhere in it, but for the frame
                 // of a group box.
                 let whole = self

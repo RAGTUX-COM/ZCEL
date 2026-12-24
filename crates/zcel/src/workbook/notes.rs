@@ -430,6 +430,8 @@ impl Workbook {
     /// Follows the pointer with the note's box being dragged. Says whether
     /// one is.
     pub(super) fn drag_note(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        // The box's place is counted the way the sheet runs.
+        let turn = self.state.sheet_dx(1.);
         let Drag::Note {
             handle,
             grab,
@@ -441,11 +443,15 @@ impl Workbook {
             return false;
         };
         let delta = (
-            f32::from(position.x) - grab.0,
+            turn * (f32::from(position.x) - grab.0),
             f32::from(position.y) - grab.1,
         );
         *now = match handle {
-            Some(handle) => handle.pull(*from, delta, false, MIN_BOX),
+            Some(handle) => Handle {
+                dx: handle.dx * turn as i8,
+                ..*handle
+            }
+            .pull(*from, delta, false, MIN_BOX),
             None => Rect {
                 x: (from.x + delta.0).max(0.),
                 y: (from.y + delta.1).max(0.),
@@ -531,14 +537,17 @@ impl Workbook {
             let right = x + self.state.col_width(cell.col);
             // In the corner inside the gridlines: the cell's right one is
             // its own last device pixel.
+            // On a right-to-left sheet that gridline is at its left, and
+            // so is the mark.
+            let rtl = self.state.right_to_left();
+            let edge = if rtl {
+                x + styling::hairline()
+            } else {
+                right - styling::hairline()
+            };
             out.push(
-                sheet_look::note_mark(
-                    note.threaded,
-                    note.done,
-                    (right - styling::hairline(), y),
-                    self.state.zoom(),
-                )
-                .into_any_element(),
+                sheet_look::note_mark(note.threaded, note.done, (edge, y), self.state.zoom(), rtl)
+                    .into_any_element(),
             );
             let shown = note.shape.is_some_and(|b| b.visible) && !note.threaded;
             let on_card = card == Some(cell);
@@ -561,7 +570,9 @@ impl Workbook {
                     _ => r,
                 });
                 let (left, top, width) = match placed {
-                    Some(r) => (r.x, r.y, r.w.max(MARK)),
+                    Some(r) => (self.state.view_x(r.x, r.w.max(MARK)), r.y, r.w.max(MARK)),
+                    // Past the mark, where there is room.
+                    None if rtl && x - 4. - POPUP_W >= 0. => (x - 4. - POPUP_W, y, POPUP_W),
                     None if right + 4. + POPUP_W <= w => (right + 4., y, POPUP_W),
                     None => ((x - 4. - POPUP_W).max(0.), y, POPUP_W),
                 };

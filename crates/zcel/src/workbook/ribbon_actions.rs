@@ -35,6 +35,7 @@ pub use super::commands::{
 pub use super::consolidate::ConsolidateDialog;
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
+pub use super::direction::ToggleRightToLeft;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,

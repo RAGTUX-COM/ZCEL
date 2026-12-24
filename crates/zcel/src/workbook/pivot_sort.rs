@@ -375,13 +375,7 @@ impl Workbook {
                     continue;
                 }
                 let filtered = fields.iter().any(|f| pivot.fields[*f].is_filtered());
-                let right = self.state.col_offset(cell.col) + self.state.col_width(cell.col);
-                let (left, top, side) = sheet_look::dropdown_place(
-                    self.state.header_width() + right,
-                    row_h,
-                    self.state.zoom(),
-                    false,
-                );
+                let (left, top, side) = self.dropdown_at(cell.col, row_h, false);
                 let look = if filtered {
                     sheet_look::Dropdown::Filtered
                 } else {
@@ -857,9 +851,8 @@ impl Workbook {
         let name = f.shown_name().to_owned();
         let viewport = window.viewport_size();
         let most = |size: gpui::Pixels, taken: f32| (f32::from(size) - taken).max(0.);
-        let left =
-            (self.grid_left() + self.state.header_width() + self.state.col_offset(d.cell.col))
-                .clamp(0., most(viewport.width, MENU_W));
+        let left = (self.grid_left() + self.state.header_width() + self.col_x(d.cell.col))
+            .clamp(0., most(viewport.width, MENU_W));
         let top = (self.grid_top() + self.state.header_height() + self.row_y(d.cell.row + 1))
             .clamp(0., most(viewport.height, LIST_H + REST_H));
 

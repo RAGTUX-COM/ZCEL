@@ -99,6 +99,7 @@ pub struct Facts {
     pub split: bool,
     pub gridlines: bool,
     pub headings: bool,
+    pub right_to_left: bool,
     /// The formula bar is in the window. The view knows it, not the state.
     pub formula_bar: bool,
     /// Whether View > Ruler is ticked.
@@ -585,6 +586,7 @@ impl Facts {
             split: state.split().is_some(),
             gridlines: state.show_gridlines(),
             headings: state.show_headings(),
+            right_to_left: state.right_to_left(),
             formula_bar: true,
             ruler: state.show_rulers(),
             // The workbook's: `Workbook::header_facts`.
@@ -854,6 +856,11 @@ pub fn custom_views(f: &Facts) -> ControlState {
 
 pub fn headings(f: &Facts) -> ControlState {
     idle(f).toggled(f.headings)
+}
+
+/// Whether the sheet runs from right to left.
+pub fn right_to_left(f: &Facts) -> ControlState {
+    idle(f).toggled(f.right_to_left)
 }
 
 pub fn formula_bar(f: &Facts) -> ControlState {

@@ -37,6 +37,9 @@ pub(super) struct PlainCell {
     /// The colour of its bottom and right gridlines, when they show.
     border: Option<Hsla>,
     right_border: bool,
+    /// The gridline between the cell and the next is at its left: the
+    /// sheet runs from right to left.
+    far_left: bool,
     /// The shading of a selected range over the cell, and how far it
     /// stops short of the cell's left, top, right and bottom edges.
     shade: Option<(Hsla, [f32; 4])>,
@@ -86,6 +89,9 @@ pub(super) struct Shading {
     pub single: bool,
     pub active: CellRef,
     pub hairline: f32,
+    /// The sheet runs from right to left: a range's first column is its
+    /// right one.
+    pub right_to_left: bool,
 }
 
 impl Shading {
@@ -98,6 +104,13 @@ impl Shading {
         areas
             .filter_map(|area| shade_insets(*area, single, self.active, cell, self.hairline))
             .next()
+            .map(|[start, top, end, bottom]| {
+                if self.right_to_left {
+                    [end, top, start, bottom]
+                } else {
+                    [start, top, end, bottom]
+                }
+            })
     }
 }
 
@@ -141,6 +154,7 @@ impl Workbook {
             single: self.state.selection_is_cell(),
             active: self.state.active(),
             hairline: styling::hairline(),
+            right_to_left: self.state.right_to_left(),
         }
     }
 
@@ -171,7 +185,7 @@ impl Workbook {
         // its fill, and has no gridlines.
         let off_page = self.off_page(cell);
         PlainCell {
-            left: self.state.col_offset(cell.col),
+            left: self.state.col_left(cell.col),
             top: self.state.row_offset(cell.row),
             width: self.state.col_width(cell.col),
             height: self.state.row_height(cell.row),
@@ -190,6 +204,7 @@ impl Workbook {
                 && self.state.show_gridlines())
             .then(|| colors::grid_line().into()),
             right_border: !layout.covered,
+            far_left: self.state.right_to_left(),
             shade: shade.map(|insets| (colors::grid_selection_fill().into(), insets)),
             text: None,
         }
@@ -220,7 +235,7 @@ impl Workbook {
         {
             return None;
         }
-        let style = links::link_look(self.state.style_at(cell), false);
+        let style = self.sided(cell, links::link_look(self.state.style_at(cell), false));
         if style.shrink {
             return None;
         }
@@ -289,6 +304,9 @@ impl Workbook {
     /// as they are, passing presses and drags on to the cell under the
     /// pointer.
     pub(super) fn plain_run(&self, row: u32, run: Run, cx: &mut Context<Self>) -> Div {
+        // From left to right, whichever way the sheet's columns run.
+        let mut run = run;
+        run.sort_by(|a, b| a.1.total_cmp(&b.1));
         let (left, width) = match (run.first(), run.last()) {
             (Some(first), Some(last)) => (first.1, last.2 - first.1),
             _ => (0., 0.),
@@ -296,7 +314,7 @@ impl Workbook {
         let run: Rc<[(u32, f32, f32)]> = run.into();
         // The run's edges are counted from the grid's left edge; a pane
         // right of a split bar has its grid that far into the window.
-        let shift = self.state.pane_bounds(self.state.entered_pane()).left + self.grid_left();
+        let shift = self.state.pane_left(self.state.entered_pane()) + self.grid_left();
         let cell_at = move |x: Pixels| {
             let x = f32::from(x) - shift;
             let col = run
@@ -404,8 +422,12 @@ fn paint_ground(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Wind
         let bottom = Bounds::from_corners(point(at.x, end.y - hairline), end);
         window.paint_quad(fill(bottom, border));
         if cell.right_border {
-            let right = Bounds::from_corners(point(end.x - hairline, at.y), end);
-            window.paint_quad(fill(right, border));
+            let line = if cell.far_left {
+                Bounds::from_corners(at, point(at.x + hairline, end.y))
+            } else {
+                Bounds::from_corners(point(end.x - hairline, at.y), end)
+            };
+            window.paint_quad(fill(line, border));
         }
     }
     if let Some((shade, [left, top, right, bottom])) = cell.shade {

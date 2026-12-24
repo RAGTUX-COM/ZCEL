@@ -283,8 +283,9 @@ pub(super) fn error_button(side: f32) -> Div {
 
 /// The green triangle in the top-left corner, at `(left, top)`, of a
 /// cell error checking marks: as large as a note's. Its green is picked
-/// by zcel, not measured.
-pub(super) fn error_mark((left, top): (f32, f32), zoom: f32) -> Div {
+/// by zcel, not measured. On a right-to-left sheet (`flip`) it is in the
+/// top-right corner, as Excel has it, and `left` is the cell's right edge.
+pub(super) fn error_mark((left, top): (f32, f32), zoom: f32, flip: bool) -> Div {
     let color = on_sheet(0x1E7B34, colors::fg1);
     let side = NOTE_MARK * zoom;
     let corner = canvas(
@@ -296,9 +297,15 @@ pub(super) fn error_mark((left, top): (f32, f32), zoom: f32) -> Div {
             let w = dev(f32::from(b.size.width));
             let at = |x: f32, y: f32| gpui::point(px(x), px(y));
             let mut path = gpui::PathBuilder::fill();
-            path.move_to(at(x, y));
-            path.line_to(at(x + w, y));
-            path.line_to(at(x, y + w));
+            if flip {
+                path.move_to(at(x + w, y));
+                path.line_to(at(x, y));
+                path.line_to(at(x + w, y + w));
+            } else {
+                path.move_to(at(x, y));
+                path.line_to(at(x + w, y));
+                path.line_to(at(x, y + w));
+            }
             path.close();
             if let Ok(path) = path.build() {
                 window.paint_path(path, color);
@@ -307,7 +314,7 @@ pub(super) fn error_mark((left, top): (f32, f32), zoom: f32) -> Div {
     );
     div()
         .absolute()
-        .left(px(left))
+        .left(px(if flip { left - side } else { left }))
         .top(px(top))
         .size(px(side))
         .child(corner.size_full())
@@ -316,8 +323,15 @@ pub(super) fn error_mark((left, top): (f32, f32), zoom: f32) -> Div {
 /// The mark in the top-right corner of a cell with a note (a red
 /// triangle) or a threaded comment (a purple flag; grey once resolved),
 /// whose right edge is at `right` and top at `top`, inside the gridlines,
-/// at `zoom`.
-pub(super) fn note_mark(threaded: bool, done: bool, (right, top): (f32, f32), zoom: f32) -> Div {
+/// at `zoom`. On a right-to-left sheet (`flip`) it is in the top-left
+/// corner, as Excel has it, mirrored, and `right` is the cell's left edge.
+pub(super) fn note_mark(
+    threaded: bool,
+    done: bool,
+    (right, top): (f32, f32),
+    zoom: f32,
+    flip: bool,
+) -> Div {
     let color = match (threaded, done) {
         (false, _) => on_sheet(0xFF0000, colors::fg1),
         (true, false) => on_sheet(0xBD67C9, colors::fg1),
@@ -326,7 +340,7 @@ pub(super) fn note_mark(threaded: bool, done: bool, (right, top): (f32, f32), zo
     let side = if threaded { THREAD_MARK } else { NOTE_MARK } * zoom;
     div()
         .absolute()
-        .left(px(right - side))
+        .left(px(if flip { right } else { right - side }))
         .top(px(top))
         .size(px(side))
         .child(
@@ -340,22 +354,27 @@ pub(super) fn note_mark(threaded: bool, done: bool, (right, top): (f32, f32), zo
                         dev(x0 + f32::from(b.size.width)),
                         dev(f32::from(b.size.width)),
                     );
-                    let y0 = dev(y0);
-                    let at = |x: f32, y: f32| gpui::point(px(x), px(y));
+                    let (x0, y0) = (dev(x0), dev(y0));
+                    // A point `inward` from the cell's edge and `down`.
+                    let at = |inward: f32, down: f32| {
+                        let x = if flip { x0 + inward } else { x1 - inward };
+                        gpui::point(px(x), px(y0 + down))
+                    };
                     let mut path = gpui::PathBuilder::fill();
                     if threaded {
-                        // A flag half as tall as wide, and under its right
-                        // half a tail as tall, pointing down at the edge.
+                        // A flag half as tall as wide, and under its
+                        // outer half a tail as tall, pointing down at the
+                        // edge.
                         let half = dev(w / 2.);
-                        path.move_to(at(x1 - w, y0));
-                        path.line_to(at(x1, y0));
-                        path.line_to(at(x1, y0 + w));
-                        path.line_to(at(x1 - half, y0 + half));
-                        path.line_to(at(x1 - w, y0 + half));
+                        path.move_to(at(w, 0.));
+                        path.line_to(at(0., 0.));
+                        path.line_to(at(0., w));
+                        path.line_to(at(half, half));
+                        path.line_to(at(w, half));
                     } else {
-                        path.move_to(at(x1 - w, y0));
-                        path.line_to(at(x1, y0));
-                        path.line_to(at(x1, y0 + w));
+                        path.move_to(at(w, 0.));
+                        path.line_to(at(0., 0.));
+                        path.line_to(at(0., w));
                     }
                     path.close();
                     if let Ok(path) = path.build() {

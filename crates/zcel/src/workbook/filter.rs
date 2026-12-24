@@ -968,13 +968,7 @@ impl Workbook {
         filtered: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let right = self.state.col_offset(col) + self.state.col_width(col);
-        let (left, top, side) = sheet_look::dropdown_place(
-            self.state.header_width() + right,
-            row_h,
-            self.state.zoom(),
-            false,
-        );
+        let (left, top, side) = self.dropdown_at(col, row_h, false);
         let look = if filtered {
             sheet_look::Dropdown::Filtered
         } else {
@@ -1431,7 +1425,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         let viewport = window.viewport_size();
-        let left = (self.grid_left() + self.state.header_width() + self.state.col_offset(menu.col))
+        let left = (self.grid_left() + self.state.header_width() + self.col_x(menu.col))
             .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.));
         // Below the bars above the grid, the column headers, and the
         // heading row, wherever frozen and hidden rows put it.

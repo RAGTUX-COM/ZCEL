@@ -526,6 +526,14 @@ struct Grid {
     /// The sheet shows no row numbers and column letters
     /// (`showRowColHeaders="0"`).
     headings_hidden: bool,
+    /// The sheet runs from right to left: column A at the right
+    /// (`rightToLeft="1"`).
+    right_to_left: bool,
+    /// Page Layout view goes without its rulers (`showRuler="0"`).
+    ruler_hidden: bool,
+    /// Page Layout view hides the white space round its pages
+    /// (`showWhiteSpace="0"`).
+    white_space_hidden: bool,
     /// How large the cells are drawn, in percent, when known
     /// (`zoomScale`).
     zoom: Option<u16>,
@@ -2249,6 +2257,41 @@ impl Book {
     pub fn set_show_headings(&mut self, sheet: SheetId, show: bool) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.headings_hidden = !show;
+        }
+    }
+
+    /// Whether `sheet` runs from right to left, its first column at the
+    /// right of the window.
+    pub fn right_to_left(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_some_and(|g| g.right_to_left)
+    }
+
+    pub fn set_right_to_left(&mut self, sheet: SheetId, on: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.right_to_left = on;
+        }
+    }
+
+    /// Whether `sheet` shows its rulers in Page Layout view.
+    pub fn show_ruler(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.ruler_hidden)
+    }
+
+    pub fn set_show_ruler(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.ruler_hidden = !show;
+        }
+    }
+
+    /// Whether `sheet` shows the white space round its pages in Page
+    /// Layout view: their margins and the gaps between them.
+    pub fn show_white_space(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.white_space_hidden)
+    }
+
+    pub fn set_show_white_space(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.white_space_hidden = !show;
         }
     }
 

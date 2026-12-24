@@ -252,7 +252,14 @@ pub(super) fn grid_nodes(
 ) -> GridNodes {
     let active = state.merge_anchor(state.active());
     let (header_w, header_h) = (state.header_width(), state.header_height());
-    let x = |col: u32| left + state.col_offset(col);
+    // Where each column is drawn: on a right-to-left sheet the first is
+    // at the right and the row headers past it.
+    let x = |col: u32| left + state.col_left(col);
+    let headers = if state.right_to_left() {
+        left + state.viewport_width() + header_w
+    } else {
+        left
+    };
     let y = |row: u32| top + state.row_offset(row);
     let mut nodes = GridNodes {
         columns: cols
@@ -279,9 +286,9 @@ pub(super) fn grid_nodes(
             .iter()
             .rfind(|&&c| c >= m.start.col && c <= m.end.col)?;
         Some((
-            x(c0),
+            x(c0).min(x(c1)),
             y(r0),
-            x(c1) + state.col_width(c1),
+            (x(c1) + state.col_width(c1)).max(x(c0) + state.col_width(c0)),
             y(r1) + state.row_height(r1),
         ))
     };
@@ -328,7 +335,7 @@ pub(super) fn grid_nodes(
         }
         nodes.rows.push(RowNode {
             row,
-            header: (left - header_w, y(row), left, y(row) + height),
+            header: (headers - header_w, y(row), headers, y(row) + height),
             cells,
         });
     }
@@ -344,7 +351,8 @@ impl Workbook {
         }
         let pane = self.state.pane_bounds(self.state.entered_pane());
         let top = self.grid_top() + pane.top + self.state.header_height();
-        let left = self.grid_left() + pane.left + self.state.header_width();
+        let across = self.state.pane_left(self.state.entered_pane());
+        let left = self.grid_left() + across + self.state.header_width();
         grid_nodes(&self.state, rows, cols, (left, top), window.scale_factor())
     }
 

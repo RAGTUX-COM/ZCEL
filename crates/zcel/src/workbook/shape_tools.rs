@@ -850,6 +850,8 @@ impl Workbook {
     /// Where a place in the window is on the sheet.
     fn on_sheet(&self, position: Point<Pixels>) -> (f32, f32) {
         let (x, y) = self.in_cells(position);
+        // Counted the way the sheet runs.
+        let x = self.state.sheet_x(x);
         let (sx, sy) = self.state.scrolled();
         let x = if x < self.state.frozen_width() {
             x

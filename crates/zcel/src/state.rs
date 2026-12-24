@@ -46,6 +46,7 @@ mod custom_views;
 mod data;
 mod data_tables;
 mod data_tools;
+pub mod direction;
 mod outline;
 pub use outline::{BarRect, BarShape, OutlineBar};
 
@@ -707,10 +708,6 @@ pub struct GridState {
     /// The pages of the sheet shown in Page Layout view, until the sheet
     /// or the view changes (see `page_layout.rs`).
     page_axes: page_layout::AxesCache,
-    /// The white space between those pages is hidden.
-    whitespace_hidden: bool,
-    /// Whether Page Layout view goes without its rulers.
-    rulers_hidden: bool,
     /// What protection last refused, for the window to say, and how many
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
@@ -806,8 +803,6 @@ impl GridState {
             full_view: (DEFAULT_ROW_H, 100.),
             table_looks: Default::default(),
             page_axes: Default::default(),
-            whitespace_hidden: false,
-            rulers_hidden: false,
             refusal: None,
             refusals: 0,
             areas: areas::Areas::default(),

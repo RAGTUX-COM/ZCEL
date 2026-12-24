@@ -75,6 +75,13 @@ pub struct SheetLayout {
     pub zeros_hidden: bool,
     /// The first view shows no row and column headings.
     pub headings_hidden: bool,
+    /// The first view runs from right to left (`rightToLeft="1"`).
+    pub right_to_left: bool,
+    /// The first view goes without rulers in Page Layout view
+    /// (`showRuler="0"`), and without the white space round its pages
+    /// (`showWhiteSpace="0"`).
+    pub ruler_hidden: bool,
+    pub white_space_hidden: bool,
     /// The first view's zoom in normal view, in percent, when it says.
     pub zoom: Option<u16>,
     /// The view the first view is in, and the zooms it keeps for Page
@@ -445,6 +452,9 @@ fn sheet_layout(
                         layout.show_formulas = flag("showFormulas", false);
                         layout.zeros_hidden = !flag("showZeros", true);
                         layout.headings_hidden = !flag("showRowColHeaders", true);
+                        layout.right_to_left = flag("rightToLeft", false);
+                        layout.ruler_hidden = !flag("showRuler", true);
+                        layout.white_space_hidden = !flag("showWhiteSpace", true);
                         let (mode, [normal, preview, page]) = view_zooms(&attrs);
                         layout.view_mode = mode;
                         layout.zoom = normal;
