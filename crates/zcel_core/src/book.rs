@@ -62,6 +62,7 @@ use rich::rich_content;
 mod derived;
 mod drawings;
 mod duplicates;
+mod extend;
 mod filter;
 mod goal_seek;
 mod hidden;

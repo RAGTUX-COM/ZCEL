@@ -23,6 +23,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not read, and there are no online templates. A workbook made from a
   macro-enabled template and brought back by recovery has lost the
   macros, since recovery copies are `.xlsx`.
+- **AutoCorrect.** The words replaced are a short list of zcel's own, not
+  Excel's, and so are the abbreviations after which no sentence starts;
+  the abbreviations cannot be edited. A word typed with Caps Lock on by
+  accident is not corrected. The dialog has one page where Excel's has
+  tabs. An address followed by other text (`a@example.com x`) does not
+  become a link, where Excel links an e-mail address there.
+- **Extended lists.** Only formulas that read single cells of their own
+  sheet are carried on to the next row; what Excel does with others was
+  measured only for a range from a fixed first cell, which it does not
+  carry on either.
+- **Percentages.** A number typed into a cell already formatted as a
+  percentage is taken as it is: `9` is 900%. Excel's automatic percent
+  entry makes it 9%.
+- **Circular references.** Typed in A1, `=IF(FALSE,A1,5)`,
+  `=INDEX(A1:A5,3)` and `=LET(r,A1:A3,ROWS(r))` are circular in zcel. In
+  Excel they are not, since they do not come to read A1's value.
 - **Mark as Final.** A workbook marked as final can be recalculated (F9)
   and saved, where Excel disables both. The bar that says so is under the
   formula bar and not under the ribbon.

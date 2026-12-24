@@ -6903,10 +6903,17 @@ under "Not planned" with its reason.
   sheet's, both measured over COM. Held by the tests of those modules and
   `a_box_moved_in_zcel_is_written_where_it_was_put`; Convert to Comments
   was not compared with Excel.
-- **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
+- **M** ~~AutoCorrect and AutoFormat as you type: Excel's replacement list
   and options, links made from addresses, formats and formulas extended
   down a list and a table. Done when typing Excel's cases gives Excel's
-  cells.
+  cells.~~ Done 2026-12-24: the rules are in `zcel_core/src/autocorrect.rs`
+  and `book/extend.rs`, measured by typing into Excel, and are applied in
+  `zcel/src/state/autocorrect.rs`. Options > Proofing opens the dialog
+  (`workbook/autocorrect.rs`), where the user adds words of their own.
+  The tests of those modules type Excel's cases. Excel's list of
+  replacements is Microsoft's and is not in the repository; zcel has a
+  short one of its own. Left: the correction of a word typed with Caps
+  Lock on, and the exceptions a user can edit.
 - **S** ~~Templates: saving `.xltx` and `.xltm`, and a new book from a
   template file. Done when Excel opens them as templates.~~ Done
   2026-12-23: Save As has both types and goes to Custom Office Templates,

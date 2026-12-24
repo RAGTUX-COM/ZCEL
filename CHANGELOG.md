@@ -82,6 +82,16 @@ ordinary code changes meet the optimised build before a tag.
   hyperlink base, company and manager, saved as Excel saves them. A save
   records its date and who made it, and brings the file's list of sheets
   and names up to date.
+- AutoCorrect: common misspellings, two capitals at the start of a word,
+  the first letter of a sentence and the names of days are put right as
+  they are typed, and (c) becomes the copyright sign. File > Options >
+  Proofing > AutoCorrect Options switches each off and holds the words
+  replaced, to which you can add.
+- A web address, network path or e-mail address typed into a cell becomes
+  a link. Undo takes the link off and leaves the text.
+- A value typed at the end of a list takes the list's format, and the
+  formulas beside it are carried on in its row. Options > Advanced >
+  Extend data range formats and formulas switches this off.
 - Mark as Final in File > Info. A final workbook opens to be read, says so
   in a bar above the sheet, and can be changed after Edit Anyway. Files
   Excel marked as final now open this way too.

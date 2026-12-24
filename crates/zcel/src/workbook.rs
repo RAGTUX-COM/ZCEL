@@ -305,6 +305,7 @@ mod a11y;
 mod a11y_shell;
 mod advanced_filter;
 mod arrange;
+mod autocorrect;
 mod autosum;
 mod backstage;
 mod book_themes;
@@ -910,6 +911,7 @@ impl Workbook {
                 let mut state = GridState::new(book);
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
+                state.set_autocorrect(settings::autocorrect());
                 state.set_error_options(settings::error_checks());
                 state.set_pivot_formulas(settings::pivot_formulas());
                 state

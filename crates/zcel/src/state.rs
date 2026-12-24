@@ -8,6 +8,7 @@ mod autosum;
 mod chart_design;
 mod chart_sheets;
 pub use chart_design::ChartPlace;
+mod autocorrect;
 mod fill;
 mod final_mark;
 mod format_painter;
@@ -621,6 +622,8 @@ pub struct GridState {
     entered: Vec<entry_width::Entered>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
+    /// What is corrected and done as entries are typed.
+    autocorrect: zcel_core::autocorrect::AutoCorrect,
     /// How much larger than their natural size the cells of the sheet on
     /// screen are drawn.
     zoom: f32,
@@ -730,6 +733,7 @@ impl GridState {
             drills: pivot_drill::DrillCache::default(),
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
+            autocorrect: zcel_core::autocorrect::AutoCorrect::default(),
             zoom: 1.,
             zooms: HashMap::new(),
             digit_width: 7.,
@@ -1335,6 +1339,7 @@ impl GridState {
     /// formulas; its result fills the block whatever its size. Without an
     /// entry in progress it is just Enter.
     pub fn confirm_array(&mut self) {
+        self.correct_entry();
         let Some(text) = self.entry_input() else {
             self.confirm(true);
             return;
@@ -2734,6 +2739,9 @@ impl GridState {
 
     /// Printable input: insert into the edit, or start one replacing the cell.
     pub fn type_text(&mut self, text: &str) {
+        if let Some(next) = text.chars().next() {
+            self.correct_word(Some(next));
+        }
         match &mut self.editor {
             Some(e) => {
                 e.buffer.insert(text);
@@ -2797,6 +2805,7 @@ impl GridState {
     /// editor open in Edit mode, when the formula has a syntax error.
     pub fn commit(&mut self) -> bool {
         self.go_home_to_edit();
+        self.correct_entry();
         let Some(text) = self.entry_input() else {
             return true;
         };
@@ -2894,12 +2903,23 @@ impl GridState {
         self.clip = None;
         if changes {
             let refusals = self.refusal_count();
-            self.apply_inputs_with(vec![(sheet, at, input)], None);
+            // A list hands its format on before the entry is read in it.
+            let mut typed = text.clone();
+            let formats = (!text.is_empty())
+                .then(|| self.extend_format(sheet, at, &mut typed))
+                .flatten();
+            let input = if typed == text {
+                input
+            } else {
+                CellInput::Typed(typed)
+            };
+            self.apply_inputs_with(vec![(sheet, at, input)], formats);
             if self.refusal_count() != refusals {
                 return true;
             }
             // A table beside the cell grows over it.
             self.after_table_edit(sheet, at);
+            self.extend_formulas(sheet, at);
             self.entered(at, true);
         }
         if !patch.is_empty() {
@@ -2907,7 +2927,8 @@ impl GridState {
             self.book.set_style(sheet, CellRange::single(at), patch);
             if changes {
                 if let Some(change) = self.undo.last_mut() {
-                    change.formats = Some(FormatStep::Layers(previous));
+                    let layers = FormatStep::Layers(previous);
+                    change.formats.get_or_insert(layers);
                 }
             } else {
                 self.revision += 1;
@@ -2916,6 +2937,9 @@ impl GridState {
                     ..Change::at(self.view())
                 });
             }
+        }
+        if changes {
+            self.link_typed_address(sheet, at, &text);
         }
         true
     }
