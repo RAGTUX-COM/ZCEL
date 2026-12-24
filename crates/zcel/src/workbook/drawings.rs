@@ -399,12 +399,7 @@ impl Workbook {
                             .border_1()
                             .border_color(colors::grid_selection())
                             .occlude()
-                            .cursor(match (handle.dx, handle.dy) {
-                                (0, _) => CursorStyle::ResizeUpDown,
-                                (_, 0) => CursorStyle::ResizeLeftRight,
-                                (dx, dy) if dx == dy => CursorStyle::ResizeUpLeftDownRight,
-                                _ => CursorStyle::ResizeUpRightDownLeft,
-                            })
+                            .cursor(resize_cursor(handle))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -636,6 +631,16 @@ impl Workbook {
     }
 }
 
+/// The pointer over a handle: along the ways it pulls.
+pub(super) fn resize_cursor(handle: Handle) -> CursorStyle {
+    match (handle.dx, handle.dy) {
+        (0, _) => CursorStyle::ResizeUpDown,
+        (_, 0) => CursorStyle::ResizeLeftRight,
+        (dx, dy) if dx == dy => CursorStyle::ResizeUpLeftDownRight,
+        _ => CursorStyle::ResizeUpRightDownLeft,
+    }
+}
+
 /// One line of a chart's text, shaped at `size` pixels in `color`.
 pub(super) fn chart_line(
     window: &Window,
@@ -661,6 +666,66 @@ pub(super) fn chart_line(
     window
         .text_system()
         .shape_line(text.into(), px(size), &[run], None)
+}
+
+/// Paints `text` turned `degrees` clockwise about its middle at `centre`.
+/// GPUI sets text level only, so it is drawn as a picture of its own, in
+/// the installed font of the name.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_turned(
+    centre: gpui::Point<gpui::Pixels>,
+    text: &str,
+    font: &gpui::Font,
+    size: f32,
+    color: gpui::Hsla,
+    degrees: f32,
+    window: &mut Window,
+    cx: &gpui::App,
+) {
+    let run = gpui::TextRun {
+        len: text.len(),
+        font: font.clone(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let shaped = gpui::SharedString::from(text.to_owned());
+    let line = window
+        .text_system()
+        .shape_line(shaped, px(size), &[run], None);
+    // A square with room for it whichever way it lies.
+    let side = (f32::from(line.width) + size * 2.).ceil();
+    let below = f32::from(line.ascent - line.descent) / 2.;
+    let weight = font.weight.0;
+    let style = match font.style {
+        gpui::FontStyle::Normal => "normal",
+        _ => "italic",
+    };
+    let escaped = |t: &str| {
+        t.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('"', "&quot;")
+    };
+    let half = side / 2.;
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><text transform="translate({half} {half}) rotate({degrees})" y="{below}" text-anchor="middle" font-family="{}" font-size="{size}" font-weight="{weight}" font-style="{style}">{}</text></svg>"#,
+        escaped(&font.family),
+        escaped(text),
+    );
+    let bounds = gpui::Bounds::new(
+        gpui::point(centre.x - px(half), centre.y - px(half)),
+        gpui::size(px(side), px(side)),
+    );
+    // The picture is kept by this name, which is all that it shows.
+    let _ = window.paint_svg(
+        bounds,
+        gpui::SharedString::from(svg.clone()),
+        Some(svg.as_bytes()),
+        gpui::TransformationMatrix::unit(),
+        color,
+        cx,
+    );
 }
 
 /// The canvas that paints a chart's marks, `zoom` times their size.
@@ -732,6 +797,30 @@ pub(super) fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
                             if let Ok(path) = path.build() {
                                 window.paint_path(path, gpui::rgb(*fill));
                             }
+                        }
+                        Mark::Turned {
+                            x,
+                            y,
+                            text,
+                            size,
+                            bold,
+                            color,
+                            degrees,
+                        } => {
+                            let mut font = window.text_style().font();
+                            if *bold {
+                                font.weight = gpui::FontWeight::BOLD;
+                            }
+                            paint_turned(
+                                at(*x, *y),
+                                &text.replace('\n', " "),
+                                &font,
+                                size * zoom,
+                                gpui::rgb(*color).into(),
+                                *degrees,
+                                window,
+                                cx,
+                            );
                         }
                         Mark::Text {
                             x,

@@ -9,6 +9,7 @@ use zcel_core::{Aggregate, FieldLayout, PivotLayout, PivotSubtotals, TextBuffer}
 use super::dialog_field::{column, disabled_choice, disabled_field, heading, labelled, row};
 use super::pivot_dialogs::{FieldDialogs, PivotPanel};
 use super::{Workbook, dialog, widgets};
+use crate::state::PivotChoices;
 
 /// Excel's widths, in its own dialogs at 100%.
 const CREATE_W: f32 = 397.;
@@ -55,9 +56,7 @@ pub(super) struct OptionsDialog {
     pub(super) index: usize,
     pub(super) name: String,
     pub(super) text: TextBuffer,
-    rows: bool,
-    cols: bool,
-    autofit: bool,
+    choices: PivotChoices,
     by_name: bool,
     tab: usize,
     pub(super) error: Option<String>,
@@ -542,9 +541,7 @@ impl Workbook {
                 index,
                 name: pivot.name.clone(),
                 text: selected(pivot.name.clone()),
-                rows: pivot.row_grand_totals,
-                cols: pivot.col_grand_totals,
-                autofit: pivot.autofit,
+                choices: PivotChoices::of(pivot),
                 by_name: self.pivots.pane.sorted_by_name(),
                 tab: 0,
                 error: None,
@@ -559,13 +556,10 @@ impl Workbook {
         let Some(d) = self.pivots.fields.options.as_ref() else {
             return;
         };
-        let (index, totals, by_name) = (d.index, (d.rows, d.cols), d.by_name);
-        let autofit = d.autofit;
+        let (index, choices, by_name) = (d.index, d.choices, d.by_name);
         let name = d.text.text().to_owned();
         let mut result = Ok(());
-        self.apply(cx, |s| {
-            result = s.set_pivot_options(index, &name, totals, autofit)
-        });
+        self.apply(cx, |s| result = s.set_pivot_options(index, &name, choices));
         match result {
             Ok(()) => {
                 self.pivots.pane.sort_by_name(by_name);
@@ -607,7 +601,7 @@ impl Workbook {
             1 => Self::options_totals_page(d, cx),
             2 => Self::options_display_page(d, cx),
             3 => options_printing_page(),
-            4 => options_data_page(),
+            4 => Self::options_data_page(d, cx),
             _ => options_alt_page(),
         };
         let body = column()
@@ -635,6 +629,48 @@ impl Workbook {
         Some(self.pivot_panel(frame, body, buttons, window, cx))
     }
 
+    /// A check box of PivotTable Options, which `toggle` ticks and unticks.
+    #[track_caller]
+    fn option(
+        label: &'static str,
+        on: bool,
+        cx: &mut Context<Self>,
+        toggle: fn(&mut PivotChoices),
+    ) -> Stateful<Div> {
+        dialog::checkbox(label, on, cx, move |this, _, cx| {
+            this.edit_pivot_options(cx, |d| toggle(&mut d.choices));
+        })
+    }
+
+    fn options_data_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+        column()
+            .gap_1()
+            .child(heading("PivotTable Data"))
+            .child(
+                inset()
+                    .child(off("&Save source data with file", true))
+                    .child(off("&Enable show details", true))
+                    .child(Self::option(
+                        "&Refresh data when opening the file",
+                        d.choices.refresh_on_open,
+                        cx,
+                        |c| c.refresh_on_open ^= true,
+                    ))
+                    .child(off(
+                        "&Automatically refresh when the source data changes",
+                        false,
+                    )),
+            )
+            .child(heading("Retain items deleted from the data source"))
+            .child(inset().child(off_line(
+                "&Number of items to retain per field:",
+                "Automatic",
+                82.,
+            )))
+            .child(heading("What-If Analysis"))
+            .child(inset().child(off("E&nable cell editing in the values area", false)))
+    }
+
     fn options_layout_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
         column()
             .gap_1()
@@ -659,11 +695,11 @@ impl Workbook {
                 inset()
                     .child(off("For &error values show:", false))
                     .child(off("For empty cell&s show:", true))
-                    .child(dialog::checkbox(
+                    .child(Self::option(
                         "&Autofit column widths on update",
-                        d.autofit,
+                        d.choices.autofit,
                         cx,
-                        |this, _, cx| this.edit_pivot_options(cx, |d| d.autofit ^= true),
+                        |c| c.autofit ^= true,
                     ))
                     .child(off("&Preserve cell formatting on update", true)),
             )
@@ -675,24 +711,29 @@ impl Workbook {
             .child(heading("Grand Totals"))
             .child(
                 inset()
-                    .child(dialog::checkbox(
+                    .child(Self::option(
                         "&Show grand totals for rows",
-                        d.rows,
+                        d.choices.row_totals,
                         cx,
-                        |this, _, cx| this.edit_pivot_options(cx, |d| d.rows ^= true),
+                        |c| c.row_totals ^= true,
                     ))
-                    .child(dialog::checkbox(
+                    .child(Self::option(
                         "Show &grand totals for columns",
-                        d.cols,
+                        d.choices.col_totals,
                         cx,
-                        |this, _, cx| this.edit_pivot_options(cx, |d| d.cols ^= true),
+                        |c| c.col_totals ^= true,
                     )),
             )
             .child(heading("Filters"))
             .child(
                 inset()
                     .child(off("Subtotal &filtered page items", false))
-                    .child(off("&Allow multiple filters per field", false)),
+                    .child(Self::option(
+                        "&Allow multiple filters per field",
+                        d.choices.several_filters,
+                        cx,
+                        |c| c.several_filters ^= true,
+                    )),
             )
             .child(heading("Sorting"))
             .child(inset().child(off("Use Custom &Lists when sorting", false)))
@@ -713,15 +754,32 @@ impl Workbook {
             .child(heading("Display"))
             .child(
                 inset()
-                    .child(off("&Show expand/collapse buttons", false))
+                    .child(Self::option(
+                        "&Show expand/collapse buttons",
+                        d.choices.buttons,
+                        cx,
+                        |c| c.buttons ^= true,
+                    ))
                     .child(off("Show &contextual tooltips", false))
                     .child(off("Show proper&ties in tooltips", false))
-                    .child(off("&Display field captions and filter drop downs", true))
-                    .child(off(
-                        "C&lassic PivotTable layout (enables dragging of fields in the grid)",
-                        false,
+                    .child(Self::option(
+                        "&Display field captions and filter drop downs",
+                        d.choices.headers,
+                        cx,
+                        |c| c.headers ^= true,
                     ))
-                    .child(off("Show the &Values row", false))
+                    .child(Self::option(
+                        "C&lassic PivotTable layout (enables dragging of fields in the grid)",
+                        d.choices.classic,
+                        cx,
+                        |c| c.classic ^= true,
+                    ))
+                    .child(Self::option(
+                        "Show the &Values row",
+                        d.choices.values_row,
+                        cx,
+                        |c| c.values_row ^= true,
+                    ))
                     .child(off("Show items &with no data on rows", false))
                     .child(off("Show &items with no data on columns", false))
                     .child(off(
@@ -767,30 +825,6 @@ fn options_printing_page() -> Div {
             .child(off("&Repeat row labels on each printed page", false))
             .child(off("&Set print titles", false)),
     )
-}
-
-fn options_data_page() -> Div {
-    column()
-        .gap_1()
-        .child(heading("PivotTable Data"))
-        .child(
-            inset()
-                .child(off("&Save source data with file", true))
-                .child(off("&Enable show details", false))
-                .child(off("&Refresh data when opening the file", false))
-                .child(off(
-                    "&Automatically refresh when the source data changes",
-                    false,
-                )),
-        )
-        .child(heading("Retain items deleted from the data source"))
-        .child(inset().child(off_line(
-            "&Number of items to retain per field:",
-            "Automatic",
-            82.,
-        )))
-        .child(heading("What-If Analysis"))
-        .child(inset().child(off("E&nable cell editing in the values area", false)))
 }
 
 fn options_alt_page() -> Div {

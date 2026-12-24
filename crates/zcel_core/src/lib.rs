@@ -19,6 +19,7 @@ mod lines;
 pub mod paint;
 mod panes;
 pub mod print;
+mod properties;
 mod range;
 pub mod rich;
 mod search;
@@ -66,7 +67,7 @@ pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
     GroupBy, Grouping, PIVOT_ANY, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
     PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
-    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput,
+    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotPart,
     PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
     PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, ShowAs,
     pivot_cell_look, under_pivot_look,
@@ -81,6 +82,7 @@ pub use book::{
     sparkline_layout, theme_palette_tints,
 };
 pub use book::{BatchError, BatchUndo, SheetEdit};
+pub use book::{BookStatistics, SheetStatistics, StatisticLine};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError};
 pub use book::{ConsolidateError, Consolidation};
@@ -107,6 +109,7 @@ pub use formula::{FormulaError, RefStyle, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
 pub(crate) use lines::{LineRuns, LinesMap};
 pub use panes::{Frozen, PaneId, PaneSplit};
+pub use properties::{DocProperties, DocProperty};
 pub use range::CellRange;
 pub use rich::{RichText, RunFont, TextRun, VertAlign};
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};

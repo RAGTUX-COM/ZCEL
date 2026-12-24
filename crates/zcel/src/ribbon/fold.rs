@@ -85,6 +85,10 @@ pub struct Metrics {
     pub folded_pad: f32,
     /// A launcher's side; it sits at the group's bottom right corner.
     pub launcher: f32,
+    /// The size of a group's label over the controls' text. A group whose
+    /// gallery has shrunk to a button is never narrower than its label;
+    /// Excel does not keep to that in Queries & Connections.
+    pub group_label: f32,
 }
 
 impl Default for Metrics {
@@ -118,6 +122,7 @@ impl Default for Metrics {
             folded_min_w: 384. / 7.,
             folded_pad: 132. / 7.,
             launcher: 16.,
+            group_label: 11. / 12.,
         }
     }
 }
@@ -462,6 +467,15 @@ pub fn layout_group(
         }
     }
     out.width = x + metrics.group_pad;
+    let label = measure.text(group.label) * metrics.group_label;
+    let shrunk = out.controls.iter().any(|c| c.form == Form::Collapsed);
+    if shrunk && label > out.width {
+        let by = (label - out.width) / 2.;
+        for control in &mut out.controls {
+            control.rect.x += by;
+        }
+        out.width = label;
+    }
     out.launcher = group.launcher.as_ref().map(|_| Rect {
         x: out.width - metrics.launcher,
         y: metrics.group_h - metrics.launcher,

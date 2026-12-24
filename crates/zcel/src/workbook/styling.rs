@@ -235,6 +235,7 @@ actions!(
         FillBlue,
         FillOrange,
         FillGray,
+        BorderBottom,
         AllBorders,
         OutsideBorders,
         NoBorders,
@@ -332,6 +333,7 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
         FillBlue => |s| s.set_fill(Some(FILL_BLUE)),
         FillOrange => |s| s.set_fill(Some(FILL_ORANGE)),
         FillGray => |s| s.set_fill(Some(FILL_GRAY)),
+        BorderBottom => |s| s.set_bottom_border(Border::thin()),
         AllBorders => |s| s.set_all_borders(Some(Border::thin())),
         OutsideBorders => |s| s.set_outside_borders(Border::thin()),
         NoBorders => |s| s.set_all_borders(None),
@@ -464,6 +466,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
             disabled: false,
             name: "Borders".into(),
             items: vec![
+                MenuItem::action("Bottom Border", BorderBottom),
                 MenuItem::action("All Borders", AllBorders),
                 MenuItem::action("Outside Borders", OutsideBorders),
                 MenuItem::action("No Borders", NoBorders),

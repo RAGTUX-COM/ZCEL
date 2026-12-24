@@ -11,11 +11,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Files and formats
 
-- **Editable formats.** zcel opens and saves `.xlsx`, `.xlsm`, `.csv`,
-  `.tsv` and `.txt`. Saving an xlsx or xlsm file writes into the package it
-  was loaded from, so parts zcel does not model (VBA project, charts,
-  pictures, threaded comments, pivot caches, printer settings, document
-  properties and so on) are copied through unchanged.
+- **Editable formats.** zcel opens and saves `.xlsx`, `.xlsm`, `.xltx`,
+  `.xltm`, `.csv`, `.tsv` and `.txt`. Saving one of the Excel formats
+  writes into the package it was loaded from, so parts zcel does not
+  model (VBA project, charts, pictures, threaded comments, pivot caches,
+  printer settings and so on) are copied through unchanged.
+- **Templates.** A template opened from Explorer or the command line
+  starts a new workbook, and one opened with File > Open is the template
+  itself, as in Excel. New lists the templates of the folder Custom
+  Office Templates in Documents; a folder chosen in Excel's options is
+  not read, and there are no online templates. A workbook made from a
+  macro-enabled template and brought back by recovery has lost the
+  macros, since recovery copies are `.xlsx`.
+- **Document properties.** Info edits Excel's properties, not custom
+  ones (Advanced Properties), which are kept. Unlike in Excel, an edit is
+  an undo step, and authors are one text, split by semicolons, rather
+  than a list of people. Comments of several lines are shown on one, and
+  become one line when they are edited.
+- **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
+  Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: converting `.xls`, `.xlsb` or `.ods` to `.xlsx`.** These
@@ -30,8 +44,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   with no format of its own is written with all its fifteen digits, where
   Excel writes the eleven characters its cell shows.
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
-  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
-  refused.
+  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm`
+  or `.xltm` is refused.
 - **Named cell styles.** Home > Cell Styles gives, makes, changes,
   duplicates, deletes and merges styles as Excel does, with these
   differences. The Normal style (the book's default font) cannot be
@@ -134,9 +148,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or filling shows `#N/A` (or the original's value when every reference
   is absolute) until Excel recalculates it on opening the file. Sorting
   moves a kept formula without shifting its references as Excel would.
-- **Notes and comments.** Note boxes stay where the file placed them but
-  cannot be moved or resized in zcel; a new note's box goes where Excel
-  puts one, beside its cell. Other people's comments cannot be edited,
+- **Notes and comments.** A note's box is moved and sized with the
+  pointer while the note is shown, not with the arrow keys, and has no
+  Format Comment. Show All Notes shows every note unless all are shown
+  already, where Excel remembers what it did last. Convert to Comments
+  asks nothing first (it can be undone), gives each comment the note's
+  author and the time of the change, and was not compared with Excel's.
+  Other people's comments cannot be edited,
   as in Excel. Only people already named in the workbook can be
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
@@ -154,8 +172,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   in the file; zcel does not open the other workbook to update them. A
   reference to a workbook the file has no link part for cannot be made in
   zcel.
-- **Other kept content.** `app.xml`'s sheet list and the modified date in
-  `core.xml` are not updated on save. `calcChain.xml` is dropped for Excel
+- **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
@@ -312,14 +329,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
   differ from Excel's by rounding.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
-  so it has the limits of zcel's PivotTables: a table with fields only
-  across the top, or with no field at all, is not refreshed and gives
-  `#REF!`. A subtotal by one of several functions is `#REF!` too, and the
-  older form that names it (`"Region[North;Sum]"`) is not read; a click on such a subtotal while typing a formula writes a
-  plain reference, and so do a click on a value cell that is empty and
-  one with a file's table that no longer matches its source. Grouped fields, calculated items and values shown as a share
-  were not compared with Excel. It is recalculated with every change, as
-  NOW is, rather than only when its table changes.
+  so it has the limits of zcel's PivotTables. A subtotal by one of
+  several functions is `#REF!`, and the older form that names it
+  (`"Region[North;Data,Sum]"`) is not read. Clicking such a subtotal
+  while typing a formula writes a plain reference, where Excel writes
+  that form and shows `#REF!`; so does clicking a table of a file that no
+  longer matches its source. Values shown as a share were not compared
+  with Excel, nor were the formulas Excel writes for items under names of
+  their own, times, and dates grouped by days or hours. It is
+  recalculated with every change, as NOW is, rather than only when its
+  table changes.
 - **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which
   only one built to be slow reaches.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
@@ -415,18 +434,59 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   leaves a white line inside it on every side, and draws the active
   cell's green line a pixel inside the cell.
 - **Indent, Comma Style and Accounting.** Increase Indent and Decrease
-  Indent give every cell selected the active cell's indent and one step
-  more or fewer; Excel steps each cell from its own. Comma Style and
-  Accounting Number Format set the number format alone, where Excel
-  gives the cell its `Comma` or `Currency` style; Accounting's list
-  offers the dollar and not Excel's other currencies.
+  Indent step each cell from its own indent, as Excel's do, while the
+  selection's cells differ in no more than 4,096 blocks; past that
+  every cell takes the active cell's indent and a step. A selection
+  that mixes right-aligned and distributed cells is put at the left, as
+  other mixtures are in Excel; that one was not asked of Excel.
+  Accounting's list offers the dollar and not Excel's other currencies.
+- **Orientation.** Home > Orientation sets the angle, toggles it off
+  when chosen again and writes it to the file, but the grid still draws
+  turned and stacked text level (see Text drawing below).
+- **AutoFit, Default Width, Move or Copy.** AutoFit Column Width
+  measures with zcel's own text shaping, so a column may come out a
+  pixel or two from Excel's. Default Width refuses 0, where Excel hides
+  every column without a width of its own. Move or Copy Sheet moves or
+  copies within the book: there is no "To book" list, since a sheet
+  cannot yet be carried to another workbook.
+- **Page Layout's lists.** Size lists twelve common papers where Excel
+  lists those of the printer. Margins has Normal, Wide and Narrow and no
+  Last Custom Setting; the three presets' inches (0.7/0.75/0.3,
+  1/1/0.5, 0.25/0.75/0.3) are Excel's as documented and were not read
+  from a running Excel, whose page setup cannot be read without a
+  printer. The Scale box is typed in and has no arrows.
+- **Notes and comments stepped through.** Next Note and Previous Note select the cell and
+  show its note; Excel puts the caret in the note's box. Previous and
+  Next Comment go through the threaded comments in the same order, row
+  by row and on to the next sheet; Excel's order among threads was not
+  measured beyond that.
 - **Fill > Justify.** A line may break a word earlier or later than
   Excel's when it comes within a few pixels of the selection's width:
   zcel measures the text with its own shaping, in the font of the first
   text alone, and leaves three pixels of the width free where Excel's
   margin is known only to lie between two and four. Excel keeps a line
-  to 255 characters; zcel does not. Rich text comes out plain. Fill >
-  Across Worksheets is not there: it needs several sheets selected.
+  to 255 characters; zcel does not. Rich text comes out plain.
+- **Grouped sheets.** With several tabs selected, what is typed,
+  cleared, pasted, filled, formatted, sized, hidden, inserted or
+  deleted goes to every sheet of the group, as in Excel. Not everything
+  does: merging cells, the Series dialog, the fill handle and the Wrap
+  Text that a line break turns on reach the sheet shown only. The
+  commands Excel greys while sheets are grouped (Sort, Filter, tables,
+  PivotTables, charts, conditional formatting, data validation,
+  comments, Protect Sheet, hyperlinks, pictures and shapes, print
+  areas and others) are greyed in the ribbon and refused with a notice
+  from a shortcut or a menu; the cell menu still lists them as
+  available, and Excel says nothing where zcel shows the notice. The
+  Notes menu, Allow Edit Ranges and Flash Fill were not read from
+  Excel and stay on. Hiding a group's sheets is one step to undo,
+  where Excel brings them back one at a time. Move or Copy and Rename
+  act on the sheet shown. A column fitted by a
+  double-click on its edge takes the same width on every sheet; Excel
+  fits each to its own cells (Format > AutoFit Column Width does). Cut
+  cells are pasted on the sheet shown alone. Fill > Across Worksheets
+  copies text, numbers and formulas as they read; rich text arrives
+  plain. The sheets of a group keep their own selections once
+  ungrouped, where Excel leaves them the group's.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is
@@ -572,10 +632,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lines between an element's cells can be read and kept, not set in
   the dialog. The New
   Table Style dialog's words and the messages for a name refused are
-  from memory, not read from Excel. PivotTable styles of the workbook
-  are kept, written and can be the default, but there is no New
-  PivotTable Style dialog, and a new PivotTable does not yet take the
-  workbook's default PivotTable style.
+  from memory, not read from Excel, and so are the PivotTable's.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
   cells take the format of the cell above them or to their left without
@@ -662,14 +719,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tabs are not stops. Split panes are not stops either.
 - **The backstage view.** File has Home, New, Open, Info, Save, Save
   As, Print, Export, Close and Options; Share and Account are not
-  there. New offers the blank workbook only, with no templates. The
+  there. The
   recent list cannot be searched, pinned or filtered, and there are no
   Favorites or shared files. Save As lists folders (the workbook's
   own, Documents, Desktop and those of the recent files) rather than
   the files of the folder, and anywhere else is reached through
   Browse. Info shows the protection of the sheet and the workbook and
-  three properties, not Excel's Check for Issues, Version History or
-  the editable properties. The arrows move over the navigation and
+  the properties, not Excel's Check for Issues or Version History. The
+  arrows move over the navigation and
   Enter shows a page, where Excel shows it as the ring arrives. The
   view starts under the title bar, which keeps its search box. In a
   small window the Save As form does not scroll
@@ -856,8 +913,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
     Model (PivotTable from table or range); and in
-    PivotTable Options everything but the name, the two grand totals
-    and Autofit column widths on update. A range
+    PivotTable Options merged labels, the indent, the place of the
+    filters, texts for errors and empty cells, items with no data,
+    tooltips, custom lists, printing, retained items and alt text.
+    Connection Properties and Enable Selection are disabled too. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
     units are check boxes, not a list, and a field that is neither dates
     nor numbers opens it with its items to tick. Calculated fields and
@@ -984,8 +1043,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   one colour; an inner shadow, a bevel and the light on a contour are not
   drawn, nor is a picture used as a fill, which leaves the series' own
   colour; patterns of dots and shapes are one colour between their two;
-  letters are not spaced out, and text turned on its side (axis titles,
-  and the data labels of one column style) is level. The theme's dark 2
+  letters are not spaced out, and the labels of an axis are level however
+  Excel has them turned (axis titles and data labels are turned). The theme's dark 2
   and light 2 are Office's whatever the workbook's. An element shown on
   a chart that did not have it has the chart's plain text until the chart
   is saved and opened. A combination is of columns, lines and areas; Excel also lets one hold
@@ -1021,9 +1080,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   start or step otherwise than Excel's. Error bars on percent-stacked
   plots are not drawn, and tick marks are drawn on category axes only.
   3-D depth is not
-  drawn: a 3-D surface is drawn as its contour, seen from above. The
-  newer kinds (waterfall, treemap and so on) show a frame saying so.
+  drawn: a 3-D surface is drawn as its contour, seen from above.
   Text uses the window font.
+- **Waterfalls, funnels, histograms, Paretos, box and whisker charts,
+  treemaps and sunbursts** are drawn and made, and their title, legend,
+  labels, ranges and colours edited. Their own options (which points are
+  totals, the bins, how quartiles are counted, how a treemap names its
+  groups) are drawn and kept from a file and cannot be set in zcel. They
+  have no Chart Styles gallery, Quick Layout or Switch Row/Column, and
+  Change Chart Type makes them of the first column of numbers (a box and
+  whisker chart of all). A map chart shows a frame saying what it is.
+  Only a series' plain colour, its text and its lines are drawn of a look
+  set by hand. A chart written by zcel names its cells where Excel's
+  reads them through hidden names; Excel opens both. Programs that do not
+  know these kinds show a box that says so.
 - **Chart elements.** There are no data callouts and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text
@@ -1084,8 +1154,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; the tables of 258 files Excel for Windows made
-  are compared cell for cell. The classic layout and external sources are shown and
+  and calculated items, in the classic layout too (without dragging
+  fields in the grid); the tables of 322 files Excel for Windows made
+  are compared cell for cell. A table of an external source is shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
@@ -1099,9 +1170,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ranges are not grouped by hand on top of it, nor those of a field with
   calculated items, which Excel groups (each calculated item a group of
   its own). Where two tables read one cache, a field added to it or
-  taken from it in one is put in the other as Excel does, but Change
-  Data Source on one changes the source of both (Excel gives that table
-  a cache of its own), and Refresh refreshes only the table it is on.
+  taken from it in one is put in the other as Excel does. Move
+  PivotTable will not put a table over cells that hold something, where
+  Excel asks whether to replace them, and Select takes all the table's
+  labels or values, not those of one item. Every cache zcel saves asks
+  Excel to refresh it when the file opens, since its records are behind,
+  so Excel shows Refresh data when opening the file ticked for it.
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming
@@ -1109,11 +1183,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not average (nor take deviations or variances) with calculated items;
   "Show Values As" over calculated items was not checked against Excel. "Show items with no data" is followed only on the innermost
   fields: on a field above one that does not show its own, it changes
-  nothing until Excel refreshes the table. Subtotals by functions chosen
-  in Field Settings leave a calculated field's value as it is, whatever
-  the function, which was not compared with Excel. The row "Values" Excel
-  writes over several value fields when nothing else is across the top
-  (its option "Show the Values row") goes on a refresh. Show Details lists the
+  nothing until Excel refreshes the table. Show Details lists the
   records as the source has them now, where Excel lists those of the last
   refresh, and always in the table style new tables get (Excel uses the
   book's default table style); it does not follow the option of a file's
@@ -1124,7 +1194,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
   wrote (AutoShow) is kept and not followed. There are no slicers or pivot
-  charts, and refreshing does not happen automatically. Typing into a
+  charts, and a table is refreshed by command or when its file opens, not
+  as its data changes. Typing into a
   pivot table is refused.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
@@ -1137,6 +1208,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Row Labels" and "Column Labels" are shown; with several value fields
   zcel still heads each grand total "Total Sum of ...", which was not
   checked against Excel.
+- PivotTable styles: the 84 built-in ones look as in Excel on the table's
+  labels, values and totals (148 looks of one table were compared; tables
+  in the outline and tabular forms, with several row fields' own
+  subtotals or blank rows were not). What a style says of the filters
+  above the table (lines around them in some styles) is not drawn.
+  PivotTable Options has no merged
+  labels, indent, places of the filters, texts for errors and empty
+  cells, printing, retained items or alt text; a file's own settings of
+  these are kept.
 
 ## Printing and PDF
 

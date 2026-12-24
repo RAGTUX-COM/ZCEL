@@ -19,6 +19,7 @@ mod precision;
 mod protection;
 mod r1c1;
 mod rich;
+mod statistics;
 mod styles;
 mod subtotal;
 mod table_edit;
@@ -31,6 +32,7 @@ mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
+pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
 
 mod advanced_filter;
@@ -79,6 +81,7 @@ mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
 mod pivot_items;
+mod pivot_manage;
 mod pivot_place;
 mod pivot_shared;
 mod pivot_styles;
@@ -147,6 +150,7 @@ pub use pivot_formats::{
 };
 pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
+pub use pivot_manage::PivotPart;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
@@ -745,6 +749,8 @@ pub struct Book {
     chart_accents: [u32; 6],
     /// The theme (see `theme.rs`).
     theme: crate::theme::Theme,
+    /// The document properties (see `properties.rs`).
+    pub(crate) properties: crate::DocProperties,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -801,6 +807,7 @@ impl Book {
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
             theme: crate::theme::Theme::office_2013(),
+            properties: crate::DocProperties::default(),
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),

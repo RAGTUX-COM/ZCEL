@@ -6,11 +6,11 @@
 //! workbook's default style, and a default that goes is Excel's own
 //! again.
 
-use super::Book;
 use super::table_styles::{
     DEFAULT_PIVOT_STYLE, DEFAULT_TABLE_STYLE, TableLooks, TableStyleDef, builtin_pivot_styles,
     builtin_table_styles,
 };
+use super::{Book, PivotStyleInfo};
 
 /// The most characters Excel takes in a table style's name.
 const NAME_LIMIT: usize = 255;
@@ -203,9 +203,17 @@ impl Book {
         for index in 0..self.pivots.len() {
             let name = self.pivots[index].style.name.as_deref();
             if name.is_some_and(|n| same(n, from)) {
-                self.arrange_pivot(index, |p| p.style.name = Some(pivot.clone()));
+                self.name_pivot_style(index, Some(pivot.clone()));
             }
         }
+    }
+
+    fn name_pivot_style(&mut self, index: usize, name: Option<String>) {
+        let style = PivotStyleInfo {
+            name,
+            ..self.pivots[index].style.clone()
+        };
+        self.set_pivot_style(index, style);
     }
 
     fn table_styles_snapshot(&self) -> TableStylesSnapshot {
@@ -239,7 +247,7 @@ impl Book {
         for (index, style) in snapshot.pivots.into_iter().enumerate() {
             let is = self.pivots.get(index).map(|p| &p.style.name);
             if is.is_some_and(|is| *is != style) {
-                self.arrange_pivot(index, |p| p.style.name = style);
+                self.name_pivot_style(index, style);
             }
         }
         self.appearance_changed();

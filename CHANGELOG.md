@@ -86,7 +86,39 @@ ordinary code changes meet the optimised build before a tag.
   (`[$-de-DE]`), where 17 languages were known before. Every answer was
   measured from Excel's `TEXT()` and cells: about 64,000 of them are kept
   as cases in `zcel_core/src/format/oracle/` and compared in the tests.
-
+- PivotTable Analyze has Clear (all, or the filters), Select (labels,
+  values or the whole table) and Move PivotTable, to other cells or to a
+  new sheet, and Change Data Source, which finds the fields again by
+  their names and gives the table a cache of its own, leaving others of
+  the same data as they were.
+- PivotTable Design has PivotTable Styles, a gallery of Excel's 84
+  built-in styles and the workbook's own, with New PivotTable Style and a
+  style's menu as for tables, and Row Headers, Column Headers, Banded
+  Rows and Banded Columns. A new PivotTable takes the workbook's default
+  style.
+- PivotTables in Excel's classic layout are refreshed and rearranged, and
+  the row "Values" over several value fields stays through a refresh.
+  PivotTable Options chooses both, the expand buttons, the field captions,
+  several filters on one field, and refreshing when the file opens, which
+  zcel now does for the tables of a file that ask for it.
+- Templates. Save As has Excel Template (`.xltx`) and, for a workbook
+  with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
+  folder Excel keeps them in. New lists the templates there and takes
+  one from any other folder; the workbook it starts has the template's
+  content and a name of its own, and asks where to be saved. A template
+  opened from the file manager starts a new workbook too.
+- Document properties in File > Info: title, tags, categories and
+  author, and with Show All Properties comments, status, subject,
+  hyperlink base, company and manager, saved as Excel saves them. A save
+  records its date and who made it, and brings the file's list of sheets
+  and names up to date.
+- Review > Workbook Statistics counts the cells, tables, formulas,
+  charts and other things on the sheet and in the workbook, as Excel
+  counts them.
+- Notes can be shown all the time: Show/Hide Note for one, Show All
+  Notes for the workbook. The box of a shown note is moved by dragging
+  it and sized by its handles. Convert to Comments turns a sheet's notes
+  into comment threads.
 - Table styles of your own. The Table Style gallery has New Table
   Style, and a right-click on a style (Shift+F10 from the keyboard)
   gives Apply, Modify, Duplicate, Delete and Set As Default. The dialog
@@ -102,9 +134,10 @@ ordinary code changes meet the optimised build before a tag.
   Excel's numbers. Where zcel is not sure of the season Excel would find
   by itself they give `#N/A`; giving the season's length gets the forecast.
 - Clicking a PivotTable's value while typing a formula writes
-  GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
-  than a reference. Generate GetPivotData, under PivotTable Options in
-  the ribbon, and Options > Formulas turn it off.
+  GETPIVOTDATA, as Excel writes it, which finds the value wherever a
+  refresh puts it, rather than a reference; so do the arrow keys. Generate
+  GetPivotData, under PivotTable Options in the ribbon, and Options >
+  Formulas turn it off.
 - PivotTable Field Settings: subtotals by one or several functions
   (Custom), new items let into a field filtered by hand, and a page break
   after each item. All three are read from and written to files, where a
@@ -161,6 +194,13 @@ ordinary code changes meet the optimised build before a tag.
   volume) and contour charts, drawn where a file has them and made from
   Insert > Charts and Insert Chart in the style Excel gives them. Edit
   Chart sets the sizes of a bubble chart's series.
+- Waterfall, funnel, histogram, Pareto, box and whisker, treemap and
+  sunburst charts: drawn where a file has them, made from Insert > Charts
+  and Insert Chart, edited, printed and written as Excel writes them.
+  They were a grey frame before.
+- The titles of a chart's side axes are turned and stand beside the middle
+  of the plot, as in Excel, and so are data labels a style or file turns.
+  They were level before. Turned cell text is turned in the print preview.
 - Charts: stacked and 100% stacked columns, bars, lines and areas, lines
   with markers, doughnuts, scatter charts with straight and smooth lines,
   and combinations of columns, lines and areas with a secondary axis,
@@ -199,6 +239,31 @@ ordinary code changes meet the optimised build before a tag.
   Increase Indent, Comma Style and Accounting Number Format, Underline >
   Double Underline, Clear > Clear Comments and Notes and Format > Lock
   Cell run; they were shown disabled.
+- More of the ribbon runs that was shown disabled. Home: Orientation's
+  five angles, the Borders button itself (Bottom Border until another
+  border is chosen), and Format > AutoFit Row Height, AutoFit Column
+  Width (fitted to the cells selected, as Excel fits them), Default
+  Width and Move or Copy Sheet, with Excel's dialog. Page Layout: the
+  Margins presets, Portrait and Landscape, the paper sizes, Scale to
+  Fit's Width, Height and Scale, and Print under Gridlines and
+  Headings. Formulas: Calculation Options' Automatic, Automatic Except
+  for Data Tables and Manual. Review: Previous and Next Comment, and
+  Notes > Previous Note and Next Note.
+- Sheets can be grouped: Ctrl+click and Shift+click on the tabs,
+  Ctrl+Shift+Page Down and Ctrl+Shift+Page Up, and Select All Sheets and
+  Ungroup Sheets in a tab's menu. The title bar says "Group", and what
+  is typed, cleared, pasted, filled, formatted, sized, hidden, inserted
+  or deleted on the sheet shown is done to the same cells of every
+  sheet of the group, as one step to undo. Home > Fill > Across
+  Worksheets copies the selection to the other sheets of the group: all
+  of it, its contents or its formats. The commands Excel greys in a
+  group (sorting, filtering, tables, PivotTables, charts, conditional
+  formatting, data validation, comments and the rest) are greyed and
+  refused, and Hide, Delete and Tab Color act on every sheet of the
+  group.
+- Comma Style and Accounting Number Format give the cells the book's
+  `Comma` and `Currency` cell styles, as Excel does, so a change to
+  either style reaches them.
 - Home > Fill > Justify: the text down the first column of the
   selection is joined and broken again into lines as wide as the
   selection, one line to a cell, as Excel's does. It asks before lines
@@ -276,7 +341,6 @@ ordinary code changes meet the optimised build before a tag.
 - A few month names follow Excel where zcel's own tables differed:
   `[$-407]mmm` of a day in March is `Mrz`, and `[$-419]mmmm` is `Март`.
   `e-m-d` is a year, a month and a day, not an exponent.
-
 - An item new in the source is hidden in a PivotTable field whose items
   are ticked by hand, as in Excel, unless Field Settings lets it in; it
   used to be shown.
@@ -308,6 +372,11 @@ ordinary code changes meet the optimised build before a tag.
   onto `E1:G1` fill `E1:G2`), as in Excel; it was pasted once.
 - The Underline button over a double underline gives a single one, as
   in Excel; it took the underline off.
+- Increase Indent and Decrease Indent step each selected cell from its
+  own indent, and do nothing when one of them is at the end already, as
+  in Excel; every cell took the active cell's indent and a step.
+- Top Align and Middle Align pressed again put the cell back at the
+  bottom, as in Excel; they stayed.
 - The line round each of several areas selected is grey, as in Excel;
   only the active cell's is green.
 - A defined name may read as a row or column past the sheet's last
@@ -326,7 +395,18 @@ ordinary code changes meet the optimised build before a tag.
   leaves the element as the file had it, so a pattern or gradient fill
   that zcel keeps for the file is still saved. Format in New Formatting
   Rule and Edit Formatting Rule keeps a format's borders the same way.
-
+- A screen reader can open a gallery of the ribbon in full: the button
+  that does it refused UI Automation's Expand.
+- A PivotTable's style is drawn as Excel draws it on the grand total row,
+  which takes the stripes too, and on the headings of groups.
+- A calculated field shows nothing on subtotals by a function chosen for
+  them, as in Excel.
+- GETPIVOTDATA takes months, quarters, days and hours of grouped dates by
+  number, ranges by their start, and items and fields by the names the
+  table shows them under, and is 0 for a value the table shows empty.
+- A workbook whose PivotTable groups items by hand opens in Excel again
+  after its data gained a value: zcel left the value out of the groups it
+  wrote, and Excel refused the file.
 - A colour or a font that only equals the theme's is no longer taken
   for the theme's. A cell filled by value in a colour the theme also
   has, or set by hand to the font the theme uses, keeps it when another

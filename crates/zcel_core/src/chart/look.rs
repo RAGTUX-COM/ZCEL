@@ -187,14 +187,17 @@ impl Surface {
     }
 }
 
-/// How text is set: its colour, its size in pixels, and whether it is bold
-/// and in capitals.
+/// How text is set: its colour, its size in pixels, whether it is bold
+/// and in capitals, and how it is turned.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lettering {
     pub color: u32,
     pub size: f32,
     pub bold: bool,
     pub caps: bool,
+    /// Degrees clockwise, where its file says so. Followed by axis titles
+    /// and data labels.
+    pub turn: Option<f32>,
 }
 
 impl Lettering {
@@ -204,6 +207,7 @@ impl Lettering {
             size,
             bold: false,
             caps: false,
+            turn: None,
         }
     }
 
@@ -248,6 +252,38 @@ impl Lettering {
             color: self.color,
             align,
         }
+    }
+}
+
+impl Lettering {
+    /// `text` turned `degrees` clockwise about its middle at (`x`, `y`).
+    pub(super) fn turned(&self, x: f32, y: f32, text: &str, degrees: f32) -> Mark {
+        Mark::Turned {
+            x,
+            y,
+            text: self.cased(text),
+            size: self.size,
+            bold: self.bold,
+            color: self.color,
+            degrees,
+        }
+    }
+
+    /// `text` with its middle at (`x`, `y`), turned `degrees` clockwise.
+    pub(super) fn about(&self, x: f32, y: f32, text: &str, degrees: f32) -> Mark {
+        if degrees == 0. {
+            self.mark(x, y - self.line() / 2., text, Align::Center)
+        } else {
+            self.turned(x, y, text, degrees)
+        }
+    }
+
+    /// How wide and high a box `w` wide and `h` high is once turned
+    /// `degrees`.
+    pub(super) fn turned_box((w, h): (f32, f32), degrees: f32) -> (f32, f32) {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = (sin.abs(), cos.abs());
+        (w * cos + h * sin, w * sin + h * cos)
     }
 }
 

@@ -76,6 +76,12 @@ impl GridState {
         self.error = None;
         self.clip = None;
         let cells: Vec<CellRef> = edits.iter().map(|(_, at, _)| *at).collect();
+        // The sheets grouped with this one take the entries too.
+        for sheet in self.group_others() {
+            let there = cells.iter().zip(&edits);
+            let there: Vec<_> = there.map(|(at, e)| (sheet, *at, e.2.clone())).collect();
+            edits.extend(there);
+        }
         self.apply(edits);
         self.all_entered(&cells);
     }
@@ -161,7 +167,7 @@ impl GridState {
         if self.editor.is_some() || !self.commit() {
             return;
         }
-        if self.over_areas(Self::clear_all) {
+        if self.over_group(Self::clear_all) || self.over_areas(Self::clear_all) {
             return;
         }
         let (sheet, range) = (self.sheet, self.selection());

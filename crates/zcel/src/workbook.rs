@@ -75,6 +75,15 @@ enum Drag {
         from: crate::state::Rect,
         now: crate::state::Rect,
     },
+    /// Dragging the box of a note that is shown, or one of its handles,
+    /// as a drawing is dragged.
+    Note {
+        cell: CellRef,
+        handle: Option<crate::state::Handle>,
+        grab: (f32, f32),
+        from: crate::state::Rect,
+        now: crate::state::Rect,
+    },
     /// Dragging a split bar: the one between left and right panes when
     /// `down`, else the one between top and bottom.
     Split {
@@ -309,6 +318,7 @@ mod charts;
 mod chrome;
 mod clipboard;
 mod command_search;
+mod commands;
 mod comments_pane;
 mod conditional;
 mod consolidate;
@@ -358,8 +368,10 @@ mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
+mod pivot_manage;
 mod pivot_settings;
 mod pivot_sort;
+mod pivot_styles;
 mod pivots;
 mod plain;
 mod preview;
@@ -374,6 +386,7 @@ mod rich;
 mod scenarios;
 mod series_dialog;
 mod settings;
+mod sheet_group;
 mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
@@ -384,6 +397,7 @@ mod sparkline_dialog;
 mod sparkline_edit;
 mod special_dialog;
 mod split;
+mod statistics;
 mod status;
 mod styling;
 mod subtotal;
@@ -394,6 +408,7 @@ mod table_styles;
 mod tables;
 mod tabs;
 mod task_pane;
+mod templates;
 mod text_import;
 mod text_input;
 mod text_to_columns;
@@ -708,6 +723,11 @@ pub struct Workbook {
     painter_pressed: Option<std::time::Instant>,
     /// The file this workbook was opened from or last saved to.
     path: Option<PathBuf>,
+    /// The template it was made from, until it has a file (see
+    /// `templates.rs`).
+    template: Option<templates::Template>,
+    /// The file being read is a template to make a workbook from.
+    from_template: bool,
     /// `state.revision()` when last saved or loaded.
     saved_revision: u64,
     /// The file being read into this window, while it loads.
@@ -812,6 +832,7 @@ pub struct Workbook {
     text_files: text_import::TextFiles,
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
+    statistics_ui: statistics::StatisticsUi,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
     /// The cell active before the last press on the cells, which a
@@ -869,8 +890,8 @@ impl Focusable for Workbook {
 }
 
 /// The number formats Excel's Comma Style and Accounting Number Format
-/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
-/// the dollar an English Excel has).
+/// buttons give a cell in a book that has deleted its `Comma` and
+/// `Currency` styles, which the buttons otherwise apply.
 const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
 const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
 
@@ -897,6 +918,8 @@ impl Workbook {
             scroll_remainder: (0., 0.),
             painter_pressed: None,
             path,
+            template: None,
+            from_template: false,
             saved_revision: 0,
             loading: None,
             saving: false,
@@ -967,6 +990,7 @@ impl Workbook {
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
+            statistics_ui: statistics::StatisticsUi::new(cx),
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
@@ -1019,6 +1043,7 @@ impl Workbook {
             || self.protection.dialog.is_some()
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
+            || self.statistics_ui.dialog.is_some()
             || self.data_ui.dialog.is_some()
             || self.go_to_ui.dialog.is_some()
             || self.forms.dialog.is_some()
@@ -1412,6 +1437,9 @@ impl Workbook {
             }
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
+            Drag::Note {
+                cell, from, now, ..
+            } if now != from => self.update(cx, |s| s.place_note(cell, now)),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => cx.notify(),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
@@ -1551,7 +1579,9 @@ impl Workbook {
         if self.drag_dock(event, window, cx) {
             return;
         }
-        if self.drag_drawing(event.position, event.modifiers.shift, cx) {
+        if self.drag_drawing(event.position, event.modifiers.shift, cx)
+            || self.drag_note(event.position, cx)
+        {
             return;
         }
         if let Drag::Resize {
@@ -2620,7 +2650,7 @@ impl Workbook {
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.error_marks((grid_w, grid_h)))
-                    .children(self.note_marks((grid_w, grid_h)))
+                    .children(self.note_marks((grid_w, grid_h), cx))
                     .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
                     .children(self.error_button((grid_w, grid_h), cx))
@@ -3254,6 +3284,7 @@ impl Render for Workbook {
         // of their own, so that no frame grows large on the main thread's
         // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
         let root = self.root_el(window, cx);
+        let root = Self::group_refusals(root, cx);
         let root = Self::grid_handlers(root, cx);
         let root = Self::early_handlers(root, cx);
         let root = Self::command_handlers(root, cx);
@@ -3449,8 +3480,8 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
-            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
-            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            FormatComma => |s| s.apply_number_style("Comma", COMMA_STYLE),
+            FormatAccounting => |s| s.apply_number_style("Currency", ACCOUNTING_STYLE),
             ClearNotes => |s| {
                 let _ = s.clear_notes();
             },
@@ -3470,6 +3501,8 @@ impl Workbook {
         let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
+        let root = Self::command_actions(root, cx);
+        let root = Self::group_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_drill_actions(root, cx);
@@ -3594,6 +3627,11 @@ impl Workbook {
     fn file_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
             .on_action(
+                cx.listener(|this, _: &templates::NewFromTemplate, window, cx| {
+                    this.browse_for_template(window, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, action: &recent::OpenRecent, window, cx| {
                     this.open_path(action.path.clone(), window, cx);
                 }),
@@ -3714,6 +3752,7 @@ impl Workbook {
         let root = self.table_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
+        let root = self.statistics_actions(root, cx);
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
@@ -3844,6 +3883,9 @@ impl Workbook {
         });
         entering(over, "motion: size_dialog", DIALOG, || {
             dialog::scope(|| self.render_size_dialog(window, cx))
+        });
+        entering(over, "motion: statistics", DIALOG, || {
+            dialog::scope(|| self.render_statistics(window, cx))
         });
         entering(over, "motion: data_dialog", DIALOG, || {
             dialog::scope(|| self.render_data_dialog(window, cx))
@@ -4051,6 +4093,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
+    bindings.extend(sheet_group::key_bindings(ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
     // Replace is Ctrl+H elsewhere, but Cmd+H on macOS hides the app.
     if cfg!(target_os = "macos") {

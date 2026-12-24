@@ -3,7 +3,8 @@
 //! deleting a thread there, each as an undoable step.
 
 use zcel_core::{
-    Anchor, Book, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteSnapshot, SheetId,
+    Anchor, Book, BoxCorner, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteBox, NoteSnapshot,
+    SheetId,
 };
 
 use super::{Change, GridState, Rect};
@@ -25,7 +26,7 @@ impl NoteStep {
 
 /// Who new notes are signed by: the user's account name, as Excel uses
 /// the Office user name.
-fn author() -> Option<String> {
+pub(crate) fn account_name() -> Option<String> {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .ok()
@@ -35,7 +36,30 @@ fn author() -> Option<String> {
 /// Who new comments in a thread are by. A thread needs a name; Excel signs
 /// in as "Author" when it has none.
 pub(crate) fn comment_author() -> String {
-    author().unwrap_or_else(|| "Author".to_owned())
+    account_name().unwrap_or_else(|| "Author".to_owned())
+}
+
+/// The size of a new note's box in pixels at 100%: 104 by 61.5 points.
+const NOTE_W: i64 = 138;
+const NOTE_H: i64 = 82;
+
+fn marker(c: BoxCorner) -> Marker {
+    Marker::new(
+        c.col,
+        i64::from(c.dx) * EMU_PER_PIXEL,
+        c.row,
+        i64::from(c.dy) * EMU_PER_PIXEL,
+    )
+}
+
+/// The place of a note's box as a drawing's is written.
+fn box_anchor(b: NoteBox) -> Anchor {
+    Anchor::TwoCell {
+        from: marker(b.from),
+        to: marker(b.to),
+        follows: Follows::Stay,
+        size: None,
+    }
 }
 
 const THREADED: &str = "This cell has a threaded comment; use the comment commands";
@@ -116,7 +140,9 @@ impl GridState {
         if existing.is_some_and(|n| n.threaded) {
             return Err(THREADED.to_owned());
         }
-        let author = existing.and_then(|n| n.author.clone()).or_else(author);
+        let author = existing
+            .and_then(|n| n.author.clone())
+            .or_else(account_name);
         // The box stays where it was, as in Excel.
         let shape = existing.and_then(|n| n.shape);
         let note = (!text.trim().is_empty()).then(|| Note {
@@ -157,6 +183,69 @@ impl GridState {
         }
         self.record_notes(before, undo_len);
         Ok(())
+    }
+
+    /// Next Note and Previous Note (`threaded` false), Next Comment and
+    /// Previous Comment: the cell of the one after the active cell, or
+    /// before it, as Excel goes through them: along each row and down
+    /// the sheet, then on through the sheets that are shown, and round
+    /// to the first again. `None` when the book has none.
+    pub fn note_beside(&self, forward: bool, threaded: bool) -> Option<(SheetId, CellRef)> {
+        let sheets: Vec<SheetId> = self
+            .book
+            .sheet_ids()
+            .into_iter()
+            .filter(|s| {
+                *s == self.sheet
+                    || self.book.sheet_visibility(*s) == zcel_core::SheetVisibility::Visible
+            })
+            .collect();
+        let here = sheets.iter().position(|s| *s == self.sheet)?;
+        let on = |sheet: SheetId| {
+            let notes = self.book.notes(sheet).into_iter().flatten();
+            notes
+                .filter(|(_, note)| note.threaded == threaded)
+                .map(|(at, _)| *at)
+                .collect::<Vec<CellRef>>()
+        };
+        // On this sheet past the active cell, else on the sheets after
+        // (before) it, and last this sheet again from its other end.
+        let own = on(self.sheet);
+        let near = if forward {
+            own.iter().copied().find(|at| *at > self.active)
+        } else {
+            own.iter().rev().copied().find(|at| *at < self.active)
+        };
+        if let Some(at) = near {
+            return Some((self.sheet, at));
+        }
+        let count = sheets.len();
+        (1..=count).find_map(|step| {
+            let index = if forward {
+                (here + step) % count
+            } else {
+                (here + count - step) % count
+            };
+            let cells = on(sheets[index]);
+            let at = if forward { cells.first() } else { cells.last() };
+            at.map(|at| (sheets[index], *at))
+        })
+    }
+
+    /// Goes to the note or comment [`GridState::note_beside`] finds, on
+    /// its sheet. Says whether there was one.
+    pub fn go_to_note(&mut self, forward: bool, threaded: bool) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let Some((sheet, at)) = self.note_beside(forward, threaded) else {
+            return false;
+        };
+        if sheet != self.sheet {
+            self.switch_sheet(sheet);
+        }
+        self.select(at, false);
+        true
     }
 
     /// Starts a thread mentioning no one.
@@ -330,21 +419,186 @@ impl GridState {
     /// which goes beside its cell, and for a thread, whose card does.
     pub fn note_box_rect(&self, at: CellRef) -> Option<Rect> {
         let note = self.note_at(at).filter(|n| !n.threaded)?;
-        let b = note.shape?;
-        let marker = |c: zcel_core::BoxCorner| {
-            Marker::new(
-                c.col,
-                i64::from(c.dx) * EMU_PER_PIXEL,
-                c.row,
-                i64::from(c.dy) * EMU_PER_PIXEL,
-            )
+        Some(self.drawing_rect(&box_anchor(note.shape?)))
+    }
+
+    /// The place on the sheet, in pixels from its corner, of the box of
+    /// the note on `at`: where it was put, or where a new note's goes.
+    pub fn note_box_on_sheet(&self, at: CellRef) -> Option<Rect> {
+        let note = self.note_at(at).filter(|n| !n.threaded)?;
+        let shape = note.shape.unwrap_or_else(|| self.new_note_box(at));
+        Some(self.anchor_rect(&box_anchor(shape)))
+    }
+
+    /// Where Excel puts the box of a new note on `at`: a column to the
+    /// right and a row up, 104 by 61.5 points.
+    fn new_note_box(&self, at: CellRef) -> NoteBox {
+        let corner = NoteBox::default().beside(at).from;
+        let from = self.anchor_rect(&Anchor::OneCell {
+            from: marker(corner),
+            size: (NOTE_W * EMU_PER_PIXEL, NOTE_H * EMU_PER_PIXEL),
+        });
+        NoteBox {
+            from: corner,
+            ..self.box_at(from, false)
+        }
+    }
+
+    /// The box across the cells under `rect`, in pixels of the sheet.
+    fn box_at(&self, rect: Rect, visible: bool) -> NoteBox {
+        let empty = box_anchor(NoteBox::default());
+        let corner = |m: Marker| {
+            let pixels = |emu: i64| {
+                u32::try_from((emu as f64 / EMU_PER_PIXEL as f64).round() as i64).unwrap_or(0)
+            };
+            BoxCorner {
+                col: m.col,
+                dx: pixels(m.col_off),
+                row: m.row,
+                dy: pixels(m.row_off),
+            }
         };
-        Some(self.drawing_rect(&Anchor::TwoCell {
-            from: marker(b.from),
-            to: marker(b.to),
-            follows: Follows::Stay,
-            size: None,
-        }))
+        match self.anchor_at(&empty, rect) {
+            Anchor::TwoCell { from, to, .. } => NoteBox {
+                from: corner(from),
+                to: corner(to),
+                visible,
+            },
+            _ => NoteBox::default(),
+        }
+    }
+
+    /// Whether the box of the note on `at` is shown all the time.
+    pub fn note_is_shown(&self, at: CellRef) -> bool {
+        self.note_at(at)
+            .is_some_and(|n| !n.threaded && n.shape.is_some_and(|b| b.visible))
+    }
+
+    /// Shows or hides the boxes of the notes on `cells`, as one undoable
+    /// step.
+    fn show_notes(&mut self, cells: &[(SheetId, CellRef)], visible: bool) {
+        let before = NoteStep::capture(self);
+        let undo_len = self.undo.len();
+        for &(sheet, at) in cells {
+            let Some(mut note) = self.book.note_at(sheet, at).cloned() else {
+                continue;
+            };
+            // The box of a note never moved is measured on its own sheet
+            // only, where its columns and rows are known.
+            let shape = match note.shape {
+                Some(shape) => shape,
+                None => self.on_sheet(sheet, |s| s.new_note_box(at)),
+            };
+            note.shape = Some(NoteBox { visible, ..shape });
+            self.book.set_note(sheet, at, Some(note));
+        }
+        self.record_notes(before, undo_len);
+    }
+
+    /// Reads the grid as if `sheet` were the one in front.
+    fn on_sheet<T>(&mut self, sheet: SheetId, read: impl FnOnce(&Self) -> T) -> T {
+        let now = std::mem::replace(&mut self.sheet, sheet);
+        let out = read(self);
+        self.sheet = now;
+        out
+    }
+
+    /// Show/Hide Note: the active cell's note is shown all the time, or
+    /// again only under the pointer. Says which.
+    pub fn toggle_note_shown(&mut self) -> Result<bool, String> {
+        self.finish_entry()?;
+        match self.note_at(self.active) {
+            Some(n) if n.threaded => return Err(THREADED.to_owned()),
+            Some(_) => {}
+            None => return Err("The active cell has no note".to_owned()),
+        }
+        let shown = !self.note_is_shown(self.active);
+        self.show_notes(&[(self.sheet, self.active)], shown);
+        Ok(shown)
+    }
+
+    /// The cells with a note, on every sheet, and whether it is shown all
+    /// the time.
+    fn every_note(&self) -> Vec<((SheetId, CellRef), bool)> {
+        self.book
+            .sheet_ids()
+            .into_iter()
+            .flat_map(|sheet| {
+                self.book
+                    .notes(sheet)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, n)| !n.threaded)
+                    .map(move |(at, n)| ((sheet, *at), n.shape.is_some_and(|b| b.visible)))
+            })
+            .collect()
+    }
+
+    /// Whether the workbook has notes and all of them are shown.
+    pub fn all_notes_shown(&self) -> bool {
+        let notes = self.every_note();
+        !notes.is_empty() && notes.iter().all(|(_, shown)| *shown)
+    }
+
+    /// Show All Notes: shows every note of the workbook all the time, as
+    /// Excel does on every sheet, or hides them when all are shown.
+    pub fn toggle_all_notes(&mut self) -> Result<(), String> {
+        self.finish_entry()?;
+        let shown = !self.all_notes_shown();
+        let cells: Vec<_> = self.every_note().into_iter().map(|(at, _)| at).collect();
+        if cells.is_empty() {
+            return Err("The workbook has no notes".to_owned());
+        }
+        self.show_notes(&cells, shown);
+        Ok(())
+    }
+
+    /// Moves or sizes the box of the note on `at` to `rect`, in pixels of
+    /// the sheet, as one undoable step.
+    pub fn place_note(&mut self, at: CellRef, rect: Rect) {
+        let Some(mut note) = self.note_at(at).filter(|n| !n.threaded).cloned() else {
+            return;
+        };
+        let rect = Rect {
+            x: rect.x.max(0.),
+            y: rect.y.max(0.),
+            ..rect
+        };
+        let visible = note.shape.is_some_and(|b| b.visible);
+        note.shape = Some(self.box_at(rect, visible));
+        let before = NoteStep::capture(self);
+        let undo_len = self.undo.len();
+        self.book.set_note(self.sheet, at, Some(note));
+        self.record_notes(before, undo_len);
+    }
+
+    /// Convert to Comments: every note of the sheet becomes a thread by
+    /// its author, as one undoable step. Returns how many did.
+    pub fn convert_notes(&mut self) -> Result<usize, String> {
+        self.finish_entry()?;
+        let notes: Vec<(CellRef, Note)> = self
+            .book
+            .notes(self.sheet)
+            .into_iter()
+            .flatten()
+            .filter(|(_, n)| !n.threaded && !n.text.trim().is_empty())
+            .map(|(at, n)| (*at, n.clone()))
+            .collect();
+        if notes.is_empty() {
+            return Err("The sheet has no notes".to_owned());
+        }
+        let before = NoteStep::capture(self);
+        let undo_len = self.undo.len();
+        let date = zcel_core::comment_time_now();
+        for (at, note) in &notes {
+            let author = note.author.clone().filter(|a| !a.trim().is_empty());
+            let author = author.unwrap_or_else(comment_author);
+            self.book.set_note(self.sheet, *at, None);
+            self.book
+                .start_thread(self.sheet, *at, &author, &note.text, &date);
+        }
+        self.record_notes(before, undo_len);
+        Ok(notes.len())
     }
 
     /// The comments of the thread on `at` the user wrote, first to last
@@ -431,6 +685,149 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    /// The corners and widths are those of the anchors Excel 365 writes
+    /// for new notes on these cells (`excel-oracle/threads-src.xlsx`,
+    /// whose rows are lower than a new book's).
+    #[test]
+    fn a_shown_note_goes_where_excel_puts_it() {
+        let mut state = GridState::new(Book::new());
+        for (cell, anchor) in [
+            ("B2", "2, 10, 0, 12, 4, 20, 4, 14"),
+            ("C3", "3, 10, 1, 12, 5, 20, 5, 14"),
+        ] {
+            state.select(at(cell), false);
+            state.set_note("Look").unwrap();
+            assert!(!state.note_is_shown(at(cell)));
+            assert_eq!(state.toggle_note_shown(), Ok(true));
+            let shape = state.note_at(at(cell)).unwrap().shape.unwrap();
+            assert_eq!(shape.anchor(), anchor, "{cell}");
+        }
+        assert!(state.all_notes_shown());
+        assert_eq!(state.toggle_note_shown(), Ok(false));
+        assert!(!state.all_notes_shown());
+        state.undo();
+        assert!(state.all_notes_shown());
+        state.select(at("F9"), false);
+        assert!(state.toggle_note_shown().is_err());
+    }
+
+    #[test]
+    fn show_all_notes_is_every_sheets() {
+        let mut state = GridState::new(Book::new());
+        let first = state.sheet();
+        state.set_note("One").unwrap();
+        let second = state.book.add_sheet(None, None).unwrap();
+        state.switch_sheet(second);
+        assert!(!state.all_notes_shown());
+        state.set_note("Two").unwrap();
+        state.toggle_all_notes().unwrap();
+        assert!(state.all_notes_shown());
+        let shape = state.book.note_at(first, at("A1")).unwrap().shape.unwrap();
+        assert!(shape.visible);
+        state.toggle_all_notes().unwrap();
+        assert!(!state.note_is_shown(at("A1")));
+        state.undo();
+        state.undo();
+        assert_eq!(state.note_at(at("A1")).unwrap().shape, None);
+    }
+
+    #[test]
+    fn a_box_moved_is_one_step_and_keeps_showing() {
+        let mut state = GridState::new(Book::new());
+        state.set_note("Move me").unwrap();
+        state.toggle_note_shown().unwrap();
+        let was = state.note_box_on_sheet(at("A1")).unwrap();
+        let to = Rect {
+            x: was.x + 100.,
+            y: was.y + 50.,
+            w: was.w + 20.,
+            ..was
+        };
+        state.place_note(at("A1"), to);
+        let now = state.note_box_on_sheet(at("A1")).unwrap();
+        for (a, b) in [(now.x, to.x), (now.y, to.y), (now.w, to.w), (now.h, to.h)] {
+            assert!((a - b).abs() <= 1., "{now:?} for {to:?}");
+        }
+        assert!(state.note_is_shown(at("A1")));
+        state.undo();
+        assert_eq!(state.note_box_on_sheet(at("A1")), Some(was));
+    }
+
+    #[test]
+    fn notes_become_comments_by_their_authors() {
+        let mut state = GridState::new(Book::new());
+        let sheet = state.sheet();
+        let by = |who| Some(Note::new("Hello", who));
+        state.book.set_note(sheet, at("A1"), by(Some("Ann")));
+        state.book.set_note(sheet, at("B1"), by(None));
+        assert_eq!(state.convert_notes(), Ok(2));
+        let thread = state.note_at(at("A1")).unwrap();
+        assert!(thread.threaded && thread.author.as_deref() == Some("Ann"));
+        assert_eq!(thread.text, "Hello");
+        assert!(state.note_at(at("B1")).unwrap().threaded);
+        assert!(state.convert_notes().is_err());
+        state.undo();
+        assert!(!state.note_at(at("A1")).unwrap().threaded);
+    }
+
+    #[test]
+    fn next_and_previous_go_through_the_notes_as_excels_do() {
+        // The order `ExecuteMso("ReviewNextComment")` took over two
+        // sheets: along the rows, on to the next sheet, and round.
+        let mut state = GridState::new(Book::new());
+        let first = state.sheet();
+        for cell in ["B2", "D2", "A5", "C1"] {
+            state.select(at(cell), false);
+            state.set_note(cell).unwrap();
+        }
+        state.select(at("D4"), false);
+        state.start_thread("a thread is no note").unwrap();
+        state.add_sheet();
+        let second = state.sheet();
+        state.select(at("B3"), false);
+        state.set_note("on the second").unwrap();
+        state.switch_sheet(first);
+        state.select(at("A1"), false);
+        let mut seen = Vec::new();
+        for _ in 0..7 {
+            assert!(state.go_to_note(true, false));
+            seen.push((state.sheet() == second, state.active().to_string()));
+        }
+        let on = |cells: &[(bool, &str)]| -> Vec<(bool, String)> {
+            cells.iter().map(|(s, c)| (*s, (*c).to_owned())).collect()
+        };
+        assert_eq!(
+            seen,
+            on(&[
+                (false, "C1"),
+                (false, "B2"),
+                (false, "D2"),
+                (false, "A5"),
+                (true, "B3"),
+                (false, "C1"),
+                (false, "B2"),
+            ])
+        );
+        seen.clear();
+        for _ in 0..4 {
+            assert!(state.go_to_note(false, false));
+            seen.push((state.sheet() == second, state.active().to_string()));
+        }
+        assert_eq!(
+            seen,
+            on(&[(false, "C1"), (true, "B3"), (false, "A5"), (false, "D2")])
+        );
+        // From a cell without one: the one after it, or before it.
+        state.select(at("C3"), false);
+        assert_eq!(state.note_beside(true, false), Some((first, at("A5"))));
+        assert_eq!(state.note_beside(false, false), Some((first, at("D2"))));
+        // Comments are gone through by themselves.
+        assert_eq!(state.note_beside(true, true), Some((first, at("D4"))));
+        state.select(at("D4"), false);
+        assert_eq!(state.note_beside(true, true), Some((first, at("D4"))));
+        assert!(!GridState::new(Book::new()).go_to_note(true, false));
     }
 
     #[test]

@@ -271,6 +271,15 @@ fn lettering(owner: &Node, accents: &[u32; 6], default: Lettering) -> Lettering 
         return default;
     };
     let mut out = default;
+    // In sixty-thousandths of a degree; what is out of range leaves
+    // the turn to Excel.
+    let turn = text.child("bodyPr").and_then(|b| b.attr("rot"));
+    if let Some(turn) = turn.and_then(|t| t.parse::<f32>().ok()) {
+        let degrees = turn / 60_000.;
+        if degrees.abs() <= 90. {
+            out.turn = Some(degrees);
+        }
+    }
     // What the paragraph says, and over it what its first run does.
     for props in [first(text, "defRPr"), first(text, "rPr")]
         .into_iter()
@@ -318,6 +327,82 @@ const LIGHT: u32 = 0xD9D9D9;
 fn dark(rgb: u32) -> bool {
     let channel = |shift: u32| (rgb >> shift) & 0xff;
     channel(16) * 3 + channel(8) * 6 + channel(0) < 128 * 10
+}
+
+/// The look of an extended chart (`cx:chartSpace`): `axes` as for
+/// [`read`], and `drawn` the nodes of its series.
+pub(crate) fn read_extended(
+    space: &Node,
+    chart: &Chart,
+    axes: [Option<&Node>; 4],
+    drawn: &[&Node],
+) -> Look {
+    let accents = &chart.accents;
+    let default = Look::default();
+    // Excel frames these in the grey it frames the others in, and keeps
+    // their text dark on a dark ground.
+    let base = lettering(space, accents, default.legend);
+    let part = space.child("chart");
+    let area = part.and_then(|c| c.child("plotArea"));
+    let of = |name: &str| part.and_then(|c| c.child(name));
+    let ground = area
+        .and_then(|a| a.at(&["plotAreaRegion", "plotSurface"]))
+        .map_or(Surface::NONE, |p| surface(p, accents, &Surface::NONE));
+    let mut look = Look {
+        area: surface(space, accents, &default.area),
+        plot: ground,
+        title: of("title").map_or(default.title, |t| lettering(t, accents, default.title)),
+        legend: of("legend").map_or(base, |l| lettering(l, accents, base)),
+        legend_box: of("legend").map_or(Surface::NONE, |l| surface(l, accents, &Surface::NONE)),
+        ..default
+    };
+    for (look, node) in look.axes.iter_mut().zip(axes) {
+        // The line of every axis shows.
+        look.line = Some(Stroke::new(0xD9D9D9, 1.));
+        if let Some(node) = node {
+            *look = axis(node, accents, *look);
+        }
+    }
+    for (node, series) in drawn.iter().zip(chart.all_series()) {
+        let labels = node
+            .child("dataLabels")
+            .filter(|l| l.child("txPr").is_some());
+        let labels = labels.map(|l| {
+            (
+                lettering(l, accents, look.label),
+                surface(l, accents, &Surface::NONE),
+            )
+        });
+        if node.child("spPr").is_some() || labels.is_some() {
+            let color = series.fill;
+            let plain = Surface::solid(color.unwrap_or_default());
+            look.series.push(SeriesLook {
+                index: series.index,
+                point: None,
+                color,
+                body: surface(node, accents, &plain),
+                marker: None,
+                labels,
+            });
+        }
+        for point in node.all("dataPt") {
+            let index = point.attr("idx").and_then(|i| i.parse().ok());
+            let Some((index, color)) =
+                index.and_then(|i| series.point_fills.iter().find(|(p, _)| *p == i).copied())
+            else {
+                continue;
+            };
+            look.series.push(SeriesLook {
+                index: series.index,
+                point: Some(index),
+                color: Some(color),
+                body: surface(point, accents, &Surface::solid(color)),
+                marker: None,
+                labels: None,
+            });
+        }
+    }
+    look
 }
 
 /// The look of `chart`, read from `space`, its part; `axes` are the nodes

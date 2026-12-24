@@ -178,6 +178,8 @@ imported_type() {
 EOF
     doc_type "Excel Workbook" Editor org.openxmlformats.spreadsheetml.sheet
     doc_type "Excel Macro-Enabled Workbook" Editor org.openxmlformats.spreadsheetml.sheet.macroenabled
+    doc_type "Excel Template" Editor org.openxmlformats.spreadsheetml.template
+    doc_type "Excel Macro-Enabled Template" Editor org.openxmlformats.spreadsheetml.template.macroenabled
     doc_type "CSV Document" Editor public.comma-separated-values-text
     doc_type "Tab-Separated Values" Editor public.tab-separated-values-text
     doc_type "Excel 97-2004 Workbook" Viewer com.microsoft.excel.xls
@@ -188,6 +190,10 @@ EOF
         application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
     imported_type org.openxmlformats.spreadsheetml.sheet.macroenabled "Excel Macro-Enabled Workbook" xlsm \
         application/vnd.ms-excel.sheet.macroEnabled.12
+    imported_type org.openxmlformats.spreadsheetml.template "Excel Template" xltx \
+        application/vnd.openxmlformats-officedocument.spreadsheetml.template
+    imported_type org.openxmlformats.spreadsheetml.template.macroenabled "Excel Macro-Enabled Template" xltm \
+        application/vnd.ms-excel.template.macroEnabled.12
     imported_type com.microsoft.excel.xls "Excel 97-2004 Workbook" xls \
         application/vnd.ms-excel
     imported_type com.microsoft.excel.sheet.binary.macroenabled "Excel Binary Workbook" xlsb \
