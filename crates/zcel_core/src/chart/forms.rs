@@ -466,7 +466,7 @@ impl ChartForm {
     /// The plots that draw `series` in this form: one, but for the volume
     /// of a stock chart, which has columns of its own with the prices on
     /// the secondary axes.
-    pub(super) fn plots(self, mut series: Vec<Series>) -> Vec<Plot> {
+    pub(crate) fn plots(self, mut series: Vec<Series>) -> Vec<Plot> {
         let mut out = Vec::new();
         if self.is_extended() {
             return vec![self.extended_plot(series)];
