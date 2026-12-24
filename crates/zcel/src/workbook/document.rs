@@ -16,11 +16,7 @@ use zcel_io::delimited::{self, ImportOptions};
 use zcel_io::{Format, Loaded};
 
 use super::arrange::bring_forward;
-<<<<<<< HEAD
-use super::{Workbook, recent, styling};
-=======
-use super::{Workbook, recent, templates};
->>>>>>> main
+use super::{Workbook, recent, styling, templates};
 use crate::state::GridState;
 
 /// How often a window looks at its file for changes made elsewhere.
