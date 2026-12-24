@@ -1192,6 +1192,39 @@ mod tests {
     }
 
     #[test]
+    fn slicers_and_shapes_are_moved_and_deleted_together() {
+        let mut s = table();
+        let slicer = make(&mut s, &["Region"]);
+        let rect = Rect {
+            x: 300.,
+            y: 300.,
+            w: 50.,
+            h: 50.,
+        };
+        let oval = zcel_core::shape::gallery::by_label("Oval").unwrap();
+        assert!(s.insert_shape(oval, rect, (false, false)));
+        let shape = s.selected_drawing().unwrap().id;
+        s.toggle_drawing(slicer);
+        let place = |s: &GridState, id| {
+            let rect = s.anchor_rect(&s.book.drawing(s.sheet(), id).unwrap().anchor);
+            (rect.x.round(), rect.y.round())
+        };
+        let (was, own) = (place(&s, slicer), place(&s, shape));
+        // Locked, the slicer stays, and the shape goes alone.
+        s.change_slicer(slicer, |s| s.locked = true);
+        assert!(s.move_drawings(10., 0.));
+        assert_eq!(place(&s, slicer), was);
+        assert_eq!(place(&s, shape), (own.0 + 10., own.1));
+        // Neither a group nor a copy has a slicer in it.
+        assert!(!s.can_group() && !s.copies_drawing());
+        assert!(s.delete_drawing());
+        assert_eq!(s.drawings().count(), 0);
+        s.undo();
+        assert_eq!(s.drawings().count(), 2);
+        assert!(s.slicer_view(slicer).is_some());
+    }
+
+    #[test]
     fn a_locked_slicer_stays_where_it_is() {
         let mut s = table();
         let id = make(&mut s, &["Region"]);

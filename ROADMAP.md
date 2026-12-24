@@ -6642,11 +6642,19 @@ right to left, zeros and headings) shows as the file has it.
   Picture and Format Picture; print titles repeated on later pages;
   drawings and merged cells split where they cross two pages (they
   are drawn across the gap); formatting header text with the Home
-  tab; the header and footer margins dragged; `showWhiteSpace` and
-  `showRuler` read and written; the pages are zcel's pagination's,
+  tab; the header and footer margins dragged (whether Excel's ruler
+  takes them was not found out without a pointer); the ready-made
+  headers read from Excel's own list; the pages are zcel's pagination's,
   with the difference from Excel's printer metrics noted under Page
   Break Preview. `docs/limitations.md` has these under "Page Layout
-  view".
+  view". Since, 2026-12-24: `showWhiteSpace` and `showRuler` are each
+  sheet's, read and written (`Book::show_ruler`,
+  `Book::show_white_space`; Excel 365 opened the book
+  `write_page_views_for_excel` writes without them and reported no
+  ruler and no white space), which replaces the decision that they are
+  the window's; a merged cell is drawn over its cells in the view,
+  where it stood a margin up and to the left of them; and a test has
+  the header stay open when another ribbon tab is clicked.
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
@@ -6666,11 +6674,50 @@ right to left, zeros and headings) shows as the file has it.
   (within a fortieth: Excel's lines at a zoom are those of a font in
   whole pixels). The percentage in the status bar opens the dialog, as
   Excel's does, and Alt+V, Z too.
-- **L** Right-to-left sheets: column A at the right, headers, scroll
+- **L** ~~Right-to-left sheets: column A at the right, headers, scroll
   bars, selection, the arrow keys and Tab mirrored, drawing and print
   too, Sheet Right-to-Left in Page Layout. Done when Excel's
   right-to-left sheets show mirrored with cells where Excel puts them,
-  and print as Excel prints them.
+  and print as Excel prints them.~~ Done 2026-12-24 on screen; print
+  is left. The layout is not forked: `GridState` keeps its offsets
+  counted the way the sheet runs, and `state/direction.rs` is the one
+  place that turns them into places in the window and back
+  (`mirrored`, `view_x`, `sheet_x`, `col_left`, `cols_left`,
+  `pane_left`), tested without a window; what draws, hit-tests, drags
+  and frames cells for a screen reader goes through it. In the window
+  the grid is moved so that its cell area starts where it always does
+  (`Workbook::direction_shift`), with the vertical scroll bar before
+  it and the headers after. `Book::right_to_left` is each sheet's
+  flag, read and written as `rightToLeft` of the sheet view (and read
+  from `.xlsb`); `crates/zcel_io/tests/views.rs` reads and keeps the
+  book Excel made (`tools/oracle/windows/make-direction.ps1`), and
+  Excel 365 opened what `write_directions_for_excel` writes without
+  repair and reported each sheet's direction
+  (`dump-direction.ps1`). Measured in Excel 365 on a sheet of its own
+  with `DisplayRightToLeft` (no setting of Excel's was changed):
+  where the cells, headers, bars, outline, frozen and split panes
+  lie; that a note's mark is at the cell's top left and an error's at
+  its top right, a filter's button inside the cell at its left and a
+  list's just past it, the fill handle at the bottom left; that a
+  cell's left border is drawn at its right and diagonals are not
+  turned; that a shape keeps its distance from the first column and is
+  not flipped, a sparkline is not mirrored and a data bar without a
+  direction of its own is; that Latin text stands at the left and
+  Hebrew at the right under General, on sheets of either direction;
+  the keys (Right from D5 goes to C5, Left to E5, Tab to E5, Home to
+  A5, End then Right to the entry in C7); that Page Break Preview and
+  Page Layout view are mirrored, with the ruler numbered from the
+  right, the margins unturned (the right margin is the one before
+  column A) and a header's left section still at the left; and that a
+  sheet added beside a right-to-left one runs from left to right, as
+  Excel's default direction says. Decided: the command is always
+  shown, with a KeyTip of zcel's (S R); a new sheet runs from left to
+  right, and there is no option for it; the arrows keep their meaning
+  in a cell edited in place. Left: print and Print Preview (not
+  measured in Excel either); the sheet tabs and the horizontal scroll
+  bar swapped in the tab bar; the direction in `.xls`; icon sets, the
+  indent and the entry box as `docs/limitations.md` has under
+  "Right-to-left sheets".
 - **M** ~~Custom Views: Add, Show and Delete with print settings and
   hidden rows, columns and filters, read from and written to
   `customSheetViews` and its names, and refused in a book with a table
@@ -6870,22 +6917,64 @@ dashed outline.
   round trips in `cell_formats.rs`. Left: a whole column is filled with
   FALSE only as far as the sheet is used.
 - **M** Picture formatting: crop (with aspect ratios and to a shape),
-  rotate and flip, alt text for every object, Reset, Compress, border
-  and the common effects. Done when Excel reads back zcel's crop,
-  rotation and alt text as set.
-- **M** Copying charts, shapes and pictures: copied, cut and pasted
+  rotate and flip, Reset, Compress, border and the common effects. Done
+  when Excel reads back zcel's crop and rotation as set. (Alt text for
+  charts, pictures and shapes, and the Size boxes, came with shapes on
+  2026-12-24.)
+- **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
-  objects match zcel's parts.
-- **L** Making and editing shapes and text boxes: the Shapes gallery,
+  objects match zcel's parts.~~ Done 2026-12-24: a copy takes along what
+  its element names in the file (`zcel_core`'s `Carried`; read and written
+  by `zcel_io/src/package/drawings/copies.rs`): a chart's part with its
+  style and colours, a shape's images, a picture's link. It lands where
+  Excel puts it, 12 points from the one selected or at the active cell,
+  and takes the next number of its name unless the name was given
+  (`state/copy_drawings.rs`); a chart on another sheet goes on reading the
+  sheet it came from, as Excel's does. Ctrl+D and Ctrl+drag duplicate, and
+  the clipboard is given a PNG (`workbook/copy_drawings.rs`, whose
+  `SharedDrawing` holds what was copied last). Tab goes round the
+  drawings. `zcel_io/tests/copied_drawings.rs` copies every drawing of
+  four fixtures beside itself, to another sheet and to another book, and
+  Excel opens the eight files (`write_files_for_excel`) without repair,
+  with every object, its kind and its series. Decided: in another book a
+  chart holds its values, where Excel links it to the first book. Left:
+  form controls, slicers and timelines, and Excel's own drawings off the
+  clipboard, which come as images.
+- **L** ~~Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
   and adjustments, text typed in a shape, the Shape Format tab (styles,
   fill, outline, effects, WordArt styles, size), text boxes. Needs shapes
-  drawn. Done when shapes made in zcel open in Excel as the same shapes.
-- **M** Arranging objects: the Selection Pane (names, order, visibility),
+  drawn. Done when shapes made in zcel open in Excel as the same shapes.~~
+  Done 2026-12-24: the gallery's 157 shapes are
+  `zcel_core/src/shape/gallery.rs`; a new shape is the element Excel
+  writes, and a change edits the element the file had, so what zcel does
+  not know of a shape stays (`zcel_io/src/package/drawings/edits.rs`,
+  `retype.rs`). The state is `state/shapes.rs`, the gallery, the handles
+  and the palettes `workbook/shape_tools.rs`, typing
+  `workbook/shape_text.rs`, the tab `ribbon/content/shape.rs`, folding as
+  measured on Excel. `zcel_io/tests/made_shapes.rs` saves every shape of
+  the gallery and the changes; Excel opened both files without repair and
+  listed every shape with its name, kind and size
+  (`write_files_for_excel`). Decided: typing is one step to undo, and the
+  Font group changes all the text of a shape. Left: effects, WordArt
+  styles, gradient and picture fills, the Format Shape pane, Edit Points,
+  freehand lines, connectors that stay joined, and looks for some letters
+  of a text only (`docs/limitations.md`).
+- **M** ~~Arranging objects: the Selection Pane (names, order, visibility),
   Align and Distribute, Group and Ungroup, Rotate and Flip, one-step
   Bring Forward and Send Backward. Done when each gives the anchors and
-  order Excel gives.
+  order Excel gives.~~ Done 2026-12-24: several drawings are selected at
+  once (`GridState::selected_drawings`; `selected_drawing` is still the
+  one commands on a single drawing are for), and the Arrange group of
+  Page Layout and of each object's tab acts on them (`state/shapes.rs`).
+  A group goes where its front member was and is anchored as Excel anchors
+  one, which was measured. The pane is `workbook/selection_pane.rs`, in
+  the dock. Tests: `state::shapes`, `workbook::shape_tools`,
+  `workbook::selection_pane`, and grouping, names and visibility in
+  `made_shapes.rs`. Left: Regroup, the Snap commands, charts and controls
+  in groups, pictures turned and flipped (with picture formatting), and
+  copying several at once.
 - **L** EMF and WMF pictures drawn, which also gives embedded objects
   their preview: a metafile renderer covering what Office writes. Done
   when the metafiles of a corpus draw within a few pixels of Excel's
@@ -7021,8 +7110,34 @@ and every chart element Excel can add can be added.
   into charts (`Mark::Turned`), which the grid paints as a picture of the
   text, GPUI setting text level only; the print preview turns its turned
   text the same way now.
-- **M** Recommended Charts and Insert Chart's All Charts page. Done when
-  the first recommendation for a set of selections is Excel's.
+- **M** ~~Recommended Charts and Insert Chart's All Charts page. Done when
+  the first recommendation for a set of selections is Excel's.~~ Done
+  2026-12-24: Insert > Recommended Charts opens the dialog on a page of
+  charts drawn from the selection, in the order Excel's lists them, each
+  small in a list and the chosen one large; All Charts is the page beside
+  it. `Book::recommended_charts` (`chart/recommend.rs`) follows what
+  Excel 365's dialog answered for some 160 blocks: names, months, days,
+  years or numbers down the side, one series to seven, two rows to a
+  hundred, long names, shares of a whole, amounts below zero, amounts
+  beside percentages, two levels of names.
+  `what_excel_recommends_in_its_order` holds thirteen of them whole, and
+  Excel opens `charts-recommended` (`write_files_for_excel`) without
+  repair. Left: maps, the PivotCharts Excel makes of a list whose names
+  repeat, and the page over a chart (Change Chart Type).
+- **M** ~~What the charts still drew otherwise than Excel: the title of a
+  new chart, text among the values of the kinds of 2016, their Quick
+  Layouts, logarithmic axes, where axes cross and their labels stand,
+  blank cells as zero or joined, and speed at 100,000 points.~~ Done
+  2026-12-24, each after a probe of Excel 365. A new chart has its only
+  series' name as its title, or Chart Title. `chart/axes_tests.rs` holds
+  how axes run and blanks are drawn, compared by eye with 52 pictures
+  Excel exported; Edit Chart sets a log base, a crossing and Empty cells,
+  and `how_axes_run_and_blanks_are_drawn_is_kept` holds the file.
+  `chart/thin.rs` leaves out what lies under other marks: 100,000 points
+  are laid out in a quarter of a second or less (bubbles 0.7) in a
+  release build, as at most 14,000 marks where there were up to 300,000;
+  a box and whisker chart of as many names has 80,000. Left: charts
+  already there take a new theme only when the file is opened again.
 - **L** 3-D charts drawn: column, bar, line, pie, area and surface with
   rotation, perspective and depth. Done when they draw within a few
   pixels of Excel's pictures.

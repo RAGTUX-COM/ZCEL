@@ -50,6 +50,7 @@ try {
   Add-Type -AssemblyName System.Drawing
   $bmp = New-Object System.Drawing.Bitmap 40,40; $bmp.Save($png); $bmp.Dispose()
   $pic = $ws.Shapes.AddPicture($png, 0, 1, 400, 340, 40, 40)
+  $box = $ws.Shapes.AddShape(1, 500, 340, 80, 40)
   $ws2 = $wb.Worksheets.Add()
   $pc = $wb.PivotCaches().Create(1, $lo.Range)
   $pt = $pc.CreatePivotTable($ws2.Range("A3"), "PT1")
@@ -62,7 +63,8 @@ try {
     @("Home", "cells"), @("Insert", "cells"), @("Page Layout", "cells"), @("Formulas", "cells"),
     @("Data", "cells"), @("Review", "cells"), @("View", "cells"),
     @("Table Design", "table"), @("PivotTable Analyze", "pivot"), @("Design", "pivot"),
-    @("Chart Design", "chart"), @("Format", "chart"), @("Picture Format", "picture"), @("Sparkline", "spark")
+    @("Chart Design", "chart"), @("Format", "chart"), @("Picture Format", "picture"), @("Sparkline", "spark"),
+    @("Shape Format", "shape")
   )
   $ct = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
   foreach ($p in $plan) {
@@ -75,6 +77,7 @@ try {
       "spark" { $ws.Activate(); $ws.Range("H1").Select() }
       "chart" { $ws.Activate(); $chart.Select() }
       "picture" { $ws.Activate(); $pic.Select() }
+      "shape" { $ws.Activate(); $box.Select() }
       "pivot" { $ws2.Activate(); $ws2.Range("A4").Select() }
     }
     Start-Sleep 1.5

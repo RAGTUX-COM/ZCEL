@@ -16,7 +16,7 @@ use quick_xml::events::Event;
 use rust_xlsxwriter::{ConditionalFormat, ConditionalFormatFormula, Format, Worksheet, XlsxError};
 use zcel_core::{
     BarAxis, BarDirection, Book, CellRange, Color, Comparison, ConditionalRule, DataBar, IconSet,
-    IconStyle, IconThreshold, Rule, ScalePoint, SheetId, StylePatch, TextMatch, Threshold,
+    IconStyle, IconThreshold, KeptFormat, Rule, ScalePoint, SheetId, TextMatch, Threshold,
     ThresholdKind, TimePeriod, formula,
 };
 
@@ -24,7 +24,7 @@ use crate::archive::Archive;
 use crate::layout::attributes;
 use crate::package::{Child, Doc, Tag, children, inner_text, local, split_element};
 use crate::report::{LoadReport, NotUnderstood};
-use crate::styles::{Palette, dxf_format, dxf_styles};
+use crate::styles::{Palette, RuleFormat, RuleFormats, rule_formats};
 
 type Attrs = HashMap<String, String>;
 
@@ -40,7 +40,7 @@ pub(crate) fn read_conditional_formats(
     let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
     let theme = archive.read_entry("xl/theme/theme1.xml");
     let palette = Palette::new(&styles, theme.as_deref());
-    let dxfs = dxf_styles(&styles, &palette);
+    let dxfs = rule_formats(&styles, &palette);
     let targets: HashMap<String, String> = elements(&rels, "Relationship")
         .into_iter()
         .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
@@ -109,7 +109,7 @@ struct FileRule {
     /// The id the rule's x14 extension carries.
     x14_id: Option<String>,
     /// A format given inline, as x14 rules carry it.
-    inline_format: Option<StylePatch>,
+    inline_format: Option<RuleFormat>,
     /// An `<x14:cfRule>` rather than a `<cfRule>`.
     x14: bool,
     /// The element's content and the whole element, as written, for kinds
@@ -121,7 +121,7 @@ struct FileRule {
 /// The rules of one worksheet part and how many were malformed: the
 /// Excel 2007 ones, then the Excel 2010 extension, which adds options to
 /// data bars (matched by id) and holds whole rules of its own.
-fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> (Vec<ConditionalRule>, usize) {
+fn sheet_rules(xml: &str, dxfs: &[RuleFormat], palette: &Palette) -> (Vec<ConditionalRule>, usize) {
     let Some(doc) = Doc::parse(xml) else {
         return (Vec::new(), 0);
     };
@@ -281,7 +281,7 @@ fn file_rule(xml: &str, palette: &Palette) -> FileRule {
             }
             "dxf" => {
                 let wrapped = format!("<dxfs>{}</dxfs>", child.xml);
-                file.inline_format = dxf_styles(&wrapped, palette).into_iter().next();
+                file.inline_format = rule_formats(&wrapped, palette).into_iter().next();
             }
             _ => {}
         }
@@ -341,14 +341,11 @@ fn other_attrs(a: &Attrs) -> String {
         .collect()
 }
 
-/// `A1:B5 D2`, as `sqref` attributes list ranges.
+/// `A1:B5 D2 F:G`, as `sqref` attributes list ranges. Excel writes whole
+/// columns out (`F1:G1048576`); other programs do not.
 fn parse_sqref(text: &str) -> Vec<CellRange> {
     text.split_whitespace()
-        .filter_map(|part| {
-            let part = part.replace('$', "");
-            let (a, b) = part.split_once(':').unwrap_or((&part, &part));
-            Some(CellRange::new(a.parse().ok()?, b.parse().ok()?))
-        })
+        .filter_map(|part| crate::validation::parse_range(&part.replace('$', "")))
         .collect()
 }
 
@@ -388,7 +385,7 @@ fn threshold(a: &Attrs) -> Threshold {
 fn convert(
     file: FileRule,
     ranges: Vec<CellRange>,
-    dxfs: &[StylePatch],
+    dxfs: &[RuleFormat],
 ) -> Option<(u32, ConditionalRule)> {
     let a = &file.attrs;
     let formulas: Vec<String> = file.formulas.iter().map(|f| our_formula(f)).collect();
@@ -519,17 +516,24 @@ fn convert(
         },
     };
     let format = if !rule.has_format() {
-        StylePatch::default()
+        RuleFormat::default()
     } else if let Some(inline) = file.inline_format {
         inline
     } else {
         number::<usize>(a, "dxfId")
             .and_then(|i| dxfs.get(i))
-            .copied()
+            .cloned()
             .unwrap_or_default()
     };
     let priority = number(a, "priority").unwrap_or(u32::MAX);
-    let mut out = ConditionalRule::new(ranges, rule, format);
+    let mut out = ConditionalRule::new(ranges, rule, format.patch);
+    out.number_format = format.number_format;
+    // An x14 rule's own element (`x14:dxf`) is not a stylesheet's.
+    out.kept = format.text.starts_with("<dxf").then(|| KeptFormat {
+        format: out.format,
+        number_format: out.number_format.clone(),
+        text: format.text.into(),
+    });
     out.stop_if_true = flag(a, "stopIfTrue", false);
     Some((priority, out))
 }
@@ -622,8 +626,10 @@ pub(crate) fn write_conditional_formats(
     sheet: SheetId,
     worksheet: &mut Worksheet,
     colors: &mut crate::color_marks::ColorMarks,
+    formats: &mut RuleFormats,
 ) -> Result<(), XlsxError> {
     for rule in book.conditional_rules(sheet) {
+        let format = rule.rule.has_format().then(|| formats.mark(rule)).flatten();
         let rule = &colors.rule(rule);
         // A pivot table's rule over no cells goes at A1 for now; the
         // package takes its range away (`package::pivot_formats`).
@@ -634,7 +640,7 @@ pub(crate) fn write_conditional_formats(
             }
             None => continue,
         };
-        let file = file_format(rule);
+        let file = file_format(rule, format);
         // MAX_COLS is 16 384, so every column fits in a u16.
         worksheet.add_conditional_format(
             first.start.row,
@@ -842,7 +848,7 @@ fn period_formula(period: TimePeriod, cell: &str) -> String {
     }
 }
 
-fn file_format(rule: &ConditionalRule) -> FileFormat {
+fn file_format(rule: &ConditionalRule, format: Option<Format>) -> FileFormat {
     let anchor = rule.anchor();
     let cell = anchor.to_string();
     let mut attrs = String::new();
@@ -996,8 +1002,8 @@ fn file_format(rule: &ConditionalRule) -> FileFormat {
         }
     };
     let mut carrier = ConditionalFormatFormula::new().set_rule("TRUE");
-    if rule.rule.has_format() && !rule.format.is_empty() {
-        carrier = carrier.set_format(dxf_format(&rule.format));
+    if let Some(format) = format {
+        carrier = carrier.set_format(format);
     }
     FileFormat {
         kind: kind.to_owned(),
@@ -1013,7 +1019,7 @@ fn file_format(rule: &ConditionalRule) -> FileFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::{Border, BorderStyle, CellRef};
+    use zcel_core::{Border, BorderStyle, CellRef, StylePatch};
 
     fn range(s: &str) -> CellRange {
         let (a, b) = s.split_once(':').unwrap_or((s, s));
@@ -1039,8 +1045,12 @@ mod tests {
             bold: Some(true),
             ..StylePatch::default()
         };
+        let formats = [red, bold].map(|patch| RuleFormat {
+            patch,
+            ..RuleFormat::default()
+        });
         let palette = Palette::new("", None);
-        let (rules, skipped) = sheet_rules(SHEET, &[red, bold], &palette);
+        let (rules, skipped) = sheet_rules(SHEET, &formats, &palette);
         assert_eq!(skipped, 0, "the mystery rule is kept, not skipped");
         let kinds: Vec<String> = rules.iter().map(|r| r.rule.to_string()).collect();
         assert_eq!(
@@ -1251,6 +1261,19 @@ mod tests {
                 StylePatch::default(),
             ),
         ]
+    }
+
+    /// Other programs write whole columns and rows short.
+    #[test]
+    fn rules_of_whole_columns_and_rows_are_read() {
+        let xml = r#"<worksheet><sheetData/><conditionalFormatting sqref="B:C 3:3"><cfRule type="uniqueValues" priority="1"/></conditionalFormatting></worksheet>"#;
+        let (rules, skipped) = sheet_rules(xml, &[], &Palette::new("", None));
+        assert_eq!(skipped, 0);
+        assert_eq!(
+            rules[0].ranges,
+            [range("B1:C1048576"), range("A3:XFD3")],
+            "written out, as Excel has them"
+        );
     }
 
     #[test]

@@ -63,12 +63,18 @@ pub(super) fn margin_text(name: &str, inches: f64, metric: bool) -> String {
     }
 }
 
-fn grip_name(grip: MarginGrip) -> &'static str {
-    match (grip.axis, grip.leading) {
-        (Axis::Cols, true) => "Left Margin",
-        (Axis::Cols, false) => "Right Margin",
-        (Axis::Rows, true) => "Top Margin",
-        (Axis::Rows, false) => "Bottom Margin",
+/// The margin `grip` has hold of, by name and in inches. The one before
+/// the columns is the right one on a right-to-left sheet.
+fn grip_margin(
+    grip: MarginGrip,
+    m: &zcel_core::print::Margins,
+    right_to_left: bool,
+) -> (&'static str, f64) {
+    match (grip.axis, grip.leading != right_to_left, grip.leading) {
+        (Axis::Cols, true, _) => ("Left Margin", m.left),
+        (Axis::Cols, false, _) => ("Right Margin", m.right),
+        (Axis::Rows, _, true) => ("Top Margin", m.top),
+        (Axis::Rows, _, false) => ("Bottom Margin", m.bottom),
     }
 }
 
@@ -162,18 +168,21 @@ impl Workbook {
         }
         let (header_w, header_h) = self.header_size();
         let ground: Hsla = colors::bg4().into();
+        // On a right-to-left sheet the ruler down is at the right, past
+        // the row headers, and the one across starts past the scroll bar.
+        let rtl = self.state.right_to_left();
+        let before = if rtl {
+            super::SCROLL_BAR
+        } else {
+            DOWN_PAD + DOWN_W + header_w
+        };
         let across = div()
             .flex()
             .flex_none()
             .h(px(ACROSS_PAD + ACROSS_H))
             .pt(px(ACROSS_PAD))
             .bg(ground)
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(DOWN_PAD + DOWN_W + header_w))
-                    .h_full(),
-            )
+            .child(div().flex_none().w(px(before)).h_full())
             .child(self.ruler(Axis::Cols, cx));
         let down = div()
             .flex()
@@ -195,6 +204,7 @@ impl Workbook {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .when(rtl, |d| d.flex_row_reverse())
                     .child(down)
                     .child(div().flex_1().min_w_0().flex().flex_col().child(grid)),
             )
@@ -215,23 +225,21 @@ impl Workbook {
         let marks = ticks(&ruler, metric());
         let paint = Paint::now();
         let across = axis == Axis::Cols;
+        // The ruler across is counted the way the sheet runs, and drawn
+        // from the right on a right-to-left one.
+        let rtl = self.state.right_to_left();
+        let mirror = (across && rtl).then(|| self.state.viewport_width());
         let painted = canvas(
             |_, _, _| {},
             move |bounds, (), window, cx| {
-                paint_ruler(&ruler, &marks, &paint, across, bounds, window, cx);
+                paint_ruler(&ruler, &marks, &paint, (across, mirror), bounds, window, cx);
             },
         );
         let setup = self.state.page_setup();
         let m = setup.margins;
         let grips = [(true, ruler.zero), (false, ruler.end)].map(|(leading, at)| {
             let grip = MarginGrip { axis, leading };
-            let inches = match (axis, leading) {
-                (Axis::Cols, true) => m.left,
-                (Axis::Cols, false) => m.right,
-                (Axis::Rows, true) => m.top,
-                (Axis::Rows, false) => m.bottom,
-            };
-            let name = grip_name(grip);
+            let (name, inches) = grip_margin(grip, &m, rtl);
             let value = margin_text(name, inches, metric());
             let value = value
                 .split_once(": ")
@@ -244,7 +252,7 @@ impl Workbook {
                 )))
                 .absolute();
             let el = if across {
-                el.left(px(at - GRIP / 2.))
+                el.left(px(self.state.sheet_x(at) - GRIP / 2.))
                     .top_0()
                     .w(px(GRIP))
                     .h_full()
@@ -284,7 +292,9 @@ impl Workbook {
         };
         let (header_w, header_h) = self.header_size();
         let to = match grip.axis {
-            Axis::Cols => f32::from(event.position.x) - self.grid_left() - header_w,
+            Axis::Cols => self
+                .state
+                .sheet_x(f32::from(event.position.x) - self.grid_left() - header_w),
             Axis::Rows => f32::from(event.position.y) - self.grid_top() - header_h,
         };
         self.drag = Drag::Margin { grip, to };
@@ -307,12 +317,7 @@ impl Workbook {
         };
         let margins = self.state.margin_dragged(grip, to)?;
         let ruler = self.state.ruler(grip.axis)?;
-        let inches = match (grip.axis, grip.leading) {
-            (Axis::Cols, true) => margins.left,
-            (Axis::Cols, false) => margins.right,
-            (Axis::Rows, true) => margins.top,
-            (Axis::Rows, false) => margins.bottom,
-        };
+        let (name, inches) = grip_margin(grip, &margins, self.state.right_to_left());
         let from_edge = inches as f32 * ruler.inch;
         let at = if grip.leading {
             ruler.paper.0 + from_edge
@@ -330,16 +335,15 @@ impl Workbook {
             .text_size(px(tokens::TYPE_BODY.size))
             .text_color(colors::fg1())
             .whitespace_nowrap()
-            .child(SharedString::from(margin_text(
-                grip_name(grip),
-                inches,
-                metric(),
-            )));
+            .child(SharedString::from(margin_text(name, inches, metric())));
         let (line, tip) = match grip.axis {
-            Axis::Cols => (
-                line.left(px(at)).top_0().w(px(hairline)).h_full(),
-                tip.left(px(at + 6.)).top(px(4.)),
-            ),
+            Axis::Cols => {
+                let at = self.state.sheet_x(at);
+                (
+                    line.left(px(at)).top_0().w(px(hairline)).h_full(),
+                    tip.left(px(at + 6.)).top(px(4.)),
+                )
+            }
             Axis::Rows => (
                 line.top(px(at)).left_0().h(px(hairline)).w_full(),
                 tip.top(px(at + 6.)).left(px(4.)),
@@ -356,12 +360,14 @@ impl Workbook {
     }
 }
 
-/// Paints a ruler into `bounds`, whose start is the cell area's.
+/// Paints a ruler into `bounds`, whose start is the cell area's: the
+/// one `across` or the one down, the one across from the right edge of a
+/// cell area `mirror` wide when the sheet runs from right to left.
 fn paint_ruler(
     ruler: &Ruler,
     marks: &[(f32, u8, Option<u32>)],
     paint: &Paint,
-    across: bool,
+    (across, mirror): (bool, Option<f32>),
     bounds: Bounds<Pixels>,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -376,8 +382,15 @@ fn paint_ruler(
     };
     // The part of the ruler from `a` to `b` pixels along it, `d` deep
     // from its outer edge.
+    // With `mirror`, the width of the cell area, the ruler is drawn from
+    // its right edge.
     let part = |a: Pixels, b: Pixels, d: Pixels| {
-        if across {
+        if let Some(extent) = mirror {
+            Bounds::new(
+                bounds.origin + point(px(extent) - b, px(0.)),
+                size(b - a, d),
+            )
+        } else if across {
             Bounds::new(bounds.origin + point(a, px(0.)), size(b - a, d))
         } else {
             Bounds::new(bounds.origin + point(px(0.), a), size(d, b - a))
@@ -415,7 +428,9 @@ fn paint_ruler(
                 .shape_line(text, px(NUMBER_PX), &[run], None);
             // The number stands before its line: left of it on the
             // ruler across, above it on the one down.
-            let origin = if across {
+            let origin = if let Some(extent) = mirror {
+                bounds.origin + point(px(extent) - at + px(2.), depth - px(NUMBER_PX + 3.))
+            } else if across {
                 bounds.origin + point(at - line.width - px(2.), depth - px(NUMBER_PX + 3.))
             } else {
                 bounds.origin

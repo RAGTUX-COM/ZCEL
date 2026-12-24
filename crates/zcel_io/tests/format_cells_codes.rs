@@ -6,13 +6,16 @@
 
 use zcel_core::{Book, CellRange, CellRef, DateSystem, NumberFormat};
 
-const CODES: [&str; 6] = [
+const CODES: [&str; 8] = [
     "#,##0.00 [$€-407];[Red]-#,##0.00 [$€-407]",
     "[$€-2] #,##0.00_);([$€-2] #,##0.00)",
     r#"_ * #,##0.00_) [$€-1]_ ;_ * (#,##0.00) [$€-1]_ ;_ * "-"??_) [$€-1]_ ;_ @_ "#,
     r#"_ [$¥-804]* #,##0.00_ ;_ [$¥-804]* -#,##0.00_ ;_ [$¥-804]* "-"??_ ;_ @_ "#,
     "[$-F800]dddd, mmmm dd, yyyy",
     "[$-409]d-mmm-yy;@",
+    // The fractions with numbers of their own, 12 and 13.
+    "# ?/?",
+    "# ??/??",
 ];
 
 #[test]

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::{Book, SheetError, SheetId};
 use crate::chart::Chart;
+use crate::formula::{self, Expr, FormulaError};
 use crate::print::Orientation;
 use crate::{Anchor, Drawing, DrawingKind};
 
@@ -42,6 +43,29 @@ impl Book {
         let m = &setup.margins;
         let side = |paper: f32, margins: f64| ((paper / 72. - margins as f32) * 96.).max(96.);
         (side(w, m.left + m.right), side(h, m.top + m.bottom))
+    }
+
+    /// Reads formula text (without its `=`) that somebody typed. Excel
+    /// refuses one that names a chart sheet, and so does this, saying why.
+    pub(crate) fn parse_entry(&self, src: &str) -> Result<Expr, FormulaError> {
+        let named = std::cell::RefCell::new(None);
+        let lookup = |name: &str| {
+            let sheet = self.sheet_by_name(name)?;
+            if self.is_chart_sheet(sheet) {
+                named
+                    .borrow_mut()
+                    .get_or_insert_with(|| self.sheet_name(sheet).to_owned());
+                return None;
+            }
+            Some(sheet)
+        };
+        formula::parse_with(src, &lookup).map_err(|e| match named.take() {
+            Some(name) if e.message.starts_with("There is no sheet named") => FormulaError {
+                message: format!("\"{name}\" is a chart sheet, which has no cells to refer to"),
+                ..e
+            },
+            _ => e,
+        })
     }
 
     /// The first of "Chart1", "Chart2"… no sheet is named: what Excel
@@ -139,6 +163,16 @@ mod tests {
         assert!(book.is_chart_sheet(sheet) && !book.is_chart_sheet(data));
         assert!(book.sheet_chart(sheet).is_some() && book.sheet_chart(data).is_none());
         assert_eq!(book.next_chart_sheet_name(), "Chart2");
+        // Nothing can read its cells.
+        for formula in ["=chart1!A1", "=SUM(Sheet1:Chart1!A1)"] {
+            let refused = book.set_input(data, "D1".parse().unwrap(), formula);
+            assert_eq!(
+                refused.unwrap_err().to_string(),
+                "\"Chart1\" is a chart sheet, which has no cells to refer to"
+            );
+        }
+        let refused = book.check_formula("Nope!A1").unwrap_err();
+        assert_eq!(refused.to_string(), "There is no sheet named \"Nope\"");
         // A copy is a chart sheet too, and so is one deleted and put back.
         let copy = book.duplicate_sheet(sheet).unwrap();
         assert!(book.is_chart_sheet(copy) && book.sheet_chart(copy).is_some());

@@ -508,7 +508,8 @@ impl Workbook {
         let width = self.state.col_width(cell.col);
         let height = self.state.row_height(cell.row);
         let mut extras = Vec::new();
-        if let Some(bar) = look.bar {
+        let rtl = self.state.right_to_left();
+        if let Some(bar) = look.bar.map(|bar| bar.on_sheet(rtl)) {
             // The bar's area, inset from the cell's edges and gridlines.
             let across = (width - 4.).max(0.);
             if bar.length() > 0. {

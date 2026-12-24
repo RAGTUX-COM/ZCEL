@@ -267,3 +267,45 @@ fn a_template_starts_a_new_workbook_and_open_opens_the_template(cx: &mut TestApp
     assert!(on_it);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A book read in place of another starts none of its caches from the
+/// other's: a sparkline shows the numbers of the file read last.
+#[gpui::test]
+fn a_file_read_again_is_drawn_again(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("read-again", "Trend.xlsx");
+    let write = |numbers: [&str; 3]| {
+        let mut state = crate::state::GridState::new(Book::new());
+        for (row, number) in numbers.into_iter().enumerate() {
+            state
+                .set_cell(zcel_core::CellRef::new(row as u32, 0), number)
+                .unwrap();
+        }
+        state.select("A1".parse().unwrap(), false);
+        state.select("A3".parse().unwrap(), true);
+        state
+            .insert_sparklines(zcel_core::SparklineKind::Line)
+            .unwrap();
+        zcel_io::save_as(&state.book, state.sheet(), &file, None).unwrap();
+    };
+    write(["1", "2", "3"]);
+    let (window, vcx) = open(cx);
+    let read = |vcx: &mut VisualTestContext| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.load_in_place(file.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        window
+            .read_with(vcx, |wb, _| {
+                assert!(!wb.is_dirty());
+                wb.drawings.sparkline_marks()
+            })
+            .unwrap()
+    };
+    let up = read(vcx);
+    assert_eq!(up.len(), 1);
+    write(["3", "2", "1"]);
+    let down = read(vcx);
+    assert_eq!(down.len(), 1);
+    assert_ne!(up, down);
+    let _ = std::fs::remove_dir_all(&dir);
+}

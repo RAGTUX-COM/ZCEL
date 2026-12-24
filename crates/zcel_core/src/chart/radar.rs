@@ -3,7 +3,8 @@
 
 use super::decor::{self, Anchor, Placed};
 use super::{
-    Align, Chart, ChartData, Mark, PlotKind, axis_label, axis_scale, look, runs, steps, steps_up,
+    Align, Blanks, Chart, ChartData, Mark, PlotKind, as_zero, axis_label, axis_scale, look,
+    runs_joined, steps, steps_up,
 };
 
 /// Draws a radar chart in a box: rings of gridlines, a corner for each
@@ -114,11 +115,24 @@ pub(super) fn draw(
                 look::paint(&points, &body, ground, marks);
                 continue;
             }
+            let zero = as_zero(chart, &plot.kind).then_some(0.);
             let spans: Vec<_> = (0..count)
-                .map(|i| d.values.get(i).copied().flatten().map(|v| (0., v)))
+                .map(|i| d.values.get(i).copied().flatten().or(zero))
+                .map(|v| v.map(|v| (0., v)))
                 .collect();
-            let whole = spans.iter().all(Option::is_some);
-            for run in runs(&spans) {
+            let whole = spans.iter().all(Option::is_some) || chart.blanks == Blanks::Joined;
+            let mut all = runs_joined(&spans, chart.blanks == Blanks::Joined);
+            // The last goes on to the first, round the top.
+            if !whole
+                && all.len() > 1
+                && spans.first().is_some_and(Option::is_some)
+                && spans.last().is_some_and(Option::is_some)
+            {
+                let mut last = all.pop().unwrap_or_default();
+                last.append(&mut all[0]);
+                all[0] = last;
+            }
+            for run in all {
                 let points: Vec<(f32, f32)> = run.iter().map(|&(i, (_, v))| point(i, v)).collect();
                 // Round to where it started, unless a value is missing.
                 let mut path = points.clone();

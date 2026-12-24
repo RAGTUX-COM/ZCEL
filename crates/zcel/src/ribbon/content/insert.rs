@@ -99,9 +99,9 @@ pub const INSERT: Tab = Tab {
                     "Shapes",
                     "SH",
                     fluent("shapes"),
-                    no_menu,
+                    |_| vec![MenuItem::action("Shapes\u{2026}", ra::ShapesGallery)],
                 )
-                .missing(),
+                .says("Draw a line, a rectangle, an arrow or another shape."),
                 button(
                     "insert.illustrations.smartart",
                     "SmartArt...",
@@ -432,9 +432,10 @@ pub const INSERT: Tab = Tab {
                     "Text Box",
                     "X",
                     fluent("textbox"),
-                    Run::Missing,
+                    act!(ra::DrawTextBox),
                 )
-                .missing(),
+                .with(st::drawing_text_box)
+                .says("Draw a box to type in, anywhere on the sheet."),
                 button(
                     "insert.text.header_footer",
                     "Header & Footer...",

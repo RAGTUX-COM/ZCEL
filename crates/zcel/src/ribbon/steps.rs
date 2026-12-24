@@ -193,6 +193,23 @@ pub static PICTURE_FORMAT: &[Step] = &[
     Step(&[("picture_format.picture_styles", FOLDED)]),
 ];
 
+pub static SHAPE_FORMAT: &[Step] = &[
+    Step(&[("shape_format.arrange", 1)]),
+    Step(&[("shape_format.size", 1)]),
+    Step(&[("shape_format.shape_styles", 1)]),
+    Step(&[("shape_format.wordart_styles", 1)]),
+    Step(&[("shape_format.insert_shapes", 1)]),
+    Step(&[("shape_format.arrange", 2)]),
+    Step(&[("shape_format.wordart_styles", 2)]),
+    Step(&[("shape_format.size", FOLDED)]),
+    Step(&[("shape_format.insert_shapes", 2)]),
+    Step(&[("shape_format.shape_styles", 2)]),
+    Step(&[("shape_format.arrange", FOLDED)]),
+    Step(&[("shape_format.wordart_styles", FOLDED)]),
+    Step(&[("shape_format.insert_shapes", FOLDED)]),
+    Step(&[("shape_format.shape_styles", FOLDED)]),
+];
+
 pub static HEADER_FOOTER: &[Step] = &[
     Step(&[("header_footer.elements", 1)]),
     Step(&[("header_footer.options", FOLDED)]),

@@ -60,7 +60,7 @@ impl Workbook {
         let (dx, dy) = self.pane_shift();
         let (header_w, header_h) = self.header_size();
         Rect {
-            x: rect.x + dx + self.grid_left() + header_w,
+            x: self.state.view_x(rect.x, rect.w) + dx + self.grid_left() + header_w,
             y: rect.y + dy + self.grid_top() + header_h,
             ..rect
         }

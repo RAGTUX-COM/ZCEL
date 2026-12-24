@@ -89,8 +89,9 @@ pub use book::{
     pivot_cell_look, under_pivot_look,
 };
 pub use book::{
-    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
-    LoadedDrawing, Marker, Picture, PictureFormat,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
+    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows, LoadedDrawing, Marker, Picture,
+    PictureFormat,
 };
 pub use book::{
     AxisBound, EmptyAs, SPARKLINE_STYLES, Sparkline, SparklineColors, SparklineGroup,
@@ -121,8 +122,8 @@ pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
-    IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,
-    ThresholdKind, TimePeriod,
+    IconLook, IconSet, IconStyle, IconThreshold, KeptFormat, Rule, ScalePoint, TextMatch,
+    Threshold, ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
 pub use flash_fill::flash_fill;

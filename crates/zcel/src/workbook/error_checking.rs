@@ -257,7 +257,11 @@ impl Workbook {
             return None;
         }
         let side = BUTTON * self.state.zoom();
-        let left = match x - side - BUTTON_GAP {
+        let before = x - side - BUTTON_GAP;
+        let after = x + self.state.col_width(active.col) + BUTTON_GAP;
+        let left = match before {
+            // Before the cell the way the sheet runs.
+            _ if self.state.right_to_left() && after + side <= w => after,
             left if left >= 0. => left,
             // Past the arrow of a list, which is there as well.
             _ if self.state.has_list_dropdown() => {
@@ -476,7 +480,14 @@ impl Workbook {
             for cell in self.state.marked_cells(CellRange::new(from, to)) {
                 let (x, y) = (self.col_x(cell.col), self.row_y(cell.row));
                 if self.cell_on_screen(cell) && x <= w && y <= h {
-                    out.push(sheet_look::error_mark((x, y), self.state.zoom()));
+                    // In the corner the cell starts at.
+                    let rtl = self.state.right_to_left();
+                    let x = if rtl {
+                        x + self.state.col_width(cell.col)
+                    } else {
+                        x
+                    };
+                    out.push(sheet_look::error_mark((x, y), self.state.zoom(), rtl));
                 }
             }
         };

@@ -75,6 +75,13 @@ pub struct SheetLayout {
     pub zeros_hidden: bool,
     /// The first view shows no row and column headings.
     pub headings_hidden: bool,
+    /// The first view runs from right to left (`rightToLeft="1"`).
+    pub right_to_left: bool,
+    /// The first view goes without rulers in Page Layout view
+    /// (`showRuler="0"`), and without the white space round its pages
+    /// (`showWhiteSpace="0"`).
+    pub ruler_hidden: bool,
+    pub white_space_hidden: bool,
     /// The first view's zoom in normal view, in percent, when it says.
     pub zoom: Option<u16>,
     /// The view the first view is in, and the zooms it keeps for Page
@@ -283,6 +290,8 @@ pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
         9 | 67 => "0%",
         10 | 68 => "0.00%",
         11 => "0.00E+00",
+        12 | 69 => "# ?/?",
+        13 | 70 => "# ??/??",
         14 => "m/d/yyyy",
         15 | 73 => "d-mmm-yy",
         16 | 74 => "d-mmm",
@@ -293,10 +302,10 @@ pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
         21 | 32..=35 | 77 => "h:mm:ss",
         22 => "m/d/yyyy h:mm",
         27..=31 | 36 | 50..=58 | 71 | 72 => "m/d/yy",
-        37 => "#,##0 ;(#,##0)",
-        38 => "#,##0 ;[Red](#,##0)",
-        39 => "#,##0.00;(#,##0.00)",
-        40 => "#,##0.00;[Red](#,##0.00)",
+        37 => "#,##0_);(#,##0)",
+        38 => "#,##0_);[Red](#,##0)",
+        39 => "#,##0.00_);(#,##0.00)",
+        40 => "#,##0.00_);[Red](#,##0.00)",
         41 => "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
         42 => "_(\"$\"* #,##0_);_(\"$\"* (#,##0);_(\"$\"* \"-\"_);_(@_)",
         43 => "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
@@ -307,8 +316,7 @@ pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
         48 => "##0.0E+0",
         49 => "@",
         78 => "m/d/yy h:mm",
-        // 0 and 23-26 are General; fractions (12, 13, 69, 70) are not
-        // supported, so they show as General too.
+        // 0 and 23-26 are General.
         _ => return None,
     })
 }
@@ -444,6 +452,9 @@ fn sheet_layout(
                         layout.show_formulas = flag("showFormulas", false);
                         layout.zeros_hidden = !flag("showZeros", true);
                         layout.headings_hidden = !flag("showRowColHeaders", true);
+                        layout.right_to_left = flag("rightToLeft", false);
+                        layout.ruler_hidden = !flag("showRuler", true);
+                        layout.white_space_hidden = !flag("showWhiteSpace", true);
                         let (mode, [normal, preview, page]) = view_zooms(&attrs);
                         layout.view_mode = mode;
                         layout.zoom = normal;
@@ -1011,7 +1022,7 @@ mod tests {
                 None,
                 Some("\"$\"#,##0.00".into()),
                 Some("m/d/yyyy".into()),
-                None,
+                Some("# ?/?".into()),
                 Some("@".into())
             ]
         );
@@ -1037,7 +1048,8 @@ mod tests {
         assert_eq!(shows(62, 45000.6), "45,000.60");
         assert_eq!(shows(78, 1234.567), "5/18/03 13:36");
         assert_eq!(builtin_format(23), None, "general");
-        assert_eq!(builtin_format(12), None, "fractions are not supported");
+        assert_eq!(shows(12, 0.5), " 1/2");
+        assert_eq!(shows(13, 1.25), "1  1/4 ");
     }
 
     #[test]
@@ -1073,6 +1085,7 @@ mod tests {
             layout.formats,
             [
                 (a1, "\"$\"#,##0.00".to_owned()),
+                ("C1".parse().unwrap(), "# ?/?".to_owned()),
                 (b2, "m/d/yyyy".to_owned())
             ]
         );

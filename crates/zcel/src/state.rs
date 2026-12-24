@@ -46,6 +46,7 @@ mod custom_views;
 mod data;
 mod data_tables;
 mod data_tools;
+pub mod direction;
 mod outline;
 pub use outline::{BarRect, BarShape, OutlineBar};
 
@@ -91,6 +92,7 @@ mod merges;
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
+mod copy_drawings;
 mod drawings;
 pub mod metrics;
 mod notes;
@@ -107,8 +109,9 @@ mod sparklines;
 mod table_styles;
 mod tables;
 mod theme;
+pub use copy_drawings::CopiedDrawing;
 use drawings::DrawingStep;
-pub use drawings::{Handle, Rect};
+pub use drawings::{CHART_SIZE, Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub(crate) use notes::account_name;
@@ -117,6 +120,7 @@ use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
 };
+pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
 pub use slicers::{
     SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,
 };
@@ -139,6 +143,7 @@ mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
 pub mod page_layout;
+mod shapes;
 mod shortcuts;
 mod stats;
 mod tracing;
@@ -611,6 +616,12 @@ pub struct GridState {
     active: CellRef,
     /// The drawing that is selected, on the sheet on screen.
     drawing: Option<zcel_core::DrawingId>,
+    /// The drawings selected besides one, and which one: they count only
+    /// while that is the drawing selected.
+    also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The shape last typed in, with how many steps there were to undo
+    /// and the revision that made: typing on goes into the same step.
+    typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
     /// What this window remembers of the slicers it shows.
     slicing: slicers::SlicerSession,
     /// The fixed corner of the selection.
@@ -697,10 +708,6 @@ pub struct GridState {
     /// The pages of the sheet shown in Page Layout view, until the sheet
     /// or the view changes (see `page_layout.rs`).
     page_axes: page_layout::AxesCache,
-    /// The white space between those pages is hidden.
-    whitespace_hidden: bool,
-    /// Whether Page Layout view goes without its rulers.
-    rulers_hidden: bool,
     /// What protection last refused, for the window to say, and how many
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
@@ -758,6 +765,8 @@ impl GridState {
             active: start.active,
             anchor: start.anchor,
             drawing: None,
+            also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            typing_step: None,
             slicing: slicers::SlicerSession::default(),
             extent: start.extent,
             editor: None,
@@ -794,8 +803,6 @@ impl GridState {
             full_view: (DEFAULT_ROW_H, 100.),
             table_looks: Default::default(),
             page_axes: Default::default(),
-            whitespace_hidden: false,
-            rulers_hidden: false,
             refusal: None,
             refusals: 0,
             areas: areas::Areas::default(),
@@ -903,9 +910,18 @@ impl GridState {
         self.book.kept_formula(self.sheet, at)
     }
 
-    /// What a cell shows, with numbers in its format.
+    /// What a cell shows, its value in the number format it shows in.
     pub fn display(&self, at: CellRef) -> Option<String> {
-        self.book.display(self.sheet, at)
+        self.book
+            .shown_in(self.sheet, at, self.shown_format(at).as_ref())
+    }
+
+    /// The number format a cell shows in: one its conditional formats
+    /// give it, else its own.
+    pub fn shown_format(&self, at: CellRef) -> Option<NumberFormat> {
+        self.conditional_look(at)
+            .and_then(|look| look.number_format)
+            .or_else(|| self.format_at(at).cloned())
     }
 
     /// How a cell shows a value other than a number: error values in the
@@ -2004,7 +2020,9 @@ impl GridState {
     /// The height to store for a row whose wrapped text needs `content`
     /// pixels: none when the default height holds it.
     fn fitted_setting(&self, default: f32, content: Option<f32>) -> Option<RowHeight> {
-        let height = content?.round();
+        let height = content?
+            .round()
+            .min(self.points_to_pixels(sizes::MAX_FITTED_POINTS));
         (height > default).then(|| RowHeight::fitted(self.pixels_to_points(height)))
     }
 
@@ -2790,6 +2808,9 @@ impl GridState {
     pub fn tab(&mut self, forward: bool) {
         if !self.commit() {
             self.refused(Resume::Tab(forward));
+            return;
+        }
+        if self.next_drawing(forward) {
             return;
         }
         if self.select_limit().is_some() {
@@ -4521,6 +4542,15 @@ mod tests {
         assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(30.)));
         assert_eq!(s.revision(), revision, "fitting is not a change");
         assert_eq!(s.undo.len(), depth, "nor an undo step");
+        // No row grows past the tallest Excel has.
+        let mut tall = state();
+        tall.set_cell(at("A1"), "a").unwrap();
+        tall.set_style(StylePatch {
+            wrap: Some(true),
+            ..StylePatch::default()
+        });
+        tall.fit_wrapped_rows(|_, _, _| 9000.);
+        assert_eq!(tall.row_height_setting(0), Some(RowHeight::fitted(409.5)));
 
         // Unwrapping lets the rows go back; a row someone resized stays.
         s.select(at("A2"), false);
