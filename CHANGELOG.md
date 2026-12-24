@@ -187,6 +187,12 @@ ordinary code changes meet the optimised build before a tag.
   criteria as Excel does: computed criteria are evaluated for each
   record, `5` kept as text no longer finds `50`, an error finds the cells
   with that error, and a blank or misspelt field gives `#VALUE!`.
+- Computed criteria on another sheet than their list, in Data > Advanced
+  and the database functions: a reference with an absolute row (`$H$1`)
+  reads the sheet the criteria are on, as in Excel, and no longer the
+  list's.
+- A union of cells of two sheets, `SUM((Sheet1!A1,Sheet2!A1))`, is
+  `#VALUE!` as in Excel.
 - Consolidate with links: the rows and the column put in take the
   formats of those before them, and errors among the labels are listed
   as Excel lists them.

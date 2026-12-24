@@ -810,6 +810,10 @@ impl Eval<'_> {
                         Arg::Value(_) => return Arg::Value(Value::Error(CellError::Value)),
                     }
                 }
+                // Areas of several sheets are no reference to Excel.
+                if areas.windows(2).any(|w| w[0].0 != w[1].0) {
+                    return Arg::Value(Value::Error(CellError::Value));
+                }
                 Arg::Union(areas)
             }
             Expr::Intersect(l, r) => self.intersect(self.arg(l), self.arg(r)),

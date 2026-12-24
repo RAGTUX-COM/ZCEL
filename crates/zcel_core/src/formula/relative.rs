@@ -53,12 +53,13 @@ impl RelativeFormula {
 
     /// The formula as a list's criteria read it for the record whose first
     /// cell is `at`: a reference whose row moves with the record sees only
-    /// the list's `records`, and is `#REF!` outside them.
+    /// the list's `records`, and is `#REF!` outside them. The others are
+    /// left to the sheet the formula is evaluated on.
     pub(crate) fn for_record(
         &self,
         cells: &dyn CellSource,
         at: CellRef,
-        records: CellRange,
+        records: (SheetId, CellRange),
     ) -> Option<Cow<'_, Expr>> {
         let (base, probe) = (self.base.as_ref()?, self.probe.as_ref());
         let dr = i64::from(at.row) - i64::from(self.anchor.row);
@@ -83,13 +84,14 @@ impl RelativeFormula {
 /// `base` moved by `(dr, dc)`, moving the parts of references that differ
 /// between `base` and `probe` (the relative ones). `None` when the two do
 /// not line up, such as when the probe pushed a reference off the sheet.
-/// With `records`, references whose rows move see only the cells in it.
+/// With `records`, references whose rows move are to its sheet, and see
+/// only the cells in it.
 fn relocate(
     base: &Expr,
     probe: &Expr,
     dr: i64,
     dc: i64,
-    records: Option<CellRange>,
+    records: Option<(SheetId, CellRange)>,
 ) -> Option<Expr> {
     let moved = |a: CellRef, b: CellRef| -> Option<CellRef> {
         let shift = |v: u32, p: u32, d: i64, max: u32| {
@@ -109,17 +111,25 @@ fn relocate(
     };
     let gone = Expr::Error(CellError::Ref);
     Some(match (base, probe) {
-        (Expr::Ref(a), Expr::Ref(b)) => moved(*a, *b)
-            .filter(|at| a.row == b.row || records.is_none_or(|r| r.contains(*at)))
-            .map_or(gone, Expr::Ref),
+        (Expr::Ref(a), Expr::Ref(b)) => match (moved(*a, *b), records) {
+            (None, _) => gone,
+            (Some(at), Some((sheet, records))) if a.row != b.row => {
+                if records.contains(at) {
+                    Expr::SheetRef(sheet, CellRange::single(at))
+                } else {
+                    gone
+                }
+            }
+            (Some(at), _) => Expr::Ref(at),
+        },
         (Expr::Range(a), Expr::Range(b)) => range(a, b)
             .and_then(|cells| match records {
-                Some(records) if (a.start.row, a.end.row) != (b.start.row, b.end.row) => {
-                    cells.intersection(&records)
+                Some((sheet, records)) if (a.start.row, a.end.row) != (b.start.row, b.end.row) => {
+                    Some(Expr::SheetRef(sheet, cells.intersection(&records)?))
                 }
-                _ => Some(cells),
+                _ => Some(Expr::Range(cells)),
             })
-            .map_or(gone, Expr::Range),
+            .unwrap_or(gone),
         (Expr::SheetRef(s, a), Expr::SheetRef(t, b)) if s == t => {
             range(a, b).map_or(gone, |r| Expr::SheetRef(*s, r))
         }

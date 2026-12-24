@@ -558,6 +558,57 @@ mod tests {
         );
     }
 
+    #[test]
+    fn criteria_on_another_sheet_read_as_excels_do() {
+        let cell = |s: &str| s.parse::<CellRef>().unwrap();
+        let mut book = Book::new();
+        assert!(book.rename_sheet(S, "L").is_ok());
+        let c = book.add_sheet(Some("C"), None).unwrap();
+        for (sheet, base) in [(S, 1000), (c, 2000)] {
+            for (row, col) in (0..12).flat_map(|row| (0..8).map(move |col| (row, col))) {
+                let value = base + (row + 1) * 10 + col + 1;
+                let at = CellRef::new(row, col);
+                book.set_input(sheet, at, &value.to_string()).unwrap();
+            }
+        }
+        for (at, input) in [("A1", "Name"), ("B1", "Qty"), ("C1", "Price")] {
+            book.set_input(S, cell(at), input).unwrap();
+        }
+        book.define_name("Abs", None, "C!$B$3").unwrap();
+        book.define_name("AbsL", None, "L!$B$3").unwrap();
+        book.set_input(c, cell("J1"), "test").unwrap();
+        let sum = cell("L20");
+        book.set_input(c, sum, "=DSUM(L!$A$1:$C$5,1,$J$1:$J$2)")
+            .unwrap();
+        let options = AdvancedFilterOptions {
+            list: (S, range("A1", "C5")),
+            criteria: Some((c, range("J1", "J2"))),
+            copy_to: Some(range("M20", "M20")),
+            unique: false,
+        };
+        let mut wrong = Vec::new();
+        let fixture = include_str!("../../tests/fixtures/criteria-sheets.txt");
+        for line in fixture.lines() {
+            let [formula, rows, total] = line.split('\t').collect::<Vec<_>>()[..] else {
+                panic!("{line}");
+            };
+            book.set_input(c, cell("J2"), formula).unwrap();
+            let planned = book.advanced_filter_edits(c, &options).unwrap();
+            let undo = book.apply_batch(c, planned.edits).unwrap();
+            let copied: Vec<String> = (20..24)
+                .filter_map(|row| book.input(c, CellRef::new(row, 12)))
+                .map(|name| ((name.parse::<u32>().unwrap() - 1001) / 10).to_string())
+                .collect();
+            book.undo_batch(undo);
+            let got = book.get(c, sum).map(ToString::to_string);
+            if copied.join(" ") != rows || got.as_deref() != Some(total) {
+                wrong.push(format!("{line}: {copied:?} {got:?}"));
+            }
+        }
+        assert_eq!(fixture.lines().count(), 252);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     fn range(a: &str, b: &str) -> CellRange {
         CellRange::new(a.parse().unwrap(), b.parse().unwrap())
     }

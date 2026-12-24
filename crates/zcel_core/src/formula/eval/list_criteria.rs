@@ -3,7 +3,8 @@
 //! the tests of a row must all hold, and any row holding passes a record.
 //! Under a heading of the list a cell tests that column; under any other,
 //! or none, it is a computed test, a formula written for the list's first
-//! record.
+//! record: its references whose row is relative read the list's records,
+//! and all others the criteria's sheet.
 
 use super::criteria::Criterion;
 use super::{CellSource, evaluate_cell};
@@ -27,6 +28,8 @@ enum Test {
 pub(crate) struct ListCriteria {
     list_sheet: SheetId,
     list: CellRange,
+    /// The sheet the criteria are on.
+    sheet: SheetId,
     rows: Vec<Vec<Test>>,
 }
 
@@ -88,7 +91,7 @@ impl ListCriteria {
             // A heading in the formula is the record's cell under it.
             let text = replace_names(input.trim_start_matches('='), |name| {
                 let column = headings.iter().position(|h| *h == name.to_lowercase())?;
-                let defined = cells.name(list_sheet, name, None).is_some();
+                let defined = cells.name(sheet, name, None).is_some();
                 (!defined && name.parse::<CellRef>().is_err())
                     .then(|| CellRef::new(first.row, list.start.col + column as u32).to_string())
             });
@@ -105,14 +108,15 @@ impl ListCriteria {
         Self {
             list_sheet,
             list,
+            sheet,
             rows,
         }
     }
 
     /// The list's cells below its headings.
-    fn records(&self) -> CellRange {
+    fn records(&self) -> (SheetId, CellRange) {
         let start = CellRef::new(self.list.start.row + 1, self.list.start.col);
-        CellRange::new(start, self.list.end)
+        (self.list_sheet, CellRange::new(start, self.list.end))
     }
 
     /// Whether the record on `row` of the list's sheet passes.
@@ -127,7 +131,7 @@ impl ListCriteria {
                 // ROW() in it is the criteria's row, whichever the record.
                 let value = f
                     .for_record(cells, at, self.records())
-                    .map(|e| evaluate_cell(&e, cells, self.list_sheet, *cell).value);
+                    .map(|e| evaluate_cell(&e, cells, self.sheet, *cell).value);
                 passes(value.as_ref())
             }
             Test::Constant(passes) => *passes,
@@ -171,7 +175,7 @@ impl ListCriteria {
             for ((sheet, a), (_, b)) in first.into_iter().zip(last) {
                 let start = CellRef::new(a.start.row.min(b.start.row), a.start.col);
                 let end = CellRef::new(a.end.row.max(b.end.row), a.end.col);
-                out.push((sheet.unwrap_or(self.list_sheet), CellRange::new(start, end)));
+                out.push((sheet.unwrap_or(self.sheet), CellRange::new(start, end)));
             }
         }
         out
