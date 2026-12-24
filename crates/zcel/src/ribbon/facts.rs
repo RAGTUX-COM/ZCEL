@@ -122,7 +122,7 @@ pub struct Facts {
     pub workbook_protected: bool,
     /// The workbook is marked as final.
     pub is_final: bool,
-    /// The built-in theme, colours and fonts the workbook is in, those
+    /// The built-in theme, colours, fonts and effects the workbook is in, those
     /// it is in.
     pub theme: Vec<ThemeChoice>,
     /// The theme's heading font and its body font.
@@ -138,6 +138,10 @@ pub struct Facts {
     /// panes are.
     pub accessibility_open: bool,
     pub alt_text_open: bool,
+    /// A picture is being cropped by hand.
+    pub cropping: bool,
+    /// The sheet has a picture behind its cells.
+    pub has_background: bool,
     pub performance_open: bool,
     /// So is the Workbook Links pane, and the workbook has links to show
     /// in it.
@@ -372,14 +376,15 @@ pub struct SparklineFacts {
     pub markers: bool,
 }
 
-/// The places in the Themes, Colors and Fonts lists of what the
+/// The places in the Themes, Colors, Fonts and Effects lists of what the
 /// workbook's theme is in.
 fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
     use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
     let themes = (0..THEMES.len()).map(ThemeChoice::Theme);
     let colors = (0..COLOR_SETS.len()).map(ThemeChoice::Colors);
     let fonts = (0..FONT_SETS.len()).map(ThemeChoice::Fonts);
-    let all = themes.chain(colors).chain(fonts);
+    let effects = (0..zcel_io::themes::EFFECT_LABELS.len()).map(ThemeChoice::Effects);
+    let all = themes.chain(colors).chain(fonts).chain(effects);
     all.filter(|c| state.theme_is(*c)).collect()
 }
 
@@ -539,7 +544,12 @@ impl Facts {
             Some(DrawingKind::Shape(_)) => contexts.push(Context::Shape),
             Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
             Some(DrawingKind::Timeline(_)) => contexts.push(Context::Timeline),
-            Some(DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_)) => {}
+            Some(
+                DrawingKind::Control(_)
+                | DrawingKind::Diagram(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Other(_),
+            ) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -566,7 +576,10 @@ impl Facts {
                 DrawingKind::Shape(_) => shapes += 1,
                 DrawingKind::Slicer(_) => slicers += 1,
                 DrawingKind::Timeline(_) => timelines += 1,
-                DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Control(_)
+                | DrawingKind::Diagram(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {
@@ -681,6 +694,8 @@ impl Facts {
             watch_open: false,
             accessibility_open: false,
             alt_text_open: false,
+            cropping: false,
+            has_background: state.book.background(state.sheet()).is_some(),
             performance_open: false,
             links_open: false,
             has_book_links: false,
@@ -1013,6 +1028,16 @@ pub fn protect_sheet(f: &Facts) -> ControlState {
     }
 }
 
+/// Background, which reads Delete Background on a sheet with one.
+pub fn background(f: &Facts) -> ControlState {
+    let state = ControlState::enabled(f.idle() && !f.sheet_protected);
+    if f.has_background {
+        state.label("Delete Background")
+    } else {
+        state
+    }
+}
+
 pub fn protect_workbook(f: &Facts) -> ControlState {
     idle(f).toggled(f.workbook_protected)
 }
@@ -1025,6 +1050,21 @@ pub fn drawing(f: &Facts) -> ControlState {
 /// A command on the selected shape.
 pub fn shape(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Shape))
+}
+
+/// Rotate, for what turns: a shape or a picture.
+pub fn turned(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && (f.has(Context::Shape) || f.has(Context::Picture)))
+}
+
+/// A command on the selected picture.
+pub fn picture(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::Picture))
+}
+
+/// Crop: on while a picture is being cropped by hand.
+pub fn crop(f: &Facts) -> ControlState {
+    picture(f).toggled(f.cropping)
 }
 
 pub fn group(f: &Facts) -> ControlState {
@@ -1615,8 +1655,8 @@ mod tests {
     #[test]
     fn a_command_zcel_lacks_is_never_enabled() {
         let facts = Facts::read(&state());
-        let background = shown("page_layout.page_setup.background", &facts);
-        assert!(!background.enabled);
+        let smartart = shown("insert.illustrations.smartart", &facts);
+        assert!(!smartart.enabled);
     }
 
     #[test]

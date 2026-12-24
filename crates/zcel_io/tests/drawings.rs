@@ -58,8 +58,7 @@ fn pictures_are_read_with_their_anchors() {
     assert_eq!(drawings.len(), 2);
     assert_eq!(drawings[0].name, "Picture 1");
     assert_eq!(drawings[1].description.as_deref(), Some("a blue square"));
-    let (DrawingKind::Picture(a), DrawingKind::Picture(b)) = (&drawings[0].kind, &drawings[1].kind)
-    else {
+    let (Some(a), Some(b)) = (drawings[0].kind.image(), drawings[1].kind.image()) else {
         panic!("both are pictures");
     };
     assert!(Arc::ptr_eq(a, b), "one image part, held once");
@@ -111,10 +110,10 @@ fn moved_deleted_and_new_pictures_are_written() {
             from: Marker::new(0, 0, 12, 0),
             size: (95250, 95250),
         },
-        DrawingKind::Picture(jpeg.clone()),
+        DrawingKind::picture(jpeg.clone()),
         Some("made in <zcel>".to_owned()),
     );
-    book.add_drawing(sheet, somewhere(), DrawingKind::Picture(jpeg.clone()), None);
+    book.add_drawing(sheet, somewhere(), DrawingKind::picture(jpeg.clone()), None);
     let out = dir.path().join("out.xlsx");
     zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
 
@@ -148,7 +147,7 @@ fn moved_deleted_and_new_pictures_are_written() {
         }
     ));
     assert_eq!(read[2].anchor, somewhere());
-    assert!(matches!(&read[2].kind, DrawingKind::Picture(p) if p.bytes == jpeg.bytes));
+    assert!(read[2].kind.image().is_some_and(|p| p.bytes == jpeg.bytes));
 
     // Saving again, in place, changes nothing: the new pictures are
     // written to the anchors and the image part they already have.
@@ -195,7 +194,7 @@ fn a_new_book_and_a_new_sheet_get_drawing_parts() {
     let dir = tempfile::tempdir().unwrap();
     let mut book = Book::new();
     let sheet = first(&book);
-    book.add_drawing(sheet, somewhere(), DrawingKind::Picture(dot()), None);
+    book.add_drawing(sheet, somewhere(), DrawingKind::picture(dot()), None);
     let out = dir.path().join("new.xlsx");
     zcel_io::save(&book, sheet, &out).unwrap();
     let sheet_xml = text(&out, "xl/worksheets/sheet1.xml");

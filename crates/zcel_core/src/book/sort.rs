@@ -168,7 +168,7 @@ impl SortUndo {
 }
 
 /// A cell's value reduced to what sorting compares: Excel orders numbers
-/// before text (ignoring case), then FALSE, TRUE, then errors (all equal).
+/// before text (ignoring case), then pictures, then FALSE, TRUE, then errors (all equal).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum SortValue {
     /// An entry of the key's custom list, by its place in the list.
@@ -176,6 +176,8 @@ pub(super) enum SortValue {
     Number(f64),
     /// The text lower-cased, and as written when case matters.
     Text(String, Option<String>),
+    /// A picture in the cell, by its label lower-cased.
+    Picture(String),
     Bool(bool),
     Error,
 }
@@ -193,6 +195,7 @@ impl SortValue {
             CellValue::Text(t) => Self::Text(t.to_lowercase(), case_sensitive.then(|| t.clone())),
             CellValue::Bool(b) => Self::Bool(*b),
             CellValue::Error(_) => Self::Error,
+            CellValue::Picture(p) => Self::Picture(p.label().to_lowercase()),
         }
     }
 
@@ -201,8 +204,9 @@ impl SortValue {
             Self::Listed(_) => 0,
             Self::Number(_) => 1,
             Self::Text(..) => 2,
-            Self::Bool(_) => 3,
-            Self::Error => 4,
+            Self::Picture(_) => 3,
+            Self::Bool(_) => 4,
+            Self::Error => 5,
         }
     }
 
@@ -216,6 +220,7 @@ impl SortValue {
                 (Some(ra), Some(rb)) => rb.cmp(ra),
                 _ => Ordering::Equal,
             }),
+            (Self::Picture(a), Self::Picture(b)) => a.cmp(b),
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             _ => self.rank().cmp(&other.rank()),
         }

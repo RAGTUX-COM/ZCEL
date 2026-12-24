@@ -322,7 +322,11 @@ pub(super) fn grid_nodes(
             cells.push(CellNode {
                 at,
                 span,
-                text: state.display(at).unwrap_or_default(),
+                text: match state.book.cell_picture(state.sheet(), at) {
+                    // A picture is told by what describes it.
+                    Some(picture) => picture.label().to_owned(),
+                    None => state.display(at).unwrap_or_default(),
+                },
                 formula: shown_formula(state, at),
                 selected: state.in_selection(at),
                 ticked: state.checkbox(at).map(|t| t.unwrap_or(false)),

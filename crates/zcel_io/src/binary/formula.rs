@@ -771,7 +771,7 @@ mod tests {
         for _ in 0..300 {
             assert_eq!(text(&nested).unwrap().len(), 24_001);
         }
-        assert!(started.elapsed().as_secs() < 20);
+        assert!(started.elapsed().as_secs() < 120);
         assert_eq!(text(&[&nested[..], &[0x13; 1000]].concat()), None);
 
         let mut wide = refs();

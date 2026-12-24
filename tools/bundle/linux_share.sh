@@ -16,6 +16,7 @@ id=org.zcel.zcel
 install -Dm644 "$root/assets/linux/$id.desktop" "$prefix/share/applications/$id.desktop"
 install -Dm644 "$root/assets/linux/$id.metainfo.xml" "$prefix/share/metainfo/$id.metainfo.xml"
 install -Dm644 "$root/assets/dictionaries/en_US/LICENSE" "$prefix/share/licenses/zcel/LICENSE-DICTIONARY"
+install -Dm644 "$root/assets/unicode/LICENSE" "$prefix/share/licenses/zcel/LICENSE-UNICODE"
 for icon in "$root"/assets/icon/hicolor/*.png; do
     size=$(basename "$icon" .png)
     install -Dm644 "$icon" "$prefix/share/icons/hicolor/${size}x$size/apps/$id.png"

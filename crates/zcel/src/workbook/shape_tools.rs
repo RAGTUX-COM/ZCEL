@@ -13,13 +13,13 @@ use zcel_core::shape::gallery::{GALLERY, GalleryShape, TEXT_BOX};
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Affine, Segment};
 use zcel_core::shape::{Object, Place};
-use zcel_core::{Color, Drawing, DrawingId, DrawingKind};
+use zcel_core::{Color, Drawing, DrawingId};
 use zcel_io::shapes::{ShapeEdit, ThemeStyle};
 
 use super::document::Notice;
 use super::shape_text::Typing;
 use super::{Cancel, Confirm, Drag, EditCell, WordLeft, WordRight, Workbook};
-use super::{SelectDown, SelectLeft, SelectRight, SelectUp};
+use super::{MoveDown, MoveLeft, MoveRight, MoveUp, SelectDown, SelectLeft, SelectRight, SelectUp};
 use super::{colors, dialog, tokens, widgets};
 use crate::state::{AlignWay, Handle, Rect, SHAPE_SIDE};
 use crate::workbook::tokens::TokenStyle;
@@ -278,6 +278,21 @@ pub fn rotate_menu() -> Vec<MenuItem> {
 
 /// The menu of Shape Outline: its palette, then what the line is.
 pub fn outline_menu() -> Vec<MenuItem> {
+    let heads = HEADS.map(|(name, start, end)| {
+        let line = ShapeLine::Heads(start, end);
+        MenuItem::action(name, SetShapeLine { line })
+    });
+    let mut items = line_menus();
+    items.push(MenuItem::submenu(gpui::Menu {
+        disabled: false,
+        name: "Arrows".into(),
+        items: heads.into(),
+    }));
+    items
+}
+
+/// What the outline of a shape and that of a picture have to choose.
+pub(super) fn line_menus() -> Vec<MenuItem> {
     let line = |name: &'static str, line| MenuItem::action(name, SetShapeLine { line });
     let submenu = |name: &'static str, items: Vec<MenuItem>| {
         MenuItem::submenu(gpui::Menu {
@@ -288,13 +303,11 @@ pub fn outline_menu() -> Vec<MenuItem> {
     };
     let weights = WEIGHTS.map(|(name, w)| line(name, ShapeLine::Width(w)));
     let dashes = DASHES.map(|(name, d)| line(name, ShapeLine::Dash(d)));
-    let heads = HEADS.map(|(name, a, b)| line(name, ShapeLine::Heads(a, b)));
     vec![
         MenuItem::action("Outline Colors\u{2026}", ShapeOutlineGallery),
         MenuItem::separator(),
         submenu("Weight", weights.into()),
         submenu("Dashes", dashes.into()),
-        submenu("Arrows", heads.into()),
     ]
 }
 
@@ -577,16 +590,14 @@ pub(super) fn pull_turned(
     own_box(rect, place)
 }
 
-fn object_of(drawing: &Drawing) -> Option<&Object> {
-    match &drawing.kind {
-        DrawingKind::Shape(object) => Some(object),
-        _ => None,
-    }
+/// What is drawn of a shape or a picture.
+pub(super) fn object_of(drawing: &Drawing) -> Option<&Object> {
+    drawing.kind.object().map(|o| &**o)
 }
 
 /// A place of a shape's own plane, from its middle, as the shape is
 /// flipped and turned.
-fn placed(place: &Place, (x, y): (f32, f32)) -> (f32, f32) {
+pub(super) fn placed(place: &Place, (x, y): (f32, f32)) -> (f32, f32) {
     let x = if place.flip_h { -x } else { x };
     let y = if place.flip_v { -y } else { y };
     turned_by((x, y), place.turn)
@@ -647,12 +658,20 @@ impl Workbook {
     /// before the grid's own handlers, which have them else.
     pub(super) fn shape_keys(root: Div, cx: &mut Context<Self>) -> Div {
         on!(root, cx, {
-            Confirm => |t, _, _, cx| if !t.drawing_key(true, cx) { cx.propagate() },
-            Cancel => |t, _, _, cx| {
-                if t.menu_open() || !t.drawing_key(false, cx) {
+            Confirm => |t, _, _, cx| {
+                if !t.picture_key(cx) && !t.drawing_key(true, cx) {
                     cx.propagate();
                 }
             },
+            Cancel => |t, _, _, cx| {
+                if t.menu_open() || !(t.picture_key(cx) || t.drawing_key(false, cx)) {
+                    cx.propagate();
+                }
+            },
+            MoveUp => |t, _, _, cx| if !t.crop_by_key((0., -1.), false, cx) { cx.propagate() },
+            MoveDown => |t, _, _, cx| if !t.crop_by_key((0., 1.), false, cx) { cx.propagate() },
+            MoveLeft => |t, _, _, cx| if !t.crop_by_key((-1., 0.), false, cx) { cx.propagate() },
+            MoveRight => |t, _, _, cx| if !t.crop_by_key((1., 0.), false, cx) { cx.propagate() },
             SelectUp => |t, _, _, cx| t.size_by_key(false, true, cx),
             SelectDown => |t, _, _, cx| t.size_by_key(false, false, cx),
             SelectRight => |t, _, _, cx| t.size_by_key(true, true, cx),
@@ -757,6 +776,16 @@ impl Workbook {
     /// Makes the selected shapes a tenth wider or higher (or as much less),
     /// as Shift with an arrow does; else the key is the cells'.
     fn size_by_key(&mut self, wide: bool, grow: bool, cx: &mut Context<Self>) {
+        // Of a picture being cropped they move the right and the lower side.
+        let way = match (wide, grow) {
+            (true, true) => (1., 0.),
+            (true, false) => (-1., 0.),
+            (false, true) => (0., -1.),
+            (false, false) => (0., 1.),
+        };
+        if self.crop_by_key(way, true, cx) {
+            return;
+        }
         let size = self.state.object_size().filter(|_| self.on_shape());
         let Some((w, h)) = size.filter(|_| self.state.editor().is_none()) else {
             cx.propagate();
@@ -848,7 +877,7 @@ impl Workbook {
     }
 
     /// Where a place in the window is on the sheet.
-    fn on_sheet(&self, position: Point<Pixels>) -> (f32, f32) {
+    pub(super) fn on_sheet(&self, position: Point<Pixels>) -> (f32, f32) {
         let (x, y) = self.in_cells(position);
         // Counted the way the sheet runs.
         let x = self.state.sheet_x(x);
@@ -903,6 +932,7 @@ impl Workbook {
             Drag::ShapeText => self.point_shape_text(position, 1, true, cx),
             Drag::Turn { id, from } => self.drag_turn(id, from, position, shift),
             Drag::Grip { id, index } => self.drag_grip(id, index, position),
+            Drag::Crop(grab) => self.drag_crop(grab, position, shift),
             _ => return false,
         }
         cx.notify();
@@ -1506,7 +1536,7 @@ fn geometry_of(drawing: &Drawing) -> Option<&Geometry> {
 
 /// The pointer over a handle of a shape turned so far: along the way it
 /// pulls on screen.
-fn turned_cursor(handle: Handle, turn: f64) -> gpui::CursorStyle {
+pub(super) fn turned_cursor(handle: Handle, turn: f64) -> gpui::CursorStyle {
     let way = turned_by((f32::from(handle.dx), f32::from(handle.dy)), turn);
     let step = |v: f32| if v.abs() < 0.4 { 0 } else { v.signum() as i8 };
     super::drawings::resize_cursor(Handle {

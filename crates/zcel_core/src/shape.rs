@@ -4,6 +4,7 @@
 //! ([`Object::draw`]) that the window and the PDF paint alike.
 
 pub mod color;
+pub mod effect;
 pub mod gallery;
 pub mod geometry;
 pub mod line;
@@ -13,9 +14,10 @@ pub mod text;
 
 use std::sync::Arc;
 
-use crate::Picture;
 use crate::print::Measure;
+use crate::{Picture, PictureFormat};
 use color::{Rgba, ShapeColor};
+use effect::{Effects, Tone};
 use geometry::{Geometry, PathFill};
 use line::{Compound, Head, Pen, preset_dash};
 use mark::{Affine, Cap, Join, Mark, Paint, Point, Spread};
@@ -74,6 +76,22 @@ pub struct PictureFill {
     pub crop: [f64; 4],
     pub lay: PictureLay,
     pub alpha: f32,
+    /// What its colours are put through, in order.
+    pub tones: Vec<Tone>,
+}
+
+impl PictureFill {
+    /// All of `picture`, as it is.
+    pub fn whole(picture: Arc<Picture>, rel: &str) -> Self {
+        Self {
+            picture,
+            rel: rel.into(),
+            crop: [0.; 4],
+            lay: PictureLay::Stretch([0.; 4]),
+            alpha: 1.,
+            tones: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -133,6 +151,26 @@ pub struct ShapeTheme {
     pub backgrounds: Vec<Fill>,
 }
 
+impl ShapeTheme {
+    /// Takes the lines and fills of a theme's effects, those there are.
+    pub fn take(&mut self, looks: crate::EffectLooks) {
+        let crate::EffectLooks {
+            lines,
+            fills,
+            backgrounds,
+        } = looks;
+        if !lines.is_empty() {
+            self.lines = lines;
+        }
+        if !fills.is_empty() {
+            self.fills = fills;
+        }
+        if !backgrounds.is_empty() {
+            self.backgrounds = backgrounds;
+        }
+    }
+}
+
 impl Default for ShapeTheme {
     /// The Office theme's, plainly: solid fills, and lines of 1, 1.5 and 2
     /// points.
@@ -169,6 +207,15 @@ pub struct Shape {
     pub text: Option<TextBody>,
     /// The formula of the cell whose text it shows instead of its own.
     pub link: Option<String>,
+    pub effects: Effects,
+    /// Set for a picture, whose fill is its image: what is behind the
+    /// image, if anything is. Its line lies around it, where a shape's
+    /// lies on its edge.
+    pub behind: Option<Fill>,
+    pub is_picture: bool,
+    /// Degrees clockwise the camera of its 3-D look turns it by, which
+    /// its box says nothing of.
+    pub tilt: f64,
 }
 
 /// Where an object is in the plane it is in, in EMU, before it is flipped
@@ -252,6 +299,66 @@ impl Look<'_> {
 }
 
 impl Object {
+    /// `picture` with nothing done to it.
+    pub fn of_picture(picture: Arc<Picture>) -> Self {
+        Self {
+            name: String::new(),
+            hidden: false,
+            place: Place::default(),
+            kind: ObjectKind::Shape(Box::new(Shape {
+                geometry: Geometry::preset("rect"),
+                fill: Some(Fill::Picture(PictureFill::whole(picture, "rId1"))),
+                is_picture: true,
+                ..Shape::default()
+            })),
+        }
+    }
+
+    /// The shape it is, unless it is a group.
+    pub fn shape(&self) -> Option<&Shape> {
+        match &self.kind {
+            ObjectKind::Shape(shape) => Some(shape),
+            _ => None,
+        }
+    }
+
+    /// The image a picture shows, and how.
+    pub fn picture(&self) -> Option<&PictureFill> {
+        match self.shape()? {
+            Shape {
+                is_picture: true,
+                fill: Some(Fill::Picture(fill)),
+                ..
+            } => Some(fill),
+            _ => None,
+        }
+    }
+
+    /// The image of a picture that is drawn as its image alone: not
+    /// cropped, turned or changed in any way.
+    pub fn plain_picture(&self) -> Option<&Arc<Picture>> {
+        let (shape, fill) = (self.shape()?, self.picture()?);
+        let place = &self.place;
+        let plain = fill.crop == [0.; 4]
+            && fill.lay == PictureLay::Stretch([0.; 4])
+            && fill.alpha >= 1.
+            && fill.tones.is_empty()
+            && place.turn == 0.
+            && !place.flip_h
+            && !place.flip_v
+            && shape.tilt == 0.
+            && shape.geometry.is_rect()
+            && matches!(shape.behind, None | Some(Fill::None))
+            && matches!(shape.line.fill, None | Some(Fill::None))
+            && shape.style.is_none()
+            && shape.effects.is_none();
+        // What only the window can draw it draws as it is; a metafile it
+        // has no way to draw.
+        let format = fill.picture.format;
+        let outright = !format.is_metafile() && (plain || format == PictureFormat::Svg);
+        outright.then_some(&fill.picture)
+    }
+
     /// The marks that draw the object in a box `w` by `h` pixels, from the
     /// box's top-left corner. They can reach outside of it.
     pub fn draw(&self, (w, h): (f64, f64), scene: &Scene<'_>) -> Vec<Mark> {
@@ -271,6 +378,56 @@ impl Object {
             &mut out,
         );
         out
+    }
+
+    /// A diagram, a group whose members are placed in EMU from the corner
+    /// of its box, for a box of `size` pixels: as large as they say, or
+    /// smaller where they would reach out of the box.
+    ///
+    /// Excel gives a diagram's text a size its longest word fits its place
+    /// in. A font that stands in for one this computer lacks can be wider,
+    /// so all of the text is made smaller until the words fit again.
+    pub fn in_box(&self, size: (f64, f64), scene: &Scene<'_>) -> Self {
+        let mut out = self.clone();
+        let ObjectKind::Group { space, members, .. } = &mut out.kind else {
+            return out;
+        };
+        let (w, h) = (size.0 * EMU, size.1 * EMU);
+        let far = |end: &dyn Fn(&Place) -> f64| {
+            let ends = members.iter().map(|m| end(&m.place));
+            ends.fold(0., f64::max)
+        };
+        let over = (far(&|p| p.x + p.w) / w.max(1.)).max(far(&|p| p.y + p.h) / h.max(1.));
+        // Rounding to the pixels of the cells is no reason to shrink.
+        let over = if over > 1.02 { over } else { 1. };
+        *space = [0., 0., w * over, h * over];
+
+        let mut share: f64 = 1.;
+        for member in members.iter() {
+            member.visit(&mut |o| {
+                if let ObjectKind::Shape(shape) = &o.kind {
+                    share = share.min(shape.words_fit(o.place.w / over, scene));
+                }
+            });
+        }
+        if share < 1. {
+            members.iter_mut().for_each(|m| m.scale_text(share));
+        }
+        out
+    }
+
+    fn scale_text(&mut self, by: f64) {
+        match &mut self.kind {
+            ObjectKind::Shape(shape) => {
+                if let Some(text) = &mut shape.text {
+                    text.font_scale *= by;
+                }
+            }
+            ObjectKind::Group { members, .. } => {
+                members.iter_mut().for_each(|m| m.scale_text(by));
+            }
+            ObjectKind::Unknown(_) => {}
+        }
     }
 
     /// Whether anything of it is drawn, in it or its members.
@@ -423,6 +580,18 @@ impl Shape {
         scene: &Scene<'_>,
         out: &mut Vec<Mark>,
     ) {
+        let plane = match self.tilt {
+            0. => plane,
+            tilt => Affine::translate(-w / 2., -h / 2.)
+                .then(Affine::rotate(tilt))
+                .then(Affine::translate(w / 2., h / 2.))
+                .then(plane),
+        };
+        // With effects, what is drawn so far stays out of them.
+        let mut before = Vec::new();
+        if !self.effects.is_none() {
+            std::mem::swap(&mut before, out);
+        }
         // Guides may count in EMU, so the outline is worked out in them.
         let outline = self.geometry.outline(w * EMU, h * EMU);
         let from_emu = Affine::scale(1. / EMU, 1. / EMU).then(plane);
@@ -446,6 +615,17 @@ impl Shape {
             fill.and_then(|f| paint(f, (w, h), plane, scene.colors, asked, group.map(|g| &g.0)));
         let pen = self.pen((w, h), plane, scene, group.map(|g| &g.0));
 
+        if let Some(ground) = &self.behind
+            && let Some(paint) = paint(ground, (w, h), plane, scene.colors, Rgba::BLACK, None)
+                .filter(|p| !p.is_clear())
+        {
+            for path in outline.paths.iter().filter(|p| p.fill != PathFill::None) {
+                out.push(Mark::Fill {
+                    path: from_emu.path(&path.segments),
+                    paint: paint.clone(),
+                });
+            }
+        }
         // Excel fills every path before it draws the line of any.
         if let Some(paint) = inside.as_ref().filter(|p| !p.is_clear()) {
             for path in outline.paths.iter().filter(|p| p.fill != PathFill::None) {
@@ -456,9 +636,26 @@ impl Shape {
             }
         }
         if let Some(pen) = &pen {
+            // A picture's line lies outside it, so that it covers nothing
+            // of the image: the outline of a box larger by its width.
+            let wide = if self.is_picture { pen.width } else { 0. };
+            let around = (wide > 0.).then(|| {
+                let outline = (self.geometry).outline((w + wide) * EMU, (h + wide) * EMU);
+                let from_emu = Affine::scale(1. / EMU, 1. / EMU)
+                    .then(Affine::translate(-wide / 2., -wide / 2.))
+                    .then(plane);
+                (outline, from_emu)
+            });
+            let (outline, from_emu) = around
+                .as_ref()
+                .map_or((&outline, &from_emu), |a| (&a.0, &a.1));
             for path in outline.paths.iter().filter(|p| p.stroke) {
                 line::stroke(&from_emu.path(&path.segments), pen, out);
             }
+        }
+        if !self.effects.is_none() {
+            let body = std::mem::replace(out, before);
+            self.effects.around(body, (w, h), plane, scene, out);
         }
 
         let linked = self.link.as_deref().and_then(|f| (scene.linked)(f));
@@ -470,16 +667,7 @@ impl Shape {
             (None, None) => None,
         };
         let Some(body) = body else { return };
-        let look = Look {
-            measure: scene.measure,
-            colors: scene.colors,
-            major: &scene.theme.major,
-            minor: &scene.theme.minor,
-            family: style.filter(|s| s.heading).map(|_| "+mj-lt"),
-            text: style
-                .and_then(|s| s.text.as_ref())
-                .map_or_else(|| resolve(&ShapeColor::theme(1)), resolve),
-        };
+        let look = self.look(scene);
         let mut rect = outline.text.map(|v| v / EMU);
         // Text is never mirrored. A flip across leaves it level, so the
         // rest of what the plane does is a turn.
@@ -501,6 +689,44 @@ impl Shape {
             }
         }
         out.extend(text::draw(&body, rect, level, &look));
+    }
+
+    /// What its text is drawn with.
+    fn look<'a>(&self, scene: &Scene<'a>) -> Look<'a> {
+        let style = self.style.as_ref();
+        let resolve = |c: &ShapeColor| c.resolve(scene.colors, Rgba::BLACK);
+        Look {
+            measure: scene.measure,
+            colors: scene.colors,
+            major: &scene.theme.major,
+            minor: &scene.theme.minor,
+            family: style.filter(|s| s.heading).map(|_| "+mj-lt"),
+            text: style
+                .and_then(|s| s.text.as_ref())
+                .map_or_else(|| resolve(&ShapeColor::theme(1)), resolve),
+        }
+    }
+
+    /// The share of its size at which each word of its text fits between
+    /// the sides of a shape `width` EMU wide; 1 when they all do.
+    fn words_fit(&self, width: f64, scene: &Scene<'_>) -> f64 {
+        let Some(body) = self.text.as_ref().filter(|b| b.wrap) else {
+            return 1.;
+        };
+        let room = (width - (body.insets[0] + body.insets[2]) as f64) / EMU;
+        let look = self.look(scene);
+        let runs = body.paragraphs.iter().flat_map(|p| &p.runs);
+        let widths = runs.flat_map(|run| {
+            let words = run.text.split_whitespace();
+            words.map(|word| text::word_width(word, &run.look, body.font_scale, &look))
+        });
+        let widest = widths.fold(0., f64::max);
+        if widest > room && room > 0. {
+            // A little less, for a measure that rounds.
+            room / widest * 0.99
+        } else {
+            1.
+        }
     }
 
     /// The line with everything decided, if there is one.
@@ -668,6 +894,7 @@ fn paint(
                     .then(Affine::translate(l, t)),
                 tiled,
                 alpha: fill.alpha,
+                tints: fill.tones.iter().map(|t| t.tint(colors)).collect(),
             })
         }
     }
@@ -904,6 +1131,7 @@ mod tests {
             crop: [0.25, 0., 0.25, 0.5],
             lay: PictureLay::Stretch([0.; 4]),
             alpha: 1.,
+            tones: Vec::new(),
         }));
         let drawn = marks(&object(place(0., 0., 100., 50., 0.), filled), (100., 50.));
         let Mark::Fill {
@@ -917,5 +1145,56 @@ mod tests {
         let near = |a: Point, b: Point| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
         assert!(near(to_image.apply((0., 0.)), (0.25, 0.)));
         assert!(near(to_image.apply((100., 50.)), (0.75, 0.5)));
+    }
+
+    #[test]
+    fn a_pictures_line_lies_around_it_and_its_shadow_behind() {
+        let picture = Arc::new(Picture {
+            format: crate::PictureFormat::Png,
+            bytes: Arc::from(&b""[..]),
+        });
+        let mut framed = Object::of_picture(picture);
+        assert!(framed.plain_picture().is_some());
+        framed.place = place(0., 0., 100., 50., 0.);
+        assert_eq!(marks(&framed, (100., 50.)).len(), 1, "the image alone");
+        let ObjectKind::Shape(shape) = &mut framed.kind else {
+            unreachable!()
+        };
+        shape.line.fill = Some(Fill::Solid(ShapeColor::rgb(0x336699)));
+        shape.line.width = Some(10.);
+        shape.effects.shadow = Some(effect::Shadow {
+            color: ShapeColor::rgb(0),
+            blur: 0.,
+            distance: 20. * EMU,
+            way: 90.,
+            scale: (1., 1.),
+            skew: (0., 0.),
+            fixed: (0., 0.),
+            turns: true,
+        });
+        assert!(framed.plain_picture().is_none());
+        let drawn = marks(&framed, (100., 50.));
+        let Mark::Layer {
+            effect: mark::Effect::Shadow { map, .. },
+            ..
+        } = &drawn[0]
+        else {
+            panic!("{drawn:?}")
+        };
+        let (x, y) = map.apply((0., 0.));
+        assert!(x.abs() < 1e-6 && (y - 20.).abs() < 1e-6, "{x} {y}");
+        assert!(matches!(drawn[1], Mark::Fill { .. }));
+        let Mark::Stroke { path, .. } = &drawn[2] else {
+            panic!("{drawn:?}")
+        };
+        let wide = shape_line_width(&drawn[2]);
+        assert_eq!(path[0], Segment::Move((-wide / 2., -wide / 2.)));
+    }
+
+    fn shape_line_width(mark: &Mark) -> f64 {
+        match mark {
+            Mark::Stroke { width, .. } => *width,
+            _ => 0.,
+        }
     }
 }

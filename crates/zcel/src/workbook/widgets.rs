@@ -877,6 +877,22 @@ pub(super) fn gallery(
         .children(cells)
 }
 
+/// A chart named `label` of more cells than are drawn, whose keys the
+/// dialog follows (`Kind::Chart`) and which the caller fills; Space runs
+/// `press`. Returns it and whether it has the focus.
+#[track_caller]
+pub(super) fn chart(
+    label: &'static str,
+    cx: &mut Context<Workbook>,
+    press: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> (Stateful<Div>, bool) {
+    let id = widget_id(std::panic::Location::caller(), label);
+    let (focused, key) = stop_with(&id, Kind::Chart, false, Rc::new(press), Extra::default());
+    let el = Access::new(Role::ListBox, label).apply(div().id(id));
+    let el = revealed(focusable(el, &key, cx), focused);
+    (controls::focus_ring(el, focused), focused)
+}
+
 /// The text of a label for something that is not there to be changed.
 pub(super) fn disabled_label(text: &str) -> Div {
     let (text, key) = controls::access_label(text);

@@ -117,6 +117,7 @@ const MISSING: &str = "Not available in zcel yet";
 const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
 const PIVOT_STYLES: &str = "pivot_design.pivottable_styles.quick_styles";
+const PICTURE_STYLES: &str = "picture_format.picture_styles.quick_styles";
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
 const CELL_STYLES: &str = "home.styles.cell_styles";
 const SPARKLINE_STYLES_BOX: &str = "sparkline.style.sparkline_style";
@@ -521,7 +522,8 @@ impl<'a> Drawn<'a> {
             .unwrap_or(match control.id {
                 "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
                 "shape_format.shape_styles.shape_fill" => wb.last_shape_color(false),
-                "shape_format.shape_styles.shape_outline" => wb.last_shape_color(true),
+                "shape_format.shape_styles.shape_outline"
+                | "picture_format.picture_styles.picture_border" => wb.last_shape_color(true),
                 _ => zcel_core::Color::rgb(0xFF0000),
             });
         let accent = if state.enabled {
@@ -1215,6 +1217,7 @@ impl Workbook {
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
         facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
+        facts.cropping = self.pictures.crop.is_some();
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
         facts.links_open = self.task_pane_open(super::task_pane::PaneId::WorkbookLinks);
         facts.has_book_links = !self.state.book_links().is_empty();
@@ -1321,6 +1324,7 @@ impl Workbook {
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
         facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
+        facts.cropping = self.pictures.crop.is_some();
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
         facts.links_open = self.task_pane_open(super::task_pane::PaneId::WorkbookLinks);
         facts.has_book_links = !self.state.book_links().is_empty();
@@ -2137,6 +2141,7 @@ impl Workbook {
                 // So is the Shapes gallery, and the palette of Shape Fill.
                 if menu.is_some()
                     && let Some(gallery) = super::shape_tools::gallery_of(control.id)
+                        .or_else(|| super::picture_tools::gallery_of(control.id))
                 {
                     if state.enabled && !frame.facts.modal {
                         self.close_menu(cx);
@@ -2277,6 +2282,27 @@ impl Workbook {
                             }),
                             style: None,
                         }
+                    })
+                    .collect()
+            }
+            PICTURE_STYLES => {
+                let all = self.style_previews();
+                let at = all.iter().position(|(_, has, _)| *has);
+                let shown = row(at, all.len());
+                let shown = all.into_iter().take(shown.end).skip(shown.start);
+                shown
+                    .map(|(choice, selected, picture)| GalleryPreview {
+                        name: choice.name.clone(),
+                        selected,
+                        picture,
+                        pick: Rc::new(move |this, window, cx| {
+                            this.ribbon_ran(cx);
+                            window.focus(&this.focus, cx);
+                            this.update(cx, |s| {
+                                s.edit_shapes(&choice.edits);
+                            });
+                        }),
+                        style: None,
                     })
                     .collect()
             }
@@ -2494,7 +2520,7 @@ impl Workbook {
     fn large_label(&self, c: &Drawn, window: &Window, cx: &App) -> Div {
         let control = c.control;
         let lines = fold::label_lines(
-            control.caption(),
+            c.state.label.unwrap_or(control.caption()),
             control.has_arrow(),
             &c.frame.metrics,
             &Shaped::new(window, cx, tokens::TYPE_BODY),
@@ -2509,12 +2535,11 @@ impl Workbook {
                 .when(with_arrow, |d| d.child(chevron(c.icon_color)))
         };
         let label = div().flex().flex_col().items_center();
-        match (c.state.label, lines) {
-            (Some(label_text), _) => label.child(c.text(label_text.into())),
-            (None, (one, None)) => label
+        match lines {
+            (one, None) => label
                 .child(line(one, false))
                 .when(arrow, |d| d.child(chevron(c.icon_color))),
-            (None, (a, Some(b))) => label.child(line(a, false)).child(line(b, arrow)),
+            (a, Some(b)) => label.child(line(a, false)).child(line(b, arrow)),
         }
     }
 

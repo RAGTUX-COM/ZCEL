@@ -5,10 +5,13 @@
 
 mod presets;
 
+use std::sync::Arc;
+
 pub use presets::{COLOR_SETS, FONT_SETS, THEMES};
 
+use crate::shape::{Fill, LineLook};
 use crate::style::tint_rgb;
-use crate::{Color, FontFamily, ThemeFont};
+use crate::{Color, FontFamily, Picture, ThemeFont};
 
 /// A built-in set of theme colours: the name the Colors gallery shows,
 /// the name files give the set, and the colours as files number them
@@ -57,7 +60,42 @@ pub struct ThemeFonts {
     pub name: String,
     pub major: String,
     pub minor: String,
+    /// The pair as its file writes it, with the fonts for other scripts;
+    /// `None` where only the names are known.
+    pub scheme: Option<Arc<str>>,
 }
+
+/// A theme's effects: the fills, lines and shadows that the styles of
+/// shapes and charts are numbered by.
+#[derive(Debug, Clone, Default)]
+pub struct ThemeEffects {
+    pub name: String,
+    /// The effects as their file writes them; `None` where only the name
+    /// is known.
+    pub scheme: Option<Arc<str>>,
+    /// The pictures the text above fills with, by the id it names each by.
+    pub pictures: Vec<(String, Arc<Picture>)>,
+    /// What shapes take of them, read from the text above.
+    pub looks: Option<Arc<EffectLooks>>,
+}
+
+/// The lines and fills of a theme's effects, by which the styles of
+/// shapes are numbered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectLooks {
+    pub lines: Vec<LineLook>,
+    pub fills: Vec<Fill>,
+    pub backgrounds: Vec<Fill>,
+}
+
+impl PartialEq for ThemeEffects {
+    fn eq(&self, other: &Self) -> bool {
+        // The looks are what the text says.
+        self.name == other.name && self.scheme == other.scheme && self.pictures == other.pictures
+    }
+}
+
+impl Eq for ThemeEffects {}
 
 /// The theme of a workbook.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,8 +103,11 @@ pub struct Theme {
     pub name: String,
     pub colors: ThemeColors,
     pub fonts: ThemeFonts,
-    /// The name of its effects, which zcel keeps and does not draw.
-    pub effects: String,
+    pub effects: ThemeEffects,
+    /// What its file has after the colours, fonts and effects (the looks
+    /// of new objects, further colour sets, extensions), as written;
+    /// `None` where that is not known.
+    pub rest: Option<Arc<str>>,
 }
 
 impl From<&ColorSet> for ThemeColors {
@@ -84,6 +125,7 @@ impl From<&FontSet> for ThemeFonts {
             name: set.name.to_owned(),
             major: set.major.to_owned(),
             minor: set.minor.to_owned(),
+            scheme: None,
         }
     }
 }
@@ -94,7 +136,11 @@ impl From<&ThemePreset> for Theme {
             name: preset.name.to_owned(),
             colors: (&preset.colors).into(),
             fonts: (&preset.fonts).into(),
-            effects: preset.effects.to_owned(),
+            effects: ThemeEffects {
+                name: preset.effects.to_owned(),
+                ..ThemeEffects::default()
+            },
+            rest: None,
         }
     }
 }
@@ -109,13 +155,26 @@ impl Theme {
         preset.into()
     }
 
-    /// The built-in theme this one is, by its name, colours and fonts.
+    /// Whether this theme and `other` are the same as far as both are
+    /// known: one built from names alone does not differ from a file's in
+    /// what the names leave out.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.colors == other.colors
+            && self.fonts.is_same(&other.fonts)
+            && self.effects.is_same(&other.effects)
+            && agree(&self.rest, &other.rest)
+    }
+
+    /// The built-in theme this one is, by its name, colours, fonts and the
+    /// name of its effects.
     pub fn preset(&self) -> Option<&'static ThemePreset> {
         THEMES.iter().find(|t| {
             t.name == self.name
                 && self.colors.colors == t.colors.colors
                 && self.fonts.major == t.fonts.major
                 && self.fonts.minor == t.fonts.minor
+                && self.effects.name == t.effects
         })
     }
 }
@@ -127,7 +186,30 @@ impl ThemeColors {
     }
 }
 
+/// Whether two texts are the same, one that is not known being any.
+fn agree(a: &Option<Arc<str>>, b: &Option<Arc<str>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
+}
+
+impl ThemeEffects {
+    /// As [`Theme::is_same`].
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.name == other.name
+            && agree(&self.scheme, &other.scheme)
+            && (self.scheme.is_none() || other.scheme.is_none() || self.pictures == other.pictures)
+    }
+}
+
 impl ThemeFonts {
+    /// As [`Theme::is_same`].
+    pub fn is_same(&self, other: &Self) -> bool {
+        (&self.name, &self.major, &self.minor) == (&other.name, &other.major, &other.minor)
+            && agree(&self.scheme, &other.scheme)
+    }
+
     /// The built-in pair these fonts are.
     pub fn preset(&self) -> Option<&'static FontSet> {
         FONT_SETS
@@ -192,6 +274,23 @@ mod tests {
         assert_eq!(office.fonts.minor, "Calibri");
         assert_eq!(office.preset().unwrap().label, "Office 2013 - 2022 Theme");
         assert_eq!(office.colors.preset().unwrap().label, "Office 2013 - 2022");
+    }
+
+    #[test]
+    fn a_theme_known_by_its_names_is_the_files_of_those_names() {
+        let known = Theme::office_2013();
+        let mut read = known.clone();
+        read.fonts.scheme = Some("<fonts/>".into());
+        read.effects.scheme = Some("<effects/>".into());
+        read.rest = Some("<rest/>".into());
+        assert!(known.is_same(&read) && read.is_same(&known));
+        assert_ne!(known, read);
+        let mut other = read.clone();
+        other.effects.scheme = Some("<other/>".into());
+        assert!(!other.is_same(&read));
+        other = read.clone();
+        other.fonts.major = "Georgia".into();
+        assert!(!other.is_same(&known));
     }
 
     #[test]

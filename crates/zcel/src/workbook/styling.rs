@@ -734,7 +734,7 @@ pub(super) fn aligned(el: Div, style: &CellStyle, value: &CellValue) -> Div {
     // middle: lines are not spread to both edges yet.
     let el = match (style.h_align, value) {
         (HAlign::Left | HAlign::Justify | HAlign::Fill, _)
-        | (HAlign::General, CellValue::Text(_)) => {
+        | (HAlign::General, CellValue::Text(_) | CellValue::Picture(_)) => {
             el.pl(px(CELL_PAD + indent)).pr(px(CELL_PAD + GRIDLINE))
         }
         (HAlign::Center | HAlign::Distributed | HAlign::CenterAcross, _)
@@ -793,7 +793,7 @@ pub(super) fn wrapped_block(style: &CellStyle, value: &CellValue) -> Div {
     let block = div().w_full().min_w_0().line_height(px(line_px(style)));
     match (style.h_align, value) {
         (HAlign::Left | HAlign::Justify | HAlign::Fill, _)
-        | (HAlign::General, CellValue::Text(_)) => block.text_left(),
+        | (HAlign::General, CellValue::Text(_) | CellValue::Picture(_)) => block.text_left(),
         (HAlign::Center | HAlign::Distributed | HAlign::CenterAcross, _)
         | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => block.text_center(),
         (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => block.text_right(),

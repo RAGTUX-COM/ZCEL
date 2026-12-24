@@ -6953,11 +6953,24 @@ dashed outline.
   `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
   round trips in `cell_formats.rs`. Left: a whole column is filled with
   FALSE only as far as the sheet is used.
-- **M** Picture formatting: crop (with aspect ratios and to a shape),
+- **M** ~~Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, Reset, Compress, border and the common effects. Done
   when Excel reads back zcel's crop and rotation as set. (Alt text for
   charts, pictures and shapes, and the Size boxes, came with shapes on
-  2026-12-24.)
+  2026-12-24.)~~ Done 2026-12-24: a picture is a shape filled with its
+  image (`DrawingKind::Picture` holds an `Object`), so it is drawn, turned
+  and edited by the code of shapes; what its colours are put through and
+  its effects are `zcel_core/src/shape/effect.rs`, drawn by
+  `zcel_io/src/raster/effects.rs` with the blurs measured on Excel's own
+  PDFs. The looks of Excel's galleries are the elements it writes
+  (`package/drawings/looks.txt`). The state is `state/pictures.rs`, the
+  galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
+  `zcel_io/tests/pictures.rs` holds the elements to Excel's;
+  `check-pictures.ps1` has Excel read back crops, turns, light, recolours
+  and every picture style from a file zcel wrote. Decided: Corrections
+  write `a:lum`, where Excel's menu writes the image again. Left: Remove
+  Background, Artistic Effects, sharpen and soften, saturation and tone,
+  bevels and depth, the Format Picture pane.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7046,19 +7059,50 @@ dashed outline.
   and custom line caps (arrow heads drawn that way fall back to the EMF
   records); square dash ends lie half a pen's width early; turned or
   flipped pictures (with picture formatting).
-- **M** Pictures in cells: Place in Cell and Place over Cells, pictures
+- ~~**M** Pictures in cells: Place in Cell and Place over Cells, pictures
   held as rich values (`metadata.xml`, `richData`) drawn in their cells
-  and printed. Done when Excel's in-cell pictures round-trip and show.
-- **S** Linked pictures shown, and the sheet background: drawn tiled
+  and printed. Done when Excel's in-cell pictures round-trip and show.~~
+  Done 2026-12-24: a picture is a value of its cell (`CellValue::Picture`),
+  so formulas pass it on; 38 formulas reading one give what Excel gives.
+  `package/cell_pictures.rs` writes the parts from the cells and
+  `metadata.rs` reads them; `workbook/cell_pictures.rs` draws them and has
+  the commands. Tests: `zcel_io/tests/pictures.rs`, `state::pictures` and
+  `workbook::cell_pictures`. Left: the IMAGE function (it needs the
+  network), Create Reference, and the preview Excel shows over a cell.
+- ~~**S** Linked pictures shown, and the sheet background: drawn tiled
   behind the cells (not printed, as in Excel), set and deleted from Page
-  Layout. Done when Excel's background round-trips and shows.
-- **S** SmartArt shown from the drawing Excel saves with it. Needs
-  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.
+  Layout. Done when Excel's background round-trips and shows.~~ Done
+  2026-12-24: the background is `Book::background`, written by
+  `package/background.rs` and drawn by `workbook/background.rs` a dot of the
+  image for a dot of the screen at any zoom, as measured. Linked files are
+  read by `zcel_io/src/linked.rs`, which refuses servers and the web. Tests:
+  `zcel_io/tests/pictures.rs`, `linked` and `workbook::background`. Left:
+  Insert > Pictures' Link to File, and the link in Excel's Edit Links.
+- ~~**S** SmartArt shown from the drawing Excel saves with it. Needs
+  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.~~
+  Done 2026-12-24: `DrawingKind::Diagram`, read by `read_diagram` in
+  `zcel_io/src/package/shapes.rs` and drawn, printed, moved, copied and
+  saved with the parts it names. The fixture is six layouts Excel made
+  (`tools/oracle/windows/make-smartart.ps1`); tests in
+  `zcel_io/tests/pictures.rs`. Left: a diagram saved without its drawing
+  shows as an outline, and one inside a group is not drawn.
 - **S** Pictures in headers and footers and SVG pictures printed. Done
   when they print where Excel prints them.
-- **S** Symbol: the dialog of a font's characters by subset, with
+- **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
-  inserts is the character Excel inserts.
+  inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >
+  Symbol lists the characters of a font sixteen to a row, by Unicode
+  block, with name and code, the symbols used last and Excel's 27
+  special characters (`workbook/symbol.rs`, `symbol/chart.rs`; the fonts'
+  characters and the names in `zcel_io/src/characters.rs`, from the
+  Unicode Character Database 17.0). Measured in Excel 365: the dialog's
+  lists, boxes and first recent symbols, and that Insert starts editing
+  the cell with the symbol after what it holds and leaves the dialog
+  open. Compared by inserting it in Excel: the euro sign alone. Left: a
+  comparison of the special characters and of a font of symbols
+  (Wingdings), which zcel inserts as the character of the font's own
+  code in that font; a font for a symbol in a text box; Equation, beside
+  it on the ribbon, is 0.4-K.
 
 ### 0.4-H. Charts
 
@@ -7617,11 +7661,11 @@ Themes galleries apply what Excel's do.
   not galleries of pictures; a font is taken for a theme font when its
   name is the theme's heading or body font, files' `scheme` flag not
   being in the model (changed the same day: see the next item).
-- **M** Themes, the rest: the Effects gallery and the rest of the theme
+- **M** Themes, the rest: ~~the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
-  cannot be done without Excel's theme files); ~~Customize Colors and
-  Customize Fonts~~; saving and opening `.thmx`; the 19 themes Excel's
+  cannot be done without Excel's theme files)~~; ~~Customize Colors and
+  Customize Fonts~~; ~~saving and opening `.thmx`~~; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
   to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
   the font the theme happens to use stays~~; ~~the default row height, which
@@ -7739,6 +7783,44 @@ Themes galleries apply what Excel's do.
   box says a theme font by its plain name until one is chosen from the
   list; the Theme Fonts of the Home tab are the first two items of its
   menu, without Excel's headings "Theme Fonts" and "All Fonts".
+  Done 2026-12-24, the effects, the theme files and the sets a person
+  keeps: what Excel writes into the theme part for each of its 15 sets
+  of effects, 26 font pairs and 11 installed themes was measured
+  (`tools/oracle/windows/make-theme-effects.ps1`, then
+  `tools/themes/parts.py` into `zcel_io/src/theme/parts.tsv`). A set of
+  effects changes the `a:fmtScheme` alone, its name and its content; a
+  font pair changes the `a:fontScheme` with the fonts of other scripts; a
+  theme replaces the whole part, `panose`, `a:objectDefaults` and the
+  theme family included; `a:extraClrSchemeLst` was empty in every one.
+  zcel does the same: `a_theme_applied_writes_the_whole_part_excel_writes`
+  (`zcel_io/tests/themes.rs`) finds the part of a workbook given Facet
+  equal to Excel's, character for character. The model has a theme's
+  effects (`ThemeEffects` in `zcel_core/src/theme.rs`), and shapes in a
+  theme style are drawn in their fills and lines (`EffectLooks`). Page
+  Layout > Effects is a gallery of 14 sets, each drawn in itself. Browse
+  for Themes reads a `.thmx` file or any Office document with a theme,
+  its pictures too (`zcel_io/src/package/themes.rs`), and Save Current
+  Theme writes one. Excel keeps a custom colour set as an `a:clrScheme`
+  and a font pair as an `a:fontScheme` in a file named as the set, in
+  `Document Themes` of the user's templates; zcel writes the same files
+  into its own configuration folder and lists them under Custom in every
+  workbook, with Apply, Edit and Delete (`book_themes/kept.rs`). Pointing
+  at a cell of a gallery shows the sheet in it
+  (`GridState::preview_theme`), which no save, recovery copy or other
+  window sees. Checked in Excel 365
+  (`make-theme-effects.ps1 -Check` over `write_files_for_excel` of
+  `themes.rs`): a workbook in each of the 11 themes and 14 sets of
+  effects opens with no repair in the theme's colours and fonts, and
+  Excel's `ApplyTheme`, `ThemeColorScheme.Load` and
+  `ThemeFontScheme.Load` take zcel's `.thmx`, colour and font files.
+  Decisions: the measured format schemes are data Excel writes into every
+  file, kept as text, without the pictures of Integral, Ion, Ion
+  Boardroom, Organic and Grunge Texture, which are Microsoft's: a plain
+  fill stands in for each, and Grunge Texture is left out; zcel never
+  writes into Office's folders. Left: the themes Excel fetches online;
+  the pictures of a theme's fills, and its shadows, glows and bevels,
+  drawn; charts restyled by a new theme; the Normal style, changed from
+  Cell Styles; the eight fonts Office fetches on demand.
 - **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
@@ -7903,7 +7985,8 @@ under "Not planned" with its reason.
   the cases measured, held by its tests and by
   `cleared_formatting_is_not_in_the_file`; the pane is
   `workbook/performance_pane.rs`. Clearing is one undo step here, though
-  not in Excel.
+  not in Excel. Since the same day it reads the workbook off the UI
+  thread.
 - Decided 2026-12-24, with those: circular references follow what a
   formula reads as it is worked out (`book/value_reads.rs`, against
   `tools/oracle/windows/circular.ps1`'s answers in

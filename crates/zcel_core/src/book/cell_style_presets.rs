@@ -51,9 +51,9 @@ pub(super) const PRESETS: &[Preset] = &[
     Preset { name: "Accent4", id: 41, group: G::Themed, font: Some(PresetFont { bold: false, italic: false, size: None, color: Some(Theme(0, 0.0)), heading: false }), fill: Some(Theme(7, 0.0)), borders: None, number: None },
     Preset { name: "Accent5", id: 45, group: G::Themed, font: Some(PresetFont { bold: false, italic: false, size: None, color: Some(Theme(0, 0.0)), heading: false }), fill: Some(Theme(8, 0.0)), borders: None, number: None },
     Preset { name: "Accent6", id: 49, group: G::Themed, font: Some(PresetFont { bold: false, italic: false, size: None, color: Some(Theme(0, 0.0)), heading: false }), fill: Some(Theme(9, 0.0)), borders: None, number: None },
-    Preset { name: "Comma", id: 3, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_(* #,##0.00_);_(* \(#,##0.00\);_(* "-"??_);_(@_)"#) },
-    Preset { name: "Comma [0]", id: 6, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)"#) },
-    Preset { name: "Currency", id: 4, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_("$"* #,##0.00_);_("$"* \(#,##0.00\);_("$"* "-"??_);_(@_)"#) },
-    Preset { name: "Currency [0]", id: 7, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_("$"* #,##0_);_("$"* \(#,##0\);_("$"* "-"_);_(@_)"#) },
+    Preset { name: "Comma", id: 3, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#) },
+    Preset { name: "Comma [0]", id: 6, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)"#) },
+    Preset { name: "Currency", id: 4, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)"#) },
+    Preset { name: "Currency [0]", id: 7, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"_("$"* #,##0_);_("$"* (#,##0);_("$"* "-"_);_(@_)"#) },
     Preset { name: "Percent", id: 5, group: G::Number, font: None, fill: None, borders: None, number: Some(r#"0%"#) },
 ];

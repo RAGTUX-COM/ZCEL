@@ -149,6 +149,15 @@ fn outside(range: CellRange, hole: &CellRange) -> Vec<CellRange> {
 }
 
 fn without<T: Clone>(layers: &[(CellRange, T)], holes: &[CellRange]) -> Vec<(CellRange, T)> {
+    // From the top down, each with how far down it or one before it
+    // reaches: a file can have a hundred thousand of each.
+    let mut holes: Vec<(CellRange, u32)> = holes.iter().map(|h| (*h, h.end.row)).collect();
+    holes.sort_by_key(|(h, _)| h.start.row);
+    let mut lowest = 0;
+    for (_, down_to) in &mut holes {
+        lowest = lowest.max(*down_to);
+        *down_to = lowest;
+    }
     let mut out = Vec::with_capacity(layers.len());
     for (range, what) in layers {
         // A whole column keeps its look under the holes.
@@ -157,7 +166,11 @@ fn without<T: Clone>(layers: &[(CellRange, T)], holes: &[CellRange]) -> Vec<(Cel
             continue;
         }
         let mut parts = vec![*range];
-        for hole in holes {
+        let first = holes.partition_point(|(_, down_to)| *down_to < range.start.row);
+        let beside = holes[first..]
+            .iter()
+            .take_while(|(h, _)| h.start.row <= range.end.row);
+        for (hole, _) in beside {
             if range.intersection(hole).is_some() {
                 parts = parts.into_iter().flat_map(|p| outside(p, hole)).collect();
             }

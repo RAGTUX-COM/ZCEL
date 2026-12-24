@@ -816,6 +816,7 @@ fn part_xml(link: &ExternalBook, targets: &Targets) -> String {
                     CellValue::Text(t) => (r#" t="str""#, escape(t)),
                     CellValue::Bool(b) => (r#" t="b""#, u8::from(*b).to_string()),
                     CellValue::Error(e) => (r#" t="e""#, cached_error(*e).to_owned()),
+                    CellValue::Picture(_) => (r#" t="e""#, "#VALUE!".to_owned()),
                 };
                 out.push_str(&format!(r#"<cell r="{at}"{kind}><v>{text}</v></cell>"#));
             }

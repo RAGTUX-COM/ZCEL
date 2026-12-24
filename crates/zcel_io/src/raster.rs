@@ -14,9 +14,15 @@ use tiny_skia::{
 use zcel_core::Picture;
 use zcel_core::print::Font;
 use zcel_core::shape::color::Rgba;
+use zcel_core::shape::effect::Tint;
 use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Point, Segment, bounds};
 
 use crate::pdf::FontBook;
+
+pub use smaller::{picture_color, smaller_picture};
+
+mod effects;
+mod smaller;
 
 /// The longest side of an image drawn, in pixels: a shape larger on screen
 /// is drawn smaller and stretched.
@@ -108,6 +114,9 @@ pub fn draw(
     })
 }
 
+/// A picture and what its colours are put through.
+type Tinted = (Arc<Picture>, Arc<[Tint]>);
+
 /// A picture as straight RGBA samples.
 struct Samples {
     width: u32,
@@ -120,8 +129,8 @@ struct Canvas<'a> {
     /// From the marks' pixels to the image's.
     to_image: Affine,
     scale: f64,
-    /// Pictures decoded, each once.
-    pictures: Vec<(Arc<Picture>, Option<Samples>)>,
+    /// Pictures decoded and put through their tints, each once.
+    pictures: Vec<(Tinted, Option<Samples>)>,
     fonts: &'a FontBook,
 }
 
@@ -421,6 +430,11 @@ impl Canvas<'_> {
                 place,
                 clip,
             } => self.text(text, font, *color, *spacing, *place, clip.as_ref()),
+            Mark::Layer { marks, effect } => {
+                if let Some(drawn) = draw(marks, self.scale, None, self.fonts) {
+                    self.effect(drawn, effect);
+                }
+            }
         }
     }
 
@@ -447,14 +461,15 @@ impl Canvas<'_> {
             to_image,
             tiled: false,
             alpha,
+            tints,
         } = paint
             && picture.format.is_metafile()
         {
-            self.metafile(picture, *to_image, *alpha, &mask);
+            self.metafile(picture, *to_image, (*alpha, tints), &mask);
             return;
         }
         let samples = match paint {
-            Paint::Picture { picture, .. } => match self.picture(picture) {
+            Paint::Picture { picture, tints, .. } => match self.picture(picture, tints) {
                 Some(index) => Some(index),
                 None => return,
             },
@@ -494,7 +509,13 @@ impl Canvas<'_> {
 
     /// A metafile, drawn at the size it shows in and cut to `mask`. One
     /// that cannot be drawn leaves a thin frame where it would be.
-    fn metafile(&mut self, picture: &Picture, to_picture: Affine, alpha: f32, mask: &Mask) {
+    fn metafile(
+        &mut self,
+        picture: &Picture,
+        to_picture: Affine,
+        (alpha, tints): (f32, &[Tint]),
+        mask: &Mask,
+    ) {
         let (width, height) = (self.pixels.width(), self.pixels.height());
         let Some(place) = to_picture.inverse().map(|p| p.then(self.to_image)) else {
             return;
@@ -518,15 +539,20 @@ impl Canvas<'_> {
             return;
         };
         let pixels = self.pixels.data_mut().as_chunks_mut::<4>().0;
-        for ((pixel, [r, g, b, a]), &cover) in pixels.iter_mut().zip(drawn).zip(mask.data()) {
-            if a == 0 || cover == 0 {
+        for ((pixel, drawn), &cover) in pixels.iter_mut().zip(drawn).zip(mask.data()) {
+            if drawn[3] == 0 || cover == 0 {
                 continue;
             }
-            let whole = f32::from(a);
-            let part = |v: u8| f32::from(v) / whole;
+            let color = if tints.is_empty() {
+                let whole = f32::from(drawn[3]);
+                let part = |v: u8| f32::from(v) / whole;
+                [part(drawn[0]), part(drawn[1]), part(drawn[2]), whole / 255.]
+            } else {
+                put_through(tints, unmultiplied(drawn)).map(|v| f32::from(v) / 255.)
+            };
             over(
                 pixel,
-                [part(r), part(g), part(b), whole / 255. * alpha],
+                [color[0], color[1], color[2], color[3] * alpha],
                 cover,
             );
         }
@@ -534,16 +560,17 @@ impl Canvas<'_> {
 
     /// The place of a picture's samples in the list, decoding it if it is
     /// new.
-    fn picture(&mut self, picture: &Arc<Picture>) -> Option<usize> {
+    fn picture(&mut self, picture: &Arc<Picture>, tints: &Arc<[Tint]>) -> Option<usize> {
         let index = match self
             .pictures
             .iter()
-            .position(|(p, _)| Arc::ptr_eq(p, picture))
+            .position(|((p, t), _)| Arc::ptr_eq(p, picture) && t == tints)
         {
             Some(index) => index,
             None => {
+                let samples = decode(picture, tints, self.fonts);
                 self.pictures
-                    .push((picture.clone(), decode(picture, self.fonts)));
+                    .push(((picture.clone(), tints.clone()), samples));
                 self.pictures.len() - 1
             }
         };
@@ -684,6 +711,19 @@ fn over(pixel: &mut [u8], color: [f32; 4], cover: u8) {
     pixel[..3].iter_mut().for_each(|p| *p = (*p).min(most));
 }
 
+/// `picture` with its colours put through `tints`, as a PNG.
+pub(crate) fn tinted(picture: &Picture, tints: &[Tint], fonts: &FontBook) -> Option<Picture> {
+    let samples = decode(picture, tints, fonts)?;
+    let png = Raster {
+        width: samples.width,
+        height: samples.height,
+        rect: [0.; 4],
+        rgba: samples.rgba,
+    }
+    .png()?;
+    Picture::from_bytes(png, None)
+}
+
 /// How many pixels a metafile's hatches and thinnest lines are made of, in
 /// an image of so many pixels to a 96th of an inch: one on any screen, as
 /// in Excel, and more on paper, where one would hardly be seen.
@@ -691,25 +731,38 @@ fn dot(scale: f64) -> f64 {
     (scale / 1.5).round().max(1.)
 }
 
-/// A picture's samples, those of a metafile at its own size; an SVG has
-/// none.
-fn decode(picture: &Picture, fonts: &FontBook) -> Option<Samples> {
+/// `pixel`, not multiplied by its alpha, put through `tints`.
+fn put_through(tints: &[Tint], pixel: [u8; 4]) -> [u8; 4] {
+    tints.iter().fold(pixel, |p, tint| tint.apply(p))
+}
+
+/// `pixel`, which is multiplied by its alpha, without that.
+fn unmultiplied([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let part = |v: u8| (u32::from(v) * 255 / u32::from(a.max(1))).min(255) as u8;
+    [part(r), part(g), part(b), a]
+}
+
+/// A picture's samples put through `tints`, those of a metafile at its own
+/// size; an SVG has none.
+fn decode(picture: &Picture, tints: &[Tint], fonts: &FontBook) -> Option<Samples> {
     if picture.format.is_metafile() {
         let (width, height) = picture.pixel_size().unwrap_or((256, 256));
         let (width, height) = (width.min(2048), height.min(2048));
         let place = Affine::scale(f64::from(width), f64::from(height));
         let drawn = crate::metafile::draw(&picture.bytes, place, (width, height), 1., fonts)?;
-        let straight = |[r, g, b, a]: [u8; 4]| {
-            let part = |v: u8| (u32::from(v) * 255 / u32::from(a.max(1))).min(255) as u8;
-            [part(r), part(g), part(b), a]
-        };
+        let pixel = |p| put_through(tints, unmultiplied(p));
         return Some(Samples {
             width,
             height,
-            rgba: drawn.into_iter().flat_map(straight).collect(),
+            rgba: drawn.into_iter().flat_map(pixel).collect(),
         });
     }
-    let image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
+    let mut image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
+    if !tints.is_empty() {
+        for pixel in image.pixels_mut() {
+            pixel.0 = put_through(tints, pixel.0);
+        }
+    }
     let (width, height) = image.dimensions();
     (width > 0 && height > 0).then(|| Samples {
         width,
@@ -961,6 +1014,7 @@ mod tests {
             to_image: Affine::translate(-10., -10.).then(Affine::scale(0.2, 0.1)),
             tiled,
             alpha: 1.,
+            tints: Arc::new([]),
         };
         let fonts = FontBook::with_database(fontdb::Database::new());
         let once = draw(&[square(paint(false))], 1., None, &fonts).unwrap();
