@@ -175,6 +175,7 @@ impl Book {
             }
             DrawingKind::Picture(_) => SheetItemKind::Picture,
             DrawingKind::Shape(_)
+            | DrawingKind::Diagram(_)
             | DrawingKind::Control(_)
             | DrawingKind::Slicer(_)
             | DrawingKind::Embedded(_)

@@ -53,7 +53,14 @@ fn carry(package: &[u8], sheet_id: u32, drawing: &Drawing) -> Option<(Arc<str>, 
     let from = sources.drawing_part(sheet_id)?;
     let mut carried = Carried::default();
     let mut done = HashMap::new();
-    for id in relationship_ids(xml) {
+    let mut ids = relationship_ids(xml);
+    // The element of a diagram does not name its drawing: its data does.
+    let drawing_of = diagram_data(xml).and_then(|id| {
+        let data = from.rels.by_id(&id).filter(|r| !r.external)?;
+        diagram_drawing(&text(&mut sources.zip, &data.part(dir_of(&from.part)))?)
+    });
+    ids.extend(drawing_of.filter(|id| from.rels.by_id(id).is_some()));
+    for id in ids {
         if id.is_empty() || carried.rels.iter().any(|r| r.id == id) {
             continue;
         }
@@ -256,7 +263,13 @@ impl Carrier<'_, '_, '_> {
         names: &crate::chart_ex::Names,
     ) -> String {
         let mut ids: HashMap<&str, String> = HashMap::new();
-        for rel in &carried.rels {
+        // The data of a diagram names its drawing, whose id comes first.
+        let data = diagram_data(xml);
+        let (last, first): (Vec<_>, Vec<_>) = carried
+            .rels
+            .iter()
+            .partition(|r| Some(&r.id) == data.as_ref());
+        for rel in first.into_iter().chain(last) {
             let id = match &rel.target {
                 CarriedTarget::External(target) => {
                     let held = self
@@ -275,6 +288,18 @@ impl Carrier<'_, '_, '_> {
                 }
                 CarriedTarget::Part(at) => {
                     let mut parts = carried.parts.clone();
+                    if Some(&rel.id) == data.as_ref() {
+                        let xml = String::from_utf8_lossy(&parts[*at].bytes).into_owned();
+                        let named = diagram_drawing(&xml);
+                        let now = named.as_deref().and_then(|old| ids.get(old));
+                        if let Some(now) = now {
+                            let renamed = each_tag(&xml, "dataModelExt", |mut tag| {
+                                tag.set("relId", now.clone());
+                                Some(tag)
+                            });
+                            parts[*at].bytes = renamed.into_bytes().into();
+                        }
+                    }
                     let chart = match &drawing.kind {
                         DrawingKind::Chart(chart) if is_chart(&rel.kind) => Some(&**chart),
                         _ => None,

@@ -92,9 +92,9 @@ pub const INSERT: Tab = Tab {
                     "Pictures",
                     "P",
                     fluent("image"),
-                    |_| vec![MenuItem::action("This Device\u{2026}", ra::InsertPicture)],
+                    |_| ra::insert_picture_menu(),
                 )
-                .says("Put a picture from a file on the sheet."),
+                .says("Put a picture from a file in a cell or over the sheet."),
                 dropdown(
                     "insert.illustrations.shapes",
                     "Shapes",

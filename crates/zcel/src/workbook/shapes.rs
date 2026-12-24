@@ -271,7 +271,7 @@ impl Workbook {
 }
 
 /// What the window paints of a raster, and where it goes.
-fn image_of(raster: raster::Raster) -> (Arc<RenderImage>, [f64; 4]) {
+pub(super) fn image_of(raster: raster::Raster) -> (Arc<RenderImage>, [f64; 4]) {
     let rect = raster.rect;
     (Arc::new(RenderImage::new(vec![raster.into_frame()])), rect)
 }

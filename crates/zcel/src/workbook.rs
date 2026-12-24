@@ -95,6 +95,8 @@ enum Drag {
         id: zcel_core::DrawingId,
         from: f64,
     },
+    /// Cropping a picture by one of its handles, or moving it under them.
+    Crop(crate::state::pictures::CropGrab),
     /// Changing a shape's form by the `index`th of its yellow handles.
     Grip {
         id: zcel_core::DrawingId,
@@ -350,12 +352,14 @@ mod advanced_filter;
 mod arrange;
 mod autocorrect;
 mod autosum;
+mod background;
 mod backstage;
 mod book_themes;
 mod border_lines;
 mod break_preview;
 mod breaks;
 mod calc;
+mod cell_pictures;
 mod cell_styles;
 mod chart_design;
 mod chart_sheets;
@@ -423,6 +427,7 @@ mod outline_bar;
 mod page_layout;
 mod panes;
 mod performance_pane;
+mod picture_tools;
 mod pivot_charts;
 mod pivot_dialogs;
 mod pivot_drill;
@@ -912,6 +917,7 @@ pub struct Workbook {
     table_styles: table_styles::TableStylesUi,
     themes: book_themes::ThemesUi,
     shape_tools: shape_tools::ShapeTools,
+    pictures: picture_tools::PictureTools,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
@@ -1100,6 +1106,7 @@ impl Workbook {
             table_styles: table_styles::TableStylesUi::new(cx),
             themes: book_themes::ThemesUi::new(cx),
             shape_tools: shape_tools::ShapeTools::new(cx),
+            pictures: picture_tools::PictureTools::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
@@ -1161,6 +1168,7 @@ impl Workbook {
             || self.table_styles.is_modal()
             || self.themes.is_modal()
             || self.shape_tools.is_modal()
+            || self.pictures.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
@@ -1196,7 +1204,17 @@ impl Workbook {
         if self.is_modal() {
             return;
         }
+        // Whatever is done next, a picture being cropped is cropped first.
+        self.finish_crop(cx);
         self.apply(cx, f);
+    }
+
+    /// Runs `f`, which changes only what of the sheet is seen, unless a
+    /// dialog is open: what is under way on the sheet goes on.
+    fn look(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
+        if !self.is_modal() {
+            self.apply(cx, f);
+        }
     }
 
     /// Runs `f` on the grid state and re-renders, dialog or no dialog.
@@ -1272,7 +1290,7 @@ impl Workbook {
                 ScrollDelta::Pixels(p) => f32::from(p.y) / 20.,
             };
             if dy.abs() >= 0.2 {
-                self.update(cx, |s| s.zoom_by(if dy > 0. { 1 } else { -1 }));
+                self.look(cx, |s| s.zoom_by(if dy > 0. { 1 } else { -1 }));
             }
             return;
         }
@@ -1301,7 +1319,7 @@ impl Workbook {
             {
                 self.apply(cx, scroll);
             } else {
-                self.update(cx, scroll);
+                self.look(cx, scroll);
             }
         }
     }
@@ -1339,6 +1357,10 @@ impl Workbook {
             window.focus(&self.focus, cx);
             return;
         }
+        if self.press_clear_color(event.position, cx) {
+            return;
+        }
+        self.finish_crop(cx);
         // A shape lets a press through where it draws nothing.
         if let Some(id) = self
             .drawing_at(event.position)
@@ -1614,6 +1636,8 @@ impl Workbook {
             Drag::Note {
                 cell, from, now, ..
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
+            // The whole image is drawn as large as it is now.
+            Drag::Crop(_) => cx.notify(),
             Drag::Slicer(run) => self.drop_slicer_run(run, cx),
             Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
@@ -1737,6 +1761,7 @@ impl Workbook {
                     | Drag::NewShape { .. }
                     | Drag::Turn { .. }
                     | Drag::Grip { .. }
+                    | Drag::Crop(_)
                     | Drag::Margin { .. }
             ) {
                 cx.notify();
@@ -1821,7 +1846,7 @@ impl Workbook {
             lane_along(turned, track, pointer) - grab,
         );
         if line != self.state.scroll_bar(axis).origin {
-            self.update(cx, |s| s.scroll_to(axis, line));
+            self.look(cx, |s| s.scroll_to(axis, line));
         }
     }
 
@@ -2774,6 +2799,8 @@ impl Workbook {
         }
 
         let checkbox_layer = self.checkbox_layer(&rows, &cols);
+        let picture_layer = self.cell_picture_layer(&rows, &cols);
+        let background_layer = self.background_layer(&rows, &cols, (header_w, header_h));
         let sparkline_layer = self.sparkline_layer((grid_w, grid_h));
         let drawing_layer = self.drawing_layer((grid_w, grid_h), window, cx);
         // Dashed outlines float above the cells, clipped to the cell area.
@@ -2890,6 +2917,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .children(paper_layer)
+            .children(background_layer)
             .child(plain::plain_layer(
                 painted,
                 (header_w, header_h),
@@ -2951,6 +2979,7 @@ impl Workbook {
                     .overflow_hidden()
                     .when(active, |d| d.child(self.text_layer(Surface::Grid, cx)))
                     .children(checkbox_layer)
+                    .children(picture_layer)
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(self.new_shape_layer())
@@ -3528,6 +3557,7 @@ impl Workbook {
         items.extend(notes::context_items(
             self.state.note_at(self.state.active()),
         ));
+        items.extend(cell_pictures::context_items(&self.state));
         items.extend(tables::context_items(&self.state));
         items.extend(pivots::context_items(&self.state));
         items.extend(break_preview::context_items(&self.state));
@@ -3782,7 +3812,9 @@ impl Workbook {
                 d.cursor(CursorStyle::Crosshair)
             })
             .when(
-                matches!(self.drag, Drag::Fill { .. }) || self.shape_tools.draws.is_some(),
+                matches!(self.drag, Drag::Fill { .. })
+                    || self.shape_tools.draws.is_some()
+                    || self.pictures.waits(),
                 |d| d.cursor(CursorStyle::Crosshair),
             )
             .when(matches!(self.drag, Drag::TableResize { .. }), |d| {
@@ -3878,6 +3910,7 @@ impl Workbook {
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::shape_actions(root, cx);
+        let root = Self::picture_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
         let root = Self::pivot_chart_actions(root, cx);
@@ -4116,6 +4149,8 @@ impl Workbook {
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);
+        let root = Self::on_cell_picture_actions(root, cx);
+        let root = Self::on_background_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
@@ -4246,6 +4281,9 @@ impl Workbook {
         });
         entering(over, "motion: shape_tools", DIALOG, || {
             dialog::scope(|| self.render_shape_tools(window, cx))
+        });
+        entering(over, "motion: picture_tools", DIALOG, || {
+            dialog::scope(|| self.render_picture_tools(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))

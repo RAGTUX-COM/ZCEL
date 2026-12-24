@@ -48,6 +48,7 @@ fn play(name: &str, bytes: Vec<u8>, (w, h): (f64, f64)) -> Option<Raster> {
             to_image: Affine::scale(1. / w, 1. / h),
             tiled: false,
             alpha: 1.,
+            tints: Arc::default(),
         },
     };
     draw(&[mark], 1., Some([0., 0., w, h]), FontBook::system())
@@ -394,7 +395,7 @@ fn an_embedded_object_shows_its_picture_and_is_kept() {
         size: None,
     };
     let one = images(&book, sheet);
-    book.add_drawing(sheet, anchor, DrawingKind::Picture(picture.into()), None);
+    book.add_drawing(sheet, anchor, DrawingKind::picture(Arc::new(picture)), None);
     let two = images(&book, sheet);
     assert!(one >= 1 && two > one, "{one} {two}");
 
@@ -422,6 +423,43 @@ fn an_embedded_object_shows_its_picture_and_is_kept() {
         panic!("{kinds:?}");
     };
     assert_eq!(a.bytes[..], kept);
-    assert_eq!(b.bytes[..], read("old.wmf"));
+    assert_eq!(b.picture().unwrap().picture.bytes[..], read("old.wmf"));
     std::fs::remove_file(&to).unwrap();
+}
+
+#[test]
+fn a_metafile_is_cropped_and_recoloured_as_an_image_is() {
+    use zcel_io::shapes::{Recolor, ShapeEdit, edited};
+    let mut book = zcel_core::Book::new();
+    let sheet = book.first_sheet();
+    let picture = Picture::from_bytes(read("fills.emf"), None).unwrap();
+    let anchor = Anchor::OneCell {
+        from: Marker::default(),
+        size: (240 * 9525, 180 * 9525),
+    };
+    let kind = DrawingKind::picture(Arc::new(picture));
+    let id = book.add_drawing(sheet, anchor, kind, None).unwrap();
+    let plain = book.drawing(sheet, id).unwrap().clone();
+    let seen = |drawing: &zcel_core::Drawing| {
+        let marks = book.drawing_marks(sheet, drawing, (240., 180.), FontBook::system());
+        draw(
+            &marks.unwrap(),
+            1.,
+            Some([0., 0., 240., 180.]),
+            FontBook::system(),
+        )
+        .unwrap()
+        .rgba
+    };
+    let is_grey = |rgba: &[u8]| {
+        let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
+        let pixels = rgba.as_chunks::<4>().0;
+        pixels.iter().all(|p| near(p[0], p[1]) && near(p[1], p[2]))
+    };
+    let whole = seen(&plain);
+    assert!(!is_grey(&whole));
+    let grey = edited(&plain, &[ShapeEdit::Recolor(Recolor::Grayscale)]).unwrap();
+    assert!(is_grey(&seen(&grey)));
+    let cropped = edited(&plain, &[ShapeEdit::Crop([0.5, 0., 0., 0.])]).unwrap();
+    assert_ne!(seen(&cropped), whole);
 }

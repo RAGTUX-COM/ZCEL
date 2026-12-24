@@ -32,12 +32,16 @@ use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
 pub(crate) mod copies;
 pub mod edits;
+mod looks;
 mod retype;
 mod tree;
 
 const DRAWING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
-const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+pub(super) const IMAGE_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+/// The image an effect of Excel's was made from, in JPEG XR.
+const HD_PHOTO_REL: &str = "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
 const CHART_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const DRAWING_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
 const CHART_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
@@ -55,14 +59,19 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 
 /// The drawings of every worksheet in the package that has any, by sheet
 /// name, in the order of the sheet's drawing part. `None` if the package
-/// cannot be read.
-pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
+/// cannot be read. `folder` is where the workbook is, for the pictures it
+/// links to.
+pub(crate) fn read(
+    archive: &Archive,
+    folder: Option<&std::path::Path>,
+) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
     let accents = crate::styles::theme_accents(archive.read_entry(THEME).as_deref());
     let names = crate::chart_ex::names(&workbook);
     // An image used twice is held once.
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
+    let mut linked: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
         let Some(sheet_rels) = archive
@@ -87,29 +96,26 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
             .read_entry(&rels_part(&part))
             .and_then(|x| Rels::parse(&x));
         let previews = super::controls::previews(archive, &sheet.part, &sheet_rels);
-        let mut image_in = |name: String| -> Option<Arc<Picture>> {
+        let mut held = |name: String| -> Option<Arc<Picture>> {
             images
                 .entry(name.clone())
-                .or_insert_with(|| {
-                    let bytes = archive.stream(&name, |r| {
-                        let mut bytes = Vec::new();
-                        r.read_to_end(&mut bytes).ok().map(|_| bytes)
-                    })??;
-                    Picture::from_bytes(bytes, name.rsplit('.').next()).map(Arc::new)
-                })
+                .or_insert_with(|| image_in(archive, &name))
                 .clone()
         };
         // What stands for each object of another program's.
         let previews: HashMap<u32, Arc<Picture>> = previews
             .into_iter()
-            .filter_map(|(shape, part)| Some((shape, image_in(part)?)))
+            .filter_map(|(shape, part)| Some((shape, held(part)?)))
             .collect();
         let mut image = |rid: &str| -> Option<Arc<Picture>> {
             let rel = part_rels.as_ref()?.by_id(rid)?;
             if rel.external {
-                return None;
+                return linked
+                    .entry(rel.target.clone())
+                    .or_insert_with(|| crate::linked::picture(&rel.target, folder).map(Arc::new))
+                    .clone();
             }
-            image_in(rel.part(dir_of(&part)))
+            held(rel.part(dir_of(&part)))
         };
         let mut chart = |rid: &str| -> Option<Arc<Chart>> {
             let rel = part_rels.as_ref()?.by_id(rid)?;
@@ -152,6 +158,16 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
                 .and_then(|x| styles::style_id(&x));
             Some(Arc::new(chart))
         };
+        // The drawing of a diagram is named by its data, which the frame
+        // names, as a relationship of this part.
+        let diagram_part = |rid: &str| -> Option<(String, String)> {
+            let rels = part_rels.as_ref()?;
+            let data = rels.by_id(rid).filter(|r| !r.external)?;
+            let id = diagram_drawing(&archive.read_entry(&data.part(dir_of(&part)))?)?;
+            let drawn = rels.by_id(&id).filter(|r| !r.external)?;
+            let name = drawn.part(dir_of(&part));
+            Some((archive.read_entry(&name)?.to_string(), name))
+        };
         let drawings: Vec<LoadedDrawing> = doc
             .children
             .iter()
@@ -179,6 +195,25 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
                 {
                     kind = DrawingKind::Embedded(picture.clone());
                 }
+                if let DrawingKind::Other(what) = &kind
+                    && &**what == "graphicFrame"
+                    && let Some(rid) = diagram_data(&child.xml)
+                {
+                    kind = diagram_part(&rid)
+                        .and_then(|(xml, name)| {
+                            let rels = archive
+                                .read_entry(&rels_part(&name))
+                                .and_then(|x| Rels::parse(&x));
+                            super::shapes::read_diagram(&xml, &mut |rid| {
+                                let rel = rels.as_ref()?.by_id(rid).filter(|r| !r.external)?;
+                                image_in(archive, &rel.part(dir_of(&name)))
+                            })
+                        })
+                        .map_or_else(
+                            || DrawingKind::Other("diagram".into()),
+                            |object| DrawingKind::Diagram(Arc::new(object)),
+                        );
+                }
                 LoadedDrawing {
                     name,
                     description,
@@ -193,6 +228,37 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
         }
     }
     Some(out)
+}
+
+/// The image in the part `name`.
+pub(super) fn image_in(archive: &Archive, name: &str) -> Option<Arc<Picture>> {
+    let bytes = archive.stream(name, |r| {
+        let mut bytes = Vec::new();
+        r.read_to_end(&mut bytes).ok().map(|_| bytes)
+    })??;
+    Picture::from_bytes(bytes, name.rsplit('.').next()).map(Arc::new)
+}
+
+/// The relationship of a SmartArt diagram's data, when a frame holds one.
+fn diagram_data(xml: &str) -> Option<String> {
+    let at = xml.find("relIds ")?;
+    let start = xml[..at].rfind('<')?;
+    let end = xml[at..].find('>')? + at;
+    let tag = Tag::parse(&xml[start..=end])?;
+    let mut attrs = tag.attrs.iter();
+    let (_, id) = attrs.find(|(key, _)| local(key) == "dm")?;
+    Some(id.clone())
+}
+
+/// The relationship of the drawing part of a diagram, from its data.
+fn diagram_drawing(data: &str) -> Option<String> {
+    let data = Doc::parse(data)?;
+    let list = data.children.iter().find(|c| local(&c.name) == "extLst")?;
+    children(&list.xml)
+        .iter()
+        .flat_map(|ext| children(&ext.xml))
+        .filter(|c| local(&c.name) == "dataModelExt")
+        .find_map(|c| Tag::parse(&c.xml)?.get("relId"))
 }
 
 /// Whether a relationship is to a chart, of either sort.
@@ -340,9 +406,16 @@ fn read_anchor(
         .and_then(|t| t.get("descr"))
         .filter(|d| !d.is_empty());
     let kind = match local(&object.name) {
-        "pic" => embedded(&object.xml)
-            .and_then(|rid| image(&rid))
-            .map_or_else(|| DrawingKind::Other("pic".into()), DrawingKind::Picture),
+        "pic" => super::shapes::read(&element.xml, image)
+            .filter(|object| object.picture().is_some())
+            .map_or_else(
+                || DrawingKind::Other("pic".into()),
+                |mut object| {
+                    // The drawing has it: two pictures alike are the same.
+                    object.name.clear();
+                    DrawingKind::Picture(Arc::new(object))
+                },
+            ),
         "graphicFrame" => relationship_ids(&object.xml)
             .first()
             .and_then(|rid| chart(rid))
@@ -359,17 +432,6 @@ fn read_anchor(
         ),
     };
     (name, description, anchor, kind)
-}
-
-/// The relationship id of the image a picture element embeds.
-fn embedded(pic: &str) -> Option<String> {
-    let at = pic.find("blip ")?;
-    let end = pic[at..].find('>')?;
-    let tag = Tag::parse(&format!("<{}", &pic[at..][..=end]))?;
-    tag.attrs
-        .iter()
-        .find(|(k, _)| k == "r:embed" || k.ends_with(":embed"))
-        .map(|(_, v)| v.clone())
 }
 
 fn marker(element: &Child) -> Marker {
@@ -868,7 +930,7 @@ pub(crate) fn apply(
                 next_shape_id += 1;
                 continue;
             }
-            let DrawingKind::Picture(picture) = &drawing.kind else {
+            let Some(picture) = drawing.kind.image() else {
                 continue;
             };
             // The image may be in the package already: written by this
@@ -917,13 +979,43 @@ pub(crate) fn apply(
                     }
                 }
             };
+            // What was done to a picture is in its element, which goes with
+            // it into a part that has none of what else it named.
+            let looks = drawing
+                .source
+                .as_ref()
+                .filter(|_| drawing.kind.plain_picture().is_none())
+                .and_then(|(xml, _)| edits::rebound(xml, &rid));
+            let xml = match looks {
+                Some(xml) => {
+                    let xml =
+                        described(&with_props(&moved(&xml, &drawing.anchor), drawing), drawing);
+                    copies::renumbered(&xml, &mut next_shape_id)
+                }
+                None => {
+                    next_shape_id += 1;
+                    picture_xml(drawing, &rid, next_shape_id - 1)
+                }
+            };
             anchors.push(Child {
-                name: "xdr:twoCellAnchor".to_owned(),
-                xml: picture_xml(drawing, &rid, next_shape_id),
+                name: Tag::parse(&xml).map(|t| t.name).unwrap_or_default(),
+                xml,
             });
-            next_shape_id += 1;
         }
 
+        // The images only pictures showed. An image a shape is filled with
+        // stays: a shape brought back by an undo is written from its
+        // element alone, where a picture has its image in the book.
+        let pictures: HashSet<String> = {
+            let named = |alone: bool| {
+                let children = original.iter().flat_map(|doc| &doc.children);
+                children
+                    .filter(move |c| is_picture(&c.xml) == alone)
+                    .flat_map(|c| relationship_ids(&c.xml))
+            };
+            let others: HashSet<String> = named(false).collect();
+            named(true).filter(|id| !others.contains(id)).collect()
+        };
         let doc = match original.or_else(|| copy_of.as_ref().map(|from| from.doc.clone())) {
             Some(mut doc) if copy_of.is_some() => {
                 doc.children = anchors;
@@ -950,14 +1042,20 @@ pub(crate) fn apply(
         };
         // A chart part no anchor names goes: the part an earlier save wrote
         // for a new chart since changed (written afresh above), or the part
-        // of a chart deleted from the sheet.
+        // of a chart deleted from the sheet. So does an image no picture
+        // shows any more, that a compressed one takes less room in the file.
         let used: HashSet<String> = doc
             .children
             .iter()
             .flat_map(|c| relationship_ids(&c.xml))
             .collect();
         let unused = |r: &super::Rel| {
-            (r.kind == CHART_REL || r.kind == CHART_EX_REL) && !r.external && !used.contains(&r.id)
+            let goes = match &*r.kind {
+                CHART_REL | CHART_EX_REL => true,
+                IMAGE_REL | HD_PHOTO_REL => pictures.contains(&r.id),
+                _ => false,
+            };
+            goes && !r.external && !used.contains(&r.id)
         };
         for rel in part_rels.all().into_iter().filter(|r| unused(r)) {
             removed.insert(rel.part(dir_of(&part)));
@@ -1257,7 +1355,7 @@ impl Sources<'_> {
 }
 
 /// The target a relationship from a part in `dir` gives `part`.
-fn relative(dir: &str, part: &str) -> String {
+pub(super) fn relative(dir: &str, part: &str) -> String {
     let from: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
     let to: Vec<&str> = part.split('/').filter(|s| !s.is_empty()).collect();
     let common = from
@@ -1301,6 +1399,11 @@ impl Doc {
             children: Vec::new(),
         }
     }
+}
+
+/// Whether an anchor holds a picture alone.
+fn is_picture(xml: &str) -> bool {
+    !xml.contains("grpSp>") && xml.contains("nvPicPr>")
 }
 
 /// Whether the book holds all of a drawing, so that it can be written

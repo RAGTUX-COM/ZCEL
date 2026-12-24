@@ -1299,6 +1299,30 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/zcel/zcel_launcher_16_regular.svg"),
     ),
     (
+        "icons/zcel/zcel_picture_corrections_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_picture_corrections_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_picture_corrections_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_picture_corrections_32_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_picture_in_cell_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_picture_in_cell_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_picture_in_cell_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_picture_in_cell_32_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_picture_transparency_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_picture_transparency_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_picture_transparency_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_picture_transparency_32_regular.svg"),
+    ),
+    (
         "icons/zcel/zcel_pivot_blank_rows_16_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_pivot_blank_rows_16_regular.svg"),
     ),

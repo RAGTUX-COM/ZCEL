@@ -41,7 +41,7 @@ impl Workbook {
     }
 
     /// The size of a cell, or of the merged block it starts.
-    fn checkbox_room(&self, cell: CellRef) -> (f32, f32) {
+    pub(super) fn cell_room(&self, cell: CellRef) -> (f32, f32) {
         match self.state.merge_at(cell) {
             Some(merge) => (
                 self.state.col_span(merge.start.col, merge.end.col + 1),
@@ -71,7 +71,7 @@ impl Workbook {
         let point = metrics::PX_PER_POINT * self.state.zoom();
         Some(Look {
             place: CheckBox::new(
-                self.checkbox_room(cell),
+                self.cell_room(cell),
                 &style,
                 styling::font_px(&style),
                 point,
@@ -97,7 +97,7 @@ impl Workbook {
                 let Some(look) = self.checkbox_look(cell) else {
                     continue;
                 };
-                let (w, h) = self.checkbox_room(cell);
+                let (w, h) = self.cell_room(cell);
                 out.push(
                     div()
                         .absolute()

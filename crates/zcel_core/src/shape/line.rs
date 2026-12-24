@@ -303,7 +303,7 @@ mod tests {
             .iter()
             .filter_map(|m| match m {
                 Mark::Fill { path, .. } | Mark::Stroke { path, .. } => Some(points(path)),
-                Mark::Text { .. } => None,
+                Mark::Text { .. } | Mark::Layer { .. } => None,
             })
             .collect();
         (paths[0].last().unwrap().0, paths[1].clone())
