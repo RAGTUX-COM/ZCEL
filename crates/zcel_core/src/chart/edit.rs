@@ -353,22 +353,24 @@ impl Chart {
             }
             _ => return Err(ChartInputError::NotARange),
         };
-        let series = self.nth_series_mut(n).ok_or(ChartInputError::NoSeries)?;
-        let slot = match part {
-            SeriesPart::Name => &mut series.name,
-            SeriesPart::Categories => &mut series.categories,
-            SeriesPart::Values => &mut series.values,
-            SeriesPart::Sizes => &mut series.sizes,
-        };
-        // A changed formula keeps its place in the file.
-        let keep = slot.as_ref().and_then(|s| s.slot);
-        *slot = source.map(|mut s| {
-            if s.formula.is_some() {
-                s.slot = keep;
-            }
-            s
-        });
-        Ok(())
+        self.keeping_title(|chart| {
+            let series = chart.nth_series_mut(n).ok_or(ChartInputError::NoSeries)?;
+            let slot = match part {
+                SeriesPart::Name => &mut series.name,
+                SeriesPart::Categories => &mut series.categories,
+                SeriesPart::Values => &mut series.values,
+                SeriesPart::Sizes => &mut series.sizes,
+            };
+            // A changed formula keeps its place in the file.
+            let keep = slot.as_ref().and_then(|s| s.slot);
+            *slot = source.map(|mut s| {
+                if s.formula.is_some() {
+                    s.slot = keep;
+                }
+                s
+            });
+            Ok(())
+        })
     }
 
     /// Whether two charts have the same plots, series by series, in all
@@ -554,6 +556,10 @@ impl Chart {
     /// colour) and the look of the series before it, and reads the same
     /// categories; what it reads is left to set.
     pub fn add_series(&mut self) -> usize {
+        self.keeping_title(Self::put_series)
+    }
+
+    fn put_series(&mut self) -> usize {
         // In a monochromatic palette the others take new shades.
         if self.palette_counts_series() {
             self.forget_automatic_colors();
@@ -592,6 +598,10 @@ impl Chart {
     /// too, unless it is the last. The others keep their indexes, and so
     /// their colours, as in Excel. `false` if there is no such series.
     pub fn remove_series(&mut self, n: usize) -> bool {
+        self.keeping_title(|chart| chart.take_series(n))
+    }
+
+    fn take_series(&mut self, n: usize) -> bool {
         // Excel leaves the others their shades.
         if self.palette_counts_series() && n < self.all_series().count() {
             self.pin_automatic_colors();
@@ -1159,6 +1169,8 @@ impl Book {
             chart.legend = None;
             chart.settle_extended(form);
         }
+        // The name of the only series is the title by itself.
+        chart.title_itself();
         if let Some(from) = outer
             && let Some(cats) = chart.plots[0].series.first_mut()
             && let Some(cats) = cats.categories.as_mut()

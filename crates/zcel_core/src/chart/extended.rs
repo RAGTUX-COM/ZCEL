@@ -12,8 +12,8 @@ use std::collections::HashMap;
 
 use super::look::{self, Lettering, Stroke, Surface};
 use super::{
-    Align, AxisOptions, Chart, ChartData, LegendPos, Mark, Plot, PlotKind, Series, SeriesData,
-    axis_label, axis_scale, minor_steps, nice_step, steps, steps_up,
+    Align, AxisOptions, Chart, ChartData, LabelPos, LegendPos, Mark, Plot, PlotKind, Series,
+    SeriesData, TickMark, axis_label, axis_scale, minor_steps, nice_step, steps, steps_up,
 };
 use crate::format_general;
 
@@ -471,7 +471,11 @@ pub(super) fn binned(data: &SeriesData, options: &Bins, pareto: bool) -> Vec<Bin
         let names = data.levels.first().unwrap_or(&data.categories);
         let mut places: HashMap<String, usize> = HashMap::new();
         for (n, value) in data.values.iter().enumerate() {
-            let Some(value) = value else { continue };
+            // A gap has its name in the row like any other.
+            let value = &value.unwrap_or(0.);
+            if pareto && *value < 0. {
+                continue;
+            }
             let name = names.get(n).cloned().unwrap_or_default();
             match places.get(&name) {
                 Some(&at) => out[at].value += value,
@@ -938,8 +942,13 @@ fn upright(
             );
             let label = label_look(chart, spec, TEXT);
             if totals_join {
-                for n in 1..falls.len() {
-                    let (from, to) = (middle(n - 1), middle(n));
+                // Over the points without a value, which have no bar.
+                let there: Vec<usize> = (0..falls.len())
+                    .filter(|n| first.values[*n].is_some())
+                    .collect();
+                for ends in there.windows(2) {
+                    let (before, n) = (ends[0], ends[1]);
+                    let (from, to) = (middle(before), middle(n));
                     let side = if to > from { wide / 2. } else { -wide / 2. };
                     // To where a total ends, whatever it adds up to.
                     let end = if falls[n].2 == 2 {
@@ -948,17 +957,19 @@ fn upright(
                         falls[n].0
                     };
                     let line = Stroke::new(0xD9D9D9, 1.);
-                    let points = [(from + side, y(falls[n - 1].1)), (to - side, y(end))];
+                    let points = [(from + side, y(falls[before].1)), (to - side, y(end))];
                     rule(points, &line, marks);
                 }
             }
             for (n, (from, to, step)) in falls.iter().enumerate() {
+                let Some(value) = first.values[n] else {
+                    continue;
+                };
                 let (a, z) = (y(*from), y(*to));
                 let paint = body(chart, spec, Some(n as u32), tone(chart, *step, 3));
                 let x = middle(n);
                 let place = (x - wide / 2., a.min(z), wide, (a - z).abs());
                 look::paint_rect(place, &paint, ground, marks);
-                let value = first.values[n].unwrap_or(0.);
                 if let Some(said) = label_text(spec, first, &names[n], value) {
                     let at = if value < 0. {
                         a.max(z) + 8.
@@ -971,7 +982,12 @@ fn upright(
         }
         Columns::Bins(bins) => {
             let spec = &plot.series[0];
-            let label = label_look(chart, spec, TEXT);
+            let said_at = spec.labels().and_then(|l| l.position);
+            let inside = matches!(
+                said_at,
+                Some(LabelPos::InsideEnd | LabelPos::InsideBase | LabelPos::Center)
+            );
+            let label = label_look(chart, spec, if inside { ON_COLOR } else { TEXT });
             let color = series_tone(chart, kind, spec, 0);
             for (n, bin) in bins.iter().enumerate() {
                 let (x, z) = (middle(n), y(bin.value));
@@ -986,7 +1002,13 @@ fn upright(
                     rule([(edge, z.max(before)), (edge, base)], &line, marks);
                 }
                 if let Some(said) = label_text(spec, first, &bin.name, bin.value) {
-                    marks.push(centered(&label, x, z - 7.3, &said));
+                    let at = match said_at {
+                        Some(LabelPos::InsideEnd) => z + 8.,
+                        Some(LabelPos::InsideBase) => base - 8.,
+                        Some(LabelPos::Center) => (z + base) / 2.,
+                        _ => z - 7.3,
+                    };
+                    marks.push(centered(&label, x, at, &said));
                 }
             }
             if pareto {
@@ -1116,11 +1138,38 @@ fn upright(
         }
     }
     let pale = Stroke::new(0xD9D9D9, 1.);
+    // How far an axis' tick marks reach out of the plot, from and to.
+    let ticks = |axis: &AxisOptions| match axis.ticks {
+        None | Some(TickMark::None) => None,
+        Some(TickMark::Inside) => Some((-super::TICK, 0.)),
+        Some(TickMark::Outside) => Some((0., super::TICK)),
+        Some(TickMark::Cross) => Some((-super::TICK, super::TICK)),
+    };
     if !value.deleted {
-        rule([(l, top), (l, b)], &looks[1].line.unwrap_or(pale), marks);
+        let line = looks[1].line.unwrap_or(pale);
+        rule([(l, top), (l, b)], &line, marks);
+        if let Some((from, to)) = ticks(value) {
+            for v in steps(scale) {
+                rule([(l - from, y(v)), (l - to, y(v))], &line, marks);
+            }
+        }
     }
     if far {
-        rule([(r, top), (r, b)], &looks[2].line.unwrap_or(pale), marks);
+        let line = looks[2].line.unwrap_or(pale);
+        rule([(r, top), (r, b)], &line, marks);
+        if let Some((from, to)) = ticks(&percent) {
+            for v in steps(share) {
+                let at = up(share, v, percent.reversed);
+                rule([(r + from, at), (r + to, at)], &line, marks);
+            }
+        }
+    }
+    if let Some((from, to)) = ticks(category).filter(|_| !category.deleted) {
+        let line = looks[0].line.unwrap_or(pale);
+        for n in 0..=names.len() {
+            let x = l + band * n as f32;
+            rule([(x, b + from), (x, b + to)], &line, marks);
+        }
     }
     if let Some(title) = foot_title {
         let below = b + foot(rows) + FOOT_TITLE - 7.;
@@ -1192,7 +1241,10 @@ fn funnel(
         );
         let place = ((l + r - wide) / 2., middle - high / 2., wide, high);
         look::paint_rect(place, &paint, ground, marks);
-        if let Some(said) = label_text(spec, data, &names[n], *value) {
+        // What has no bar has no label.
+        if share > 0.
+            && let Some(said) = label_text(spec, data, &names[n], *value)
+        {
             marks.push(centered(&label, (l + r) / 2., middle, &said));
         }
     }
@@ -1217,7 +1269,9 @@ pub(super) struct Branch {
 
 /// The hierarchy `data` makes: names that follow one another alike are
 /// one, a blank goes on with the name above it, and a row whose deeper
-/// levels are blank ends there.
+/// levels are blank ends there. What is not above zero has a name and no
+/// room. A row without a value is taken for the heading of those after it
+/// that are in the same group, as Excel takes it.
 pub(super) fn tree(data: &SeriesData) -> Vec<Branch> {
     fn insert(into: &mut Vec<Branch>, path: &[String], value: f64) {
         let Some((name, rest)) = path.split_first() else {
@@ -1253,11 +1307,10 @@ pub(super) fn tree(data: &SeriesData) -> Vec<Branch> {
         &data.levels[..]
     };
     let mut out = Vec::new();
+    // The path of the last row that had no value.
+    let mut heading: Vec<String> = Vec::new();
     for (row, value) in data.values.iter().enumerate() {
-        // Excel leaves out what is not above zero.
-        let Some(value) = value.filter(|v| *v > 0. && v.is_finite()) else {
-            continue;
-        };
+        let size = value.filter(|v| *v > 0. && v.is_finite()).unwrap_or(0.);
         let mut path: Vec<String> = levels
             .iter()
             .map(|l| l.get(row).cloned().unwrap_or_default())
@@ -1265,7 +1318,22 @@ pub(super) fn tree(data: &SeriesData) -> Vec<Branch> {
         while path.len() > 1 && path.last().is_some_and(String::is_empty) {
             path.pop();
         }
-        insert(&mut out, &path, value);
+        let blank = path.iter().all(String::is_empty);
+        if value.is_none() {
+            // A row with nothing in it is none.
+            if blank {
+                continue;
+            }
+            heading.clone_from(&path);
+        } else if let Some(name) = heading.last() {
+            let group = heading.len() - 1;
+            if path.len() == heading.len() && path[..group] == heading[..group] {
+                path.insert(group, name.clone());
+            } else {
+                heading.clear();
+            }
+        }
+        insert(&mut out, &path, size);
     }
     number(&mut out, &mut 0);
     out
@@ -1286,9 +1354,10 @@ fn places(branches: &[Branch]) -> HashMap<u32, usize> {
     numbered.map(|(n, b)| (b.point, n)).collect()
 }
 
-/// The branches from the largest to the smallest.
+/// The branches from the largest to the smallest, but for those that take
+/// no room.
 fn by_size(branches: &[Branch]) -> Vec<&Branch> {
-    let mut out: Vec<&Branch> = branches.iter().collect();
+    let mut out: Vec<&Branch> = branches.iter().filter(|b| b.value > 0.).collect();
     out.sort_by(|a, b| b.value.total_cmp(&a.value));
     out
 }
@@ -1296,7 +1365,7 @@ fn by_size(branches: &[Branch]) -> Vec<&Branch> {
 /// The same as a sunburst has them, where of branches alike in size the
 /// last comes first.
 fn around(branches: &[Branch]) -> Vec<&Branch> {
-    let mut out: Vec<&Branch> = branches.iter().rev().collect();
+    let mut out: Vec<&Branch> = branches.iter().rev().filter(|b| b.value > 0.).collect();
     out.sort_by(|a, b| b.value.total_cmp(&a.value));
     out
 }
@@ -1766,7 +1835,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_goes_on_over_blanks_and_leaves_out_what_is_not_above_zero() {
+    fn a_tree_goes_on_over_blanks_and_gives_no_room_to_what_is_not_above_zero() {
         let level = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
         let data = SeriesData {
             levels: vec![
@@ -1775,20 +1844,39 @@ mod tests {
             ],
             ..numbers(&[40., 18., 5., 25., -3.])
         };
-        let tree = tree(&data);
-        let shape: Vec<(&str, f64, u32, usize)> = tree
-            .iter()
-            .map(|b| (b.name.as_str(), b.value, b.point, b.children.len()))
-            .collect();
+        let made = tree(&data);
+        let shape = |tree: &[Branch]| -> Vec<(String, f64, u32, usize)> {
+            tree.iter()
+                .map(|b| (b.name.clone(), b.value, b.point, b.children.len()))
+                .collect()
+        };
         assert_eq!(
-            shape,
+            shape(&made),
             [
-                ("Europe", 58., 0, 2),
-                ("Asia", 5., 3, 0),
-                ("Europe", 25., 4, 1)
+                ("Europe".to_owned(), 58., 0, 2),
+                ("Asia".to_owned(), 5., 3, 0),
+                ("Europe".to_owned(), 25., 4, 1),
+                // It is in the legend, without room of its own.
+                ("Asia".to_owned(), 0., 6, 1)
             ]
         );
-        assert_eq!(depth(&tree), 2);
+        assert_eq!(by_size(&made).len(), 3);
+        assert_eq!(depth(&made), 2);
+        // The rows after one without a value are in it, up to the next.
+        let mut data = SeriesData {
+            categories: level(&["n1", "n2", "n3", "n4", "n5"]),
+            ..numbers(&[10., 0., 5., 0., 7.])
+        };
+        data.values[1] = None;
+        data.values[3] = None;
+        assert_eq!(
+            shape(&tree(&data)),
+            [
+                ("n1".to_owned(), 10., 0, 0),
+                ("n2".to_owned(), 5., 1, 1),
+                ("n4".to_owned(), 7., 3, 1)
+            ]
+        );
         // Alike in size, a treemap has them in order and a sunburst not.
         let alike = |n: u32| Branch {
             value: 5.,

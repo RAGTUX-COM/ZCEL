@@ -171,11 +171,42 @@ fn title_text(source: &Source, data: &Data<'_>) -> String {
     }
 }
 
-fn title(source: &Source, data: &Data<'_>) -> String {
-    format!(
-        r#"<c:title>{}<c:overlay val="{}"/></c:title>"#,
-        title_text(source, data),
+/// The chart's title, if it shows one: one Excel gives a chart by itself
+/// says nothing, as Excel writes it, and shows its words, or the name of
+/// the only series.
+fn title(data: &Data<'_>) -> Option<String> {
+    let text = match &data.chart.title {
+        _ if data.chart.has_automatic_title() => String::new(),
+        Some(source) => title_text(source, data),
+        None => return None,
+    };
+    Some(format!(
+        r#"<c:title>{text}<c:overlay val="{}"/></c:title>"#,
         bool_val(data.chart.title_overlay)
+    ))
+}
+
+/// The look (`txPr`) a title that says nothing has where the text `rich`
+/// was written in it: that of its box and its first paragraph.
+fn title_look(rich: &str) -> String {
+    let kids = children(rich);
+    let of = |name: &str| {
+        kids.iter()
+            .find(|k| local(&k.name) == name)
+            .map(|k| k.xml.as_str())
+    };
+    let look = of("p")
+        .and_then(|p| {
+            children(p)
+                .into_iter()
+                .find(|k| local(&k.name) == "pPr")
+                .map(|k| k.xml)
+        })
+        .unwrap_or_default();
+    format!(
+        r#"<c:txPr>{}{}<a:p>{look}<a:endParaRPr lang="en-US"/></a:p></c:txPr>"#,
+        of("bodyPr").unwrap_or("<a:bodyPr/>"),
+        of("lstStyle").unwrap_or("<a:lstStyle/>"),
     )
 }
 
@@ -868,11 +899,7 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
         chart,
     };
     let plot_area = plot_area(chart, &data, None, None, &Carried::default())?;
-    let title = chart
-        .title
-        .as_ref()
-        .map(|t| title(t, &data))
-        .unwrap_or_default();
+    let title = title(&data).unwrap_or_default();
     let legend = chart.legend.map(legend).unwrap_or_default();
     Some(format!(
         concat!(
@@ -1538,6 +1565,21 @@ fn restructure(
 
     if title_changed {
         match (&chart.title, find(&kids, "title")) {
+            (_, Some(i)) if chart.has_automatic_title() => {
+                let mut parts = children(&kids[i].xml);
+                if let Some(tx) = find(&parts, "tx") {
+                    let typed = children(&parts.remove(tx).xml)
+                        .into_iter()
+                        .find(|k| local(&k.name) == "rich");
+                    if let (Some(rich), None) = (typed, find(&parts, "txPr")) {
+                        let look = declared(&title_look(&rich.xml), &decls);
+                        // Before what may follow it.
+                        let at = find(&parts, "extLst").unwrap_or(parts.len());
+                        parts.insert(at, child("c:txPr", look));
+                    }
+                    kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
+                }
+            }
             (None, Some(i)) => {
                 kids.remove(i);
             }
@@ -1565,11 +1607,12 @@ fn restructure(
                 }
                 kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
             }
-            (Some(source), None) => {
-                let title = declared(&title(source, data), &decls);
-                kids.insert(0, child("c:title", with_look(title)));
+            (_, None) => {
+                if let Some(title) = title(data) {
+                    let title = declared(&title, &decls);
+                    kids.insert(0, child("c:title", with_look(title)));
+                }
             }
-            (None, None) => {}
         }
     }
     if let Some(i) = find(&kids, "title") {

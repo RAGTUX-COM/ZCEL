@@ -890,13 +890,7 @@ impl Book {
                         );
                         let (values, format) = series.values.as_ref().map_or_else(
                             || (Vec::new(), None),
-                            |s| match &plot.kind {
-                                // The newer kinds take numbers alone.
-                                PlotKind::Extended(_) => {
-                                    self.chart_source(sheet, s, chart.visible_only)
-                                }
-                                _ => self.chart_values(sheet, s, chart.visible_only),
-                            },
+                            |s| self.chart_values(sheet, s, chart.visible_only),
                         );
                         if value_format.is_none() {
                             value_format = format.clone();
@@ -1267,7 +1261,6 @@ pub fn layout(
         extended::layout(chart, data, (w, h), measure, &mut marks);
         return thin::thinned(marks);
     }
-    let series_count: usize = data.plots.iter().map(Vec::len).sum();
     // A small chart has its margins in proportion.
     let shrink = (w.min(h) / 200.).min(1.);
     let mut area = (
@@ -1279,7 +1272,8 @@ pub fn layout(
 
     // The title: the chart's own, or the only series' name.
     let title = data.title.clone().or_else(|| {
-        (!chart.auto_title_deleted && series_count == 1)
+        chart
+            .named_by_series()
             .then(|| data.plots.iter().flatten().next().map(|s| s.name.clone()))
             .flatten()
     });

@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use zcel_core::chart::{
     AxisOptions, Bins, BoxOptions, Chart, DataLabels, Datum, Extended, LabelPos, LegendPos,
-    ParentLabels, Plot, PlotKind, Series, Source,
+    ParentLabels, Plot, PlotKind, Series, Source, TickMark,
 };
 use zcel_core::{Book, SheetId};
 
@@ -227,6 +227,14 @@ pub(crate) fn read(xml: &str, accents: [u32; 6], names: &Names) -> Option<Chart>
             major_unit: bound("majorUnit"),
             gridlines: node.child("majorGridlines").is_some(),
             minor_gridlines: node.child("minorGridlines").is_some(),
+            ticks: node
+                .child("majorTickMarks")
+                .and_then(|t| match t.attr("type") {
+                    Some("in") => Some(TickMark::Inside),
+                    Some("cross") => Some(TickMark::Cross),
+                    Some("none") => None,
+                    _ => Some(TickMark::Outside),
+                }),
             format: own_format(node),
             gap: gap(node),
             ..AxisOptions::default()
@@ -376,7 +384,7 @@ fn said(chart: &Chart) -> Chart {
         &mut out.secondary_category_axis,
     ] {
         bare(&mut axis.title);
-        axis.ticks = None;
+        axis.ticks = axis.ticks.filter(|t| *t != TickMark::None);
     }
     if let Some(PlotKind::Extended(kind)) = chart.plots.first().map(|p| &p.kind) {
         if !kind.has_category_axis() {
@@ -793,11 +801,23 @@ fn axis(
         ticks if ticks.is_empty() => "<cx:tickLabels/>".to_owned(),
         ticks => ticks,
     };
+    let marks = match (options.ticks, was) {
+        (now, Some((_, old))) if now == old.ticks => kept.all(&["majorTickMarks"]),
+        (None | Some(TickMark::None), _) => String::new(),
+        (Some(ticks), _) => format!(
+            r#"<cx:majorTickMarks type="{}"/>"#,
+            match ticks {
+                TickMark::Inside => "in",
+                TickMark::Cross => "cross",
+                _ => "out",
+            }
+        ),
+    };
     format!(
         r#"<cx:axis id="{id}"{hidden}>{scale}{named}{units}{}{}{}{ticks}{format}{}</cx:axis>"#,
         lines(options.gridlines, "majorGridlines"),
         lines(options.minor_gridlines, "minorGridlines"),
-        kept.all(&["majorTickMarks"]) + &kept.all(&["minorTickMarks"]),
+        marks + &kept.all(&["minorTickMarks"]),
         kept.all(&["spPr"]) + &kept.all(&["txPr"]) + &kept.all(&["extLst"]),
     )
 }

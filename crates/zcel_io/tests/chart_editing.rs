@@ -535,3 +535,27 @@ fn series_colours_and_axes_edited_in_place_and_saved_again_unchanged() {
     let read = zcel_io::load(&new).unwrap().book;
     assert_eq!(bare(&charts(&read, sheet)[0]), edited);
 }
+
+/// The title Excel gives a chart by itself is written as Excel writes it,
+/// without words, and is one still when it is read.
+#[test]
+fn an_automatic_title_stays_automatic() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("titled.xlsx");
+    for kind in [ChartType::Column, ChartType::Pie] {
+        let mut book = sales();
+        let sheet = book.first_sheet();
+        let made = add_chart(&mut book, kind);
+        assert!(made.has_automatic_title());
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let xml = text(&path, "xl/charts/chart1.xml");
+        let title = xml.split_once("<c:title>").unwrap().1;
+        let title = title.split_once("</c:title>").unwrap().0;
+        assert!(!title.contains("<c:tx>"), "{title}");
+        assert!(xml.contains(r#"<c:autoTitleDeleted val="0"/>"#));
+        let again = zcel_io::load(&path).unwrap().book;
+        let read = &charts(&again, again.first_sheet())[0];
+        assert!(read.has_automatic_title());
+        assert_eq!(read.title, made.title);
+    }
+}

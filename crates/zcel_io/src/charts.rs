@@ -339,17 +339,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         .child("title")
         .is_some_and(|t| t.flag("overlay") == Some(true));
     let mut chart = Chart {
-        title: title.and_then(|t| {
-            let says = t.formula.is_some() || !t.cached.is_empty();
-            // One that says nothing shows the only series' name, or
-            // Excel's words where there are several.
-            let mut series = plots.iter().flat_map(|p| &p.series);
-            let several = series.next().is_none_or(|s| s.name.is_none()) || series.next().is_some();
-            match says {
-                true => Some(t),
-                false => several.then(|| Source::text("Chart Title")),
-            }
-        }),
+        title: None,
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
         title_overlay,
         plots,
@@ -373,6 +363,15 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         }),
         painted: Default::default(),
     };
+    // One that says nothing shows the only series' name, or Excel's words
+    // where there are several.
+    chart.title = title.and_then(|t| {
+        let says = t.formula.is_some() || !t.cached.is_empty();
+        match says {
+            true => Some(t),
+            false => (!chart.takes_series_name()).then(|| Source::text("Chart Title")),
+        }
+    });
     let look = crate::chart_look::read(space, &chart, axis_nodes);
     chart.painted = zcel_core::chart::look::Painted::new(look);
     // The formulas nothing above took: they are kept to follow the cells.

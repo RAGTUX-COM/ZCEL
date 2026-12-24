@@ -278,6 +278,17 @@ impl ChartDialog {
                 chart.set_point_color(n, point, color);
             }
         }
+        // An automatic title follows the kind and the number of series,
+        // while nothing was typed in its place.
+        let (was, now) = (self.chart.title_input(), chart.title_input());
+        if was != now {
+            if self.current == 0 && self.buffer.text() == was {
+                self.buffer = TextBuffer::new(now.clone());
+            }
+            if self.fields[0].1 == was {
+                self.fields[0].1 = now;
+            }
+        }
         self.chart = chart;
     }
 
@@ -567,6 +578,9 @@ impl ChartDialog {
         let mut chart = self.chart.clone();
         for (field, text) in &self.fields {
             match *field {
+                // One not typed into stays as it was: read from a cell
+                // it keeps its cache, and an automatic one stays so.
+                Field::Title if self.chart.title_input() == *text => {}
                 Field::Title => chart.set_title(text),
                 Field::Axis(axis, f) => {
                     if !self.shows(*field) || self.chart.axis_input(axis, f) == *text {
@@ -622,12 +636,6 @@ impl ChartDialog {
                     n + 1
                 ));
             }
-        }
-        // The title was not typed into: keep it as it was (a title read
-        // from a cell keeps its cache, an automatic one stays so).
-        if self.fields[0].1 == self.chart.title_input() {
-            chart.title = self.chart.title.clone();
-            chart.auto_title_deleted = self.chart.auto_title_deleted;
         }
         Ok(chart)
     }
