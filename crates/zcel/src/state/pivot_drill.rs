@@ -113,8 +113,7 @@ impl GridState {
 
     /// Whether the active cell is a value of a pivot table.
     pub fn at_pivot_value(&self) -> bool {
-        self.book
-            .pivot_at(self.sheet, self.active)
+        self.active_pivot()
             .is_some_and(|i| self.book.pivot_tables()[i].is_value_cell(self.active))
     }
 

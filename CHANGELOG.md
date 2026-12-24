@@ -434,6 +434,34 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A PivotTable in the tabular form shows its style as Excel does: the
+  labels of outer fields are set apart down their column, and a subtotal
+  is filled from its own label.
+- While sheets are grouped, no PivotTable command runs and the PivotTable
+  tabs go away, as in Excel.
+- On a protected sheet that lets PivotTables be used, one is arranged and
+  styled but not refreshed or cleared, as in Excel; Refresh All leaves
+  those of protected sheets as they are. A change that protection refuses
+  no longer resizes columns.
+- Redoing a PivotTable made on or moved to a new worksheet brings its
+  cells back; the sheet came back empty.
+- A workbook with a PivotTable opens in Excel again after its data gains
+  a number, a blank or text in a column of another kind, or loses a value
+  of a column of numbers, and one made in zcel with whole numbers or
+  dates on its rows or columns opens: Excel refused such files or closed.
+- A PivotTable field whose heading has a line break keeps its name in the
+  file, and one Excel saved is matched with its column.
+- Numbers grouped in ranges end as Excel's do where the end falls on a
+  range's start: 2 to 12 by 5 is 2-6 and 7-12, not a third range.
+- A PivotTable whose data had a heading renamed or gained a column is
+  refreshed as in Excel: the field whose heading went comes off the
+  table and the new column is a new field, where zcel refused. Headings
+  used twice are numbered ("Amount2"), and the totals row of a table is
+  no longer read as a record.
+- A PivotTable's "Difference From" and the like go on comparing with the
+  item chosen after the field is sorted or its items are moved, and
+  become plain values when that item goes with other data, as in Excel.
+- A PivotTable no longer grows or moves over the blank cells of a table.
 - Any workbook can be saved as an Excel Macro-Enabled Workbook or
   Template (`.xlsm`, `.xltm`), as in Excel. One without macros was
   refused.

@@ -1219,8 +1219,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and calculated items, in the classic layout too (without dragging
   fields in the grid); the tables of 322 files Excel for Windows made
   are compared cell for cell. A table of an external source is shown and
-  kept but refused a refresh. A heading used twice in the data is
-  kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
+  kept but refused a refresh. Two tables reading one cache whose
+  data's headings change have a cache each when next refreshed, where
+  Excel keeps them on one. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
   Group (Alt+Shift+Right) groups the items whose labels are selected,
   as Excel's Group Selection does, but zcel selects one range at a time,
@@ -1271,14 +1272,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   zcel still heads each grand total "Total Sum of ...", which was not
   checked against Excel.
 - PivotTable styles: the 84 built-in ones look as in Excel on the table's
-  labels, values and totals (148 looks of one table were compared; tables
-  in the outline and tabular forms, with several row fields' own
-  subtotals or blank rows were not). What a style says of the filters
+  labels, values and totals (148 looks of one table were compared, and
+  12 styles in the compact, outline and tabular forms with two and three
+  row fields; tables with blank rows were not). A tabular table without
+  subtotals, as read from a file, lacks some styles' line between two
+  groups until it is refreshed. What a style says of the filters
   above the table (lines around them in some styles) is not drawn.
   PivotTable Options has no merged
   labels, indent, places of the filters, texts for errors and empty
   cells, printing, retained items or alt text; a file's own settings of
   these are kept.
+- A PivotTable takes a number and text that looks the same (12 and "12")
+  for one item, where Excel has two, and in a column that mixes dates
+  with other values its date labels show as numbers.
 
 ## Printing and PDF
 
