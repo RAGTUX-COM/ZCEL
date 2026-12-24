@@ -6133,6 +6133,40 @@ fn write_files_for_excel() {
     let changed = out.join("chart-elements-changed.xlsx");
     zcel_io::save_as(&book, s, &changed, Some(&source)).unwrap();
 
+    // Each chart recommended for some cells; and charts with logarithmic
+    // axes, axes crossing elsewhere and blanks drawn in each way.
+    let mut book = styled_data("Data");
+    let s = book.first_sheet();
+    let cells = [CellRange::new(at("A1"), at("D5"))];
+    for (n, made) in book.recommended_charts(s, &cells).into_iter().enumerate() {
+        let chart = zcel_io::chart_in_its_style(&made.chart, &book, s);
+        let kind = DrawingKind::Chart(Arc::new(chart));
+        book.add_drawing(s, anchor(20 + 16 * n as u32), kind, None)
+            .unwrap();
+    }
+    zcel_io::save(&book, s, &out.join("charts-recommended.xlsx")).unwrap();
+    let mut book = styled_data("Data");
+    for (n, form) in [ChartType::Column, ChartType::Line, ChartType::Scatter]
+        .into_iter()
+        .enumerate()
+    {
+        use zcel_core::chart::{AxisField, AxisPart, Blanks};
+        let mut chart = book.chart_from_range(s, cells[0], form).unwrap();
+        for (axis, field, input) in [
+            (AxisPart::Value, AxisField::LogBase, ["10", "2", ""][n]),
+            (AxisPart::Value, AxisField::Crossed, ["100", "max", "5"][n]),
+            (AxisPart::Category, AxisField::Crossed, ["2", "max", ""][n]),
+        ] {
+            chart.set_axis_input(axis, field, input).unwrap();
+        }
+        chart.blanks = [Blanks::Gap, Blanks::Zero, Blanks::Joined][n];
+        let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+        let kind = DrawingKind::Chart(Arc::new(chart));
+        book.add_drawing(s, anchor(20 + 16 * n as u32), kind, None)
+            .unwrap();
+    }
+    zcel_io::save(&book, s, &out.join("chart-axes.xlsx")).unwrap();
+
     // A chart sheet made in zcel, a copy of it with a red tab in front of
     // it, printing portrait; and Excel's chart sheets with the first's
     // chart made a line chart, the second one's copied.

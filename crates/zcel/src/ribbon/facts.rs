@@ -215,6 +215,8 @@ pub struct ChartFacts {
     pub secondary: bool,
     /// What each of Quick Layout's layouts for its kind shows.
     pub layouts: Vec<SharedString>,
+    /// It is of a kind Excel 2016 brought.
+    pub newer: bool,
 }
 
 impl ChartFacts {
@@ -230,6 +232,10 @@ impl ChartFacts {
                 )
             }),
             secondary: chart.has_secondary_axis(),
+            newer: chart
+                .plots
+                .iter()
+                .any(|p| matches!(p.kind, PlotKind::Extended(_))),
             layouts: (1..=chart.layout_count())
                 .map(|n| chart.layout_shows(n).join(", ").into())
                 .collect(),
@@ -1140,12 +1146,16 @@ pub fn chart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Chart))
 }
 
-/// A command on the selected chart that zcel has none of for the kinds
-/// Excel 2016 brought: Quick Layout, whose layouts there are none of, and
-/// Switch Row/Column, which Excel greys for them too.
-pub fn chart_of_before_2016(f: &Facts) -> ControlState {
+/// Quick Layout, for the kinds that have layouts.
+pub fn chart_with_layouts(f: &Facts) -> ControlState {
     let laid_out = f.chart.as_ref().is_none_or(|c| !c.layouts.is_empty());
     ControlState::enabled(chart(f).enabled && laid_out)
+}
+
+/// Switch Row/Column, which Excel greys for the kinds it brought in 2016.
+pub fn chart_of_before_2016(f: &Facts) -> ControlState {
+    let newer = f.chart.as_ref().is_some_and(|c| c.newer);
+    ControlState::enabled(chart(f).enabled && !newer)
 }
 
 /// A command on the sparkline group of the selection.
@@ -1319,12 +1329,12 @@ mod tests {
             "chart_design.data.switch_row_column",
         ];
         assert!(older.iter().all(|id| shown(id, &facts).enabled));
-        // The kinds of 2016 have neither.
+        // The kinds of 2016 have layouts alone.
         state
             .insert_chart(zcel_core::chart::ChartForm::Funnel)
             .unwrap();
         let facts = Facts::read(&state);
-        assert!(older.iter().all(|id| !shown(id, &facts).enabled));
+        assert_eq!(older.map(|id| shown(id, &facts).enabled), [true, false]);
         assert!(shown("chart_design.type.change_chart_type", &facts).enabled);
 
         state.select_drawing(None);

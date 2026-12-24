@@ -33,17 +33,9 @@ $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $true
 $wb = $xl.Workbooks.Add()
 $hwnd = $xl.Hwnd
-<<<<<<< HEAD
 Add-Type -Namespace Zr -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
 $xpid = 0; [void][Zr.U]::GetWindowThreadProcessId([IntPtr]$hwnd, [ref]$xpid)
 $proc = Get-Process -Id $xpid
-=======
-# Excel keeps the size its window had last: put back at the end.
-$was = @($xl.WindowState)
-$xl.WindowState = -4143
-$was += $xl.Left, $xl.Top, $xl.Width, $xl.Height
-$proc = (Get-Process | Where-Object { $_.MainWindowHandle -eq $hwnd }) | Select-Object -First 1
->>>>>>> 04g/drawings-2
 "excel pid=" + $proc.Id | Out-File "$Out\pid.txt"
 $was = @($xl.WindowState, $xl.Left, $xl.Top, $xl.Width, $xl.Height)
 try {
@@ -128,12 +120,7 @@ try {
     $w.Close()
   }
 } finally {
-<<<<<<< HEAD
   try { $xl.WindowState = -4143; $xl.Left = $was[1]; $xl.Top = $was[2]; $xl.Width = $was[3]; $xl.Height = $was[4]; $xl.WindowState = $was[0] } catch {}
-=======
-  $xl.Left = $was[1]; $xl.Top = $was[2]; $xl.Width = $was[3]; $xl.Height = $was[4]
-  $xl.WindowState = $was[0]
->>>>>>> 04g/drawings-2
   $wb.Saved = $true
   $xl.DisplayAlerts = $false
   try { $xl.Quit() } catch {}

@@ -41,7 +41,7 @@ pub const CHART_DESIGN: Tab = Tab {
                     fluent("layout_row_two"),
                     |f| ra::layout_menu(f.chart.as_ref()),
                 )
-                .with(st::chart_of_before_2016)
+                .with(st::chart_with_layouts)
                 .says("Arrange the chart's titles, legend, labels and axes at once."),
             ],
             launcher: None,

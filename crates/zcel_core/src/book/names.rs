@@ -154,8 +154,7 @@ impl Book {
             return Err(NameError::NoSuchSheet);
         }
         let src = formula.strip_prefix('=').unwrap_or(formula);
-        let expr =
-            formula::parse_with(src, &|n| self.worksheet_by_name(n)).map_err(NameError::Formula)?;
+        let expr = self.parse_entry(src).map_err(NameError::Formula)?;
         let defined = DefinedName {
             name: name.to_owned(),
             scope,
