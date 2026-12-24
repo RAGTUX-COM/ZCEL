@@ -20,8 +20,8 @@
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
 use zcel_core::chart::{
-    AxisOptions, Chart, ChartForm, ChartType, DataTable, Grouping, LegendPos, Plot, PlotKind,
-    Series, Source, TickMark,
+    AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, Grouping, LabelSide,
+    LegendPos, Plot, PlotKind, Series, Source, TickMark,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
@@ -540,7 +540,8 @@ fn axis_title(source: &Source, turned: bool, data: &Data<'_>) -> String {
 
 fn axis_common(id: u32, opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
     let mut out = format!(
-        r#"<c:axId val="{id}"/><c:scaling><c:orientation val="{}"/>"#,
+        r#"<c:axId val="{id}"/><c:scaling>{}<c:orientation val="{}"/>"#,
+        log_base(opts),
         if opts.reversed { "maxMin" } else { "minMax" }
     );
     if let Some(max) = opts.max {
@@ -569,6 +570,31 @@ fn axis_common(id: u32, opts: &AxisOptions, side: Side, data: &Data<'_>) -> Stri
     out
 }
 
+/// The base of a logarithmic axis, in its scaling.
+fn log_base(opts: &AxisOptions) -> String {
+    opts.log
+        .map(|base| format!(r#"<c:logBase val="{}"/>"#, num(base)))
+        .unwrap_or_default()
+}
+
+/// Where an axis crosses the other of its pair.
+fn crosses(at: Crossing) -> String {
+    match at {
+        Crossing::Auto => r#"<c:crosses val="autoZero"/>"#.to_owned(),
+        Crossing::Min => r#"<c:crosses val="min"/>"#.to_owned(),
+        Crossing::Max => r#"<c:crosses val="max"/>"#.to_owned(),
+        Crossing::At(v) => format!(r#"<c:crossesAt val="{}"/>"#, num(v)),
+    }
+}
+
+fn blanks(blanks: Blanks) -> &'static str {
+    match blanks {
+        Blanks::Gap => "gap",
+        Blanks::Zero => "zero",
+        Blanks::Joined => "span",
+    }
+}
+
 fn tick_mark(ticks: TickMark) -> &'static str {
     match ticks {
         TickMark::None => "none",
@@ -580,8 +606,15 @@ fn tick_mark(ticks: TickMark) -> &'static str {
 
 fn ticks(opts: &AxisOptions, cross: u32) -> String {
     let marks = tick_mark(opts.ticks.unwrap_or(TickMark::None));
+    let labels = match opts.labels {
+        LabelSide::Near => "nextTo",
+        LabelSide::Low => "low",
+        LabelSide::High => "high",
+        LabelSide::None => "none",
+    };
+    let crosses = crosses(opts.crosses);
     format!(
-        r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{cross}"/><c:crosses val="autoZero"/>"#
+        r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="none"/><c:tickLblPos val="{labels}"/><c:crossAx val="{cross}"/>{crosses}"#
     )
 }
 
@@ -919,17 +952,7 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
         date1904 = bool_val(book.date_system() == DateSystem::From1904),
         deleted = bool_val(chart.auto_title_deleted),
         visible = bool_val(chart.visible_only),
-        // Excel's new area, surface and stacked line charts take blank cells as
-        // zero, its others leave gaps.
-        blanks = if chart.plots.iter().all(|p| match p.kind {
-            PlotKind::Area { .. } | PlotKind::Surface { .. } => true,
-            PlotKind::Line { grouping, .. } => grouping != Grouping::Standard,
-            _ => false,
-        }) {
-            "zero"
-        } else {
-            "gap"
-        },
+        blanks = blanks(chart.blanks),
         title = title,
         view = if is_surface(chart) {
             FROM_ABOVE.map(|(_, xml)| xml).concat()
@@ -1214,7 +1237,7 @@ fn secondary_axes(
         })
         .unwrap_or_else(|| {
             // As Excel makes one, with what the chart says of it.
-            let mut scaling = r#"<c:orientation val="minMax"/>"#.to_owned();
+            let mut scaling = log_base(opts) + r#"<c:orientation val="minMax"/>"#;
             if let Some(max) = opts.max {
                 scaling += &format!(r#"<c:max val="{}"/>"#, num(max));
             }

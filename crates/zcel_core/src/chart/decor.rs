@@ -24,14 +24,35 @@ pub(super) struct Frame {
     pub b: f32,
     /// Each value axis, primary then secondary: where it starts and ends,
     /// and whether it runs the other way.
+    /// A logarithmic axis is in powers of its base.
     pub values: [(f64, f64, bool); 2],
+    pub logs: [Option<f64>; 2],
     /// A scatter chart's x axis: where it starts and ends.
     pub x_scale: Option<(f64, f64)>,
+    pub x_log: Option<f64>,
     pub count: usize,
     pub category_reversed: bool,
     /// The first and last categories are on the edges of the plot, as an
     /// area chart's are, not half a category in.
     pub edges: bool,
+}
+
+/// `v` on an axis' own scale: the power of `log` it is.
+fn powers(v: f64, log: Option<f64>) -> f64 {
+    match log {
+        Some(_) if v <= 0. => f64::MIN,
+        Some(base) => v.log(base),
+        None => v,
+    }
+}
+
+/// `v` held to an axis from `v0` to `v1` on its own scale.
+fn held(v: f64, (v0, v1): (f64, f64), log: Option<f64>) -> f64 {
+    let (least, most) = (v0.min(v1), v0.max(v1));
+    match log {
+        Some(base) => v.clamp(base.powf(least), base.powf(most)),
+        None => v.clamp(least, most),
+    }
 }
 
 impl Frame {
@@ -68,6 +89,11 @@ impl Frame {
 
     /// Where `v` falls along value axis `group`.
     pub fn value_at(&self, group: usize, v: f64) -> f32 {
+        self.scaled_at(group, powers(v, self.logs[group]))
+    }
+
+    /// [`Self::value_at`], of a place on the axis' own scale.
+    pub fn scaled_at(&self, group: usize, v: f64) -> f32 {
         let (v0, v1, reversed) = self.values[group];
         let mut share = ((v - v0) / (v1 - v0)) as f32;
         if reversed {
@@ -83,11 +109,12 @@ impl Frame {
     /// `v` held to value axis `group`.
     pub fn clamp(&self, group: usize, v: f64) -> f64 {
         let (v0, v1, _) = self.values[group];
-        v.clamp(v0.min(v1), v0.max(v1))
+        held(v, (v0, v1), self.logs[group])
     }
 
     fn in_range(&self, group: usize, v: f64) -> bool {
         let (v0, v1, _) = self.values[group];
+        let v = powers(v, self.logs[group]);
         let slack = (v1 - v0).abs() * 1e-9;
         v >= v0.min(v1) - slack && v <= v0.max(v1) + slack
     }
@@ -120,12 +147,23 @@ impl Frame {
 
     /// Where `x` falls along a scatter chart's x axis.
     pub fn x_at(&self, x: f64) -> f32 {
+        self.x_scaled_at(powers(x, self.x_log))
+    }
+
+    /// `x` held to the x axis.
+    fn x_clamp(&self, x: f64) -> f64 {
+        held(x, self.x_scale.unwrap_or((0., 1.)), self.x_log)
+    }
+
+    /// [`Self::x_at`], of a place on the axis' own scale.
+    pub fn x_scaled_at(&self, x: f64) -> f32 {
         let (x0, x1) = self.x_scale.unwrap_or((0., 1.));
         self.l + ((x - x0) / (x1 - x0)) as f32 * (self.r - self.l)
     }
 
     fn x_in_range(&self, x: f64) -> bool {
         self.x_scale.is_none_or(|(x0, x1)| {
+            let x = powers(x, self.x_log);
             let slack = (x1 - x0).abs() * 1e-9;
             x >= x0 - slack && x <= x1 + slack
         })
@@ -386,8 +424,7 @@ pub(super) fn draw_error_bars(
             let sideways = e.along_x || frame.horizontal;
             let at = |v: f64| -> f32 {
                 if e.along_x {
-                    let (x0, x1) = frame.x_scale.unwrap_or((0., 1.));
-                    frame.x_at(v.clamp(x0.min(x1), x0.max(x1)))
+                    frame.x_at(frame.x_clamp(v))
                 } else {
                     frame.value_at(group, frame.clamp(group, v))
                 }
@@ -416,10 +453,11 @@ pub(super) fn draw_error_bars(
     }
 }
 
-/// A plot's drop lines, high-low lines, up/down bars and series lines.
+/// A plot's drop lines, high-low lines, up/down bars and series lines, on
+/// value axis `group`, which the category axis crosses at `base`.
 pub(super) fn draw_plot_lines(
     frame: &Frame,
-    group: usize,
+    (group, base): (usize, f32),
     chart: &Chart,
     plot: &Plot,
     spans: &[Vec<Span>],
@@ -439,8 +477,8 @@ pub(super) fn draw_plot_lines(
             continue;
         }
         if drop {
-            // To the axis, which is where the values cross zero.
-            look::stroke(&[(x, at(high)), (x, at(0.))], &look.drop, ground, marks);
+            // To the axis.
+            look::stroke(&[(x, at(high)), (x, base)], &look.drop, ground, marks);
         }
         if line_like && lines.high_low && high > low {
             look::stroke(

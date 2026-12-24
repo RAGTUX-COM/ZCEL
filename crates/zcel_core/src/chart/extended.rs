@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use super::look::{self, Lettering, Stroke, Surface};
 use super::{
     Align, AxisOptions, Chart, ChartData, LabelPos, LegendPos, Mark, Plot, PlotKind, Series,
-    SeriesData, TickMark, axis_label, axis_scale, minor_steps, nice_step, steps, steps_up,
+    SeriesData, TickMark, axis_label, axis_scale, minor_steps, nice_step, steps, steps_up, thin,
 };
 use crate::format_general;
 
@@ -1628,13 +1628,20 @@ fn sunburst(
         at += (branch.value / whole) as f32;
     }
     let mut labels = Vec::new();
+    let mut last = vec![None; depth(tree)];
     while let Some((branch, level, from, paint)) = queue.pop() {
+        let to = from + (branch.value / whole) as f32;
+        let (inner, outer) = (thick * (level + 1) as f32, thick * (level + 2) as f32);
+        // Those too thin to tell apart are drawn as one, with all in them.
+        let ends = (f64::from(from), f64::from(to));
+        let Some((from, to)) = thin::slice(&mut last[level], ends, outer) else {
+            continue;
+        };
+        let (from, to) = (from as f32, to as f32);
         let paint = match spec.point_fills.iter().any(|(i, _)| *i == branch.point) {
             true => body(chart, spec, Some(branch.point), 0),
             false => paint,
         };
-        let to = from + (branch.value / whole) as f32;
-        let (inner, outer) = (thick * (level + 1) as f32, thick * (level + 2) as f32);
         let rings = (inner + PARTED_RING / 2., outer - PARTED_RING / 2.);
         let fill = paint.fill.color(ground);
         if let Some(fill) = fill {

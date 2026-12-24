@@ -13,8 +13,8 @@ use gpui::{
     actions, div, prelude::*, px, rgb,
 };
 use zcel_core::chart::{
-    AxisField, AxisPart, Chart, ChartChoice, ChartForm, ChartType, LegendPos, Series, SeriesPart,
-    Source, palette,
+    AxisField, AxisPart, Blanks, Chart, ChartChoice, ChartForm, ChartType, LegendPos, PlotKind,
+    Series, SeriesPart, Source, palette,
 };
 use zcel_core::{CellRange, DrawingId, SheetId, TextBuffer};
 
@@ -47,21 +47,25 @@ const STANDARD_COLORS: [u32; 10] = [
 const LINE_WIDTHS: [f32; 5] = [0.75, 1.5, 2.25, 3., 4.5];
 
 /// The axis fields in the order the dialog has them.
-const AXIS_FIELDS: [(AxisPart, AxisField); 17] = [
+const AXIS_FIELDS: [(AxisPart, AxisField); 21] = [
     (AxisPart::Category, AxisField::Title),
     (AxisPart::Category, AxisField::Min),
     (AxisPart::Category, AxisField::Max),
     (AxisPart::Category, AxisField::MajorUnit),
     (AxisPart::Category, AxisField::Format),
+    (AxisPart::Category, AxisField::LogBase),
     (AxisPart::Value, AxisField::Title),
     (AxisPart::Value, AxisField::Min),
     (AxisPart::Value, AxisField::Max),
     (AxisPart::Value, AxisField::MajorUnit),
+    (AxisPart::Value, AxisField::LogBase),
+    (AxisPart::Value, AxisField::Crossed),
     (AxisPart::Value, AxisField::Format),
     (AxisPart::SecondaryValue, AxisField::Title),
     (AxisPart::SecondaryValue, AxisField::Min),
     (AxisPart::SecondaryValue, AxisField::Max),
     (AxisPart::SecondaryValue, AxisField::MajorUnit),
+    (AxisPart::SecondaryValue, AxisField::LogBase),
     (AxisPart::SecondaryValue, AxisField::Format),
     (AxisPart::SecondaryCategory, AxisField::Title),
     (AxisPart::SecondaryCategory, AxisField::Format),
@@ -126,6 +130,8 @@ pub(super) struct ChartDialog {
     kind_look: Option<Chart>,
     legend: Option<LegendPos>,
     gridlines: bool,
+    /// What blank cells are picked to be, if anything was.
+    blanks: Option<Blanks>,
     /// The palette picked (Change Colors), if one was.
     palette: Option<u32>,
     looks: Vec<(u32, Look)>,
@@ -230,6 +236,7 @@ impl ChartDialog {
             base: chart.clone(),
             kind: None,
             kind_look: None,
+            blanks: None,
             palette: None,
             looks: Vec::new(),
             point_looks: Vec::new(),
@@ -259,6 +266,7 @@ impl ChartDialog {
         }
         chart.legend = self.legend;
         chart.value_axis.gridlines = self.gridlines;
+        chart.blanks = self.blanks.unwrap_or(chart.blanks);
         for (index, look) in &self.looks {
             let Some(n) = position(&chart, *index) else {
                 continue;
@@ -303,6 +311,22 @@ impl ChartDialog {
                 self.chart.has_secondary_axis()
                     && !self.chart.secondary_category_axis.deleted
                     && matches!(f, AxisField::Title | AxisField::Format)
+            }
+            // Of the plots that have them drawn.
+            Field::Axis(_, AxisField::LogBase | AxisField::Crossed)
+                if !matches!(
+                    self.chart.plots.first().map(|p| &p.kind),
+                    Some(
+                        PlotKind::Bar { .. }
+                            | PlotKind::Line { .. }
+                            | PlotKind::Area { .. }
+                            | PlotKind::Stock
+                            | PlotKind::Scatter { .. }
+                            | PlotKind::Bubble { .. }
+                    )
+                ) =>
+            {
+                false
             }
             Field::Axis(axis, f) => {
                 self.chart.has_axes()
@@ -351,6 +375,11 @@ impl ChartDialog {
 
     fn set_legend(&mut self, legend: Option<LegendPos>) {
         self.legend = legend;
+        self.rebuild();
+    }
+
+    fn set_blanks(&mut self, blanks: Blanks) {
+        self.blanks = Some(blanks);
         self.rebuild();
     }
 
@@ -566,6 +595,8 @@ impl ChartDialog {
                     AxisField::Max => "maximum",
                     AxisField::MajorUnit => "major unit",
                     AxisField::Format => "number format",
+                    AxisField::LogBase => "logarithmic base",
+                    AxisField::Crossed => "crossed at",
                 };
                 format!("{axis} {what}")
             }
@@ -1216,6 +1247,15 @@ impl Workbook {
                 }
                 axes = axes.child(Self::labelled("Bounds", bounds));
             }
+            for (label, f) in [
+                ("Log base", AxisField::LogBase),
+                ("Crossed at", AxisField::Crossed),
+            ] {
+                let field = Field::Axis(axis, f);
+                if let Some(at) = d.field_index(field).filter(|_| d.shows(field)) {
+                    axes = axes.child(Self::labelled(label, self.chart_field(at, window, cx)));
+                }
+            }
             axes = axes.child(Self::labelled(
                 "Format",
                 self.chart_field(at(AxisField::Format), window, cx),
@@ -1233,7 +1273,7 @@ impl Workbook {
             div()
                 .mt_1()
                 .text_color(colors::fg3())
-                .child("Leave a bound, the unit or the format empty for automatic; type = and a cell for a title read from it."),
+                .child("Leave a bound, the unit or the format empty for automatic; type = and a cell for a title read from it. An axis with a base is logarithmic; the other axis crosses it at a number, min or max, or at zero."),
         )
     }
 
@@ -1446,6 +1486,26 @@ impl Workbook {
                     this.chart_dialog_mut(cx, ChartDialog::add_series);
                 },
             )));
+            // As Excel's Hidden and Empty Cell Settings has them.
+            const BLANKS: [(&str, Blanks); 3] = [
+                ("Gaps", Blanks::Gap),
+                ("Zero", Blanks::Zero),
+                ("Connect data points with line", Blanks::Joined),
+            ];
+            if d.chart.draws_blanks() {
+                let choices = BLANKS
+                    .into_iter()
+                    .map(|(name, blanks)| {
+                        dialog::choice(name, d.chart.blanks == blanks, cx, move |this, _, cx| {
+                            this.chart_dialog_mut(cx, |d| d.set_blanks(blanks));
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                series = series.child(Self::labelled(
+                    "Empty cells",
+                    dialog::group("Show empty cells as", choices).flex_wrap(),
+                ));
+            }
             body = body.child(dialog::section("Series")).child(series);
             if d.chart.has_axes() {
                 body = body
@@ -1657,12 +1717,12 @@ mod tests {
         assert!(most > px(0.), "the body scrolls");
         // From the title, Shift+Tab goes to the chart's type, then past OK
         // and Cancel to the body's last control, at its foot: the body
-        // scrolls the least that shows it, near its end (a line of help
-        // may follow it).
+        // scrolls the least that shows it, near its end (some lines of
+        // help follow it).
         vcx.simulate_keystrokes("shift-tab shift-tab shift-tab shift-tab");
         vcx.run_until_parked();
         let (y, _) = scrolled(vcx);
-        assert!(y >= -most && y < -most + px(40.), "{y:?} of {most:?}");
+        assert!(y >= -most && y < -most + px(64.), "{y:?} of {most:?}");
         // Round by Cancel and OK to the type near the top: back up, the
         // least that shows it (its heading may stay above).
         vcx.simulate_keystrokes("tab tab tab");

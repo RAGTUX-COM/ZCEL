@@ -11,8 +11,8 @@
 //! does not draw; see `Chart::same_plots` and `Chart::set_type`.
 
 use super::{
-    AxisOptions, Chart, ChartChoice, ChartForm, Extended, Grouping, LegendPos, Plot, PlotKind,
-    Series, Source, palette,
+    AxisOptions, Blanks, Chart, ChartChoice, ChartForm, Crossing, Extended, Grouping, LegendPos,
+    Plot, PlotKind, Series, Source, palette,
 };
 use crate::formula::quote_sheet_name;
 use crate::print::absolute_range;
@@ -142,6 +142,18 @@ pub enum AxisPart {
     SecondaryCategory,
 }
 
+impl AxisPart {
+    /// The other axis of its pair.
+    fn crossed_by(self) -> Self {
+        match self {
+            Self::Category => Self::Value,
+            Self::Value => Self::Category,
+            Self::SecondaryValue => Self::SecondaryCategory,
+            Self::SecondaryCategory => Self::SecondaryValue,
+        }
+    }
+}
+
 /// What the chart dialog edits of an axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AxisField {
@@ -152,6 +164,11 @@ pub enum AxisField {
     MajorUnit,
     /// The number format of the labels; empty follows the data's.
     Format,
+    /// The base of a logarithmic axis; empty for a plain one.
+    LogBase,
+    /// Where the other axis of the pair crosses it: `min`, `max` or a
+    /// number; empty for zero.
+    Crossed,
 }
 
 /// What can go wrong setting a series' range or an axis.
@@ -167,6 +184,12 @@ pub enum ChartInputError {
     NotPositive,
     /// An axis must start below where it ends.
     MinNotBelowMax,
+    /// The base of a logarithmic axis is from 2 to 1000, as in Excel.
+    NotABase,
+    /// A logarithmic axis has no zero.
+    NotAboveZero,
+    /// Where an axis is crossed is `min`, `max` or a number.
+    NotACrossing,
 }
 
 impl std::fmt::Display for ChartInputError {
@@ -177,6 +200,9 @@ impl std::fmt::Display for ChartInputError {
             Self::NotANumber => "Type a number, or leave it empty for automatic",
             Self::NotPositive => "The unit must be more than zero",
             Self::MinNotBelowMax => "The minimum must be less than the maximum",
+            Self::NotABase => "The base must be from 2 to 1000",
+            Self::NotAboveZero => "The bounds of a logarithmic axis must be more than zero",
+            Self::NotACrossing => "Type a number, min or max, or leave it empty for automatic",
         })
     }
 }
@@ -493,6 +519,13 @@ impl Chart {
             AxisField::Max => number(opts.max),
             AxisField::MajorUnit => number(opts.major_unit),
             AxisField::Format => opts.format.clone().unwrap_or_default(),
+            AxisField::LogBase => number(opts.log),
+            AxisField::Crossed => match self.axis(axis.crossed_by()).crosses {
+                Crossing::Auto => String::new(),
+                Crossing::Min => "min".to_owned(),
+                Crossing::Max => "max".to_owned(),
+                Crossing::At(v) => crate::format_general(v),
+            },
         }
     }
 
@@ -517,6 +550,19 @@ impl Chart {
                 .map(Some)
                 .ok_or(ChartInputError::NotANumber)
         };
+        if field == AxisField::Crossed {
+            self.axis_mut(axis.crossed_by()).crosses = match input.to_lowercase().as_str() {
+                "" => Crossing::Auto,
+                "min" => Crossing::Min,
+                "max" => Crossing::Max,
+                _ => number()
+                    .ok()
+                    .flatten()
+                    .map(Crossing::At)
+                    .ok_or(ChartInputError::NotACrossing)?,
+            };
+            return Ok(());
+        }
         let opts = self.axis_mut(axis);
         match field {
             // `=` and a reference reads the title from a cell, as the
@@ -541,6 +587,18 @@ impl Chart {
                 }
                 opts.major_unit = unit;
             }
+            AxisField::LogBase => {
+                let base = number()?;
+                if base.is_some_and(|b| !(2. ..=1000.).contains(&b)) {
+                    return Err(ChartInputError::NotABase);
+                }
+                opts.log = base;
+            }
+            // Of the other axis, above.
+            AxisField::Crossed => {}
+        }
+        if opts.log.is_some() && [opts.min, opts.max].iter().flatten().any(|v| *v <= 0.) {
+            return Err(ChartInputError::NotAboveZero);
         }
         if let (Some(min), Some(max)) = (opts.min, opts.max)
             && min >= max
@@ -873,6 +931,15 @@ impl Chart {
     }
 }
 
+/// How a block of cells is read, where that is not left to what is in it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Reading {
+    /// The first column names the points, though it holds numbers.
+    pub(super) labels: bool,
+    /// Whether the series run along the rows.
+    pub(super) by_rows: Option<bool>,
+}
+
 impl Book {
     /// Whether `formula` names cells a chart series can read.
     pub fn chart_formula_reads_cells(&self, sheet: SheetId, formula: &str) -> bool {
@@ -898,7 +965,7 @@ impl Book {
 
     /// How many of the first columns of `area` hold words, or nothing,
     /// under their headings: the levels of a hierarchy.
-    fn leading_words(&self, sheet: SheetId, area: CellRange) -> u32 {
+    pub(super) fn leading_words(&self, sheet: SheetId, area: CellRange) -> u32 {
         let Some(used) = self.used_range(sheet) else {
             return 0;
         };
@@ -947,6 +1014,17 @@ impl Book {
         sheet: SheetId,
         areas: &[CellRange],
         choice: impl Into<ChartChoice>,
+    ) -> Option<Chart> {
+        self.chart_reading(sheet, areas, choice, Reading::default())
+    }
+
+    /// [`Book::chart_from_areas`], told more of how the cells are read.
+    pub(super) fn chart_reading(
+        &self,
+        sheet: SheetId,
+        areas: &[CellRange],
+        choice: impl Into<ChartChoice>,
+        reading: Reading,
     ) -> Option<Chart> {
         let choice = choice.into();
         // A combination starts as columns, which its series are then
@@ -1039,8 +1117,9 @@ impl Book {
         let label_col = corner_blank
             || (cols > 1
                 && first < rows
-                && (first..rows).all(|r| label(r, 0, true))
-                && (first..rows).any(|r| !blank(r, 0)));
+                && (reading.labels
+                    || ((first..rows).all(|r| label(r, 0, true))
+                        && (first..rows).any(|r| !blank(r, 0)))));
         let first_col = usize::from(label_col);
         if first >= rows || first_col >= cols {
             return None;
@@ -1054,8 +1133,9 @@ impl Book {
         // As many of both run along the rows too, but for a value alone
         // under its heading, and for bubbles whose x values are a column.
         let ties = label_col || (kind != ChartType::Bubble && data_cols.len() > 1);
-        let by_rows =
-            data_cols.len() > data_rows.len() || (data_cols.len() == data_rows.len() && ties);
+        let by_rows = reading.by_rows.unwrap_or(
+            data_cols.len() > data_rows.len() || (data_cols.len() == data_rows.len() && ties),
+        );
         let at = |r: CellRange| {
             format!(
                 "{}!{}",
@@ -1168,6 +1248,15 @@ impl Book {
         if form.is_extended() {
             chart.legend = None;
             chart.settle_extended(form);
+        }
+        // Excel's new area, surface and stacked line charts take blank cells
+        // as zero, its others leave gaps.
+        if chart.plots.iter().all(|p| match p.kind {
+            PlotKind::Area { .. } | PlotKind::Surface { .. } => true,
+            PlotKind::Line { grouping, .. } => grouping != Grouping::Standard,
+            _ => false,
+        }) {
+            chart.blanks = Blanks::Zero;
         }
         // The name of the only series is the title by itself.
         chart.title_itself();

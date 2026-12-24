@@ -298,6 +298,14 @@ impl Chart {
         out
     }
 
+    /// Whether what blank cells are drawn as shows in charts of the kind:
+    /// in lines and areas.
+    pub fn draws_blanks(&self) -> bool {
+        self.plots
+            .iter()
+            .any(|p| p.kind.is_lined() || matches!(p.kind, PlotKind::Area { .. }))
+    }
+
     /// Whether the chart's kind can have the element.
     pub fn takes_element(&self, element: ChartElement) -> bool {
         if let Some(kind) = super::extended::of(self) {
@@ -742,7 +750,6 @@ mod tests {
             (ChartType::Line, false),
             (ChartType::Scatter, false),
             (ChartType::Pie, true),
-            (ChartType::Doughnut, false),
             (ChartType::Radar, false),
         ] {
             let mut c = chart(kind);

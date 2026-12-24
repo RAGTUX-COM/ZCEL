@@ -7,9 +7,9 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use zcel_core::chart::{
-    AxisOptions, Chart, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos,
-    LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TickMark,
-    TrendKind, Trendline, UpDownBars,
+    AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
+    Grouping, LabelPos, LabelSide, LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail,
+    SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -282,6 +282,27 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             .and_then(|o| o.attr("val"))
             == Some("maxMin"),
         gap: None,
+        log: node
+            .at(&["scaling", "logBase"])
+            .and_then(|n| n.attr("val")?.parse().ok()),
+        crosses: match (node.val("crossesAt").map(str::parse), node.val("crosses")) {
+            (Some(Ok(at)), _) => Crossing::At(at),
+            (_, Some("min")) => Crossing::Min,
+            (_, Some("max")) => Crossing::Max,
+            _ => Crossing::Auto,
+        },
+        labels: match node.val("tickLblPos") {
+            Some("low") => LabelSide::Low,
+            Some("high") => LabelSide::High,
+            Some("none") => LabelSide::None,
+            _ => LabelSide::Near,
+        },
+    };
+    // The secondary axes are drawn facing the primary ones, wherever they
+    // say they cross.
+    let facing = |mut axis: AxisOptions| {
+        (axis.crosses, axis.labels) = Default::default();
+        axis
     };
     // The category axis is the first that is not a value axis; a scatter
     // chart has two value axes, the one along the bottom standing in.
@@ -351,12 +372,17 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         }),
         category_axis: category_axis.unwrap_or_default(),
         value_axis: value_axis.unwrap_or_default(),
-        secondary_value_axis: secondary_value_axis.unwrap_or_default(),
-        secondary_category_axis: secondary_category_axis.unwrap_or_else(AxisOptions::hidden),
+        secondary_value_axis: secondary_value_axis.map(facing).unwrap_or_default(),
+        secondary_category_axis: secondary_category_axis.map_or_else(AxisOptions::hidden, facing),
         accents,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         style: None,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),
+        blanks: match chart.val("dispBlanksAs") {
+            Some("zero") => Blanks::Zero,
+            Some("span") => Blanks::Joined,
+            _ => Blanks::Gap,
+        },
         other_formulas: Vec::new(),
         data_table: chart.at(&["plotArea", "dTable"]).map(|table| DataTable {
             keys: table.flag("showKeys").unwrap_or(true),

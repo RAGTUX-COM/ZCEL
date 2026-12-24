@@ -373,6 +373,7 @@ fn said(chart: &Chart) -> Chart {
         palette: plain.palette,
         style: None,
         visible_only: true,
+        blanks: plain.blanks,
         other_formulas: Vec::new(),
         ..chart.clone()
     };
