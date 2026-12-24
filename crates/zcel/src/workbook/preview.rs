@@ -237,7 +237,7 @@ impl Workbook {
         let what = PrintWhat::Sheet;
         self.print_ui.preview = Some(Preview {
             sheet,
-            what,
+            what: what.clone(),
             context: super::print::header_context(self, sheet),
             parts: print_job(&self.state.book, sheet, what),
             page: 0,
@@ -255,7 +255,7 @@ impl Workbook {
         let Some(p) = &mut self.print_ui.preview else {
             return;
         };
-        p.parts = print_job(&self.state.book, p.sheet, p.what);
+        p.parts = print_job(&self.state.book, p.sheet, p.what.clone());
         p.page = p.page.min(p.pages().saturating_sub(1));
         p.laid = None;
         cx.notify();
@@ -340,7 +340,7 @@ impl Workbook {
             .print_ui
             .preview
             .as_ref()
-            .map_or(PrintWhat::Sheet, |p| p.what);
+            .map_or(PrintWhat::Sheet, |p| p.what.clone());
         let has_pages = self
             .print_ui
             .preview
@@ -371,11 +371,10 @@ impl Workbook {
                 .semibold()
                 .child(text)
         };
-        let selection = self.state.selection();
         let whats = [
             ("Print Active Sheets", PrintWhat::Sheet),
             ("Print Entire Workbook", PrintWhat::Workbook),
-            ("Print Selection", PrintWhat::Selection(selection)),
+            ("Print Selection", PrintWhat::Selection(self.state.areas())),
         ];
         let what_at = whats
             .iter()
@@ -390,7 +389,7 @@ impl Workbook {
             cx,
             move |this, i, _, cx| {
                 if let Some((_, what)) = whats.get(i) {
-                    this.print_what(*what, cx);
+                    this.print_what(what.clone(), cx);
                 }
             },
         );

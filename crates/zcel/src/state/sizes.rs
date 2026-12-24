@@ -81,7 +81,15 @@ impl GridState {
     /// one (a hidden row's is 0), as Excel's Row Height dialog offers it;
     /// `None` when they differ, and the dialog opens empty.
     pub fn selection_row_points(&self) -> Option<f32> {
-        let rows = self.selected_range(Axis::Rows);
+        let areas = self.areas();
+        let each: Option<Vec<f32>> = areas
+            .iter()
+            .map(|a| self.row_points_of(a.start.row..a.end.row + 1))
+            .collect();
+        same(&each?)
+    }
+
+    fn row_points_of(&self, rows: std::ops::Range<u32>) -> Option<f32> {
         let count = rows.end - rows.start;
         let hidden = self
             .book
@@ -108,7 +116,15 @@ impl GridState {
     /// same one (a hidden column's is 0), as Excel's Column Width dialog
     /// offers it; `None` when they differ.
     pub fn selection_col_chars(&self) -> Option<f32> {
-        let cols = self.selected_range(Axis::Cols);
+        let areas = self.areas();
+        let each: Option<Vec<f32>> = areas
+            .iter()
+            .map(|a| self.col_chars_of(a.start.col..a.end.col + 1))
+            .collect();
+        same(&each?)
+    }
+
+    fn col_chars_of(&self, cols: std::ops::Range<u32>) -> Option<f32> {
         let count = cols.end - cols.start;
         let hidden = self
             .book

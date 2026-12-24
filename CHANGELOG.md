@@ -116,9 +116,11 @@ ordinary code changes meet the optimised build before a tag.
   Name and the status bar's sums take every area; Copy takes areas
   that close up into one block and Paste fills each area selected.
   Cut, Sort, Filter, tables, Subtotal, Remove Duplicates, Text to
-  Columns, Group, sparklines, data tables, the Format Painter and
-  links refuse several areas as Excel does ("This action won't work on
-  multiple selections."). Go To Special selects every area it finds.
+  Columns, Group, Auto Outline, Insert Sparklines, data tables, the
+  Format Painter and links refuse several areas as Excel does ("This
+  action won't work on multiple selections."). Go To Special selects
+  every area it finds, and Print Selection prints each area on pages of its own.
+- Ctrl+dragging the selection's edge copies the cells, as Alt does.
 - Several areas selected, continued. Undo and Redo select every area
   a step was made from again. AutoSum gives each area its totals at
   once. Insert Chart charts areas that close up into one block
@@ -239,6 +241,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Conditional formats and data validation that read cells cut and pasted
+  elsewhere go on reading them where they are now, on another sheet too,
+  and say `#REF!` for cells pasted over. A cut leaves names with relative
+  references as they are.
+- With a hundred steps to undo, a command made of several steps (cells
+  inserted with the names that move, a paste with its validation) is
+  still taken back by one Undo.
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
 - Precedents and dependents follow Excel where a formula reads a spill

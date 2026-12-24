@@ -334,7 +334,7 @@ impl GridState {
         };
         self.switch_sheet(sheet);
         self.record_pivots(snapshot, edits, undo_len, vec![index]);
-        self.select(at, false);
+        self.select_alone(at);
         Ok(())
     }
 

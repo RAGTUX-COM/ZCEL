@@ -371,9 +371,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   refuses the rest: areas that make no block, which Excel charts in
   ways of its own, and a block whose series would read cells that are
   apart (`A1:A3,C1:C3,A5,C5`), where Excel writes a reference of several
-  areas into each series. Notes, error checking's menu, the sparkline
-  commands, Clear Outline and Auto Outline work on the area with the
-  active cell alone. While a formula is typed, Ctrl+click points at a
+  areas into each series. Notes, Add Watch, error checking's menu and
+  Ctrl+Shift+Enter work on the area with the active cell alone. While a formula is typed, Ctrl+click points at a
   cell as a plain click does and does not add a comma and a second
   reference. Go To and the Name Box select one area: a name or reference
   of several (`A1,C3`) is not gone to. F8's Extend Selection stays on
@@ -415,9 +414,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   wholly pasted over, a range cut into from its end made shorter, a range
   whose end rows or columns were cut following them); a range cut into
   from two sides at once, and references of several areas joined by a
-  space or a comma, were not asked of Excel. References in conditional
-  formats, data validation and charts to cells pasted over are left as
-  they are. The question before dragged cells replace others is zcel's own
+  space or a comma, were not asked of Excel. References in charts to
+  cells pasted over are left as they are, and the conditional formats of
+  the cells cut stay where they were, where Excel moves them along. The
+  question before dragged cells replace others is zcel's own
   box with Excel's words, OK and Cancel; Excel's "don't show again" has no
   counterpart, and the fill handle and a paste do not ask, as in Excel.
 - **Rich text.** While a cell is edited its runs are drawn in the cell,
@@ -730,8 +730,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     set ("Icon 1 of 3", the lowest values' first) where Excel shows the
     picture alone. Sorting left to right moves each column as a copy and
     paste would, so it is refused on a protected sheet, in a table and
-    over merged cells, and column widths stay; hidden columns stay where
-    they are, which was not asked of Excel. Columns are listed as
+    over merged cells, where Excel takes merged cells of one size.
+    Column widths, hidden columns, validation and sparklines stay, as in
+    Excel; sorting rows moves their validation, which Excel leaves.
+    Columns are listed as
     "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
   - *Data Validation.* The messages are typed on one line in a tall
