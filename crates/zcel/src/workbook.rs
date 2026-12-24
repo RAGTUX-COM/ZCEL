@@ -303,6 +303,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod access_pane;
 mod advanced_filter;
 mod arrange;
 mod autocorrect;
@@ -365,10 +366,12 @@ mod name_box;
 mod names;
 mod navigation;
 mod notes;
+mod office_clipboard;
 mod options;
 mod outline;
 mod outline_bar;
 mod panes;
+mod performance_pane;
 mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
@@ -3764,6 +3767,9 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.access_actions(root, cx);
+        let root = self.office_clipboard_actions(root, cx);
+        let root = self.performance_actions(root, cx);
         let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);

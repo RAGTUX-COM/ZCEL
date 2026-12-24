@@ -164,5 +164,5 @@ pub const CHART_FORMAT: Tab = Tab {
     keytip: "JA",
     context: Some(Context::Chart),
     steps: steps::CHART_FORMAT,
-    groups: &[arrange!("chart_format")],
+    groups: &[alt_text!("chart_format"), arrange!("chart_format")],
 };

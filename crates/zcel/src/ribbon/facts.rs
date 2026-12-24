@@ -104,6 +104,13 @@ pub struct Facts {
     pub comments_open: bool,
     /// The Watch Window is open in the dock.
     pub watch_open: bool,
+    /// The Accessibility Assistant, Alt Text and Workbook Performance
+    /// panes are.
+    pub accessibility_open: bool,
+    pub alt_text_open: bool,
+    pub performance_open: bool,
+    /// So is the Clipboard pane.
+    pub clipboard_open: bool,
     /// The Navigation pane is.
     pub navigation_open: bool,
     /// The other windows, as the view last saw them.
@@ -476,14 +483,18 @@ impl Facts {
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
+            is_final: state.is_final(),
             theme: theme_choices(state),
             field_list_open: false,
             comments_open: false,
             watch_open: false,
+            accessibility_open: false,
+            alt_text_open: false,
+            performance_open: false,
+            clipboard_open: false,
             navigation_open: false,
             windows: WindowFacts::default(),
             modal: false,
-            is_final: state.is_final(),
             names: state.names_to_use().into_iter().map(Into::into).collect(),
             page: PageFacts::read(state.page_setup()),
             calculation: CalcMode::of(&state.calc_settings()),
@@ -528,6 +539,12 @@ pub fn always(f: &Facts) -> ControlState {
     ControlState::enabled(!f.modal)
 }
 
+/// Calculate Now and Calculate Sheet, which Excel greys in a workbook
+/// marked as final.
+pub fn calculates(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.is_final)
+}
+
 /// A data tool over any cells, which Excel greys on a protected sheet.
 pub fn data_tool(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && !f.sheet_protected)
@@ -537,12 +554,6 @@ pub fn data_tool(f: &Facts) -> ControlState {
 /// on a protected sheet and in a table.
 pub fn list_tool(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && !f.sheet_protected && f.table.is_none())
-}
-
-/// Calculate Now and Calculate Sheet, which Excel greys in a workbook
-/// marked as final.
-pub fn calculates(f: &Facts) -> ControlState {
-    ControlState::enabled(f.idle() && !f.is_final)
 }
 
 /// A command zcel lacks.
@@ -836,6 +847,27 @@ pub fn show_comments(f: &Facts) -> ControlState {
 /// Formulas > Watch Window: on while the Watch Window is open.
 pub fn watch_window(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.watch_open)
+}
+
+/// Review > Check Accessibility: on while the assistant is open.
+pub fn check_accessibility(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.accessibility_open)
+}
+
+/// Review > Check Performance: on while its pane is open.
+pub fn check_performance(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.performance_open)
+}
+
+/// Home > Clipboard's launcher: on while the pane is open. It pastes
+/// into an entry too, so an open one does not disable it.
+pub fn office_clipboard(f: &Facts) -> ControlState {
+    always(f).toggled(f.clipboard_open)
+}
+
+/// Alt Text of a picture or chart: on while its pane is open.
+pub fn alt_text(f: &Facts) -> ControlState {
+    drawing(f).toggled(f.alt_text_open)
 }
 
 /// View > Navigation: on while the Navigation pane is open.

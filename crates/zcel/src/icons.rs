@@ -1255,6 +1255,14 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/zcel/zcel_chart_element_add_32_regular.svg"),
     ),
     (
+        "icons/zcel/zcel_check_performance_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_check_performance_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_check_performance_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_check_performance_32_regular.svg"),
+    ),
+    (
         "icons/zcel/zcel_conditional_formatting_16_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_conditional_formatting_16_regular.svg"),
     ),

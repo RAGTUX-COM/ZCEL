@@ -365,6 +365,11 @@ impl Workbook {
                                     MenuItem::action("Bring to Front", BringToFront),
                                     MenuItem::action("Send to Back", SendToBack),
                                     MenuItem::separator(),
+                                    MenuItem::action(
+                                        "View Alt Text\u{2026}",
+                                        super::access_pane::AltText,
+                                    ),
+                                    MenuItem::separator(),
                                     MenuItem::action("Delete", DeleteDrawing),
                                 ])
                                 .collect(),

@@ -77,6 +77,7 @@ use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
+mod excess;
 mod hidden;
 mod inspect;
 mod links;
@@ -133,7 +134,7 @@ mod tracing;
 mod watches;
 mod what_if;
 mod zoom;
-pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
+pub use clipboard::{Clip, Operation, PasteItem, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
@@ -283,6 +284,9 @@ enum FormatStep {
     Numbers(Vec<zcel_core::SheetFormats>),
     /// The book's named styles, and the sheets a change of them touched.
     Names(zcel_core::StylesSnapshot),
+    /// How a sheet's cells and rows looked before formatting nothing needs
+    /// was taken off.
+    Looks(Box<zcel_core::SheetLooks>),
     /// The book's theme, and everything a change of it restyled.
     Theme(Box<zcel_core::ThemeSnapshot>),
     /// The book's own table styles, and the styles its tables were in.
@@ -309,7 +313,11 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) | Self::TableStyles(_) => true,
+            Self::Numbers(_)
+            | Self::Names(_)
+            | Self::Looks(_)
+            | Self::Theme(_)
+            | Self::TableStyles(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -338,6 +346,7 @@ impl FormatStep {
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
+            Self::Looks(was) => Self::Looks(Box::new(book.swap_looks(*was))),
             Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
             Self::TableStyles(was) => Self::TableStyles(Box::new(book.swap_table_styles(*was))),
             Self::Several(steps) => {
@@ -2835,6 +2844,7 @@ impl GridState {
                 self.scroll_into_view(self.active);
             }
         }
+        self.enter_percent(text);
         self.autocomplete_from_column();
     }
 
@@ -2844,7 +2854,6 @@ impl GridState {
             Some(e) => {
                 e.kind = match e.kind {
                     EditKind::Enter => EditKind::Edit,
-        self.enter_percent(text);
                     EditKind::Edit => EditKind::Enter,
                 };
                 e.point = None;

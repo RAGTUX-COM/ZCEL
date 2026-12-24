@@ -12,6 +12,7 @@ use super::{
 };
 use crate::state::PivotDesign;
 
+pub use super::access_pane::{AltText, CheckAccessibility};
 pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
 pub use super::arrange::{
     ArrangeAll, HideWindow, ResetWindowPosition, SynchronousScrolling, UnhideWindow,
@@ -55,10 +56,12 @@ pub use super::navigation::ToggleNavigation;
 pub use super::notes::{
     ConvertToComments, DeleteComment, DeleteNote, EditNote, NewComment, ShowAllNotes, ToggleNote,
 };
+pub use super::office_clipboard::OfficeClipboard;
 pub use super::options::OpenOptions;
 pub use super::outline::{
     AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
 };
+pub use super::performance_pane::CheckPerformance;
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
     PivotValueSettings,

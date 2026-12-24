@@ -2,6 +2,8 @@
 //! how Paste tells its own copies (from this or another window) from
 //! text written by other apps, and the Paste Special dialog.
 
+use std::sync::Arc;
+
 use gpui::{
     App, ClipboardItem, Context, Div, FocusHandle, Global, KeyBinding, MenuItem, PromptLevel,
     Stateful, Window, actions, div, prelude::*, px,
@@ -9,6 +11,7 @@ use gpui::{
 use zcel_core::CellRef;
 
 use super::dialog_field::{disabled_choice, heading};
+use super::office_clipboard::{self, Held};
 use super::{CONTEXT, Cancel, Confirm, Workbook, dialog, primary};
 use crate::state::{Clip, Operation, PasteSpecial, PasteWhat};
 
@@ -117,6 +120,22 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
     ]
 }
 
+/// An image of the clipboard as a picture for a sheet.
+pub(super) fn picture_of(image: &gpui::Image) -> Option<zcel_core::Picture> {
+    let kind = match image.format {
+        gpui::ImageFormat::Png => "png",
+        gpui::ImageFormat::Jpeg => "jpeg",
+        gpui::ImageFormat::Webp => "webp",
+        gpui::ImageFormat::Gif => "gif",
+        gpui::ImageFormat::Svg => "svg",
+        gpui::ImageFormat::Bmp => "bmp",
+        gpui::ImageFormat::Tiff => "tiff",
+        gpui::ImageFormat::Ico => "ico",
+        gpui::ImageFormat::Pnm => "pnm",
+    };
+    zcel_core::Picture::from_bytes(image.bytes.clone(), Some(kind))
+}
+
 impl Workbook {
     /// Copy or Cut: the selection to the system clipboard as text, with
     /// the copy's id as metadata, and the copy itself shared with the
@@ -126,6 +145,7 @@ impl Workbook {
         // application can paste.
         if let Some(image) = self.selected_picture_image() {
             cx.write_to_clipboard(ClipboardItem::new_image(&image));
+            office_clipboard::keep(Held::Picture(Arc::new(image)), cx);
             if cut {
                 self.update(cx, |s| {
                     s.delete_drawing();
@@ -139,17 +159,22 @@ impl Workbook {
             self.apply(cx, |_| {});
             return;
         };
-        match self.state.clip().filter(|c| c.text() == text) {
+        let held = match self.state.clip().filter(|c| c.text() == text) {
             Some(clip) => {
                 cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(
                     text,
                     clip.id.to_string(),
                 ));
                 cx.set_global(SharedClip(clip.clone()));
+                Held::Cells(Box::new(clip.clone()), cx.entity_id())
             }
             // Text selected in the entry: plain text.
-            None => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-        }
+            None => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                Held::Text(text)
+            }
+        };
+        office_clipboard::keep(held, cx);
         cx.notify();
     }
 
@@ -169,20 +194,7 @@ impl Workbook {
                     gpui::ClipboardEntry::ExternalPaths(_) => None,
                 })
             })
-            && let Some(picture) = zcel_core::Picture::from_bytes(
-                image.bytes.clone(),
-                Some(match image.format {
-                    gpui::ImageFormat::Png => "png",
-                    gpui::ImageFormat::Jpeg => "jpeg",
-                    gpui::ImageFormat::Webp => "webp",
-                    gpui::ImageFormat::Gif => "gif",
-                    gpui::ImageFormat::Svg => "svg",
-                    gpui::ImageFormat::Bmp => "bmp",
-                    gpui::ImageFormat::Tiff => "tiff",
-                    gpui::ImageFormat::Ico => "ico",
-                    gpui::ImageFormat::Pnm => "pnm",
-                }),
-            )
+            && let Some(picture) = picture_of(image)
         {
             self.update(cx, |s| {
                 s.insert_picture(picture, None);

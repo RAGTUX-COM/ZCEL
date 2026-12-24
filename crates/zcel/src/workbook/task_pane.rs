@@ -1,6 +1,7 @@
 //! Task panes docked at the right of the grid, as Excel docks them
 //! (`docs/design.md`, 3.17): PivotTable Fields, Comments, the Watch
-//! Window, Navigation and, once the chart's options move into it, Format Chart Area.
+//! Window, Navigation, the Accessibility Assistant, Alt Text, Workbook
+//! Performance, Clipboard and, once the chart's options move into it, Format Chart Area.
 //! The grid, its scroll
 //! bar and the sheet-tab bar end where the dock begins, so a pane covers
 //! nothing. A pane has a title row with a Close button, and its edge
@@ -30,11 +31,13 @@ use gpui::{
 use zcel_core::{CellRef, SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press};
+use super::access_pane::AccessUi;
 use super::chrome::icon;
 use super::controls::{self, Button};
 use super::dialog::{self, Adjust, Extra};
 use super::dialog_keys::Kind;
 use super::navigation::NavUi;
+use super::performance_pane::PerformanceUi;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Drag, Workbook, colors};
 
@@ -71,15 +74,23 @@ pub(super) enum PaneId {
     Comments,
     WatchWindow,
     Navigation,
+    Accessibility,
+    AltText,
+    Performance,
+    Clipboard,
 }
 
 impl PaneId {
-    pub(super) const ALL: [PaneId; 5] = [
+    pub(super) const ALL: [PaneId; 9] = [
         Self::PivotFields,
         Self::FormatChart,
         Self::Comments,
         Self::WatchWindow,
         Self::Navigation,
+        Self::Accessibility,
+        Self::AltText,
+        Self::Performance,
+        Self::Clipboard,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -89,6 +100,10 @@ impl PaneId {
             Self::Comments => "Comments",
             Self::WatchWindow => "Watch Window",
             Self::Navigation => "Navigation",
+            Self::Accessibility => "Accessibility Assistant",
+            Self::AltText => "Alt Text",
+            Self::Performance => "Workbook Performance",
+            Self::Clipboard => "Clipboard",
         }
     }
 
@@ -100,11 +115,17 @@ impl PaneId {
             Self::Comments => "comment_multiple",
             Self::WatchWindow => "glasses",
             Self::Navigation => "panel_left",
+            Self::Accessibility => "accessibility_checkmark",
+            Self::AltText => "image_alt_text",
+            Self::Performance => "table",
+            Self::Clipboard => "clipboard_paste",
         }
     }
 
     /// The width it opens at: Excel's, as measured. Excel's Watch Window
     /// is no pane, so its width here is zcel's: room for its six columns.
+    /// Those of the panes of Review's checks and of Alt Text are zcel's
+    /// too: Excel's were not measured.
     pub(super) fn default_width(self) -> f32 {
         match self {
             Self::PivotFields => 350.,
@@ -112,6 +133,8 @@ impl PaneId {
             Self::Comments => 320.,
             Self::WatchWindow => 460.,
             Self::Navigation => 341.,
+            Self::Accessibility | Self::AltText | Self::Performance => 320.,
+            Self::Clipboard => 265.,
         }
     }
 
@@ -130,7 +153,7 @@ impl PaneId {
 }
 
 /// The widths the user gave the panes in this run, for every window.
-static SESSION_WIDTHS: Mutex<[Option<f32>; 5]> = Mutex::new([None; 5]);
+static SESSION_WIDTHS: Mutex<[Option<f32>; 9]> = Mutex::new([None; 9]);
 
 fn session_width(pane: PaneId) -> Option<f32> {
     // Tests have Excel's widths, whatever another test dragged.
@@ -152,7 +175,7 @@ fn keep_session_width(pane: PaneId, width: f32) {
 pub(super) struct Dock {
     open: Vec<PaneId>,
     shown: Option<PaneId>,
-    widths: [f32; 5],
+    widths: [f32; 9],
 }
 
 impl Default for Dock {
@@ -274,6 +297,8 @@ pub(super) struct DockUi {
     /// The Watch Window: the row chosen.
     pub(super) watch: Option<(SheetId, CellRef)>,
     pub(super) nav: NavUi,
+    pub(super) access: AccessUi,
+    pub(super) performance: PerformanceUi,
 }
 
 impl DockUi {
@@ -288,6 +313,8 @@ impl DockUi {
             reply_at: None,
             watch: None,
             nav: NavUi::new(cx),
+            access: AccessUi::default(),
+            performance: PerformanceUi::default(),
         }
     }
 }
@@ -640,7 +667,10 @@ impl Workbook {
     /// The pane shown. This file draws Format Chart Area whole, whose
     /// frame is here for the chart's options to move into. Comments is
     /// in `comments_pane.rs`, PivotTable Fields in `pivot_fields.rs`, the
-    /// Watch Window in `watch_window.rs`, Navigation in `navigation.rs`.
+    /// Watch Window in `watch_window.rs`, Navigation in `navigation.rs`,
+    /// the Accessibility Assistant and Alt Text in `access_pane.rs`,
+    /// Workbook Performance in `performance_pane.rs`, and Clipboard in
+    /// `office_clipboard.rs`.
     pub(super) fn render_task_pane(
         &mut self,
         window: &Window,
@@ -651,6 +681,10 @@ impl Workbook {
             PaneId::Comments => Some(self.render_comments_pane(window, cx)),
             PaneId::WatchWindow => Some(self.render_watch_window(window, cx)),
             PaneId::Navigation => Some(self.render_navigation(window, cx)),
+            PaneId::Accessibility => Some(self.render_access_pane(window, cx)),
+            PaneId::AltText => Some(self.render_alt_text_pane(window, cx)),
+            PaneId::Performance => Some(self.render_performance_pane(window, cx)),
+            PaneId::Clipboard => Some(self.render_office_clipboard(window, cx)),
             PaneId::FormatChart => {
                 let focus = self.task_panes.focus.clone();
                 let pane = self
