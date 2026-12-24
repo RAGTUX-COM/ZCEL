@@ -1,0 +1,192 @@
+//! The controls Excel greys while sheets are grouped. Read from Excel
+//! 365 with `CommandBars.GetEnabledMso` over the controls zcel has, with
+//! one sheet selected and then two (the name after each id is Excel's):
+//! those enabled with one and disabled with two are here. Controls Excel
+//! leaves on in a group (formats, sizes, rows and columns, the sheet
+//! commands, names, Find and Replace, the page setup lists, page breaks,
+//! the views, Show All Notes, Protect Workbook) are not, nor are those
+//! whose name Excel did not answer to (the Notes menu, Allow Edit
+//! Ranges, Flash Fill).
+
+use std::any::TypeId;
+
+use gpui::{Action, MenuItem};
+
+use super::content::TABS;
+use super::facts::Facts;
+use super::model::{Control, Kind, Run};
+
+/// The ids of the controls off in a group.
+pub const OFF_IN_GROUP: &[&str] = &[
+    "home.styles.conditional_formatting", // ConditionalFormattingMenu
+    "home.styles.format_as_table",        // FormatAsTableGallery
+    "home.editing.sort_filter",           // SortFilterMenu
+    "insert.tables.pivottable", // PivotTableSuggestion (PivotTableInsert read off either way)
+    "insert.tables.recommended_pivottables", // PivotTableSuggestion
+    "insert.tables.table",      // TableInsertExcel
+    "insert.illustrations.pictures", // PictureInsertFromFile
+    "insert.illustrations.shapes", // ShapesInsertGallery
+    "insert.charts.recommended_charts", // ChartInsert, the group's dialog
+    "insert.charts.column",     // ChartTypeColumnInsertGallery
+    "insert.charts.line",       // ChartTypeLineInsertGallery
+    "insert.charts.pie",        // ChartTypePieInsertGallery
+    // The other chart galleries, as the three read.
+    "insert.charts.hierarchy",
+    "insert.charts.statistic",
+    "insert.charts.scatter",
+    "insert.charts.waterfall",
+    "insert.charts.combo",
+    "insert.charts.pivotchart",
+    "insert.charts.launcher",                     // ChartInsert
+    "insert.sparklines.line",                     // SparklineLineInsert
+    "insert.sparklines.column",                   // SparklineColumnInsert
+    "insert.sparklines.win_loss",                 // SparklineWinLossInsert
+    "insert.links.link",                          // HyperlinkInsert
+    "insert.comments.comment",                    // InsertNewComment
+    "insert.text.text_box",                       // TextBoxInsertExcel
+    "insert.text.wordart",                        // WordArtInsertGallery
+    "page_layout.page_setup.print_area",          // PrintAreaMenu
+    "page_layout.page_setup.background",          // SheetBackground
+    "formulas.formula_auditing.trace_precedents", // TracePrecedents
+    "formulas.formula_auditing.trace_dependents", // TraceDependents
+    "formulas.formula_auditing.remove_arrows",    // TraceRemoveAllArrows
+    "formulas.formula_auditing.error_checking",   // ErrorChecking
+    "formulas.formula_auditing.evaluate_formula", // FormulaEvaluate
+    "data.queries_connections.refresh_all",       // RefreshAllMenu
+    "data.sort_filter.sort_a_to_z",               // SortAscendingExcel
+    "data.sort_filter.sort_z_to_a",               // SortDescendingExcel
+    "data.sort_filter.sort",                      // SortDialog
+    "data.sort_filter.filter",                    // Filter
+    "data.sort_filter.advanced",                  // AdvancedFilterDialog
+    "data.data_tools.text_to_columns",            // ConvertTextToTable
+    "data.data_tools.remove_duplicates",          // RemoveDuplicates
+    "data.data_tools.data_validation",            // DataValidationMenu
+    "data.data_tools.consolidate",                // Consolidate
+    "data.forecast.what_if_analysis",             // WhatIfAnalysisMenu
+    "data.outline.group",                         // OutlineGroupMenu
+    "data.outline.ungroup",                       // OutlineUngroupMenu
+    "data.outline.subtotal",                      // OutlineSubtotals
+    "review.comments.new_comment",                // ReviewNewComment
+    "review.comments.previous_comment",           // ReviewPreviousComment
+    "review.comments.next_comment",               // ReviewNextComment
+    "review.protect.protect_sheet",               // SheetProtect
+    "view.workbook_views.custom_views",           // ViewCustomViews
+];
+
+/// Whether `id` is a control Excel greys in a group.
+pub fn off_in_group(id: &str) -> bool {
+    OFF_IN_GROUP.contains(&id)
+}
+
+/// The actions `control` runs: its own, and those of its menu, the
+/// submenus' included.
+fn actions_of(control: &Control, facts: &Facts, into: &mut Vec<Box<dyn Action>>) {
+    fn items(list: Vec<MenuItem>, into: &mut Vec<Box<dyn Action>>) {
+        for item in list {
+            match item {
+                MenuItem::Action {
+                    action, disabled, ..
+                } if !disabled => into.push(action),
+                MenuItem::Submenu(menu) => items(menu.items, into),
+                _ => {}
+            }
+        }
+    }
+    if let Run::Action(build) = control.run {
+        into.push(build(facts));
+    }
+    if let Kind::Split { menu } | Kind::Dropdown { menu } | Kind::Combo { menu, .. } = control.kind
+    {
+        items(menu(facts), into);
+    }
+}
+
+/// One action of each kind that is refused while sheets are grouped:
+/// what the controls of [`OFF_IN_GROUP`] run, less what a control Excel
+/// leaves on also runs (a dialog two controls open on different pages
+/// stays). `extra` are commands Excel greys inside a menu that stays.
+pub fn refused_in_group(extra: Vec<Box<dyn Action>>) -> Vec<Box<dyn Action>> {
+    // The menus as they are with nothing refused, a filter to clear
+    // among them.
+    let facts = Facts {
+        can_clear_filter: true,
+        can_reapply_filter: true,
+        ..Facts::default()
+    };
+    let (mut off, mut on) = (extra, Vec::new());
+    for tab in TABS {
+        for group in tab.groups {
+            for control in group.controls.iter().chain(&group.launcher) {
+                let into = if off_in_group(control.id) {
+                    &mut off
+                } else {
+                    &mut on
+                };
+                actions_of(control, &facts, into);
+            }
+        }
+    }
+    let kind = |a: &dyn Action| a.as_any().type_id();
+    let kept: Vec<TypeId> = on.iter().map(|a| kind(a.as_ref())).collect();
+    let mut seen: Vec<TypeId> = Vec::new();
+    off.retain(|a| {
+        let kind = kind(a.as_ref());
+        let new = !kept.contains(&kind) && !seen.contains(&kind);
+        if new {
+            seen.push(kind);
+        }
+        new
+    });
+    off
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ribbon::content;
+
+    #[test]
+    fn the_controls_excel_greys_in_a_group_are_zcels_and_go_off() {
+        let grouped = Facts {
+            grouped: true,
+            ..Facts::default()
+        };
+        for id in OFF_IN_GROUP {
+            let control = content::control(id).unwrap_or_else(|| panic!("no control {id}"));
+            assert!(!control.state_in(&grouped).enabled, "{id}");
+        }
+        // The rest are as they were.
+        for tab in TABS {
+            for group in tab.groups {
+                for control in group.controls.iter().chain(&group.launcher) {
+                    if !off_in_group(control.id) {
+                        assert_eq!(
+                            control.state_in(&grouped).enabled,
+                            control.state_in(&Facts::default()).enabled,
+                            "{}",
+                            control.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_those_controls_run_is_refused_but_not_what_others_run_too() {
+        let refused = refused_in_group(Vec::new());
+        let names: Vec<&str> = refused.iter().map(|a| a.name()).collect();
+        for name in [
+            "zcel::SortAscending",
+            "zcel::ToggleFilter",
+            "zcel::InsertTable",
+            "zcel::GoalSeek",
+        ] {
+            assert!(names.contains(&name), "{name} is not among {names:?}");
+        }
+        for name in ["zcel::ToggleBold", "zcel::FillDown", "zcel::FormatCellsOn"] {
+            assert!(!names.contains(&name), "{name}");
+        }
+        assert!(names.len() > 30, "{names:?}");
+    }
+}

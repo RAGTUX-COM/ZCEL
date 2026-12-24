@@ -118,7 +118,9 @@ const SPARKLINE_STYLES_BOX: &str = "sparkline.style.sparkline_style";
 const FONT_BOX: &str = "home.font.font";
 const SIZE_BOX: &str = "home.font.font_size";
 const FORMAT_BOX: &str = "home.number.number_format";
-const TYPED: [&str; 3] = [FONT_BOX, SIZE_BOX, FORMAT_BOX];
+/// Scale to Fit's Scale, typed in as a percentage.
+const SCALE_BOX: &str = "page_layout.scale_to_fit.scale";
+const TYPED: [&str; 4] = [FONT_BOX, SIZE_BOX, FORMAT_BOX, SCALE_BOX];
 const FIELD_CONTEXT: &str = "RibbonField";
 /// The split buttons whose main half repeats what was last chosen from
 /// their menu: the two colours, then Borders.
@@ -987,6 +989,12 @@ impl Workbook {
                 // A size Excel refuses changes nothing.
                 if let Some(points) = typing::font_size(typed) {
                     self.update(cx, |s| s.set_font_size(Some(FontSize::from_points(points))));
+                }
+            }
+            SCALE_BOX => {
+                if let Some(percent) = super::commands::typed_scale(typed) {
+                    window
+                        .dispatch_action(Box::new(super::commands::SetPrintScale { percent }), cx);
                 }
             }
             _ => {
@@ -1892,7 +1900,7 @@ impl Workbook {
                 let state = control.state_in(&frame.facts);
                 let under = (found.rect.x, found.rect.y + found.rect.h);
                 // The text of a box is typed in; its arrow opens the list.
-                if matches!(control.kind, Kind::Combo { .. })
+                if matches!(control.kind, Kind::Combo { .. } | Kind::Spin { .. })
                     && half == Half::Main
                     && TYPED.contains(&control.id)
                 {
@@ -1923,8 +1931,8 @@ impl Workbook {
                     return;
                 }
                 // What was last chosen from its menu, else its own command:
-                // Borders, whose own (Bottom Border) zcel lacks, runs the
-                // border last chosen.
+                // Borders rules under the selection until a border is
+                // chosen.
                 let action = self
                     .remembered(control.id)
                     .map(|a| a.boxed_clone())
@@ -2484,7 +2492,9 @@ impl Workbook {
             el
         };
         match control.kind {
-            Kind::Combo { .. } if typing => self.typing_box_el(c, el, window, cx),
+            Kind::Combo { .. } | Kind::Spin { .. } if typing => {
+                self.typing_box_el(c, el, window, cx)
+            }
             Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
                 el,
                 c.text(shown),
@@ -2722,13 +2732,19 @@ impl Workbook {
             } else {
                 colors::fg_disabled()
             };
+            // A launcher zcel lacks says so, as a control does.
+            let says = if matches!(c.run, Run::Missing) {
+                MISSING
+            } else {
+                c.tip
+            };
             let access = Access::new(Role::Button, c.label.trim_end_matches("..."))
-                .description(c.tip)
+                .description(says)
                 .access_key(frame.access_key(c.keytip));
             let tip = Tip {
                 title: c.label.trim_end_matches("...").into(),
                 shortcut: None,
-                body: c.tip.into(),
+                body: says.into(),
             };
             self.part(
                 c.id,

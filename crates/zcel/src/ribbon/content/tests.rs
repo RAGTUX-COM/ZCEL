@@ -197,6 +197,9 @@ fn keytips_within_a_tab_do_not_clash() {
     }
 }
 
+/// The items that are on or off by whether sheets are grouped.
+const GROUP_ITEMS: [&str; 2] = ["Across Worksheets\u{2026}", "Justify"];
+
 /// Checks that `items` are zcel's commands, submenus included.
 fn check_items(items: &[MenuItem], of: &str) {
     for item in items {
@@ -208,7 +211,10 @@ fn check_items(items: &[MenuItem], of: &str) {
                 ..
             } => {
                 assert!(!name.is_empty(), "{of}");
-                if *disabled {
+                // An item zcel lacks runs nothing; one that is off for
+                // now (Across Worksheets without a group, Justify in
+                // one) keeps its command.
+                if *disabled && !GROUP_ITEMS.contains(&name.as_ref()) {
                     assert_eq!(action.name(), gpui::NoAction.name(), "{of}: {name}");
                 } else {
                     assert!(action.name().starts_with("zcel::"), "{of}: {name}");

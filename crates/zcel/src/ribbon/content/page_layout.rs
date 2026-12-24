@@ -71,20 +71,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Margins",
                     "M",
                     fluent("document_margins"),
-                    |_| {
-                        vec![
-                            ra::missing_item("Normal"),
-                            ra::missing_item("Wide"),
-                            ra::missing_item("Narrow"),
-                            MenuItem::separator(),
-                            MenuItem::action(
-                                "Custom Margins\u{2026}",
-                                ra::PageSetupOn {
-                                    page: ra::PageSetupPage::Margins,
-                                },
-                            ),
-                        ]
-                    },
+                    |f| ra::margins_menu(&f.page),
                 )
                 .says("Set the blank space around the printed page."),
                 dropdown(
@@ -92,19 +79,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Orientation",
                     "O",
                     fluent("orientation"),
-                    |_| {
-                        vec![
-                            ra::missing_item("Portrait"),
-                            ra::missing_item("Landscape"),
-                            MenuItem::separator(),
-                            MenuItem::action(
-                                "Page Setup\u{2026}",
-                                ra::PageSetupOn {
-                                    page: ra::PageSetupPage::Page,
-                                },
-                            ),
-                        ]
-                    },
+                    |f| ra::page_orientation_menu(&f.page),
                 )
                 .says("Print the page upright or on its side."),
                 dropdown(
@@ -112,14 +87,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Size",
                     "SZ",
                     fluent("document_one_page"),
-                    |_| {
-                        vec![MenuItem::action(
-                            "More Paper Sizes\u{2026}",
-                            ra::PageSetupOn {
-                                page: ra::PageSetupPage::Page,
-                            },
-                        )]
-                    },
+                    |f| ra::paper_menu(&f.page),
                 )
                 .says("Choose the paper to print on."),
                 dropdown(
@@ -203,34 +171,41 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Width",
                     "W",
                     Kind::Combo {
-                        menu: no_menu,
+                        menu: |f| ra::fit_menu(&f.page, false),
                         widths: &[80.],
                     },
                     Icon::None,
-                    Run::Missing,
+                    Run::Menu,
                 )
-                .missing(),
+                .with(st::fit_wide)
+                .says("Shrink the printout to so many pages across."),
                 new(
                     "page_layout.scale_to_fit.height",
                     "Height",
                     "H",
                     Kind::Combo {
-                        menu: no_menu,
+                        menu: |f| ra::fit_menu(&f.page, true),
                         widths: &[80.],
                     },
                     Icon::None,
-                    Run::Missing,
+                    Run::Menu,
                 )
-                .missing(),
+                .with(st::fit_tall)
+                .says("Shrink the printout to so many pages down."),
                 new(
                     "page_layout.scale_to_fit.scale",
                     "Scale",
                     "X",
                     Kind::Spin { width: 416. / 7. },
                     Icon::None,
-                    Run::Missing,
+                    // Pressed, the box is typed in (`ribbon_view.rs`);
+                    // the command search opens the dialog's page for it.
+                    act!(ra::PageSetupOn {
+                        page: ra::PageSetupPage::Page
+                    }),
                 )
-                .missing(),
+                .with(st::print_scale)
+                .says("Print larger or smaller: type a percentage, 10 to 400."),
             ],
             launcher: Some(
                 launcher(
@@ -267,10 +242,11 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "page_layout.sheet_options.gridlines_print",
                     "Gridlines Print",
                     "PG",
-                    Run::Missing,
+                    act!(ra::TogglePrintGridlines),
                 )
                 .drawn("Print")
-                .missing(),
+                .with(st::print_gridlines)
+                .says("Print the lines between the cells."),
                 check(
                     "page_layout.sheet_options.headings_view",
                     "Headings View",
@@ -284,10 +260,11 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "page_layout.sheet_options.headings_print",
                     "Headings Print",
                     "PH",
-                    Run::Missing,
+                    act!(ra::TogglePrintHeadings),
                 )
                 .drawn("Print")
-                .missing(),
+                .with(st::print_headings)
+                .says("Print the row numbers and column letters."),
             ],
             launcher: Some(
                 launcher(
