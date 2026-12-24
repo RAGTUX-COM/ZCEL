@@ -10,7 +10,7 @@
 use rust_xlsxwriter::{Format as XlsxFormat, Formula, Worksheet};
 use zcel_core::{Book, CellRange, CellRef, CellValue, KeptFormula, SheetId, formula};
 
-use crate::Error;
+use crate::{Error, package};
 
 /// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
 /// before functions newer than Excel 2007, and the ranges of an advanced
@@ -352,13 +352,7 @@ pub(crate) fn write_formula(
     format_of: &mut dyn FnMut(CellRef) -> XlsxFormat,
 ) -> Result<Option<String>, Error> {
     // Files number the other workbooks a formula reads.
-    let books = book.external_books();
-    let src = formula::map_external_books(src, &|name| {
-        books
-            .iter()
-            .position(|b| b.name.eq_ignore_ascii_case(name))
-            .map(|i| (i + 1).to_string())
-    });
+    let src = package::links::numbered(book, src);
     // Files spell out `[@Q1]` and name the table of `[Q1]`.
     let table = book.table_at(sheet, at).map(|t| t.name.as_str());
     let src = formula::structured_to_file(&src, table);

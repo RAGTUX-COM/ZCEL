@@ -90,6 +90,14 @@ ordinary code changes meet the optimised build before a tag.
   object (a Word document, a file shown as an icon) and an ActiveX
   control show the picture their program left in the file. The files
   keep all of them as they were.
+- Links to other workbooks. A formula can read a cell or a name of
+  another workbook, by its file name when it is open
+  (`=[Plan.xlsx]Sheet1!A1`) or by its path when it is not, and follows an
+  open one as it changes. Data > Workbook Links lists the workbooks the
+  formulas read, to refresh, open, find in the sheets, lead to another
+  file or break; the last two are undone like any other change. A
+  workbook with links asks on opening whether to update them, as its own
+  setting says, and nothing is read from another file before you say so.
 - Right-to-left sheets. A sheet saved from right to left opens that
   way, and Page Layout > Sheet Right-to-Left turns the current sheet
   (zcel shows the command always; Excel only when a right-to-left

@@ -5,6 +5,7 @@
 
 mod areas;
 mod autosum;
+mod book_links;
 mod chart_design;
 mod chart_sheets;
 pub use chart_design::ChartPlace;
@@ -252,6 +253,8 @@ struct Change {
     custom_views: Option<custom_views::ViewsStep>,
     /// The document properties, to put back.
     properties: Option<Box<zcel_core::DocProperties>>,
+    /// The links to other workbooks, to put back.
+    book_links: Option<std::sync::Arc<zcel_core::Links>>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -284,6 +287,7 @@ impl Change {
             parts: Vec::new(),
             custom_views: None,
             properties: None,
+            book_links: None,
             view,
         }
     }
@@ -740,6 +744,9 @@ pub struct GridState {
     /// The language formulas are shown and typed in; cells keep them in
     /// the invariant (en-US) form.
     formula_locale: FormulaLocale,
+    /// Which workbooks linked to are open, and which are to be read (see
+    /// `book_links.rs`).
+    link_reads: book_links::LinkReads,
 }
 
 impl GridState {
@@ -799,6 +806,7 @@ impl GridState {
             font_row: DEFAULT_ROW_H,
             header_digits: 3,
             formula_locale: FormulaLocale::default(),
+            link_reads: book_links::LinkReads::default(),
             validating: validation::Validating::default(),
             conditional: Default::default(),
             stats: Default::default(),
@@ -1343,6 +1351,7 @@ impl GridState {
             return;
         }
         self.settle_arrows(&change);
+        self.touch_links(&change);
         self.undo.push(change);
         self.trim_undo();
         self.redo.clear();
@@ -1386,14 +1395,14 @@ impl GridState {
         }
         if let Some(block) = self.book.fixed_array(self.sheet, self.active) {
             let formula = self.input(block.start).unwrap_or_default();
-            let formula = self.formula_locale.localize_input(&formula);
+            let formula = self.shown_input(&formula);
             return Cow::Owned(format!("{{{formula}}}"));
         }
         if let Some(table) = self.book.data_table_at(self.sheet, self.active) {
             return Cow::Owned(data_tables::formula_text(table));
         }
         let input = self.input(self.active).unwrap_or_default();
-        match self.formula_locale.localize_input(&input) {
+        match self.shown_input(&input) {
             Cow::Owned(text) => Cow::Owned(text),
             Cow::Borrowed(_) => input,
         }
@@ -1426,11 +1435,7 @@ impl GridState {
     /// invariant form, whatever language it was typed in.
     pub(super) fn entry_input(&self) -> Option<String> {
         let e = self.editor.as_ref()?;
-        Some(
-            self.formula_locale
-                .delocalize_input(e.buffer.text())
-                .into_owned(),
-        )
+        Some(self.typed_input(e.buffer.text()))
     }
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
@@ -1462,6 +1467,10 @@ impl GridState {
             return;
         }
         let view = self.view();
+        if let Err(e) = self.type_links(&text) {
+            self.error = Some(e);
+            return;
+        }
         match self.book.set_array_formula(sheet, range, &text) {
             Ok(inverse) => {
                 self.editor = None;
@@ -2943,7 +2952,7 @@ impl GridState {
                     return;
                 }
                 let input = self.input(self.active).unwrap_or_default();
-                let text = self.formula_locale.localize_input(&input).into_owned();
+                let text = self.shown_input(&input).into_owned();
                 // A cell of rich text is edited in its runs.
                 let buffer = self.edit_buffer(&text);
                 self.editor = Some(Editor::with_buffer(
@@ -2971,6 +2980,15 @@ impl GridState {
             editor.kind = EditKind::Edit;
             editor.point = None;
             self.error = Some(e.to_string());
+            return false;
+        }
+        if self.input(self.active).unwrap_or_default() != text
+            && let Err(e) = self.type_links(&text)
+            && let Some(editor) = &mut self.editor
+        {
+            editor.kind = EditKind::Edit;
+            editor.point = None;
+            self.error = Some(e);
             return false;
         }
         let breaks_array = self.breaks_array(self.active, CellRange::single(self.active));
@@ -3486,6 +3504,8 @@ impl GridState {
                 .map(|undo| LinesStep::Undo(Box::new(undo))),
         });
         let data = change.data.and_then(|step| self.revert_data(step));
+        // The formulas put back read the links they had.
+        let book_links = change.book_links.map(|was| self.book.restore_links(&was));
         // Later name changes are undone first.
         let names: Vec<NameStep> = change
             .names
@@ -3557,7 +3577,7 @@ impl GridState {
         if let Some(SheetStep::Added(id)) = &sheet_step {
             self.switch_sheet(*id);
         }
-        Change {
+        let change = Change {
             edits,
             formats,
             lines,
@@ -3581,8 +3601,11 @@ impl GridState {
             parts: Vec::new(),
             custom_views,
             properties,
+            book_links,
             view,
-        }
+        };
+        self.touch_links(&change);
+        change
     }
 
     /// Reverses a sheet step and returns the step that reverses that.

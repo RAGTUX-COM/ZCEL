@@ -7718,11 +7718,26 @@ under "Not planned" with its reason.
   of `workbook/spelling.rs`. Left: captions of form controls, several
   custom dictionaries, and what Excel does with a word typed over the
   wrong one that is itself unknown, which was not measured.
-- **L** Workbook links: the Workbook Links pane (update from the source
+- **L** ~~Workbook links: the Workbook Links pane (update from the source
   file, change source, open source, break link), the prompt to update on
   opening, and references typed to another open book, which zcel cannot
   make now (`docs/limitations.md`). Done when updating from Excel's
-  linked pair gives Excel's values and links made in zcel work in Excel.
+  linked pair gives Excel's values and links made in zcel work in Excel.~~
+  Done 2026-12-24: a cell holds the whole path of the workbook it reads
+  and a file numbers them (`zcel_core/src/book/external.rs`,
+  `zcel_io/src/package/links.rs`); the window shows an open workbook by
+  its file name and reads the sources (`zcel/src/state/book_links.rs`,
+  `workbook/workbook_links.rs`). `crates/zcel_io/tests/links.rs` updates,
+  changes and breaks the links of a pair Excel made
+  (`make-links.ps1`) and compares every cell with what Excel made of it;
+  `check-links.ps1` has Excel open and update what zcel wrote.
+  Decided: Break Links and Change Source are one undo step each, so
+  zcel does not ask before breaking, where Excel does because it cannot
+  undo it; a file that says to update always waits for a press in a bar,
+  since its author wrote that; the path of a link is looked up only once
+  the person asks. Left: cells pointed at in another window while
+  typing, links to a workbook not saved yet, links that follow a source
+  saved under another name, and `SUMIF` and its like on an open source.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
   Excel writes them.~~ Done 2026-12-23: the commands are in

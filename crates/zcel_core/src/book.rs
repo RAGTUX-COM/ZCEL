@@ -66,6 +66,7 @@ mod drawings;
 mod duplicates;
 mod excess;
 mod extend;
+mod external;
 mod filter;
 mod forecast_sheet;
 mod goal_seek;
@@ -144,6 +145,10 @@ pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
 pub use evaluate::{FormulaSteps, StepPlace};
 pub use excess::{Excess, ExcessCells, SheetLooks};
+pub use external::{
+    ExternalBook, ExternalBookName, ExternalSheet, ExternalTarget, LinkEdits, LinkUpdate, LinkUse,
+    Links,
+};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
@@ -208,7 +213,7 @@ pub use table_styles::{
     TableStyleDef, TableStyleKept, builtin_pivot_styles, builtin_table_styles, table_cell_look,
     under_table_look,
 };
-pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
+pub use tables::{Table, TableColumn, TableError, TableStyleInfo};
 pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
@@ -779,7 +784,7 @@ pub struct Book {
     /// Tables, in the order they were added (see `tables.rs`).
     tables: Vec<tables::Table>,
     /// Other workbooks' cells, as the file cached them.
-    externals: Vec<tables::ExternalBook>,
+    links: Arc<Links>,
     /// The theme and table styles tables are drawn with, and the styles
     /// resolved from them (see `table_styles.rs`).
     table_looks: derived::Derived<table_styles::TableLooks, table_styles::ResolvedStyles>,
@@ -846,7 +851,7 @@ impl Book {
             next_id: 1,
             date_system: DateSystem::From1900,
             tables: Vec::new(),
-            externals: Vec::new(),
+            links: Arc::default(),
             table_looks: derived::Derived::default(),
             workbook_protection: None,
             dependents: deps::Readers::default(),
@@ -3066,8 +3071,12 @@ impl CellSource for Book {
         self.settings.automatic
     }
 
-    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
-        self.external_cell(book, sheet, at)
+    fn external_sheet(&self, book: &str, sheet: &str) -> Option<&ExternalSheet> {
+        Book::external_sheet(self, book, sheet)
+    }
+
+    fn external_name(&self, book: &str, name: &str) -> Option<ExternalTarget> {
+        Book::external_name(self, book, name)
     }
 
     fn table_range(

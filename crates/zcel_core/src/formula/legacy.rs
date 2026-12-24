@@ -606,6 +606,8 @@ impl Legacy<'_> {
             // What a computed function returns is not known here.
             Expr::Apply(..) => false,
             Expr::External(e) => e.range.is_single(),
+            // How much the name covers is the other workbook's to say.
+            Expr::ExternalName(_) => false,
             // A structured reference is a range unless it names one
             // column's cell in a single row: the formula's own row, the
             // header row or the totals row.

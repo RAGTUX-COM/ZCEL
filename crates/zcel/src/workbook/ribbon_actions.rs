@@ -139,6 +139,7 @@ pub use super::validation::{
 pub use super::views::{ToggleFormulaBar, ToggleHeadings};
 pub use super::watch_window::WatchWindow;
 pub use super::windows::NewWindowOnBook;
+pub use super::workbook_links::WorkbookLinks;
 pub use super::zoom_dialog::{OpenZoom, ZoomToSelection};
 
 /// The items of the submenu called `name` among `items`.

@@ -1215,6 +1215,8 @@ impl Workbook {
         facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
         facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.links_open = self.task_pane_open(super::task_pane::PaneId::WorkbookLinks);
+        facts.has_book_links = !self.state.book_links().is_empty();
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
@@ -1319,6 +1321,8 @@ impl Workbook {
         facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
         facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.links_open = self.task_pane_open(super::task_pane::PaneId::WorkbookLinks);
+        facts.has_book_links = !self.state.book_links().is_empty();
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
