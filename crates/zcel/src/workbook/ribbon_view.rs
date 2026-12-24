@@ -1044,8 +1044,12 @@ impl Workbook {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.fields_pane_shown();
+        facts.formula_bar = self.formula_bar.shown;
+        facts.focus_cell = self.focus_cell;
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.windows = self.window_facts.clone();
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
             for group in tab.groups {
@@ -1127,6 +1131,8 @@ impl Workbook {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.fields_pane_shown();
+        facts.formula_bar = self.formula_bar.shown;
+        facts.focus_cell = self.focus_cell;
         for context in &self.ribbon.forced {
             if !facts.contexts.contains(context) {
                 facts.contexts.push(*context);
@@ -1134,7 +1140,14 @@ impl Workbook {
         }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.windows = self.window_facts.clone();
         facts
+    }
+
+    #[cfg(test)]
+    pub(super) fn ribbon_facts_for_tests(&self) -> Facts {
+        self.ribbon_facts()
     }
 
     /// What a frame with `facts` shows.

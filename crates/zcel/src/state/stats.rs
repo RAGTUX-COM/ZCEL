@@ -26,19 +26,19 @@ pub struct SelectionStats {
 /// The statistics last worked out, and what they are of.
 #[derive(Debug, Default)]
 pub(super) struct StatsCache {
-    key: Option<(u64, SheetId, CellRange)>,
+    key: Option<(u64, SheetId, Vec<CellRange>)>,
     stats: Option<SelectionStats>,
 }
 
 impl GridState {
-    fn stats_key(&self) -> (u64, SheetId, CellRange) {
-        (self.revision, self.sheet, self.selection())
+    fn stats_key(&self) -> (u64, SheetId, Vec<CellRange>) {
+        (self.revision, self.sheet, self.areas())
     }
 
     /// Whether the selection is small enough to sum without waiting.
     pub fn stats_are_cheap(&self) -> bool {
-        let selection = self.selection();
-        u64::from(selection.rows()) * u64::from(selection.cols()) <= STATS_AT_ONCE_CELLS
+        let cells = |a: CellRange| u64::from(a.rows()) * u64::from(a.cols());
+        self.areas().into_iter().map(cells).sum::<u64>() <= STATS_AT_ONCE_CELLS
     }
 
     /// The statistics of the selection if they have been worked out for
@@ -63,13 +63,17 @@ impl GridState {
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
         };
-        for (_, value) in self.values_in(self.selection()) {
-            stats.count += 1;
-            if let CellValue::Number(n) = value {
-                stats.numbers += 1;
-                stats.sum += n;
-                stats.min = stats.min.min(*n);
-                stats.max = stats.max.max(*n);
+        // Every area selected counts; a cell in two of them counts twice,
+        // as it does for Excel.
+        for area in self.areas() {
+            for (_, value) in self.values_in(area) {
+                stats.count += 1;
+                if let CellValue::Number(n) = value {
+                    stats.numbers += 1;
+                    stats.sum += n;
+                    stats.min = stats.min.min(*n);
+                    stats.max = stats.max.max(*n);
+                }
             }
         }
         *self.stats.borrow_mut() = StatsCache {

@@ -1047,7 +1047,7 @@ const DIALOG_W: f32 = 522.;
 const PAGE_H: f32 = 420.;
 const SPIN_W: f32 = 61.;
 
-const BASE_NAMES: [&str; 10] = [
+pub(super) const BASE_NAMES: [&str; 10] = [
     "White, Background 1",
     "Black, Text 1",
     "Light Gray, Background 2",
@@ -1059,7 +1059,7 @@ const BASE_NAMES: [&str; 10] = [
     "Light Blue, Accent 5",
     "Green, Accent 6",
 ];
-const STANDARD_NAMES: [&str; 10] = [
+pub(super) const STANDARD_NAMES: [&str; 10] = [
     "Dark Red",
     "Red",
     "Orange",

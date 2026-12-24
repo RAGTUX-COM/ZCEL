@@ -130,7 +130,7 @@ impl GridState {
 
     /// The selection, as a new range's cells are offered.
     pub fn selection_refers_to(&self) -> String {
-        refers_to(&[self.selection()])
+        refers_to(&self.areas())
     }
 
     /// Adds an editable range titled `title` over the cells `cells`

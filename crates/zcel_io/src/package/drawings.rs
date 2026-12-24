@@ -16,6 +16,7 @@ use zcel_core::chart::Chart;
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
+use super::chart_sheets::CHART_SHEET_ORDER;
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, THEME, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER,
     Zip, bytes_of, children, escape, fresh_part, local, malformed, rels_part, required, resolve,
@@ -326,9 +327,13 @@ pub(crate) fn apply(
     };
 
     for (entry, &sheet) in sheet_entries(&workbook, &rels).iter().zip(&sheets) {
-        if !entry.kind.ends_with("/worksheet") {
+        let order = if entry.kind.ends_with("/worksheet") {
+            WORKSHEET_ORDER
+        } else if entry.kind.ends_with("/chartsheet") {
+            CHART_SHEET_ORDER
+        } else {
             continue;
-        }
+        };
         let sheet_rels_name = rels_part(&entry.part);
         let sheet_rels_xml = text(&mut zip, &sheet_rels_name);
         let mut sheet_rels = match &sheet_rels_xml {
@@ -695,7 +700,7 @@ pub(crate) fn apply(
             );
             let sheet_xml = required(&mut zip, &entry.part)?;
             let mut sheet_doc = Doc::parse(&sheet_xml).ok_or_else(|| malformed(&entry.part))?;
-            let order = |name: &str| WORKSHEET_ORDER.iter().position(|n| *n == local(name));
+            let order = |name: &str| order.iter().position(|n| *n == local(name));
             let place = order("drawing");
             let at = sheet_doc
                 .children
@@ -1337,8 +1342,15 @@ fn names(drawing: &Drawing) -> String {
 fn frame_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
     let (open, corners, close, _) = anchor_parts(drawing);
     let chart_ns = super::chart_parts::CHART_NS;
+    // A chart sheet's chart cannot be grouped with anything.
+    let locks = match drawing.anchor {
+        Anchor::Absolute { .. } => {
+            r#"<xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></xdr:cNvGraphicFramePr>"#
+        }
+        _ => "<xdr:cNvGraphicFramePr/>",
+    };
     format!(
-        r#"{open}{corners}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{chart_ns}"><c:chart xmlns:c="{chart_ns}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>{close}"#,
+        r#"{open}{corners}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}/>{locks}</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{chart_ns}"><c:chart xmlns:c="{chart_ns}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>{close}"#,
         names = names(drawing),
     )
 }

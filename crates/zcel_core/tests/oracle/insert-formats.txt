@@ -1,0 +1,13 @@
+# Written by tools/oracle/windows/insert-formats.ps1 from Excel 16.0 build 20625.
+down B3:C4 => B3=bold,fill FFFF00,0.00 C3=italic,fill 00FF00,center B4=bold,fill FFFF00,0.00 C4=italic,fill 00FF00,center
+right B3:C4 => B3=fill FF0000,0% C3=fill FF0000,0% B4=fill 0000FF,unlocked C4=fill 0000FF,unlocked
+down B1:C1 => B1=plain C1=plain
+right A3:A4 => A3=plain A4=plain
+down B3 => B3=bold,fill FFFF00,0.00
+right B3 => B3=fill FF0000,0%
+down B4:C4 => B4=fill FF00FF C4=plain
+right B3:B4 => B3=fill FF0000,0% B4=fill 0000FF,unlocked
+down A3:D3 => A3=plain B3=bold,fill FFFF00,0.00 C3=italic,fill 00FF00,center D3=plain
+right C2:C5 => C2=bold,fill FFFF00,0.00,borders left C3=fill FF00FF C4=plain C5=plain
+down B5:C5 => B5=plain C5=fill 00FFFF
+right D3:E4 => D3=plain E3=plain D4=fill 00FFFF E4=fill 00FFFF

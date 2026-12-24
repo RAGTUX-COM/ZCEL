@@ -119,6 +119,9 @@ pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
+pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
+pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
+pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
@@ -208,6 +211,9 @@ gallery (Chart Design tab, UI Automation) and writes
 each kind zcel makes in each style of its gallery, which zcel builds in,
 and `chart-styles-gallery-src.xlsx` and `chart-styles-gallery.xlsx` in
 the fixtures: a chart with colours set by hand before and after Style 5.
+**make-chart-kinds** writes `chart-kinds.xlsx` beside the first of these
+in the same way: stacked, doughnut, lined scatter, radar, bubble, stock,
+surface and combination charts in each style of their galleries.
 **make-insert-cells** writes `insert-cells-*.xlsx`
 there: a sheet whose cells B6:C7 are read by formulas, names, conditional
 formats, validation and editable ranges, with merged cells and tables past

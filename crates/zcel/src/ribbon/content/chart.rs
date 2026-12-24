@@ -1,7 +1,7 @@
 //! The Chart Design and Format tabs, shown while a chart is selected.
 //! zcel's chart dialog (`EditChart`) holds what several of Excel's
-//! controls do, so they open it. Left out of Design: Location; of
-//! Format: every group but Arrange.
+//! controls do, so they open it. Left out of Format: every group but
+//! Arrange.
 
 use super::*;
 
@@ -28,10 +28,10 @@ pub const CHART_DESIGN: Tab = Tab {
                     "Add Chart Element",
                     "A",
                     zcel("chart_element_add"),
-                    edit_chart,
+                    |f| ra::element_menu(f.chart.as_ref()),
                 )
                 .with(st::chart)
-                .says("Set the chart's title, legend and axes."),
+                .says("Show or hide the chart's titles, legend, axes, gridlines and lines."),
                 dropdown(
                     "chart_design.chart_layouts.quick_layout",
                     "Quick Layout",
@@ -98,9 +98,10 @@ pub const CHART_DESIGN: Tab = Tab {
                     "Switch Row/Column",
                     "W",
                     fluent("arrow_swap"),
-                    Run::Missing,
+                    act!(ra::SwitchRowColumn),
                 )
-                .missing(),
+                .with(st::chart)
+                .says("Make the chart's categories its series, and the other way round."),
                 button(
                     "chart_design.data.select_data",
                     "Select Data...",
@@ -133,6 +134,23 @@ pub const CHART_DESIGN: Tab = Tab {
             .says("Draw the chart as another kind.")],
             launcher: None,
             templates: &[Template(&[Large("change_chart_type")])],
+        },
+        Group {
+            id: "chart_design.location",
+            label: "Location",
+            keytip: "ZM",
+            icon: fluent("arrow_move"),
+            controls: &[button(
+                "chart_design.location.move_chart",
+                "Move Chart...",
+                "V",
+                fluent("arrow_move"),
+                act!(ra::MoveChart),
+            )
+            .with(st::chart)
+            .says("Put the chart on another sheet or on one of its own.")],
+            launcher: None,
+            templates: &[Template(&[Large("move_chart")])],
         },
     ],
 };

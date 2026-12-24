@@ -83,6 +83,14 @@ impl Geometry {
     }
 }
 
+/// The width in pixels of a column nobody sized on a sheet whose columns
+/// are `digits` wide by default (`baseColWidth`), where a digit takes
+/// `digit` pixels: the digits and their padding, up to a multiple of 8.
+pub fn base_col_px(digits: u32, digit: f32) -> f32 {
+    let padding = 2. * (digit / 4.).ceil() + 1.;
+    ((digits as f32 * digit + padding) / 8.).ceil() * 8.
+}
+
 impl Default for Geometry {
     fn default() -> Self {
         Self::WINDOWS
@@ -277,6 +285,22 @@ pub fn paginate_with(
     geometry: Geometry,
 ) -> Pagination {
     let paper = setup.paper_points();
+    // A chart sheet is a page of its own, which the chart fills.
+    if book.is_chart_sheet(sheet) {
+        let page = Page {
+            area: 0,
+            rows: (0, 0),
+            cols: (0, 0),
+            title_rows: None,
+            title_cols: None,
+        };
+        return Pagination {
+            pages: vec![page; usize::from(book.sheet_chart(sheet).is_some())],
+            scale: 1.,
+            paper,
+            geometry,
+        };
+    }
     let ranges = print_ranges(book, sheet, setup);
     let m = &setup.margins;
     let printable = (

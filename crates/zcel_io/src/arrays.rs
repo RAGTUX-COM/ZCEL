@@ -13,13 +13,16 @@ use zcel_core::{Book, CellRange, CellRef, CellValue, KeptFormula, SheetId, formu
 use crate::Error;
 
 /// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
-/// before functions newer than Excel 2007.
+/// before functions newer than Excel 2007, and the ranges of an advanced
+/// filter by the names they have in the book.
 pub(crate) fn strip_prefixes(text: &str) -> String {
     let text = text
         .replace("_xlfn._xlws.", "")
         .replace("_xlfn.", "")
         .replace("_xlpm.", "")
-        .replace("_xleta.", "");
+        .replace("_xleta.", "")
+        .replace("_xlnm.Criteria", zcel_core::CRITERIA_NAME)
+        .replace("_xlnm.Extract", zcel_core::EXTRACT_NAME);
     formula::optional_params_from_file(&text)
 }
 
@@ -535,6 +538,10 @@ mod tests {
                 "LAMBDA(x,[y],x+y)(1)",
             ),
             ("SUM(_xlfn.MAP(A1:A2,_xleta.SUM))", "SUM(MAP(A1:A2,SUM))"),
+            (
+                "DSUM(A1:B4,\"V\",_xlnm.Criteria)+ROWS(_xlnm.Extract)",
+                "DSUM(A1:B4,\"V\",Criteria)+ROWS(Extract)",
+            ),
         ] {
             assert_eq!(from_file(file), ours);
         }

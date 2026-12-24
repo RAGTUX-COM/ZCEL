@@ -96,7 +96,8 @@ sheet tabs, and the key bindings (`key_bindings()`, documented in
 | `clipboard.rs` | PasteSpecialDialog, PasteValues, PasteFormats, PasteTranspose |
 | `tables.rs` | InsertTable, ConvertToRange, ToggleHeaderRow, ToggleTotalRow, ToggleBandedRows, ToggleBandedColumns, ToggleFirstColumn, ToggleLastColumn, ToggleFilterButtons, TableStyles, ResizeTable, RenameTable, SetTotalsFunction (data) |
 | `pivots.rs`, `pivot_dialogs.rs` | InsertPivotTable, RefreshPivot, RefreshAllPivots, PivotFields, PivotFieldSettings, RemovePivot, DesignPivot (data: layout, subtotals, grand totals, blank rows, repeated labels), PivotValueSettings, PivotGroup, PivotUngroup, PivotCalculatedField, PivotCalculatedItem |
-| `charts.rs` | InsertColumnChart, InsertBarChart, InsertLineChart, InsertPieChart, InsertScatterChart, InsertAreaChart, EditChart |
+| `charts.rs` | EditChart, InsertChartSheet |
+| `insert_chart.rs` | InsertChartDialog, InsertChartOn, InsertChart |
 | `drawings.rs` | InsertPicture, BringToFront, SendToBack, DeleteDrawing, LineSparklines, ColumnSparklines, WinLossSparklines, ClearSparklines |
 | `sparkline_edit.rs`, `sparkline_dialog.rs` | GroupSparklines, UngroupSparklines, ClearSparklineGroups, EditSparklineData, EditSingleSparklineData, SparklineStyles, SparklineOptions |
 | `validation.rs` | ValidateData, ClearValidation, CircleInvalidData, ClearValidationCircles, ShowListChoices |
@@ -1412,7 +1413,7 @@ KeyTip H.
 | 42 | Editing | AutoSum | split | small | H, U | `autosum::AutoSum`; menu: Sum, Average, Count Numbers, Max, Min (`autosum::menu_items()`); More Functions missing | yes | `autosum` 16 |
 | 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Series (`FillSeries`); Across Worksheets, Justify, Flash Fill missing | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Hyperlinks (`links::RemoveHyperlink`); Clear Comments and Notes missing | yes | `eraser` 20→16 |
-| 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`); Clear, Reapply missing | yes | `arrow_sort` 28→32/16 |
+| 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
 | 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
 | 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
 
@@ -1434,14 +1435,14 @@ KeyTip N.
 | 10 |  | Screenshot | dropdown | small | N, S C | missing | disabled | compose: window + camera |
 | 11 | Controls | Checkbox | button | large | N, C B | missing | left out | `checkbox_checked` 24→32/16 |
 | 12 | Charts | Recommended Charts | button | large | N, R | missing | disabled | compose: data_bar_vertical + lightbulb |
-| 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: Column (`charts::InsertColumnChart`), Bar (`charts::InsertBarChart`) | yes | `data_bar_vertical` 16 |
-| 14 |  | Insert Line or Area Chart | dropdown | small | N, N 1 | menu: Line (`charts::InsertLineChart`), Area (`charts::InsertAreaChart`) | yes | `data_line` 16 |
-| 15 |  | Insert Pie or Doughnut Chart | dropdown | small | N, Q | menu: Pie (`charts::InsertPieChart`); Doughnut missing | yes | `data_pie` 16 |
+| 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: the column and bar subtypes (`insert_chart::InsertChart`), More Column Charts | yes | `data_bar_vertical` 16 |
+| 14 |  | Insert Line or Area Chart | dropdown | small | N, N 1 | menu: the line and area subtypes (`insert_chart::InsertChart`), More Line Charts | yes | `data_line` 16 |
+| 15 |  | Insert Pie or Doughnut Chart | dropdown | small | N, Q | menu: Pie, Doughnut (`insert_chart::InsertChart`), More Pie Charts | yes | `data_pie` 16 |
 | 16 |  | Insert Hierarchy Chart | dropdown | small | N, H I | missing | disabled | `data_treemap` 20→16 |
 | 17 |  | Insert Statistic Chart | dropdown | small | N, S A | missing | disabled | `data_histogram` 16 |
-| 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: Scatter (`charts::InsertScatterChart`); Bubble missing | yes | `data_scatter` 20→16 |
-| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | missing | disabled | `data_waterfall` 20→16 |
-| 20 |  | Insert Combo Chart | dropdown | small | N, S D | missing | disabled | compose: data_bar_vertical + data_line |
+| 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: the scatter subtypes (`insert_chart::InsertChart`), Bubble, More Scatter Charts | yes | `data_scatter` 20→16 |
+| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: the stock charts, contours and radars (`insert_chart::InsertChart`), More Stock Charts; Waterfall, Funnel and the 3-D surfaces missing | yes | `data_waterfall` 20→16 |
+| 20 |  | Insert Combo Chart | dropdown | small | N, S D | menu: Excel's three combinations (`insert_chart::InsertChart`), Create Custom Combo Chart | yes | compose: data_bar_vertical + data_line |
 | 21 |  | Maps | dropdown | large | N, M 2 | out of scope (Bing geocoding) | left out | n/a |
 | 22 |  | PivotChart | split | large | N, S Z | missing | disabled | compose: data_bar_vertical + arrow_rotate_clockwise |
 | 23 |  | Recommended Charts | launcher | small | N, K | `charts::EditChart` is not it; missing (the All Charts page of Insert Chart) | yes | `launcher` (ours, 16) |
@@ -1515,9 +1516,9 @@ KeyTip M.
 | 13 |  | Editor | button | small | M, Y E | out of scope (cloud Python) | left out | n/a |
 | 14 |  | Initialization | button | small | M, Y I | out of scope (cloud Python) | left out | n/a |
 | 15 | Defined Names | Name Manager | button | large | M, N | `names::NameManager` | yes | `tag_multiple` 24→32/16 |
-| 16 |  | Define Name | split | small | M, M | missing | disabled | `tag_add` 16 |
-| 17 |  | Use in Formula | dropdown | small | M, S | missing | disabled | compose: tag + math_formula |
-| 18 |  | Create from Selection... | button | small | M, C | missing | disabled | compose: tag + table |
+| 16 |  | Define Name | split | small | M, M | `names::DefineName`; Apply Names missing | yes | `tag_add` 16 |
+| 17 |  | Use in Formula | dropdown | small | M, S | `create_names::UseName` for each name; Paste Names missing | yes | `math_formula` 16, until tag + math_formula is composed |
+| 18 |  | Create from Selection... | button | small | M, C | `create_names::CreateFromSelection` | yes | `table_lightning` 16, until tag + table is composed |
 | 19 | Formula Auditing | Trace Precedents | button | small | M, P | `tracing::TracePrecedents` | yes | `trace_precedents` (ours, 16) |
 | 20 |  | Trace Dependents | button | small | M, D | `tracing::TraceDependents` | yes | `trace_dependents` (ours, 16) |
 | 21 |  | Remove Arrows | split | small | M, A | `tracing::RemoveArrows`; menu: Remove Arrows, Remove Precedent Arrows (`RemovePrecedentArrows`), Remove Dependent Arrows (`RemoveDependentArrows`) | yes | `remove_arrows` (ours, 16) |
@@ -1551,14 +1552,14 @@ KeyTip A.
 | 14 |  | Sort Z to A | button | small | A, S D | `SortDescending` | yes | `text_sort_descending` 16 |
 | 15 |  | Sort... | button | large | A, S S | `sort::SortDialog` | yes | `arrow_sort` 28→32/16 |
 | 16 |  | Filter | toggle | large | A, T | `ToggleFilter` | yes | `filter` 32/16, filled |
-| 17 |  | Clear | button | small | A, C | missing | disabled | `filter_dismiss` 16 |
-| 18 |  | Reapply | button | small | A, Y | missing | disabled | `filter_sync` 16 |
-| 19 |  | Advanced... | button | small | A, Q | missing | disabled | compose: filter + settings |
+| 17 |  | Clear | button | small | A, C | `advanced_filter::ClearFilter` | yes | `filter_dismiss` 16 |
+| 18 |  | Reapply | button | small | A, Y | `advanced_filter::ReapplyFilter` | yes | `filter_sync` 16 |
+| 19 |  | Advanced... | button | small | A, Q | `advanced_filter::AdvancedFilterDialog` | yes | compose: filter + settings |
 | 20 | Data Tools | Text to Columns... | button | large | A, E | `text_to_columns::TextToColumnsWizard` | yes | draw our own |
 | 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
 | 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
-| 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
+| 24 |  | Consolidate... | button | large | A, N | `consolidate::ConsolidateDialog` | yes | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
 | 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager missing as an item; Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
@@ -1606,30 +1607,30 @@ KeyTip W.
 | 3 |  | Exit | button | small | W, V E | out of scope | left out | n/a |
 | 4 |  | New | button | small | W, V N | out of scope | left out | n/a |
 | 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
-| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing | left out | compose: table (toggled while no other view) |
-| 7 |  | Page Break Preview | toggle | large | W, I | missing | left out | `document_page_break` 24→32/20→16, filled |
-| 8 |  | Page Layout | toggle | large | W, P | missing | left out | `document_one_page` 32/16, filled |
-| 9 |  | Custom Views... | button | large | W, C | missing | left out | compose: table + eye |
-| 10 | Show | Navigation | toggle | large | W, K | missing | disabled | `panel_left` 32/16, filled |
+| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing (pressed: the only view) | disabled | compose: table (toggled while no other view) |
+| 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
+| 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
+| 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
+| 10 | Show | Navigation | toggle | large | W, K | `ToggleNavigation` | yes | `panel_left` 32/16, filled |
 | 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
-| 13 |  | Formula Bar | checkbox (on) | small | W, V F | missing | disabled | none (check box) |
-| 14 |  | Headings | checkbox (on) | small | W, V H | missing | disabled | none (check box) |
+| 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |
+| 14 |  | Headings | checkbox (on) | small | W, V H | `ToggleHeadings` | yes | none (check box) |
 | 15 |  | Data Type Icons | checkbox (on) | small | W, V I | out of scope (online data types) | left out | none (check box) |
-| 16 |  | Focus Cell | split | small | W, E | missing | disabled | compose: table + target |
-| 17 | Zoom | Zoom... | button | large | W, Q | missing | disabled | `zoom_in` 32/16 |
+| 16 |  | Focus Cell | split | small | W, E | `ToggleFocusCell` | yes | compose: table + target |
+| 17 | Zoom | Zoom... | button | large | W, Q | `OpenZoom` | yes | `zoom_in` 32/16 |
 | 18 |  | 100% | button | large | W, J | `status::ZoomActual` | yes | text: 100, our own SVG |
-| 19 |  | Zoom to Selection | toggle | large | W, G | missing | disabled | `zoom_fit` 24→32/16, filled |
+| 19 |  | Zoom to Selection | toggle | large | W, G | `ZoomToSelection` | yes | `zoom_fit` 24→32/16, filled |
 | 20 | Window | New Window | button | large | W, N | `windows::NewWindowOnBook` | yes | `window_new` 32/16 |
-| 21 |  | Arrange All | button | large | W, A | missing | disabled | compose: window_multiple |
+| 21 |  | Arrange All | button | large | W, A | `arrange::ArrangeAll` | yes | compose: window_multiple |
 | 22 |  | Freeze Panes | dropdown | large | W, F | menu: Freeze Panes or Unfreeze Panes (`FreezePanes`, `UnfreezePanes`), Freeze Top Row (`FreezeTopRow`), Freeze First Column (`FreezeFirstColumn`) | yes | `table_freeze_column_and_row` 28→32/16 |
 | 23 |  | Split | toggle | small | W, S | `split::SplitPanes`, or `split::RemoveSplit` while split; toggled while split | yes | `split_horizontal` 16, filled |
-| 24 |  | Hide | button | small | W, H | missing | disabled | `eye_off` 16 |
-| 25 |  | Unhide... | button | small | W, U | missing | disabled | `eye` 16 |
-| 26 |  | View Side by Side | toggle | small | W, B | missing | disabled | compose: window_multiple + split_vertical |
-| 27 |  | Synchronous Scrolling | toggle | small | W, V S | missing | disabled | draw our own |
-| 28 |  | Reset Window Position | button | small | W, T | missing | disabled | draw our own |
-| 29 |  | Switch Windows | dropdown | large | W, W | menu: the windows of `windows::window_menu()` | yes | `window_multiple` 24→32/16 |
+| 24 |  | Hide | button | small | W, H | `arrange::HideWindow` | yes | `eye_off` 16 |
+| 25 |  | Unhide... | button | small | W, U | `arrange::UnhideWindow` | yes | `eye` 16 |
+| 26 |  | View Side by Side | toggle | small | W, B | `arrange::ViewSideBySide` | yes | compose: window_multiple + split_vertical |
+| 27 |  | Synchronous Scrolling | toggle | small | W, V S | `arrange::SynchronousScrolling` | yes | draw our own |
+| 28 |  | Reset Window Position | button | small | W, T | `arrange::ResetWindowPosition` | yes | draw our own |
+| 29 |  | Switch Windows | dropdown | large | W, W | menu: the open windows (`arrange::switch_menu`) | yes | `window_multiple` 24→32/16 |
 | 30 | Macros | Macros | split | large | W, M | missing | left out | compose: document + play |
 
 ### Table Design (contextual)
@@ -1713,14 +1714,14 @@ KeyTip J C. Shown while the selection is a chart.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `charts::EditChart` (title, legend, axes are on its pages; the element menu missing) | yes | compose: data_bar_vertical + add |
+| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `chart_design::PickChartElement` for each element; Data Labels, Error Bars, Trendline, the minor gridlines and Centered Overlay missing | yes | compose: data_bar_vertical + add |
 | 2 |  | Quick Layout | dropdown | large | J C, L | missing | disabled | draw our own |
 | 3 | Chart Styles | Change Colors | dropdown | large | J C, H | `charts::EditChart` (its palette is Excel's Change Colors) | yes | `color` 32/16 |
 | 4 |  | Quick Styles | gallery | inline | J C, S | missing | disabled | none (gallery of previews) |
-| 5 | Data | Switch Row/Column | button | large | J C, W | missing | disabled | `arrow_swap` 28→32/16 |
+| 5 | Data | Switch Row/Column | button | large | J C, W | `chart_design::SwitchRowColumn` | yes | `arrow_swap` 28→32/16 |
 | 6 |  | Select Data... | button | large | J C, E | `charts::EditChart` (series and ranges) | yes | compose: table + select_object |
 | 7 | Type | Change Chart Type... | button | large | J C, C | `charts::EditChart` (kind) | yes | compose: data_bar_vertical + arrow_swap |
-| 8 | Location | Move Chart... | button | large | J C, V | missing | left out | `arrow_move` 24→32/20→16 |
+| 8 | Location | Move Chart... | button | large | J C, V | `chart_design::MoveChart` | yes | `arrow_move` 24→32/20→16 |
 
 ### Chart Format (contextual)
 

@@ -24,7 +24,7 @@ and their files can rely on.
     `settings.txt` in the configuration directory, `formula-language`
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
-    `custom-lists` (the lists of the Custom Lists dialog) and
+    `formula-bar` (`on` or `off`), `custom-lists` (the lists of the Custom Lists dialog) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -86,7 +86,82 @@ ordinary code changes meet the optimised build before a tag.
   format. New Rule and More Rules of the Conditional Formatting menu
   open it, and so do New Rule and Edit Rule of the Rules Manager, whose
   Duplicate Rule now works. Its colour lists end in More Colors.
-
+- Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
+  chart title, a data table, gridlines, the legend, drop lines, high-low
+  lines and up/down bars are shown, hidden and drawn from it, and written
+  as Excel writes them. Switch Row/Column turns the selected chart's rows
+  into its series and back, and Move Chart puts it on a chart sheet of its
+  own or on another worksheet.
+- Radar, bubble, stock (high-low-close, with opening prices, with
+  volume) and contour charts, drawn where a file has them and made from
+  Insert > Charts and Insert Chart in the style Excel gives them. Edit
+  Chart sets the sizes of a bubble chart's series.
+- Charts: stacked and 100% stacked columns, bars, lines and areas, lines
+  with markers, doughnuts, scatter charts with straight and smooth lines,
+  and combinations of columns, lines and areas with a secondary axis,
+  from the menus of Insert > Charts, Insert Chart and Change Chart Type,
+  whose Combo page gives each series a type and an axis. Each has the
+  Chart Styles gallery Excel gives it.
+- Chart sheets: a sheet that is one chart is shown, as large as the
+  window has room for, and its chart edited, restyled, printed and saved
+  as an embedded one is. F11 makes one of the selection.
+- Several areas selected at once: Ctrl+click and Ctrl+drag on cells and
+  on row and column headers add an area, Ctrl+click or Ctrl+drag over
+  selected cells takes them out, and Shift+F8 (Add or Remove Selection)
+  does the adding from the keyboard. Enter and Tab go through every
+  area in turn. Formatting, borders, cell styles, number formats,
+  Clear, Delete, Ctrl+Enter, the fills, Fill > Series, Merge, Insert
+  and Delete of cells, rows and columns, hiding, row height and column
+  width, data validation, conditional formats, the print area, Define
+  Name and the status bar's sums take every area; Copy takes areas
+  that close up into one block and Paste fills each area selected.
+  Cut, Sort, Filter, tables, Subtotal, Remove Duplicates, Text to
+  Columns, Group, sparklines, data tables, the Format Painter and
+  links refuse several areas as Excel does ("This action won't work on
+  multiple selections."). Go To Special selects every area it finds.
+- Formulas > Create from Selection (Ctrl+Shift+F3): names from the
+  labels in the top row, left column, bottom row or right column of
+  the selection, the names Excel makes of the same labels. Define Name
+  opens New Name with the label beside the cell proposed, and Use in
+  Formula puts a name into the formula being typed.
+- Data > Sort sorts on Font Color and Conditional Formatting Icon as
+  well as Cell Color, in the order of a custom list (each list, forwards
+  and backwards, is in the Order box), and with Options > Sort left to
+  right the columns by the values of a row.
+- View > Headings and View > Formula Bar hide and show the row and column
+  headings of a sheet and the formula bar, and Options > Advanced has
+  both, with "Show a zero in cells that have zero value". A file's
+  settings for headings and zeros are honoured. Each sheet has a zoom of
+  its own, taken from the file and saved with it.
+- View > Zoom, or the percentage in the status bar, opens Excel's Zoom
+  dialog, and View > Zoom to Selection zooms so that the selected cells
+  fill the window. The least zoom is 10%, from 25%.
+- View > Focus Cell shades the active cell's row and column, in a colour
+  of your choice, and while Find goes from match to match.
+- View > Custom Views keeps how the workbook is looked at under a name,
+  with the print settings and the hidden rows, columns and filters if
+  wanted, and goes back to it. Views are read from and written to
+  Excel's files. As in Excel, a workbook with a table has none.
+- View > Navigation opens a pane listing the sheets with their tables,
+  PivotTables, names, charts, pictures, shapes and blocks of cells, with
+  a box to search them. A click or Enter goes to one.
+- On Windows, View > Arrange All tiles, stacks or cascades the open
+  windows, Hide and Unhide take one off the screen and bring it back, and
+  View Side by Side puts two one above the other, scrolling together
+  while Synchronous Scrolling is on; Reset Window Position gives them the
+  same room again. Switch Windows lists the open windows.
+- Text to Columns: the Advanced settings (decimal and thousands
+  separators, trailing minus), and the destination picked on the grid.
+- Data > Advanced: a list filtered by a range of criteria (computed ones
+  too), in place or copied to another place, unique records only if
+  asked.
+- Data > Clear and Reapply (Ctrl+Alt+L), for filters by the heading
+  buttons, tables' filters and, for Clear, advanced filters.
+- Data > Consolidate: ranges of any sheets worked into one with Sum or
+  ten other functions, by position or by labels, with links to the
+  source data if asked.
+- Opening a CSV or text file: a type for each column (General, Text, a
+  date order, or not imported), set over the preview.
 - Trace arrows are followed: a double-click on an arrow selects the
   cells at its other end, and on a dashed arrow to another sheet opens
   Go To with the cells there to choose from.
@@ -114,11 +189,50 @@ ordinary code changes meet the optimised build before a tag.
   icon set is edited in that dialog (Edit Rule of the Rules Manager)
   and no longer in the bar under the ribbon, which now only makes the
   quick highlight rules.
+- Two windows on one workbook each have their own gridlines, headings,
+  zeros, Show Formulas and frozen panes. New Window opens at A1 and 100%,
+  a step below the window it came from, and the titles are numbered
+  `Budget.xlsx  -  2`, as in Excel. A save keeps the view of the first
+  window.
+- A cut pasted (or cells dragged) over other cells leaves the formulas
+  and names that read the cells pasted over as Excel leaves them: `#REF!`
+  where the whole reference was pasted over, a shorter range where its end
+  was, and a range following the end rows or columns cut from it. Defined
+  names now follow the cells cut, as formulas did.
+- Insert Cells gives the new cells the format of the cell above them
+  (Shift Cells Down) or to their left (Shift Cells Right), without its
+  borders, as Excel does; they were left unformatted.
+- Dragging cells onto cells that hold something asks "There's already
+  data here. Do you want to replace it?" first, as Excel does.
+- Text to Columns reads a day and month without a year (`1/2`) in the
+  order chosen for the column, and leaves a date with a time to General,
+  as Excel does.
+- Opening a CSV file month first leaves dates written with points
+  (`1.2.2024`) as text, as Excel does.
 
 ### Fixed
 
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
+- Precedents and dependents follow Excel where a formula reads a spill
+  with its sheet or through a name (`Sheet1!E1#` counts as E1 alone),
+  shares cells with a name or a spill, or joins a cell to a name by a
+  colon (`E1:Total`).
+- A formula with cell references typed in an empty table column
+  (`=B2*2`) fills the column with each row's own references, and so do
+  the rows added later. Every row used to read the cells of the first.
+- The calculated column formula in a saved table follows rows inserted
+  above the table.
+- The data tools (Subtotal, Text to Columns, Advanced Filter,
+  Consolidate) no longer write into a PivotTable or over part of a data
+  table: they are refused.
+- Remove Duplicates over rows of a PivotTable is refused.
+- A formula that reads the criteria or the extract range of an advanced
+  filter by name (`=DSUM(A1:B9,"Sales",Criteria)`) is read from Excel's
+  files. It used to show `#NAME?`.
+- At zooms where a row or a column is no whole number of the screen's
+  pixels, the headings and some cells' contents drifted away from the
+  gridlines down and across the sheet.
 
 ## [0.2.0] - 2026-12-15
 
@@ -872,6 +986,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A chart title that Excel shows as "Chart Title", before anything is
+  typed in it, is shown so, and text typed in a title of a chart in a
+  style keeps the title's look.
+- A scatter chart's horizontal axis covers its x values. It was scaled
+  as if they were 1, 2, 3 and so on unless the chart had a trendline or
+  error bars, which put larger ones outside the plot.
 - Subtotal on long lists: 20,000 rows in 2,000 groups took 19 seconds
   and now take less than a tenth of one. Undo, Replace current
   subtotals and Remove All are faster too.

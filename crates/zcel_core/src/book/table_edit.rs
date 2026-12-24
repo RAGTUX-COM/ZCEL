@@ -377,11 +377,14 @@ impl Book {
                     let Some(src) = self.calculated_formula(table, i) else {
                         continue;
                     };
+                    let first = r.start.row + table.header_rows;
                     let col = r.start.col + i as u32;
                     for row in added.start.row..=added.end.row {
                         let cell = CellRef::new(row, col);
-                        if !self.is_occupied(sheet, cell) {
-                            inputs.push((cell, format!("={src}")));
+                        if !self.is_occupied(sheet, cell)
+                            && let Some(input) = column_input(&src, first, row)
+                        {
+                            inputs.push((cell, input));
                         }
                     }
                 }
@@ -613,15 +616,41 @@ impl Book {
     }
 
     /// The formula every data cell of column `index` holds, when they all
-    /// hold the same one (a calculated column), without `=`.
+    /// hold the same one (a calculated column), without `=`: as it is for
+    /// the first data row, the way a file keeps it. Formulas are the same
+    /// when they are copies of one another (`B2*2` in row 2, `B3*2` in row
+    /// 3).
     pub fn calculated_formula(&self, table: &Table, index: usize) -> Option<String> {
         let data = table.data_range()?;
         let col = table.range.start.col + index as u32;
-        let first = self.input(table.sheet, CellRef::new(data.start.row, col))?;
+        let top = CellRef::new(data.start.row, col);
+        let first = self.input(table.sheet, top)?;
         let src = first.strip_prefix('=')?;
-        (data.start.row..=data.end.row)
-            .all(|row| self.input(table.sheet, CellRef::new(row, col)).as_deref() == Some(&*first))
+        let relative = formula::to_r1c1(&first, top);
+        // Most columns read by structured references, whose text is the
+        // same in every row.
+        let same_text = formula::to_r1c1(&first, CellRef::new(data.end.row, col)) == relative;
+        (data.start.row + 1..=data.end.row)
+            .all(|row| {
+                let at = CellRef::new(row, col);
+                self.input(table.sheet, at).is_some_and(|input| {
+                    if same_text {
+                        input == first
+                    } else {
+                        input.starts_with('=') && formula::to_r1c1(&input, at) == relative
+                    }
+                })
+            })
             .then(|| src.to_owned())
+    }
+
+    /// What a cell of the calculated column `index` in row `row` is given,
+    /// with its `=`: the column's formula with its relative references
+    /// moved to the row. `None` when the column is not calculated, or a
+    /// reference would leave the sheet.
+    pub fn calculated_input(&self, table: &Table, index: usize, row: u32) -> Option<String> {
+        let src = self.calculated_formula(table, index)?;
+        column_input(&src, table.data_range()?.start.row, row)
     }
 
     /// The table over `range` instead, as Resize Table makes it: the header
@@ -719,9 +748,9 @@ impl Book {
                 let cell = CellRef::new(at.row, r.start.col + i as u32);
                 if cell != at
                     && !self.is_occupied(sheet, cell)
-                    && let Some(src) = self.calculated_formula(table, i)
+                    && let Some(input) = self.calculated_input(table, i, at.row)
                 {
-                    inputs.push((cell, format!("={src}")));
+                    inputs.push((cell, input));
                 }
             }
         } else {
@@ -764,7 +793,9 @@ impl Book {
     /// The column Excel makes a calculated column when a formula is typed
     /// into `at`, a data cell of a table whose column is otherwise empty:
     /// the table with the column's formula, and the column's other cells
-    /// filled with it.
+    /// filled with it, its relative references moved to each row. As in
+    /// Excel, nothing is filled when a reference would leave the sheet in
+    /// one of the rows.
     pub fn plan_calculated_column(
         &self,
         sheet: SheetId,
@@ -786,10 +817,12 @@ impl Book {
         }
         let mut t = table.clone();
         let index = (at.col - t.range.start.col) as usize;
-        t.columns[index].calculated_formula = Some(src.to_owned());
+        t.columns[index].calculated_formula = column_input(src, at.row, data.start.row)?
+            .strip_prefix('=')
+            .map(str::to_owned);
         let inputs = others
-            .map(|r| (CellRef::new(r, at.col), input.to_string()))
-            .collect();
+            .map(|r| Some((CellRef::new(r, at.col), column_input(src, at.row, r)?)))
+            .collect::<Option<_>>()?;
         Some((t, inputs))
     }
 
@@ -1028,6 +1061,17 @@ impl Book {
     }
 }
 
+/// The formula `src` (without `=`) of a table column's cell in row `from`
+/// as the cell in row `to` has it, with its `=`; `None` when a reference
+/// would leave the sheet.
+fn column_input(src: &str, from: u32, to: u32) -> Option<String> {
+    let rows = i64::from(to) - i64::from(from);
+    if rows == 0 {
+        return Some(format!("={src}"));
+    }
+    formula::shift_references_checked(src, rows, 0).map(|moved| format!("={moved}"))
+}
+
 /// The attributes in which `shown` differs from `own`, as a patch.
 fn style_difference(own: &crate::CellStyle, shown: &crate::CellStyle) -> StylePatch {
     let mut p = StylePatch::default();
@@ -1247,6 +1291,63 @@ mod tests {
         // Not next to it, or empty: nothing.
         assert!(book.plan_growth(s, at("A7")).is_none());
         assert!(book.plan_growth(s, at("B5")).is_none());
+    }
+
+    /// What Excel 365 filled in the rest of the column and in a new row
+    /// for the same formulas.
+    #[test]
+    fn a_calculated_columns_relative_references_move_with_the_row() {
+        let (mut book, s) = fruit();
+        book.set_input(s, at("C1"), "Dbl").unwrap();
+        let (t, _) = book.plan_growth(s, at("C1")).unwrap();
+        book.replace_table("Table1", t).unwrap();
+        book.set_input(s, at("C3"), "=B3*2+$B$2+B2+H9").unwrap();
+        let (t, inputs) = book.plan_calculated_column(s, at("C3")).unwrap();
+        // The table keeps it as it is for the first row, as files do.
+        assert_eq!(
+            t.columns[2].calculated_formula.as_deref(),
+            Some("B2*2+$B$2+B1+H8")
+        );
+        assert_eq!(
+            inputs,
+            [
+                (at("C2"), "=B2*2+$B$2+B1+H8".to_owned()),
+                (at("C4"), "=B4*2+$B$2+B3+H10".to_owned()),
+            ]
+        );
+        book.replace_table("Table1", t).unwrap();
+        apply(&mut book, s, inputs);
+        let table = book.table_named("Table1").unwrap();
+        assert_eq!(
+            book.calculated_formula(table, 2).as_deref(),
+            Some("B2*2+$B$2+B1+H8")
+        );
+        // A row typed or pasted under it reads its own cells.
+        book.set_input(s, at("A5"), "kiwi").unwrap();
+        let (_, inputs) = book.plan_growth(s, at("A5")).unwrap();
+        assert_eq!(inputs, [(at("C5"), "=B5*2+$B$2+B4+H11".to_owned())]);
+        let (_, inputs) = book.plan_paste_growth(s, range("A5", "A6")).unwrap();
+        assert_eq!(
+            inputs,
+            [
+                (at("C5"), "=B5*2+$B$2+B4+H11".to_owned()),
+                (at("C6"), "=B6*2+$B$2+B5+H12".to_owned()),
+            ]
+        );
+        // The same text in every row is not one formula.
+        for cell in ["C2", "C3", "C4"] {
+            book.set_input(s, at(cell), "=B2*2").unwrap();
+        }
+        let table = book.table_named("Table1").unwrap();
+        assert_eq!(book.calculated_formula(table, 2), None);
+        // Nor is a column filled where a row would read off the sheet.
+        for cell in ["C2", "C3", "C4"] {
+            book.set_input(s, at(cell), "").unwrap();
+        }
+        book.set_input(s, at("C4"), "=A1&\"x\"").unwrap();
+        assert!(book.plan_calculated_column(s, at("C4")).is_none());
+        book.set_input(s, at("C4"), "=A3&\"x\"").unwrap();
+        assert!(book.plan_calculated_column(s, at("C4")).is_some());
     }
 
     #[test]

@@ -30,17 +30,20 @@ impl GridState {
 
     /// Print Area > Set Print Area: the selection is all that prints.
     pub fn set_print_area(&mut self) {
-        let range = self.selection();
-        self.edit_page_setup(|s| s.print_area = vec![range]);
+        // Each area selected prints on pages of its own, as in Excel.
+        let areas = self.areas();
+        self.edit_page_setup(|s| s.print_area = areas);
     }
 
     /// Print Area > Add to Print Area: the selection prints too, on pages
     /// of its own.
     pub fn add_to_print_area(&mut self) {
-        let range = self.selection();
+        let areas = self.areas();
         self.edit_page_setup(|s| {
-            if !s.print_area.contains(&range) {
-                s.print_area.push(range);
+            for range in areas {
+                if !s.print_area.contains(&range) {
+                    s.print_area.push(range);
+                }
             }
         });
     }

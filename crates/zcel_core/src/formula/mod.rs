@@ -25,20 +25,21 @@ pub use locale::FormulaLocale;
 pub use shared::{SharedTree, may_be_copy};
 pub use structured::{map_structured, rename_in_structured, structured_to_file};
 
-pub(crate) use eval::wildcard_span;
 pub use eval::{
     CellSource, Evaluation, LookupCache, PivotBody, Spilled, evaluate, evaluate_cell,
     evaluate_copy, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
+pub(crate) use eval::{Criterion, wildcard_span};
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
     formula_error, has_relative_references, implicit_from_file, implicit_to_file,
-    map_external_books, move_references, move_series_references, optional_params_from_file,
-    params_to_file, parse, parse_spanned, parse_with, quote_sheet_name, relative_offsets,
-    rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
-    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
+    map_external_books, move_references, move_references_onto, move_series_references,
+    optional_params_from_file, params_to_file, parse, parse_spanned, parse_with, quote_sheet_name,
+    relative_offsets, rename_sheet_references, shift_cells_references, shift_references,
+    shift_references_checked, shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
+    transpose_references,
 };
-pub(crate) use parse::{follow_lines, looks_like_reference};
+pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
 pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
 
 use crate::{CellError, CellRange, CellRef, SheetId};

@@ -23,6 +23,9 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        if self.over_areas(|s| s.apply_cell_style(style)) {
+            return;
+        }
         let previous = FormatLayers::capture(&self.book, self.sheet);
         let (patch, format) = match style {
             Some(style) => {

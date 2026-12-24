@@ -14,6 +14,24 @@ fn other_facts() -> Facts {
         workbook_protected: true,
         split: true,
         frozen: true,
+        ..filtered_facts()
+    }
+}
+
+/// Facts with a filter to clear and apply again, without which those two
+/// commands are off though zcel has them.
+fn filtered_facts() -> Facts {
+    Facts {
+        can_clear_filter: true,
+        can_reapply_filter: true,
+        // Two windows side by side, and another hidden.
+        windows: ra::WindowFacts {
+            can_place: true,
+            shown: vec![("One".into(), 1, true), ("Two".into(), 2, false)],
+            hidden: true,
+            paired: true,
+            scrolls: true,
+        },
         ..Facts::default()
     }
 }
@@ -40,7 +58,7 @@ fn full_facts() -> Facts {
             last: false,
             markers: false,
         }),
-        ..Facts::default()
+        ..filtered_facts()
     }
 }
 
@@ -202,7 +220,7 @@ fn check_items(items: &[MenuItem], of: &str) {
 
 #[test]
 fn every_control_runs_one_of_zcels_actions_or_opens_a_menu_of_them() {
-    for facts in [Facts::default(), other_facts()] {
+    for facts in [filtered_facts(), other_facts()] {
         for (_, control) in controls() {
             let menu = match control.kind {
                 Kind::Split { menu } | Kind::Dropdown { menu } | Kind::Combo { menu, .. } => {

@@ -66,6 +66,10 @@ impl GridState {
         if !self.commit() {
             return Ok(0);
         }
+        // Excel draws sparklines of one area.
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS.to_owned());
+        }
         let range = self.selection();
         let sheet = quote_sheet_name(self.book.sheet_name(self.sheet));
         let reads = |range: CellRange| format!("{sheet}!{range}");

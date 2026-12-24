@@ -134,11 +134,13 @@ impl Book {
             end
         };
         let wider = CellRange::new(grown(range.start, -1), grown(range.end, 1));
-        // The range as written, not a part of a longer reference.
+        // The range as written, not a part of a longer reference, the
+        // same cells of another sheet or words in quotes.
         let written = range.to_string();
-        let part_of_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '$' | '_' | '.');
+        let part_of_name = |c: char| c.is_alphanumeric() || matches!(c, '$' | '_' | '.' | '!');
         let start = text.match_indices(&written).map(|(i, _)| i).find(|&i| {
-            !text[..i].chars().next_back().is_some_and(part_of_name)
+            text[..i].matches('"').count().is_multiple_of(2)
+                && !text[..i].chars().next_back().is_some_and(part_of_name)
                 && !text[i + written.len()..]
                     .chars()
                     .next()
@@ -158,16 +160,24 @@ impl Book {
             .columns
             .get((at.col - table.range.start.col) as usize)?;
         let kept = column.calculated_formula.as_ref()?;
-        // A formula of another row says how the references move.
-        let beside = (data.start.row..=data.end.row)
-            .filter(|row| *row != at.row)
-            .find_map(|row| {
-                let side = CellRef::new(row, at.col);
-                let text = self.input(sheet, side)?;
-                text.starts_with('=')
-                    .then(|| formula::from_r1c1(&formula::to_r1c1(&text, side), at))
-            });
-        Some(beside.unwrap_or_else(|| format!("={kept}")))
+        // The table keeps the formula as it is for the first data row. If
+        // no other cell has it, rows were put in above since, and a
+        // formula of another row says what it is now.
+        let kept = formula::to_r1c1(&format!("={kept}"), CellRef::new(data.start.row, at.col));
+        let mut beside = None;
+        for row in (data.start.row..=data.end.row).filter(|row| *row != at.row) {
+            let side = CellRef::new(row, at.col);
+            let Some(text) = self.input(sheet, side).filter(|t| t.starts_with('=')) else {
+                continue;
+            };
+            let relative = formula::to_r1c1(&text, side);
+            if relative == kept {
+                beside = None;
+                break;
+            }
+            beside.get_or_insert(relative);
+        }
+        Some(formula::from_r1c1(&beside.unwrap_or(kept), at))
     }
 
     /// The number format of the cell that the formula here, one
@@ -293,6 +303,20 @@ mod tests {
             b.formula_including_cells(s, at("C1")).as_deref(),
             Some("=SUM(A1:A5)+LEN(\"A2:A3\")")
         );
+        // Not the words in quotes, nor the same cells of another sheet.
+        let (mut b, s) = book(&numbers);
+        b.add_sheet(Some("Other"), None).unwrap();
+        for (input, fixed) in [
+            ("=LEN(\"A2:A3\")+SUM(A2:A3)", "=LEN(\"A2:A3\")+SUM(A1:A5)"),
+            (
+                "=SUM(Other!A2:A3)+SUM(A2:A3)",
+                "=SUM(Other!A2:A3)+SUM(A1:A5)",
+            ),
+        ] {
+            b.set_input(s, at("C1"), input).unwrap();
+            let grown = b.formula_including_cells(s, at("C1"));
+            assert_eq!(grown.as_deref(), Some(fixed));
+        }
         let (b, s) = book(&[("B1", "1"), ("C1", "2"), ("D1", "3"), ("F1", "=SUM(B1:C1)")]);
         assert_eq!(
             b.formula_including_cells(s, at("F1")).as_deref(),
@@ -301,6 +325,38 @@ mod tests {
         // Nothing is left out: nothing to put right.
         let (b, s) = book(&[("A1", "1"), ("A2", "2"), ("A3", "=SUM(A1:A2)")]);
         assert_eq!(b.formula_including_cells(s, at("A3")), None);
+    }
+
+    #[test]
+    fn a_columns_formula_is_given_for_the_row() {
+        let (mut b, s) = book(&[
+            ("A1", "N"),
+            ("B1", "Dbl"),
+            ("A2", "1"),
+            ("A3", "2"),
+            ("A4", "3"),
+            ("A5", "4"),
+            ("B2", "=A2+100"),
+            ("B3", "=A3*2"),
+            ("B4", "=A4*2"),
+            ("B5", "9"),
+        ]);
+        let columns = ["N", "Dbl"].map(|name| crate::TableColumn {
+            name: name.to_owned(),
+            calculated_formula: (name == "Dbl").then(|| "A2*2".to_owned()),
+            ..Default::default()
+        });
+        let range = CellRange::new(at("A1"), at("B5"));
+        b.add_table(crate::Table::new(s, "T", range, columns.to_vec()))
+            .unwrap();
+        // Not the formula of the odd cell above.
+        let given = |b: &Book, cell| b.column_formula_at(s, at(cell));
+        assert_eq!(given(&b, "B5").as_deref(), Some("=A5*2"));
+        // With no formula left in the column, the one the table keeps.
+        for cell in ["B2", "B3", "B4"] {
+            b.set_input(s, at(cell), "7").unwrap();
+        }
+        assert_eq!(given(&b, "B4").as_deref(), Some("=A4*2"));
     }
 
     #[test]

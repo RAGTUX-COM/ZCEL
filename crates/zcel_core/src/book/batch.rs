@@ -10,9 +10,10 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
+use super::data_tables::{DataTable, DataTableError};
 use super::duplicates::KeepUndo;
 use super::outline::{OutlineError, OutlineUndo};
-use super::{Book, CellInput, StyleEdit};
+use super::{Book, CellInput, Consolidation, FilterSnapshot, StyleEdit, Table};
 use crate::print::PageSetup;
 use crate::{
     Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, NumberFormat, SheetId, StylePatch,
@@ -25,6 +26,9 @@ pub enum SheetEdit {
     Lines(LineEdit),
     /// Cells typed, as [`Book::apply`] takes them: `""` empties a cell.
     Inputs(Vec<(CellRef, String)>),
+    /// Numbers put in cells to their last digit, more of them than typing
+    /// keeps.
+    Numbers(Vec<(CellRef, f64)>),
     /// A style laid over a range.
     Style(CellRange, StylePatch),
     /// A number format laid over a range.
@@ -38,6 +42,8 @@ pub enum SheetEdit {
         levels: Vec<(u32, u8)>,
         summary_before: Option<bool>,
     },
+    /// The merged cells that reach into a range come apart.
+    Unmerge(CellRange),
     /// Rows hidden or shown, the groups' marks following.
     HideRows(RangeInclusive<u32>, bool),
     /// The rows of `keep` (in order) move up to the top of `rows`, within
@@ -45,6 +51,19 @@ pub enum SheetEdit {
     KeepRows { rows: CellRange, keep: Vec<u32> },
     /// Manual page breaks above rows, taken away and put in.
     RowBreaks { remove: Vec<u32>, add: Vec<u32> },
+    /// An advanced filter ran over `list`: any AutoFilter there goes, and
+    /// in place just the rows of `hidden` are hidden in the list.
+    AdvancedFilter {
+        list: CellRange,
+        hidden: Option<Vec<u32>>,
+    },
+    /// What the sheet remembers of Consolidate.
+    Consolidation(Option<Box<Consolidation>>),
+    /// A name of the sheet's own defined, or with `None` taken away.
+    Name {
+        name: &'static str,
+        formula: Option<String>,
+    },
 }
 
 /// What undoes one edit, or makes it again.
@@ -58,9 +77,18 @@ enum Step {
     /// The sheet's number formats, to put in place of what it has.
     Formats(Vec<(CellRange, NumberFormat)>),
     Outline(Box<OutlineUndo>),
+    /// The sheet's merged cells, to put in place of those it has.
+    Merges(Vec<CellRange>),
+    /// The sheet's data tables, to put in place of those it has.
+    DataTables(Vec<DataTable>),
     Page(Box<PageSetup>),
     KeepUndo(Box<KeepUndo>),
     KeepRedo(CellRange, Vec<u32>),
+    /// The sheet's filters and hidden rows, and the book's tables, to put
+    /// back.
+    Filter(Box<(FilterSnapshot, Vec<Table>)>),
+    Name(&'static str, Option<String>),
+    Consolidation(Option<Box<Consolidation>>),
 }
 
 /// What [`Book::apply_batch`] did, for [`Book::undo_batch`] to take back;
@@ -83,6 +111,10 @@ impl BatchUndo {
 pub enum BatchError {
     Lines(LinesError),
     Outline(OutlineError),
+    /// Cells of a pivot table would be written.
+    Pivot,
+    /// Some of a data table's results would be written, and not all.
+    DataTable(DataTableError),
 }
 
 impl std::fmt::Display for BatchError {
@@ -90,6 +122,8 @@ impl std::fmt::Display for BatchError {
         match self {
             Self::Lines(e) => e.fmt(f),
             Self::Outline(e) => e.fmt(f),
+            Self::Pivot => f.write_str("You can\u{2019}t change this part of a PivotTable"),
+            Self::DataTable(e) => f.write_str(e.message()),
         }
     }
 }
@@ -115,6 +149,19 @@ impl Book {
                         lines.push(next);
                     }
                     self.apply_lines(sheet, lines, &mut steps)
+                }
+                SheetEdit::Inputs(cells) => {
+                    let cells = cells
+                        .into_iter()
+                        .map(|(at, text)| (sheet, at, CellInput::Typed(text)));
+                    self.write_cells(sheet, cells.collect(), &mut steps)
+                }
+                SheetEdit::Numbers(cells) => {
+                    let cells = cells.into_iter().map(|(at, value)| {
+                        let format = None;
+                        (sheet, at, CellInput::Number { value, format })
+                    });
+                    self.write_cells(sheet, cells.collect(), &mut steps)
                 }
                 edit => self.apply_edit(sheet, edit).map(|step| steps.push(step)),
             };
@@ -174,17 +221,47 @@ impl Book {
         Ok(())
     }
 
+    /// Writes cells, as every other change does refusing a pivot table's
+    /// and part of a data table's; a data table written over whole ends.
+    fn write_cells(
+        &mut self,
+        sheet: SheetId,
+        cells: Vec<(SheetId, CellRef, CellInput)>,
+        steps: &mut Vec<Step>,
+    ) -> Result<(), BatchError> {
+        if cells
+            .iter()
+            .any(|(_, at, _)| self.pivot_at(sheet, *at).is_some())
+        {
+            return Err(BatchError::Pivot);
+        }
+        let mut ended = Vec::new();
+        if !self.data_tables(sheet).is_empty() {
+            let written: BTreeSet<CellRef> = cells.iter().map(|(_, at, _)| *at).collect();
+            ended = self
+                .data_tables_written(sheet, &written)
+                .map_err(BatchError::DataTable)?;
+        }
+        if !ended.is_empty() {
+            steps.push(Step::DataTables(self.data_tables(sheet).to_vec()));
+            self.end_data_tables(sheet, &ended);
+        }
+        steps.push(Step::Inputs(self.apply_inputs(&cells)));
+        Ok(())
+    }
+
     fn apply_edit(&mut self, sheet: SheetId, edit: SheetEdit) -> Result<Step, BatchError> {
         Ok(match edit {
             SheetEdit::Lines(edit) => Step::LinesUndo(Box::new(
                 self.edit_lines(sheet, edit).map_err(BatchError::Lines)?,
             )),
-            SheetEdit::Inputs(cells) => {
-                let cells: Vec<_> = cells
-                    .into_iter()
-                    .map(|(at, text)| (sheet, at, text))
-                    .collect();
-                Step::Inputs(self.apply(&cells))
+            SheetEdit::Inputs(_) | SheetEdit::Numbers(_) => {
+                unreachable!("written by `write_cells`")
+            }
+            SheetEdit::Unmerge(range) => {
+                let before = self.merges(sheet).to_vec();
+                self.unmerge(sheet, range);
+                Step::Merges(before)
             }
             SheetEdit::Style(range, patch) => {
                 Step::StyleUndo(Box::new(self.lay_style(sheet, range, patch)))
@@ -208,6 +285,9 @@ impl Book {
                     .map_err(BatchError::Outline)?,
             )),
             SheetEdit::KeepRows { rows, keep } => {
+                if self.pivot_in(sheet, rows).is_some() {
+                    return Err(BatchError::Pivot);
+                }
                 Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
             }
             SheetEdit::RowBreaks { remove, add } => {
@@ -222,7 +302,27 @@ impl Book {
                 self.set_page_setup(sheet, setup);
                 Step::Page(Box::new(before))
             }
+            SheetEdit::AdvancedFilter { list, hidden } => {
+                let before = (self.filter_snapshot(sheet), self.tables().to_vec());
+                self.lay_advanced_filter(sheet, list, hidden);
+                Step::Filter(Box::new(before))
+            }
+            SheetEdit::Consolidation(c) => {
+                Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
+            }
+            SheetEdit::Name { name, formula } => self.set_name(sheet, name, formula),
         })
+    }
+
+    /// Defines the sheet's own `name`, or takes it away.
+    fn set_name(&mut self, sheet: SheetId, name: &'static str, formula: Option<String>) -> Step {
+        let before = self.name_formula(name, Some(sheet)).map(str::to_owned);
+        match formula {
+            // The names and definitions the tools write are sound.
+            Some(formula) => drop(self.define_name(name, Some(sheet), &formula)),
+            None => drop(self.remove_name(name, Some(sheet))),
+        }
+        Step::Name(name, before)
     }
 
     /// Reverses one step, returning the step that reverses that. `None`
@@ -250,6 +350,12 @@ impl Book {
                 Step::Formats(now)
             }
             Step::Outline(undo) => Step::Outline(Box::new(self.undo_outline(*undo))),
+            Step::Merges(merges) => {
+                let now = self.merges(sheet).to_vec();
+                self.set_merges(sheet, merges);
+                Step::Merges(now)
+            }
+            Step::DataTables(tables) => Step::DataTables(self.set_data_tables(sheet, tables)),
             Step::KeepUndo(undo) => {
                 let (rows, keep) = self.undo_keep_rows(sheet, *undo);
                 Step::KeepRedo(rows, keep)
@@ -257,6 +363,19 @@ impl Book {
             Step::KeepRedo(rows, keep) => {
                 Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
             }
+            Step::Filter(before) => {
+                let now = (self.filter_snapshot(sheet), self.tables().to_vec());
+                let (filter, tables) = *before;
+                if tables != now.1 {
+                    self.set_tables(tables);
+                }
+                self.restore_filter(sheet, filter);
+                Step::Filter(Box::new(now))
+            }
+            Step::Consolidation(c) => {
+                Step::Consolidation(self.set_consolidation(sheet, c.map(|c| *c)).map(Box::new))
+            }
+            Step::Name(name, formula) => self.set_name(sheet, name, formula),
             Step::Page(setup) => {
                 let now = self.page_setup(sheet).clone();
                 self.set_page_setup(sheet, *setup);
@@ -352,6 +471,69 @@ mod tests {
         );
         assert_eq!(book.input(S, at("B1")), None);
         assert_eq!(book.input(S, last).as_deref(), Some("end"));
+    }
+
+    #[test]
+    fn a_pivot_tables_cells_are_not_written() {
+        let mut book = Book::new();
+        book.set_input(S, at("H3"), "Row Labels").unwrap();
+        let index = book.add_pivot_table(crate::PivotTable::new("PT1", S, at("H3")));
+        assert_eq!(book.pivot_at(S, at("H3")), Some(index));
+        let typed = |cell: &str| (at(cell), "7".to_owned());
+        let edits = vec![SheetEdit::Inputs(vec![typed("G3"), typed("H3")])];
+        assert_eq!(book.apply_batch(S, edits).unwrap_err(), BatchError::Pivot);
+        assert_eq!(book.input(S, at("G3")), None);
+        assert_eq!(book.input(S, at("H3")).as_deref(), Some("Row Labels"));
+    }
+
+    #[test]
+    fn rows_of_a_pivot_table_do_not_move() {
+        let mut book = Book::new();
+        for cell in ["G3", "G4"] {
+            book.set_input(S, at(cell), "x").unwrap();
+        }
+        book.add_pivot_table(crate::PivotTable::new("PT1", S, at("H3")));
+        let remove = |book: &mut Book, end: &str| {
+            let list = CellRange::new(at("G3"), at(end));
+            let found = book.remove_duplicates_edits(S, list, &[6], false).unwrap();
+            assert_eq!(found.removed, 1);
+            book.apply_batch(S, found.edits).map(drop)
+        };
+        assert_eq!(remove(&mut book, "H4"), Err(BatchError::Pivot));
+        assert_eq!(cells(&book), "G3=x G4=x");
+        assert_eq!(remove(&mut book, "G4"), Ok(()));
+        assert_eq!(cells(&book), "G3=x");
+    }
+
+    #[test]
+    fn a_data_table_is_written_over_whole_or_not_at_all() {
+        let mut book = Book::new();
+        for (cell, input) in [("C1", "=B9*2"), ("B2", "1"), ("B3", "2"), ("B9", "5")] {
+            book.set_input(S, at(cell), input).unwrap();
+        }
+        let block = CellRange::new(at("B1"), at("C3"));
+        book.make_data_table(S, block, None, Some(at("B9")))
+            .unwrap();
+        let tables = book.data_tables(S).to_vec();
+        assert_eq!(tables.len(), 1);
+        let write = |cells: &[&str]| {
+            let cells = cells.iter().map(|c| (at(c), "7".to_owned())).collect();
+            vec![
+                SheetEdit::Inputs(vec![(at("E1"), "x".into())]),
+                SheetEdit::Inputs(cells),
+            ]
+        };
+        let refused = book.apply_batch(S, write(&["C2"])).unwrap_err();
+        assert!(matches!(refused, BatchError::DataTable(_)));
+        assert_eq!(book.input(S, at("E1")), None);
+        let undo = book.apply_batch(S, write(&["C2", "C3"])).unwrap();
+        assert!(book.data_tables(S).is_empty());
+        let redo = book.undo_batch(undo);
+        assert_eq!(book.data_tables(S), tables);
+        assert_eq!(book.display(S, at("C3")).as_deref(), Some("4"));
+        book.undo_batch(redo);
+        assert!(book.data_tables(S).is_empty());
+        assert_eq!(book.display(S, at("C3")).as_deref(), Some("7"));
     }
 
     /// Runs of rows put in or taken out in one pass leave the book as the

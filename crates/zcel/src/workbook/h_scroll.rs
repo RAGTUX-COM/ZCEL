@@ -44,6 +44,10 @@ impl Workbook {
             .items_center()
             .w(px(width - start + GRIP_W))
             .child(self.tab_grip(cx));
+        // A chart sheet is all in view.
+        if self.state.on_chart_sheet() {
+            return row;
+        }
         match self.state.split().filter(|s| s.x > 0) {
             None => {
                 row = row.child(self.band_bar(None, (start, bars_w), cx));
