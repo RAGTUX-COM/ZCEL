@@ -1154,6 +1154,42 @@ impl StylePatch {
         *self == Self::default()
     }
 
+    /// This patch with what `changes` sets in place of its own: what it
+    /// does not set stays as this patch has it, set or not.
+    #[must_use]
+    pub fn changed_by(self, changes: &Self) -> Self {
+        Self {
+            font_family: changes.font_family.or(self.font_family),
+            font_size: changes.font_size.or(self.font_size),
+            bold: changes.bold.or(self.bold),
+            italic: changes.italic.or(self.italic),
+            underline: changes.underline.or(self.underline),
+            strikethrough: changes.strikethrough.or(self.strikethrough),
+            font_color: changes.font_color.or(self.font_color),
+            fill: changes.fill.or(self.fill),
+            fill_pattern: changes.fill_pattern.or(self.fill_pattern),
+            fill_background: changes.fill_background.or(self.fill_background),
+            gradient: changes.gradient.or(self.gradient),
+            script: changes.script.or(self.script),
+            h_align: changes.h_align.or(self.h_align),
+            v_align: changes.v_align.or(self.v_align),
+            reading_order: changes.reading_order.or(self.reading_order),
+            wrap: changes.wrap.or(self.wrap),
+            shrink: changes.shrink.or(self.shrink),
+            unlocked: changes.unlocked.or(self.unlocked),
+            formula_hidden: changes.formula_hidden.or(self.formula_hidden),
+            indent: changes.indent.or(self.indent),
+            rotation: changes.rotation.or(self.rotation),
+            left: changes.left.or(self.left),
+            right: changes.right.or(self.right),
+            top: changes.top.or(self.top),
+            bottom: changes.bottom.or(self.bottom),
+            diagonal: changes.diagonal.or(self.diagonal),
+            named_style: changes.named_style.or(self.named_style),
+            checkbox: changes.checkbox.or(self.checkbox),
+        }
+    }
+
     /// Applies the attributes this patch sets to `style`.
     pub fn apply(&self, style: &mut CellStyle) {
         fn set<T: Copy>(to: &mut T, from: Option<T>) {
@@ -1489,6 +1525,28 @@ mod gradient_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_patch_changed_by_another_keeps_what_the_other_does_not_set() {
+        let was = StylePatch {
+            bold: Some(false),
+            italic: Some(true),
+            fill: Some(Some(Color::rgb(0x112233))),
+            ..StylePatch::default().with_border(&[Side::Top], Some(Border::thin()))
+        };
+        let changes = StylePatch {
+            italic: Some(false),
+            fill: Some(None),
+            ..StylePatch::default().with_border(&[Side::Left], None)
+        };
+        let now = was.changed_by(&changes);
+        assert_eq!(now.bold, Some(false));
+        assert_eq!(now.italic, Some(false));
+        assert_eq!(now.fill, Some(None));
+        assert_eq!(now.top, Some(Some(Border::thin())));
+        assert_eq!(now.left, Some(None));
+        assert_eq!(was.changed_by(&StylePatch::default()), was);
+    }
 
     #[test]
     fn colours_remember_the_theme_they_came_from() {
