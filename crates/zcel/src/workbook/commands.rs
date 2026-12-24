@@ -30,8 +30,6 @@ actions!(
         NextNote,
         PreviousComment,
         NextComment,
-        ToggleNoteShown,
-        ShowAllNotes,
         TogglePrintGridlines,
         TogglePrintHeadings,
     ]
@@ -430,22 +428,6 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &PreviousComment, _, cx| {
             this.go_to_note(false, true, cx);
         }))
-        .on_action(cx.listener(|this, _: &ToggleNoteShown, _, cx| {
-            let mut result = Ok(true);
-            this.update(cx, |s| result = s.toggle_note_shown());
-            match result {
-                Ok(true) => {}
-                Ok(false) => this.notice = Some(Notice::info("The active cell has no note")),
-                Err(e) => this.notice = Some(Notice::error(e)),
-            }
-        }))
-        .on_action(cx.listener(|this, _: &ShowAllNotes, _, cx| {
-            let mut result = Ok(());
-            this.update(cx, |s| result = s.toggle_all_notes_shown());
-            if let Err(e) = result {
-                this.notice = Some(Notice::error(e));
-            }
-        }))
     }
 
     /// Changes how the sheet shown prints.
@@ -754,10 +736,6 @@ mod tests {
         let (active, hover) = wb.read_with(vcx, |wb, _| (wb.state.active(), wb.hover));
         assert_eq!(active, CellRef::new(3, 2));
         assert_eq!(hover, Some(active), "its box is shown");
-        vcx.dispatch_action(ShowAllNotes);
-        assert!(wb.read_with(vcx, |wb, _| wb.state.all_notes_shown()));
-        vcx.dispatch_action(ToggleNoteShown);
-        assert!(!wb.read_with(vcx, |wb, _| wb.state.all_notes_shown()));
     }
 
     #[test]

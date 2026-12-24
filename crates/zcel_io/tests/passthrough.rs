@@ -160,6 +160,14 @@ const OWNED_ELEMENTS: &[&str] = &[
     "extLst",
 ];
 
+/// `core.xml` without the date it was last saved.
+fn undated(core: &[u8]) -> String {
+    let core = String::from_utf8(core.to_vec()).unwrap();
+    let from = core.find("<dcterms:modified").unwrap();
+    let to = core.find("</dcterms:modified>").unwrap();
+    format!("{}{}", &core[..from], &core[to..])
+}
+
 #[test]
 fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
     let dir = tempfile::tempdir().unwrap();
@@ -195,6 +203,9 @@ fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
                         "{file}: {name} lost <{element}>: {text}"
                     );
                 }
+            } else if name == "docProps/core.xml" {
+                // A save puts its date in, and changes nothing else.
+                assert_eq!(undated(now), undated(bytes), "{file}: {name} changed");
             } else {
                 assert_eq!(now, bytes, "{file}: {name} changed");
             }
@@ -413,10 +424,10 @@ fn saving_an_xlsm_as_xlsx_drops_the_macros_and_nothing_else() {
     assert!(types.contains("spreadsheetml.sheet.main+xml"), "{types}");
     assert!(!types.contains("macroEnabled"), "{types}");
     assert!(!xml(&after, "xl/_rels/workbook.xml.rels").contains("vbaProject"));
-    assert_eq!(
-        entries(&source)["docProps/core.xml"],
-        after["docProps/core.xml"]
-    );
+    // The document properties stay, but for the date of the save.
+    let core = |path: &Path| zcel_io::load(path).unwrap().book.properties().clone();
+    let (was, now) = (core(&source), core(&saved));
+    assert_eq!((was.author, was.created), (now.author, now.created));
     assert!(zcel_io::load(&saved).unwrap().report.is_empty());
 }
 
