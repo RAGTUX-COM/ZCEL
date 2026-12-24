@@ -173,6 +173,7 @@ pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Ex
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
+powershell -File tools/oracle/windows/spelling.ps1       # what the Spelling dialog stops at in the texts of spelling-cases.txt (visible, a few minutes)
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
 

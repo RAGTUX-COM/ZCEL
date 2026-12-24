@@ -263,7 +263,7 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Spelling | F7 checks cells, notes and charts' text against a dictionary and a custom one | none | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
+| ~~Spelling~~ Done 2026-12-24 | F7 checks cells, notes and charts' text against a dictionary and a custom one | all but the captions of form controls and several custom dictionaries | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
 | ~~AutoCorrect and AutoFormat as you type~~ Done 2026-12-24 | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
 | ~~Workbook Statistics~~ Done 2026-12-23 | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
 | ~~Check Accessibility~~ Done 2026-12-24 | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | `zcel_core/src/book/accessibility.rs`, `workbook/access_pane.rs` | none | M | none | Review > Accessibility | 0.4-K |

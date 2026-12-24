@@ -109,6 +109,7 @@ pub use super::sparkline_edit::{
     SetSparklineKind, SparklineStyles, ToggleSparklinePoint, UngroupSparklines,
 };
 pub use super::special_dialog::{GoToSpecial, SelectSpecial};
+pub use super::spelling::CheckSpelling;
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::statistics::WorkbookStatistics;
 pub use super::status::ZoomActual;

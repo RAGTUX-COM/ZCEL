@@ -27,7 +27,8 @@ and their files can rely on.
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
-    AutoCorrect dialog) and
+    AutoCorrect dialog),
+    `spelling-off` and `spelling-language` (Options > Proofing) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -73,6 +74,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Spelling (Review > Spelling, F7) checks the text of cells, notes, text
+  boxes and shapes, the titles of charts and their axes, and the header
+  and footer, in Excel's dialog and Excel's order. Ignore Once, Ignore
+  All, Add to Dictionary, Change, Change All, Delete for a word said
+  twice, AutoCorrect, the dictionary language, Options and Undo Last are
+  there, and each change is one step to undo. zcel comes with an English
+  (United States) dictionary and uses the Hunspell dictionaries the
+  system has. Options > Proofing says what is passed over and holds the
+  custom dictionary.
 - Right-to-left sheets. A sheet saved from right to left opens that
   way, and Page Layout > Sheet Right-to-Left turns the current sheet
   (zcel shows the command always; Excel only when a right-to-left
