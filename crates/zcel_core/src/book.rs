@@ -72,6 +72,8 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_details;
+mod pivot_filters;
 mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
@@ -133,6 +135,11 @@ pub use notes::{
     comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use pivot_details::{PivotDetails, PivotDrill};
+pub use pivot_filters::{
+    PivotCompare, PivotLabelFilter, PivotLabelTest, PivotSort, PivotSortBy, PivotTopOf,
+    PivotValueFilter, PivotValueTest,
+};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
@@ -140,9 +147,9 @@ pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
-    Aggregate, BaseItem, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout,
-    PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, ShowAs,
+    Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
 };
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,

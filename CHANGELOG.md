@@ -24,7 +24,8 @@ and their files can rely on.
     `settings.txt` in the configuration directory, `formula-language`
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
-    `formula-bar` (`on` or `off`), `custom-lists` (the lists of the Custom Lists dialog) and
+    `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `custom-lists` (the lists of the Custom Lists dialog) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -70,6 +71,29 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Clicking a PivotTable's value while typing a formula writes
+  GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
+  than a reference. Generate GetPivotData, under PivotTable Options in
+  the ribbon, and Options > Formulas turn it off.
+- PivotTable Field Settings: subtotals by one or several functions
+  (Custom), new items let into a field filtered by hand, and a page break
+  after each item. All three are read from and written to files, where a
+  refresh used to put the plain subtotal back. The ribbon shows the
+  PivotTable's and the active field's names, and has Group Field.
+- PivotTables sort and filter from the buttons on their headings: up or
+  down by labels or by a value field (its totals or one line's values),
+  label, date, value and Top 10 filters, and items ticked from a list with
+  a search box. A field keeps its sort and filters through a refresh, and
+  both are read from and written to files as Excel writes them; a refresh
+  used to undo Excel's. Data > Sort in a PivotTable sorts the field at the
+  cell.
+- PivotTables expand and collapse: + and - buttons beside the labels, a
+  double-click on a label, Expand Field and Collapse Field, and
+  Expand/Collapse in the cell menu. Double-clicking a value (or Show
+  Details) lists the records behind it in a table on a new sheet. +/-
+  Buttons and Field Headers show and hide the buttons and the headings.
+  Collapsed items, and these two settings, are read from and written to
+  files, where a refresh used to expand every item.
 - Themes. Page Layout has Themes, Colors and Fonts, each a list of
   Excel's built-in ones by name: the 11 themes installed with Excel, its
   24 colour sets and its 26 font pairs. Choosing one recolours
@@ -203,6 +227,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- An item new in the source is hidden in a PivotTable field whose items
+  are ticked by hand, as in Excel, unless Field Settings lets it in; it
+  used to be shown.
+- A field put in a PivotTable made in zcel lists its items A to Z
+  (numbers up, blanks last), as Excel does, rather than in the order of
+  the data.
 - Conditional formats: the menu's "New Rule with Formula" is New Rule,
   which opens the New Formatting Rule dialog, and a scale, a bar or an
   icon set is edited in that dialog (Edit Rule of the Rules Manager)
@@ -241,6 +271,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- GETPIVOTDATA is right at once after its PivotTable is refreshed,
+  rearranged or undone; it could show `#REF!` or an old value until the
+  next change.
 - Conditional formats and data validation that read cells cut and pasted
   elsewhere go on reading them where they are now, on another sheet too,
   and say `#REF!` for cells pasted over. A cut leaves names with relative

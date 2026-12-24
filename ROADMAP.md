@@ -6571,14 +6571,36 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   with no data, styles, the Slicer tab, Report Connections, read from
   and written to the slicer parts kept now. Done when Excel's slicers
   show and filter the same rows, and slicers made in zcel work in Excel.
-- **M** Drill-down, expand and collapse: double-click a value for a new
+- **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are
-  zcel's.
-- **M** Sorting and filtering in the table: the buttons on the table's
+  zcel's.~~ Done 2026-12-23 (`book/pivot_details.rs`,
+  `state/pivot_drill.rs`, `workbook/pivot_drill.rs`): the records and
+  their order are Excel's for the 19 cells of `pivot-details.txt`, and 30
+  tables Excel collapsed or took the buttons or headers off
+  (`tools/oracle/windows/make-pivot-drill.ps1`) refresh to Excel's cells
+  and are saved with Excel's lines and fields. Decision: Show Details
+  reads the source as it is now, not the records of the last refresh,
+  since zcel keeps no records of its own. Left: Excel's Show Detail
+  dialog, which adds a field under an innermost item double-clicked;
+  Collapse to and Expand to a named field in the cell menu; the
+  PivotTable option that forbids Show Details.
+- **M** ~~Sorting and filtering in the table: the buttons on the table's
   headings with label, value and Top 10 filters, sorting by labels and
   values, more sort options. Done when Excel's filtered and sorted
-  tables (`PivotFilters.Add2`, `AutoSort`) are zcel's.
+  tables (`PivotFilters.Add2`, `AutoSort`) are zcel's.~~ Done 2026-12-23
+  (`book/pivot_filters.rs`, `package/pivot_filters.rs`,
+  `state/pivot_sort.rs`, `workbook/pivot_sort.rs`): 77 tables Excel
+  sorted and filtered (`tools/oracle/windows/make-pivot-filters.ps1`)
+  refresh to Excel's cells, and their sorts and filters taken off and set
+  again in zcel are saved as Excel wrote them. Data > Sort in a table
+  orders the field at the cell once, as Excel's does. Decisions: items
+  with equal values keep their field's order (Excel's sort leaves them in
+  no order that follows a rule); More Sort Options has Excel's More
+  Options in the one dialog. Left: sorting by custom lists, filtering
+  grouped dates by date, Excel's Filter and Sort submenus in the cell
+  menu, dragging items by hand, and the PivotTable option that allows
+  several filters on a field (followed and kept, not settable).
 - **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.
@@ -6606,13 +6628,32 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   beside its cell, as in Excel, not in the pane; Create PivotTable makes
   an empty table. Left: the date field under its groups and collapsed
   groups, and Expand All, Collapse All and Group Related Tables.
-- **S** Field and value settings in full: subtotal functions, layout and
-  print, number formats, the PivotField Name box, Group Field. Layout, a
-  field's caption, a value field's name and its number format were done
-  2026-12-14. Left: subtotal functions, page breaks, new items in a
-  manual filter, the PivotField Name box, Group Field.
-- **S** GETPIVOTDATA written by clicking a value while typing a formula,
-  with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.
+- **S** ~~Field and value settings in full: subtotal functions, layout and
+  print, number formats, the PivotField Name box, Group Field.~~ Done
+  2026-12-23. Layout, a field's caption, a value field's name and its
+  number format were done 2026-12-14; now Custom subtotals by any of the
+  eleven functions, Include new items in manual filter, a page break
+  after each item, and Group Field. Checked against 49 tables of Excel
+  365 (`tools/oracle/windows/make-pivot-subtotals.ps1`), refreshed cell
+  for cell and written as Excel writes them. Page breaks go where Excel's
+  went in 18 tables: under each item's group but the last, none for the
+  innermost field, for one across the top, or from the first collapsed
+  item on (that last rule is read from four tables). Decisions: the PivotTable
+  Name and Active Field boxes show the names and open the dialog a name is
+  changed in, as Table Name does; Group Field is enabled on every field
+  and says so where the field has no dates or numbers (Excel disables
+  it), since telling them apart reads the whole source.
+- **S** ~~GETPIVOTDATA written by clicking a value while typing a formula,
+  with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.~~ Done
+  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click
+  writes the formula, on another sheet with the sheet's name; a drag, a
+  Shift+click, the arrow keys and a label write a reference. Generate
+  GetPivotData (PivotTable > Options) and Options > Formulas turn it off,
+  for every window, kept as `getpivotdata` in `settings.txt`. Decision:
+  an empty value cell gives a reference. GETPIVOTDATA is now worked out
+  after a refresh or an undo has put the table's lines in place; it read
+  the old ones until the next change. What Excel writes for each kind
+  of click was not compared, a click having no automation.
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
   After slicers. Done as for slicers.
 - **M** Recommended PivotTables. Done when the first recommendation for

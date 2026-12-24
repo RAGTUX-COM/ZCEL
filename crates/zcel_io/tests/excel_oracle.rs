@@ -123,7 +123,8 @@ use zcel_core::chart::{
 };
 use zcel_core::{
     Anchor, Axis, Book, CellRange, CellRef, DrawingKind, Follows, LineEdit, Marker, Note,
-    PasswordHash, PivotLayout, PivotSubtotals, SheetId,
+    PasswordHash, PivotCompare, PivotLabelTest, PivotLayout, PivotSort, PivotSortBy,
+    PivotSubtotals, PivotTopOf, PivotValueTest, SheetId,
 };
 
 fn fixtures() -> PathBuf {
@@ -245,10 +246,11 @@ fn pivot_layouts_match_excel() {
                 .unwrap()
                 .to_string_lossy()
                 .starts_with("pivot-")
+                && p.extension().is_some_and(|x| x == "xlsx")
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 102);
+    assert_eq!(paths.len(), 258);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -310,6 +312,183 @@ fn pivot_layouts_match_excel() {
         }
     }
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// Show Details on a value of the corpus table, arranged in turn as
+/// `make-pivot-drill.ps1` had Excel arrange it: the sheet has Excel's
+/// records in Excel's order, as a table of Excel's name and cells.
+#[test]
+fn details_of_a_value_are_excels() {
+    type Arrange = fn(&mut zcel_core::PivotTable);
+    let arranged = |name: &str| -> Arrange {
+        match name {
+            "cell" | "subtotal" | "row total" | "grand" | "empty" => |_| (),
+            "filter" => |p| {
+                p.cols = Vec::new();
+                p.filters = vec![(2, Some("Q2".to_owned()))];
+            },
+            "hidden" => |p| p.fields[1].hidden = vec!["Figs".to_owned()],
+            "three" => |p| (p.rows, p.cols) = (vec![0, 1, 2], Vec::new()),
+            "turned" => |p| (p.rows, p.cols) = (vec![2, 0, 1], Vec::new()),
+            "one" => |p| (p.rows, p.cols) = (vec![0], Vec::new()),
+            "product" => |p| (p.rows, p.cols) = (vec![1], Vec::new()),
+            "across" => |p| (p.rows, p.cols) = (vec![0], vec![2, 1]),
+            "across 2" => |p| (p.rows, p.cols) = (vec![1], vec![0, 2]),
+            "only cols" => |p| (p.rows, p.cols) = (Vec::new(), vec![0, 1]),
+            "page" => |p| {
+                (p.rows, p.cols) = (vec![0], Vec::new());
+                p.filters = vec![(1, None)];
+            },
+            "page 2" => |p| {
+                (p.rows, p.cols) = (vec![0], Vec::new());
+                p.filters = vec![(1, None), (2, None)];
+            },
+            "nothing" => |p| (p.rows, p.cols) = (Vec::new(), Vec::new()),
+            "collapsed" => |p| p.fields[0].collapsed = vec!["North".to_owned()],
+            "units" => |p| p.data.push(sum_of_units()),
+            other => panic!("no such case: {other}"),
+        }
+    };
+    let text = std::fs::read_to_string(fixtures().join("pivot-details.txt")).unwrap();
+    let mut failed = Vec::new();
+    let mut cases = 0;
+    for case in text.split("== ").skip(1) {
+        let mut lines = case.lines();
+        let (head, _) = lines.next().unwrap().split_once(" = ").unwrap_or_else(|| {
+            let line = case.lines().next().unwrap();
+            line.split_once(" =").unwrap()
+        });
+        let (name, cell) = head.rsplit_once(' ').unwrap();
+        let mut book = zcel_io::load(&corpus("pivot.xlsx")).unwrap().book;
+        book.arrange_pivot(0, arranged(name));
+        // Excel sorted the regions as the script put them on an axis anew.
+        let as_opened = [
+            "cell",
+            "subtotal",
+            "row total",
+            "grand",
+            "empty",
+            "filter",
+            "hidden",
+            "collapsed",
+            "units",
+        ];
+        if !as_opened.contains(&name) {
+            let regions = ["East", "North", "South"].map(str::to_owned);
+            book.arrange_pivot(0, |p| p.fields[0].items = regions.to_vec());
+        }
+        book.refresh_pivot(0).unwrap();
+        let excel: Vec<String> = lines
+            .clone()
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
+            .map(|l| l.split_once('\t').unwrap().1.trim_end().to_owned())
+            .collect();
+        let excel_table = lines.clone().find(|l| l.starts_with("table ")).unwrap();
+        let range = excel_table.split(' ').nth(2).unwrap();
+        let Some(details) = book.pivot_details(0, at(cell)) else {
+            failed.push(format!("{name}: no details at {cell}"));
+            continue;
+        };
+        let sheet = book.add_sheet(None, None).unwrap();
+        let ours_range = book.write_pivot_details(&details, sheet).unwrap();
+        let table = book.tables().last().unwrap();
+        assert_eq!((table.name.as_str(), table.sheet), ("Table1", sheet));
+        assert!(table.filter.is_some());
+        let ours: Vec<String> = (0..=details.rows.len() as u32)
+            .map(|row| {
+                (0..ours_range.cols())
+                    .map(|col| match book.get(sheet, CellRef::new(row, col)) {
+                        Some(zcel_core::CellValue::Text(t)) => format!("\"{t}\""),
+                        Some(v) => v.to_string(),
+                        None => String::new(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\t")
+            })
+            .collect();
+        if ours != excel || ours_range.to_string() != range {
+            failed.push(format!(
+                "{name}: {ours_range}, Excel {range}\n{}\n  excel:\n{}",
+                ours.join("\n"),
+                excel.join("\n")
+            ));
+        }
+        cases += 1;
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    assert_eq!(cases, 19);
+}
+
+/// The sorting and filters of each table `make-pivot-filters.ps1` made, and
+/// the field settings of `make-pivot-subtotals.ps1`'s, taken off in zcel and saved, are gone from the file; set again and
+/// saved, they are written as Excel wrote them.
+#[test]
+fn field_settings_are_written_as_excel_writes_them() {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            ["sort-", "filter2-", "subtotal-", "newitems-", "break"]
+                .iter()
+                .any(|kind| name.starts_with(&format!("pivot-{kind}")))
+        })
+        .collect();
+    paths.sort();
+    assert_eq!(paths.len(), 126);
+    let dir = tempfile::tempdir().unwrap();
+    let (off, on) = (dir.path().join("off.xlsx"), dir.path().join("on.xlsx"));
+    let mut failed = Vec::new();
+    for path in paths {
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let excel = with_format_codes(&path);
+        let mut book = zcel_io::load(&path).unwrap().book;
+        let set = book.pivot_tables()[0].clone();
+        book.arrange_pivot(0, |p| {
+            for f in &mut p.fields {
+                (f.sort, f.label_filter, f.value_filter) = (None, None, None);
+                f.functions = Default::default();
+                (f.page_break, f.new_items) = (false, false);
+            }
+        });
+        book.refresh_pivot(0).unwrap();
+        zcel_io::save_as(&book, book.first_sheet(), &off, Some(&path)).unwrap();
+        let plain = with_format_codes(&off);
+        for gone in [
+            "sortType",
+            "autoSortScope",
+            "<filters",
+            "measureFilter",
+            "avgSubtotal",
+            "t=\"sum\"",
+            "insertPageBreak",
+            "includeNewItems",
+        ] {
+            assert!(!plain.contains(gone), "{file}: {gone} is left");
+        }
+        let mut book = zcel_io::load(&off).unwrap().book;
+        book.arrange_pivot(0, |p| {
+            for (f, was) in p.fields.iter_mut().zip(&set.fields) {
+                f.sort.clone_from(&was.sort);
+                f.label_filter.clone_from(&was.label_filter);
+                f.value_filter.clone_from(&was.value_filter);
+                f.functions = was.functions;
+                (f.page_break, f.new_items) = (was.page_break, was.new_items);
+            }
+        });
+        book.refresh_pivot(0).unwrap();
+        zcel_io::save_as(&book, book.first_sheet(), &on, Some(&off)).unwrap();
+        let ours = with_format_codes(&on);
+        for name in ["pivotFields", "filters", "rowItems", "colItems"] {
+            let (o, e) = (element_of(&ours, name), element_of(&excel, name));
+            if o != e {
+                failed.push(format!("{file}: {name}\n  zcel:  {o:?}\n  excel: {e:?}"));
+            }
+        }
+        let several = |xml| attribute_of(xml, "pivotTableDefinition", "multipleFieldFilters");
+        assert_eq!(several(&ours), several(&excel), "{file}");
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// The element `name` of an XML part, as written: the first one, from its
@@ -1144,6 +1323,7 @@ fn a_refreshed_tables_lines_and_fields_are_saved_as_excel_wrote_them() {
                 .unwrap()
                 .to_string_lossy()
                 .starts_with("pivot-")
+                && p.extension().is_some_and(|x| x == "xlsx")
         })
         .collect();
     paths.sort();
@@ -4251,7 +4431,26 @@ fn write_files_for_excel() {
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");
     type Arrange = fn(&mut zcel_core::PivotTable);
-    let layouts: [(&str, Arrange); 14] = [
+    let layouts: [(&str, Arrange); 22] = [
+        // Items collapsed, one and a whole field, down and across, with
+        // the values under them; and no buttons or headers.
+        ("drill-one", |p| {
+            p.fields[0].collapsed = vec!["North".to_owned()]
+        }),
+        ("drill-field", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.fields[0].collapsed = p.fields[0].items.clone();
+        }),
+        ("drill-values", |p| {
+            p.rows = vec![0];
+            p.cols = vec![2, 1];
+            p.data.push(sum_of_units());
+            p.fields[2].collapsed = vec!["Q1".to_owned()];
+        }),
+        ("drill-bare", |p| {
+            p.data.push(sum_of_units());
+            (p.show_buttons, p.show_headers) = (false, false);
+        }),
         ("outline", |p| p.set_layout(PivotLayout::Outline)),
         ("outline-bottom", |p| {
             p.set_layout(PivotLayout::Outline);
@@ -4299,6 +4498,9 @@ fn write_files_for_excel() {
                 blank_row: true,
                 repeat_labels: true,
                 show_all: false,
+                functions: Default::default(),
+                page_break: false,
+                new_items: false,
             });
             let quarter = zcel_core::FieldLayout {
                 subtotals: PivotSubtotals::Hidden,
@@ -4314,7 +4516,52 @@ fn write_files_for_excel() {
                 blank_row: false,
                 repeat_labels: false,
                 show_all: true,
+                functions: Default::default(),
+                page_break: false,
+                new_items: false,
             });
+        }),
+        // Subtotals by functions, of an outer and of the innermost field,
+        // a page break after each item and new items let in.
+        ("subtotals", |p| {
+            p.fields[0].functions[0] = true;
+            p.fields[0].functions[2] = true;
+            p.fields[0].page_break = true;
+            p.fields[1].functions[3] = true;
+            p.fields[1].new_items = true;
+        }),
+        ("subtotals-tabular", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.fields[0].functions = [true; 11];
+        }),
+        // Sorted by its values and by one column's, and filtered by both
+        // kinds of filter.
+        ("sorted", |p| {
+            p.fields[0].sort = Some(PivotSort {
+                descending: true,
+                by: Some(PivotSortBy {
+                    data: 0,
+                    line: vec![("Quarter".to_owned(), "Q2".to_owned())],
+                }),
+            });
+            p.fields[1].sort = Some(PivotSort {
+                descending: true,
+                by: None,
+            });
+        }),
+        ("filtered", |p| {
+            let top = PivotValueTest::Top {
+                top: true,
+                of: PivotTopOf::Items,
+                count: 2.,
+            };
+            p.filter_values(0, Some((0, top)));
+            let test = PivotLabelTest::Text {
+                compare: PivotCompare::NotContains,
+                value: "i<g".to_owned(),
+                high: String::new(),
+            };
+            p.filter_labels(1, Some(test));
         }),
         // A filter set to an item.
         ("filter-item", |p| {
@@ -4337,6 +4584,12 @@ fn write_files_for_excel() {
         book.refresh_pivot(0).unwrap();
         write(&book, name, Some(&source));
     }
+    // The records behind a value on a sheet of their own.
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let details = book.pivot_details(0, at("D5")).unwrap();
+    let sheet = book.add_sheet(None, None).unwrap();
+    book.write_pivot_details(&details, sheet).unwrap();
+    write(&book, "drill-details", Some(&source));
     // Excel's filter set to another item, and to all of them: the file's
     // own definition with just the item changed.
     let excel_filter = fixtures().join("pivot-filter-item.xlsx");

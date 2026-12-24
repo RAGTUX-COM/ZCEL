@@ -297,7 +297,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives
-  `#REF!`. Grouped fields, calculated items and values shown as a share
+  `#REF!`. A subtotal by one of several functions is `#REF!` too, and the
+  older form that names it (`"Region[North;Sum]"`) is not read; a click on such a subtotal while typing a formula writes a
+  plain reference, and so do a click on a value cell that is empty and
+  one with a file's table that no longer matches its source. Grouped fields, calculated items and values shown as a share
   were not compared with Excel. It is recalculated with every change, as
   NOW is, rather than only when its table changes.
 - **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which
@@ -811,8 +814,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     not dragged.
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
-    Model (PivotTable from table or range); Custom subtotals, new items
-    in a manual filter and page breaks (Field Settings); and in
+    Model (PivotTable from table or range); and in
     PivotTable Options everything but the name, the two grand totals
     and Autofit column widths on update. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
@@ -820,8 +822,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     nor numbers opens it with its items to tick. Calculated fields and
     items already there are picked in a box of their own, not from the
     name's, and Insert Calculated Item lists the items of its own field
-    only. The ribbon's PivotTable Name box is disabled; the name is in
-    Options.
+    only. The ribbon's PivotTable Name and Active Field boxes show the
+    names and open the dialog they are changed in; nothing is typed in
+    the ribbon. Group Field can be pressed on any field and says when it
+    has no dates or numbers, where Excel disables it.
   - *Conditional formatting.* The Rules Manager lists the rules of the
     sheet shown; it cannot show another sheet's or the selection's.
     Apply is disabled: every change is made at once, and Close does not
@@ -1029,7 +1033,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; the tables of 102 files Excel for Windows made
+  and calculated items; the tables of 258 files Excel for Windows made
   are compared cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
@@ -1054,12 +1058,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not average (nor take deviations or variances) with calculated items;
   "Show Values As" over calculated items was not checked against Excel. "Show items with no data" is followed only on the innermost
   fields: on a field above one that does not show its own, it changes
-  nothing until Excel refreshes the table. Field Settings turns the
-  automatic subtotal on or off, without Excel's choice of functions for
-  it. There is no item
-  sorting or filtering from the table, drill-down, slicers or pivot charts,
-  and refreshing does not happen automatically. Typing into a pivot table
-  is refused.
+  nothing until Excel refreshes the table. Subtotals by functions chosen
+  in Field Settings leave a calculated field's value as it is, whatever
+  the function, which was not compared with Excel. The row "Values" Excel
+  writes over several value fields when nothing else is across the top
+  (its option "Show the Values row") goes on a refresh. Show Details lists the
+  records as the source has them now, where Excel lists those of the last
+  refresh, and always in the table style new tables get (Excel uses the
+  book's default table style); it does not follow the option of a file's
+  table that forbids it. Double-clicking an innermost label edits it
+  (Excel offers to put a field under it). Fields sort and
+  filter from the buttons on the table's headings: items with equal
+  values keep their field's order, where Excel leaves them in one that
+  follows no rule; labels do not sort by custom lists; and a field of
+  grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
+  wrote (AutoShow) is kept and not followed. There are no slicers or pivot
+  charts, and refreshing does not happen automatically. Typing into a
+  pivot table is refused.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
   rearranging and refreshing, and goes with a field or value field taken
@@ -1070,10 +1085,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   A table's own captions for its grand totals and the compact form's
   "Row Labels" and "Column Labels" are shown; with several value fields
   zcel still heads each grand total "Total Sum of ...", which was not
-  checked against Excel. A field's items are listed in the order of the
-  data in a table made in zcel; Excel sorts them when it first puts a
-  field on an axis (zcel does so only for a column of numbers of a
-  file's table that no table had used).
+  checked against Excel.
 
 ## Printing and PDF
 

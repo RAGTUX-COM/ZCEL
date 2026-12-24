@@ -52,10 +52,15 @@ pub use super::outline::{
     AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
 };
 pub use super::pivot_dialogs::{
-    PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup, PivotValueSettings,
+    PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
+    PivotValueSettings,
+};
+pub use super::pivot_drill::{
+    PivotCollapseField, PivotExpandField, PivotShowDetails, TogglePivotButtons, TogglePivotHeaders,
 };
 pub use super::pivots::{
-    InsertPivotTable, PivotFieldSettings, PivotFields, PivotOptions, RefreshAllPivots, RefreshPivot,
+    InsertPivotTable, PivotFieldSettings, PivotFields, PivotGetPivotData, PivotOptions,
+    RefreshAllPivots, RefreshPivot,
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};

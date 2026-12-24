@@ -83,7 +83,12 @@ impl FilterDialog {
 }
 
 /// `item` as a list shows it: its own name, and a date as a date.
-fn item_shown(pivot: &PivotTable, field: usize, kind: FieldKind, item: &str) -> SharedString {
+pub(super) fn item_shown(
+    pivot: &PivotTable,
+    field: usize,
+    kind: FieldKind,
+    item: &str,
+) -> SharedString {
     let caption = pivot.fields[field].item_caption(item);
     if caption == item
         && kind == FieldKind::Dates

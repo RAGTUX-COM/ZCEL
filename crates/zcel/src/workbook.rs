@@ -355,9 +355,11 @@ mod outline;
 mod outline_bar;
 mod panes;
 mod pivot_dialogs;
+mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_settings;
+mod pivot_sort;
 mod pivots;
 mod plain;
 mod preview;
@@ -882,6 +884,7 @@ impl Workbook {
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
                 state.set_error_options(settings::error_checks());
+                state.set_pivot_formulas(settings::pivot_formulas());
                 state
             },
             user_lists: settings::custom_lists(),
@@ -1229,7 +1232,7 @@ impl Workbook {
             return;
         }
         self.update(cx, |s| s.click(cell, extend));
-        if event.click_count >= 2 && !extend && !was_editing {
+        if event.click_count >= 2 && !extend && !was_editing && !self.double_click_pivot(cx) {
             self.edit_active(GridState::begin_edit, window, cx);
         }
         if !extend && event.click_count < 2 {
@@ -2404,7 +2407,9 @@ impl Workbook {
                     .children(spills)
                     .children(self.border_lines(row, &cols))
                     .children(self.filter_buttons(row, &cols, cx))
-                    .children(self.pivot_filter_buttons(row, &cols, cx)),
+                    .children(self.pivot_filter_buttons(row, &cols, cx))
+                    .children(self.pivot_heading_buttons(row, &cols, cx))
+                    .children(self.pivot_drill_buttons(row, &cols, cx)),
             );
         }
 
@@ -3444,6 +3449,7 @@ impl Workbook {
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
+        let root = Self::on_pivot_drill_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
         Self::on_pivot_pane_actions(root, cx)
     }
