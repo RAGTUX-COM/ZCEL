@@ -380,6 +380,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   checked. The line round each area is Excel's grey, but Excel also
   leaves a white line inside it on every side, and draws the active
   cell's green line a pixel inside the cell.
+- **Fill > Justify.** A line may break a word earlier or later than
+  Excel's when it comes within a few pixels of the selection's width:
+  zcel measures the text with its own shaping, in the font of the first
+  text alone, and leaves three pixels of the width free where Excel's
+  margin is known only to lie between two and four. Excel keeps a line
+  to 255 characters; zcel does not. Rich text comes out plain. Fill >
+  Across Worksheets is not there: it needs several sheets selected.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is

@@ -93,6 +93,10 @@ ordinary code changes meet the optimised build before a tag.
   click then extend the selection as with Shift held. The areas
   selected on each sheet are written to the file and read from it, as
   Excel writes them.
+- Home > Fill > Justify: the text down the first column of the
+  selection is joined and broken again into lines as wide as the
+  selection, one line to a cell, as Excel's does. It asks before lines
+  go below the selection, and refuses numbers and formulas.
 - Formulas > Create from Selection (Ctrl+Shift+F3): names from the
   labels in the top row, left column, bottom row or right column of
   the selection, the names Excel makes of the same labels. Define Name

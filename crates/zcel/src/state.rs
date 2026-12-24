@@ -8,6 +8,7 @@ mod autosum;
 mod fill;
 mod format_painter;
 mod functions;
+mod justify;
 mod series;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
@@ -114,6 +115,7 @@ pub use formula_aids::Completion;
 
 pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
+pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;

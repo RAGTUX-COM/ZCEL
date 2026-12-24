@@ -5863,10 +5863,10 @@ Names groups runs; none is shown disabled.
   Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
   `docs/design-ribbon.md` reads "yes".
-- **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series~~ and Justify, ~~and
+- **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series and Justify, and
   custom lists: the Series dialog (rows or columns, linear, growth, dates
-  by day, weekday, month or year, trend, step and stop value)~~, Justify
-  joining and splitting text over a column's width, ~~and the custom lists
+  by day, weekday, month or year, trend, step and stop value), Justify
+  joining and splitting text over a column's width, and the custom lists
   edited and kept in the settings~~. Done when Excel's fills of the same
   sources, from `Range.DataSeries` and `FillUp` and the rest, match.
   Done 2026-12-14, but for Across Worksheets and Justify: Fill Up and
@@ -5879,8 +5879,26 @@ Names groups runs; none is shown disabled.
   `settings.txt` and followed by the fill handle and AutoFill in every
   window. Import takes typed text only, a list to each column or row, and
   asks which when the cells are several of both, as Excel does.
-  Left: Across Worksheets needs several sheets selected, which zcel has
-  not; Justify needs text measured by the grid and split by words.
+  Justify done 2026-12-23: Fill > Justify joins the text down the
+  selection's first column and breaks it into lines no wider than all
+  the selection's columns, one to a cell (`zcel_core::justify`,
+  `state/justify.rs`, the action in `workbook/series_dialog.rs`, which
+  measures the lines in the first text's font). Read from
+  `Range.Justify` on 18 small sheets: cells joined by one space, an
+  empty cell keeping paragraphs apart, a word too wide left whole, the
+  cells left over emptied, lines below the selection written over what
+  is there after Excel's question ("Text will extend below selected
+  range."), and a number, a logical value or a formula refused in
+  Excel's words. Held by the tests of those three files; run in a
+  window through its key tips (Alt+H, F, I, J).
+  Left: Across Worksheets needs several sheets selected (a group, in
+  which Excel also writes every edit to each sheet), which zcel has
+  not, and which is a piece of its own. For Justify: how much of the
+  width Excel leaves free was narrowed to two to four pixels with runs
+  of digits, and zcel leaves three; text is measured in one font (the
+  first text's) and by zcel's own shaping, so a line near the limit can
+  break a word earlier or later than Excel's; Excel's limit of 255
+  characters a cell is not kept; rich text loses its runs.
 - **M** ~~Insert Function and Function Arguments: the dialog listing
   functions by category with search, and the arguments dialog showing
   each argument's value and the result as it is typed; the Function
