@@ -1,4 +1,4 @@
-//! The Insert tab. Left out: Filters and Symbols (zcel has
+//! The Insert tab. Left out: Symbols (zcel has
 //! none of their commands), Forms, Icons, 3D Models and Maps (online
 //! services).
 
@@ -351,6 +351,35 @@ pub const INSERT: Tab = Tab {
             templates: &[
                 Template(&[Large("line"), Large("column"), Large("win_loss")]),
                 Template(&[Stack(3, &[Lab("line"), Lab("column"), Lab("win_loss")])]),
+            ],
+        },
+        Group {
+            id: "insert.filters",
+            label: "Filters",
+            keytip: "ZF",
+            icon: zcel("slicer"),
+            controls: &[
+                button(
+                    "insert.filters.slicer",
+                    "Slicer...",
+                    "SF",
+                    zcel("slicer"),
+                    act!(ra::InsertSlicer),
+                )
+                .says("Put buttons on the sheet that filter a table or PivotTables."),
+                button(
+                    "insert.filters.timeline",
+                    "Timeline",
+                    "ST",
+                    fluent("calendar_clock"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("slicer"), Large("timeline")]),
+                Template(&[Stack(3, &[Lab("slicer"), Lab("timeline")])]),
             ],
         },
         Group {

@@ -6954,11 +6954,29 @@ and every chart element Excel can add can be added.
 Exit: the PivotTable Analyze and Design tabs run in full but for what
 "Not planned" leaves out, and slicers and timelines filter.
 
-- **L** Slicers for tables and PivotTables: drawn as Excel draws them,
+- **L** ~~Slicers for tables and PivotTables: drawn as Excel draws them,
   clicking and Ctrl+clicking items to filter, the clear button, items
   with no data, styles, the Slicer tab, Report Connections, read from
   and written to the slicer parts kept now. Done when Excel's slicers
-  show and filter the same rows, and slicers made in zcel work in Excel.
+  show and filter the same rows, and slicers made in zcel work in
+  Excel.~~ Done 2026-12-24 (`zcel_core/src/book/slicers.rs` and
+  `slicer_look.rs`, `zcel_io/src/package/slicers.rs`,
+  `state/slicers.rs`, `workbook/slicers.rs`, `workbook/slicer_dialogs.rs`):
+  a slicer is a drawing, and what it filters is a cache of the book,
+  undone with it. Five files Excel made
+  (`tools/oracle/windows/make-slicers.ps1`) are read with the items,
+  the marks and the order Excel reports, and the files zcel writes of
+  them, changed and new, were opened in Excel, which reported the same
+  (`-Read`); `zcel_io/tests/slicers.rs` holds the reading and writing,
+  the tests of `state/slicers.rs` what each click and key does.
+  Decisions: PivotTables made in zcel can share a slicer when they are
+  of the same data and have no groups or calculations, and are then
+  saved with one cache; a slicer clicked while its table has no filter
+  buttons turns them on. Left: the workbook's own slicer styles, which
+  are kept and drawn as the first built-in one; New Slicer Style; the
+  Format Slicer pane (position, layout, locking); slicers of a data
+  model, kept and not drawn; copying a slicer, by itself or with its
+  sheet.
 - **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are

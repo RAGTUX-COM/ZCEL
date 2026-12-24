@@ -317,6 +317,7 @@ mod page_layout;
 mod picture;
 mod pivot;
 mod review;
+mod slicer;
 mod sparkline;
 mod table;
 mod view;
@@ -336,6 +337,7 @@ pub static TABS: &[Tab] = &[
     chart::CHART_DESIGN,
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,
+    slicer::SLICER,
     sparkline::SPARKLINE,
     header_footer::HEADER_FOOTER,
 ];

@@ -193,6 +193,36 @@ pub const PIVOT_ANALYZE: Tab = Tab {
             )])],
         },
         Group {
+            id: "pivot_analyze.filter",
+            label: "Filter",
+            keytip: "ZF",
+            icon: fluent("filter"),
+            controls: &[
+                button(
+                    "pivot_analyze.filter.insert_slicer",
+                    "Insert Slicer...",
+                    "SF",
+                    zcel("slicer"),
+                    act!(ra::InsertSlicer),
+                )
+                .with(st::pivot)
+                .says("Put buttons on the sheet that filter the PivotTable by a field."),
+                button(
+                    "pivot_analyze.filter.insert_timeline",
+                    "Insert Timeline...",
+                    "ST",
+                    fluent("calendar_clock"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("insert_slicer"), Large("insert_timeline")]),
+                Template(&[Stack(3, &[Lab("insert_slicer"), Lab("insert_timeline")])]),
+            ],
+        },
+        Group {
             id: "pivot_analyze.data",
             label: "Data",
             keytip: "ZD",

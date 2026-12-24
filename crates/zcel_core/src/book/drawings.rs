@@ -268,6 +268,8 @@ impl Picture {
 pub enum DrawingKind {
     Picture(Arc<Picture>),
     Chart(Arc<Chart>),
+    /// Buttons that filter a table or PivotTables (see `slicers.rs`).
+    Slicer(Arc<super::slicers::Slicer>),
     /// A shape, a text box, a connector or a group of them.
     Shape(Arc<Object>),
     /// A form control.
@@ -285,7 +287,7 @@ impl DrawingKind {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
             Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
-            Self::Picture(_) | Self::Other(_) => None,
+            Self::Picture(_) | Self::Slicer(_) | Self::Other(_) => None,
         }
     }
 
@@ -374,7 +376,11 @@ impl Drawings {
 
 /// Every sheet's drawings, kept to undo a change to them.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct DrawingSnapshot(Vec<(SheetId, Drawings)>);
+pub struct DrawingSnapshot(
+    Vec<(SheetId, Drawings)>,
+    /// What the slicers among them filter.
+    Vec<super::slicers::SlicerCache>,
+);
 
 impl DrawingSnapshot {
     /// The drawings `sheet` had, back to front.
@@ -448,6 +454,7 @@ impl Book {
         let word = match &kind {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
+            DrawingKind::Slicer(_) => "Slicer",
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
             DrawingKind::Control(control) => control.kind.name(),
         };
@@ -469,6 +476,27 @@ impl Book {
         });
         self.next_drawing += 1;
         Some(id)
+    }
+
+    /// Puts a new drawing called `name` in front of a sheet's others.
+    pub(super) fn push_drawing(
+        &mut self,
+        sheet: SheetId,
+        name: String,
+        anchor: Anchor,
+        kind: DrawingKind,
+    ) -> Option<DrawingId> {
+        let id = self.add_drawing(sheet, anchor, kind, None)?;
+        self.drawing_mut(sheet, id)?.name = name;
+        Some(id)
+    }
+
+    /// Says what a drawing read from a file is, once the parts it names
+    /// are read.
+    pub fn set_drawing_kind(&mut self, sheet: SheetId, id: DrawingId, kind: DrawingKind) {
+        if let Some(drawing) = self.drawing_mut(sheet, id) {
+            drawing.kind = kind;
+        }
     }
 
     /// Gives the drawing `to`, just made from what `from` shows on another
@@ -765,6 +793,7 @@ impl Book {
                 .iter()
                 .map(|s| (s.id, s.grid.drawings.clone()))
                 .collect(),
+            self.slicer_caches.clone(),
         )
     }
 
@@ -777,6 +806,7 @@ impl Book {
                 grid.drawings = drawings;
             }
         }
+        self.slicer_caches = snapshot.1;
         current
     }
 }
@@ -794,6 +824,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 /// element it was read from, which a save writes into the copy's own
 /// drawing part.
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
+    super::slicers::leave_behind(&mut grid.drawings.items);
     for drawing in &mut grid.drawings.items {
         let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
         if let Some(kind) = drawing.kind.with_formulas(&rewrite) {
