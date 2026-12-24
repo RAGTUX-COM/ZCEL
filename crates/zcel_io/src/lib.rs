@@ -14,7 +14,6 @@ mod chart_ex;
 mod chart_look;
 mod charts;
 mod color_marks;
-mod compare;
 mod conditional;
 mod consolidate;
 mod custom_views;
@@ -52,12 +51,10 @@ use std::path::Path;
 pub use pdf::{FontBook, LineTables, export_job, export_pdf, layout_job, layout_pages, write_pdf};
 
 use archive::Archive;
-use calamine::Data;
 use rust_xlsxwriter::{Format as XlsxFormat, Workbook, Worksheet};
 use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
-pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
@@ -144,12 +141,6 @@ impl std::error::Error for Error {}
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
-    }
-}
-
-impl From<calamine::Error> for Error {
-    fn from(e: calamine::Error) -> Self {
-        Self::Xlsx(e.to_string())
     }
 }
 
@@ -1420,6 +1411,22 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     })
 }
 
+/// What the tests that compare zcel's results with those saved in a file
+/// (`tests/support/compare.rs`) read of it with a reader of their own: the
+/// file as a package, which an .xls file is first made into, and by sheet
+/// the errors its cells hold but for older versions say otherwise.
+#[doc(hidden)]
+pub fn cached_package(path: &Path) -> Result<(Vec<u8>, metadata::SheetErrors), Error> {
+    let mut bytes = std::fs::read(path)?;
+    if bytes.starts_with(&encryption::COMPOUND_FILE) {
+        let package = binary::convert(&bytes)?;
+        bytes = package
+            .ok_or_else(|| Error::Corrupt("it holds no workbook".into()))?
+            .bytes;
+    }
+    Ok((bytes, metadata::read_error_metadata(path)))
+}
+
 /// Reads a file that none of the readers of other formats took: an .xlsx
 /// file with another extension, or no workbook at all.
 fn read_other(bytes: Vec<u8>, path: &Path) -> Result<Loaded, Error> {
@@ -2063,22 +2070,6 @@ fn data_input(text: &str) -> String {
     }
 }
 
-/// Input that reproduces an xlsx cell value, keeping text as text.
-fn data_to_input(data: &Data) -> Option<String> {
-    Some(match data {
-        Data::Empty => return None,
-        Data::Int(n) => n.to_string(),
-        Data::Float(n) => n.to_string(),
-        Data::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
-        // A date is its serial; the cell's format, read with the layout,
-        // shows it as a date. Going through text would lose fractions of
-        // a second and the 1900 leap day.
-        Data::DateTime(d) => d.as_f64().to_string(),
-        Data::Error(e) => error_name(e).to_string(),
-        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => text_input(s),
-    })
-}
-
 /// Typed input that gives the text `s`: quoted when it would otherwise be
 /// taken for a number, date, boolean, error or formula.
 pub(crate) fn text_input(s: &str) -> String {
@@ -2090,44 +2081,9 @@ pub(crate) fn text_input(s: &str) -> String {
     }
 }
 
-fn error_name(e: &calamine::CellErrorType) -> CellError {
-    use calamine::CellErrorType as E;
-    match e {
-        E::Div0 => CellError::Div0,
-        E::Name => CellError::Name,
-        E::Num => CellError::Num,
-        E::Ref => CellError::Ref,
-        E::Value => CellError::Value,
-        E::NA => CellError::NA,
-        E::Null => CellError::Null,
-        E::GettingData => CellError::GettingData,
-        E::Spill => CellError::Spill,
-        E::Calc => CellError::Calc,
-        E::Blocked => CellError::Blocked,
-        E::Unknown => CellError::Unknown,
-        E::Field => CellError::Field,
-        E::Connect => CellError::Connect,
-        // An error zcel has no kind for (#BUSY!, #PYTHON!, or one calamine
-        // does not recognise) is kept by its text where that names one of
-        // ours, and is otherwise #UNKNOWN!.
-        E::Other(text) => CellError::parse(text).unwrap_or(CellError::Unknown),
-        _ => CellError::Unknown,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn calamine_errors_map_to_ours() {
-        use calamine::CellErrorType as E;
-        assert_eq!(error_name(&E::Spill), CellError::Spill);
-        assert_eq!(error_name(&E::Connect), CellError::Connect);
-        assert_eq!(error_name(&E::Busy), CellError::Unknown);
-        assert_eq!(error_name(&E::Other("#CIRC!".into())), CellError::Circular);
-        assert_eq!(error_name(&E::Other("#WHAT?".into())), CellError::Unknown);
-    }
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()

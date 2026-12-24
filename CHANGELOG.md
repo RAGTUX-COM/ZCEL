@@ -705,6 +705,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A formula an .xlsx file shares between cells, whose references run past
+  the last column or row when shifted, wraps around to the other side of
+  the sheet as Excel has it.
 - Saving a sheet with whole columns or rows merged no longer writes a
   blank cell for each place in them, which took over a gigabyte of memory
   for one column. The merged range alone is written, as Excel does.

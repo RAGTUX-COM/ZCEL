@@ -1,5 +1,5 @@
-//! Defined names from an xlsx package. calamine lists them without the
-//! sheet each one belongs to, so they are read from the workbook part.
+//! Defined names from an xlsx package, with the sheet each one belongs to,
+//! read from the workbook part.
 
 use std::collections::HashMap;
 
@@ -59,10 +59,10 @@ pub(crate) fn workbook_part(archive: &Archive) -> (String, String) {
     (part, dir)
 }
 
-/// The sheets of the workbook in tab order, as calamine lists them: every
-/// worksheet, chart sheet and dialog sheet. A sheet whose relationship is
+/// The sheets of the workbook in tab order, every worksheet, chart sheet
+/// and dialog sheet. A sheet whose relationship is
 /// missing, or of another kind, or with a visibility we do not know, fails
-/// the whole file, as it did when calamine read it.
+/// the whole file.
 pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error> {
     let (part, dir) = workbook_part(archive);
     let Some(workbook) = archive.read_entry(&part) else {
@@ -74,11 +74,9 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
     } else {
         format!("{rels_dir}/_rels/{file}.rels")
     };
-    let rels = archive.read_entry(&rels_part).ok_or_else(|| {
-        Error::from(calamine::Error::Xlsx(calamine::XlsxError::FileNotFound(
-            rels_part.clone(),
-        )))
-    })?;
+    let rels = archive
+        .read_entry(&rels_part)
+        .ok_or_else(|| Error::Xlsx(format!("the package has no {rels_part}")))?;
     let targets: HashMap<String, (String, String)> = elements(&rels, "Relationship")
         .into_iter()
         .filter_map(|mut a| {
@@ -87,19 +85,15 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
             Some((a.remove("Id")?, (target, kind)))
         })
         .collect();
-    let unrecognized = |typ: &'static str, val: String| {
-        Error::from(calamine::Error::Xlsx(calamine::XlsxError::Unrecognized {
-            typ,
-            val,
-        }))
-    };
+    let unrecognized =
+        |what: &str, value: &str| Error::Xlsx(format!("a sheet has an unknown {what}: {value}"));
     let mut out = Vec::new();
     for sheet in elements(&workbook, "sheet") {
         let visibility = match sheet.get("state").map(String::as_str) {
             None | Some("visible") => SheetVisibility::Visible,
             Some("hidden") => SheetVisibility::Hidden,
             Some("veryHidden") => SheetVisibility::VeryHidden,
-            Some(other) => return Err(unrecognized("sheet:state", other.to_owned())),
+            Some(other) => return Err(unrecognized("visibility", other)),
         };
         let rid = sheet
             .iter()
@@ -107,9 +101,7 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
             .map(|(_, v)| v.as_str())
             .unwrap_or_default();
         let (target, kind) = targets.get(rid).ok_or_else(|| {
-            Error::from(calamine::Error::Xlsx(
-                calamine::XlsxError::RelationshipNotFound,
-            ))
+            Error::Xlsx("a sheet's part is not in the package's relationships".to_owned())
         })?;
         let entry = match target.strip_prefix('/') {
             Some(absolute) => absolute.to_owned(),
@@ -119,7 +111,7 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
             kind.rsplit('/').next(),
             Some("worksheet" | "chartsheet" | "dialogsheet")
         ) {
-            return Err(unrecognized("sheet:type", entry));
+            return Err(unrecognized("kind", kind));
         }
         out.push(FileSheet {
             name: sheet.get("name").cloned().unwrap_or_default(),

@@ -15,6 +15,7 @@ use super::formula::{
 use super::model::*;
 use super::reader::Bytes;
 use crate::Error;
+use crate::archive::zip_error;
 use crate::layout::elements;
 use crate::package::escape;
 
@@ -188,7 +189,6 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
         return Ok(None);
     };
     crate::archive::check_bytes(bytes)?;
-    let zip_error = |e| Error::from(calamine::Error::Xlsx(calamine::XlsxError::Zip(e)));
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(zip_error)?;
     let mut parts = Parts::default();
     for i in 0..zip.len() {

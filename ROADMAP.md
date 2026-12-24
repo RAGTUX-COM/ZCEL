@@ -1081,9 +1081,7 @@ Saving was not worked on and is the slowest thing left: about half of
 it is writing the package and a third merging it into the file already
 there, and the writer makes up to seven passes over what it generated.
 Also left for later: inserting a row re-parses the formulas it
-rewrites, formulas have a tree each rather than one per filled column,
-and .ods still goes through calamine's dense grid (.xls no longer does,
-see 0.4-B).
+rewrites, and formulas have a tree each rather than one per filled column.
 
 - **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
@@ -5959,7 +5957,9 @@ found") come back from zcel's save with nothing dropped, and
   file's code page, no shared strings, and narrower references.~~ Done
   2026-12-24: `binary/older.rs` rewrites the records of BIFF2 to BIFF5 as
   BIFF8's, which `binary/xls.rs` reads as it did, and no `.xls` file is
-  given to calamine any more (`read_other`, `compare.rs`). Excel 365 still
+  given to calamine any more. With zcel's `.ods` reader, nothing zcel
+  itself does goes through it: it is a dev-dependency, the outside reader
+  the tests compare saved values with (`tests/support/compare.rs`). Excel 365 still
   writes Excel 5.0/95 workbooks (file format 39) and none older:
   `make-other-formats.ps1` makes seven, and `tests/twins.rs` compares each
   with the `.xlsx` Excel saved after it opened it. The tests in
@@ -8019,7 +8019,7 @@ contain user-submitted files of unclear provenance):
 - rust_xlsxwriter and XlsxWriter `test/comparison/xlsx_files`: hundreds of
   Excel-authored reference files built for byte comparison of writer output.
   The most directly useful for our writer.
-- calamine `tests/`: fixtures for the reader we already use.
+- calamine `tests/`: fixtures for the reader our tests compare with.
 - openpyxl `tests/data`, ExcelJS `spec/integration/data`, ClosedXML
   `ClosedXML.Tests/Resource`: focused files for styles, CF, validation,
   tables, images (MIT).

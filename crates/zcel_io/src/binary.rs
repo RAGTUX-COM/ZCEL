@@ -394,8 +394,7 @@ mod tests {
     }
 
     /// Without its relationships the usual part is the workbook, and
-    /// without that there is none: calamine, which reads other files, is
-    /// not asked, and would panic on this one.
+    /// without that there is none.
     #[test]
     fn a_workbook_whose_relationships_are_lost_is_still_read_here() {
         let path = concat!(
@@ -439,10 +438,9 @@ mod tests {
         }
     }
 
-    /// calamine's reader of .xls files is asked for none, whatever is left
-    /// of one: it panics on some.
+    /// Whatever is left of an .xls file is read here or refused.
     #[test]
-    fn no_compound_file_goes_on_to_calamine() {
+    fn compound_files_without_a_workbook_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("damaged.xls");
         for (whole, stream, data) in old_workbooks() {

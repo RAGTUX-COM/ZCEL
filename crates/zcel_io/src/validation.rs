@@ -1,7 +1,6 @@
 //! Data validation rules in xlsx worksheets: `<dataValidations>`, and the
 //! `x14:dataValidations` extension Excel writes for rules whose formulas
-//! read other sheets. calamine does not expose either, so they are read
-//! from the worksheet parts.
+//! read other sheets, read from the worksheet parts.
 
 use std::collections::HashMap;
 use std::io::BufRead;

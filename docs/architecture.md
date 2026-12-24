@@ -74,9 +74,9 @@ does not model and what was not understood, so the user is told once.
 
 - **xlsx/xlsm** are read by zcel's own code over the zip package
   (`archive.rs`): `cells.rs` streams each worksheet's XML in one pass,
-  reading values the way calamine does (shared strings, shared formulas
-  expanded with `calamine::expand_shared_formula`, whose cells then share
-  one tree again as copies); `layout.rs`, `styles.rs`,
+  with shared strings, and shared formulas expanded as Excel does
+  (`shared_formulas.rs`), whose cells then share one tree again as
+  copies; `layout.rs`, `styles.rs`,
   `names.rs`, `conditional.rs`, `validation.rs`, `tables.rs`, `metadata.rs`
   and the `package/*` modules read the rest. Formula text has its
   `_xlfn.` prefixes stripped and `ANCHORARRAY(A1)` turned back into `A1#`

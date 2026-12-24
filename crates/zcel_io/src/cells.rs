@@ -1,11 +1,10 @@
 //! Worksheet cells read straight from the package, in one pass over each
 //! sheet's XML as it inflates, with no grid or list of every cell built on
-//! the way. Each cell is read as calamine reads it, so a file loads as it
-//! did when calamine read its cells: the same shared strings (rich text
-//! runs joined, phonetic guides left out, `_xHHHH_` escapes decoded, with
-//! the runs and guides kept beside the text for the book), the
-//! same values for each `t` type, shared formulas expanded the way it
-//! expands them, and positions implied for cells without an `r`.
+//! the way. Shared strings have their runs joined, phonetic guides left
+//! out and `_xHHHH_` escapes decoded, with the runs and guides kept beside
+//! the text for the book; shared formulas are expanded, and cells without
+//! an `r` have the position they imply. In what the format leaves open
+//! this follows the calamine crate, which read these cells before.
 //!
 //! The pass also notes what other readers need from `<sheetData>`: each
 //! cell's style, the rows' heights and flags, and the worksheet as it is
@@ -15,7 +14,6 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::io::BufRead;
-use std::path::Path;
 
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, Writer};
@@ -435,7 +433,7 @@ pub(crate) fn unescape_excel(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// A cell's stored value, as calamine reads it.
+/// A cell's stored value.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Value<'a> {
     /// A number and the text it was written as.
@@ -569,7 +567,7 @@ impl SheetRead {
 }
 
 /// A shared formula's master: its text and the top left of its range,
-/// which calamine shifts followers from.
+/// which followers are shifted from.
 struct Master {
     formula: String,
     start: (u32, u32),
@@ -616,7 +614,7 @@ fn read_data<R: BufRead, E>(
 ) -> Result<Option<String>, E> {
     let mut buf = Vec::new();
     let mut cell = CellReader::default();
-    // Where a cell without an `r` sits, as calamine counts: the row from
+    // Where a cell without an `r` sits: the row from
     // the last `<row r>` or the rows since, the column one past the last
     // cell's.
     let (mut row, mut col) = (0u32, 0u32);
@@ -679,7 +677,7 @@ enum Kind {
     Str,
     Date,
     Inline,
-    /// A type calamine does not know.
+    /// A type the format does not have.
     Other,
 }
 
@@ -698,7 +696,7 @@ impl Kind {
     }
 }
 
-/// What a cell's value is, decided once the cell ends: as in calamine,
+/// What a cell's value is, decided once the cell ends:
 /// the last of `<v>`, `<is>` and `<f>` sets it, and `<f>` to nothing.
 enum Read {
     None,
@@ -789,7 +787,7 @@ impl CellReader {
                             }
                             Read::None
                         }
-                        // Plain ASCII: calamine takes the first text as it is.
+                        // Plain ASCII: the first text is taken as it is.
                         Kind::Default | Kind::Number | Kind::Shared | Kind::Bool | Kind::Error => {
                             if !child_empty {
                                 first_text(reader, &mut inner, &mut self.value);
@@ -880,7 +878,11 @@ impl CellReader {
                     }
                     None => {
                         let master = self.masters.get(&index)?;
-                        calamine::expand_shared_formula(&master.formula, master.start, at).ok()
+                        Some(crate::shared_formulas::expand(
+                            &master.formula,
+                            master.start,
+                            at,
+                        ))
                     }
                 }
             }
@@ -911,8 +913,8 @@ fn typed_text(kind: Kind, text: String) -> Option<Value<'static>> {
     match kind {
         Kind::Str => Some(Value::Text(unescape_excel(&text).into_owned())),
         Kind::Date => Some(Value::Text(text)),
-        // A type calamine does not know fails its sheet, whose cells were
-        // then read leniently: as a number, if it is one.
+        // One of a type the format does not have is a number, if it reads
+        // as one.
         _ => text
             .trim()
             .parse::<f64>()
@@ -928,7 +930,7 @@ fn raw_value<'a>(kind: Kind, raw: &'a str, strings: &SharedStrings) -> Option<Va
     }
     match kind {
         Kind::Shared => {
-            // calamine takes a string index it cannot read as the first.
+            // A string index that cannot be read is taken for the first.
             let index = raw.parse::<usize>().unwrap_or(0);
             strings.get(index).map(|_| Value::Shared(index))
         }
@@ -1090,32 +1092,6 @@ fn is_shortest(raw: &str) -> bool {
     significant <= 15 && raw != "-0"
 }
 
-/// Every occupied cell of the sheet named `sheet` in the package at
-/// `path`, as typed input, or `None` if the package or the sheet cannot
-/// be found. For the comparison with cached values, which reads a sheet
-/// calamine refuses this way.
-pub(crate) fn read_inputs(path: &Path, sheet: &str) -> Option<Vec<(CellRef, String)>> {
-    let archive = Archive::open(path).ok()?;
-    let entry = archive
-        .sheet_entries()?
-        .into_iter()
-        .find(|(name, _)| name == sheet)?
-        .1;
-    let strings = read_shared_strings(&archive, "xl/sharedStrings.xml");
-    let mut out = Vec::new();
-    archive
-        .stream(&entry, |source| {
-            read_sheet::<()>(source, &strings, &mut |cell| {
-                if let (Some(at), Some(value)) = (cell.at(), &cell.value) {
-                    out.push((at, stored(value, &strings).input().to_owned()));
-                }
-                Ok(())
-            })
-        })?
-        .ok()?;
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1152,7 +1128,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_shared_strings_as_calamine_does() {
+    fn reads_shared_strings() {
         let strings = strings_of(
             r#"<sst><si><t>Item</t></si><si><r><t xml:space="preserve">Two </t></r><r><rPr/><t>runs</t></r><rPh><t>skip</t></rPh></si><si><t>a &amp; b &#x41;</t></si><si/><si><t xml:space="preserve"> kept </t></si><si><t> trimmed
 </t></si><si><t>line_x000D__x000A_break _x005F_x0041_</t></si><si><t>&#x1F600;_xD83D__xDE00_</t></si></sst>"#,

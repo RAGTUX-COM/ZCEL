@@ -1,6 +1,6 @@
 //! Column widths, row heights, cell number formats and styles, hidden
 //! rows and columns, the AutoFilter and frozen panes from an xlsx
-//! package, which calamine does not expose.
+//! package.
 
 use std::collections::HashMap;
 use std::io::BufRead;
