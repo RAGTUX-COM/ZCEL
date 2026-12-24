@@ -2,9 +2,71 @@
 //! Formulas. Like a split they are stored per sheet in the book and saved with the file;
 //! toggling one marks the document changed and is not an undo step.
 
+use zcel_core::{SheetId, SheetViewMode};
+
 use super::GridState;
 
 impl GridState {
+    /// The view the sheet shown is drawn in.
+    pub fn view_mode(&self) -> SheetViewMode {
+        self.view_mode_of(self.sheet)
+    }
+
+    /// The view this window draws `sheet` in: the book's, but that a
+    /// sheet a file has in Page Layout view is drawn in the normal one,
+    /// there being no Page Layout view yet. The file keeps its view.
+    pub(super) fn view_mode_of(&self, sheet: SheetId) -> SheetViewMode {
+        match self.book.view_mode(sheet) {
+            SheetViewMode::PageLayout => SheetViewMode::Normal,
+            mode => mode,
+        }
+    }
+
+    /// Whether the sheet shown is drawn as its pages, with their breaks
+    /// to drag.
+    pub fn in_break_preview(&self) -> bool {
+        self.view_mode() == SheetViewMode::PageBreakPreview && !self.on_chart_sheet()
+    }
+
+    /// Puts the sheet shown, and every sheet grouped with it, in the view
+    /// `mode`, at the zoom it last had there: each view keeps its own,
+    /// and Page Break Preview starts at 60%, as in Excel. Like the other
+    /// settings of a view it is this window's, saved with the file, and
+    /// no step to undo.
+    pub fn set_view_mode(&mut self, mode: SheetViewMode) {
+        if !self.commit() {
+            return;
+        }
+        let mut sheets = self.grouped_sheets();
+        if sheets.is_empty() {
+            sheets.push(self.sheet);
+        }
+        let mut changed = false;
+        for sheet in sheets {
+            if self.book.view_mode(sheet) == mode || self.book.is_chart_sheet(sheet) {
+                continue;
+            }
+            // The zoom the sheet has now stays with the view it leaves.
+            let was = self.view_mode_of(sheet);
+            if let Some(zoom) = self.zooms.remove(&sheet) {
+                let percent = (zoom * 100.).round() as u16;
+                self.book.set_view_zoom(sheet, was, Some(percent));
+            }
+            self.book.set_view_mode(sheet, mode);
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        self.revision += 1;
+        let zoom = self.zoom_of(self.sheet);
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            self.fitted.clear();
+            self.origin = self.clamp_origin(self.origin);
+        }
+    }
+
     /// Whether the current sheet draws gridlines between its cells.
     pub fn show_gridlines(&self) -> bool {
         self.book.show_gridlines(self.sheet)
@@ -175,6 +237,70 @@ mod tests {
         assert_eq!(s.book.sheet_zoom(second), Some(70));
         s.set_zoom(0.01);
         assert_eq!(s.zoom(), 0.1, "Excel's least");
+    }
+
+    /// What Excel 365 did with `Window.View` and `Window.Zoom`: the
+    /// normal view at 120%, Page Break Preview first at 60% and then set
+    /// to 75%, the normal view at 120% again; and a view set with sheets
+    /// grouped is every grouped sheet's.
+    #[test]
+    fn each_view_keeps_its_zoom_and_a_group_changes_view_together() {
+        use zcel_core::SheetViewMode as Mode;
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let second = book.add_sheet(None, None).unwrap();
+        let third = book.add_sheet(None, None).unwrap();
+        let mut s = GridState::new(book);
+        s.set_zoom(1.2);
+        let revision = s.revision();
+        s.set_view_mode(Mode::PageBreakPreview);
+        assert!(s.in_break_preview());
+        assert_eq!(s.zoom(), 0.6);
+        assert!(s.revision() > revision, "the file has another view to keep");
+        s.set_zoom(0.75);
+        s.set_view_mode(Mode::Normal);
+        assert_eq!((s.view_mode(), s.zoom()), (Mode::Normal, 1.2));
+        s.set_view_mode(Mode::PageBreakPreview);
+        assert_eq!(s.zoom(), 0.75);
+        // A second window has its own view of the sheet.
+        let mut other = s.new_view();
+        assert_eq!((other.view_mode(), other.zoom()), (Mode::Normal, 1.));
+        other.adopt(s.document());
+        assert_eq!(other.view_mode(), Mode::Normal);
+        s.adopt(other.document());
+        assert_eq!(s.view_mode(), Mode::PageBreakPreview);
+        // A save writes each view's zoom.
+        s.store_views();
+        assert_eq!(s.book.view_zoom(first, Mode::Normal), Some(120));
+        assert_eq!(s.book.view_zoom(first, Mode::PageBreakPreview), Some(75));
+        // Two sheets grouped go into the view together, and take a zoom
+        // together; the third stays.
+        s.switch_sheet(second);
+        s.shift_click_sheet(third);
+        s.set_view_mode(Mode::PageBreakPreview);
+        s.set_zoom(0.85);
+        s.ungroup_sheets();
+        s.switch_sheet(third);
+        assert_eq!((s.view_mode(), s.zoom()), (Mode::PageBreakPreview, 0.85));
+        s.switch_sheet(second);
+        assert_eq!((s.view_mode(), s.zoom()), (Mode::PageBreakPreview, 0.85));
+        s.switch_sheet(first);
+        assert_eq!(s.zoom(), 0.75);
+    }
+
+    #[test]
+    fn a_sheet_a_file_has_in_page_layout_view_is_drawn_normally_and_kept() {
+        use zcel_core::SheetViewMode as Mode;
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_view_mode(sheet, Mode::PageLayout);
+        book.set_view_zoom(sheet, Mode::PageLayout, Some(90));
+        book.set_sheet_zoom(sheet, Some(130));
+        let mut s = GridState::new(book);
+        assert_eq!((s.view_mode(), s.zoom()), (Mode::Normal, 1.3));
+        s.store_views();
+        assert_eq!(s.book.view_mode(sheet), Mode::PageLayout);
+        assert_eq!(s.book.view_zoom(sheet, Mode::PageLayout), Some(90));
     }
 
     #[test]

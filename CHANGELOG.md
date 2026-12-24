@@ -71,6 +71,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Page Break Preview (View > Page Break Preview, and the button in the
+  status bar). The sheet is drawn as the pages it prints on: what does
+  not print is grey, each page has its number behind its cells, the
+  print area has a solid blue line round it, a page break someone put
+  in is a solid line and one the paper makes is dashed. Every line is
+  dragged: a break to where the page should end, the scale coming down
+  when the page would not fit otherwise, and a side of the print area
+  to set the print area. The view has a zoom of its own, starting at
+  60%, belongs to the window, is taken by every sheet of a group, and
+  is saved in the file as Excel saves it; the zoom Excel kept for each
+  view is read and kept too.
 - Templates. Save As has Excel Template (`.xltx`) and, for a workbook
   with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
   folder Excel keeps them in. New lists the templates there and takes

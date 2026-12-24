@@ -84,6 +84,10 @@ pub struct Facts {
     pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
+    /// The view the sheet is drawn in.
+    pub view_mode: zcel_core::SheetViewMode,
+    /// A chart sheet is shown, which has no pages of cells to preview.
+    pub on_chart_sheet: bool,
     /// The Format Painter holds formats.
     pub painter: bool,
     pub sheet_protected: bool,
@@ -459,6 +463,8 @@ impl Facts {
             formula_bar: true,
             focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
+            view_mode: state.view_mode(),
+            on_chart_sheet: state.on_chart_sheet(),
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
@@ -623,10 +629,15 @@ pub fn painter(f: &Facts) -> ControlState {
     idle(f).toggled(f.painter)
 }
 
-/// The view the sheet is in. zcel has only the normal one, so it shows
-/// it pressed and greyed.
-pub fn normal_view(_: &Facts) -> ControlState {
-    ControlState::enabled(false).toggled(true)
+/// The view the sheet is in: Normal, pressed while it is.
+pub fn normal_view(f: &Facts) -> ControlState {
+    idle(f).toggled(f.view_mode == zcel_core::SheetViewMode::Normal)
+}
+
+/// Page Break Preview, which a chart sheet has not.
+pub fn break_preview(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+        .toggled(f.view_mode == zcel_core::SheetViewMode::PageBreakPreview)
 }
 
 /// Custom Views, which Excel greys in a workbook with a table.

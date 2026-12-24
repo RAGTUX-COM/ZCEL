@@ -6385,13 +6385,46 @@ Exit: the View tab's Workbook Views, Show, Zoom and Window groups run
 in full, and a sheet's view (normal, page layout, page break preview,
 right to left, zeros and headings) shows as the file has it.
 
-- **L** Page Break Preview: the sheet drawn as its pages with page
+- **L** ~~Page Break Preview: the sheet drawn as its pages with page
   numbers behind and the rest greyed, automatic breaks dashed and
   manual ones solid, breaks and the print area's edges dragged, zoom
   of its own, the view read and written. Built on
   `zcel_core/src/print/paginate.rs` and `workbook/breaks.rs`. Done when
   the pages and breaks shown for the corpus are Excel's
-  (`HPageBreaks`, `VPageBreaks`), and dragging a break writes Excel's.
+  (`HPageBreaks`, `VPageBreaks`), and dragging a break writes Excel's.~~
+  Done 2026-12-24: `zcel_core/src/print/preview.rs` has what the view
+  shows (the print areas, each page's cells and number, each break and
+  whether someone put it in) and what a drag does to the page setup;
+  `state/break_preview.rs` has where the lines and numbers lie on
+  screen, with frozen panes, and `workbook/break_preview.rs` draws and
+  drags them. The colours, the lines and the size of the numbers were
+  measured in Excel 365 at 175%. A sheet's view (`Book::view_mode`) is
+  the window's, with the zoom each view keeps (60% the first time in
+  the preview), and is read from and written to `sheetView` as Excel
+  writes it (`crates/zcel_io/tests/views.rs`, over a book Excel made
+  with `tools/oracle/windows/make-page-views.ps1`; Excel 365 opened
+  the two books `write_page_views_for_excel` writes without repair and
+  showed the views and zooms zcel had set). Sheets grouped change view
+  and zoom together, as in Excel. A drag does what Excel
+  365 did when its breaks were moved through `HPageBreak.Location` and
+  `DragOff`: a break let go further back is a manual break there; let
+  go further on than the paper holds, the scale comes down to the
+  largest whole percent at which the page fits, and the breaks before
+  it stay as manual ones; dragged past the end, the rest is one page; a
+  manual break dragged off the start is removed. Decided: the view is
+  on the View tab, the status bar and the View menu, and the cell menu
+  has Excel's five page commands while in it; changing the view marks
+  the workbook changed, as the other settings of a view do here. Left:
+  the automatic breaks are those of zcel's pagination, which are
+  Excel's where the printer's column widths are the screen's (on the
+  machine measured Excel fitted nine default columns to a Letter page
+  and zcel fits ten); what dragging a side of the print area and
+  dragging in a sheet fitted to pages do was not watched in Excel (zcel
+  sets the print area, and turns a fit into the percentage it came to
+  before moving the break); the view a custom view keeps
+  (`customSheetView view`); the sheet does not scroll while a line is
+  dragged to its edge; with frozen panes a page's number stands where
+  the page would without them.
 - **L** Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done

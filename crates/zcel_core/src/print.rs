@@ -13,6 +13,7 @@ mod job;
 mod layout;
 mod objects;
 mod paginate;
+mod preview;
 
 use std::collections::BTreeSet;
 
@@ -20,6 +21,9 @@ pub use headers::{HeaderContext, HeaderRun, join_sections, render_section, split
 pub use job::{JobPart, PrintWhat, job_page, job_pages, part_context, print_job};
 pub use layout::{ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, layout_page};
 pub use paginate::{Geometry, Page, Pagination, base_col_px, paginate, paginate_with};
+pub use preview::{
+    BreakLine, BreakPreview, Edge, PageBox, break_preview, move_area_edge, move_break,
+};
 
 use crate::{CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, column_name};
 
