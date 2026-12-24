@@ -98,6 +98,107 @@ impl TableElement {
             .find(|(e, _)| *e == self)
             .map_or("wholeTable", |(_, n)| n)
     }
+
+    /// The elements a table's style has, in the order Excel's New Table
+    /// Style lists them.
+    pub const OF_TABLES: [Self; 13] = [
+        Self::WholeTable,
+        Self::FirstColumnStripe,
+        Self::SecondColumnStripe,
+        Self::FirstRowStripe,
+        Self::SecondRowStripe,
+        Self::LastColumn,
+        Self::FirstColumn,
+        Self::HeaderRow,
+        Self::TotalRow,
+        Self::FirstHeaderCell,
+        Self::LastHeaderCell,
+        Self::FirstTotalCell,
+        Self::LastTotalCell,
+    ];
+
+    /// The element's name in the New Table Style dialog; those only a
+    /// PivotTable has are named as its dialog names them, from memory.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::WholeTable => "Whole Table",
+            Self::FirstColumnStripe => "First Column Stripe",
+            Self::SecondColumnStripe => "Second Column Stripe",
+            Self::FirstRowStripe => "First Row Stripe",
+            Self::SecondRowStripe => "Second Row Stripe",
+            Self::LastColumn => "Last Column",
+            Self::FirstColumn => "First Column",
+            Self::HeaderRow => "Header Row",
+            Self::TotalRow => "Total Row",
+            Self::FirstHeaderCell => "First Header Cell",
+            Self::LastHeaderCell => "Last Header Cell",
+            Self::FirstTotalCell => "First Total Cell",
+            Self::LastTotalCell => "Last Total Cell",
+            Self::PageFieldLabels => "Report Filter Labels",
+            Self::PageFieldValues => "Report Filter Values",
+            Self::FirstColumnSubheading => "Column Subheading 1",
+            Self::SecondColumnSubheading => "Column Subheading 2",
+            Self::ThirdColumnSubheading => "Column Subheading 3",
+            Self::FirstRowSubheading => "Row Subheading 1",
+            Self::SecondRowSubheading => "Row Subheading 2",
+            Self::ThirdRowSubheading => "Row Subheading 3",
+            Self::FirstSubtotalColumn => "Subtotal Column 1",
+            Self::SecondSubtotalColumn => "Subtotal Column 2",
+            Self::ThirdSubtotalColumn => "Subtotal Column 3",
+            Self::FirstSubtotalRow => "Subtotal Row 1",
+            Self::SecondSubtotalRow => "Subtotal Row 2",
+            Self::ThirdSubtotalRow => "Subtotal Row 3",
+            Self::BlankRow => "Blank Row",
+        }
+    }
+
+    /// Whether the element is a stripe, which has a size.
+    pub fn is_stripe(self) -> bool {
+        matches!(
+            self,
+            Self::FirstColumnStripe
+                | Self::SecondColumnStripe
+                | Self::FirstRowStripe
+                | Self::SecondRowStripe
+        )
+    }
+
+    /// Where Excel writes the element among a style's: the whole table,
+    /// the header and total rows, the first and last columns, the
+    /// stripes, the corner cells, then what only a PivotTable has.
+    pub fn file_order(self) -> usize {
+        const ORDER: [TableElement; 28] = [
+            TableElement::WholeTable,
+            TableElement::HeaderRow,
+            TableElement::TotalRow,
+            TableElement::FirstColumn,
+            TableElement::LastColumn,
+            TableElement::FirstRowStripe,
+            TableElement::SecondRowStripe,
+            TableElement::FirstColumnStripe,
+            TableElement::SecondColumnStripe,
+            TableElement::FirstHeaderCell,
+            TableElement::LastHeaderCell,
+            TableElement::FirstTotalCell,
+            TableElement::LastTotalCell,
+            TableElement::FirstSubtotalColumn,
+            TableElement::SecondSubtotalColumn,
+            TableElement::ThirdSubtotalColumn,
+            TableElement::FirstSubtotalRow,
+            TableElement::SecondSubtotalRow,
+            TableElement::ThirdSubtotalRow,
+            TableElement::BlankRow,
+            TableElement::FirstColumnSubheading,
+            TableElement::SecondColumnSubheading,
+            TableElement::ThirdColumnSubheading,
+            TableElement::FirstRowSubheading,
+            TableElement::SecondRowSubheading,
+            TableElement::ThirdRowSubheading,
+            TableElement::PageFieldLabels,
+            TableElement::PageFieldValues,
+        ];
+        ORDER.iter().position(|e| *e == self).unwrap_or(ORDER.len())
+    }
 }
 
 /// What one element of a table style does: font and fill (in `patch`),
@@ -112,10 +213,96 @@ pub struct TableFormat {
 
 /// A table style: its name and elements, in the order the file listed
 /// them. `size` is how many rows or columns a stripe takes.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TableStyleDef {
     pub name: String,
     pub elements: Vec<(TableElement, u32, TableFormat)>,
+    /// Whether the style is offered for tables (a file's `table`).
+    pub for_tables: bool,
+    /// Whether the style is offered for PivotTables (a file's `pivot`).
+    pub for_pivots: bool,
+    /// What the file said of the style that the model does not hold.
+    pub kept: TableStyleKept,
+}
+
+/// What a file said of a table style beyond what the model holds, kept
+/// so that a save gives it back: an element's format may have a pattern
+/// or gradient fill, a number format or anything else a differential
+/// format can, and stays as the file had it until that element's format
+/// is changed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableStyleKept {
+    /// The attributes of the style the model has no place for (Excel's
+    /// `xr9:uid`): name and value as written, and the namespace the
+    /// name's prefix stood for.
+    pub attributes: Vec<(String, String, String)>,
+    /// For an element, the format the model read from the file and the
+    /// file's text of it.
+    pub formats: Vec<(TableElement, TableFormat, Arc<str>)>,
+}
+
+impl Default for TableStyleDef {
+    /// A style with no element, for tables and PivotTables both, as a
+    /// file's `tableStyle` that says neither is.
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            elements: Vec::new(),
+            for_tables: true,
+            for_pivots: true,
+            kept: TableStyleKept::default(),
+        }
+    }
+}
+
+impl TableStyleDef {
+    /// The file's text of `element`'s format, while the format is the
+    /// one read from it: what a save writes in place of the model's.
+    pub fn kept_format(&self, element: TableElement) -> Option<&str> {
+        let (_, now) = self.element(element)?;
+        let kept = self.kept.formats.iter().find(|(e, _, _)| *e == element)?;
+        (kept.1 == now).then_some(&*kept.2)
+    }
+
+    /// A copy of the style called `name`: its elements as they are, the
+    /// file's text of them too, and nothing that marked the style itself
+    /// (Excel's identifier of it).
+    #[must_use]
+    pub fn copy_named(&self, name: String) -> Self {
+        let mut copy = Self {
+            name,
+            ..self.clone()
+        };
+        copy.kept.attributes.clear();
+        copy
+    }
+
+    /// The format and stripe size of `element`, if the style has it.
+    pub fn element(&self, element: TableElement) -> Option<(u32, TableFormat)> {
+        let found = self.elements.iter().find(|(e, _, _)| *e == element);
+        found.map(|(_, size, format)| (*size, *format))
+    }
+
+    /// Gives `element` the format, or with `None` takes it out of the
+    /// style. A stripe keeps its size.
+    pub fn set_element(&mut self, element: TableElement, format: Option<TableFormat>) {
+        let at = self.elements.iter().position(|(e, _, _)| *e == element);
+        match (at, format) {
+            (Some(at), Some(format)) => self.elements[at].2 = format,
+            (Some(at), None) => {
+                self.elements.remove(at);
+            }
+            (None, Some(format)) => self.elements.push((element, 1, format)),
+            (None, None) => {}
+        }
+    }
+
+    /// The elements in the order Excel writes and lists them.
+    pub fn in_order(&self) -> Vec<(TableElement, u32, TableFormat)> {
+        let mut elements = self.elements.clone();
+        elements.sort_by_key(|(e, _, _)| e.file_order());
+        elements
+    }
 }
 
 /// What the book needs to draw tables: the theme's colours, which the
@@ -125,9 +312,21 @@ pub struct TableLooks {
     /// Light 1, dark 1, light 2, dark 2, six accents, two hyperlink
     /// colours, as files number them; the Office theme when empty.
     pub theme: Vec<u32>,
-    /// The file's own table styles.
+    /// The file's own table and PivotTable styles.
     pub custom: Vec<TableStyleDef>,
+    /// The style a new table is given, where it is not Excel's
+    /// ([`DEFAULT_TABLE_STYLE`]).
+    pub default_table: Option<String>,
+    /// The style a new PivotTable is given, where it is not Excel's
+    /// ([`DEFAULT_PIVOT_STYLE`]).
+    pub default_pivot: Option<String>,
 }
+
+/// The style Excel gives a new table in a workbook that names no other.
+pub const DEFAULT_TABLE_STYLE: &str = "TableStyleMedium2";
+/// The style Excel gives a new PivotTable in a workbook that names no
+/// other.
+pub const DEFAULT_PIVOT_STYLE: &str = "PivotStyleLight16";
 
 /// The Office theme's colours, in the order files number them.
 pub const OFFICE_THEME: [u32; 12] = [
@@ -164,7 +363,12 @@ pub fn builtin_table_styles() -> impl Iterator<Item = &'static str> {
     PRESETS.iter().map(|p| p.name)
 }
 
-fn resolve_preset(preset: &Preset, theme: &[u32]) -> TableStyleDef {
+/// The names of the built-in PivotTable styles.
+pub fn builtin_pivot_styles() -> impl Iterator<Item = &'static str> {
+    PIVOT_PRESETS.iter().map(|p| p.name)
+}
+
+fn resolve_preset(preset: &Preset, theme: &[u32], pivot: bool) -> TableStyleDef {
     let color = |(index, tint): Themed| {
         let rgb = theme
             .get(usize::from(index))
@@ -206,6 +410,9 @@ fn resolve_preset(preset: &Preset, theme: &[u32]) -> TableStyleDef {
     TableStyleDef {
         name: preset.name.to_owned(),
         elements,
+        for_tables: !pivot,
+        for_pivots: pivot,
+        kept: TableStyleKept::default(),
     }
 }
 
@@ -215,10 +422,13 @@ pub(super) fn resolve_all(looks: &TableLooks) -> ResolvedStyles {
     } else {
         &looks.theme
     };
-    let mut out: ResolvedStyles = PRESETS
-        .iter()
-        .chain(PIVOT_PRESETS)
-        .map(|p| (p.name.to_lowercase(), Arc::new(resolve_preset(p, theme))))
+    let presets = PRESETS.iter().map(|p| (p, false));
+    let mut out: ResolvedStyles = presets
+        .chain(PIVOT_PRESETS.iter().map(|p| (p, true)))
+        .map(|(p, pivot)| {
+            let style = resolve_preset(p, theme, pivot);
+            (p.name.to_lowercase(), Arc::new(style))
+        })
         .collect();
     // A file's own style of a built-in's name is the one it means.
     for style in &looks.custom {
@@ -252,12 +462,35 @@ impl Book {
     }
 
     /// The names of the styles a table can take: the built-in ones, then
-    /// the file's own.
+    /// the file's own that are for tables.
     pub fn table_style_names(&self) -> Vec<String> {
+        let own = self.table_looks.custom.iter().filter(|s| s.for_tables);
         builtin_table_styles()
             .map(str::to_owned)
-            .chain(self.table_looks.custom.iter().map(|s| s.name.clone()))
+            .chain(own.map(|s| s.name.clone()))
             .collect()
+    }
+
+    /// The names of the styles a PivotTable can take: the built-in ones,
+    /// then the file's own that are for PivotTables.
+    pub fn pivot_style_names(&self) -> Vec<String> {
+        let own = self.table_looks.custom.iter().filter(|s| s.for_pivots);
+        builtin_pivot_styles()
+            .map(str::to_owned)
+            .chain(own.map(|s| s.name.clone()))
+            .collect()
+    }
+
+    /// The style a new table is given.
+    pub fn default_table_style(&self) -> &str {
+        let own = self.table_looks.default_table.as_deref();
+        own.unwrap_or(DEFAULT_TABLE_STYLE)
+    }
+
+    /// The style a new PivotTable is given.
+    pub fn default_pivot_style(&self) -> &str {
+        let own = self.table_looks.default_pivot.as_deref();
+        own.unwrap_or(DEFAULT_PIVOT_STYLE)
     }
 
     /// What the style of the table around `at` does to that cell, if it is
@@ -682,7 +915,6 @@ mod tests {
         let (mut book, s) = book("Mine");
         assert_eq!(book.table_look(s, at("C3")), None, "unknown style");
         book.set_table_looks(TableLooks {
-            theme: Vec::new(),
             custom: vec![TableStyleDef {
                 name: "Mine".into(),
                 elements: vec![(
@@ -696,7 +928,9 @@ mod tests {
                         ..TableFormat::default()
                     },
                 )],
+                ..TableStyleDef::default()
             }],
+            ..TableLooks::default()
         });
         let header = book.table_look(s, at("C2")).unwrap();
         assert_eq!(header.fill, Some(Some(Color::rgb(0x123456))));

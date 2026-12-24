@@ -675,6 +675,30 @@ impl Rule {
         }
     }
 
+    /// Changes every colour [`Rule::colors`] gives to what `change`
+    /// makes of it.
+    pub fn map_colors(&mut self, change: &mut dyn FnMut(Color) -> Color) {
+        match self {
+            Self::ColorScale(points) => {
+                for point in points {
+                    point.color = change(point.color);
+                }
+            }
+            Self::DataBar(bar) => {
+                bar.color = change(bar.color);
+                for color in [
+                    &mut bar.negative_color,
+                    &mut bar.border_color,
+                    &mut bar.negative_border_color,
+                    &mut bar.axis_color,
+                ] {
+                    *color = color.map(&mut *change);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Every formula the rule holds, for checking and moving them.
     pub fn formulas(&self) -> Vec<&String> {
         let mut out = Vec::new();

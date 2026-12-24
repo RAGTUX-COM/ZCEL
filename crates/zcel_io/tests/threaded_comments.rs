@@ -862,6 +862,41 @@ fn note_boxes_stay_where_the_file_placed_them() {
     assert!(again.note_at(s, at("C6")).unwrap().shape.unwrap().visible);
 }
 
+/// A box moved, sized and shown in zcel is written with the corners it
+/// was given, from scratch and over Excel's file. With `ZCEL_KEEP_NOTES`
+/// the two files are left there for Excel to open.
+#[test]
+fn a_box_moved_in_zcel_is_written_where_it_was_put() {
+    let dir = tempfile::tempdir().unwrap();
+    let placed = zcel_core::NoteBox::from_anchor("3, 5, 6, 10, 6, 40, 12, 0", true);
+    let source = excel_notes(dir.path());
+    let mut edited = zcel_io::load(&source).unwrap().book;
+    let sheet = edited.sheet_by_name("Notes").unwrap();
+    let mut fresh = Book::new();
+    let first = fresh.first_sheet();
+    for (book, sheet, name, from) in [
+        (&mut edited, sheet, "edited.xlsx", Some(&source)),
+        (&mut fresh, first, "fresh.xlsx", None),
+    ] {
+        let note = Note {
+            shape: placed,
+            ..Note::new("Moved", Some("Ann"))
+        };
+        book.set_note(sheet, at("B2"), Some(note));
+        let path = dir.path().join(name);
+        zcel_io::save_as(book, sheet, &path, from.map(|p| p.as_path())).unwrap();
+        assert_eq!(
+            note_shape(&entries(&path), 1, 1),
+            ("3, 5, 6, 10, 6, 40, 12, 0".to_owned(), true)
+        );
+        let again = zcel_io::load(&path).unwrap().book;
+        assert_eq!(again.note_at(sheet, at("B2")).unwrap().shape, placed);
+        if let Ok(keep) = std::env::var("ZCEL_KEEP_NOTES") {
+            std::fs::copy(&path, Path::new(&keep).join(name)).unwrap();
+        }
+    }
+}
+
 /// A mention made in zcel is written as Excel writes one, after the
 /// comment's text, naming a person of the persons part picked from a list
 /// (`PeoplePicker`, as Excel rewrites the people its mentions name); read

@@ -192,6 +192,14 @@ impl Book {
         }
     }
 
+    /// How many cells [`Book::sheet_contents`] reads of `sheet`.
+    pub fn contents_size(&self, sheet: SheetId) -> u64 {
+        let spilled = self
+            .spill_areas(sheet)
+            .map(|r| u64::from(r.rows()) * u64::from(r.cols()));
+        self.len(sheet) as u64 + spilled.sum::<u64>()
+    }
+
     /// What `sheet` holds, in the order Excel's Navigation pane has it.
     pub fn sheet_contents(&self, sheet: SheetId) -> Vec<SheetItem> {
         let cells = |kind, name: &str, range: CellRange| {

@@ -152,14 +152,17 @@ fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext)
 #[test]
 fn the_types_are_those_zcel_writes() {
     let plain = formats(false);
-    assert!(!plain.contains(&SaveFormat::Xlsm));
-    assert_eq!(plain.len(), SaveFormat::ALL.len() - 1);
+    assert!(!plain.contains(&SaveFormat::Xlsm) && !plain.contains(&SaveFormat::Xltm));
+    assert!(plain.contains(&SaveFormat::Xltx));
+    assert_eq!(plain.len(), SaveFormat::ALL.len() - 2);
     assert_eq!(formats(true), SaveFormat::ALL);
     // A file is saved again as what it was; one zcel only reads becomes
     // an Excel Workbook.
     let of = |name: &str, mark| SaveFormat::of(Path::new(name), mark);
     assert_eq!(of("a.xlsx", false), SaveFormat::Xlsx);
     assert_eq!(of("a.xlsm", false), SaveFormat::Xlsm);
+    assert_eq!(of("a.xltx", false), SaveFormat::Xltx);
+    assert_eq!(of("a.xltm", false), SaveFormat::Xltm);
     assert_eq!(of("a.csv", true), SaveFormat::CsvUtf8);
     assert_eq!(of("a.csv", false), SaveFormat::Csv);
     assert_eq!(of("a.tsv", false), SaveFormat::Tsv);
@@ -400,6 +403,36 @@ fn save_as_names_the_file_and_offers_the_types(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_template_goes_to_the_templates_folder_and_new_lists_it(cx: &mut TestAppContext) {
+    let templates = crate::workbook::templates::folder().unwrap();
+    let (wb, vcx) = open(cx);
+    show(&wb, vcx, Item::New);
+    assert!(try_find(Role::Button, "Listed form").is_none());
+    assert_eq!(
+        find(Role::Button, "From a Template File\u{2026}").role,
+        Role::Button
+    );
+    show(&wb, vcx, Item::SaveAs);
+    let before = wb.read_with(vcx, |wb, _| wb.backstage.save.folder().to_path_buf());
+    wb.update_in(vcx, |wb, _, _| {
+        let save = &mut wb.backstage.save;
+        save.choose_format(SaveFormat::Xltx, Some(templates.clone()));
+        assert_eq!(save.folder(), templates);
+        // Another type goes back to where the form was.
+        save.choose_format(SaveFormat::Xlsx, Some(templates.clone()));
+        assert_eq!(save.folder(), before);
+        save.choose_format(SaveFormat::Xltx, Some(templates.clone()));
+        save.name = zcel_core::TextBuffer::new("Listed form");
+    });
+    wb.update_in(vcx, |wb, window, cx| wb.save_from_backstage(window, cx));
+    vcx.run_until_parked();
+    assert!(templates.join("Listed form.xltx").exists());
+    show(&wb, vcx, Item::New);
+    assert_eq!(find(Role::Button, "Listed form").role, Role::Button);
+    let _ = std::fs::remove_dir_all(&templates);
+}
+
+#[gpui::test]
 fn the_print_page_has_the_settings_and_the_pages(cx: &mut TestAppContext) {
     use zcel_core::print::Orientation;
     let (wb, vcx) = open(cx);
@@ -499,6 +532,8 @@ fn save_asks_before_it_leaves_macros_behind_or_replaces_a_file() {
         assert_eq!(questions(true, format, true), [DropMacros, Replace]);
     }
     assert_eq!(questions(true, SaveFormat::Xlsm, true), [Replace]);
+    assert_eq!(questions(true, SaveFormat::Xltm, false), []);
+    assert_eq!(questions(true, SaveFormat::Xltx, false), [DropMacros]);
     // A PDF is the pages; the workbook keeps its macros.
     assert_eq!(questions(true, SaveFormat::Pdf, false), []);
 }
@@ -582,4 +617,55 @@ fn f12_is_save_as(cx: &mut TestAppContext) {
             .collect()
     });
     assert!(keys.iter().any(|k| k == "f12"), "{keys:?}");
+}
+
+#[gpui::test]
+fn info_edits_the_properties_when_a_field_is_left(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    let press = |vcx: &mut gpui::VisualTestContext, item| {
+        wb.update_in(vcx, |wb, window, cx| wb.backstage_press(item, window, cx));
+        vcx.run_until_parked();
+    };
+    let enter = |vcx: &mut gpui::VisualTestContext, name: &str| {
+        let id = wb
+            .read_with(vcx, |wb, _| wb.stop_ids())
+            .into_iter()
+            .find(|id| format!("{id:?}").contains(name))
+            .unwrap_or_else(|| panic!("no field {name}"));
+        wb.update_in(vcx, |wb, window, cx| wb.focus_stop_by_id(&id, window, cx));
+        vcx.run_until_parked();
+    };
+    let title = |vcx: &mut gpui::VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.state.book.properties().title.clone())
+    };
+    press(vcx, Item::Info);
+    enter(vcx, "Title");
+    vcx.simulate_input("Budget");
+    vcx.run_until_parked();
+    assert_eq!(title(vcx), "");
+    // Another field takes it, and Enter takes that field's.
+    enter(vcx, "Tags");
+    assert_eq!(title(vcx), "Budget");
+    vcx.simulate_input("a; b");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert_eq!(wb.state.book.properties().tags, "a; b");
+        assert!(wb.is_dirty());
+    });
+    // Escape drops what is being typed, then closes the view.
+    enter(vcx, "Title");
+    vcx.simulate_input("Other");
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(wb.read_with(vcx, |wb, _| wb.backstage.is_open()));
+    assert_eq!(title(vcx), "Budget");
+    vcx.simulate_input("Plan");
+    press(vcx, Item::Home);
+    assert_eq!(title(vcx), "Plan");
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(!wb.read_with(vcx, |wb, _| wb.backstage.is_open()));
+    wb.update(vcx, |wb, _| wb.state.undo());
+    assert_eq!(title(vcx), "Budget");
 }

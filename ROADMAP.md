@@ -5852,12 +5852,12 @@ Names groups runs; none is shown disabled.
   none).
 - **M** Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
-  (~~Top, Middle and Bottom Align,~~ Orientation, ~~indents, Accounting
-  and Comma Style,~~ the Bottom Border half, ~~Double Underline, Clear
-  Comments and Notes,~~ Clear and Reapply filter, AutoFit, Default Width,
-  Move or Copy, ~~Lock Cell,~~ Gridlines and Headings Print, Scale to
+  (~~Top, Middle and Bottom Align, Orientation, indents, Accounting
+  and Comma Style, the Bottom Border half, Double Underline, Clear
+  Comments and Notes, Clear and Reapply filter, AutoFit, Default Width,
+  Move or Copy, Lock Cell, Gridlines and Headings Print, Scale to
   Fit, the Margins, Orientation and Size lists, the Calculation Options
-  items, Previous and Next Comment and Note, Show All Notes, one-step
+  items, Previous and Next Comment and Note, Show All Notes,~~ one-step
   Bring Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
   `docs/design-ribbon.md` reads "yes".
@@ -5883,12 +5883,66 @@ Names groups runs; none is shown disabled.
   does to a selection of locked and unlocked cells, and Clear Comments
   and Notes, were not asked of Excel (no `ExecuteMso` name was found for
   them).
-- **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series and Justify, and
+  Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
+  model holds, each read from Excel through `ExecuteMso` or COM first:
+  Orientation (`GridState::toggle_rotation`: an angle chosen again goes
+  back to level, one replaces another), the Borders button's own half
+  (`set_bottom_border`: a thin line under the selection's last row),
+  AutoFit Row Height and Column Width (`fit_selected_rows`,
+  `fit_selected_cols`: Excel fits a column to the cells selected, not
+  to the column, and leaves one whose selected cells are empty),
+  Default Width (`set_default_col_chars`, the Standard Width dialog:
+  columns with a width of their own keep it), Move or Copy Sheet
+  (`workbook/commands.rs`, Excel's dialog less its "To book" list),
+  Page Layout's Margins presets, Portrait and Landscape, paper sizes,
+  Width, Height and Scale and the two Print boxes (page setup, so no
+  undo step, as in Excel), Calculation Options' three modes, Previous
+  and Next Comment, Previous and Next Note (`state/notes.rs`: row by
+  row, then the next sheet, round to the first; Show/Hide Note and
+  Show All Notes were made here too and gave way, at the merge of
+  2026-12-23, to the notes lane's `ToggleNote` and `ShowAllNotes`,
+  which this branch's menu now runs). Corrected from the note above: Top Align and Middle Align
+  pressed again do go back to Bottom in Excel; the earlier reading was
+  of a hidden Excel's ribbon state, which is stale until the selection
+  changes. The three differences are closed but for the currencies:
+  indent steps each cell from its own (`Book::style_pieces` cuts the
+  selection where its cells differ; nothing happens when a cell is at
+  0 or 250 already; one undo step), and Comma Style and Accounting
+  apply the book's `Comma` and `Currency` cell styles
+  (`apply_number_style`).
+  Left, each wanting something zcel lacks or another lane's work:
+  one-step Bring Forward and Send Backward (the model has to-front and
+  to-back only; the drawings lane's), Change Data Source (the pivots
+  lane's), the Office Clipboard launcher,
+  Margins > Last Custom Setting, the Scale box's arrows, Accounting's
+  other currencies (their format codes could not be read through
+  `ExecuteMso`, which does not run gallery items), and the grid drawing
+  turned text (Orientation sets and saves the angle; the cell is still
+  drawn level). The margin presets' inches were not read from a running
+  Excel: `PageSetup` reads zeros on a machine without a printer.
+  The default column at 175% (120 device pixels in Excel, 112 in zcel)
+  was traced: Excel does the arithmetic of decision 13 in the pixels of
+  the screen, with the default font's digit as GDI gives it at that
+  size, where zcel does it at 100% and multiplies. For Calibri 11 the
+  digit is 7, 9, 11, 13 and 15 pixels at 100%, 125%, 150%, 175% and
+  200% (`GetCharWidth32` at 96 to 192 dpi), which makes a default
+  column of 64, 80, 96, 120 and 136 device pixels (eight digits, the
+  padding `2 x ceil(digit / 4) + 1`, up to a multiple of eight), and
+  `Worksheet.StandardWidth` 8.54 at 175% ((120 - 9) / 13). zcel's 64
+  logical pixels are 64, 80, 96, 112 and 128: the same up to 150% and
+  one step of eight short above it. Only the 175% figure was measured
+  in Excel (the screen here); the others follow from the rule. It is
+  not changed: every stored width, not the default alone, is counted
+  in the screen's digit in Excel (13 pixels for a character at 175%
+  where zcel has 12.25), so matching it means the grid's sizes are
+  worked out per screen scale, which decision 12 of
+  `docs/design.md` set aside.
+- **M** ~~Fill Up, Left, Across Worksheets, Series and Justify, and
   custom lists: the Series dialog (rows or columns, linear, growth, dates
   by day, weekday, month or year, trend, step and stop value), Justify
   joining and splitting text over a column's width, and the custom lists
-  edited and kept in the settings~~. Done when Excel's fills of the same
-  sources, from `Range.DataSeries` and `FillUp` and the rest, match.
+  edited and kept in the settings. Done when Excel's fills of the same
+  sources, from `Range.DataSeries` and `FillUp` and the rest, match.~~
   Done 2026-12-14, but for Across Worksheets and Justify: Fill Up and
   Fill Left; the Series dialog (`workbook/series_dialog.rs`) over
   `zcel_core::series`, whose values are Excel's for the cases of
@@ -5911,9 +5965,77 @@ Names groups runs; none is shown disabled.
   range."), and a number, a logical value or a formula refused in
   Excel's words. Held by the tests of those three files; run in a
   window through its key tips (Alt+H, F, I, J).
-  Left: Across Worksheets needs several sheets selected (a group, in
-  which Excel also writes every edit to each sheet), which zcel has
-  not, and which is a piece of its own. For Justify: how much of the
+  Sheet groups and Across Worksheets done 2026-12-23 (`04c/commands`).
+  Several tabs are selected by Ctrl+click (in and out of the group),
+  Shift+click (the sheets up to the tab), Ctrl+Shift+Page Down and Page
+  Up, and the tab menu's Select All Sheets; Ungroup Sheets, or showing
+  a sheet outside the group, ends it. The group is the window's
+  (`state/group.rs`, a field of `GridState` beside the selection), its
+  tabs are drawn and read as selected, and the title says
+  "Book  -  Group" as Excel 365's does (its caption reads
+  `Book1  -  Group - Excel`; "[Group]" was older versions' wording).
+  Read from Excel through `Worksheet.Select(False)` and `ExecuteMso`
+  over two sheets of four: showing a sheet of the group keeps it
+  unless every sheet is in it, when it ungroups; the sheets share the
+  selection; Bold is laid over what each sheet has and goes by the
+  active cell of the sheet shown; typing, Clear Contents, Paste, a row
+  inserted or deleted, a column width and Hide reach both sheets and
+  one Undo takes each back from both, the group staying; AutoFit fits
+  each sheet to its own cells. zcel does these by running the command
+  once for each sheet as one step (`GridState::over_group`, as
+  `over_areas` does for areas): entries (Enter, Ctrl+Enter), Delete and
+  the Clear commands, Paste of a copy, Fill Down, Right, Up and Left,
+  cell formats (font, fill, alignment, borders, number formats, cell
+  styles, indent, Clear Formats), row heights and column widths typed
+  or dragged, AutoFit, Hide and Unhide, and rows or columns inserted
+  or deleted. Fill > Across Worksheets (`fill_across_sheets`, Excel's
+  dialog of All, Contents and Formats in `workbook/sheet_group.rs`,
+  greyed without a group as Excel's is) copies the selection to the
+  same cells of the other sheets; from `Sheets.FillAcrossSheets`: a
+  formula goes as it reads, All and Formats put the source's formats
+  in place of the cells' own, and column widths, notes and cells
+  outside the selection stay. Held by the tests of `state/group.rs`
+  and `workbook/sheet_group.rs`; looked at in a window (two tabs
+  grouped from the keys, typed and made bold, the Fill menu open).
+  The commands Excel greys in a group are off in zcel too (same day):
+  `GetEnabledMso` was read for some 230 of Excel's control names with
+  one sheet selected and with two, and the 53 of zcel's ribbon
+  controls that go off are listed with Excel's names in
+  `ribbon/group_off.rs` (Conditional Formatting, Format as Table, Sort
+  & Filter, PivotTable, Table, Pictures, Shapes, the charts, the
+  sparklines, Link, Comment, Text Box, WordArt, Print Area,
+  Background, the tracing arrows, Error Checking, Evaluate Formula,
+  Refresh All, the sorts and filters, Text to Columns, Remove
+  Duplicates, Data Validation, Consolidate, What-If Analysis, Group,
+  Ungroup, Subtotal, New, Previous and Next Comment, Protect Sheet,
+  Custom Views; and Fill > Justify inside its menu). `Control::state_in`
+  shows them disabled while sheets are grouped, and the actions they
+  run, their menus' included, are refused with a notice whatever asks
+  (shortcut, context menu, command search): the kinds of action are
+  taken from the ribbon's own content, less any a control Excel leaves
+  on also runs (`refused_in_group`, `Workbook::group_refusals`). Held
+  by the tests of `group_off.rs` and by
+  `the_commands_excel_greys_in_a_group_are_refused`, which dispatches
+  every one. Hide, Delete and Tab Color take the whole group, as
+  `SheetHide` and `SheetDelete` did in Excel (the group's sheets go,
+  the next is shown alone, and a group of every sheet is refused).
+  Hide is one undo step for the group; Excel's Undo brought the sheets
+  back one at a time.
+  Left for groups: Move or Copy and Rename act on the sheet shown;
+  the grid's context menu still lists the refused commands as
+  available (they answer with the notice); the notice's words are
+  zcel's, Excel shows none; a few of Excel's names did not answer
+  (the Notes menu, Allow Edit Ranges, Flash Fill, Gridlines and
+  Headings Print) and those controls are left on; chart types other
+  than column, line and pie are off by likeness, not read; merged
+  cells, the Series dialog, the fill handle, Paste Special's
+  other choices beyond what Paste does, and the Wrap Text a line break
+  turns on reach the sheet shown only; where Ungroup Sheets stands in
+  Excel's tab menu, a cut pasted over a group, the fill handle and
+  Undo of Across Worksheets were not read from Excel; what Excel does
+  with Ctrl+Shift+Page Down past a sheet already grouped was not read
+  either (zcel adds the next tab and shows it).
+  For Justify: how much of the
   width Excel leaves free was narrowed to two to four pixels with runs
   of digits, and zcel leaves three; text is measured in one font (the
   first text's) and by zcel's own shaping, so a line near the limit can
@@ -6312,6 +6434,8 @@ right to left, zeros and headings) shows as the file has it.
   adding and deleting are each a step to undo. Of a protected sheet the
   hidden rows, columns and filter stay, and of a protected workbook the
   sheets it shows, and zcel says so; that was not compared with Excel.
+  Reviewed 2026-12-23: a view has every area selected, and chart sheets
+  have the views of the workbook, landscape unless they say otherwise.
 - **M** ~~Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
@@ -6325,7 +6449,10 @@ right to left, zeros and headings) shows as the file has it.
   (`Book::look_as`), and New Window starts at A1 and 100% with none of
   the first one's, a step below it, as Excel's does. Decided: hiding the
   last window opens an empty workbook, since zcel has no window without
-  one; a file has the view of the first window. Left: macOS and Linux,
+  one; a file has the view of the first window. Reviewed 2026-12-23:
+  rows and columns inserted, deleted or put back move the frozen panes
+  of every window, and Synchronous Scrolling keeps two windows as far
+  apart as they were, both as Excel does. Left: macOS and Linux,
   where GPUI cannot move or hide a window and the commands are disabled;
   a file with the views of several windows, or a hidden one.
 - **M** ~~Navigation pane: a task pane listing sheets with their tables,
@@ -6337,7 +6464,9 @@ right to left, zeros and headings) shows as the file has it.
   also lists the blocks of cells that are in no table or name. Decided:
   a sheet draws at most 300 things and says how many more there are,
   which the search finds, so that a sheet of thousands of blocks does
-  not slow the window. Left: Excel's menu on a row (Rename, Delete,
+  not slow the window. Reviewed 2026-12-23: a sheet of more than 20,000
+  cells is read behind the pane, not between two frames. Left: Excel's
+  menu on a row (Rename, Delete,
   Hide), names whose range a formula works out (`OFFSET`), which Excel
   lists. What a click, the menu and the search do in Excel's pane could
   not be tried: it is a web page that takes no input from another
@@ -6809,20 +6938,88 @@ Themes galleries apply what Excel's do.
   Decisions: the lists are menus of names with the current one ticked,
   not galleries of pictures; a font is taken for a theme font when its
   name is the theme's heading or body font, files' `scheme` flag not
-  being in the model.
+  being in the model (changed the same day: see the next item).
 - **M** Themes, the rest: the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
   cannot be done without Excel's theme files); Customize Colors and
   Customize Fonts; saving and opening `.thmx`; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
-  to measure; the `scheme` flag on fonts, so that a cell set by hand to
-  the font the theme happens to use stays; the default row height, which
+  to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
+  the font the theme happens to use stays~~; the default row height, which
   Excel changes with the body font (Arial 14.15, Trebuchet MS 14.6) and
   zcel leaves; galleries with colour swatches and font samples.
-- **M** Custom table and PivotTable styles: New Table Style, Modify,
+  Done 2026-12-23, the references: a font remembers the theme font a
+  file named it by (`FontFamily::themed`, `ThemeFont` in
+  `zcel_core/src/style.rs`, as `Color::themed` does for colours), read
+  from and written as the font's `scheme`, the default font's too, and
+  a new theme moves those fonts and no font by its name
+  (`Retheme::family`). A save gives the writer each colour as a value of
+  its own (`zcel_io/src/color_marks.rs`) in place of the map keyed by
+  rgb, so a theme colour, another that shows the same and the same
+  colour by value each come back as they were; colour filters name
+  their theme colour themselves. Checked against Excel
+  (`tools/oracle/windows/make-theme-refs.ps1`): `theme-refs.xlsx` saved
+  by zcel, into the file and as a new one, is read by Excel with the
+  `ThemeColor`, `TintAndShade` and `ThemeFont` of every cell, rule and
+  tab as it wrote them, with no repair, and given Facet by zcel is
+  Excel's `theme-refs-facet.xlsx`
+  (`what_names_the_theme_is_told_from_what_equals_it` in
+  `zcel_io/tests/excel_oracle.rs`; `color_marks` tests; `book/theme.rs`
+  tests). Left: the font lists have no Theme Fonts section, so nothing
+  but a file or a cell style gives a cell a theme font; the runs of
+  rich text keep their `scheme` as text of the file and are not moved
+  by a theme; a colour written by a step after the writer that is not
+  a colour filter's (none known) would be read as the theme colour
+  standing at its value.
+- **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
-  writes them.
+  writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
+  workbook's styles are a model that can be changed
+  (`zcel_core/src/book/table_style_edit.rs`: add, change with a rename
+  that its tables and PivotTables follow, delete, the default of each
+  kind, all undone with `Book::swap_table_styles`), each style for
+  tables, PivotTables or both, as a file says. The file's `tableStyles`
+  is written from the model (`with_table_styles` in
+  `zcel_io/src/tables.rs`) in place of the copy of the file's own that
+  the save carried: sorted by name, elements in Excel's order, their
+  formats appended to the `dxfs`, with `defaultTableStyle` and
+  `defaultPivotStyle`. The Table Style gallery has New Table Style and a
+  menu on each style (Apply, Modify, Duplicate, Delete, Set As Default;
+  `zcel/src/workbook/table_styles.rs`, `state/table_styles.rs`); a new
+  table is in the default style. Measured over COM
+  (`tools/oracle/windows/make-table-styles.ps1`): what `TableStyles.Add`,
+  `Duplicate` and `Delete` do, the names Excel refuses, what a deleted
+  style's tables and a deleted default become. Checked against Excel:
+  `table-styles.xlsx` saved by zcel has Excel's `tableStyles` element
+  for element, and Excel reads the styles, their elements' formats, the
+  defaults and the table's style from zcel's save of it, from a new
+  file and from one whose styles zcel renamed, added and deleted, with
+  no repair (`the_workbooks_own_table_styles_are_read_and_written_as_excel_writes_them`
+  and `table_styles_made_in_zcel_are_written_and_deleted_ones_are_gone`
+  in `zcel_io/tests/excel_oracle.rs`). An element's format is saved as
+  the file's own text of it (`TableStyleKept`, `kept_format`) until that
+  element is changed, and a style's other attributes (Excel's
+  `xr9:uid`) with it, so nothing an earlier save carried is dropped:
+  `table-style-formats.xlsx`
+  (`tools/oracle/windows/make-table-style-formats.ps1`: pattern fills by
+  value and by theme, a gradient, a struck-through font in a tinted
+  theme colour, six kinds of line with both inner ones, stripes two to
+  four wide, for a table and for a PivotTable) saved into the file and
+  as a new one has each `tableStyle` and `dxf` to the letter, and Excel
+  reports every property of it as from its own file, with no repair
+  (`a_table_styles_formats_are_saved_as_the_file_had_them`); a stripe
+  with a size and an empty format opens in Excel too. An element takes
+  no number format in Excel's object model. Left: the PivotTable gallery's
+  New PivotTable Style and menu (the model and the file are ready:
+  `Book::pivot_style_names`, `new_table_style_name(true)`,
+  `set_default_table_style(name, true)`), and a new PivotTable taking
+  `Book::default_pivot_style`; the dialog's words and refusals, which
+  are from memory; pattern and gradient fills of an element, which are
+  kept and neither drawn nor made; setting
+  the lines between an element's cells; the ribbon's strip of styles
+  shows the built-in ones and has no menu, which the gallery under it
+  (Table Design > Table Styles, with a cell of a table selected) has.
 
 ### 0.4-K. Less often met
 
@@ -6841,20 +7038,41 @@ under "Not planned" with its reason.
   opening, and references typed to another open book, which zcel cannot
   make now (`docs/limitations.md`). Done when updating from Excel's
   linked pair gives Excel's values and links made in zcel work in Excel.
-- **M** Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
+- **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
-  Excel writes them.
+  Excel writes them.~~ Done 2026-12-23: the commands are in
+  `zcel/src/state/notes.rs` and in Review > Notes, the cell menu and the
+  Insert menu; a shown box is dragged and sized in `workbook/notes.rs`.
+  A new box goes where Excel puts one, and Show All Notes is every
+  sheet's, both measured over COM. Held by the tests of those modules and
+  `a_box_moved_in_zcel_is_written_where_it_was_put`; Convert to Comments
+  was not compared with Excel.
 - **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
   and options, links made from addresses, formats and formulas extended
   down a list and a table. Done when typing Excel's cases gives Excel's
   cells.
-- **S** Templates: saving `.xltx` and `.xltm`, and a new book from a
-  template file. Done when Excel opens them as templates.
-- **S** Document properties edited in the backstage's Info, and
+- **S** ~~Templates: saving `.xltx` and `.xltm`, and a new book from a
+  template file. Done when Excel opens them as templates.~~ Done
+  2026-12-23: Save As has both types and goes to Custom Office Templates,
+  New lists that folder and opens any other template file, and a template
+  opened from outside starts a new workbook (`workbook/templates.rs`,
+  `zcel_io`'s `Format::Xltx` and `Xltm`). Held by
+  `zcel_io/tests/templates.rs` and the tests of the backstage and
+  `document.rs`.
+- **S** ~~Document properties edited in the backstage's Info, and
   `app.xml`'s sheet list and the modified date updated on save. After
-  F2's backstage.
-- **S** Workbook Statistics. Done when its counts are Excel's for the
-  corpus.
+  F2's backstage.~~ Done 2026-12-23: `zcel_core/src/properties.rs`,
+  `zcel_io/src/package/properties.rs` and `backstage/info.rs`. The list
+  of sheets and names is Excel's for each fixture Excel wrote
+  (`zcel_io/tests/properties.rs`). An edit is an undo step, as every
+  change to a workbook is here, though not in Excel. The mark of Mark as
+  Final is read and written too, ready for the command below.
+- **S** ~~Workbook Statistics. Done when its counts are Excel's for the
+  corpus.~~ Done 2026-12-23: `zcel_core/src/book/statistics.rs` counts
+  and `workbook/statistics.rs` shows. Held by
+  `zcel_io/tests/workbook_statistics.rs`, against what Excel's dialog
+  said of every visible sheet of the corpus and of the oracle's fixtures
+  (`tools/oracle/windows/workbook-statistics.ps1`).
 - **M** Check Accessibility: Excel's rules, the pane with fixes, alt text
   edited for every object. After F2's panes.
 - **M** Check Performance: the cells formatted past the used range found

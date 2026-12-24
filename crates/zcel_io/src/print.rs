@@ -71,12 +71,21 @@ fn truthy(v: Option<String>) -> bool {
 /// A sheet part's page setup, as [`read_sheet`] reads it: a chart sheet's is
 /// landscape, as Excel prints one, unless it says otherwise.
 pub(crate) fn read_chart_sheet(doc: &Doc) -> PageSetup {
+    if local(&doc.root.name) == "chartsheet" {
+        read_chart_view(doc)
+    } else {
+        read_sheet(doc)
+    }
+}
+
+/// The page setup in a chart sheet part, or in one of its custom views.
+pub(crate) fn read_chart_view(doc: &Doc) -> PageSetup {
     let mut setup = read_sheet(doc);
     let says = doc
         .child("pageSetup")
         .and_then(|c| Tag::parse(&c.xml))
         .is_some_and(|t| t.has("orientation"));
-    if !says && local(&doc.root.name) == "chartsheet" {
+    if !says {
         setup.orientation = Orientation::Landscape;
     }
     setup

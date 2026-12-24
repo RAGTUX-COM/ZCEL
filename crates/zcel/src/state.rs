@@ -11,11 +11,13 @@ pub use chart_design::ChartPlace;
 mod fill;
 mod format_painter;
 mod functions;
+mod group;
 mod justify;
 mod scenarios;
 mod series;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
+pub use group::FillAcross;
 pub(crate) use notes::comment_author;
 pub use scenarios::cells_reference;
 pub use series::SeriesRequest;
@@ -27,9 +29,8 @@ use std::rc::Rc;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
-    Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS,
-    NumberFormat, RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch,
-    TextBuffer,
+    Direction, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
+    RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
 };
 
 mod find;
@@ -78,7 +79,7 @@ mod hidden;
 mod links;
 pub use edit_ranges::{EditRange, NewPassword, PROTECTED as EDIT_RANGES_PROTECTED, RangeAccess};
 mod sizes;
-pub use sizes::format_size;
+pub use sizes::{format_size, parse_size};
 mod merges;
 mod validation;
 pub use links::Followed;
@@ -90,16 +91,19 @@ mod pivot_drill;
 pub mod pivot_fields;
 mod pivot_sort;
 mod pivots;
+mod properties;
 mod protection;
 mod rich;
 mod shift;
 mod sparklines;
+mod table_styles;
 mod tables;
 mod theme;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
+pub(crate) use notes::account_name;
 pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{FilterChoice, PivotDesign, ValueSettings, value_field_name};
@@ -215,6 +219,8 @@ struct Change {
     parts: Vec<Change>,
     /// The custom views, or what showing one changed, to put back.
     custom_views: Option<custom_views::ViewsStep>,
+    /// The document properties, to put back.
+    properties: Option<Box<zcel_core::DocProperties>>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -246,6 +252,7 @@ impl Change {
             sheet: None,
             parts: Vec::new(),
             custom_views: None,
+            properties: None,
             view,
         }
     }
@@ -270,6 +277,8 @@ enum FormatStep {
     Names(zcel_core::StylesSnapshot),
     /// The book's theme, and everything a change of it restyled.
     Theme(Box<zcel_core::ThemeSnapshot>),
+    /// The book's own table styles, and the styles its tables were in.
+    TableStyles(Box<zcel_core::TableStylesSnapshot>),
     /// The steps of a command made of several, the first to be reversed
     /// first.
     Several(Vec<FormatStep>),
@@ -292,7 +301,7 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) => true,
+            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) | Self::TableStyles(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -322,6 +331,7 @@ impl FormatStep {
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
             Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
+            Self::TableStyles(was) => Self::TableStyles(Box::new(book.swap_table_styles(*was))),
             Self::Several(steps) => {
                 let restored = steps.into_iter().map(|s| s.restore(book, sheet));
                 let mut back: Vec<Self> = restored.collect();
@@ -376,8 +386,9 @@ pub(crate) enum SizeStep {
     /// last first.
     Steps(Vec<SizeStep>),
     Hidden(Axis, Vec<(u32, bool)>),
-    /// The panes frozen before.
-    Frozen(Frozen),
+    Frozen(panes::FrozenStep),
+    /// The width the sheet's columns without one of their own had.
+    DefaultWidth(zcel_core::DefaultColWidth),
 }
 
 impl SizeStep {
@@ -386,7 +397,9 @@ impl SizeStep {
     fn axes(&self) -> Vec<Axis> {
         match self {
             Self::Row(..) | Self::Rows(..) | Self::Hidden(Axis::Rows, _) => vec![Axis::Rows],
-            Self::Col(..) | Self::Cols(_) | Self::Hidden(Axis::Cols, _) => vec![Axis::Cols],
+            Self::Col(..) | Self::Cols(_) | Self::Hidden(Axis::Cols, _) | Self::DefaultWidth(_) => {
+                vec![Axis::Cols]
+            }
             Self::Steps(steps) => steps.iter().flat_map(Self::axes).collect(),
             Self::Frozen(_) => Vec::new(),
         }
@@ -653,6 +666,8 @@ pub struct GridState {
     refusals: u64,
     /// The areas selected besides the current one (see `areas.rs`).
     areas: areas::Areas,
+    /// The sheets selected with the one shown.
+    group: group::Group,
     /// How many steps were ever recorded, to tell how many a command took.
     pushed: u64,
     /// The data tables as they were before a cut moved them, for the
@@ -680,7 +695,6 @@ impl GridState {
     /// front, with each sheet's selection and scroll position as the file
     /// remembered them.
     pub fn new(book: Book) -> Self {
-        let a1 = CellRef::new(0, 0);
         let sheet = book
             .active_sheet()
             .filter(|s| book.sheet_visibility(*s) == zcel_core::SheetVisibility::Visible)
@@ -689,40 +703,13 @@ impl GridState {
             .sheet_ids()
             .into_iter()
             .filter_map(|s| {
-                let v = book.sheet_view(s)?;
-                // The other areas the file has selected, and where the
-                // view's own stands among them.
-                let mut others = book.selection_areas(s).to_vec();
-                let slot = others.iter().position(|a| *a == v.selection);
-                let areas = slot.map(|slot| {
-                    others.remove(slot);
-                    Rc::new((others, slot))
-                });
-                Some((
-                    s,
-                    View {
-                        sheet: s,
-                        active: v.active,
-                        anchor: v.selection.start,
-                        extent: v.selection.end,
-                        areas,
-                        origin: v.top_left,
-                        split: None,
-                        pane: zcel_core::PaneId::BottomRight,
-                    },
-                ))
+                book.sheet_view(s)?;
+                Some((s, View::stored(&book, s)))
             })
             .collect();
-        let start = views.remove(&sheet).unwrap_or(View {
-            sheet,
-            active: a1,
-            anchor: a1,
-            extent: a1,
-            areas: None,
-            origin: a1,
-            split: None,
-            pane: zcel_core::PaneId::BottomRight,
-        });
+        let start = views
+            .remove(&sheet)
+            .unwrap_or_else(|| View::stored(&book, sheet));
         let mut state = Self {
             sheet,
             book,
@@ -766,6 +753,7 @@ impl GridState {
             refusal: None,
             refusals: 0,
             areas: areas::Areas::default(),
+            group: group::Group::default(),
             pushed: 0,
             moving_data_tables: None,
             traces: tracing::Traces::default(),
@@ -920,6 +908,8 @@ impl GridState {
     fn restore(&mut self, view: View) {
         let keep_panes = view.sheet == self.sheet && self.split.is_some();
         self.drop_areas();
+        // A sheet outside the group ends it.
+        self.leave_group_for(view.sheet);
         self.sheet = view.sheet;
         self.take_zoom();
         self.active = view.active;
@@ -1028,6 +1018,33 @@ impl GridState {
         Ok(())
     }
 
+    /// Move or Copy with "Create a copy": copies the current sheet to
+    /// position `index` in tab order (past the last tab is the end) and
+    /// shows the copy, as one undoable step.
+    pub fn copy_sheet_to(&mut self, index: usize) -> Result<(), SheetError> {
+        if self.refuse_structure() || !self.commit() {
+            return Ok(());
+        }
+        let view = self.view();
+        let copy = self.book.duplicate_sheet(self.sheet)?;
+        let last = self.book.sheet_ids().len() - 1;
+        self.book.move_sheet(copy, index.min(last));
+        self.record_sheet(SheetStep::Added(copy), view);
+        self.switch_sheet(copy);
+        Ok(())
+    }
+
+    /// Move or Copy: moves the current sheet before the one now at
+    /// position `before` in tab order (past the last tab is the end), as
+    /// one undoable step.
+    pub fn move_sheet_before(&mut self, before: usize) {
+        let Some(from) = self.book.sheet_index(self.sheet) else {
+            return;
+        };
+        let index = if before > from { before - 1 } else { before };
+        self.move_sheet(self.sheet, index);
+    }
+
     /// Moves `sheet` to position `index` in tab order, as one undoable
     /// step.
     pub fn move_sheet(&mut self, sheet: SheetId, index: usize) {
@@ -1054,6 +1071,10 @@ impl GridState {
         }
         if !self.commit() {
             return Ok(());
+        }
+        // Every sheet of a group is hidden, as in Excel.
+        if let Some(result) = self.each_grouped_sheet(Self::hide_sheet) {
+            return result;
         }
         let gone = self.sheet;
         let view = self.view();
@@ -1108,7 +1129,7 @@ impl GridState {
         if self.refuse_structure() {
             return;
         }
-        if !self.commit() {
+        if !self.commit() || self.over_group(|s| s.set_tab_color(color)) {
             return;
         }
         let before = self.book.tab_color(self.sheet);
@@ -1146,6 +1167,10 @@ impl GridState {
     pub fn remove_sheet(&mut self) -> Result<(), SheetError> {
         if self.refuse_structure() {
             return Ok(());
+        }
+        // Every sheet of a group goes, as in Excel.
+        if let Some(result) = self.each_grouped_sheet(Self::remove_sheet) {
+            return result;
         }
         let gone = self.sheet;
         let next = self.neighbour_tab(gone);
@@ -1702,6 +1727,9 @@ impl GridState {
     /// [`GridState::col_width_setting`]) as one undoable step. A drag
     /// that shut the column hid it, with the width it had before.
     pub fn record_col_resize(&mut self, col: u32, before: Option<ColWidth>) {
+        if self.col_resized_in_group(col, before) {
+            return;
+        }
         if self.is_col_hidden(col) {
             self.book.put_col_width(self.sheet, col, before);
             self.record_size(SizeStep::Hidden(Axis::Cols, vec![(col, false)]));
@@ -1790,10 +1818,11 @@ impl GridState {
                 SizeStep::Steps(again)
             }
             SizeStep::Hidden(axis, lines) => self.revert_hidden(axis, lines, sheet),
-            SizeStep::Frozen(before) => {
-                let now = self.book.frozen(sheet);
-                self.book.set_frozen(sheet, before);
-                SizeStep::Frozen(now)
+            SizeStep::Frozen(step) => SizeStep::Frozen(self.revert_frozen(sheet, step)),
+            SizeStep::DefaultWidth(before) => {
+                let now = self.book.default_col_width(sheet);
+                self.book.set_default_col_width(sheet, before);
+                SizeStep::DefaultWidth(now)
             }
         }
     }
@@ -1870,6 +1899,9 @@ impl GridState {
     /// [`GridState::row_height_setting`]) as one undoable step. A drag
     /// that shut the row hid it, with the height it had before.
     pub fn record_row_resize(&mut self, row: u32, before: Option<RowHeight>) {
+        if self.row_resized_in_group(row, before) {
+            return;
+        }
         if self.is_row_hidden(row) {
             self.book.set_row_height(self.sheet, row, before);
             self.record_size(SizeStep::Hidden(Axis::Rows, vec![(row, false)]));
@@ -2889,7 +2921,10 @@ impl GridState {
         self.editor = None;
         self.error = None;
         let (sheet, at) = (self.sheet, self.active);
-        let typed_changes = self.input(at).unwrap_or_default() != text;
+        // An entry the cell already holds still goes to the sheets
+        // grouped with this one that do not.
+        let differs = |sheet: SheetId| self.book.input(sheet, at).unwrap_or_default() != text;
+        let typed_changes = differs(sheet) || self.group_others().into_iter().any(differs);
         let now_rich = self.book.rich_text(sheet, at);
         let (input, mut patch, changes) = match rich {
             Some((CellInput::Rich(r), patch)) => {
@@ -2916,7 +2951,9 @@ impl GridState {
         self.clip = None;
         if changes {
             let refusals = self.refusal_count();
-            self.apply_inputs_with(vec![(sheet, at, input)], None);
+            // The sheets grouped with this one take the entry too.
+            let inputs = self.for_group(at, &input);
+            self.apply_inputs_with(inputs, None);
             if self.refusal_count() != refusals {
                 return true;
             }
@@ -3035,6 +3072,9 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        if self.over_group(|s| s.set_number_format(format.clone())) {
+            return;
+        }
         if self.over_areas(|s| s.set_number_format(format.clone())) {
             return;
         }
@@ -3078,6 +3118,14 @@ impl GridState {
     /// before it, as one undoable step. The selection stays put, so it
     /// covers the new lines.
     pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        let mut result = Ok(());
+        let each = |s: &mut Self| {
+            result = s.insert_lines(axis);
+            result.is_ok()
+        };
+        if self.over_group_while(each) {
+            return result;
+        }
         if let Some(result) = self.lines_of_areas(axis, true) {
             return result;
         }
@@ -3088,6 +3136,14 @@ impl GridState {
     /// Deletes the rows (or columns) the selection spans, as one undoable
     /// step. Formulas that read deleted cells show `#REF!`.
     pub fn delete_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        let mut result = Ok(());
+        let each = |s: &mut Self| {
+            result = s.delete_lines(axis);
+            result.is_ok()
+        };
+        if self.over_group_while(each) {
+            return result;
+        }
         if let Some(result) = self.lines_of_areas(axis, false) {
             return result;
         }
@@ -3276,6 +3332,7 @@ impl GridState {
             .custom_views
             .map(|step| self.revert_views(step))
             .unzip();
+        let properties = change.properties.map(|was| self.revert_properties(was));
         self.revision += 1;
         // Show the change where it happened (or stay, if that sheet went).
         let went = went == Some(true);
@@ -3319,6 +3376,7 @@ impl GridState {
             sheet: sheet_step,
             parts: Vec::new(),
             custom_views,
+            properties,
             view,
         }
     }
@@ -3396,7 +3454,11 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                // Every area selected is cleared, as in Excel.
+                // Every sheet of a group and every area selected is
+                // cleared, as in Excel.
+                if self.over_group(Self::delete) {
+                    return;
+                }
                 if self.over_areas(Self::delete) {
                     return;
                 }
@@ -4804,6 +4866,46 @@ mod tests {
         assert_eq!(s.zoom(), MIN_ZOOM);
         s.set_zoom(1.);
         assert_eq!(s.row_height(0), row);
+    }
+
+    #[test]
+    fn move_or_copy_puts_the_sheet_or_a_copy_before_another() {
+        let mut book = Book::new();
+        book.add_sheet(Some("Two"), None).unwrap();
+        book.add_sheet(Some("Three"), None).unwrap();
+        let mut s = GridState::new(book);
+        let names = |s: &GridState| -> Vec<String> {
+            let ids = s.book.sheet_ids();
+            ids.iter()
+                .map(|i| s.book.sheet_name(*i).to_owned())
+                .collect()
+        };
+        // The first sheet before the third, and to the end.
+        s.move_sheet_before(2);
+        assert_eq!(names(&s), ["Two", "Sheet1", "Three"]);
+        s.move_sheet_before(3);
+        assert_eq!(names(&s), ["Two", "Three", "Sheet1"]);
+        s.move_sheet_before(0);
+        assert_eq!(names(&s), ["Sheet1", "Two", "Three"]);
+        s.move_sheet_before(1);
+        assert_eq!(
+            names(&s),
+            ["Sheet1", "Two", "Three"],
+            "before the next: as it is"
+        );
+        // A copy before the third, shown, and one at the end.
+        s.set_cell(CellRef::new(0, 0), "kept").unwrap();
+        s.copy_sheet_to(2).unwrap();
+        assert_eq!(names(&s), ["Sheet1", "Two", "Sheet1 (2)", "Three"]);
+        assert_eq!(s.book.sheet_name(s.sheet()), "Sheet1 (2)");
+        assert_eq!(s.display(CellRef::new(0, 0)).as_deref(), Some("kept"));
+        s.copy_sheet_to(9).unwrap();
+        assert_eq!(names(&s).last().map(String::as_str), Some("Sheet1 (2) (2)"));
+        s.undo();
+        s.undo();
+        assert_eq!(names(&s), ["Sheet1", "Two", "Three"]);
+        s.redo();
+        assert_eq!(names(&s), ["Sheet1", "Two", "Sheet1 (2)", "Three"]);
     }
 
     #[test]

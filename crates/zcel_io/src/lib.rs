@@ -12,6 +12,7 @@ mod cells;
 mod chart_ex;
 mod chart_look;
 mod charts;
+mod color_marks;
 mod compare;
 mod conditional;
 mod consolidate;
@@ -70,7 +71,7 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
-    /// An .xlsm file was asked for, but there is no VBA project to put in
+    /// An .xlsm or .xltm file was asked for, but there is no VBA project to put in
     /// it; Excel does not open a macro-enabled file without one.
     NoMacros,
     /// A format zcel reads but does not write (.xls, .xlsb, .ods).
@@ -100,7 +101,8 @@ impl fmt::Display for Error {
             ),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported file type \"{ext}\""),
             Self::NoMacros => f.write_str(
-                "there are no macros to keep in an .xlsm file; save it as .xlsx instead",
+                "there are no macros to keep in a macro-enabled file; save it as .xlsx or .xltx \
+                 instead",
             ),
             Self::ReadOnlyFormat(ext) => {
                 write!(
@@ -153,6 +155,11 @@ pub enum Format {
     /// carries over from the file it was loaded from, like every other
     /// part the book does not hold.
     Xlsm,
+    /// An Excel template: an xlsx package whose workbook part says so.
+    Xltx,
+    /// A template with a VBA project, under the same rule as
+    /// [`Format::Xlsm`].
+    Xltm,
     /// Excel 97-2003, read only.
     Xls,
     /// Excel binary, read only.
@@ -169,6 +176,8 @@ impl Format {
             "csv" | "tsv" | "txt" => Ok(Self::Csv),
             "xlsx" => Ok(Self::Xlsx),
             "xlsm" => Ok(Self::Xlsm),
+            "xltx" => Ok(Self::Xltx),
+            "xltm" => Ok(Self::Xltm),
             "xls" => Ok(Self::Xls),
             "xlsb" => Ok(Self::Xlsb),
             "ods" => Ok(Self::Ods),
@@ -179,6 +188,17 @@ impl Format {
     /// Whether zcel reads the format but cannot write it.
     pub fn is_read_only(self) -> bool {
         matches!(self, Self::Xls | Self::Xlsb | Self::Ods)
+    }
+
+    /// Whether a file of the format keeps macros: .xlsm and .xltm.
+    pub fn keeps_macros(self) -> bool {
+        matches!(self, Self::Xlsm | Self::Xltm)
+    }
+
+    /// Whether a file of the format is a template, which a new workbook
+    /// is made from rather than opened.
+    pub fn is_template(self) -> bool {
+        matches!(self, Self::Xltx | Self::Xltm)
     }
 }
 
@@ -221,7 +241,7 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
             let bytes = std::fs::read(path)?;
             load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes))
         }
-        Format::Xlsx | Format::Xlsm => read_package(path),
+        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm => read_package(path),
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = read_other(path)?;
             loaded.report.read_only(&extension_of(path));
@@ -318,6 +338,34 @@ pub fn save_with(
     source: Option<&Path>,
     options: SaveOptions,
 ) -> Result<(), Error> {
+    save_over(book, sheet, path, options, || {
+        std::fs::read(source.unwrap_or(path)).ok()
+    })
+}
+
+/// Like [`save_with`], for a book read from a package that is not a file
+/// beside it any more: `source` is that package's bytes. A new workbook
+/// made from a template keeps what the template holds this way, whatever
+/// becomes of the template's file before the first save.
+pub fn save_from(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    source: &[u8],
+    options: SaveOptions,
+) -> Result<(), Error> {
+    save_over(book, sheet, path, options, || Some(source.to_vec()))
+}
+
+/// Writes the file, into the package `source` gives when the book was
+/// loaded from one.
+fn save_over(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    options: SaveOptions,
+    source: impl FnOnce() -> Option<Vec<u8>>,
+) -> Result<(), Error> {
     let format = Format::from_path(path)?;
     if format.is_read_only() {
         return Err(Error::ReadOnlyFormat(extension_of(path)));
@@ -335,7 +383,7 @@ pub fn save_with(
         Format::Xls | Format::Xlsb | Format::Ods => {
             unreachable!("read-only formats are refused above")
         }
-        Format::Xlsx | Format::Xlsm => {
+        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm => {
             let file_ids: Vec<Option<u32>> = book
                 .sheet_ids()
                 .iter()
@@ -345,7 +393,7 @@ pub fn save_with(
             let original = file_ids
                 .iter()
                 .any(Option::is_some)
-                .then(|| std::fs::read(source.unwrap_or(path)).ok())
+                .then(source)
                 .flatten()
                 .filter(|bytes| package::is_package(bytes));
             let merged = original.is_some();
@@ -362,20 +410,24 @@ pub fn save_with(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(original)?;
-                    if format == Format::Xlsm && !package::has_macros(original) {
+                    if format.keeps_macros() && !package::has_macros(original) {
                         return Err(Error::NoMacros);
                     }
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if format == Format::Xlsm => return Err(Error::NoMacros),
+                None if format.keeps_macros() => return Err(Error::NoMacros),
+                None if format.is_template() => package::of_format(&generated, format)?,
                 None => generated,
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
+            // The book's own table styles, which the writer cannot say.
+            let package = tables::with_table_styles(&package, book)?;
             let package = package::chart_sheets::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
             let package = package::pivots::apply(package, book)?;
-            theme::with_theme(package, book.theme())?
+            let package = theme::with_theme(package, book.theme())?;
+            package::properties::apply(package, book, &package::properties::now())?
         }
     };
     replace_file(path, &bytes)
@@ -854,6 +906,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     }
     // Before any value or formula, so dates are read in the file's system.
     book.set_date_system(names::read_date_system(&archive));
+    book.set_properties(package::properties::read(&archive));
     // The file's sheet names, which may differ from the book's where one
     // was renamed, paired with the book's ids.
     let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
@@ -1447,9 +1500,9 @@ fn write_xlsx(
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
     // Cells' rich text, in the order placeholders stand for it.
     let mut riches: Vec<zcel_core::RichText> = Vec::new();
-    // Colours named by theme, by the rgb the writer puts down for them, so
-    // the package can name them by theme again.
-    let mut themes: HashMap<u32, (u8, f64)> = HashMap::new();
+    // The colours the writer is given, each as a value of its own, so the
+    // package can name by theme again those the book names so.
+    let colors = std::cell::RefCell::new(color_marks::ColorMarks::default());
     // The formats in a named style or with a gradient fill, which the
     // writer has no setting for; see `styles::Marks`. Shared by the cells'
     // formats and the rows' and columns'.
@@ -1461,7 +1514,8 @@ fn write_xlsx(
         formats
             .entry((code, style))
             .or_insert_with_key(|(code, style)| {
-                marks.borrow_mut().format(code.as_deref(), style, &base)
+                let style = colors.borrow_mut().style(style);
+                marks.borrow_mut().format(code.as_deref(), &style, &base)
             })
             .clone()
     };
@@ -1509,6 +1563,7 @@ fn write_xlsx(
             worksheet.set_active(true);
         }
         if let Some(color) = book.tab_color(sheet) {
+            let color = colors.borrow_mut().mark(color);
             worksheet.set_tab_color(rust_xlsxwriter::Color::RGB(color.to_rgb()));
         }
         if let Some(view) = book.sheet_view(sheet) {
@@ -1543,25 +1598,14 @@ fn write_xlsx(
             worksheet.set_column_hidden(col as u16)?;
         }
         for (col, style) in book.col_styles(sheet) {
-            themed_colors(&style, &mut themes);
+            let style = colors.borrow_mut().style(&style);
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_column_format(col as u16, &format)?;
         }
         for (row, style) in book.row_styles(sheet) {
-            themed_colors(&style, &mut themes);
+            let style = colors.borrow_mut().style(&style);
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_row_format(row, &format)?;
-        }
-        if let Some(color) = book.tab_color(sheet) {
-            note_theme(color, &mut themes);
-        }
-        for rule in book.conditional_rules(sheet) {
-            for color in rule.rule.colors() {
-                note_theme(color, &mut themes);
-            }
-            let mut style = CellStyle::default();
-            rule.format.apply(&mut style);
-            themed_colors(&style, &mut themes);
         }
         // The writer stores heights in whole pixels of 0.75 points, as
         // Excel does, and marks every height it writes as custom: a
@@ -1586,7 +1630,7 @@ fn write_xlsx(
             ));
         }
         validation::write(book, sheet, worksheet)?;
-        conditional::write_conditional_formats(book, sheet, worksheet)?;
+        conditional::write_conditional_formats(book, sheet, worksheet, &mut colors.borrow_mut())?;
         let frozen = book.frozen(sheet);
         if !frozen.is_none() {
             // Frozen columns are below MAX_COLS, so they fit in a u16.
@@ -1678,10 +1722,6 @@ fn write_xlsx(
         if !runs.is_empty() {
             shared_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), runs));
         }
-    }
-    // The colours cell formats named by theme, once every cell is in.
-    for (_, style) in formats.keys() {
-        themed_colors(style, &mut themes);
     }
     for name in book.names() {
         let full = match name.scope() {
@@ -1775,7 +1815,7 @@ fn write_xlsx(
     let bytes = protection::with_protection(&bytes, book)?;
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
     let bytes = watches::with_watches(bytes, book)?;
-    let bytes = package::with_theme_colors(&bytes, &themes)?;
+    let bytes = package::with_theme_colors(&bytes, colors.borrow().stands())?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     let bytes = patched(&bytes, |name, xml| {
@@ -2050,43 +2090,6 @@ fn error_name(e: &calamine::CellErrorType) -> CellError {
         // ours, and is otherwise #UNKNOWN!.
         E::Other(text) => CellError::parse(text).unwrap_or(CellError::Unknown),
         _ => CellError::Unknown,
-    }
-}
-
-/// Notes the colours of `style` that a file named by theme, by the rgb
-/// they resolved to.
-fn themed_colors(style: &CellStyle, into: &mut HashMap<u32, (u8, f64)>) {
-    let colors = [style.font_color, style.fill, style.fill_background]
-        .into_iter()
-        .flatten()
-        .chain(
-            [
-                style.borders.left,
-                style.borders.right,
-                style.borders.top,
-                style.borders.bottom,
-            ]
-            .into_iter()
-            .flatten()
-            .filter_map(|b| b.color),
-        )
-        .chain(style.borders.diagonal.and_then(|d| d.border.color));
-    for color in colors {
-        note_theme(color, into);
-    }
-}
-
-/// Notes the theme colour `color` names, by the rgb it resolved to. Of
-/// two that resolved to one rgb (black, and black darkened) the one less
-/// tinted is kept, whatever order they come in.
-fn note_theme(color: zcel_core::Color, into: &mut HashMap<u32, (u8, f64)>) {
-    let Some(theme) = color.theme() else {
-        return;
-    };
-    let rank = |t: (u8, f64)| (t.1.abs(), t.0);
-    let entry = into.entry(color.to_rgb()).or_insert(theme);
-    if rank(theme) < rank(*entry) {
-        *entry = theme;
     }
 }
 
@@ -3424,9 +3427,13 @@ mod tests {
         let mut styles = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("xl/styles.xml").unwrap(), &mut styles)
             .unwrap();
-        // The fill (and, sharing the colour, the font) are named by theme.
-        assert!(styles.contains(r#"theme="4" tint="0.5999""#), "{styles}");
-        assert!(!styles.contains(r#"rgb="FFB4C7E7""#), "{styles}");
+        // The fill is named by theme; the font, in the same colour by
+        // value, is not.
+        assert!(
+            styles.contains(r#"<fgColor theme="4" tint="0.5999"/>"#),
+            "{styles}"
+        );
+        assert!(styles.contains(r#"<color rgb="FFB4C7E7"/>"#), "{styles}");
         let mut sheet = String::new();
         std::io::Read::read_to_string(
             &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),

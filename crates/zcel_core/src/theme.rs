@@ -8,7 +8,7 @@ mod presets;
 pub use presets::{COLOR_SETS, FONT_SETS, THEMES};
 
 use crate::style::tint_rgb;
-use crate::{Color, FontFamily};
+use crate::{Color, FontFamily, ThemeFont};
 
 /// A built-in set of theme colours: the name the Colors gallery shows,
 /// the name files give the set, and the colours as files number them
@@ -157,17 +157,15 @@ impl Retheme<'_> {
         }
     }
 
-    /// `family` in the new theme: the old theme's body font becomes the
-    /// new one's and its heading font the new one's; any other stays.
+    /// `family` in the new theme: a family that is the theme's body or
+    /// heading font is the new theme's; any other stays, one with the
+    /// name of a theme font too.
     pub fn family(&self, family: FontFamily) -> FontFamily {
-        let (from, to) = (&self.from.fonts, &self.to.fonts);
-        let name = family.name();
-        if name == from.minor {
-            FontFamily::named(&to.minor)
-        } else if name == from.major {
-            FontFamily::named(&to.major)
-        } else {
-            family
+        let to = &self.to.fonts;
+        match family.theme() {
+            Some(ThemeFont::Minor) => FontFamily::themed(ThemeFont::Minor, &to.minor),
+            Some(ThemeFont::Major) => FontFamily::themed(ThemeFont::Major, &to.major),
+            None => family,
         }
     }
 }
@@ -210,9 +208,15 @@ mod tests {
         assert_eq!(change.color(tinted).to_rgb(), tint_rgb(0x90C226, 0.4));
         assert_eq!(change.color(tinted).theme(), tinted.theme());
         assert_eq!(change.color(Color::rgb(0x4472C4)), Color::rgb(0x4472C4));
-        let family = |name| change.family(FontFamily::named(name)).name().to_owned();
-        assert_eq!(family("Calibri"), "Trebuchet MS");
-        assert_eq!(family("Calibri Light"), "Trebuchet MS");
-        assert_eq!(family("Georgia"), "Georgia");
+        let body = FontFamily::themed(ThemeFont::Minor, "Calibri");
+        let heading = FontFamily::themed(ThemeFont::Major, "Calibri Light");
+        let trebuchet = |which| FontFamily::themed(which, "Trebuchet MS");
+        assert_eq!(change.family(body), trebuchet(ThemeFont::Minor));
+        assert_eq!(change.family(heading), trebuchet(ThemeFont::Major));
+        // A font of the cell's own stays, the theme's by name too.
+        for name in ["Georgia", "Calibri", "Calibri Light"] {
+            let own = FontFamily::named(name);
+            assert_eq!(change.family(own), own);
+        }
     }
 }

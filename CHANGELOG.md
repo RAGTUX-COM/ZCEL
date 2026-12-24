@@ -71,6 +71,34 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Templates. Save As has Excel Template (`.xltx`) and, for a workbook
+  with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
+  folder Excel keeps them in. New lists the templates there and takes
+  one from any other folder; the workbook it starts has the template's
+  content and a name of its own, and asks where to be saved. A template
+  opened from the file manager starts a new workbook too.
+- Document properties in File > Info: title, tags, categories and
+  author, and with Show All Properties comments, status, subject,
+  hyperlink base, company and manager, saved as Excel saves them. A save
+  records its date and who made it, and brings the file's list of sheets
+  and names up to date.
+- Review > Workbook Statistics counts the cells, tables, formulas,
+  charts and other things on the sheet and in the workbook, as Excel
+  counts them.
+- Notes can be shown all the time: Show/Hide Note for one, Show All
+  Notes for the workbook. The box of a shown note is moved by dragging
+  it and sized by its handles. Convert to Comments turns a sheet's notes
+  into comment threads.
+- Table styles of your own. The Table Style gallery has New Table
+  Style, and a right-click on a style (Shift+F10 from the keyboard)
+  gives Apply, Modify, Duplicate, Delete and Set As Default. The dialog
+  names the style, gives each element of a table (whole table, stripes
+  and their size, header and total rows, first and last columns and
+  their corner cells) a font, border and fill through Format Cells,
+  shows a preview, and can make the style the default for new tables.
+  A deleted style's tables take the default style. Each is one undo
+  step, and the styles, PivotTable styles included, and the workbook's
+  default table and PivotTable style are saved as Excel saves them.
 - FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
   FORECAST.ETS.STAT: exponential smoothing with a trend and a season, with
   Excel's numbers. Where zcel is not sure of the season Excel would find
@@ -180,6 +208,31 @@ ordinary code changes meet the optimised build before a tag.
   Increase Indent, Comma Style and Accounting Number Format, Underline >
   Double Underline, Clear > Clear Comments and Notes and Format > Lock
   Cell run; they were shown disabled.
+- More of the ribbon runs that was shown disabled. Home: Orientation's
+  five angles, the Borders button itself (Bottom Border until another
+  border is chosen), and Format > AutoFit Row Height, AutoFit Column
+  Width (fitted to the cells selected, as Excel fits them), Default
+  Width and Move or Copy Sheet, with Excel's dialog. Page Layout: the
+  Margins presets, Portrait and Landscape, the paper sizes, Scale to
+  Fit's Width, Height and Scale, and Print under Gridlines and
+  Headings. Formulas: Calculation Options' Automatic, Automatic Except
+  for Data Tables and Manual. Review: Previous and Next Comment, and
+  Notes > Previous Note and Next Note.
+- Sheets can be grouped: Ctrl+click and Shift+click on the tabs,
+  Ctrl+Shift+Page Down and Ctrl+Shift+Page Up, and Select All Sheets and
+  Ungroup Sheets in a tab's menu. The title bar says "Group", and what
+  is typed, cleared, pasted, filled, formatted, sized, hidden, inserted
+  or deleted on the sheet shown is done to the same cells of every
+  sheet of the group, as one step to undo. Home > Fill > Across
+  Worksheets copies the selection to the other sheets of the group: all
+  of it, its contents or its formats. The commands Excel greys in a
+  group (sorting, filtering, tables, PivotTables, charts, conditional
+  formatting, data validation, comments and the rest) are greyed and
+  refused, and Hide, Delete and Tab Color act on every sheet of the
+  group.
+- Comma Style and Accounting Number Format give the cells the book's
+  `Comma` and `Currency` cell styles, as Excel does, so a change to
+  either style reaches them.
 - Home > Fill > Justify: the text down the first column of the
   selection is joined and broken again into lines as wide as the
   selection, one line to a cell, as Excel's does. It asks before lines
@@ -212,8 +265,8 @@ ordinary code changes meet the optimised build before a tag.
   a box to search them. A click or Enter goes to one.
 - On Windows, View > Arrange All tiles, stacks or cascades the open
   windows, Hide and Unhide take one off the screen and bring it back, and
-  View Side by Side puts two one above the other, scrolling together
-  while Synchronous Scrolling is on; Reset Window Position gives them the
+  View Side by Side puts two one above the other, scrolling together,
+  as far apart as they were, while Synchronous Scrolling is on; Reset Window Position gives them the
   same room again. Switch Windows lists the open windows.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
@@ -285,6 +338,11 @@ ordinary code changes meet the optimised build before a tag.
   onto `E1:G1` fill `E1:G2`), as in Excel; it was pasted once.
 - The Underline button over a double underline gives a single one, as
   in Excel; it took the underline off.
+- Increase Indent and Decrease Indent step each selected cell from its
+  own indent, and do nothing when one of them is at the end already, as
+  in Excel; every cell took the active cell's indent and a step.
+- Top Align and Middle Align pressed again put the cell back at the
+  bottom, as in Excel; they stayed.
 - The line round each of several areas selected is grey, as in Excel;
   only the active cell's is green.
 - A defined name may read as a row or column past the sheet's last
@@ -298,6 +356,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A colour or a font that only equals the theme's is no longer taken
+  for the theme's. A cell filled by value in a colour the theme also
+  has, or set by hand to the font the theme uses, keeps it when another
+  theme is chosen and is saved as the file had it; two theme colours
+  that show the same (black, and black made darker) are saved as the two
+  they are. Before, a save named all of them by the theme, and a new
+  theme moved the fonts by their names.
 - The database functions (DSUM, DCOUNT, DGET and the others) read their
   criteria as Excel does: computed criteria are evaluated for each
   record, `5` kept as text no longer finds `50`, an error finds the cells

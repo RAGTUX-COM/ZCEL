@@ -1,5 +1,5 @@
-//! The Review tab. Left out: Proofing, Performance and Accessibility
-//! (zcel has none of their commands), Language, Changes and Ink (online
+//! The Review tab. Left out: Spelling and Thesaurus, Performance and
+//! Accessibility (zcel has none of their commands), Language, Changes and Ink (online
 //! services, co-authoring, ink), Unshare Workbook.
 
 use super::*;
@@ -11,6 +11,25 @@ pub const REVIEW: Tab = Tab {
     context: None,
     steps: steps::REVIEW,
     groups: &[
+        Group {
+            id: "review.proofing",
+            label: "Proofing",
+            keytip: "ZP",
+            icon: fluent("data_bar_vertical"),
+            controls: &[button(
+                "review.proofing.workbook_statistics",
+                "Workbook Statistics",
+                "B",
+                fluent("data_bar_vertical"),
+                act!(ra::WorkbookStatistics),
+            )
+            .says("Count what the sheet and the workbook hold.")],
+            launcher: None,
+            templates: &[
+                Template(&[Large("workbook_statistics")]),
+                Template(&[Stack(3, &[Lab("workbook_statistics")])]),
+            ],
+        },
         Group {
             id: "review.comments",
             label: "Comments",
@@ -38,17 +57,17 @@ pub const REVIEW: Tab = Tab {
                     "Previous Comment",
                     "V",
                     fluent("comment_arrow_left"),
-                    Run::Missing,
+                    act!(ra::PreviousComment),
                 )
-                .missing(),
+                .says("Go to the comment before this cell."),
                 button(
                     "review.comments.next_comment",
                     "Next Comment",
                     "N",
                     fluent("comment_arrow_right"),
-                    Run::Missing,
+                    act!(ra::NextComment),
                 )
-                .missing(),
+                .says("Go to the comment after this cell."),
                 toggle(
                     "review.comments.show_comments",
                     "Show Comments",
@@ -100,17 +119,18 @@ pub const REVIEW: Tab = Tab {
             keytip: "Z3",
             icon: fluent("note"),
             controls: &[
-                dropdown("review.notes.notes", "Notes", "T", fluent("note"), |_| {
+                dropdown("review.notes.notes", "Notes", "T", fluent("note"), |f| {
                     vec![
                         MenuItem::action("New Note", ra::EditNote),
                         MenuItem::action("Edit Note", ra::EditNote),
                         MenuItem::action("Delete Note", ra::DeleteNote),
                         MenuItem::separator(),
-                        ra::missing_item("Previous Note"),
-                        ra::missing_item("Next Note"),
-                        ra::missing_item("Show/Hide Note"),
-                        ra::missing_item("Show All Notes"),
-                        ra::missing_item("Convert to Comments"),
+                        MenuItem::action("Previous Note", ra::PreviousNote),
+                        MenuItem::action("Next Note", ra::NextNote),
+                        MenuItem::action("Show/Hide Note", ra::ToggleNote),
+                        MenuItem::action("Show All Notes", ra::ShowAllNotes)
+                            .checked(f.all_notes_shown),
+                        MenuItem::action("Convert to Comments", ra::ConvertToComments),
                     ]
                 })
                 .says("Add a note to the cell, change it or delete it."),
