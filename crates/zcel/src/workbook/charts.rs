@@ -2,7 +2,7 @@
 //! which make a chart of the selection, and the Edit Chart dialog, which
 //! changes a chart's kind, title, legend and palette (Excel's Change
 //! Colors), adds and removes series and sets the ranges they read (typed,
-//! or picked by dragging over the grid as Excel's range picker does),
+//! or picked by dragging over the grid, on any sheet, as Excel's range picker does),
 //! their colours, line widths and markers, the colours of single bars and
 //! slices, and the axes' titles (written, or read from a cell), bounds,
 //! units, formats and gridlines, the secondary value axis' too. Charts
@@ -16,12 +16,12 @@ use zcel_core::chart::{
     AxisField, AxisPart, Chart, ChartChoice, ChartForm, ChartType, LegendPos, Series, SeriesPart,
     Source, palette,
 };
-use zcel_core::{CellRange, DrawingId, TextBuffer};
+use zcel_core::{CellRange, DrawingId, SheetId, TextBuffer};
 
 use super::document::Notice;
 use super::insert_chart::InsertChart;
 use super::text_input::TextTarget;
-use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
+use super::{Cancel, Confirm, Line, Workbook, colors, dialog, widgets};
 use crate::workbook::tokens;
 
 actions!(zcel, [EditChart, InsertChartSheet]);
@@ -47,7 +47,7 @@ const STANDARD_COLORS: [u32; 10] = [
 const LINE_WIDTHS: [f32; 5] = [0.75, 1.5, 2.25, 3., 4.5];
 
 /// The axis fields in the order the dialog has them.
-const AXIS_FIELDS: [(AxisPart, AxisField); 15] = [
+const AXIS_FIELDS: [(AxisPart, AxisField); 17] = [
     (AxisPart::Category, AxisField::Title),
     (AxisPart::Category, AxisField::Min),
     (AxisPart::Category, AxisField::Max),
@@ -63,6 +63,8 @@ const AXIS_FIELDS: [(AxisPart, AxisField); 15] = [
     (AxisPart::SecondaryValue, AxisField::Max),
     (AxisPart::SecondaryValue, AxisField::MajorUnit),
     (AxisPart::SecondaryValue, AxisField::Format),
+    (AxisPart::SecondaryCategory, AxisField::Title),
+    (AxisPart::SecondaryCategory, AxisField::Format),
 ];
 
 /// How many of a palette's colours its swatch shows.
@@ -112,6 +114,8 @@ struct Pick {
 
 pub(super) struct ChartDialog {
     id: DrawingId,
+    /// The sheet the chart is on, gone back to after picking on another.
+    home: SheetId,
     /// The chart as it was, with the series added and taken away: each
     /// kind picked is made from it, so that trying a kind that cannot
     /// hold what the chart has takes nothing.
@@ -206,7 +210,7 @@ fn has_x_values(chart: &Chart) -> bool {
 }
 
 impl ChartDialog {
-    fn new(id: DrawingId, chart: Chart) -> Self {
+    fn new(id: DrawingId, home: SheetId, chart: Chart) -> Self {
         let mut fields = vec![(Field::Title, chart.title_input())];
         fields.extend(
             AXIS_FIELDS
@@ -220,6 +224,7 @@ impl ChartDialog {
         buffer.select_all();
         Self {
             id,
+            home,
             legend: chart.legend,
             gridlines: chart.value_axis.gridlines,
             base: chart.clone(),
@@ -283,6 +288,11 @@ impl ChartDialog {
     fn shows(&self, field: Field) -> bool {
         match field {
             Field::Axis(AxisPart::SecondaryValue, _) => self.chart.has_secondary_axis(),
+            Field::Axis(AxisPart::SecondaryCategory, f) => {
+                self.chart.has_secondary_axis()
+                    && !self.chart.secondary_category_axis.deleted
+                    && matches!(f, AxisField::Title | AxisField::Format)
+            }
             Field::Axis(axis, f) => {
                 self.chart.has_axes()
                     && (axis == AxisPart::Value
@@ -413,7 +423,7 @@ impl ChartDialog {
 
     /// The kind picked drawn as the chart's style draws it, as Excel's
     /// chart of a new kind is: its series' lines and markers.
-    fn adapt_kind(&mut self, book: &zcel_core::Book, sheet: zcel_core::SheetId) {
+    fn adapt_kind(&mut self, book: &zcel_core::Book, sheet: SheetId) {
         self.kind_look = self.kind.map(|kind| {
             let mut chart = self.base.clone();
             chart.set_type(kind);
@@ -427,7 +437,7 @@ impl ChartDialog {
     /// data labels) and how it draws the series, colours set by hand
     /// kept. What was picked before is then the chart's, which later picks
     /// start from.
-    fn set_style(&mut self, id: u32, book: &zcel_core::Book, sheet: zcel_core::SheetId) {
+    fn set_style(&mut self, id: u32, book: &zcel_core::Book, sheet: SheetId) {
         let Some(styled) = zcel_io::chart_in_style(&self.chart, id, book, sheet) else {
             return;
         };
@@ -537,6 +547,7 @@ impl ChartDialog {
                     AxisPart::Category => "Category axis",
                     AxisPart::Value => "Value axis",
                     AxisPart::SecondaryValue => "Secondary value axis",
+                    AxisPart::SecondaryCategory => "Secondary category axis",
                 };
                 let what = match f {
                     AxisField::Title => "title",
@@ -551,11 +562,7 @@ impl ChartDialog {
     }
 
     /// The chart with every field put in, or what is wrong with one.
-    fn result(
-        &mut self,
-        book: &zcel_core::Book,
-        sheet: zcel_core::SheetId,
-    ) -> Result<Chart, String> {
+    fn result(&mut self, book: &zcel_core::Book, sheet: SheetId) -> Result<Chart, String> {
         self.store();
         let mut chart = self.chart.clone();
         for (field, text) in &self.fields {
@@ -569,6 +576,7 @@ impl ChartDialog {
                         AxisPart::Category => "Category axis",
                         AxisPart::Value => "Value axis",
                         AxisPart::SecondaryValue => "Secondary axis",
+                        AxisPart::SecondaryCategory => "Secondary category axis",
                     };
                     chart
                         .set_axis_input(axis, f, text)
@@ -728,7 +736,7 @@ impl Workbook {
             cx.notify();
             return;
         };
-        self.charts.dialog = Some(ChartDialog::new(id, (*chart).clone()));
+        self.charts.dialog = Some(ChartDialog::new(id, self.state.sheet(), (*chart).clone()));
         window.focus(&self.charts.focus, cx);
         cx.notify();
     }
@@ -737,6 +745,7 @@ impl Workbook {
         if let Some(d) = self.charts.dialog.take()
             && d.picking()
         {
+            self.state.switch_sheet(d.home);
             self.state.select_drawing(Some(d.id));
         }
         window.focus(&self.focus, cx);
@@ -776,7 +785,7 @@ impl Workbook {
     fn chart_dialog_in_book(
         &mut self,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&mut ChartDialog, &zcel_core::Book, zcel_core::SheetId),
+        f: impl FnOnce(&mut ChartDialog, &zcel_core::Book, SheetId),
     ) {
         let sheet = self.state.sheet();
         if let Some(d) = &mut self.charts.dialog {
@@ -800,10 +809,43 @@ impl Workbook {
             return;
         };
         d.end_pick(keep);
-        let id = d.id;
-        self.state.select_drawing(Some(id));
+        let (id, home) = (d.id, d.home);
+        self.apply(cx, |s| {
+            s.switch_sheet(home);
+            s.select_drawing(Some(id));
+        });
         window.focus(&self.charts.focus, cx);
-        cx.notify();
+    }
+
+    /// A press on another sheet's tab while a range is being picked: the
+    /// sheet is shown for its cells to be picked. The field stays as it is
+    /// until one is.
+    pub(super) fn chart_pick_sheet(
+        &mut self,
+        sheet: SheetId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.charts.focus, cx);
+        self.apply(cx, |s| s.switch_sheet(sheet));
+    }
+
+    /// A press on a row's or column's header while a range is being
+    /// picked, or a drag from one (`extend`): the field reads whole rows
+    /// or columns.
+    pub(super) fn chart_pick_line(
+        &mut self,
+        line: Line,
+        extend: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.charts.focus, cx);
+        match line {
+            Line::Column(col) => self.state.select_columns(col, extend),
+            Line::Row(row) => self.state.select_rows(row, extend),
+        }
+        self.chart_pick_from_selection(cx);
     }
 
     /// A press on a cell while a range is being picked: the selection
@@ -1137,6 +1179,7 @@ impl Workbook {
                 if scatter { "Y axis" } else { "Value axis" },
             ),
             (AxisPart::SecondaryValue, "Secondary value axis"),
+            (AxisPart::SecondaryCategory, "Secondary category axis"),
         ] {
             if !d.shows(Field::Axis(axis, AxisField::Title)) {
                 continue;
@@ -1511,6 +1554,76 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_range_is_picked_on_another_sheet_and_as_whole_lines(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let mut book = book();
+        let home = book.first_sheet();
+        let other = book.add_sheet(Some("My Data"), None).unwrap();
+        for (row, text) in ["Rent", "3", "8"].iter().enumerate() {
+            let at = CellRef::new(row as u32, 1);
+            book.set_input(other, at, text).unwrap();
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| s.insert_chart(ChartType::Column).unwrap());
+        });
+        vcx.dispatch_action(EditChart);
+        vcx.run_until_parked();
+        let press = gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        };
+        let field = |wb: &Workbook, n: usize| {
+            let d = wb.charts.dialog.as_ref().unwrap();
+            let current = d.current == n;
+            let text = if current {
+                d.buffer.text()
+            } else {
+                &d.fields[n].1
+            };
+            text.to_owned()
+        };
+        vcx.update(|window, cx| {
+            wb.update(cx, |wb, cx| {
+                let d = wb.charts.dialog.as_ref().unwrap();
+                let (values, name) = (
+                    at(d, Field::Series(0, SeriesPart::Values)),
+                    at(d, Field::Series(0, SeriesPart::Name)),
+                );
+                wb.begin_chart_pick(values, window, cx);
+                wb.chart_pick_sheet(other, window, cx);
+                assert_eq!(wb.state.sheet(), other);
+                assert_eq!(field(wb, values), "=Sheet1!$B$2:$C$2", "until picked");
+                wb.header_mouse_down(Line::Column(1), &press, window, cx);
+                wb.end_chart_pick(true, window, cx);
+                assert_eq!(field(wb, values), "='My Data'!$B:$B");
+                assert_eq!(wb.state.sheet(), home);
+                assert!(wb.state.selected_chart().is_some());
+                // Rows, and left as it was with Esc from the other sheet.
+                wb.begin_chart_pick(values, window, cx);
+                wb.header_mouse_down(Line::Row(1), &press, window, cx);
+                assert_eq!(field(wb, values), "=Sheet1!$2:$2");
+                wb.end_chart_pick(false, window, cx);
+                wb.begin_chart_pick(name, window, cx);
+                wb.chart_pick_sheet(other, window, cx);
+                wb.cell_mouse_down(CellRef::new(0, 1), &press, window, cx);
+                wb.end_chart_pick(true, window, cx);
+                assert_eq!(field(wb, name), "='My Data'!$B$1");
+                wb.confirm_chart_dialog(window, cx);
+                let (_, chart) = wb.state.selected_chart().unwrap();
+                let data = wb.state.book.chart_data(home, &chart);
+                assert_eq!(data.plots[0][0].name, "Rent");
+                assert_eq!(data.plots[0][0].values, [None, Some(3.), Some(8.)]);
+            });
+        });
+    }
+
+    #[gpui::test]
     fn the_keys_scroll_the_body_to_the_control_they_reach(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book(), None, None, cx));
@@ -1600,7 +1713,7 @@ mod tests {
         let book = book();
         let sheet = book.first_sheet();
         let chart = chart(&book);
-        let mut d = ChartDialog::new(DrawingId(1), chart.clone());
+        let mut d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart.clone());
         let series: Vec<&str> = d
             .fields
             .iter()
@@ -1637,7 +1750,7 @@ mod tests {
 
         // As bubbles, a series has sizes; without them all are alike. A
         // kind the chart has not the series for is refused.
-        let mut bubbles = ChartDialog::new(DrawingId(1), chart.clone());
+        let mut bubbles = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart.clone());
         bubbles.set_type(ChartType::Bubble);
         let sizes = Field::Series(0, SeriesPart::Sizes);
         type_in(&mut bubbles, sizes, "=Sheet1!$B$2:$B$3");
@@ -1660,7 +1773,7 @@ mod tests {
         let sheet = book.first_sheet();
         let mut chart = chart(&book);
         chart.plots[0].series[0].extras.trendlines = 1;
-        let mut d = ChartDialog::new(DrawingId(1), chart.clone());
+        let mut d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart.clone());
         assert_eq!(d.warning(), None);
         d.set_type(ChartType::Pie);
         assert!(d.warning().unwrap().contains("trendlines"));
@@ -1678,7 +1791,7 @@ mod tests {
     fn series_are_added_removed_and_coloured_through_a_change_of_kind() {
         let book = book();
         let sheet = book.first_sheet();
-        let mut d = ChartDialog::new(DrawingId(1), chart(&book));
+        let mut d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart(&book));
         d.add_series();
         // Typing goes to the new series' values; its categories are the
         // chart's.
@@ -1728,7 +1841,7 @@ mod tests {
     fn axes_are_typed_into_where_the_kind_has_them() {
         let book = book();
         let sheet = book.first_sheet();
-        let mut d = ChartDialog::new(DrawingId(1), chart(&book));
+        let mut d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart(&book));
         let field = |a, f| Field::Axis(a, f);
         assert!(d.shows(field(AxisPart::Value, AxisField::Min)));
         assert!(!d.shows(field(AxisPart::Category, AxisField::Min)));
@@ -1769,7 +1882,7 @@ mod tests {
     fn a_range_picked_on_the_grid_goes_into_the_field() {
         let book = book();
         let sheet = book.first_sheet();
-        let mut d = ChartDialog::new(DrawingId(1), chart(&book));
+        let mut d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart(&book));
         let values = at(&d, Field::Series(0, SeriesPart::Values));
         d.begin_pick(values);
         assert!(d.picking());
@@ -1822,7 +1935,7 @@ mod tests {
         let chart = zcel_io::chart_in_its_style(&chart(&book), &book, sheet);
         assert_eq!(chart.style, Some(201));
         assert_eq!(chart.styles().len(), 14, "Excel's gallery");
-        let mut d = ChartDialog::new(DrawingId(1), chart.clone());
+        let mut d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart.clone());
         // Style 2 (202) puts the legend on top, labels the columns and
         // takes the value axis away.
         d.set_palette(12);
@@ -1854,7 +1967,7 @@ mod tests {
         let book = book();
         let sheet = book.first_sheet();
         let mut chart = chart(&book);
-        let d = ChartDialog::new(DrawingId(1), chart.clone());
+        let d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart.clone());
         let secondary = |f| Field::Axis(AxisPart::SecondaryValue, f);
         assert!(!d.shows(secondary(AxisField::Max)), "no plot on it");
         chart.plots.push(Plot {
@@ -1868,7 +1981,7 @@ mod tests {
             secondary: true,
             lines: Default::default(),
         });
-        let mut d = ChartDialog::new(DrawingId(1), chart);
+        let mut d = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), chart);
         assert!(d.shows(secondary(AxisField::Max)));
         type_in(&mut d, secondary(AxisField::Max), "8");
         type_in(&mut d, secondary(AxisField::Title), "Costs");
@@ -1902,7 +2015,7 @@ mod tests {
         let back = d.result(&book, sheet).unwrap();
         assert!(back.plots[0].series[0].point_fills.is_empty());
         // Untouched, a title read from a cell stays as it was.
-        let mut again = ChartDialog::new(DrawingId(1), edited.clone());
+        let mut again = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), edited.clone());
         assert_eq!(again.result(&book, sheet).unwrap(), edited);
     }
 }

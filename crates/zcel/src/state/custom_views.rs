@@ -2,7 +2,9 @@
 //! step to undo (`zcel_core`'s `book/custom_views.rs` has what a view
 //! records).
 
-use zcel_core::{SheetId, ViewsSnapshot};
+use std::rc::Rc;
+
+use zcel_core::{Book, CellRef, SheetId, ViewsSnapshot};
 
 use super::{Change, GridState, View};
 
@@ -94,15 +96,20 @@ impl GridState {
             .book
             .sheet_ids()
             .into_iter()
-            .map(|s| (s, self.stored_view(s)))
+            .map(|s| (s, View::stored(&self.book, s)))
             .collect();
         self.zooms.clear();
         self.sheet = front.unwrap_or_else(|| self.book.first_visible_sheet());
-        let start = self.stored_view(self.sheet);
+        let start = View::stored(&self.book, self.sheet);
         self.views.remove(&self.sheet);
+        self.drop_areas();
         self.active = start.active;
         self.anchor = start.anchor;
         self.extent = start.extent;
+        if let Some(areas) = &start.areas {
+            self.keep_areas(areas.as_ref().clone());
+        }
+        self.tab_origin = None;
         self.origin = start.origin;
         self.drawing = None;
         self.split = None;
@@ -116,16 +123,41 @@ impl GridState {
         self.set_full_view(height, width);
         self.origin = self.clamp_origin(self.origin);
     }
+}
 
-    /// Where the book says `sheet` was left.
-    fn stored_view(&self, sheet: SheetId) -> View {
-        let view = self.book.sheet_view(sheet).unwrap_or_default();
-        View {
+impl View {
+    /// `sheet` from its first cell.
+    pub(super) fn at_top(sheet: SheetId) -> Self {
+        let a1 = CellRef::new(0, 0);
+        Self {
+            sheet,
+            active: a1,
+            anchor: a1,
+            extent: a1,
+            areas: None,
+            origin: a1,
+            split: None,
+            pane: zcel_core::PaneId::BottomRight,
+        }
+    }
+
+    /// Where `book` says `sheet` was left, but for a split.
+    pub(super) fn stored(book: &Book, sheet: SheetId) -> Self {
+        let view = book.sheet_view(sheet).unwrap_or_default();
+        // The other areas selected, and where the view's own stands among
+        // them.
+        let mut others = book.selection_areas(sheet).to_vec();
+        let slot = others.iter().position(|a| *a == view.selection);
+        let areas = slot.map(|slot| {
+            others.remove(slot);
+            Rc::new((others, slot))
+        });
+        Self {
             sheet,
             active: view.active,
             anchor: view.selection.start,
             extent: view.selection.end,
-            areas: None,
+            areas,
             origin: view.top_left,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
@@ -135,7 +167,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::{Book, CellRef};
+    use zcel_core::CellRange;
 
     use super::*;
 
@@ -176,6 +208,34 @@ mod tests {
         assert!(s.book.custom_views().is_empty());
         s.undo();
         assert!(s.book.sheet_custom_view(one, &id).is_some());
+    }
+
+    #[test]
+    fn a_view_has_every_area_selected() {
+        let mut s = GridState::new(Book::new());
+        s.select(at("C5"), false);
+        s.select(at("D6"), true);
+        s.add_area(at("F8"));
+        let areas: Vec<String> = s.areas().iter().map(CellRange::to_string).collect();
+        assert_eq!(areas, ["C5:D6", "F8"]);
+        s.add_custom_view("two areas", true, true, Vec::new());
+        let id = s.book.custom_views()[0].id.clone();
+        let shown = |s: &GridState| -> Vec<String> {
+            let areas = s.areas();
+            areas.iter().map(CellRange::to_string).collect()
+        };
+        s.select(at("A1"), false);
+        s.add_custom_view("one cell", true, true, Vec::new());
+        let one = s.book.custom_views()[0].id.clone();
+        s.show_custom_view(&id);
+        assert_eq!(shown(&s), areas);
+        assert_eq!(s.active(), at("F8"));
+        s.show_custom_view(&one);
+        assert_eq!(shown(&s), ["A1"], "none of them are left");
+        s.undo();
+        assert_eq!(shown(&s), areas);
+        s.undo();
+        assert_eq!(shown(&s), ["A1"]);
     }
 
     #[test]

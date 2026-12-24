@@ -8,8 +8,8 @@ use quick_xml::events::Event;
 
 use zcel_core::chart::{
     AxisOptions, Chart, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos,
-    LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TrendKind,
-    Trendline, UpDownBars,
+    LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TickMark,
+    TrendKind, Trendline, UpDownBars,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -159,6 +159,11 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
                     .and_then(|v| v.parse::<f32>().ok())
                     .unwrap_or(150.)
                     / 100.,
+                overlap: node
+                    .val("overlap")
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(0.)
+                    / 100.,
             },
             "lineChart" | "line3DChart" => PlotKind::Line {
                 grouping,
@@ -255,6 +260,13 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             .and_then(|n| n.attr("val")?.parse().ok()),
         major_unit: node.val("majorUnit").and_then(|v| v.parse().ok()),
         gridlines: node.child("majorGridlines").is_some(),
+        minor_gridlines: node.child("minorGridlines").is_some(),
+        ticks: node.val("majorTickMark").map(|m| match m {
+            "in" => TickMark::Inside,
+            "out" => TickMark::Outside,
+            "none" => TickMark::None,
+            _ => TickMark::Cross,
+        }),
         format: node
             .child("numFmt")
             .filter(|f| !matches!(f.attr("sourceLinked"), Some("1" | "true")))
@@ -275,40 +287,65 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     };
     let value_axes: Vec<&Node> = area.all("valAx").filter(primary_axis).collect();
     // The secondary value axis: one the primary plot does not name, and
-    // not along the bottom or top when a scatter plot has two.
-    let secondary_value_axis = area
-        .all("valAx")
-        .filter(|n| !primary.is_empty() && !primary_axis(n))
-        .find(|n| !matches!(n.val("axPos"), Some("b" | "t")))
-        .map(axis);
+    // not along the bottom or top when a scatter plot has two, where the
+    // other stands for its categories.
+    let scatter = plots.first().is_some_and(|p| p.kind.has_x_values());
+    let along = |n: &&Node| scatter && matches!(n.val("axPos"), Some("b" | "t"));
+    let secondary = |n: &&Node| !primary.is_empty() && !primary_axis(n);
+    let secondary_value_axis = area.all("valAx").filter(secondary).find(|n| !along(n));
+    let secondary_category_axis =
+        area.children
+            .iter()
+            .filter(secondary)
+            .find(|n| match n.name.as_str() {
+                "catAx" | "dateAx" => true,
+                "valAx" => along(n),
+                _ => false,
+            });
     let category = area
         .children
         .iter()
         .filter(primary_axis)
         .find(|n| matches!(n.name.as_str(), "catAx" | "dateAx" | "serAx"));
-    let scatter = plots.first().is_some_and(|p| p.kind.has_x_values());
     let (category_axis, value_axis) = if scatter {
         let bottom = |n: &&&Node| matches!(n.val("axPos"), Some("b" | "t"));
         (
-            value_axes.iter().find(bottom).map(|n| axis(n)),
-            value_axes.iter().find(|n| !bottom(n)).map(|n| axis(n)),
+            value_axes.iter().find(bottom).copied(),
+            value_axes.iter().find(|n| !bottom(n)).copied(),
         )
     } else {
-        (category.map(axis), value_axes.first().map(|n| axis(n)))
+        (category, value_axes.first().copied())
     };
+    let axis_nodes = [
+        category_axis,
+        value_axis,
+        secondary_value_axis,
+        secondary_category_axis,
+    ];
+    let [
+        category_axis,
+        value_axis,
+        secondary_value_axis,
+        secondary_category_axis,
+    ] = axis_nodes.map(|n| n.map(axis));
     let title = chart.child("title").map(title_of);
+    let title_overlay = chart
+        .child("title")
+        .is_some_and(|t| t.flag("overlay") == Some(true));
     let mut chart = Chart {
         title: title.and_then(|t| {
             let says = t.formula.is_some() || !t.cached.is_empty();
             // One that says nothing shows the only series' name, or
             // Excel's words where there are several.
-            let several = plots.iter().map(|p| p.series.len()).sum::<usize>() > 1;
+            let mut series = plots.iter().flat_map(|p| &p.series);
+            let several = series.next().is_none_or(|s| s.name.is_none()) || series.next().is_some();
             match says {
                 true => Some(t),
                 false => several.then(|| Source::text("Chart Title")),
             }
         }),
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
+        title_overlay,
         plots,
         legend: chart.child("legend").map(|l| match l.val("legendPos") {
             Some("l") => LegendPos::Left,
@@ -319,6 +356,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         category_axis: category_axis.unwrap_or_default(),
         value_axis: value_axis.unwrap_or_default(),
         secondary_value_axis: secondary_value_axis.unwrap_or_default(),
+        secondary_category_axis: secondary_category_axis.unwrap_or_else(AxisOptions::hidden),
         accents,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         style: None,
@@ -327,7 +365,10 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         data_table: chart.at(&["plotArea", "dTable"]).map(|table| DataTable {
             keys: table.flag("showKeys").unwrap_or(true),
         }),
+        painted: Default::default(),
     };
+    let look = crate::chart_look::read(space, &chart, axis_nodes);
+    chart.painted = zcel_core::chart::look::Painted::new(look);
     // The formulas nothing above took: they are kept to follow the cells.
     let taken: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();
     fn formulas(node: &Node, out: &mut Vec<(u32, String)>) {
@@ -515,33 +556,7 @@ fn data(node: &Node) -> Option<Source> {
 /// The colour a fill names: an RGB value, or one of the theme's accents,
 /// with the lightening and darkening the file asks of it.
 fn color(fill: &Node, accents: &[u32; 6]) -> Option<u32> {
-    let (node, base) = if let Some(rgb) = fill.child("srgbClr") {
-        (rgb, u32::from_str_radix(rgb.attr("val")?, 16).ok()?)
-    } else {
-        let scheme = fill.child("schemeClr")?;
-        let base = match scheme.attr("val")? {
-            "accent1" => accents[0],
-            "accent2" => accents[1],
-            "accent3" => accents[2],
-            "accent4" => accents[3],
-            "accent5" => accents[4],
-            "accent6" => accents[5],
-            "tx1" | "dk1" => 0x000000,
-            "bg1" | "lt1" => 0xFFFFFF,
-            "tx2" | "dk2" => 0x44546A,
-            "bg2" | "lt2" => 0xE7E6E6,
-            _ => return None,
-        };
-        (scheme, base)
-    };
-    let share = |name: &str| node.val(name).and_then(|v| v.parse::<u32>().ok());
-    Some(zcel_core::chart::palette::changed(
-        base,
-        share("lumMod"),
-        share("lumOff"),
-        share("shade"),
-        share("tint"),
-    ))
+    crate::chart_look::shade(fill, accents).map(|s| s.rgb)
 }
 
 /// What a `dLbls` shows; `None` when it is deleted.
@@ -607,6 +622,7 @@ fn plot_lines(node: &Node, accents: &[u32; 6]) -> PlotLines {
             up: fill(bars, "upBars"),
             down: fill(bars, "downBars"),
         }),
+        series: node.child("serLines").is_some(),
     }
 }
 
@@ -802,7 +818,8 @@ mod tests {
             PlotKind::Bar {
                 horizontal: false,
                 grouping: Grouping::Stacked,
-                gap: 0.8
+                gap: 0.8,
+                overlap: 0.,
             }
         );
         let series = &chart.plots[0].series[0];
@@ -810,7 +827,7 @@ mod tests {
         let slots: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();
         assert_eq!(slots, [0, 1, 2]);
         assert_eq!(series.fill, Some(0xFF0000));
-        assert_eq!(series.line, Some(0x773F19), "accent 2 at half its light");
+        assert_eq!(series.line, Some(0x843C0B), "accent 2 at half its light");
         assert_eq!(series.line_width, Some(1.5));
         assert_eq!(series.point_fills, [(1, 0x00FF00)]);
         let name = series.name.as_ref().unwrap();
@@ -863,7 +880,8 @@ mod tests {
             PlotKind::Bar {
                 horizontal: true,
                 grouping: Grouping::PercentStacked,
-                gap: 1.5
+                gap: 1.5,
+                overlap: 0.,
             }
         );
         assert_eq!(

@@ -1562,7 +1562,7 @@ KeyTip A.
 | 24 |  | Consolidate... | button | large | A, N | `consolidate::ConsolidateDialog` | yes | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
-| 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager missing as an item; Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
+| 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager (`scenarios::ScenarioManager`), Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
 | 28 |  | Forecast Sheet | button | large | A, F C | missing | disabled | `data_trending` 32/16 |
 | 29 | Outline | Group... | split | large | A, G | `outline::GroupLines`; menu: Group (`GroupLines`), Auto Outline (`AutoOutline`) | yes | `group` 24→32/20→16 |
 | 30 |  | Ungroup... | split | large | A, U | `outline::UngroupLines`; menu: Ungroup (`UngroupLines`), Clear Outline (`ClearOutline`) | yes | `group_dismiss` 20→32/20→16 |
@@ -1714,8 +1714,8 @@ KeyTip J C. Shown while the selection is a chart.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `chart_design::PickChartElement` for each element; Data Labels, Error Bars, Trendline, the minor gridlines and Centered Overlay missing | yes | compose: data_bar_vertical + add |
-| 2 |  | Quick Layout | dropdown | large | J C, L | missing | disabled | draw our own |
+| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `chart_design::PickChartElement` for each element; Data Callout missing | yes | compose: data_bar_vertical + add |
+| 2 |  | Quick Layout | dropdown | large | J C, L | `chart_design::QuickLayout` for each layout of the kind | yes | draw our own |
 | 3 | Chart Styles | Change Colors | dropdown | large | J C, H | `charts::EditChart` (its palette is Excel's Change Colors) | yes | `color` 32/16 |
 | 4 |  | Quick Styles | gallery | inline | J C, S | missing | disabled | none (gallery of previews) |
 | 5 | Data | Switch Row/Column | button | large | J C, W | `chart_design::SwitchRowColumn` | yes | `arrow_swap` 28→32/16 |

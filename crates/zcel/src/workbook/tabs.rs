@@ -435,6 +435,10 @@ impl Workbook {
                 .apply(el)
         } else {
             let switch: Press = Rc::new(move |this, window, cx| {
+                if this.charts.picking() {
+                    this.chart_pick_sheet(sheet, window, cx);
+                    return;
+                }
                 window.focus(&this.focus, cx);
                 this.update(cx, |s| s.switch_sheet(sheet));
             });
@@ -543,6 +547,10 @@ impl Workbook {
                     // A dialog that asks for cells may want this sheet's.
                     if this.data_takes_cells() {
                         this.point_data_sheet(sheet, window, cx);
+                        return;
+                    }
+                    if this.charts.picking() {
+                        this.chart_pick_sheet(sheet, window, cx);
                         return;
                     }
                     window.focus(&this.focus, cx);

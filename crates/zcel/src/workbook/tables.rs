@@ -229,31 +229,45 @@ fn preview(state: &GridState, name: &str) -> Vec<Vec<(Option<zcel_core::Color>, 
     let Some(style) = state.book.table_style(name) else {
         return Vec::new();
     };
-    let columns = (0..SWATCH_COLS)
+    preview_of(state, &style, (SWATCH_ROWS, SWATCH_COLS), false)
+}
+
+/// The look `style` gives a table of `size` rows and columns, cell by
+/// cell: its fill and whether a line is under or over it. With `whole`
+/// the table has a total row, both special columns and both kinds of
+/// stripe, so that every element of the style shows.
+pub(super) fn preview_of(
+    state: &GridState,
+    style: &zcel_core::TableStyleDef,
+    (rows, cols): (u32, u32),
+    whole: bool,
+) -> Vec<Vec<(Option<zcel_core::Color>, bool)>> {
+    let name = &style.name;
+    let columns = (0..cols)
         .map(|i| TableColumn {
             name: format!("C{i}"),
             ..TableColumn::default()
         })
         .collect();
-    let range = CellRange::new(
-        CellRef::new(0, 0),
-        CellRef::new(SWATCH_ROWS - 1, SWATCH_COLS - 1),
-    );
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(rows - 1, cols - 1));
     let mut table = Table::new(state.sheet(), "Preview", range, columns);
+    if whole {
+        table.totals_rows = 1;
+    }
     table.style = Some(TableStyleInfo {
         name: name.to_owned(),
-        first_column: false,
-        last_column: false,
+        first_column: whole,
+        last_column: whole,
         row_stripes: true,
-        column_stripes: false,
+        column_stripes: whole,
     });
-    (0..SWATCH_ROWS)
+    (0..rows)
         .map(|row| {
-            (0..SWATCH_COLS)
+            (0..cols)
                 .map(|col| {
                     let look = zcel_core::table_cell_look(
                         &table,
-                        &style,
+                        style,
                         CellRef::new(row, col),
                         row.saturating_sub(1),
                     );
@@ -276,7 +290,11 @@ fn short_name(name: &str) -> String {
 }
 
 impl Workbook {
-    fn report_table(&mut self, result: Result<(), &'static str>, cx: &mut Context<Self>) {
+    pub(super) fn report_table(
+        &mut self,
+        result: Result<(), &'static str>,
+        cx: &mut Context<Self>,
+    ) {
         if let Err(e) = result {
             self.notice = Some(Notice::error(e));
         }
@@ -374,7 +392,7 @@ impl Workbook {
         cx.notify();
     }
 
-    fn close_table_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_table_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tables.dialog = None;
         self.tables.gallery = None;
         window.focus(&self.focus, cx);
@@ -696,6 +714,8 @@ impl Workbook {
             .table_looks()
             .custom
             .iter()
+            // One for PivotTables alone is in their gallery.
+            .filter(|s| s.for_tables)
             .map(|s| s.name.clone())
             .collect();
         let mut groups: Vec<(&'static str, Vec<String>)> = vec![
@@ -773,6 +793,7 @@ impl Workbook {
                             };
                             let chosen = name.to_lowercase() == current;
                             let hover_name = name.clone();
+                            let menu_name = name.clone();
                             widgets::gallery_cell(
                                 label,
                                 chosen,
@@ -786,6 +807,16 @@ impl Workbook {
                                     this.report_table(result, cx);
                                 },
                             )
+                            .when(!menu_name.is_empty(), |cell| {
+                                cell.on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        let name = menu_name.clone();
+                                        this.open_table_style_menu(name, false, event.position, cx);
+                                    }),
+                                )
+                            })
                             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                                 if this.tables.gallery.as_ref() != Some(&Some(hover_name.clone())) {
                                     this.tables.gallery = Some(Some(hover_name.clone()));
@@ -821,16 +852,44 @@ impl Workbook {
                                 .text_color(colors::fg3())
                                 .child(SharedString::from(shown)),
                         )
-                        .child(dialog::default_button(
-                            "Close",
-                            cx,
-                            Self::close_table_popups,
-                        )),
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(dialog::button(
+                                    "&New Table Style\u{2026}",
+                                    cx,
+                                    Self::new_table_style,
+                                ))
+                                .child(dialog::default_button(
+                                    "Close",
+                                    cx,
+                                    Self::close_table_popups,
+                                )),
+                        ),
                 )
+                .on_action(cx.listener(|this, _: &super::ContextMenu, window, cx| {
+                    this.table_style_menu_by_keys(window, cx);
+                }))
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                     this.close_table_popups(window, cx);
                 })),
         )
+    }
+
+    /// Shift+F10 in the gallery: the menu of the style the keyboard is
+    /// on, which its cell is named after.
+    fn table_style_menu_by_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((gpui::ElementId::NamedChild(_, label), _)) = self.dialog_keys.held() else {
+            return;
+        };
+        let names = self.state.book.table_style_names();
+        if let Some(name) = names.into_iter().find(|n| short_name(n) == label.as_ref()) {
+            let middle = window.viewport_size().width / 2.;
+            let place = gpui::point(middle, px(self.bar_height() + 60.));
+            self.open_table_style_menu(name, false, place, cx);
+            self.show_menu_cues();
+        }
     }
 }
 

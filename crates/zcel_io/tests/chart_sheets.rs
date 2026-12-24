@@ -169,3 +169,81 @@ fn a_chart_sheet_made_or_copied_is_written_as_excel_writes_one() {
         .collect();
     assert_eq!(left.len(), 2, "{left:?}");
 }
+
+/// A chart sheet has the custom views the workbook has and no others,
+/// which Excel would find the file at fault for.
+#[test]
+fn a_chart_sheets_custom_views_are_the_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("views.xlsx");
+    std::fs::copy(excels(), &out).unwrap();
+    let mut book = zcel_io::load(&out).unwrap().book;
+    let front = book.first_sheet();
+    book.add_custom_view("Kept", true, true, Vec::new());
+    book.add_custom_view("Deleted", true, true, Vec::new());
+    zcel_io::save(&book, front, &out).unwrap();
+    let ids: Vec<String> = book.custom_views().iter().map(|v| v.id.clone()).collect();
+    let part = |out: &Path| text(out, "xl/chartsheets/sheet1.xml");
+    let xml = part(&out);
+    assert!(ids.iter().all(|id| xml.contains(id.as_str())), "{xml}");
+    let view = xml.split("<customSheetView ").nth(1).unwrap();
+    assert!(view.contains(r#"zoomToFit="1""#) && !view.contains("<selection"));
+
+    let mut book = zcel_io::load(&out).unwrap().book;
+    let chart = book.sheet_ids()[0];
+    assert!(book.is_chart_sheet(chart));
+    let mut page = book.page_setup(chart).clone();
+    page.orientation = Orientation::Portrait;
+    book.set_page_setup(chart, page);
+    assert!(book.show_custom_view(&ids[1]));
+    assert_eq!(book.page_setup(chart).orientation, Orientation::Landscape);
+    // The view the file had is written word for word.
+    book.delete_custom_view(&ids[0]);
+    zcel_io::save(&book, front, &out).unwrap();
+    let after = part(&out);
+    assert!(after.contains(ids[1].as_str()) && !after.contains(ids[0].as_str()));
+    let kept = xml.split("<customSheetView ").nth(2).unwrap();
+    assert!(after.contains(kept.split("</customSheetViews>").next().unwrap()));
+    book.delete_custom_view(&ids[1]);
+    zcel_io::save(&book, front, &out).unwrap();
+    assert!(!part(&out).contains("customSheetView"));
+}
+
+/// Excel leaves the orientation out of a chart sheet's view as out of the
+/// sheet itself, and means landscape.
+#[test]
+fn a_chart_sheets_view_prints_landscape_unless_it_says_otherwise() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("views.xlsx");
+    std::fs::copy(excels(), &out).unwrap();
+    let mut book = zcel_io::load(&out).unwrap().book;
+    let front = book.first_sheet();
+    book.add_custom_view("v", true, true, Vec::new());
+    zcel_io::save(&book, front, &out).unwrap();
+    // The view as Excel writes one.
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let bare = dir.path().join("bare.xlsx");
+    let mut made = zip::ZipWriter::new(std::fs::File::create(&bare).unwrap());
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if name.starts_with("xl/chartsheets/sheet") {
+            let xml = String::from_utf8(bytes).unwrap();
+            bytes = xml
+                .replace(r#" orientation="landscape""#, "")
+                .replace(r#" orientation="portrait""#, "")
+                .into_bytes();
+        }
+        made.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut made, &bytes).unwrap();
+    }
+    made.finish().unwrap();
+    let book = zcel_io::load(&bare).unwrap().book;
+    let view = &book.custom_views()[0];
+    let shown = book.sheet_custom_view(book.sheet_ids()[0], &view.id);
+    let print = shown.unwrap().print.as_ref().unwrap();
+    assert_eq!(print.orientation, Orientation::Landscape);
+}

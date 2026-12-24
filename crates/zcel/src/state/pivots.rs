@@ -388,6 +388,7 @@ impl GridState {
             }
         };
         let mut pivot = PivotTable::new(self.book.fresh_pivot_name(), sheet, at);
+        pivot.style.name = Some(self.book.default_pivot_style().to_owned());
         pivot.source = source;
         pivot.fields = fields;
         arrange(&mut pivot);

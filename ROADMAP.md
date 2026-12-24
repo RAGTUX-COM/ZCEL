@@ -5386,35 +5386,33 @@ need has its API in `zcel_core`, tested without a window.
   are the oracle to reach it by. Done when forecasts, intervals,
   seasonality and statistics for a corpus of series match Excel's to
   nine digits.
-  Not done 2026-12-14; studied, and nothing shipped, because a forecast
-  that differs from Excel's is worse than `#NAME?`. What Excel was found
-  to do (cases in `tools/oracle/windows/function-cases/forecast-ets.txt`):
-  the seasonality argument 1 means detect and 0 none. Without
-  seasonality the level starts at the first value and the trend at the
-  least-squares slope of the values over their positions (for seven
-  points or more; a shorter series starts from another slope, which for
-  six points is that of the series with a seventh point put on the line
-  from the first value, and for four and five was not worked out). From
-  the second point, with e = y - (level + trend): level becomes level +
-  trend + alpha e, trend becomes trend + beta e. The forecast h steps
-  on is level + h trend; a target inside the history lies on that same
-  line run backwards, one between two steps is interpolated, one before
-  the first date is `#NUM!`. RMSE is the root of the squared errors over
-  the count of points (the first, with no error, counted), MAE the same
-  of the absolute errors, MASE that over the mean absolute step of the
-  values. With these, forecasts and both errors agree to all digits for
-  the short series tried once Excel's alpha and beta are given. Left:
-  how Excel chooses alpha, beta and gamma. They are not a minimum over a
-  fine grid: the values it reports are few (0.002, 0.1, 0.126, 0.25,
-  0.251, 0.5, 0.501, 0.751, 0.9, 0.998 for alpha; 0.001 and 0.099 for
-  beta; 0.001, 0.099, 0.125 for gamma, and 2.2E-16 without
-  seasonality), which looks like a few halvings between bounds from
-  fixed starts, and the search has to be reproduced step for step for
-  any digit to agree. Also left: the seasonal recursion and its start,
-  the detection of the season, the interval, SMAPE, the errors Excel
-  reported for a twenty-point series under detection (they did not
-  agree with the above though the trend did), and the handling of
-  dates, repeats and gaps.
+  Done 2026-12-23 but for two things, so the item stays open. The four
+  functions are in `formula/eval/ets.rs`, whose comments say how Excel
+  was found to work: a fixed list of 25 parameter pairs (39 triples with
+  a season) judged on one-step errors and on a forecast of the points
+  held back, the start of the level, trend and season, the trend given
+  up when it wanders, the interval, the eight statistics, missing points,
+  repeated dates and steps counted by the calendar. With a season given
+  or none they agree with Excel to nine digits on
+  `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
+  formulas). Left, and `#N/A` until then because a forecast that differs
+  from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
+  answers and the test that zcel never gives another:
+  - **The season Excel finds**, where it is not clear. It works like
+    the published AUTOPERIOD: the residual of the least-squares line,
+    its ends faded over a tenth of the length by a cosine, gives a
+    periodogram; frequencies above its mean are hints; a hint of period
+    p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
+    from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
+    fitted there rise and fall against the trend of the lags around and
+    the peak is above 0.45. When none is kept, the strongest frequency
+    counts if it is more than 2-3/n times the second. Not known: which of
+    several hints is kept, which lags the trend is taken over, and a
+    second way back for periods of six or more. A rule with these guesses
+    agreed on nine series in ten.
+  - **Timelines without a constant step.** Excel takes the commonest
+    step, or the shortest when none is that of more than half, and puts
+    dates on it; how was not worked out.
 - **S** ~~Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as
@@ -6185,7 +6183,7 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
   criteria.~~ Done 2026-12-23: `zcel_core/src/book/advanced_filter.rs`
-  plans the edits, held by 77 cases run in Excel
+  plans the edits, held by 91 cases run in Excel
   (`tests/fixtures/advanced-filter.txt`), and `book/batch.rs` makes them
   as one step. The dialog is `workbook/advanced_filter.rs`, with its
   ranges pointed at on the grid; Clear and Reapply (Ctrl+Alt+L) are in
@@ -6193,8 +6191,14 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `Criteria` and `Extract` are the sheet's names in zcel and
   `_xlnm.Criteria` and `_xlnm.Extract` in files
   (`zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. The database functions (DSUM and the others) still
-  ignore computed criteria.
+  read from Excel. The database functions (DSUM and the others) read
+  their criteria with the same code since 2026-12-23
+  (`formula/eval/list_criteria.rs`), held by 638 formulas run in Excel
+  (`function-cases/database.txt`): computed criteria are evaluated for
+  each record, bare text that reads as a number is that number, an error
+  picks out the cells with that error, and a field must be a heading as it
+  is written. In a computed criterion a reference whose row moves with the
+  record sees the list's records only, and is `#REF!` past them.
 - **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
@@ -6216,27 +6220,37 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
   same, and where zcel cannot it fills nothing rather than guessing.
-- **M** Scenario Manager: scenarios read and written (`scenarios` is
+- **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
   Done when Excel's scenarios round-trip, showing one sets Excel's
-  values, and the summary sheet has Excel's cells.
+  values, and the summary sheet has Excel's cells.~~ Done 2026-12-23
+  but for the PivotTable report: `zcel_core/src/book/scenarios.rs`
+  keeps them with the sheet and plans showing one; the shown cells and
+  the summary sheet (values, number formats, fills and lines) are held
+  to Excel's in `tests/fixtures/scenarios.txt`
+  (`tools/oracle/windows/make-scenarios.ps1`). `zcel_io/src/scenarios.rs`
+  reads and writes them, the dialogs are `workbook/scenarios.rs`, and
+  Protect Sheet's "Edit scenarios" is live. The dialogs' texts
+  are from memory, not read from Excel. Left: the Scenario
+  PivotTable report (its choice is greyed), which needs a pivot cache of
+  the type `scenario`; merging from another open workbook; and following
+  a changing cell that is cut or shifted by Insert Cells, as Excel does.
 - **M** ~~Consolidate: Sum and the other ten functions over references
   by position or by top-row and left-column labels, Create Links to
   Source Data (formulas in an outline), the references kept in
   `dataConsolidate`. Needs Group and Outline for the links. Done when
   `Range.Consolidate` with each option gives the same cells.~~ Done
   2026-12-23: `zcel_core/src/book/consolidate.rs` plans the edits, held
-  by 115 cases run in Excel (`tests/fixtures/consolidate.txt`), and
+  by 125 cases run in Excel (`tests/fixtures/consolidate.txt`), and
   `book/batch.rs` makes them as one step. The dialog is
   `workbook/consolidate.rs` over `state/consolidate.rs`, its ranges
   pointed at on the grid. The choices are kept per sheet and written as
   `dataConsolidate` (`zcel_io/src/consolidate.rs`,
   `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. Left: sources in other workbooks (Browse is
-  disabled), and the rows and column put in for links taking the look of
-  those before them, as Excel's do: the cases leave that out, and Excel's
-  giving nothing when an error is a label in two sources.
+  read from Excel. The rows and column put in for links take the look of
+  those before them, and an error is a label of its own each time it is
+  met. Left: sources in other workbooks (Browse is disabled).
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
@@ -6298,6 +6312,8 @@ right to left, zeros and headings) shows as the file has it.
   adding and deleting are each a step to undo. Of a protected sheet the
   hidden rows, columns and filter stay, and of a protected workbook the
   sheets it shows, and zcel says so; that was not compared with Excel.
+  Reviewed 2026-12-23: a view has every area selected, and chart sheets
+  have the views of the workbook, landscape unless they say otherwise.
 - **M** ~~Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
@@ -6311,7 +6327,10 @@ right to left, zeros and headings) shows as the file has it.
   (`Book::look_as`), and New Window starts at A1 and 100% with none of
   the first one's, a step below it, as Excel's does. Decided: hiding the
   last window opens an empty workbook, since zcel has no window without
-  one; a file has the view of the first window. Left: macOS and Linux,
+  one; a file has the view of the first window. Reviewed 2026-12-23:
+  rows and columns inserted, deleted or put back move the frozen panes
+  of every window, and Synchronous Scrolling keeps two windows as far
+  apart as they were, both as Excel does. Left: macOS and Linux,
   where GPUI cannot move or hide a window and the commands are disabled;
   a file with the views of several windows, or a hidden one.
 - **M** ~~Navigation pane: a task pane listing sheets with their tables,
@@ -6323,7 +6342,9 @@ right to left, zeros and headings) shows as the file has it.
   also lists the blocks of cells that are in no table or name. Decided:
   a sheet draws at most 300 things and says how many more there are,
   which the search finds, so that a sheet of thousands of blocks does
-  not slow the window. Left: Excel's menu on a row (Rename, Delete,
+  not slow the window. Reviewed 2026-12-23: a sheet of more than 20,000
+  cells is read behind the pane, not between two frames. Left: Excel's
+  menu on a row (Rename, Delete,
   Hide), names whose range a formula works out (`OFFSET`), which Excel
   lists. What a click, the menu and the search do in Excel's pane could
   not be tried: it is a web page that takes no input from another
@@ -6495,33 +6516,44 @@ and every chart element Excel can add can be added.
   (style 2 for a scatter chart made a combination, which keeps bare
   vertical gridlines). Left: bars, pies and scatter series in a
   combination.
-- **M** Chart elements and layout: Add Chart Element's missing elements
+- **M** ~~Chart elements and layout: Add Chart Element's missing elements
   (data table, drop lines, high-low lines, up/down bars, the rest), Quick
   Layout's layouts, Switch Row/Column, Move Chart (to a chart sheet),
   the Chart Elements box and the Format pane. After F2's panes. Done
-  when each writes what Excel writes. In part 2026-12-23: Add Chart
-  Element is Excel's menu, with the axes, axis titles, title, data table,
-  major gridlines, legend, drop and high-low lines and up/down bars shown,
-  hidden and drawn (`chart/elements.rs`, `chart/decor.rs`); Switch
-  Row/Column (`chart/switch.rs`) and Move Chart, to a chart sheet or a
-  worksheet, are one undo step each (`state/chart_design.rs`,
-  `workbook/chart_design.rs`). `zcel_io/tests/chart_elements.rs` holds
-  that each is written as in Excel's own charts
-  (`make-chart-elements.ps1`), and Excel 365 opens
+  when each writes what Excel writes.~~ Done 2026-12-23 but for the Format
+  pane: Add Chart Element is Excel's menu, every element of it shown,
+  hidden and drawn (`chart/elements.rs`, `chart/decor.rs`); a trendline
+  of several series asks which. Quick Layout has each kind's layouts as
+  Excel's `ApplyLayout` makes them (`chart/layouts.rs`), and the Chart
+  Elements button beside the selected chart ticks its parts on and off;
+  Switch Row/Column (`chart/switch.rs`; a combination keeps its kinds by
+  place, as Excel's does) and Move Chart are one undo step each
+  (`state/chart_design.rs`, `workbook/chart_design.rs`). A stock chart
+  of the wrong number of series is refused, as Excel refuses it, rather
+  than turned. `zcel_io/tests/chart_elements.rs` holds that each element
+  and the layouts of columns, lines and pies are written as in Excel's
+  own charts (`make-chart-elements.ps1`), and Excel 365 opens
   `chart-elements-changed` (`write_files_for_excel`) without repair.
-  Left: Quick Layout, the Chart Elements box, the Format pane; in the
-  menu, data labels, error bars and trendlines (they are in Edit Chart),
-  minor gridlines, the overlaid title, the secondary axes and series
-  lines.
+  Left: the Format pane, data callouts, and in some layouts the label of
+  the last point and a hidden axis line (`docs/limitations.md`).
 - **L** Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
   quartiles, outliers) in `chart::layout`. The layouts can start now.
   Done when each kind of a corpus Excel made is drawn within a few
   pixels of Excel's picture and made charts open in Excel.
-- **M** Style fills and text: gradients, patterns, pictures, shadows,
+- **M** ~~Style fills and text: gradients, patterns, pictures, shadows,
   dark backgrounds and the style's fonts drawn; data labels kept apart
   where they overlap and leader lines drawn. Done when the 0.3-B chart
-  styles' corpus draws within a few pixels of Excel's pictures.
+  styles' corpus draws within a few pixels of Excel's pictures.~~ Done
+  2026-12-23 but for picture fills: a chart keeps how its file or style
+  paints each part (`chart/look.rs`, read by `zcel_io/src/chart_look.rs`),
+  drawn in the marks there were, a gradient as bands and a pattern as
+  lines. The margins, the legend and the steps of the value axes are
+  Excel's, measured on the pictures it exports; the 206 charts of the two
+  corpora were compared with those by eye and
+  `zcel_io/tests/chart_looks.rs` holds some of the measurements. Left:
+  pictures as fills, fills that mix where they overlap, and text turned
+  on its side, which GPUI does not draw.
 - **M** ~~Chart sheets shown, with their tab, the chart filling the
   window, edited as embedded charts are. Done when Excel's chart sheets
   show and round-trip.~~ Done 2026-12-23: a chart sheet is a sheet whose
@@ -6535,7 +6567,9 @@ and every chart element Excel can add can be added.
   (`make-chart-sheets.ps1`) keep every byte when nothing changed and take
   a chart, tab colour or page changed, and that a new one is written as
   Excel writes it; Excel 365 opens `chart-sheets-made` and
-  `chart-sheets-changed` (`write_files_for_excel`) without repair. Left:
+  `chart-sheets-changed` (`write_files_for_excel`) without repair. A
+  dialog that comes up now and then as it opens one is "Please wait for
+  printer connection", Excel asking Windows for the printer. Left:
   a zoom other than to fit, and pictures and shapes on a chart sheet.
 - **M** ~~Radar, bubble, stock and surface (contour and wireframe) drawn
   and made. Done as for the kinds above.~~ Done 2026-12-23: radars
@@ -6558,8 +6592,13 @@ and every chart element Excel can add can be added.
 - **L** 3-D charts drawn: column, bar, line, pie, area and surface with
   rotation, perspective and depth. Done when they draw within a few
   pixels of Excel's pictures.
-- **S** A series' ranges picked on any sheet and as whole rows or
-  columns. Done when the formulas written are Excel's.
+- **S** ~~A series' ranges picked on any sheet and as whole rows or
+  columns. Done when the formulas written are Excel's.~~ Done 2026-12-23:
+  while Edit Chart waits for a range, a tab shows its sheet and a header
+  picks its row or column (`workbook/charts.rs`); the field reads
+  `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
+  chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
+  holds it.
 
 ### 0.4-I. PivotTables and slicers
 
@@ -6610,7 +6649,9 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   setting is written as Excel writes it. The styles were done 2026-12-23
   (`workbook/pivot_styles.rs`, `Book::set_pivot_style`): the 84 built-in
   styles in the Design tab's gallery and a dialog, and the four options,
-  each one undo step that does not refresh the table. 8,880 cells of 148
+  each one undo step that does not refresh the table; the workbook's own
+  styles, New PivotTable Style and a style's menu share 0.4-J's dialog
+  (`workbook/table_styles.rs`). 8,880 cells of 148
   looks have Excel's fill, font colour, weight and rules
   (`tools/oracle/windows/make-pivot-styles.ps1`): stripes run through the
   grand total, and a group's heading is set apart only with Row Headers
@@ -6791,20 +6832,86 @@ Themes galleries apply what Excel's do.
   Decisions: the lists are menus of names with the current one ticked,
   not galleries of pictures; a font is taken for a theme font when its
   name is the theme's heading or body font, files' `scheme` flag not
-  being in the model.
+  being in the model (changed the same day: see the next item).
 - **M** Themes, the rest: the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
   cannot be done without Excel's theme files); Customize Colors and
   Customize Fonts; saving and opening `.thmx`; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
-  to measure; the `scheme` flag on fonts, so that a cell set by hand to
-  the font the theme happens to use stays; the default row height, which
+  to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
+  the font the theme happens to use stays~~; the default row height, which
   Excel changes with the body font (Arial 14.15, Trebuchet MS 14.6) and
   zcel leaves; galleries with colour swatches and font samples.
-- **M** Custom table and PivotTable styles: New Table Style, Modify,
+  Done 2026-12-23, the references: a font remembers the theme font a
+  file named it by (`FontFamily::themed`, `ThemeFont` in
+  `zcel_core/src/style.rs`, as `Color::themed` does for colours), read
+  from and written as the font's `scheme`, the default font's too, and
+  a new theme moves those fonts and no font by its name
+  (`Retheme::family`). A save gives the writer each colour as a value of
+  its own (`zcel_io/src/color_marks.rs`) in place of the map keyed by
+  rgb, so a theme colour, another that shows the same and the same
+  colour by value each come back as they were; colour filters name
+  their theme colour themselves. Checked against Excel
+  (`tools/oracle/windows/make-theme-refs.ps1`): `theme-refs.xlsx` saved
+  by zcel, into the file and as a new one, is read by Excel with the
+  `ThemeColor`, `TintAndShade` and `ThemeFont` of every cell, rule and
+  tab as it wrote them, with no repair, and given Facet by zcel is
+  Excel's `theme-refs-facet.xlsx`
+  (`what_names_the_theme_is_told_from_what_equals_it` in
+  `zcel_io/tests/excel_oracle.rs`; `color_marks` tests; `book/theme.rs`
+  tests). Left: the font lists have no Theme Fonts section, so nothing
+  but a file or a cell style gives a cell a theme font; the runs of
+  rich text keep their `scheme` as text of the file and are not moved
+  by a theme; a colour written by a step after the writer that is not
+  a colour filter's (none known) would be read as the theme colour
+  standing at its value.
+- **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
-  writes them.
+  writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
+  workbook's styles are a model that can be changed
+  (`zcel_core/src/book/table_style_edit.rs`: add, change with a rename
+  that its tables and PivotTables follow, delete, the default of each
+  kind, all undone with `Book::swap_table_styles`), each style for
+  tables, PivotTables or both, as a file says. The file's `tableStyles`
+  is written from the model (`with_table_styles` in
+  `zcel_io/src/tables.rs`) in place of the copy of the file's own that
+  the save carried: sorted by name, elements in Excel's order, their
+  formats appended to the `dxfs`, with `defaultTableStyle` and
+  `defaultPivotStyle`. The Table Style gallery has New Table Style and a
+  menu on each style (Apply, Modify, Duplicate, Delete, Set As Default;
+  `zcel/src/workbook/table_styles.rs`, `state/table_styles.rs`); a new
+  table is in the default style. Measured over COM
+  (`tools/oracle/windows/make-table-styles.ps1`): what `TableStyles.Add`,
+  `Duplicate` and `Delete` do, the names Excel refuses, what a deleted
+  style's tables and a deleted default become. Checked against Excel:
+  `table-styles.xlsx` saved by zcel has Excel's `tableStyles` element
+  for element, and Excel reads the styles, their elements' formats, the
+  defaults and the table's style from zcel's save of it, from a new
+  file and from one whose styles zcel renamed, added and deleted, with
+  no repair (`the_workbooks_own_table_styles_are_read_and_written_as_excel_writes_them`
+  and `table_styles_made_in_zcel_are_written_and_deleted_ones_are_gone`
+  in `zcel_io/tests/excel_oracle.rs`). An element's format is saved as
+  the file's own text of it (`TableStyleKept`, `kept_format`) until that
+  element is changed, and a style's other attributes (Excel's
+  `xr9:uid`) with it, so nothing an earlier save carried is dropped:
+  `table-style-formats.xlsx`
+  (`tools/oracle/windows/make-table-style-formats.ps1`: pattern fills by
+  value and by theme, a gradient, a struck-through font in a tinted
+  theme colour, six kinds of line with both inner ones, stripes two to
+  four wide, for a table and for a PivotTable) saved into the file and
+  as a new one has each `tableStyle` and `dxf` to the letter, and Excel
+  reports every property of it as from its own file, with no repair
+  (`a_table_styles_formats_are_saved_as_the_file_had_them`); a stripe
+  with a size and an empty format opens in Excel too. An element takes
+  no number format in Excel's object model. The PivotTable gallery has New
+  PivotTable Style and the menu too, and a new PivotTable takes
+  `Book::default_pivot_style` (0.4-I, 2026-12-23). Left: the dialog's words and refusals, which
+  are from memory; pattern and gradient fills of an element, which are
+  kept and neither drawn nor made; setting
+  the lines between an element's cells; the ribbon's strip of styles
+  shows the built-in ones and has no menu, which the gallery under it
+  (Table Design > Table Styles, with a cell of a table selected) has.
 
 ### 0.4-K. Less often met
 

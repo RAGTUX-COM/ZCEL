@@ -456,6 +456,7 @@ mod tests {
                     horizontal: false,
                     grouping: Default::default(),
                     gap: 1.5,
+                    overlap: 0.,
                 },
                 series: vec![Series {
                     categories: source("Sheet1!A1:A2"),

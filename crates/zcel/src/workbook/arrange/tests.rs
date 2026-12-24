@@ -3,6 +3,7 @@ use zcel_core::Book;
 
 use super::*;
 use crate::ribbon::facts::{self as st, Facts};
+use crate::state::GridState;
 use crate::workbook::key_bindings;
 use crate::workbook::windows::NewWindowOnBook;
 
@@ -239,8 +240,16 @@ fn two_windows_side_by_side_scroll_together(cx: &mut TestAppContext) {
     assert_eq!(top(one, cx), 4);
     run(two, SynchronousScrolling, cx);
     assert_eq!((top(one, cx), top(two, cx)), (4, 30));
+    // They stay as far apart as they were then, and are again after the
+    // top of the sheet stopped one of them, as in Excel.
     scroll(two, 45, cx);
-    assert_eq!(top(one, cx), 45);
+    assert_eq!(top(one, cx), 19);
+    scroll(two, 10, cx);
+    assert_eq!(top(one, cx), 0);
+    scroll(two, 45, cx);
+    assert_eq!(top(one, cx), 19);
+    scroll(one, 20, cx);
+    assert_eq!(top(two, cx), 46);
     // Reset puts the active one on top.
     run(one, ResetWindowPosition, cx);
     assert_eq!(put(cx), [one, two].map(|w| w.window_id()));
@@ -271,6 +280,69 @@ fn a_workbook_keeps_its_window(cx: &mut TestAppContext) {
             cx.update(|cx| cx.with_window(own, |window, _| window.window_handle().window_id()));
         assert_eq!(found, Some(handle.window_id()));
     }
+}
+
+#[gpui::test]
+fn a_book_read_again_is_in_both_windows(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("zcel-read-again-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Book.xlsx");
+    let write = |input: &str| {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), input).unwrap();
+        zcel_io::save_as(&book, sheet, &path, None).unwrap();
+    };
+    write("1");
+    let one = window(cx);
+    let read = |cx: &mut TestAppContext| {
+        one.update(cx, |wb, window, cx| {
+            wb.load_in_place(path.clone(), window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    read(cx);
+    run(one, NewWindowOnBook, cx);
+    let two = cx.update(|cx| workbooks(cx))[1];
+    // Neither was edited, so only that it was read tells them apart.
+    write("2");
+    read(cx);
+    let shown = |w: WindowHandle<Workbook>, cx: &mut TestAppContext| {
+        w.read_with(cx, |wb, _| {
+            assert!(!wb.is_dirty());
+            wb.state.display(CellRef::new(0, 0))
+        })
+        .unwrap()
+    };
+    assert_eq!(shown(one, cx).as_deref(), Some("2"));
+    assert_eq!(shown(two, cx).as_deref(), Some("2"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn hiding_a_window_enters_what_is_typed_in_it(cx: &mut TestAppContext) {
+    let one = window(cx);
+    run(one, NewWindowOnBook, cx);
+    let two = cx.update(|cx| workbooks(cx))[1];
+    activate(two, cx);
+    let type_text = |text: &'static str, cx: &mut TestAppContext| {
+        two.update(cx, |wb, _, cx| wb.apply(cx, |s| s.type_text(text)))
+            .unwrap();
+    };
+    // What cannot be entered keeps the window to be corrected in.
+    type_text("=1+", cx);
+    run(two, HideWindow, cx);
+    assert!(!cx.update(|cx| is_hidden(two, cx)));
+    two.update(cx, |wb, _, cx| wb.apply(cx, GridState::cancel))
+        .unwrap();
+    type_text("7", cx);
+    run(two, HideWindow, cx);
+    assert!(cx.update(|cx| is_hidden(two, cx)));
+    let shown = one
+        .read_with(cx, |wb, _| wb.state.display(CellRef::new(0, 0)))
+        .unwrap();
+    assert_eq!(shown.as_deref(), Some("7"));
 }
 
 #[gpui::test]

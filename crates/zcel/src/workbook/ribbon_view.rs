@@ -2049,21 +2049,21 @@ impl Workbook {
                 let Some(current) = self.pivot_style() else {
                     return Vec::new();
                 };
-                let names: Vec<&str> = zcel_core::builtin_pivot_styles().collect();
+                let names = self.state.book.pivot_style_names();
                 let at = current
                     .as_ref()
                     .and_then(|c| names.iter().position(|n| n.eq_ignore_ascii_case(c)));
                 row(at, names.len())
                     .map(|i| {
-                        let name = names[i];
+                        let name = names[i].clone();
                         GalleryPreview {
-                            name: name.into(),
+                            name: name.clone().into(),
                             selected: at == Some(i),
-                            picture: self.pivot_style_swatch(name),
+                            picture: self.pivot_style_swatch(&name),
                             pick: Rc::new(move |this, window, cx| {
                                 this.ribbon_ran(cx);
                                 window.focus(&this.focus, cx);
-                                this.refusable(cx, |s| s.set_pivot_style(Some(name)));
+                                this.refusable(cx, |s| s.set_pivot_style(Some(&name)));
                             }),
                             style: None,
                         }

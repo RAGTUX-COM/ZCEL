@@ -44,9 +44,13 @@ pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use book::{
+    DEFAULT_PIVOT_STYLE, DEFAULT_TABLE_STYLE, TableStyleError, TableStylesSnapshot,
+    builtin_pivot_styles,
+};
+pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
-    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TotalsCell, TotalsFunction,
-    Unlist, builtin_pivot_styles, builtin_table_styles, table_cell_look, under_table_look,
+    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
+    TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
     valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
@@ -87,6 +91,7 @@ pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPl
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{LabelSides, name_from_label};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
 pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use book::{SpecialCells, SpecialValues};
@@ -109,7 +114,7 @@ pub use sheet_id::SheetId;
 pub use style::{
     Border, BorderStyle, Borders, CellStyle, Color, DefaultColWidth, DefaultFont, Diagonal,
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,
-    ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, Underline, VAlign,
+    ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, ThemeFont, Underline, VAlign,
 };
 pub use theme::{Theme, ThemeColors, ThemeFonts};
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
