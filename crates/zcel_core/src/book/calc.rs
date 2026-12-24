@@ -692,6 +692,8 @@ fn source_cycles(
 pub(super) struct Calc {
     /// Formulas whose last evaluation was volatile.
     volatile: BTreeSet<Addr>,
+    /// Formulas whose last evaluation met a call zcel declines to answer.
+    declined: BTreeSet<Addr>,
     /// Formulas waiting to be calculated while calculation is manual.
     pending: BTreeSet<Addr>,
     /// Formulas found on a reference cycle by the last calculation.
@@ -718,6 +720,10 @@ impl Calc {
         self.volatile.iter().copied()
     }
 
+    pub fn is_declined(&self, formula: Addr) -> bool {
+        self.declined.contains(&formula)
+    }
+
     /// Empties the list of formulas waiting for a manual calculation.
     pub fn take_pending(&mut self) -> BTreeSet<Addr> {
         std::mem::take(&mut self.pending)
@@ -734,6 +740,11 @@ impl Calc {
             self.volatile.insert(formula);
         } else {
             self.volatile.remove(&formula);
+        }
+        if result.declined {
+            self.declined.insert(formula);
+        } else {
+            self.declined.remove(&formula);
         }
         if result.arrays {
             self.arrays.insert(formula);
@@ -777,6 +788,7 @@ impl Calc {
     /// Forgets a formula that was removed or moved.
     pub fn forget(&mut self, formula: Addr) {
         self.volatile.remove(&formula);
+        self.declined.remove(&formula);
         self.pending.remove(&formula);
         self.circular.remove(&formula);
         self.arrays.remove(&formula);
@@ -797,6 +809,7 @@ impl Calc {
             self.unlink(f);
         }
         self.volatile.retain(|f| f.sheet != sheet);
+        self.declined.retain(|f| f.sheet != sheet);
         self.pending.retain(|f| f.sheet != sheet);
         self.circular.retain(|f| f.sheet != sheet);
         self.arrays.retain(|f| f.sheet != sheet);

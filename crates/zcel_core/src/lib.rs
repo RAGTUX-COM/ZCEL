@@ -13,6 +13,7 @@ pub mod delimited;
 mod editor;
 pub mod entry;
 pub mod fill;
+mod flash_fill;
 pub mod format;
 pub mod formula;
 pub mod justify;
@@ -59,6 +60,7 @@ pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, Workbo
 
 pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;
+pub use book::FileResult;
 pub use book::ThemeSnapshot;
 pub use book::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
@@ -92,6 +94,7 @@ pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
 pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
+pub use book::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{InspectItem, NO_ONE, PackageParts};
 pub use book::{LabelSides, name_from_label};
@@ -107,6 +110,7 @@ pub use conditional::{
     ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
+pub use flash_fill::flash_fill;
 pub use format::{DateSystem, NumberFormat, Rendered, canonical as canonical_format};
 pub use formula::{FormulaError, RefStyle, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};

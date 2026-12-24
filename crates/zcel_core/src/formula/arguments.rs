@@ -292,7 +292,9 @@ const KINDS: &str = "\
     EXACT tt  EXP n  EXPAND ynna  EXPON.DIST nnl  EXPONDIST nnl  F.DIST nnnl  F.DIST.RT nnn \
     F.INV nnn  F.INV.RT nnn  F.TEST yy  FACT n  FDIST nnn  FILTER rra  FILTERXML tt \
     FIND ttn  FINV nnn  FISHER n  FISHERINV n  FIXED nnl  FLOOR nn  FLOOR.MATH nnn \
-    FORECAST nyy  FORECAST.LINEAR nyy  FORMULATEXT r  FREQUENCY rr  FTEST yy  FV nnnnn \
+    FORECAST nyy  FORECAST.ETS nyynnn  FORECAST.ETS.CONFINT nyynnnn \
+    FORECAST.ETS.SEASONALITY yynn  FORECAST.ETS.STAT yynnnn  FORECAST.LINEAR nyy \
+    FORMULATEXT r  FREQUENCY rr  FTEST yy  FV nnnnn \
     GAMMA n  GAMMA.DIST nnnl  GAMMA.INV nnn  GAMMADIST nnnl  GAMMAINV nnn  GAMMALN n \
     GAMMALN.PRECISE n  GAUSS n  GEOMEAN nn  GETPIVOTDATA tt  GROUPBY ryynnnrn  GROWTH rrrl \
     HARMEAN nn  HLOOKUP annl  HOUR n  HSTACK rr  HYPERLINK ta  HYPGEOM.DIST nnnnl \
@@ -420,6 +422,12 @@ mod tests {
         assert_eq!(kinds("TEXTJOIN", 5), "text logical text text text");
         assert_eq!(kinds("COUNTIFS", 4), "reference any reference any");
         assert_eq!(kinds("IFS", 4), "logical any logical any");
+        assert_eq!(
+            kinds("FORECAST.ETS.CONFINT", 7),
+            "number array array number number number number"
+        );
+        assert_eq!(kinds("FORECAST.ETS.STAT", 3), "array array number");
+        assert_eq!(kinds("FORECAST.ETS.SEASONALITY", 2), "array array");
         // Every function in the table is one zcel has, with no more kinds
         // than it has arguments.
         let words: Vec<&str> = KINDS.split_whitespace().collect();
