@@ -941,6 +941,9 @@ impl Workbook {
         {
             return taken;
         }
+        if !self.menu.active() && self.slicer_keystroke(keystroke, window, cx) {
+            return true;
+        }
         let Some(key) = NavKey::of(keystroke) else {
             // A shortcut closes the menus and runs.
             self.close_menu(cx);

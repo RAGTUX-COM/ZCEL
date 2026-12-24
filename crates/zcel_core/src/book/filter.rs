@@ -993,6 +993,63 @@ impl Book {
         (values.into_iter().map(|(_, s)| s).collect(), blanks)
     }
 
+    /// The values the cells of column `col` under the headings of `filter`
+    /// show, each once whatever its case, as the column sorts and with an
+    /// empty cell last: what a slicer lists.
+    pub(super) fn filter_items(
+        &self,
+        sheet: SheetId,
+        filter: &AutoFilter,
+        col: u32,
+    ) -> Vec<FilterItem> {
+        let Some(data) = filter.data() else {
+            return Vec::new();
+        };
+        let eval = self.conditional_eval(sheet);
+        let stats: Vec<(u32, &ColumnFilter, ColumnStats)> = filter
+            .columns
+            .iter()
+            .map(|(col, f)| (*col, f, self.column_stats(sheet, *col, &data, f)))
+            .collect();
+        let mut seen: HashMap<String, (Option<SortValue>, FilterItem)> = HashMap::new();
+        for row in data.start.row..=data.end.row {
+            let (mut passes, mut others_pass) = (true, true);
+            for (c, f, st) in &stats {
+                let ok = self.passes_filter(sheet, &eval, CellRef::new(row, *c), f, st);
+                *(if *c == col {
+                    &mut passes
+                } else {
+                    &mut others_pass
+                }) &= ok;
+            }
+            let at = CellRef::new(row, col);
+            let shown = self.display(sheet, at).filter(|s| !s.is_empty());
+            let key = shown.as_ref().map(|s| s.to_lowercase()).unwrap_or_default();
+            let (_, item) = seen.entry(key).or_insert_with(|| {
+                let sort = self.get(sheet, at).filter(|_| shown.is_some());
+                let item = FilterItem {
+                    shown,
+                    passes: false,
+                    others_pass: false,
+                };
+                (sort.map(SortValue::of), item)
+            });
+            item.passes |= passes;
+            item.others_pass |= others_pass;
+        }
+        let mut items: Vec<(Option<SortValue>, FilterItem)> = seen.into_values().collect();
+        items.sort_by(|a, b| {
+            a.0.is_none()
+                .cmp(&b.0.is_none())
+                .then_with(|| match (&a.0, &b.0) {
+                    (Some(a), Some(b)) => a.cmp(b),
+                    _ => std::cmp::Ordering::Equal,
+                })
+                .then_with(|| a.1.shown.cmp(&b.1.shown))
+        });
+        items.into_iter().map(|(_, item)| item).collect()
+    }
+
     /// The sheet's filter and hidden rows, to put back with
     /// [`Book::restore_filter`].
     pub fn filter_snapshot(&self, sheet: SheetId) -> FilterSnapshot {
@@ -1012,6 +1069,17 @@ impl Book {
         }
         self.hidden_rows_changed();
     }
+}
+
+/// A value of a filtered column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FilterItem {
+    /// What its cells show; `None` for empty ones.
+    pub shown: Option<String>,
+    /// The column's own filter lets some cell with it through.
+    pub passes: bool,
+    /// The filters of the other columns let some row with it through.
+    pub others_pass: bool,
 }
 
 /// The last row of a filter over `range`, grown over rows just below it

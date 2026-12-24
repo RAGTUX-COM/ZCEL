@@ -54,12 +54,20 @@ pub use book::{
     builtin_pivot_styles,
 };
 pub use book::{
+    DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
+    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
+};
+pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
     TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
     TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
     valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
+pub use book::{
+    SLICER_STYLES, SlicerBar, SlicerBox, SlicerButtonLook, SlicerHeader, SlicerLayout, SlicerLook,
+    slicer_layout, slicer_look, slicer_marks,
+};
 
 pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;

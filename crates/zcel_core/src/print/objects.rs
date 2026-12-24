@@ -400,6 +400,22 @@ pub(super) fn objects(
                 DrawingKind::Chart(c) => {
                     chart_items(book, sheet, c, rect, k, region.clip, measure, items);
                 }
+                DrawingKind::Slicer(slicer) => {
+                    let text = |text: &str, size: f32, bold: bool| {
+                        let font = Font {
+                            family: CHART_FONT.to_owned(),
+                            size: size * POINTS_PER_PIXEL,
+                            bold,
+                            italic: false,
+                        };
+                        measure.width(text, &font) / POINTS_PER_PIXEL
+                    };
+                    let shown = book.slicer_items(&slicer.cache, &[]);
+                    let look = crate::slicer_look(slicer.style.as_deref(), book.theme());
+                    let size = (rect.w / k, rect.h / k);
+                    let marks = crate::slicer_marks(slicer, &shown, &look, size, &text);
+                    marks_to_items(&marks, (rect.x, rect.y), k, region.clip, measure, items);
+                }
                 DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }

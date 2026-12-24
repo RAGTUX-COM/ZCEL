@@ -194,6 +194,21 @@ pub static HEADER_FOOTER: &[Step] = &[
     Step(&[("header_footer.elements", FOLDED)]),
 ];
 
+/// Read off Excel's Slicer tab narrowed by hand, not by the sweep.
+pub static SLICER: &[Step] = &[
+    Step(&[("slicer.arrange", 1)]),
+    Step(&[("slicer.slicer_styles", 1)]),
+    Step(&[("slicer.slicer_styles", 2)]),
+    Step(&[("slicer.slicer_styles", 3)]),
+    Step(&[("slicer.slicer_styles", 4)]),
+    Step(&[("slicer.slicer_styles", 5)]),
+    Step(&[("slicer.slicer_styles", 6)]),
+    Step(&[("slicer.arrange", FOLDED)]),
+    Step(&[("slicer.buttons", FOLDED)]),
+    Step(&[("slicer.slicer", FOLDED)]),
+    Step(&[("slicer.size", FOLDED)]),
+];
+
 pub static SPARKLINE: &[Step] = &[
     Step(&[("sparkline.style", 1)]),
     Step(&[("sparkline.style", 2)]),

@@ -83,10 +83,11 @@ pub const TABLE_DESIGN: Tab = Tab {
                     "table_design.tools.insert_slicer",
                     "Insert Slicer...",
                     "E",
-                    fluent("table_settings"),
-                    Run::Missing,
+                    zcel("slicer"),
+                    act!(ra::InsertSlicer),
                 )
-                .missing(),
+                .with(st::table)
+                .says("Put buttons on the sheet that filter the table by a column."),
             ],
             launcher: None,
             templates: &[Template(&[
