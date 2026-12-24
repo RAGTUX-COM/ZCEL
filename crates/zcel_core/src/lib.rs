@@ -7,6 +7,7 @@ mod address;
 pub mod autosum;
 mod book;
 pub mod chart;
+pub mod checkbox;
 pub mod conditional;
 pub mod control;
 pub mod delimited;

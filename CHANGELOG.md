@@ -83,6 +83,10 @@ ordinary code changes meet the optimised build before a tag.
   and the control follows the cell. Ctrl+click or a right press selects
   one, to move, size or delete it; its menu has Format Control, for its
   range, linked cell, limits, look, positioning and printing.
+- Insert > Checkbox makes the selected cells checkboxes: TRUE and FALSE
+  show as a ticked and an empty box, on the sheet and in print. Space
+  ticks or unticks the selected ones, a click on a box that one, and
+  Delete unticks them, then takes them away.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
   chart title, a data table, gridlines, the legend, drop lines, high-low
   lines and up/down bars are shown, hidden and drawn from it, and written

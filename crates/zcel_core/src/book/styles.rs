@@ -9,10 +9,38 @@ use crate::{
     Axis, CellRange, CellRef, CellStyle, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
 };
 
-/// The styles stored for single cells, with the cells among them whose
-/// style may make a row taller (see [`Book::tall_style_ranges`]), in
-/// order, worked out when asked for.
-pub(super) type CellStyles = Derived<HashMap<CellRef, CellStyle>, Vec<CellRef>>;
+/// The styles stored for single cells, with what is worked out from them
+/// when asked for.
+pub(super) type CellStyles = Derived<HashMap<CellRef, CellStyle>, OfStyles>;
+
+#[derive(Debug, Default)]
+pub(super) struct OfStyles {
+    /// The cells whose style may make a row taller, in order (see
+    /// [`Book::tall_style_ranges`]).
+    tall: Vec<CellRef>,
+    /// Whether any is a checkbox.
+    checkboxes: bool,
+}
+
+impl OfStyles {
+    fn new(styles: &HashMap<CellRef, CellStyle>) -> Self {
+        let mut tall: Vec<CellRef> = styles
+            .iter()
+            .filter(|(_, style)| is_tall(style))
+            .map(|(at, _)| *at)
+            .collect();
+        tall.sort_unstable();
+        Self {
+            tall,
+            checkboxes: styles.values().any(|s| s.checkbox),
+        }
+    }
+}
+
+/// Whether a style may make its row taller.
+fn is_tall(style: &CellStyle) -> bool {
+    style.wraps() || style.font_size.is_some()
+}
 
 /// Layers up to this many cells, short of whole rows or columns, count
 /// towards the block of cells [`Book::styled_cells`] lists; larger ones are
@@ -76,16 +104,7 @@ impl Book {
         let Some(grid) = self.grid(sheet) else {
             return Vec::new();
         };
-        let tall = |style: &CellStyle| style.wraps() || style.font_size.is_some();
-        let cells = grid.cell_styles.derived(|styles| {
-            let mut cells: Vec<CellRef> = styles
-                .iter()
-                .filter(|(_, style)| tall(style))
-                .map(|(at, _)| *at)
-                .collect();
-            cells.sort_unstable();
-            cells
-        });
+        let cells = &grid.cell_styles.derived(OfStyles::new).tall;
         let mut ranges: Vec<CellRange> = grid
             .styles
             .iter()
@@ -99,7 +118,7 @@ impl Book {
         ranges.extend(
             grid.row_styles
                 .iter()
-                .filter(|(_, s)| tall(s))
+                .filter(|(_, s)| is_tall(s))
                 .map(|(row, _)| {
                     CellRange::new(CellRef::new(*row, 0), CellRef::new(*row, MAX_COLS - 1))
                 }),
@@ -107,7 +126,7 @@ impl Book {
         ranges.extend(
             grid.col_styles
                 .iter()
-                .filter(|(_, s)| tall(s))
+                .filter(|(_, s)| is_tall(s))
                 .map(|(col, _)| {
                     CellRange::new(CellRef::new(0, *col), CellRef::new(MAX_ROWS - 1, *col))
                 }),
@@ -251,6 +270,18 @@ impl Book {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.styles = layers.into();
         }
+    }
+
+    /// Whether any cell of the sheet is a checkbox.
+    pub fn has_checkboxes(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_some_and(|grid| {
+            grid.styles
+                .iter()
+                .any(|(_, patch)| patch.checkbox == Some(true))
+                || grid.col_styles.values().any(|s| s.checkbox)
+                || grid.row_styles.values().any(|s| s.checkbox)
+                || grid.cell_styles.derived(OfStyles::new).checkboxes
+        })
     }
 
     /// Cells whose style is not the default, in row-major order, for

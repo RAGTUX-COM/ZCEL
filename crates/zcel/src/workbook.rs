@@ -307,6 +307,7 @@ mod cell_styles;
 mod chart_design;
 mod chart_sheets;
 mod charts;
+mod checkboxes;
 mod chrome;
 mod clipboard;
 mod command_search;
@@ -1203,6 +1204,10 @@ impl Workbook {
             self.text_mouse_down(Surface::Cell, event, window, cx);
             return;
         }
+        // A click on a checkbox cell's box ticks it.
+        if !was_editing && !extend && self.checkbox_mouse_down(cell, event, cx) {
+            return;
+        }
         // A double-click on a trace arrow follows it.
         if !was_editing && !extend && self.arrow_mouse_down(event, window, cx) {
             return;
@@ -2040,6 +2045,10 @@ impl Workbook {
             return Some(Cow::Owned(CellValue::Text(input.into_owned())));
         }
         let value = self.state.value(cell)?;
+        if matches!(value, CellValue::Bool(_)) && self.state.checkbox(cell).is_some() {
+            // The box is painted over the cell (see `checkboxes.rs`).
+            return Some(Cow::Owned(CellValue::Text(String::new())));
+        }
         if self.state.book.hides_zero(self.state.sheet(), cell) {
             // Shown empty, though not an empty cell to its neighbours.
             return Some(Cow::Owned(CellValue::Text(String::new())));
@@ -2291,7 +2300,7 @@ impl Workbook {
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
-        for row in rows {
+        for &row in &rows {
             let header = headings.then(|| {
                 self.line_header(Line::Row(row), self.state.row_in_selection(row), cx)
                     .text_size(header_font)
@@ -2396,6 +2405,7 @@ impl Workbook {
             );
         }
 
+        let checkbox_layer = self.checkbox_layer(&rows, &cols);
         let sparkline_layer = self.sparkline_layer((grid_w, grid_h));
         let drawing_layer = self.drawing_layer((grid_w, grid_h), window, cx);
         // Dashed outlines float above the cells, clipped to the cell area.
@@ -2565,6 +2575,7 @@ impl Workbook {
                     .size_full()
                     .overflow_hidden()
                     .when(active, |d| d.child(self.text_layer(Surface::Grid, cx)))
+                    .children(checkbox_layer)
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(break_lines)
@@ -3637,6 +3648,7 @@ impl Workbook {
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
+        let root = Self::on_checkbox_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);

@@ -5737,7 +5737,8 @@ found") come back from zcel's save with nothing dropped, and
   `checkboxes_are_written_into_a_new_book_and_a_file_that_had_none`;
   Excel reads the cells of the saves as checkboxes
   (`Range.CellControl.Type`) and opens them cleanly. Left: the cell
-  shows TRUE or FALSE, not a box, until 0.4-G, and nothing inserts one.
+  shows TRUE or FALSE, not a box, and nothing inserts one (both done in
+  0.4-G).
 - **S** ~~An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
   when Excel can Clear the filter in zcel's save of its filtered sheet.~~
@@ -6391,10 +6392,23 @@ dashed outline.
   repair and reads back in the same state. Left: Format Control's Size,
   Protection, Alt Text, Colors and Font tabs, and making a control
   (Developer > Insert).
-- **M** Cell checkboxes: Insert > Checkbox makes the selection's cells
+- **M** ~~Cell checkboxes: Insert > Checkbox makes the selection's cells
   show a box for TRUE and FALSE, Space and a click toggle it, Delete
   clears it, and other values show as Excel shows them. Needs 0.4-B.
-  Done when checkbox cells made in zcel open in Excel as checkboxes.
+  Done when checkbox cells made in zcel open in Excel as checkboxes.~~
+  Done 2026-12-23: the box's size, place and colours are Excel's as
+  measured on its PDF (`zcel_core/src/checkbox.rs`,
+  `tools/oracle/windows/make-checkboxes.ps1`), on the sheet
+  (`zcel/src/workbook/checkboxes.rs`) and in print. Space sets every
+  selected box to the opposite of the active one, a click on a box
+  ticks that cell, and Delete unticks the boxes and, when none is
+  ticked, takes them away (`zcel/src/state/checkboxes.rs`; Excel's own
+  answers are what `checkbox-keys.ps1` prints). Screen readers are told
+  whether a box is ticked. Tests: `state::checkboxes`,
+  `workbook::checkboxes`,
+  `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
+  round trips in `cell_formats.rs`. Left: a whole column is filled with
+  FALSE only as far as the sheet is used.
 - **M** Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, alt text for every object, Reset, Compress, border
   and the common effects. Done when Excel reads back zcel's crop,

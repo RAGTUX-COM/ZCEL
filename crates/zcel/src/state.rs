@@ -99,6 +99,7 @@ pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
 mod cell_styles;
+mod checkboxes;
 mod clipboard;
 mod form_controls;
 mod formula_aids;
@@ -3296,37 +3297,50 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                // Every area selected is cleared, as in Excel.
-                if self.over_areas(Self::delete) {
-                    return;
-                }
-                let (sheet, range) = (self.sheet, self.selection());
-                // A Ctrl+Shift+Enter block only clears as a whole.
-                let whole =
-                    |block: &CellRange| range.contains(block.start) && range.contains(block.end);
-                if self
-                    .book
-                    .fixed_arrays_in(sheet, range)
-                    .iter()
-                    .any(|b| !whole(b))
-                {
-                    self.error = Some("You can't change part of an array".into());
-                    return;
-                }
-                let edits = self
-                    .book
-                    .inputs_in(sheet, range)
-                    .into_iter()
-                    .map(|(at, _)| (sheet, at, String::new()))
-                    .collect();
-                let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
-                let refusals = self.refusal_count();
-                self.apply(edits);
-                // Excel's Clear Contents takes the cells' links too.
-                if self.refusal_count() == refusals {
-                    self.clear_links_touching(range, links, undo_len);
-                }
+                let unticks = self.delete_unticks();
+                self.delete_cells(unticks);
             }
+        }
+    }
+
+    /// Empties the selected cells. `unticks` is what becomes of the
+    /// checkbox cells among them (see [`GridState::delete_unticks`]):
+    /// `None` leaves them empty boxes.
+    fn delete_cells(&mut self, unticks: Option<bool>) {
+        // Every area selected is cleared, as in Excel.
+        if self.over_areas(|s| s.delete_cells(unticks)) {
+            return;
+        }
+        let (sheet, range) = (self.sheet, self.selection());
+        // A Ctrl+Shift+Enter block only clears as a whole.
+        let whole = |block: &CellRange| range.contains(block.start) && range.contains(block.end);
+        if self
+            .book
+            .fixed_arrays_in(sheet, range)
+            .iter()
+            .any(|b| !whole(b))
+        {
+            self.error = Some("You can't change part of an array".into());
+            return;
+        }
+        let edits = self
+            .book
+            .inputs_in(sheet, range)
+            .into_iter()
+            .map(|(at, _)| (sheet, at, self.deleted_input(at, unticks)))
+            .collect();
+        let layers = (unticks == Some(false)).then(|| {
+            let before = FormatLayers::capture(&self.book, sheet);
+            self.book
+                .set_style(sheet, range, checkboxes::with_checkbox(false));
+            before
+        });
+        let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
+        let refusals = self.refusal_count();
+        self.apply_with(edits, layers);
+        // Excel's Clear Contents takes the cells' links too.
+        if self.refusal_count() == refusals {
+            self.clear_links_touching(range, links, undo_len);
         }
     }
 

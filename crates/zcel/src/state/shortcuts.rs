@@ -146,12 +146,14 @@ impl GridState {
     }
 
     /// Clear Contents: empties the selected cells, keeping their
-    /// formatting.
+    /// formatting, checkboxes among it.
     pub fn clear_contents(&mut self) {
         if self.editor.is_some() {
             return;
         }
-        self.delete();
+        if !self.delete_drawing() {
+            self.delete_cells(None);
+        }
     }
 
     /// Clear All: empties the selected cells and takes off their

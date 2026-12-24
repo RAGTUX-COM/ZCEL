@@ -11,6 +11,7 @@
 use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
 use super::paginate::{Page, Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
+use crate::checkbox::CheckBox;
 use crate::{
     Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, SheetId,
     Underline, VAlign, column_name, format_general,
@@ -776,6 +777,54 @@ impl Painter<'_> {
         }
     }
 
+    /// The box a checkbox cell shows for TRUE and FALSE.
+    fn checkbox(
+        &self,
+        region: &Region,
+        cell: Rect,
+        style: &CellStyle,
+        ticked: bool,
+        items: &mut Vec<Item>,
+    ) {
+        let look = CheckBox::new((cell.w, cell.h), style, self.font(style).size, self.scale);
+        let clip = cell.intersect(&region.clip);
+        let place = |points: &[(f32, f32)]| {
+            points
+                .iter()
+                .map(|(x, y)| (cell.x + x, cell.y + y))
+                .collect::<Vec<_>>()
+        };
+        let ink = self.color(style.font_color.map_or(0, crate::Color::to_rgb));
+        if !ticked {
+            items.push(Item::Shape {
+                points: place(&look.outline(look.line / 2.)),
+                closed: true,
+                fill: None,
+                stroke: Some((ink, look.line)),
+                clip,
+            });
+            return;
+        }
+        let ground = match style.shown_fill() {
+            Some(fill) if !self.setup.black_and_white => fill.to_rgb(),
+            _ => 0xFF_FFFF,
+        };
+        items.push(Item::Shape {
+            points: place(&look.outline(0.)),
+            closed: true,
+            fill: Some(ink),
+            stroke: None,
+            clip,
+        });
+        items.push(Item::Shape {
+            points: place(&look.tick()),
+            closed: false,
+            fill: None,
+            stroke: Some((ground, look.line)),
+            clip,
+        });
+    }
+
     /// The text of one cell.
     fn text(
         &self,
@@ -849,6 +898,12 @@ impl Painter<'_> {
             });
         }
         if hidden {
+            return;
+        }
+        if style.checkbox
+            && let CellValue::Bool(ticked) = value
+        {
+            self.checkbox(region, cell, &style, ticked, items);
             return;
         }
         let pad = CELL_PAD * self.scale;
@@ -1621,6 +1676,34 @@ mod tests {
             ..HeaderContext::default()
         };
         layout_page(book, sheet, setup, &p, index, &ApproxMeasure, &ctx)
+    }
+
+    #[test]
+    fn checkbox_cells_print_boxes_for_true_and_false_only() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (col, input) in (0..).zip(["TRUE", "FALSE", "word", ""]) {
+            book.set_input(sheet, CellRef::new(0, col), input).unwrap();
+        }
+        let patch = StylePatch {
+            checkbox: Some(true),
+            ..StylePatch::default()
+        };
+        let row = CellRange::new(CellRef::new(0, 0), CellRef::new(0, 3));
+        book.set_style(sheet, row, patch);
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let words: Vec<&str> = texts(&layout).iter().map(|t| t.0).collect();
+        assert_eq!(words, ["word"]);
+        // A filled box with its tick, and an outline.
+        let shapes: Vec<(bool, bool)> = layout
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Shape { closed, fill, .. } => Some((*closed, fill.is_some())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shapes, [(true, true), (false, false), (true, false)]);
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu};
 pub use super::charts::EditChart;
+pub use super::checkboxes::InsertCheckbox;
 pub use super::clipboard::PasteSpecialDialog;
 pub use super::consolidate::ConsolidateDialog;
 pub use super::create_names::CreateFromSelection;

@@ -82,6 +82,7 @@ impl DrawingUi {
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
+        super::checkboxes::menu_item(),
         MenuItem::action("Picture…", InsertPicture),
         MenuItem::submenu(gpui::Menu {
             disabled: false,

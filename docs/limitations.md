@@ -40,10 +40,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   saved file does not say so, and the style is offered again. Undoing a
   paste from another workbook leaves the style it brought in the book. A
   style's tint is kept to a millionth.
-- **Cell checkboxes.** A cell made a checkbox by Insert > Checkbox in
-  Excel stays one through a save, but shows TRUE or FALSE, not a box,
-  and no command makes one. Any `xfComplement` of a cell format is read
-  as a checkbox, the only kind Excel writes.
+- **Cell checkboxes.** Insert > Checkbox puts FALSE in the empty cells
+  of a selection of up to 100,000 cells; of a larger one, such as whole
+  columns, only as far as the sheet is used, where Excel fills every row.
+  The cells below still are checkboxes, and show the faint box of an
+  empty one. Any `xfComplement` of a cell format is read as a checkbox,
+  the only kind Excel writes.
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
