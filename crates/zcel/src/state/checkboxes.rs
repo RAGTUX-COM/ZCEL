@@ -74,7 +74,7 @@ impl GridState {
         if self.editor.is_some() && !self.commit() {
             return;
         }
-        if self.over_areas(Self::insert_checkboxes) {
+        if self.over_group(Self::insert_checkboxes) || self.over_areas(Self::insert_checkboxes) {
             return;
         }
         let (sheet, range) = (self.sheet, self.selection());
@@ -110,15 +110,21 @@ impl GridState {
         if self.is_formula(self.active) {
             return true;
         }
-        let cells = self.selected_checkboxes();
-        self.tick(cells, !ticked.unwrap_or(false));
+        let on = !ticked.unwrap_or(false);
+        // The sheets grouped with this one are ticked alike.
+        if !self.over_group(|s| s.tick(s.selected_checkboxes(), on)) {
+            self.tick(self.selected_checkboxes(), on);
+        }
         true
     }
 
     /// A click on the box of one cell.
     pub fn click_checkbox(&mut self, at: CellRef) {
         if let Some(ticked) = self.checkbox(at) {
-            self.tick(vec![at], !ticked.unwrap_or(false));
+            let on = !ticked.unwrap_or(false);
+            if !self.over_group(|s| s.tick(vec![at], on)) {
+                self.tick(vec![at], on);
+            }
         }
     }
 
@@ -275,5 +281,32 @@ mod tests {
         s.select_columns(1, false);
         s.insert_checkboxes();
         assert_eq!(row(&s, "B1 B2 B3 B4"), "FALSE* FALSE* x* -*");
+    }
+
+    #[test]
+    fn grouped_sheets_take_the_boxes_and_their_ticks_alike() {
+        let mut s = state(&[]);
+        let first = s.sheet();
+        s.add_sheet();
+        let second = s.sheet();
+        s.group_all_sheets();
+        let shown = |s: &GridState, sheet: SheetId| {
+            let style = s.book.style_at(sheet, at("A1"));
+            (style.checkbox, s.book.get(sheet, at("A1")).cloned())
+        };
+        s.insert_checkboxes();
+        assert!(s.toggle_checkboxes());
+        for sheet in [first, second] {
+            assert_eq!(shown(&s, sheet), (true, Some(CellValue::Bool(true))));
+        }
+        s.delete();
+        s.delete();
+        for sheet in [first, second] {
+            assert_eq!(shown(&s, sheet), (false, None));
+        }
+        s.undo();
+        for sheet in [first, second] {
+            assert_eq!(shown(&s, sheet), (true, Some(CellValue::Bool(false))));
+        }
     }
 }

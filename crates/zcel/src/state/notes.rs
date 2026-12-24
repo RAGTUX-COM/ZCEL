@@ -185,6 +185,69 @@ impl GridState {
         Ok(())
     }
 
+    /// Next Note and Previous Note (`threaded` false), Next Comment and
+    /// Previous Comment: the cell of the one after the active cell, or
+    /// before it, as Excel goes through them: along each row and down
+    /// the sheet, then on through the sheets that are shown, and round
+    /// to the first again. `None` when the book has none.
+    pub fn note_beside(&self, forward: bool, threaded: bool) -> Option<(SheetId, CellRef)> {
+        let sheets: Vec<SheetId> = self
+            .book
+            .sheet_ids()
+            .into_iter()
+            .filter(|s| {
+                *s == self.sheet
+                    || self.book.sheet_visibility(*s) == zcel_core::SheetVisibility::Visible
+            })
+            .collect();
+        let here = sheets.iter().position(|s| *s == self.sheet)?;
+        let on = |sheet: SheetId| {
+            let notes = self.book.notes(sheet).into_iter().flatten();
+            notes
+                .filter(|(_, note)| note.threaded == threaded)
+                .map(|(at, _)| *at)
+                .collect::<Vec<CellRef>>()
+        };
+        // On this sheet past the active cell, else on the sheets after
+        // (before) it, and last this sheet again from its other end.
+        let own = on(self.sheet);
+        let near = if forward {
+            own.iter().copied().find(|at| *at > self.active)
+        } else {
+            own.iter().rev().copied().find(|at| *at < self.active)
+        };
+        if let Some(at) = near {
+            return Some((self.sheet, at));
+        }
+        let count = sheets.len();
+        (1..=count).find_map(|step| {
+            let index = if forward {
+                (here + step) % count
+            } else {
+                (here + count - step) % count
+            };
+            let cells = on(sheets[index]);
+            let at = if forward { cells.first() } else { cells.last() };
+            at.map(|at| (sheets[index], *at))
+        })
+    }
+
+    /// Goes to the note or comment [`GridState::note_beside`] finds, on
+    /// its sheet. Says whether there was one.
+    pub fn go_to_note(&mut self, forward: bool, threaded: bool) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let Some((sheet, at)) = self.note_beside(forward, threaded) else {
+            return false;
+        };
+        if sheet != self.sheet {
+            self.switch_sheet(sheet);
+        }
+        self.select(at, false);
+        true
+    }
+
     /// Starts a thread mentioning no one.
     #[cfg(test)]
     pub fn start_thread(&mut self, text: &str) -> Result<(), String> {
@@ -707,6 +770,64 @@ mod tests {
         assert!(state.convert_notes().is_err());
         state.undo();
         assert!(!state.note_at(at("A1")).unwrap().threaded);
+    }
+
+    #[test]
+    fn next_and_previous_go_through_the_notes_as_excels_do() {
+        // The order `ExecuteMso("ReviewNextComment")` took over two
+        // sheets: along the rows, on to the next sheet, and round.
+        let mut state = GridState::new(Book::new());
+        let first = state.sheet();
+        for cell in ["B2", "D2", "A5", "C1"] {
+            state.select(at(cell), false);
+            state.set_note(cell).unwrap();
+        }
+        state.select(at("D4"), false);
+        state.start_thread("a thread is no note").unwrap();
+        state.add_sheet();
+        let second = state.sheet();
+        state.select(at("B3"), false);
+        state.set_note("on the second").unwrap();
+        state.switch_sheet(first);
+        state.select(at("A1"), false);
+        let mut seen = Vec::new();
+        for _ in 0..7 {
+            assert!(state.go_to_note(true, false));
+            seen.push((state.sheet() == second, state.active().to_string()));
+        }
+        let on = |cells: &[(bool, &str)]| -> Vec<(bool, String)> {
+            cells.iter().map(|(s, c)| (*s, (*c).to_owned())).collect()
+        };
+        assert_eq!(
+            seen,
+            on(&[
+                (false, "C1"),
+                (false, "B2"),
+                (false, "D2"),
+                (false, "A5"),
+                (true, "B3"),
+                (false, "C1"),
+                (false, "B2"),
+            ])
+        );
+        seen.clear();
+        for _ in 0..4 {
+            assert!(state.go_to_note(false, false));
+            seen.push((state.sheet() == second, state.active().to_string()));
+        }
+        assert_eq!(
+            seen,
+            on(&[(false, "C1"), (true, "B3"), (false, "A5"), (false, "D2")])
+        );
+        // From a cell without one: the one after it, or before it.
+        state.select(at("C3"), false);
+        assert_eq!(state.note_beside(true, false), Some((first, at("A5"))));
+        assert_eq!(state.note_beside(false, false), Some((first, at("D2"))));
+        // Comments are gone through by themselves.
+        assert_eq!(state.note_beside(true, true), Some((first, at("D4"))));
+        state.select(at("D4"), false);
+        assert_eq!(state.note_beside(true, true), Some((first, at("D4"))));
+        assert!(!GridState::new(Book::new()).go_to_note(true, false));
     }
 
     #[test]

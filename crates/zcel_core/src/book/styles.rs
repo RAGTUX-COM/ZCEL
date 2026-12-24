@@ -135,6 +135,85 @@ impl Book {
         ranges
     }
 
+    /// `range` cut into blocks whose cells all give `key` the same
+    /// answer, each with that answer: for a command that steps every
+    /// cell from where it is (Increase Indent). `None` when the styles
+    /// under the range cut it into more than `limit` blocks.
+    pub fn style_pieces<K: PartialEq>(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        limit: usize,
+        key: impl Fn(&CellStyle) -> K,
+    ) -> Option<Vec<(CellRange, K)>> {
+        let grid = self.grid(sheet)?;
+        let plain = key(&CellStyle::default());
+        // Where a style that may change the answer starts or ends.
+        let (mut rows, mut cols) = (vec![range.start.row], vec![range.start.col]);
+        let mut cut = |r: &CellRange| {
+            let Some(part) = intersect(r, &range) else {
+                return;
+            };
+            rows.push(part.start.row);
+            cols.push(part.start.col);
+            if part.end.row < range.end.row {
+                rows.push(part.end.row + 1);
+            }
+            if part.end.col < range.end.col {
+                cols.push(part.end.col + 1);
+            }
+        };
+        for (r, _) in grid.styles.iter() {
+            cut(r);
+        }
+        let differs = |style: &CellStyle| key(style) != plain;
+        for (at, style) in grid.cell_styles.iter() {
+            if differs(style) {
+                cut(&CellRange::single(*at));
+            }
+        }
+        for (row, style) in &grid.row_styles {
+            if differs(style) {
+                let (from, to) = (CellRef::new(*row, 0), CellRef::new(*row, MAX_COLS - 1));
+                cut(&CellRange::new(from, to));
+            }
+        }
+        for (col, style) in &grid.col_styles {
+            if differs(style) {
+                let (from, to) = (CellRef::new(0, *col), CellRef::new(MAX_ROWS - 1, *col));
+                cut(&CellRange::new(from, to));
+            }
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        cols.sort_unstable();
+        cols.dedup();
+        if rows.len().saturating_mul(cols.len()) > limit {
+            return None;
+        }
+        let ends = |starts: &[u32], last: u32| -> Vec<(u32, u32)> {
+            let next = starts.iter().skip(1).map(|s| s - 1).chain([last]);
+            starts.iter().copied().zip(next).collect()
+        };
+        let mut pieces: Vec<(CellRange, K)> = Vec::new();
+        for (left, right) in ends(&cols, range.end.col) {
+            for &(top, bottom) in &ends(&rows, range.end.row) {
+                let from = CellRef::new(top, left);
+                let answer = key(&self.style_at(sheet, from));
+                // A block under one with the same answer joins it.
+                match pieces.last_mut() {
+                    Some((above, k))
+                        if *k == answer && above.start.col == left && above.end.row + 1 == top =>
+                    {
+                        above.end.row = bottom;
+                    }
+                    _ => pieces.push((CellRange::new(from, CellRef::new(bottom, right)), answer)),
+                }
+            }
+        }
+        Some(pieces)
+    }
+
     /// The style every cell of column `col` has unless it or its row says
     /// otherwise, as files record a column's format.
     pub fn col_style(&self, sheet: SheetId, col: u32) -> Option<CellStyle> {
@@ -418,6 +497,52 @@ mod tests {
         assert_eq!(book.row_style(s, 1), None);
         book.set_col_style(s, 2, None);
         assert_eq!(book.col_styles(s).count(), 0);
+    }
+
+    #[test]
+    fn a_range_is_cut_where_its_cells_differ() {
+        let mut book = Book::new();
+        let indent = |n| StylePatch {
+            indent: Some(n),
+            ..StylePatch::default()
+        };
+        book.set_style(S, range("A2:A3"), indent(2));
+        book.set_style(S, range("A3:B3"), indent(5));
+        book.set_style(S, range("B1"), bold(true));
+        let key = |s: &CellStyle| s.indent;
+        let pieces = book.style_pieces(S, range("A1:B4"), 100, key).unwrap();
+        let mut seen: Vec<(String, u8)> = pieces
+            .iter()
+            .map(|(r, k)| (format!("{}:{}", r.start, r.end), *k))
+            .collect();
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                ("A1:A1".to_owned(), 0),
+                ("A2:A2".to_owned(), 2),
+                ("A3:A3".to_owned(), 5),
+                ("A4:A4".to_owned(), 0),
+                ("B1:B2".to_owned(), 0),
+                ("B3:B3".to_owned(), 5),
+                ("B4:B4".to_owned(), 0),
+            ]
+        );
+        // A whole column is as few blocks, and too many are refused.
+        let column = CellRange::new(at("A1"), CellRef::new(MAX_ROWS - 1, 0));
+        assert_eq!(book.style_pieces(S, column, 100, key).unwrap().len(), 4);
+        assert!(book.style_pieces(S, range("A1:B4"), 3, key).is_none());
+        // A style a file stored for a cell cuts too.
+        let stored = CellStyle {
+            indent: 7,
+            ..CellStyle::default()
+        };
+        book.set_cell_style(S, at("D9"), Some(stored));
+        let pieces = book.style_pieces(S, range("D8:D10"), 100, key).unwrap();
+        assert_eq!(
+            pieces.iter().map(|(_, k)| *k).collect::<Vec<_>>(),
+            [0, 7, 0]
+        );
     }
 
     const S: SheetId = SheetId(0);

@@ -7,12 +7,12 @@ use zcel_core::chart::{
     AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
     PlotKind, PlotLine, TitlePlace, TrendChoice,
 };
-use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAlign};
+use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption, ThemeChoice};
-use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
+use crate::workbook::ribbon_actions::{CalcMode, FocusCell, PageFacts, WindowFacts};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +32,8 @@ pub struct Facts {
     pub align: HAlign,
     pub v_align: VAlign,
     pub wrap: bool,
+    /// How the active cell's text is turned.
+    pub rotation: Rotation,
     /// The active cell is part of a merged cell.
     pub merged: bool,
     /// What the number format box calls the active cell's format.
@@ -105,6 +107,14 @@ pub struct Facts {
     pub modal: bool,
     /// The names Use in Formula lists.
     pub names: Vec<SharedString>,
+    /// How the sheet prints, for Page Layout.
+    pub page: PageFacts,
+    /// How the workbook calculates.
+    pub calculation: CalcMode,
+    /// Every note of the workbook is kept in sight.
+    pub all_notes_shown: bool,
+    /// Whether sheets are grouped, which Fill > Across Worksheets needs.
+    pub grouped: bool,
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -403,6 +413,7 @@ impl Facts {
             align: style.h_align,
             v_align: style.v_align,
             wrap: style.wrap,
+            rotation: style.rotation,
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
             contexts,
@@ -459,6 +470,10 @@ impl Facts {
             windows: WindowFacts::default(),
             modal: false,
             names: state.names_to_use().into_iter().map(Into::into).collect(),
+            page: PageFacts::read(state.page_setup()),
+            calculation: CalcMode::of(&state.calc_settings()),
+            all_notes_shown: state.all_notes_shown(),
+            grouped: state.is_grouped(),
         }
     }
 
@@ -577,6 +592,31 @@ pub fn number_format(f: &Facts) -> ControlState {
 
 pub fn gridlines(f: &Facts) -> ControlState {
     idle(f).toggled(f.gridlines)
+}
+
+/// Whether the gridlines print, and the headings.
+pub fn print_gridlines(f: &Facts) -> ControlState {
+    idle(f).toggled(f.page.gridlines)
+}
+
+pub fn print_headings(f: &Facts) -> ControlState {
+    idle(f).toggled(f.page.headings)
+}
+
+/// Scale to Fit's Width and Height boxes.
+pub fn fit_wide(f: &Facts) -> ControlState {
+    idle(f).value(PageFacts::fit_label(f.page.wide))
+}
+
+pub fn fit_tall(f: &Facts) -> ControlState {
+    idle(f).value(PageFacts::fit_label(f.page.tall))
+}
+
+/// Scale to Fit's Scale, which Excel greys while the sheet is fitted to
+/// pages.
+pub fn print_scale(f: &Facts) -> ControlState {
+    let fitted = f.page.wide.is_some() || f.page.tall.is_some();
+    ControlState::enabled(f.idle() && !fitted).value(format!("{}%", f.page.scale))
 }
 
 pub fn painter(f: &Facts) -> ControlState {
