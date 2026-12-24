@@ -371,6 +371,7 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
+mod scenarios;
 mod series_dialog;
 mod settings;
 mod sheet_look;
