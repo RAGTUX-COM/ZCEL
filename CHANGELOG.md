@@ -365,6 +365,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- While sheets are grouped, no PivotTable command runs and the PivotTable
+  tabs go away, as in Excel.
 - On a protected sheet that lets PivotTables be used, one is arranged and
   styled but not refreshed or cleared, as in Excel; Refresh All leaves
   those of protected sheets as they are. A change that protection refuses

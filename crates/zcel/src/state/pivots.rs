@@ -195,8 +195,13 @@ impl PivotChoices {
 impl GridState {
     /// The pivot table the active cell is in, by index: its own cells,
     /// and the name and choice of each report filter above them. The
-    /// line between is neither, as in Excel.
+    /// line between is neither, as in Excel. None while sheets are
+    /// grouped, when Excel takes the PivotTable tabs away and leaves none
+    /// of their commands on.
     pub fn active_pivot(&self) -> Option<usize> {
+        if self.is_grouped() {
+            return None;
+        }
         let at = self.active;
         self.book.pivot_at(self.sheet, at).or_else(|| {
             self.book.pivot_tables().iter().position(|p| {
@@ -1716,6 +1721,22 @@ mod tests {
         state.redo();
         assert_eq!(whole(&state), again);
         assert_eq!(shown(&state, "A3"), "");
+    }
+
+    #[test]
+    fn no_command_reaches_a_table_while_sheets_are_grouped() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        state.select(at("B4"), false);
+        assert!(state.active_pivot().is_some() && state.at_pivot_value());
+        state.group_all_sheets();
+        assert!(state.is_grouped());
+        assert!(state.active_pivot().is_none() && !state.at_pivot_value());
+        assert!(state.refresh_pivot().is_err() && state.show_pivot_details().is_err());
+        assert!(state.toggle_pivot_item().is_err() && state.clear_pivot().is_err());
+        state.ungroup_sheets();
+        assert!(state.active_pivot().is_some());
     }
 
     #[test]
