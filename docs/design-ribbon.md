@@ -788,6 +788,19 @@ and adds what is wider and narrower:
 - Just before it scrolls, Excel squeezes the spare padding of a group
   that has some (a collapsed PivotTable Styles goes from 84 px to 62,
   Queries & Connections from 90 to 88). zcel does not imitate that.
+- Beside its groups Excel keeps 130.9 px of its window's outer width
+  (`fold::EXCEL_FRAME`) while it shows the Copilot card, as it did in
+  every sweep. Started with no workbook (`EXCEL.EXE /x /e`) it shows no
+  such card, its band is the window less 57.7 px, and Home's Clipboard
+  drops its labels at 1,571 px in place of 1,640: 62.9 px beside the
+  groups, of which 14 are the unseen borders of the window. zcel keeps
+  49 px of its window's seen width (`ribbon_view.rs`: two margins of 8,
+  28 for Ribbon Display Options, 5.1 of slack), so it folds where that
+  Excel does, later only by the width of the groups it leaves out.
+- Another display scale was not to be had: Excel ignores the
+  `DPIUNAWARE` compatibility layer given in its process's environment
+  (its window stays at 168 dpi), and the display's own scale is the
+  user's setting.
 - Between the two sweeps Excel's PivotTable Analyze tab gained Auto
   Refresh in its Data group (and PivotChart's KeyTip became C 2); no
   other control of the 14 tabs changed its name, KeyTip or place.

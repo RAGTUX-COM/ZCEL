@@ -481,6 +481,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
+  OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
+- Go To, Add Watch and Options stay open on a click outside them, as
+  Excel's dialogs do.
 - TEXT shows text inside the format's text section, as Excel does:
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
   text is none. A number under a format that is a text section alone

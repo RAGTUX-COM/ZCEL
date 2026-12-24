@@ -58,13 +58,13 @@ pub(super) const EDGE_H: f32 = 4.;
 const CARD_X: f32 = tokens::SPACE_8;
 /// The card's padding above and below the groups.
 const BODY_PAD: f32 = tokens::SPACE_2;
-/// The room the Ribbon Display Options button takes of the card: in
-/// Excel the groups' band ends 29 px before the card does (its band ends
-/// 110.9 px before the window's outer edge, of which 7 are the window's
-/// unseen border, 8 the margin, 59 the Copilot card and 8 the gap before
-/// it). With the margins and the slack that makes 50 px of the window's
-/// width beside the groups, as Excel has without its Copilot card.
-const OPTIONS_ROOM: f32 = 29.;
+/// The room the Ribbon Display Options button takes of the card. In an
+/// Excel started with no workbook, which shows no Copilot card, the
+/// groups' band ends 42.9 px before the window's outer edge: 7 of the
+/// window's unseen border, 8 of margin and 28 of this room. With the
+/// margins and the slack that is 49 px of the window's width beside the
+/// groups, in Excel and here.
+const OPTIONS_ROOM: f32 = 28.;
 const OPTIONS_W: f32 = 20.;
 /// Excel takes a fold step when the groups come this near the room's end.
 const FOLD_SLACK: f32 = 36. / 7.;
