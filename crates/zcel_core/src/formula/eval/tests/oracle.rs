@@ -394,7 +394,7 @@ fn database_functions_agree_with_excel() {
         ("DSUM(#N/A,5,G1:G2)", reason),
     ];
     let n = run(include_str!("oracle/database.txt"), Close::USUAL, &known);
-    assert!(n >= 630, "{n} cases");
+    assert!(n >= 670, "{n} cases");
 }
 
 /// A computed criterion reads cells the function is not given: they are

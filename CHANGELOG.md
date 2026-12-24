@@ -291,6 +291,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A `~` in a criterion, in what a lookup or SEARCH looks for and in Find is
+  read as Excel reads it: a criterion without `*` or `?` takes it as it is
+  (`a~b` finds "a~b"), and one at the end of a pattern is left out.
 - The database functions (DSUM, DCOUNT, DGET and the others) read their
   criteria as Excel does: computed criteria are evaluated for each
   record, `5` kept as text no longer finds `50`, an error finds the cells
