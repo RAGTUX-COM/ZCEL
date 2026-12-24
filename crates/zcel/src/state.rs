@@ -1245,6 +1245,12 @@ impl GridState {
         self.editor = None;
         self.error = None;
         self.book.remove_sheet(gone)?;
+        // What slicers on it filtered elsewhere is as if they were deleted.
+        for index in self.book.release_pivots() {
+            if let Err(e) = self.book.refresh_pivot(index) {
+                self.refuse(&e.to_string());
+            }
+        }
         self.book.settle_slicers();
         self.leave_sheet(gone, next);
         self.forget_sheet_history(gone);
@@ -3431,6 +3437,9 @@ impl GridState {
         }
         if let Some(change) = self.undo.pop() {
             let change = self.revert(change);
+            // A step from before a sheet was deleted can bring back a cache
+            // of a slicer that went with it.
+            self.book.settle_slicers();
             self.settle_arrows(&change);
             self.redo.push(change);
         }
@@ -3443,6 +3452,7 @@ impl GridState {
         self.entered.clear();
         if let Some(change) = self.redo.pop() {
             let change = self.revert(change);
+            self.book.settle_slicers();
             self.settle_arrows(&change);
             self.undo.push(change);
         }

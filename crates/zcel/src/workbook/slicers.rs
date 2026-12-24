@@ -164,6 +164,10 @@ impl Workbook {
         let clear = format!("Clear Filter from \u{201c}{}\u{201d}", slicer.caption);
         let remove = format!("Remove \u{201c}{}\u{201d}", slicer.caption);
         let mut items = vec![
+            MenuItem::action("Cut", super::Cut),
+            MenuItem::action("Copy", super::Copy),
+            MenuItem::action("Paste", super::Paste),
+            MenuItem::separator(),
             MenuItem::action(clear, ClearSlicerFilter),
             MenuItem::action("Multi-Select", SlicerMultiSelect),
             MenuItem::separator(),

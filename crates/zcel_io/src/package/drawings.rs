@@ -1926,6 +1926,15 @@ fn anchor_parts(drawing: &Drawing) -> (String, String, &'static str, (i64, i64))
     }
 }
 
+/// `text` for an attribute of a drawing, in which a line break would be read
+/// as a space: Excel writes `&#xA;` there.
+pub(super) fn attribute(text: &str) -> String {
+    let text = escape(text);
+    text.replace('\n', "&#xA;")
+        .replace('\r', "&#xD;")
+        .replace('\t', "&#x9;")
+}
+
 /// What an object marked as decorative has in its `cNvPr`.
 const DECORATIVE: &str = r#"<a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext>"#;
 const DECORATIVE_URI: &str = "{C183D7F6-B498-43B3-948B-1728B52AA6E4}";
@@ -1956,7 +1965,7 @@ fn described(xml: &str, drawing: &Drawing) -> String {
     }
     match &drawing.description {
         _ if is_control => {}
-        Some(text) => tag.set("descr", escape(text)),
+        Some(text) => tag.set("descr", attribute(text)),
         None => tag.remove("descr"),
     }
     let close = format!("</{}>", tag.name);
@@ -2015,10 +2024,13 @@ fn names(drawing: &Drawing) -> String {
     let description = drawing
         .description
         .as_deref()
-        .map(|d| format!(r#" descr="{}""#, escape(d)))
+        .map(|d| format!(r#" descr="{}""#, attribute(d)))
         .unwrap_or_default();
     let hidden = if drawing.hidden { r#" hidden="1""# } else { "" };
-    format!(r#"name="{}"{description}{hidden}"#, escape(&drawing.name))
+    format!(
+        r#"name="{}"{description}{hidden}"#,
+        attribute(&drawing.name)
+    )
 }
 
 /// `xml` with its object's name, alternative text and visibility as
@@ -2050,10 +2062,10 @@ fn with_props(xml: &str, drawing: &Drawing) -> String {
         if tag.get("id").unwrap_or_default() != id {
             return Some(tag);
         }
-        tag.set("name", escape(&drawing.name));
+        tag.set("name", attribute(&drawing.name));
         match &drawing.description {
             _ if is_control => {}
-            Some(d) => tag.set("descr", escape(d)),
+            Some(d) => tag.set("descr", attribute(d)),
             None => tag.remove("descr"),
         }
         if !stand_in {
@@ -2130,7 +2142,7 @@ fn slicer_xml(drawing: &Drawing, slicer: &str, of_table: bool, shape_id: u32) ->
     };
     let graphic = format!(
         r#"<a:graphicData uri="{SLICER_NS}"><sle:slicer xmlns:sle="{SLICER_NS}" name="{}"/></a:graphicData>"#,
-        escape(slicer)
+        attribute(slicer)
     );
     let says = "This program cannot show slicers.";
     filter_frame_xml(drawing, (prefix, needs), &graphic, says, shape_id)
@@ -2141,7 +2153,7 @@ fn slicer_xml(drawing: &Drawing, slicer: &str, of_table: bool, shape_id: u32) ->
 fn timeline_xml(drawing: &Drawing, timeline: &str, shape_id: u32) -> String {
     let graphic = format!(
         r#"<a:graphicData uri="{TIMELINE_NS}"><tsle:timeslicer xmlns:tsle="{TIMELINE_NS}" name="{}"/></a:graphicData>"#,
-        escape(timeline)
+        attribute(timeline)
     );
     let says = "This program cannot show timelines.";
     filter_frame_xml(drawing, ("tsle", TIMELINE_NS), &graphic, says, shape_id)

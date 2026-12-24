@@ -188,7 +188,7 @@ pub use slicer_look::{
 };
 pub use slicers::{
     DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
-    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
+    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource, SlicerTies,
 };
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
@@ -797,6 +797,9 @@ pub struct Book {
     slicer_caches: Vec<slicers::SlicerCache>,
     /// What its timelines filter (see `timelines.rs`).
     timeline_caches: Vec<timelines::TimelineCache>,
+    /// The names of the slicers and timelines the file has that zcel does
+    /// not draw (of a data model, or in a group), which no other may take.
+    kept_slicer_names: Vec<String>,
     /// Who threaded comments are by (see `notes.rs`).
     persons: Vec<notes::Person>,
     /// Every sheet's notes as the file had them (see `notes.rs`).
@@ -864,6 +867,7 @@ impl Book {
             pivots: Vec::new(),
             slicer_caches: Vec::new(),
             timeline_caches: Vec::new(),
+            kept_slicer_names: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,

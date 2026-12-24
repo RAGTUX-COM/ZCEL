@@ -495,7 +495,30 @@ impl GridState {
     /// Names a drawing; nothing typed leaves its name.
     pub fn name_drawing(&mut self, id: DrawingId, name: &str) -> bool {
         let name = name.trim().to_owned();
-        !name.is_empty() && self.describe(id, |d| d.name = name)
+        if name.is_empty() {
+            return false;
+        }
+        let of_filter = self
+            .book
+            .drawing(self.sheet, id)
+            .is_some_and(|d| matches!(d.kind, DrawingKind::Slicer(_) | DrawingKind::Timeline(_)));
+        if of_filter
+            && self
+                .book
+                .is_slicer_name_taken(&name, Some((self.sheet, id)))
+        {
+            self.refuse(&super::slicers::name_taken(&name));
+            return false;
+        }
+        self.describe(id, |d| {
+            // A slicer's name and its drawing's are one.
+            match &mut d.kind {
+                DrawingKind::Slicer(s) => Arc::make_mut(s).name.clone_from(&name),
+                DrawingKind::Timeline(t) => Arc::make_mut(t).name.clone_from(&name),
+                _ => {}
+            }
+            d.name = name;
+        })
     }
 
     /// Shows a drawing or hides it. A form control's visibility is not the

@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use zcel_core::{
     Anchor, Drawing, DrawingId, DrawingKind, SheetId, TIMELINE_SIZE, Timeline, TimelineChoice,
-    TimelineLevel, TimelineShown, TimelineTies,
+    TimelineLevel, TimelineShown,
 };
 
+use super::copy_drawings::FilterTies;
 use super::drawings::DrawingStep;
 use super::{GridState, Rect, protection};
 
@@ -311,19 +312,27 @@ impl GridState {
         Ok(())
     }
 
-    /// Puts a copied or cut timeline of this book on the sheet and selects
-    /// it, as one undoable step. Says whether it is there.
-    pub(super) fn paste_timeline(&mut self, drawing: Drawing, ties: &TimelineTies) -> bool {
-        let again = self.book.tied_pivots(ties);
+    /// Puts a copied or cut slicer or timeline of this book on the sheet and
+    /// selects it, as one undoable step. Says whether it is there.
+    pub(super) fn paste_filter(&mut self, drawing: Drawing, ties: &FilterTies) -> bool {
+        let again = match ties {
+            FilterTies::Slicer(ties) => self.book.pivots_of_ties(ties),
+            FilterTies::Timeline(ties) => self.book.tied_pivots(ties),
+        };
         if !self.may_drag_drawing() || !self.pivots_open(&again) {
             return false;
         }
         let sheet = self.sheet;
         let mut made = None;
         let done = self.slicer_step(&[], |book| {
-            let (id, again) = book
-                .paste_timeline(sheet, drawing, ties)
-                .ok_or("The timeline can't be pasted here")?;
+            let (id, again) = match ties {
+                FilterTies::Slicer(ties) => book
+                    .paste_slicer(sheet, drawing, ties)
+                    .ok_or("The slicer can't be pasted: the table it filters is gone")?,
+                FilterTies::Timeline(ties) => book
+                    .paste_timeline(sheet, drawing, ties)
+                    .ok_or("The timeline can't be pasted here")?,
+            };
             made = Some(id);
             Ok(again)
         });

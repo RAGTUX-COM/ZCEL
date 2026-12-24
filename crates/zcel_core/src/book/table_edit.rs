@@ -179,6 +179,7 @@ impl Book {
                 .names()
                 .iter()
                 .any(|n| n.name().eq_ignore_ascii_case(name))
+            && !self.is_filter_cache(name)
     }
 
     /// The table a range of `sheet` would become, as Insert Table makes
