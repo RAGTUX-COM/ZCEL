@@ -457,6 +457,8 @@ ordinary code changes meet the optimised build before a tag.
 - With a chart sheet among the grouped sheets, what is typed or
   formatted goes to the worksheets of the group, as in Excel; it was
   refused.
+- Screen readers are told of the charts, pictures and shapes on a sheet:
+  their names, what they are, and which one is selected.
 
 ## [0.2.0] - 2026-12-15
 

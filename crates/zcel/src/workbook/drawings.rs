@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui::accesskit::Role;
 use gpui::{
     Context, CursorStyle, Div, MenuItem, MouseButton, MouseDownEvent, PathPromptOptions, Pixels,
     Point, Window, actions, canvas, div, prelude::*, px,
@@ -17,6 +18,7 @@ use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
 
+use super::a11y_shell::{Access, on_press};
 use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
 use super::theme::colors;
@@ -323,7 +325,29 @@ impl Workbook {
                 DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
-            let mut frame = div()
+            // Named as Excel names it, with its alternative text, or what
+            // it is.
+            let role = match &drawing.kind {
+                DrawingKind::Picture(_) => Role::Image,
+                _ => Role::Group,
+            };
+            let what = match (&drawing.description, &drawing.kind) {
+                (Some(text), _) if !text.is_empty() => text.clone(),
+                (_, DrawingKind::Chart(chart)) => match chart.title_input() {
+                    title if title.is_empty() => "Chart".to_owned(),
+                    title => format!("Chart: {title}"),
+                },
+                (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
+                (_, DrawingKind::Other(_)) => "Shape".to_owned(),
+            };
+            let access = Access::new(role, drawing.name.clone())
+                .description(what)
+                .selected(selected == Some(id));
+            let press: super::a11y_shell::Press = Rc::new(move |this, _, cx| {
+                this.update(cx, |s| s.select_drawing(Some(id)));
+            });
+            let frame = access.apply(div().id(("drawing", id.0)));
+            let mut frame = on_press(frame, cx, press)
                 .absolute()
                 .left(px(rect.x - left))
                 .top(px(rect.y - top))
