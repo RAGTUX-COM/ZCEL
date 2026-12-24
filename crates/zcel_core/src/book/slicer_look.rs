@@ -421,7 +421,7 @@ pub fn slicer_marks(
 }
 
 /// `text`, or as much of its start as fits in `width` with "…" after it.
-fn shortened(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> String {
+pub(super) fn shortened(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> String {
     if measure(text) <= width {
         return text.to_owned();
     }

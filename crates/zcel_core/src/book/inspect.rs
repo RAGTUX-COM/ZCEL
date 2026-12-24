@@ -292,7 +292,9 @@ impl Book {
             InspectItem::Pivots => {
                 let slicers = total(&|s| {
                     let of = |d: &&crate::Drawing| match (&d.kind, &d.source) {
-                        (crate::DrawingKind::Slicer(_), _) => true,
+                        (crate::DrawingKind::Slicer(_) | crate::DrawingKind::Timeline(_), _) => {
+                            true
+                        }
                         (_, Some((xml, _))) => {
                             xml.contains("/slicer\"") || xml.contains("/timeslicer\"")
                         }

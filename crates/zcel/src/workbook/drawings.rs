@@ -342,7 +342,10 @@ impl Workbook {
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
                 DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
-                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
+                DrawingKind::Timeline(_)
+                | DrawingKind::Shape(_)
+                | DrawingKind::Control(_)
+                | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
             // Named as Excel names it, with its alternative text, or what
@@ -1028,6 +1031,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
         DrawingKind::Slicer(_) => "Slicer",
+        DrawingKind::Timeline(_) => "Timeline",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
