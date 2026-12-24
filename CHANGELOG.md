@@ -189,6 +189,13 @@ ordinary code changes meet the optimised build before a tag.
   the rows added later. Every row used to read the cells of the first.
 - The calculated column formula in a saved table follows rows inserted
   above the table.
+- The data tools (Subtotal, Text to Columns, Advanced Filter,
+  Consolidate) no longer write into a PivotTable or over part of a data
+  table: they are refused.
+- Remove Duplicates over rows of a PivotTable is refused.
+- A formula that reads the criteria or the extract range of an advanced
+  filter by name (`=DSUM(A1:B9,"Sales",Criteria)`) is read from Excel's
+  files. It used to show `#NAME?`.
 - At zooms where a row or a column is no whole number of the screen's
   pixels, the headings and some cells' contents drifted away from the
   gridlines down and across the sheet.

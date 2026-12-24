@@ -74,6 +74,8 @@ pub enum AdvancedFilterError {
     OtherSheet,
     /// The copy would write over a data table's results.
     DataTable,
+    /// The copy would take part of a merged cell.
+    MergedCell,
 }
 
 impl std::fmt::Display for AdvancedFilterError {
@@ -86,6 +88,7 @@ impl std::fmt::Display for AdvancedFilterError {
             Self::ExtractHeading => "The extract range has a missing or invalid field name.",
             Self::OtherSheet => "A list can be filtered in place only on the sheet it is on.",
             Self::DataTable => "Can't change part of a data table.",
+            Self::MergedCell => "We can't do that to a merged cell.",
         })
     }
 }
@@ -101,6 +104,8 @@ pub struct AdvancedFilterEdits {
     /// The records did not fit in the rows given to copy to, and go on
     /// below them over what is there.
     pub overflows: bool,
+    /// The sheet ends before the records do, and the last are left out.
+    pub cut_short: bool,
 }
 
 /// One cell of the criteria.
@@ -305,7 +310,7 @@ impl Book {
         });
 
         let mut edits = Vec::new();
-        let mut overflows = false;
+        let (mut overflows, mut cut_short) = (false, false);
         if list_sheet == sheet {
             edits.push(SheetEdit::AdvancedFilter {
                 list: given,
@@ -324,6 +329,7 @@ impl Book {
         }
         if let Some((to, columns, write_headings)) = extract {
             let needed = to.start.row + found.len() as u32;
+            cut_short = needed >= MAX_ROWS;
             overflows = to.rows() > 1 && needed > to.end.row;
             let bottom = if to.rows() > 1 && !overflows {
                 to.end.row
@@ -340,6 +346,13 @@ impl Book {
                     .any(|t| t.range.intersection(&cleared).is_some())
             }) {
                 return Err(AdvancedFilterError::DataTable);
+            }
+            let mut merges = self.merges_in(sheet, cleared).peekable();
+            if merges.peek().is_some() {
+                if merges.any(|m| m.intersection(&cleared) != Some(m)) {
+                    return Err(AdvancedFilterError::MergedCell);
+                }
+                edits.push(SheetEdit::Unmerge(cleared));
             }
             let rows = write_headings
                 .then_some((list.start.row, to.start.row))
@@ -364,6 +377,7 @@ impl Book {
             edits,
             found: (found.len() as u32, total),
             overflows,
+            cut_short,
         })
     }
 
@@ -381,7 +395,10 @@ impl Book {
         if cells.clone().any(|at| self.style_at(sheet, at) != style) {
             edits.push(SheetEdit::Style(range, StylePatch::from_style(style)));
         }
-        if cells.any(|at| self.format_at(sheet, at) != format.as_ref()) {
+        // A format the cell's input implies goes with the input.
+        let general = NumberFormat::general();
+        let wanted = format.as_ref().unwrap_or(&general);
+        if cells.any(|at| self.applied_format(sheet, at).unwrap_or(&general) != wanted) {
             edits.push(SheetEdit::Format(
                 range,
                 format.unwrap_or_else(NumberFormat::general),
@@ -400,15 +417,18 @@ impl Book {
     ) -> Vec<SheetEdit> {
         let mut edits = Vec::new();
         let mut inputs: Vec<(CellRef, String)> = Vec::new();
+        let mut numbers: Vec<(CellRef, f64)> = Vec::new();
         let written = rows.last().map_or(cleared.start.row, |(_, to)| *to);
         for (&source, col) in columns.iter().zip(cleared.start.col..) {
             // Runs of rows that take the same look are laid as one.
             let mut look: Option<(CellRange, _)> = None;
             for &(row, to) in rows {
                 let (source, to) = (CellRef::new(row, source), CellRef::new(to, col));
-                let text = self.get(from, source).map(value_as_input);
-                if text.is_some() || self.input(sheet, to).is_some() {
-                    inputs.push((to, text.unwrap_or_default()));
+                match self.get(from, source) {
+                    Some(CellValue::Number(n)) => numbers.push((to, *n)),
+                    Some(value) => inputs.push((to, value_as_input(value))),
+                    None if self.input(sheet, to).is_some() => inputs.push((to, String::new())),
+                    None => {}
                 }
                 let next = (
                     self.style_at(from, source),
@@ -434,6 +454,9 @@ impl Book {
         );
         if !inputs.is_empty() {
             edits.push(SheetEdit::Inputs(inputs));
+        }
+        if !numbers.is_empty() {
+            edits.push(SheetEdit::Numbers(numbers));
         }
         edits
     }
@@ -575,6 +598,75 @@ mod tests {
     fn filters_as_excel_does() {
         let fixture = include_str!("../../tests/fixtures/advanced-filter.txt");
         assert_eq!(tool_cases::check(fixture, run), 77);
+    }
+
+    /// Copies all of A1:B4 to `to`.
+    fn copy(book: &Book, to: &str) -> Result<AdvancedFilterEdits, AdvancedFilterError> {
+        let options = AdvancedFilterOptions {
+            list: (S, range("A1", "B4")),
+            criteria: None,
+            copy_to: Some(tool_cases::range(to)),
+            unique: false,
+        };
+        book.advanced_filter_edits(S, &options)
+    }
+
+    fn list(more: &[(&str, &str)]) -> Book {
+        let mut book = Book::new();
+        let cells = [("A1", "N"), ("B1", "V"), ("A2", "a"), ("A3", "b")];
+        for (at, input) in cells.iter().chain(more) {
+            book.set_input(S, at.parse().unwrap(), input).unwrap();
+        }
+        book
+    }
+
+    #[test]
+    fn numbers_are_copied_to_the_last_digit() {
+        // F2 has B2's format, but only by what is typed.
+        let mut book = list(&[
+            ("B2", "5%"),
+            ("B3", "=1/3"),
+            ("B4", "=0.1+0.2"),
+            ("F2", "7%"),
+        ]);
+        let edits = copy(&book, "E1").unwrap().edits;
+        book.apply_batch(S, edits).unwrap();
+        for (from, to) in [("B2", "F2"), ("B3", "F3"), ("B4", "F4")] {
+            let value = |at: &str| book.get(S, at.parse().unwrap()).cloned();
+            assert_eq!(value(from), value(to), "{to}");
+        }
+        assert_eq!(book.display(S, CellRef::new(1, 5)).as_deref(), Some("5%"));
+    }
+
+    #[test]
+    fn merged_cells_under_a_copy_come_apart() {
+        let mut book = list(&[("B2", "1"), ("B3", "2"), ("B4", "3")]);
+        let merges = [range("E2", "F2"), range("E20", "F21"), range("H2", "I2")];
+        for merged in merges {
+            book.merge(S, merged).unwrap();
+        }
+        let edits = copy(&book, "E1").unwrap().edits;
+        let undo = book.apply_batch(S, edits).unwrap();
+        assert_eq!(book.merges(S), [merges[2]]);
+        assert_eq!(book.display(S, CellRef::new(1, 5)).as_deref(), Some("1"));
+        let redo = book.undo_batch(undo);
+        assert_eq!(book.merges(S), merges);
+        book.undo_batch(redo);
+        assert_eq!(book.merges(S), [merges[2]]);
+        // Rows given end the copy, and a merged cell partly in it stops it.
+        assert!(copy(&book, "H5:I9").is_ok());
+        assert_eq!(copy(&book, "I1"), Err(AdvancedFilterError::MergedCell));
+    }
+
+    #[test]
+    fn records_past_the_last_row_are_left_out() {
+        let mut book = list(&[("B2", "1"), ("B3", "2"), ("B4", "3")]);
+        assert!(!copy(&book, "E1048573").unwrap().cut_short);
+        let plan = copy(&book, "E1048574").unwrap();
+        assert!(plan.cut_short);
+        book.apply_batch(S, plan.edits).unwrap();
+        let last = CellRef::new(MAX_ROWS - 1, 5);
+        assert_eq!(book.display(S, last).as_deref(), Some("2"));
     }
 
     #[test]

@@ -974,6 +974,7 @@ impl Book {
         self.rename_sheet_in_pivots(&old, name);
         self.rename_sheet_in_conditional(&old, Some(name));
         self.rename_sheet_in_kept(&old, Some(name));
+        self.rename_sheet_in_consolidations(&old, name);
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
         }

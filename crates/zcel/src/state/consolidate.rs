@@ -35,6 +35,9 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS.to_owned());
+        }
         let sources = options
             .sources
             .iter()

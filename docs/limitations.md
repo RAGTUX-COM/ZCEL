@@ -109,8 +109,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Consolidate** takes ranges of the open workbook only: Browse is
   disabled, and a source in another file is kept in the file but not
   listed. The rows and the column put in for links do not take the look
-  of those before them, as Excel's do. Results are rounded to the 15
-  digits a cell shows, where Excel keeps the digits beyond them.
+  of those before them, as Excel's do.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -332,6 +331,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   separator may differ from what Excel accepts in that language.
   `tools/oracle/windows/formula-local.ps1` makes the comparison on a
   machine with a localised Excel.
+- **Ranges between a spill or brackets and a cell.** `=SUM(E1#:E5)` and
+  `=SUM(E4:(E6))` are refused when typed; Excel takes both.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
   cover 18 languages; other locale ids fall back to English.
 - **Shared formulas.** A formula shares its parsed form with the copies
