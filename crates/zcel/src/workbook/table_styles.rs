@@ -46,10 +46,13 @@ struct TableStyleDialog {
     /// "Set as default table style for this document".
     default: bool,
     error: Option<&'static str>,
+    /// The style is a PivotTable's: its elements are listed, and it is
+    /// new PivotTables it can be the default of.
+    pivot: bool,
 }
 
 impl TableStyleDialog {
-    fn new(style: TableStyleDef, old: Option<String>, default: bool) -> Self {
+    fn new(style: TableStyleDef, old: Option<String>, default: bool, pivot: bool) -> Self {
         let mut name = TextBuffer::new(&style.name);
         name.select_all();
         Self {
@@ -59,6 +62,7 @@ impl TableStyleDialog {
             element: TableElement::WholeTable,
             default,
             error: None,
+            pivot,
         }
     }
 
@@ -111,6 +115,8 @@ pub(super) struct TableStylesUi {
     dialog: Option<TableStyleDialog>,
     /// The style the gallery's menu was opened on.
     target: Option<String>,
+    /// That gallery was the PivotTable styles'.
+    pivot: bool,
     /// Format Cells is open over the dialog, on the chosen element.
     formatting: bool,
     /// The dialog's place in its keys while Format Cells is over it.
@@ -123,6 +129,7 @@ impl TableStylesUi {
         Self {
             dialog: None,
             target: None,
+            pivot: false,
             formatting: false,
             held: None,
             focus: cx.focus_handle(),
@@ -155,18 +162,23 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &ApplyTableStyle, window, cx| {
             if let Some(name) = this.table_styles.target.clone() {
+                this.close_style_galleries(window, cx);
+                if this.table_styles.pivot {
+                    this.refusable(cx, |s| s.set_pivot_style(Some(&name)));
+                    return;
+                }
                 let mut result = Ok(());
                 this.apply(cx, |s| result = s.set_table_style(&name));
-                this.close_table_popups(window, cx);
                 this.report_table(result, cx);
             }
         }))
         .on_action(cx.listener(|this, _: &ModifyTableStyle, window, cx| {
             let name = this.table_styles.target.clone().unwrap_or_default();
             if let Some(style) = this.state.book.own_table_style(&name).cloned() {
-                let default = this.state.book.default_table_style() == style.name;
+                let pivot = this.table_styles.pivot;
+                let default = this.default_style(pivot) == style.name;
                 let old = Some(style.name.clone());
-                let dialog = TableStyleDialog::new(style, old, default);
+                let dialog = TableStyleDialog::new(style, old, default, pivot);
                 this.open_table_style_dialog(dialog, window, cx);
             }
         }))
@@ -174,13 +186,13 @@ impl Workbook {
             let name = this.table_styles.target.clone().unwrap_or_default();
             if let Some(style) = this.state.book.table_style(&name) {
                 let copy = style.copy_named(this.state.book.table_style_copy_name(&style.name));
-                let dialog = TableStyleDialog::new(copy, None, false);
+                let dialog = TableStyleDialog::new(copy, None, false, this.table_styles.pivot);
                 this.open_table_style_dialog(dialog, window, cx);
             }
         }))
         .on_action(cx.listener(|this, _: &DeleteTableStyle, window, cx| {
             if let Some(name) = this.table_styles.target.clone() {
-                this.close_table_popups(window, cx);
+                this.close_style_galleries(window, cx);
                 this.update(cx, |s| {
                     let _ = s.delete_table_style(&name);
                 });
@@ -188,25 +200,43 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &DefaultTableStyle, window, cx| {
             if let Some(name) = this.table_styles.target.clone() {
-                this.close_table_popups(window, cx);
-                this.update(cx, |s| s.set_default_table_style(&name, false));
+                this.close_style_galleries(window, cx);
+                let pivot = this.table_styles.pivot;
+                this.update(cx, |s| s.set_default_table_style(&name, pivot));
             }
         }))
     }
 
-    /// The menu of the style called `name` in the gallery, as Excel's:
+    /// The style new tables, or with `pivot` new PivotTables, are given.
+    fn default_style(&self, pivot: bool) -> &str {
+        let book = &self.state.book;
+        if pivot {
+            book.default_pivot_style()
+        } else {
+            book.default_table_style()
+        }
+    }
+
+    fn close_style_galleries(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_field_dialogs(window, cx);
+        self.close_table_popups(window, cx);
+    }
+
+    /// The menu of the style called `name` in the gallery (the PivotTable
+    /// styles' with `pivot`), as Excel's:
     /// a built-in style can be copied and made the default, not changed
     /// or deleted.
     pub(super) fn open_table_style_menu(
         &mut self,
         name: String,
+        pivot: bool,
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let book = &self.state.book;
-        let own = book.own_table_style(&name).is_some();
-        let is_default = book.default_table_style().eq_ignore_ascii_case(&name);
+        let own = self.state.book.own_table_style(&name).is_some();
+        let is_default = self.default_style(pivot).eq_ignore_ascii_case(&name);
         self.table_styles.target = Some(name);
+        self.table_styles.pivot = pivot;
         let items = vec![
             MenuItem::action("Apply", ApplyTableStyle),
             MenuItem::action("Modify\u{2026}", ModifyTableStyle).disabled(!own),
@@ -224,7 +254,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         // Over the gallery it was asked for from, which closes.
-        self.close_table_popups(window, cx);
+        self.close_style_galleries(window, cx);
         if self.is_modal() || !self.state.commit() {
             return;
         }
@@ -240,7 +270,17 @@ impl Workbook {
             for_pivots: false,
             ..TableStyleDef::default()
         };
-        let dialog = TableStyleDialog::new(style, None, false);
+        let dialog = TableStyleDialog::new(style, None, false, false);
+        self.open_table_style_dialog(dialog, window, cx);
+    }
+
+    pub(super) fn new_pivot_style(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let style = TableStyleDef {
+            name: self.state.book.new_table_style_name(true),
+            for_tables: false,
+            ..TableStyleDef::default()
+        };
+        let dialog = TableStyleDialog::new(style, None, false, true);
         self.open_table_style_dialog(dialog, window, cx);
     }
 
@@ -255,10 +295,10 @@ impl Workbook {
         let Some(d) = &self.table_styles.dialog else {
             return;
         };
-        let (old, style, default) = (d.old.clone(), d.made(), d.default);
+        let (old, style, default, pivot) = (d.old.clone(), d.made(), d.default, d.pivot);
         let mut result = Ok(());
         self.apply(cx, |s| {
-            result = s.save_table_style(old.as_deref(), style, default);
+            result = s.save_table_style(old.as_deref(), style, default, pivot);
         });
         match result {
             Ok(()) => self.close_table_style(window, cx),
@@ -336,10 +376,11 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let d = self.table_styles.dialog.as_ref()?;
-        let title = if d.old.is_some() {
-            "Modify Table Style"
-        } else {
-            "New Table Style"
+        let title = match (d.old.is_some(), d.pivot) {
+            (true, false) => "Modify Table Style",
+            (false, false) => "New Table Style",
+            (true, true) => "Modify PivotTable Style",
+            (false, true) => "New PivotTable Style",
         };
         const NAME: &str = "Name:";
         let target = TextTarget::TableStyle;
@@ -357,21 +398,31 @@ impl Workbook {
 
         let element_label = dialog::label("&Table Element:");
         let list = widgets::list_box("Table Element", LIST_H).w(px(LIST_W));
-        let rows = TableElement::OF_TABLES
-            .into_iter()
-            .enumerate()
-            .map(|(i, e)| {
-                let chosen = d.element == e;
-                let set = d.style.element(e).is_some();
-                let row = widgets::row(i, e.label(), chosen, false, cx, move |this, _, cx| {
+        let elements: &[TableElement] = if d.pivot {
+            &TableElement::OF_PIVOTS
+        } else {
+            &TableElement::OF_TABLES
+        };
+        let pivot = d.pivot;
+        let rows = elements.iter().copied().enumerate().map(|(i, e)| {
+            let chosen = d.element == e;
+            let set = d.style.element(e).is_some();
+            let row = widgets::row(
+                i,
+                if pivot { e.pivot_label() } else { e.label() },
+                chosen,
+                false,
+                cx,
+                move |this, _, cx| {
                     if let Some(d) = &mut this.table_styles.dialog {
                         d.element = e;
                         cx.notify();
                     }
-                });
-                // An element with a format is in bold, as in Excel's list.
-                row.when(set, |row| row.font_weight(gpui::FontWeight::BOLD))
-            });
+                },
+            );
+            // An element with a format is in bold, as in Excel's list.
+            row.when(set, |row| row.font_weight(gpui::FontWeight::BOLD))
+        });
         let rows: Vec<_> = rows.collect();
         let element = d.style.element(d.element);
         let clear = match element {
@@ -391,7 +442,11 @@ impl Workbook {
             .flex_col()
             .gap_2()
             .child(div().child("Preview"))
-            .child(self.table_style_preview(&d.style));
+            .child(if d.pivot {
+                self.pivot_style_preview(&d.style)
+            } else {
+                self.table_style_preview(&d.style)
+            });
         if d.element.is_stripe() {
             let sizes: Vec<SharedString> = (1..=9).map(|n| n.to_string().into()).collect();
             let size = element.map_or(1, |(size, _)| size);
@@ -444,7 +499,11 @@ impl Workbook {
             );
         let on = d.default;
         let default = dialog::checkbox(
-            "&Set as default table style for this document",
+            if d.pivot {
+                "&Set as default PivotTable style for this document"
+            } else {
+                "&Set as default table style for this document"
+            },
             on,
             cx,
             move |this, _, cx| {

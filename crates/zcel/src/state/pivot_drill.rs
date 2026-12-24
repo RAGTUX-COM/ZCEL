@@ -251,7 +251,7 @@ impl GridState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::Book;
+    use zcel_core::{Book, Direction};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -355,6 +355,16 @@ mod tests {
         assert_eq!(read(&state).as_deref(), Some("#REF!"));
         state.undo();
         assert_eq!(read(&state).as_deref(), Some("6"));
+        // The arrows write what a click does, and Shift a range.
+        state.select(at("D5"), false);
+        state.type_text("=");
+        state.arrow(Direction::Left, false);
+        assert_eq!(entry(&state), "=C5");
+        state.arrow(Direction::Left, false);
+        assert_eq!(entry(&state), format!("={bergen}"));
+        state.arrow(Direction::Down, true);
+        assert_eq!(entry(&state), "=B5:B6");
+        state.cancel();
         // Turned off, the reference is written.
         state.set_pivot_formulas(false);
         state.select(at("H2"), false);
