@@ -1203,7 +1203,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_the_sheet_of_a_slicer_takes_its_filter_and_undo_brings_it_back() {
+    fn deleting_the_sheet_of_a_slicer_takes_its_filter() {
         let mut s = pivot();
         let id = make(&mut s, &["Region"]);
         s.choose_in_slicer(id, 1, 1, PLAIN).unwrap();
@@ -1221,6 +1221,7 @@ mod tests {
         assert_ne!(s.sheet(), away);
         assert!(s.book.slicer_cache(&of).is_none());
         assert!(s.book.pivot_tables().iter().all(|p| p.slicers.is_empty()));
+        // The deletion cannot be undone; the step before it, the cut, can.
         s.undo();
         assert!(s.book.slicer_cache(&of).is_some());
         assert_eq!(s.book.slicer_pivots(&of).len(), 1);

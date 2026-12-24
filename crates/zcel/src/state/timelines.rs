@@ -490,6 +490,7 @@ mod tests {
     use zcel_core::{Book, CellRef, PivotCompare, PivotLabelTest, SheetProtection};
 
     use super::*;
+    use crate::state::SlicerMeasure;
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -689,6 +690,128 @@ mod tests {
         assert!(!s.timeline_tab(true, first), "back to the one before");
         assert!(s.timeline_tab(false, first) && s.timeline_tab(true, first));
         assert!(s.timeline_focus().is_none());
+    }
+
+    #[test]
+    fn every_command_is_undone_and_redone_exactly() {
+        type Command = (&'static str, fn(&mut GridState));
+        fn one(s: &GridState) -> DrawingId {
+            s.book.slicers().next().unwrap().1
+        }
+        fn line(s: &GridState) -> DrawingId {
+            s.book.timelines().next().unwrap().1
+        }
+        let commands: [Command; 20] = [
+            ("insert slicers", |s| {
+                let fields = ["Region".to_owned(), "Amount".to_owned()];
+                s.insert_slicers(&fields).unwrap();
+            }),
+            ("choose an item", |s| {
+                s.choose_in_slicer(one(s), 1, 1, Default::default())
+                    .unwrap();
+            }),
+            ("choose dates", |s| {
+                let days = (day(2024, 1, 1), day(2024, 2, 29));
+                s.choose_in_timeline(line(s), Some(days)).unwrap();
+            }),
+            ("connect the slicer", |s| {
+                s.connect_slicer(one(s), &[0, 1]).unwrap();
+            }),
+            ("connect the timeline", |s| {
+                s.connect_slicer(line(s), &[1]).unwrap();
+            }),
+            ("settings", |s| {
+                let mut set = s.slicer_settings(one(s)).unwrap();
+                (set.name, set.caption) = ("Where".into(), "Which".into());
+                (set.descending, set.hide_no_data) = (true, true);
+                s.set_slicer_settings(one(s), &set).unwrap();
+            }),
+            ("columns", |s| {
+                s.set_slicer_measure(one(s), SlicerMeasure::Columns, 2.);
+            }),
+            ("a slicer's style", |s| {
+                s.change_slicer(one(s), |x| x.style = Some("SlicerStyleDark2".into()));
+            }),
+            ("a timeline's caption", |s| {
+                s.change_timeline(line(s), |t| t.caption = "Then".into());
+            }),
+            ("a part", |s| {
+                s.show_timeline_part(line(s), TimelinePart::Header, false);
+            }),
+            ("the level", |s| {
+                s.set_timeline_level(line(s), TimelineLevel::Quarters)
+            }),
+            ("a name", |s| assert!(s.name_drawing(line(s), "Dates"))),
+            ("duplicate", |s| {
+                s.select_drawing(Some(one(s)));
+                s.duplicate_drawing(None, None).unwrap();
+            }),
+            ("delete the copy", |s| {
+                let copy = s.book.slicers().last().unwrap().1;
+                s.select_drawing(Some(copy));
+                assert!(s.delete_drawing());
+            }),
+            ("paste", |s| {
+                s.select_drawing(Some(line(s)));
+                let copied = s.copy_drawing(None).unwrap();
+                assert!(s.paste_drawing(&copied, true));
+            }),
+            ("clear the slicer", |s| s.clear_slicer(one(s)).unwrap()),
+            ("choose again", |s| {
+                s.choose_in_slicer(one(s), 0, 0, Default::default())
+                    .unwrap();
+            }),
+            ("refresh", |s| {
+                let index = s.book.pivot_tables().len() - 1;
+                let at = s.book.pivot_tables()[index].range.start;
+                s.select(at, false);
+                s.refresh_pivot().unwrap();
+            }),
+            ("delete the slicer", |s| {
+                s.select_drawing(Some(one(s)));
+                assert!(s.delete_drawing());
+            }),
+            ("delete the timeline", |s| {
+                s.select_drawing(Some(line(s)));
+                assert!(s.delete_drawing());
+            }),
+        ];
+        let state = |s: &GridState| {
+            let sheets = s.book.sheet_ids();
+            let drawings: Vec<_> = sheets
+                .iter()
+                .map(|id| s.book.drawings(*id).cloned().collect::<Vec<_>>())
+                .collect();
+            let cells: Vec<_> = s
+                .book
+                .pivot_tables()
+                .iter()
+                .map(|p| s.book.display(p.sheet, p.range.end))
+                .collect();
+            let (book, tables) = (&s.book, s.book.pivot_tables());
+            format!(
+                "{:#?}\n{:#?}\n{tables:#?}\n{drawings:#?}\n{cells:?}",
+                book.slicer_caches(),
+                book.timeline_caches()
+            )
+        };
+        let (mut s, _) = made();
+        for (name, command) in commands {
+            let before = state(&s);
+            command(&mut s);
+            let after = state(&s);
+            assert!(
+                name == "refresh" || before != after,
+                "{name} does something"
+            );
+            if before == after {
+                continue;
+            }
+            s.undo();
+            assert_eq!(state(&s), before, "undo: {name}");
+            s.redo();
+            assert_eq!(state(&s), after, "redo: {name}");
+        }
     }
 
     #[test]
