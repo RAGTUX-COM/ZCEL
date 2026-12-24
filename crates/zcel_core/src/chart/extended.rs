@@ -1278,6 +1278,14 @@ fn by_size(branches: &[Branch]) -> Vec<&Branch> {
     out
 }
 
+/// The same as a sunburst has them, where of branches alike in size the
+/// last comes first.
+fn around(branches: &[Branch]) -> Vec<&Branch> {
+    let mut out: Vec<&Branch> = branches.iter().rev().collect();
+    out.sort_by(|a, b| b.value.total_cmp(&a.value));
+    out
+}
+
 type Box4 = (f32, f32, f32, f32);
 
 /// Where rectangles as large as `values`, from the largest down, lie in
@@ -1527,7 +1535,7 @@ fn sunburst(
     // Each with its level, where it starts and its group's paint.
     let mut queue: Vec<(&Branch, usize, f32, Surface)> = Vec::new();
     let mut at = 0.;
-    for branch in by_size(tree) {
+    for branch in around(tree) {
         let n = tree
             .iter()
             .position(|b| b.point == branch.point)
@@ -1574,7 +1582,7 @@ fn sunburst(
             labels.push(look.turned(x, y, &said, angle));
         }
         let mut at = from;
-        for child in by_size(&branch.children) {
+        for child in around(&branch.children) {
             queue.push((child, level + 1, at, paint.clone()));
             at += (child.value / whole) as f32;
         }
@@ -1767,6 +1775,15 @@ mod tests {
             ]
         );
         assert_eq!(depth(&tree), 2);
+        // Alike in size, a treemap has them in order and a sunburst not.
+        let alike = |n: u32| Branch {
+            value: 5.,
+            point: n,
+            ..Branch::default()
+        };
+        let alike = [alike(0), alike(1)];
+        assert_eq!(by_size(&alike)[0].point, 0);
+        assert_eq!(around(&alike)[0].point, 1);
     }
 
     #[test]

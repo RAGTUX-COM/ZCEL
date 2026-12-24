@@ -960,8 +960,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   one colour; an inner shadow, a bevel and the light on a contour are not
   drawn, nor is a picture used as a fill, which leaves the series' own
   colour; patterns of dots and shapes are one colour between their two;
-  letters are not spaced out, and text turned on its side (axis titles,
-  and the data labels of one column style) is level. The theme's dark 2
+  letters are not spaced out, and the labels of an axis are level however
+  Excel has them turned (axis titles and data labels are turned). The theme's dark 2
   and light 2 are Office's whatever the workbook's. An element shown on
   a chart that did not have it has the chart's plain text until the chart
   is saved and opened. A combination is of columns, lines and areas; Excel also lets one hold

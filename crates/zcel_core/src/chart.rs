@@ -1671,36 +1671,46 @@ fn cartesian(
         ((value_title, 1), (category_title, 0))
     };
     let mut plot_top = t;
-    if let (Some(title), n) = side_title {
-        // Set level above the axis: text is not turned on its side.
+    // The titles beside the plot, each with where its middle is across and
+    // how it is turned: upwards unless the file has it otherwise. They and
+    // those above and below are set once the plot has its place, being in
+    // the middle of it.
+    let mut beside_titles: Vec<(String, usize, f32, f32)> = Vec::new();
+    let mut level_titles: Vec<(String, usize, f32)> = Vec::new();
+    let turned = |title: &str, n: usize| {
         let look = &looks[n].title;
-        marks.push(look.mark(l, t, &title, Align::Start));
-        plot_top += look.line() + 4.;
+        let turn = look.turn.unwrap_or(-90.);
+        let flat = (look.width(title, measure), look.size * 1.22);
+        (look::Lettering::turned_box(flat, turn).0 + 4., turn)
+    };
+    if let (Some(title), n) = side_title {
+        let (wide, turn) = turned(&title, n);
+        beside_titles.push((title, n, l + MARGIN - SIDE + wide / 2., turn));
+        l += wide + SIDE;
     }
     let secondary_shown = two_axes && !chart.secondary_value_axis.deleted;
     // The secondary category axis, facing the primary one.
     let far_categories = two_axes && !scatter && !chart.secondary_category_axis.deleted;
-    if two_axes && let Some(title) = axis_title(chart, data, 2) {
-        let look = &looks[2].title;
-        marks.push(look.mark(r, t, &title, Align::End));
-        if plot_top == t {
-            plot_top += look.line() + 4.;
-        }
+    let far_values = axis_title(chart, data, 2).filter(|_| two_axes);
+    let far_names = axis_title(chart, data, 3).filter(|_| far_categories);
+    let (far_title, top_title) = if horizontal {
+        ((far_names, 3), (far_values, 2))
+    } else {
+        ((far_values, 2), (far_names, 3))
+    };
+    if let (Some(title), n) = far_title {
+        let (wide, turn) = turned(&title, n);
+        beside_titles.push((title, n, r - wide / 2., turn));
+        r -= wide + SIDE;
     }
-    if far_categories
-        && !horizontal
-        && let Some(title) = axis_title(chart, data, 3)
-    {
-        let look = &looks[3].title;
-        marks.push(look.mark((l + r) / 2., t, &title, Align::Center));
-        if plot_top == t {
-            plot_top += look.line() + 4.;
-        }
+    if let (Some(title), n) = top_title {
+        let line = looks[n].title.line();
+        level_titles.push((title, n, t));
+        plot_top += line + 4.;
     }
     if let (Some(title), n) = foot_title {
         let look = &looks[n].title;
-        let middle = (l + r) / 2.;
-        marks.push(look.mark(middle, b - look.line(), &title, Align::Center));
+        level_titles.push((title, n, b - look.line()));
         b -= look.size * 1.24 + 12.;
     }
     let (foot_deleted, side_deleted) = if horizontal {
@@ -1793,6 +1803,14 @@ fn cartesian(
     }
     if r - l < 8. || b - plot_top < 8. {
         return;
+    }
+    for (title, n, x, turn) in &beside_titles {
+        let middle = (plot_top + b) / 2.;
+        marks.push(looks[*n].title.about(*x, middle, title, *turn));
+    }
+    for (title, n, y) in &level_titles {
+        let middle = (l + r) / 2.;
+        marks.push(looks[*n].title.mark(middle, *y, title, Align::Center));
     }
     // A scatter plot's x axis is a second value axis.
     let x_scale = scatter.then(|| {
@@ -2826,6 +2844,46 @@ mod tests {
             |m| matches!(m, Mark::Line { points, color: 0xA6A6A6, .. } if points.len() == 2),
         );
         assert!(leaders.count() >= 2);
+    }
+
+    #[test]
+    fn titles_beside_the_plot_are_turned_and_in_its_middle() {
+        // As Excel draws them on a chart of 480 by 288 points.
+        let book = book();
+        let mut chart = chart(columns());
+        chart.value_axis.title = Some(Source::text("Values here"));
+        chart.category_axis.title = Some(Source::text("Items along"));
+        let placed = |chart: &Chart| {
+            let data = book.chart_data(S, chart);
+            let marks = layout(chart, &data, (640., 384.), &measure);
+            let turned = marks.iter().find_map(|m| match m {
+                Mark::Turned {
+                    x,
+                    y,
+                    text,
+                    degrees,
+                    ..
+                } => Some((*x, *y, text.clone(), *degrees)),
+                _ => None,
+            });
+            let columns = rects(&marks, 0x4472C4);
+            (turned, columns[0].0)
+        };
+        let (title, with) = placed(&chart);
+        let (x, y, text, degrees) = title.unwrap();
+        assert_eq!((text.as_str(), degrees), ("Values here", -90.));
+        assert!((x - 26.2).abs() < 1.5, "{x}");
+        assert!(y > 120. && y < 200., "{y}");
+        chart.value_axis.title = None;
+        let (none, without) = placed(&chart);
+        assert!(none.is_none());
+        assert!(with - without > 20., "{with} {without}");
+        // Level where the file has it so.
+        chart.value_axis.title = Some(Source::text("Values here"));
+        let mut look = chart.look().clone();
+        look.axes[1].title.turn = Some(0.);
+        chart.painted = look::Painted::new(look);
+        assert!(placed(&chart).0.is_none());
     }
 
     /// A series is painted as its file says until its colour changes.

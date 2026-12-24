@@ -840,8 +840,22 @@ pub(super) fn label_text(
     )
 }
 
+/// How wide and high the lines of a label are, turned as they are.
+fn label_size(
+    lines: &[String],
+    text: &Lettering,
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+) -> (f32, f32) {
+    let flat = (
+        text.widest(lines, measure),
+        text.line() * lines.len() as f32,
+    );
+    Lettering::turned_box(flat, text.turn.unwrap_or(0.))
+}
+
 /// Draws the lines of a label: `x` and `align` as for one line of text,
 /// `y` the top of the first; with the box round them if they have one.
+/// Turned lines take the place their box has.
 #[allow(clippy::too_many_arguments)]
 fn draw_label(
     lines: &[String],
@@ -853,16 +867,26 @@ fn draw_label(
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
 ) {
+    let (w, h) = label_size(lines, text, measure);
+    let left = match align {
+        Align::Start => x,
+        Align::Center => x - w / 2.,
+        Align::End => x - w,
+    };
     if *surface != Surface::NONE {
-        let w = text.widest(lines, measure);
-        let left = match align {
-            Align::Start => x,
-            Align::Center => x - w / 2.,
-            Align::End => x - w,
-        };
-        let h = text.line() * lines.len() as f32;
         let place = (left - PAD.0, y - PAD.1, w + PAD.0 * 2., h + PAD.1 * 2.);
         look::paint_rect(place, surface, ground, marks);
+    }
+    let turn = text.turn.unwrap_or(0.);
+    if turn != 0. {
+        // The lines one after another across the way they run.
+        let (sin, cos) = turn.to_radians().sin_cos();
+        let (mx, my) = (left + w / 2., y + h / 2.);
+        for (n, line) in lines.iter().enumerate() {
+            let off = (n as f32 - (lines.len() - 1) as f32 / 2.) * text.line();
+            marks.push(text.turned(mx - sin * off, my + cos * off, line, turn));
+        }
+        return;
     }
     for (n, line) in lines.iter().enumerate() {
         marks.push(text.mark(x, y + n as f32 * text.line(), line, align));
@@ -892,9 +916,12 @@ pub(super) fn draw_labels(
             continue;
         };
         let look = chart.label_look(plot, &plot.series[at.series], at.point);
-        let height = look.0.line() * lines.len() as f32;
+        let height = label_size(&lines, &look.0, measure).1;
         let position = label_position(&plot.kind, labels.position);
-        let gap = 3.;
+        // The room at the ends of a label's lines is wider than that over
+        // them, and is what lies next to the bar once it is turned.
+        let turn = look.0.turn.unwrap_or(0.).to_radians();
+        let gap = 3. + 4.5 * turn.sin().abs();
         let (x, y, align) = match at.anchor {
             Anchor::Bar { base, end, across } if horizontal => {
                 // Rightwards for a positive value, unless reversed: the
@@ -967,10 +994,8 @@ pub(super) fn pie_labels(
             continue;
         };
         let look = chart.label_look(plot, &plot.series[n], i);
-        let half = (
-            look.0.widest(&lines, measure) / 2. + PAD.0,
-            look.0.line() * lines.len() as f32 / 2. + PAD.1,
-        );
+        let (wide, high) = label_size(&lines, &look.0, measure);
+        let half = (wide / 2. + PAD.0, high / 2. + PAD.1);
         let dir = (angle.sin() as f32, -angle.cos() as f32);
         // How far out a label inside the edge has its middle.
         let within = radius - half.0.hypot(half.1);

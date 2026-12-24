@@ -58,7 +58,10 @@ fn formula(source: &Option<Source>) -> Option<&str> {
 
 #[test]
 fn excels_charts_are_read() {
-    let book = zcel_io::load(&fixture()).unwrap().book;
+    let loaded = zcel_io::load(&fixture()).unwrap();
+    // Nothing is left out, the shapes for older programs neither.
+    assert_eq!(loaded.report.summary(), None);
+    let book = loaded.book;
     let on = |name: &str| chart(&book, book.sheet_by_name(name).unwrap()).1;
 
     let flow = on("WaterfallTotals");

@@ -271,6 +271,15 @@ fn lettering(owner: &Node, accents: &[u32; 6], default: Lettering) -> Lettering 
         return default;
     };
     let mut out = default;
+    // In sixty-thousandths of a degree; what is out of range leaves
+    // the turn to Excel.
+    let turn = text.child("bodyPr").and_then(|b| b.attr("rot"));
+    if let Some(turn) = turn.and_then(|t| t.parse::<f32>().ok()) {
+        let degrees = turn / 60_000.;
+        if degrees.abs() <= 90. {
+            out.turn = Some(degrees);
+        }
+    }
     // What the paragraph says, and over it what its first run does.
     for props in [first(text, "defRPr"), first(text, "rPr")]
         .into_iter()

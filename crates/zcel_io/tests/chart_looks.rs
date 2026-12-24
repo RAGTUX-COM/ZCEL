@@ -45,6 +45,35 @@ fn gridlines(marks: &[Mark]) -> Vec<(f32, f32, f32)> {
     lines
 }
 
+/// Excel's second style of columns has its labels read upwards, eight
+/// pixels over their columns.
+#[test]
+fn a_styles_turned_labels_stand_over_their_columns() {
+    let marks = drawn(&charts("Column")[1]);
+    let labels: Vec<(f32, f32, &str)> = marks
+        .iter()
+        .filter_map(|m| match m {
+            Mark::Turned {
+                x,
+                y,
+                text,
+                degrees,
+                ..
+            } if *degrees == -90. => Some((*x, *y, text.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels.len(), 12);
+    let (x, y, _) = *labels.iter().find(|l| l.2 == "40").unwrap();
+    let column = marks.iter().find_map(|m| match m {
+        Mark::Rect { x: l, y, w, h, .. } if *h > 40. && *l < x && x < l + w && *w < 40. => Some(*y),
+        _ => None,
+    });
+    let half = 12. * 0.507;
+    let gap = column.unwrap() - (y + half);
+    assert!((gap - 8.).abs() < 2., "{gap}");
+}
+
 #[test]
 fn styled_columns_are_where_excel_draws_them() {
     let charts = charts("Column");

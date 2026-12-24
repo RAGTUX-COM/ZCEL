@@ -6557,9 +6557,12 @@ and every chart element Excel can add can be added.
   lines. The margins, the legend and the steps of the value axes are
   Excel's, measured on the pictures it exports; the 206 charts of the two
   corpora were compared with those by eye and
-  `zcel_io/tests/chart_looks.rs` holds some of the measurements. Left:
-  pictures as fills, fills that mix where they overlap, and text turned
-  on its side, which GPUI does not draw.
+  `zcel_io/tests/chart_looks.rs` holds some of the measurements. Since
+  2026-12-24 the titles of the axes beside the plot, and the data labels
+  a style turns, are turned as in Excel and the titles stand in the middle
+  of the plot, measured on charts of columns, bars and points with and
+  without a secondary axis. Left: pictures as fills, fills that mix where
+  they overlap, and the labels of an axis turned.
 - **M** ~~Chart sheets shown, with their tab, the chart filling the
   window, edited as embedded charts are. Done when Excel's chart sheets
   show and round-trip.~~ Done 2026-12-23: a chart sheet is a sheet whose
