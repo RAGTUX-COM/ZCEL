@@ -296,6 +296,7 @@ mod a11y;
 mod a11y_shell;
 mod autosum;
 mod backstage;
+mod book_themes;
 mod border_lines;
 mod breaks;
 mod calc;
@@ -3458,6 +3459,7 @@ impl Workbook {
         let root = Self::on_error_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
+        let root = self.theme_actions(root, cx);
         let root = self.status_actions(root, cx);
         let root = self.search_actions(root, cx);
         let root = self.shell_actions(root, cx);

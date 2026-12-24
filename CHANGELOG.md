@@ -70,6 +70,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Themes. Page Layout has Themes, Colors and Fonts, each a list of
+  Excel's built-in ones by name: the 11 themes installed with Excel, its
+  24 colour sets and its 26 font pairs. Choosing one recolours
+  everything in the workbook that uses a theme colour (cells, cell and
+  table styles, conditional formats, sparklines, sheet tabs) and changes
+  the theme's fonts, as one undo step, and is saved in the file's theme
+  as Excel saves it. A file's own theme is read, so its colours and
+  fonts are what Colors and Fonts change.
 - New Formatting Rule, Excel's dialog for conditional formats: a list
   of the six rule types over the description of the one chosen, where
   a colour scale, a data bar with its Negative Value and Axis Settings,

@@ -1,4 +1,4 @@
-//! The Page Layout tab. Left out: Themes (zcel has no themes yet).
+//! The Page Layout tab.
 
 use super::*;
 
@@ -9,6 +9,57 @@ pub const PAGE_LAYOUT: Tab = Tab {
     context: None,
     steps: steps::PAGE_LAYOUT,
     groups: &[
+        Group {
+            id: "page_layout.themes",
+            label: "Themes",
+            keytip: "ZT",
+            icon: fluent("paint_brush"),
+            controls: &[
+                dropdown(
+                    "page_layout.themes.themes",
+                    "Themes",
+                    "TH",
+                    fluent("paint_brush"),
+                    ra::themes_menu,
+                )
+                .says("Give the workbook another theme: its colors and its fonts."),
+                dropdown(
+                    "page_layout.themes.colors",
+                    "Colors",
+                    "TC",
+                    fluent("color"),
+                    ra::colors_menu,
+                )
+                .says("Change the colors of the workbook's theme."),
+                dropdown(
+                    "page_layout.themes.fonts",
+                    "Fonts",
+                    "TF",
+                    fluent("text_font"),
+                    ra::fonts_menu,
+                )
+                .says("Change the fonts of the workbook's theme."),
+                dropdown(
+                    "page_layout.themes.effects",
+                    "Effects",
+                    "TE",
+                    fluent("shapes"),
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("themes"),
+                    Stack(3, &[Lab("colors"), Lab("fonts"), Lab("effects")]),
+                ]),
+                Template(&[
+                    Large("themes"),
+                    Stack(3, &[Ico("colors"), Ico("fonts"), Ico("effects")]),
+                ]),
+            ],
+        },
         Group {
             id: "page_layout.page_setup",
             label: "Page Setup",

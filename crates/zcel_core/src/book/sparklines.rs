@@ -141,6 +141,28 @@ pub struct Sparklines {
 }
 
 impl Sparklines {
+    /// The groups in the colours a change of theme gives them.
+    pub(super) fn rethemed(&self, change: &crate::theme::Retheme<'_>) -> Self {
+        let groups = self.groups.iter().map(|group| {
+            let mut group = (**group).clone();
+            let c = &mut group.colors;
+            for color in [
+                &mut c.series,
+                &mut c.negative,
+                &mut c.axis,
+                &mut c.markers,
+                &mut c.first,
+                &mut c.last,
+                &mut c.high,
+                &mut c.low,
+            ] {
+                *color = change.color(*color);
+            }
+            Arc::new(group)
+        });
+        Self::new(groups.collect())
+    }
+
     fn new(groups: Vec<Arc<SparklineGroup>>) -> Self {
         let mut by_cell = BTreeMap::new();
         for (g, group) in groups.iter().enumerate() {

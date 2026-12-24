@@ -7,7 +7,7 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
-use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption, ThemeChoice};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -58,6 +58,9 @@ pub struct Facts {
     pub painter: bool,
     pub sheet_protected: bool,
     pub workbook_protected: bool,
+    /// The built-in theme, colours and fonts the workbook is in, those
+    /// it is in.
+    pub theme: Vec<ThemeChoice>,
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
@@ -93,6 +96,17 @@ pub struct SparklineFacts {
     pub first: bool,
     pub last: bool,
     pub markers: bool,
+}
+
+/// The places in the Themes, Colors and Fonts lists of what the
+/// workbook's theme is in.
+fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
+    use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+    let themes = (0..THEMES.len()).map(ThemeChoice::Theme);
+    let colors = (0..COLOR_SETS.len()).map(ThemeChoice::Colors);
+    let fonts = (0..FONT_SETS.len()).map(ThemeChoice::Fonts);
+    let all = themes.chain(colors).chain(fonts);
+    all.filter(|c| state.theme_is(*c)).collect()
 }
 
 /// Every layout choice of the PivotTable Design tab's menus.
@@ -272,6 +286,7 @@ impl Facts {
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
+            theme: theme_choices(state),
             field_list_open: false,
             comments_open: false,
             watch_open: false,

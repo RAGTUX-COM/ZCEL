@@ -767,6 +767,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Themes.** Office Theme offers Excel's Use system setting, White and
   Black; Colorful and Dark Gray are not offered, and the dark-cells
   option of Excel's Black theme is not there, so the sheet stays white.
+- **Workbook themes.** Themes, Colors and Fonts of Page Layout are
+  lists of names, not Excel's galleries of pictures, and list what is
+  installed with Excel: the themes it fetches online (Banded to Wood
+  Type) are not there. Effects, Customize Colors, Customize Fonts and
+  `.thmx` files are missing. A theme's fonts go to the cells whose font
+  has the name of the old theme's heading or body font, so a cell set by
+  hand to that same font follows too, where Excel leaves it; rows keep
+  their height, where Excel fits the default height to the new font.
+  Charts already there, shapes, and characters of a cell with a font of
+  their own are not restyled.
+  Saved, the theme part has the theme's name, colours and two fonts as
+  Excel writes them, and for the rest (the effects, the fonts of other
+  scripts, `panose` numbers) what the file had. Two colours that come
+  out the same (black, and black made darker) are saved as one theme
+  colour.
 - **Contrast themes.** Only Windows' contrast themes are followed, read
   from the registry; nobody has turned one on to compare zcel with
   Excel (the mapping is `docs/design.md` section 7, and

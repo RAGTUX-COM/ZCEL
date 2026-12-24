@@ -73,6 +73,7 @@ mod rich;
 mod shift;
 mod sparklines;
 mod tables;
+mod theme;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 pub use metrics::FontMetrics;
@@ -83,6 +84,7 @@ pub use pivots::{FilterChoice, PivotDesign, ValueSettings, value_field_name};
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
+pub use theme::ThemeChoice;
 mod cell_styles;
 mod clipboard;
 mod formula_aids;
@@ -223,6 +225,8 @@ enum FormatStep {
     Numbers(Vec<zcel_core::SheetFormats>),
     /// The book's named styles, and the sheets a change of them touched.
     Names(zcel_core::StylesSnapshot),
+    /// The book's theme, and everything a change of it restyled.
+    Theme(Box<zcel_core::ThemeSnapshot>),
     /// The steps of a command made of several, the first to be reversed
     /// first.
     Several(Vec<FormatStep>),
@@ -245,7 +249,7 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) => true,
+            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -274,6 +278,7 @@ impl FormatStep {
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
+            Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
             Self::Several(steps) => {
                 let restored = steps.into_iter().map(|s| s.restore(book, sheet));
                 let mut back: Vec<Self> = restored.collect();

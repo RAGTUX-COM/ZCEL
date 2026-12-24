@@ -5132,6 +5132,40 @@ fn write_files_for_excel() {
         );
     }
     {
+        // Themes applied: to a file of Excel's, saved into it, and to a
+        // new book, whose theme part is zcel's own given the theme.
+        use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+        use zcel_core::{Color, StylePatch};
+        let facet = THEMES.iter().find(|t| t.label == "Facet").unwrap();
+        let slate = COLOR_SETS.iter().find(|s| s.label == "Slipstream").unwrap();
+        let fonts = FONT_SETS.iter().find(|s| s.label == "Georgia").unwrap();
+        let mut book = zcel_io::load(&fixtures().join("theme-src.xlsx"))
+            .unwrap()
+            .book;
+        book.apply_theme(facet.into());
+        let path = out.join("theme-facet.xlsx");
+        std::fs::copy(fixtures().join("theme-src.xlsx"), &path).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for index in 0..12u8 {
+            let cell = CellRef::new(u32::from(index), 0);
+            book.set_input(sheet, cell, &index.to_string()).unwrap();
+            let rgb = book.theme_colors()[usize::from(index)];
+            let fill = StylePatch {
+                fill: Some(Some(Color::themed(index, 0., rgb))),
+                ..StylePatch::default()
+            };
+            book.set_style(sheet, CellRange::single(cell), fill);
+        }
+        book.apply_theme(facet.into());
+        zcel_io::save(&book, sheet, &out.join("theme-new-facet.xlsx")).unwrap();
+        book.apply_theme_colors(slate.into());
+        book.apply_theme_fonts(fonts.into());
+        zcel_io::save(&book, sheet, &out.join("theme-new-parts.xlsx")).unwrap();
+    }
+    {
         // Rich text as zcel's cell editor commits it: the cell in its first
         // character's font, and runs in whole fonts of their own (family and
         // size written, colours in RGB) where they differ from it, raised and
@@ -5409,4 +5443,142 @@ fn write_files_for_excel() {
     }
     zcel_io::save_as(&book, s, &out.join("chart-styles-kind.xlsx"), Some(&source)).unwrap();
     println!("wrote {}", out.display());
+}
+
+/// How every cell of `A1:J12` looks, with what else a theme colours:
+/// each colour with the theme colour it names when `named`.
+fn themed_looks(book: &Book, named: bool) -> Vec<String> {
+    use zcel_core::{Color, Side};
+    let sheet = book.first_sheet();
+    let said = |color: Option<Color>| match color {
+        Some(c) if named => format!("{:06X}{:?}", c.to_rgb(), c.theme()),
+        Some(c) => format!("{:06X}", c.to_rgb()),
+        None => "-".to_owned(),
+    };
+    let mut looks = Vec::new();
+    for row in 0..12 {
+        for col in 0..10 {
+            let cell = CellRef::new(row, col);
+            let style = book.style_at(sheet, cell);
+            let family = style.font_family.map(|f| f.name());
+            let sides = [Side::Left, Side::Right, Side::Top, Side::Bottom].map(|side| {
+                let border = style.borders.get(side);
+                border.map_or("-".to_owned(), |b| {
+                    format!("{:?} {}", b.style, said(b.color))
+                })
+            });
+            looks.push(format!(
+                "{cell}: {} font {} fill {} {} borders {sides:?}",
+                family.unwrap_or(book.default_font().family.name()),
+                said(style.font_color),
+                said(style.fill),
+                said(style.fill_background),
+            ));
+        }
+    }
+    for rule in book.conditional_rules(sheet) {
+        looks.push(format!(
+            "{} font {} fill {}",
+            rule.ranges_text(),
+            said(rule.format.font_color.flatten()),
+            said(rule.format.fill.flatten())
+        ));
+    }
+    looks.push(format!("tab {}", said(book.tab_color(sheet))));
+    looks.push(format!("theme {:06X?}", book.theme_colors()));
+    looks.push(format!("charts {:06X?}", book.chart_accents()));
+    looks
+}
+
+/// The looks of `ours` that are not those of `excel`.
+fn looks_apart(ours: &Book, excel: &Book, named: bool) -> Vec<(String, String)> {
+    let (ours, excel) = (themed_looks(ours, named), themed_looks(excel, named));
+    assert_eq!(ours.len(), excel.len());
+    let pairs = ours.into_iter().zip(excel);
+    pairs.filter(|(a, b)| a != b).collect()
+}
+
+/// A theme but its effects, which zcel keeps as the file has them.
+fn theme_said(book: &Book) -> (String, zcel_core::ThemeColors, zcel_core::ThemeFonts) {
+    let theme = book.theme();
+    (
+        theme.name.clone(),
+        theme.colors.clone(),
+        theme.fonts.clone(),
+    )
+}
+
+/// The colour and font schemes of a file's theme part.
+fn schemes_of(path: &Path) -> (String, String) {
+    let theme = part_text(path, "xl/theme/theme1.xml");
+    let colors = element_of(&theme, "a:clrScheme").unwrap();
+    let fonts = element_of(&theme, "a:fontScheme").unwrap();
+    // The names of the two Latin faces; those of other scripts are the
+    // file's own, and zcel writes no `panose`, not knowing the fonts.
+    let latin: Vec<String> = ["a:majorFont", "a:minorFont"]
+        .iter()
+        .map(|of| {
+            let font = element_of(&fonts, of).unwrap();
+            attribute_of(&font, "a:latin", "typeface").unwrap()
+        })
+        .collect();
+    (colors, latin.join(", "))
+}
+
+/// A workbook in theme colours, tints, fonts, cell styles, a table and a
+/// rule (`theme-src.xlsx`, from `make-themes.ps1`), given the Facet theme
+/// by zcel, looks as it does given it by Excel (`theme-facet.xlsx`), and
+/// so with the Blue colours and the Arial fonts (`theme-parts.xlsx`);
+/// saved, the theme part says the colours and the fonts as Excel's does.
+#[test]
+fn a_theme_applied_gives_the_colours_fonts_and_theme_part_excel_gives() {
+    use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixtures().join("theme-src.xlsx");
+    let facet = THEMES.iter().find(|t| t.label == "Facet").unwrap();
+    let blue = COLOR_SETS.iter().find(|s| s.label == "Blue").unwrap();
+    let arial = FONT_SETS.iter().find(|s| s.label == "Arial").unwrap();
+    type Change = Box<dyn Fn(&mut Book)>;
+    let cases: [(&str, Change); 2] = [
+        (
+            "theme-facet.xlsx",
+            Box::new(|book| {
+                book.apply_theme(facet.into());
+            }),
+        ),
+        (
+            "theme-parts.xlsx",
+            Box::new(|book| {
+                book.apply_theme_colors(blue.into());
+                book.apply_theme_fonts(arial.into());
+            }),
+        ),
+    ];
+    for (name, change) in cases {
+        let excel_path = fixtures().join(name);
+        let excel = zcel_io::load(&excel_path).unwrap().book;
+        let mut book = zcel_io::load(&source).unwrap().book;
+        assert_ne!(looks_apart(&book, &excel, true), [], "{name}");
+        change(&mut book);
+        assert_eq!(looks_apart(&book, &excel, true), [], "{name}");
+        assert_eq!(theme_said(&book), theme_said(&excel), "{name}");
+
+        // Saved into a copy of the file it came from, and as a new file.
+        let into = dir.path().join(format!("into-{name}"));
+        std::fs::copy(&source, &into).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &into).unwrap();
+        let fresh = dir.path().join(format!("fresh-{name}"));
+        zcel_io::save_as(&book, book.first_sheet(), &fresh, None).unwrap();
+        for saved in [&into, &fresh] {
+            assert_eq!(schemes_of(saved), schemes_of(&excel_path), "{name}");
+            let back = zcel_io::load(saved).unwrap().book;
+            assert_eq!(theme_said(&back), theme_said(&excel), "{name}");
+            // By their colours: black and black darkened are one colour,
+            // which a save names in one way (see `note_theme`).
+            assert_eq!(looks_apart(&back, &excel, false), [], "{name}");
+        }
+        // The cells name the theme's colours still, not their values.
+        let styles = part_text(&into, "xl/styles.xml");
+        assert!(styles.contains(r#"<fgColor theme="5"/>"#), "{name}");
+    }
 }

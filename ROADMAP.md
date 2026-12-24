@@ -6391,11 +6391,47 @@ Themes galleries apply what Excel's do.
   lists of Format Cells. The engine part can start now. Done when the
   text Excel shows (`Range.Text`) for those formats over a set of values
   is zcel's.
-- **L** Themes: the theme in the model; the Themes, Colors, Fonts and
-  Effects galleries with Excel's built-in themes (their colours and font
-  names as measured, no Microsoft file copied); Customize Colors and
-  Fonts; saving and opening `.thmx`. Done when applying each theme gives
-  the theme part and the cell colours Excel gives.
+- **L** ~~Themes: the theme in the model; the Themes, Colors and Fonts
+  lists with Excel's built-in themes (their colours and font names as
+  measured, no Microsoft file copied). Done when applying each theme
+  gives the theme part and the cell colours Excel gives.~~ Done
+  2026-12-23, in part (the rest is the next item): a book has a theme
+  (`zcel_core/src/theme.rs`: name, twelve colours, heading and body
+  font, the name of its effects), read from the theme part and written
+  into it (`zcel_io/src/theme.rs`). The 11 themes, 24 colour sets and 26
+  font pairs installed with Excel were measured over COM
+  (`tools/oracle/windows/make-themes.ps1` into `tools/themes/themes.tsv`,
+  then `tools/themes/generate.py`). Applying one
+  (`Book::apply_theme`, `book/theme.rs`; Page Layout > Themes, Colors,
+  Fonts, `workbook/book_themes.rs`) re-resolves every colour that names
+  a theme colour (cells, columns and rows, named and table styles,
+  conditional formats, sparklines, sheet tabs, the built-in table,
+  PivotTable and cell styles, new charts' series) and moves the fonts,
+  as one undo step. Checked against Excel: `theme-src.xlsx` given Facet
+  by zcel has the colours, fonts and colour and font schemes of Excel's
+  `theme-facet.xlsx`, and given the Blue colours and Arial fonts those
+  of `theme-parts.xlsx`
+  (`a_theme_applied_gives_the_colours_fonts_and_theme_part_excel_gives`
+  in `zcel_io/tests/excel_oracle.rs`; also `theme.rs` tests in
+  `zcel_core`, `zcel_io` and `state/`). What zcel saves opens in Excel
+  with no repair and Excel reads the theme's colours and fonts from it
+  (`theme-facet.xlsx`, `theme-new-facet.xlsx`, `theme-new-parts.xlsx` of
+  `write_files_for_excel`). Only Facet, Blue and Arial were compared
+  cell by cell; the other themes are the same code over measured values.
+  Decisions: the lists are menus of names with the current one ticked,
+  not galleries of pictures; a font is taken for a theme font when its
+  name is the theme's heading or body font, files' `scheme` flag not
+  being in the model.
+- **M** Themes, the rest: the Effects gallery and the rest of the theme
+  part (a theme applied by zcel keeps the file's effects, its fonts for
+  other scripts and writes no `panose`; Excel replaces all of it, which
+  cannot be done without Excel's theme files); Customize Colors and
+  Customize Fonts; saving and opening `.thmx`; the 19 themes Excel's
+  gallery fetches online (Banded to Wood Type), which were not installed
+  to measure; the `scheme` flag on fonts, so that a cell set by hand to
+  the font the theme happens to use stays; the default row height, which
+  Excel changes with the body font (Arial 14.15, Trebuchet MS 14.6) and
+  zcel leaves; galleries with colour swatches and font samples.
 - **M** Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.

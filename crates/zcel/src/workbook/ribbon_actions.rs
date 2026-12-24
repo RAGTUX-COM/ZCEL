@@ -12,6 +12,7 @@ use super::{
 use crate::state::PivotDesign;
 
 pub use super::autosum::AutoSum;
+pub use super::book_themes::{colors_menu, fonts_menu, themes_menu};
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
 pub use super::charts::{

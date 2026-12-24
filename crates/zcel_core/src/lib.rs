@@ -24,6 +24,7 @@ mod search;
 pub mod series;
 mod sheet_id;
 pub mod style;
+pub mod theme;
 pub mod validation;
 mod value;
 
@@ -48,6 +49,7 @@ pub use book::{
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::ArgumentValue;
+pub use book::ThemeSnapshot;
 pub use book::{AdvancedFilter, AdvancedFilterUndo};
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
@@ -97,5 +99,6 @@ pub use style::{
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,
     ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, Underline, VAlign,
 };
+pub use theme::{Theme, ThemeColors, ThemeFonts};
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};
