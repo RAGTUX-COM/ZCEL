@@ -419,7 +419,7 @@ impl GridState {
         let id = self.book.add_drawing(
             self.sheet,
             anchor,
-            DrawingKind::Picture(Arc::new(picture)),
+            DrawingKind::picture(Arc::new(picture)),
             description,
         );
         self.drawing = id;

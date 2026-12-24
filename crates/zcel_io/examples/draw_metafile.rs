@@ -29,6 +29,7 @@ fn main() {
             to_image: Affine::scale(1. / w, 1. / h),
             tiled: false,
             alpha: 1.,
+            tints: Arc::default(),
         },
     };
     let within = Some([0., 0., w, h]);

@@ -97,6 +97,14 @@ impl Anchor {
         }
     }
 
+    /// How large the file says the drawing is, in EMU.
+    pub fn size(&self) -> Option<(i64, i64)> {
+        match self {
+            Self::TwoCell { size, .. } => size.filter(|(w, h)| *w > 0 && *h > 0),
+            Self::OneCell { size, .. } | Self::Absolute { size, .. } => Some(*size),
+        }
+    }
+
     fn shift(&mut self, edit: &LineEdit) {
         match self {
             Self::TwoCell {
@@ -293,7 +301,8 @@ impl Picture {
 /// What a drawing is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawingKind {
-    Picture(Arc<Picture>),
+    /// A picture: the shape its image fills (see [`Object::picture`]).
+    Picture(Arc<Object>),
     Chart(Arc<Chart>),
     /// Buttons that filter a table or PivotTables (see `slicers.rs`).
     Slicer(Arc<super::slicers::Slicer>),
@@ -303,6 +312,9 @@ pub enum DrawingKind {
     Shape(Arc<Object>),
     /// A form control.
     Control(Arc<Control>),
+    /// A SmartArt diagram: the shapes the program that saved it drew, a
+    /// group in EMU from the corner of the diagram's box.
+    Diagram(Arc<Object>),
     /// Another program's document or control in the sheet.
     Embedded(Arc<Embedded>),
     /// Something zcel does not draw: the element's name in the file
@@ -311,12 +323,50 @@ pub enum DrawingKind {
 }
 
 impl DrawingKind {
-    /// The picture of one that is drawn as a shape is, from its marks: a
-    /// metafile, and what another program left of an object.
-    pub fn drawn_picture(&self) -> Option<&Arc<Picture>> {
+    /// `picture` as it is, with nothing done to it.
+    pub fn picture(picture: Arc<Picture>) -> Self {
+        Self::Picture(Arc::new(Object::of_picture(picture)))
+    }
+
+    /// The image of a picture.
+    pub fn image(&self) -> Option<&Arc<Picture>> {
         match self {
-            Self::Picture(picture) if picture.format.is_metafile() => Some(picture),
-            Self::Embedded(object) => object.picture.as_ref(),
+            Self::Picture(object) => object.picture().map(|fill| &fill.picture),
+            _ => None,
+        }
+    }
+
+    /// What a shape or a picture is drawn from.
+    pub fn object(&self) -> Option<&Arc<Object>> {
+        match self {
+            Self::Shape(object) | Self::Picture(object) => Some(object),
+            _ => None,
+        }
+    }
+
+    /// The image of a picture that is drawn as its image alone, stretched
+    /// to the drawing's box.
+    pub fn plain_picture(&self) -> Option<&Arc<Picture>> {
+        match self {
+            Self::Picture(object) => object.plain_picture(),
+            _ => None,
+        }
+    }
+
+    /// Whether it is drawn from marks (see [`Book::drawing_marks`]).
+    pub fn has_marks(&self) -> bool {
+        match self {
+            Self::Shape(_) | Self::Control(_) | Self::Diagram(_) => true,
+            Self::Embedded(object) => object.picture.is_some(),
+            Self::Picture(object) => object.plain_picture().is_none(),
+            _ => false,
+        }
+    }
+
+    /// The same, to change.
+    pub fn object_mut(&mut self) -> Option<&mut Object> {
+        match self {
+            Self::Shape(object) | Self::Picture(object) => Some(Arc::make_mut(object)),
             _ => None,
         }
     }
@@ -331,6 +381,7 @@ impl DrawingKind {
             Self::Picture(_)
             | Self::Slicer(_)
             | Self::Timeline(_)
+            | Self::Diagram(_)
             | Self::Embedded(_)
             | Self::Other(_) => None,
         }
@@ -344,6 +395,7 @@ impl DrawingKind {
             (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
             (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
             (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
+            (Self::Diagram(a), Self::Diagram(b)) => Arc::ptr_eq(a, b),
             (Self::Other(a), Self::Other(b)) => a == b,
             _ => false,
         }
@@ -583,6 +635,7 @@ impl Book {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Slicer(_) => "Slicer",
+            DrawingKind::Diagram(_) => "Diagram",
             DrawingKind::Timeline(_) => "Timeline",
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
             DrawingKind::Embedded(_) => "Object",
@@ -1151,7 +1204,7 @@ mod tests {
     }
 
     fn picture() -> DrawingKind {
-        DrawingKind::Picture(Arc::new(Picture::from_bytes(png(), None).unwrap()))
+        DrawingKind::picture(Arc::new(Picture::from_bytes(png(), None).unwrap()))
     }
 
     fn two_cell(from: (u32, u32), to: (u32, u32)) -> Anchor {

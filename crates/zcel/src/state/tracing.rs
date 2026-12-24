@@ -357,7 +357,7 @@ impl GridState {
             self.book.is_formula(*sheet, *at)
                 || match was {
                     CellInput::Typed(text) => text.starts_with('='),
-                    CellInput::Number { .. } | CellInput::Rich(_) => false,
+                    CellInput::Number { .. } | CellInput::Rich(_) | CellInput::Picture(_) => false,
                     _ => true,
                 }
         };

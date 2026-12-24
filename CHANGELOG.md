@@ -75,6 +75,37 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- SmartArt is shown and printed as Excel last drew it, and can be moved,
+  sized, copied and deleted. Its text and layout cannot be changed yet.
+- A sheet's background is shown, repeated behind the cells and not printed,
+  and Page Layout > Background sets or deletes it. Pictures that are linked
+  to a file rather than kept in the workbook are shown when the file is on
+  this computer, with Excel's box in their place when it is not. Nothing is
+  fetched from a server or the web.
+- Pictures in cells. Place in Cell on the Picture Format tab puts a picture
+  in the cell under its corner, Insert > Pictures puts one from a file
+  there, and Place Picture over Cells in the cell's menu takes it out
+  again; each is one undo step. A picture in a cell is a value: it shows as
+  large as its cell lets it, prints, is copied, filled, sorted and found by
+  its alternative text, and a formula that reads the cell shows it too
+  (`=A1`, IF, INDEX, XLOOKUP, SORT and others), as in Excel. Those of Excel
+  files are shown and saved as Excel saves them; before, such a cell showed
+  `#VALUE!`.
+- Pictures are cropped, turned and given looks, on the Picture Format tab.
+  Crop shows the whole image with black handles to pull; its menu crops to
+  a shape, to eleven proportions, and with Fill and Fit to the picture's
+  box. Excel's 28 picture styles, its borders, shadows, reflections, glows
+  and soft edges, brightness and contrast, recolours, a transparent colour
+  and transparency each show in a gallery on the picture itself. Change
+  Picture shows another image in the look of the first, Reset Picture takes
+  the look off (and with Size the crop and the turn), and Compress Pictures
+  takes out what is cropped off and the pixels nobody sees. Pictures have
+  the handle that turns shapes, and Rotate and Flip work on them. Each
+  change is one undo step, and Excel reads it back as set.
+- What Excel files do to pictures is drawn, in the window, in print and in
+  a PDF: crops, crops to a shape, turns, borders, recolours, light,
+  transparency, shadows, reflections, glows and soft edges. The effects of
+  shapes are drawn too.
 - Spelling (Review > Spelling, F7) checks the text of cells, notes, text
   boxes and shapes, the titles of charts and their axes, and the header
   and footer, in Excel's dialog and Excel's order. Ignore Once, Ignore

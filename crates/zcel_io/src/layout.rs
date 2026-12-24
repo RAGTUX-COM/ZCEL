@@ -100,6 +100,8 @@ pub struct SheetLayout {
     /// into `tab_color` by [`read_layout`].
     pub(crate) tab_color_attrs: Option<HashMap<String, String>>,
     pub tab_color: Option<Color>,
+    /// The relationship of the picture behind the cells (`<picture>`).
+    pub background: Option<String>,
     /// Where the first view left the sheet: its selection and scroll.
     pub view: Option<SheetView>,
     /// Every area of the first view's selection, when it has several.
@@ -423,6 +425,9 @@ fn sheet_layout(
             match event {
                 Ok(Event::Start(e) | Event::Empty(e)) => {
                     let attrs = attributes(&e);
+                    if e.local_name().as_ref() == "picture" {
+                        layout.background = relationship(&attrs);
+                    }
                     read_filter(e.local_name().as_ref(), &attrs, &mut layout, &mut column);
                     if empty {
                         end_filter(e.local_name().as_ref(), &mut layout, &mut column);
@@ -600,6 +605,8 @@ fn sheet_layout(
                         }
                     }
                 }
+                // Here on a sheet without cells: its `<sheetData/>` has no end.
+                "picture" => layout.background = relationship(&attributes(&e)),
                 // Loading reads these with the cells and leaves them out of
                 // the part; a whole worksheet part still has them.
                 "row" => {
@@ -627,6 +634,12 @@ fn sheet_layout(
         }
         buf.clear();
     }
+}
+
+/// The `r:id` among `attrs`.
+fn relationship(attrs: &HashMap<String, String>) -> Option<String> {
+    let id = attrs.iter().find(|(key, _)| key.ends_with(":id"));
+    id.map(|(_, id)| id.clone())
 }
 
 /// A `<filterColumn>` being read.

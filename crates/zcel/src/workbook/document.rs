@@ -495,7 +495,7 @@ impl Workbook {
         for path in paths.paths() {
             // A dropped image goes on the sheet; anything else opens.
             if path.is_file() && super::drawings::is_picture_file(path) {
-                self.insert_picture_file(path.clone(), cx);
+                self.insert_picture_file(path.clone(), false, cx);
                 continue;
             }
             if path.is_file() {

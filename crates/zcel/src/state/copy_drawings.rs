@@ -55,7 +55,7 @@ impl CopiedDrawing {
     /// What it takes in memory, about, in bytes.
     pub fn weight(&self) -> usize {
         let picture = match &self.drawing.kind {
-            DrawingKind::Picture(picture) => picture.bytes.len(),
+            kind @ DrawingKind::Picture(_) => kind.image().map_or(0, |p| p.bytes.len()),
             _ => 0,
         };
         let element = self.drawing.source.as_ref().map_or(0, |(xml, _)| xml.len());

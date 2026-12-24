@@ -225,6 +225,7 @@ impl Eval<'_> {
             "T" => match self.arg_scalar(&args[0]) {
                 Value::Text(s) => Value::Text(s),
                 Value::Error(e) => return Err(e),
+                Value::Picture(_) => return Err(CellError::Value),
                 _ => Value::Text(String::new()),
             },
             "TEXTBEFORE" | "TEXTAFTER" => return self.text_around(name == "TEXTBEFORE", args),
@@ -341,6 +342,7 @@ fn value_text(v: &Value, strict: bool) -> String {
         Value::Text(t) if strict => format!("\"{}\"", t.replace('"', "\"\"")),
         Value::Blank => String::new(),
         Value::Error(e) => e.to_string(),
+        Value::Picture(p) => p.label().to_owned(),
         v => v.to_text().unwrap_or_default(),
     }
 }

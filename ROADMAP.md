@@ -6953,11 +6953,24 @@ dashed outline.
   `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
   round trips in `cell_formats.rs`. Left: a whole column is filled with
   FALSE only as far as the sheet is used.
-- **M** Picture formatting: crop (with aspect ratios and to a shape),
+- **M** ~~Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, Reset, Compress, border and the common effects. Done
   when Excel reads back zcel's crop and rotation as set. (Alt text for
   charts, pictures and shapes, and the Size boxes, came with shapes on
-  2026-12-24.)
+  2026-12-24.)~~ Done 2026-12-24: a picture is a shape filled with its
+  image (`DrawingKind::Picture` holds an `Object`), so it is drawn, turned
+  and edited by the code of shapes; what its colours are put through and
+  its effects are `zcel_core/src/shape/effect.rs`, drawn by
+  `zcel_io/src/raster/effects.rs` with the blurs measured on Excel's own
+  PDFs. The looks of Excel's galleries are the elements it writes
+  (`package/drawings/looks.txt`). The state is `state/pictures.rs`, the
+  galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
+  `zcel_io/tests/pictures.rs` holds the elements to Excel's;
+  `check-pictures.ps1` has Excel read back crops, turns, light, recolours
+  and every picture style from a file zcel wrote. Decided: Corrections
+  write `a:lum`, where Excel's menu writes the image again. Left: Remove
+  Background, Artistic Effects, sharpen and soften, saturation and tone,
+  bevels and depth, the Format Picture pane.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7046,14 +7059,33 @@ dashed outline.
   and custom line caps (arrow heads drawn that way fall back to the EMF
   records); square dash ends lie half a pen's width early; turned or
   flipped pictures (with picture formatting).
-- **M** Pictures in cells: Place in Cell and Place over Cells, pictures
+- ~~**M** Pictures in cells: Place in Cell and Place over Cells, pictures
   held as rich values (`metadata.xml`, `richData`) drawn in their cells
-  and printed. Done when Excel's in-cell pictures round-trip and show.
-- **S** Linked pictures shown, and the sheet background: drawn tiled
+  and printed. Done when Excel's in-cell pictures round-trip and show.~~
+  Done 2026-12-24: a picture is a value of its cell (`CellValue::Picture`),
+  so formulas pass it on; 38 formulas reading one give what Excel gives.
+  `package/cell_pictures.rs` writes the parts from the cells and
+  `metadata.rs` reads them; `workbook/cell_pictures.rs` draws them and has
+  the commands. Tests: `zcel_io/tests/pictures.rs`, `state::pictures` and
+  `workbook::cell_pictures`. Left: the IMAGE function (it needs the
+  network), Create Reference, and the preview Excel shows over a cell.
+- ~~**S** Linked pictures shown, and the sheet background: drawn tiled
   behind the cells (not printed, as in Excel), set and deleted from Page
-  Layout. Done when Excel's background round-trips and shows.
-- **S** SmartArt shown from the drawing Excel saves with it. Needs
-  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.
+  Layout. Done when Excel's background round-trips and shows.~~ Done
+  2026-12-24: the background is `Book::background`, written by
+  `package/background.rs` and drawn by `workbook/background.rs` a dot of the
+  image for a dot of the screen at any zoom, as measured. Linked files are
+  read by `zcel_io/src/linked.rs`, which refuses servers and the web. Tests:
+  `zcel_io/tests/pictures.rs`, `linked` and `workbook::background`. Left:
+  Insert > Pictures' Link to File, and the link in Excel's Edit Links.
+- ~~**S** SmartArt shown from the drawing Excel saves with it. Needs
+  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.~~
+  Done 2026-12-24: `DrawingKind::Diagram`, read by `read_diagram` in
+  `zcel_io/src/package/shapes.rs` and drawn, printed, moved, copied and
+  saved with the parts it names. The fixture is six layouts Excel made
+  (`tools/oracle/windows/make-smartart.ps1`); tests in
+  `zcel_io/tests/pictures.rs`. Left: a diagram saved without its drawing
+  shows as an outline, and one inside a group is not drawn.
 - **S** Pictures in headers and footers and SVG pictures printed. Done
   when they print where Excel prints them.
 - **S** Symbol: the dialog of a font's characters by subset, with

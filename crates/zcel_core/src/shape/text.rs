@@ -789,6 +789,13 @@ fn decide(run: &RunLook, scale: f64, look: &Look<'_>) -> Face {
     }
 }
 
+/// How wide `word` is in one look, in pixels.
+pub(super) fn word_width(word: &str, run: &RunLook, scale: f64, look: &Look<'_>) -> f64 {
+    let face = decide(run, scale, look);
+    let loose = face.spacing * word.chars().count() as f64;
+    f64::from(look.measure.width(word, &face.font)) + loose
+}
+
 /// Whether a line can break before and after `c` without a space, as
 /// among Chinese and Japanese characters.
 fn is_loose(c: char) -> bool {

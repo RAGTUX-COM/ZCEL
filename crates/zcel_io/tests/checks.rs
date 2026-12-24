@@ -66,7 +66,7 @@ fn describe(name: &str, out: &Path) {
             follows: Follows::Move,
             size: Some((600_000, 400_000)),
         };
-        let kind = DrawingKind::Picture(dot.clone());
+        let kind = DrawingKind::picture(dot.clone());
         ids.extend(book.add_drawing(sheet, anchor, kind, None));
     }
     for pair in ids.chunks(2) {

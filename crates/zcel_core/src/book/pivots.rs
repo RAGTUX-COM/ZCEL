@@ -1730,6 +1730,7 @@ pub(super) fn item_text(value: Option<&CellValue>) -> String {
         Some(CellValue::Number(n)) => crate::format_general(*n),
         Some(CellValue::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
         Some(CellValue::Error(e)) => e.to_string(),
+        Some(CellValue::Picture(p)) => p.label().to_owned(),
     }
 }
 
@@ -3140,6 +3141,7 @@ impl Book {
                 CellValue::Number(n) => n.to_string(),
                 CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
                 CellValue::Error(e) => e.to_string(),
+                CellValue::Picture(p) => super::rich::text_input(p.label()),
                 // Text that would read as something else is marked as text.
                 CellValue::Text(t) => match CellValue::parse_input(t) {
                     Some(CellValue::Text(same)) if same == *t && !t.starts_with('=') => t.clone(),

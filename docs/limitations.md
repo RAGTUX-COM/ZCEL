@@ -1416,10 +1416,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   line, theme style, form, size and turn. The Font and Alignment
   groups change the whole text of a shape, not the letters selected.
   There are no
-  gradient, picture or texture fills to choose, no effects, no WordArt
-  styles, no Format Shape pane, no Edit Points and no scribble or curve
-  drawn by hand. A connector is not joined to the shapes at its ends. Shadows,
-  glows, reflections, bevels and soft edges are not drawn; WordArt bent along a
+  gradient, picture or texture fills to choose, no effects to choose, no
+  WordArt styles, no Format Shape pane, no Edit Points and no scribble or
+  curve drawn by hand. A connector is not joined to the shapes at its ends.
+  Bevels and shapes turned in depth are drawn flat, and the effects of the
+  letters in a shape are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
   charts, SmartArt and form controls inside a group are not drawn. A
   picture fill that is an SVG is left empty.
@@ -1434,14 +1435,49 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
-  there is no Regroup. Pictures are not turned or flipped. Align has no
+  there is no Regroup. Align has no
   Snap to Grid or Snap to Shape. The Selection pane does not hide form
   controls. Several objects selected are moved, sized, aligned, ordered,
   formatted, grouped and deleted together, but only the last one selected
   is copied.
-- **Pictures.** No cropping, rotation or effects.
-  Linked (not
-  embedded) pictures are reported but not shown. A picture pasted from
+- **SmartArt** is shown from the drawing the program that saved it left in
+  the file. It cannot be made, and its text, layout and colours cannot be
+  changed. When it is sized zcel does not lay it out anew, as Excel does: the
+  shapes keep their size, or shrink together where they no longer fit. Its
+  text is made smaller where a stand-in for a font this computer lacks is
+  too wide for the words to fit. Excel's "[Text]" in empty shapes is not
+  shown. A
+  diagram saved without that drawing shows as an outline with its name.
+- **Linked pictures and backgrounds.** A picture linked to a file is read
+  from this computer's drives (mapped ones among them) when the workbook is
+  opened, and not again until it is opened anew. One on a server
+  (`\\server\share`) or on the web is not asked for and shows Excel's box
+  for a picture that is not there, as does one larger than 64 MB. A picture
+  cannot be put in as a link. Background takes a file only, not a picture
+  found online.
+- **Pictures in cells.** The IMAGE function is not computed: zcel fetches
+  nothing, a formula with it is kept, and its cell shows what the file says
+  it last gave. The picture is told by its alternative text, or "Picture",
+  in the formula bar; Excel's preview over the cell, Create Reference and
+  the command that edits the text in place are not there. What was done to
+  a picture becomes part of its image when it goes in a cell, as in Excel,
+  so taking it out again gives the image as it looked. A picture saved to a
+  delimited file is an empty field.
+- **Pictures.** Remove Background, Artistic Effects, Picture Layout, the
+  Preset, Bevel and 3-D Rotation effects, Sketched borders and the Format
+  Picture pane are not there, nor are sharpen and soften, saturation and
+  tone; what a file has of them is kept. Bevels and pictures turned in
+  depth are drawn flat, so five of the picture styles look plainer than in
+  Excel. Corrections are written as the brightness and contrast of the
+  picture (`a:lum`), which Excel shows and changes in its Format Picture
+  pane, where Excel's own menu writes the image again with the change made.
+  Cropping by hand pulls one side or corner at a time (no Ctrl for two).
+  SVG pictures are shown as they are: a crop or an effect set on one is
+  kept and not drawn. Compress Pictures leaves SVG, EMF, WMF and GIF
+  pictures alone. Compress Pictures measures pictures on other sheets by the size
+  their file gave. A shadow, a glow or a soft edge is a picture of 200 dots
+  an inch in a PDF.
+  A picture pasted from
   another application comes in at its natural size.
 - **EMF and WMF pictures** are played by zcel itself, not by Windows, and
   come out within a few pixels of Excel's drawing. Of a file with records
