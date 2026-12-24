@@ -63,6 +63,11 @@ impl Node {
         (stack.len() == 1).then(|| stack.pop())?
     }
 
+    /// For a formula: its place among the part's formulas.
+    pub(crate) fn slot(&self) -> u32 {
+        self.slot
+    }
+
     pub(crate) fn child(&self, name: &str) -> Option<&Node> {
         self.children.iter().find(|c| c.name == name)
     }
@@ -96,7 +101,7 @@ impl Node {
 
     /// All the text of the runs under this node, paragraphs joined by
     /// spaces.
-    fn rich_text(&self) -> String {
+    pub(crate) fn rich_text(&self) -> String {
         fn collect(node: &Node, out: &mut Vec<String>) {
             if node.name == "p" {
                 let text: String = node
@@ -276,6 +281,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             .at(&["scaling", "orientation"])
             .and_then(|o| o.attr("val"))
             == Some("maxMin"),
+        gap: None,
     };
     // The category axis is the first that is not a value axis; a scatter
     // chart has two value axes, the one along the bottom standing in.
@@ -477,7 +483,7 @@ fn find_formula(xml: &str) -> Option<(usize, usize)> {
 }
 
 /// Text written in the chart rather than read from cells.
-fn literal(text: &str) -> Source {
+pub(crate) fn literal(text: &str) -> Source {
     Source {
         cached: if text.is_empty() {
             Vec::new()

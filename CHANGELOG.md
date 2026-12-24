@@ -179,6 +179,13 @@ ordinary code changes meet the optimised build before a tag.
   volume) and contour charts, drawn where a file has them and made from
   Insert > Charts and Insert Chart in the style Excel gives them. Edit
   Chart sets the sizes of a bubble chart's series.
+- Waterfall, funnel, histogram, Pareto, box and whisker, treemap and
+  sunburst charts: drawn where a file has them, made from Insert > Charts
+  and Insert Chart, edited, printed and written as Excel writes them.
+  They were a grey frame before.
+- The titles of a chart's side axes are turned and stand beside the middle
+  of the plot, as in Excel, and so are data labels a style or file turns.
+  They were level before. Turned cell text is turned in the print preview.
 - Charts: stacked and 100% stacked columns, bars, lines and areas, lines
   with markers, doughnuts, scatter charts with straight and smooth lines,
   and combinations of columns, lines and areas with a secondary axis,

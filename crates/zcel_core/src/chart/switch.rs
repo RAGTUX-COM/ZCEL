@@ -21,11 +21,12 @@ impl Book {
     /// have none of the old ones' formatting. Says why where it cannot be.
     pub fn chart_switched(&self, sheet: SheetId, chart: &Chart) -> Result<Chart, &'static str> {
         let xy = chart.plots.iter().any(|p| p.kind.has_x_values());
-        if chart
-            .plots
-            .iter()
-            .any(|p| matches!(p.kind, PlotKind::Bubble { .. } | PlotKind::Other(_)))
-        {
+        if chart.plots.iter().any(|p| {
+            matches!(
+                p.kind,
+                PlotKind::Bubble { .. } | PlotKind::Extended(_) | PlotKind::Other(_)
+            )
+        }) {
             return Err("The rows and columns of this kind of chart cannot be switched");
         }
         let cells = |s: &Option<Source>| -> Option<Vec<Cell>> {
