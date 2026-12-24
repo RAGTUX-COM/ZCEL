@@ -88,6 +88,24 @@ ordinary code changes meet the optimised build before a tag.
   show as a ticked and an empty box, on the sheet and in print. Space
   ticks or unticks the selected ones, a click on a box that one, and
   Delete unticks them, then takes them away.
+- Templates. Save As has Excel Template (`.xltx`) and, for a workbook
+  with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
+  folder Excel keeps them in. New lists the templates there and takes
+  one from any other folder; the workbook it starts has the template's
+  content and a name of its own, and asks where to be saved. A template
+  opened from the file manager starts a new workbook too.
+- Document properties in File > Info: title, tags, categories and
+  author, and with Show All Properties comments, status, subject,
+  hyperlink base, company and manager, saved as Excel saves them. A save
+  records its date and who made it, and brings the file's list of sheets
+  and names up to date.
+- Review > Workbook Statistics counts the cells, tables, formulas,
+  charts and other things on the sheet and in the workbook, as Excel
+  counts them.
+- Notes can be shown all the time: Show/Hide Note for one, Show All
+  Notes for the workbook. The box of a shown note is moved by dragging
+  it and sized by its handles. Convert to Comments turns a sheet's notes
+  into comment threads.
 - Table styles of your own. The Table Style gallery has New Table
   Style, and a right-click on a style (Shift+F10 from the keyboard)
   gives Apply, Modify, Duplicate, Delete and Set As Default. The dialog

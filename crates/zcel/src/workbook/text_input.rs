@@ -74,7 +74,8 @@ pub(super) enum TextTarget {
     /// The current field of the Grouping or Insert Calculated Field
     /// dialog.
     Pivot,
-    /// The file name of the backstage's Save As page.
+    /// The file name of the backstage's Save As page, or a property of
+    /// its Info page.
     Backstage,
     /// The Options dialog's current field.
     Options,

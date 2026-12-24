@@ -19,6 +19,7 @@ mod precision;
 mod protection;
 mod r1c1;
 mod rich;
+mod statistics;
 mod styles;
 mod subtotal;
 mod table_edit;
@@ -31,6 +32,7 @@ mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
+pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
 
 mod advanced_filter;
@@ -749,6 +751,8 @@ pub struct Book {
     shape_theme: Arc<crate::shape::ShapeTheme>,
     /// The theme (see `theme.rs`).
     theme: crate::theme::Theme,
+    /// The document properties (see `properties.rs`).
+    pub(crate) properties: crate::DocProperties,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -806,6 +810,7 @@ impl Book {
             chart_accents: crate::chart::OFFICE_ACCENTS,
             shape_theme: Arc::default(),
             theme: crate::theme::Theme::office_2013(),
+            properties: crate::DocProperties::default(),
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),

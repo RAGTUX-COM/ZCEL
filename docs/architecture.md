@@ -100,8 +100,10 @@ metadata come from the generated side; the workbook and each worksheet
 are merged element by element (generated side wins for elements the book
 models, original kept for the rest); every other part is copied byte for
 byte with its relationships and content types. That covers charts,
-pictures, pivot caches, the VBA project, document properties, printer
-settings and unknown extensions. `xl/calcChain.xml` is dropped, since
+pictures, pivot caches, the VBA project, printer settings and unknown
+extensions. The document properties are edited in place last
+(`package/properties.rs`), with the date of the save and `app.xml`'s list
+of sheets and names. `xl/calcChain.xml` is dropped, since
 Excel rebuilds it. A sheet whose notes and threads changed since load
 (`Book::notes_changed`) gets its comments, threaded comments and note
 drawing written afresh (`package/threads.rs` adds the threads, with the

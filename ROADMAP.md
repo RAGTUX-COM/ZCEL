@@ -6935,20 +6935,41 @@ under "Not planned" with its reason.
   opening, and references typed to another open book, which zcel cannot
   make now (`docs/limitations.md`). Done when updating from Excel's
   linked pair gives Excel's values and links made in zcel work in Excel.
-- **M** Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
+- **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
-  Excel writes them.
+  Excel writes them.~~ Done 2026-12-23: the commands are in
+  `zcel/src/state/notes.rs` and in Review > Notes, the cell menu and the
+  Insert menu; a shown box is dragged and sized in `workbook/notes.rs`.
+  A new box goes where Excel puts one, and Show All Notes is every
+  sheet's, both measured over COM. Held by the tests of those modules and
+  `a_box_moved_in_zcel_is_written_where_it_was_put`; Convert to Comments
+  was not compared with Excel.
 - **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
   and options, links made from addresses, formats and formulas extended
   down a list and a table. Done when typing Excel's cases gives Excel's
   cells.
-- **S** Templates: saving `.xltx` and `.xltm`, and a new book from a
-  template file. Done when Excel opens them as templates.
-- **S** Document properties edited in the backstage's Info, and
+- **S** ~~Templates: saving `.xltx` and `.xltm`, and a new book from a
+  template file. Done when Excel opens them as templates.~~ Done
+  2026-12-23: Save As has both types and goes to Custom Office Templates,
+  New lists that folder and opens any other template file, and a template
+  opened from outside starts a new workbook (`workbook/templates.rs`,
+  `zcel_io`'s `Format::Xltx` and `Xltm`). Held by
+  `zcel_io/tests/templates.rs` and the tests of the backstage and
+  `document.rs`.
+- **S** ~~Document properties edited in the backstage's Info, and
   `app.xml`'s sheet list and the modified date updated on save. After
-  F2's backstage.
-- **S** Workbook Statistics. Done when its counts are Excel's for the
-  corpus.
+  F2's backstage.~~ Done 2026-12-23: `zcel_core/src/properties.rs`,
+  `zcel_io/src/package/properties.rs` and `backstage/info.rs`. The list
+  of sheets and names is Excel's for each fixture Excel wrote
+  (`zcel_io/tests/properties.rs`). An edit is an undo step, as every
+  change to a workbook is here, though not in Excel. The mark of Mark as
+  Final is read and written too, ready for the command below.
+- **S** ~~Workbook Statistics. Done when its counts are Excel's for the
+  corpus.~~ Done 2026-12-23: `zcel_core/src/book/statistics.rs` counts
+  and `workbook/statistics.rs` shows. Held by
+  `zcel_io/tests/workbook_statistics.rs`, against what Excel's dialog
+  said of every visible sheet of the corpus and of the oracle's fixtures
+  (`tools/oracle/windows/workbook-statistics.ps1`).
 - **M** Check Accessibility: Excel's rules, the pane with fixes, alt text
   edited for every object. After F2's panes.
 - **M** Check Performance: the cells formatted past the used range found

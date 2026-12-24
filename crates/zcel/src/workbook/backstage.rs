@@ -36,6 +36,7 @@ use super::title_bar::CornerSides;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, CloseWindow, Confirm, NewWindow, Open, Quit, Save, SaveAs, Workbook, colors};
 
+mod info;
 mod pages;
 mod save_as;
 
@@ -297,8 +298,12 @@ pub(super) struct BackstageUi {
     opening: bool,
     /// The recent files, read when the view opens.
     recent: Vec<Recent>,
+    /// The person's own templates, read when New is shown.
+    templates: Vec<PathBuf>,
     /// The Save As page's form.
     pub(super) save: save_as::Form,
+    /// The Info page's properties.
+    pub(super) info: info::Form,
     /// The page's own scrolling.
     scroll: ScrollHandle,
 }
@@ -310,7 +315,9 @@ impl BackstageUi {
             focus: cx.focus_handle(),
             opening: false,
             recent: Vec::new(),
+            templates: Vec::new(),
             save: save_as::Form::default(),
+            info: info::Form::default(),
             scroll: ScrollHandle::new(),
         }
     }
@@ -319,13 +326,22 @@ impl BackstageUi {
         self.page.is_some()
     }
 
-    /// The text being typed in the view: the file name of Save As.
+    /// The text being typed in the view: the file name of Save As, or a
+    /// property of Info.
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
-        (self.page == Some(Item::SaveAs)).then_some(&mut self.save.name)
+        match self.page {
+            Some(Item::SaveAs) => Some(&mut self.save.name),
+            Some(Item::Info) => self.info.editing.as_mut().map(|(_, text)| text),
+            _ => None,
+        }
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
-        (self.page == Some(Item::SaveAs)).then_some(&self.save.name)
+        match self.page {
+            Some(Item::SaveAs) => Some(&self.save.name),
+            Some(Item::Info) => self.info.editing.as_ref().map(|(_, text)| text),
+            _ => None,
+        }
     }
 }
 
@@ -353,7 +369,16 @@ pub(super) fn command_menu() -> Vec<MenuItem> {
     let mut items = vec![
         show(Item::Home),
         show(Item::New),
-        submenu("New", vec![MenuItem::action("Blank workbook", NewWindow)]),
+        submenu(
+            "New",
+            vec![
+                MenuItem::action("Blank workbook", NewWindow),
+                MenuItem::action(
+                    "From a Template File\u{2026}",
+                    super::templates::NewFromTemplate,
+                ),
+            ],
+        ),
         show(Item::Open),
         submenu(
             "Open",
@@ -491,9 +516,17 @@ impl Workbook {
             if before == Some(Item::Print) {
                 self.leave_print_page();
             }
+            if before == Some(Item::Info) {
+                self.leave_info(cx);
+            }
             match page {
                 Item::Print => self.enter_print_page(),
                 Item::SaveAs => self.enter_save_as(),
+                Item::New => {
+                    self.backstage.templates = super::templates::folder()
+                        .map(|f| super::templates::templates_in(&f))
+                        .unwrap_or_default();
+                }
                 _ => {}
             }
             self.backstage.opening = true;
@@ -521,8 +554,10 @@ impl Workbook {
             cx.notify();
             return;
         }
-        if self.backstage.page.take() == Some(Item::Print) {
-            self.leave_print_page();
+        match self.backstage.page.take() {
+            Some(Item::Print) => self.leave_print_page(),
+            Some(Item::Info) => self.leave_info(cx),
+            _ => {}
         }
         self.backstage.opening = false;
         window.focus(&self.focus, cx);
@@ -684,7 +719,7 @@ impl Workbook {
             Item::Home => self.home_page(cx),
             Item::New => self.new_page(cx),
             Item::Open => self.open_page(cx),
-            Item::Info => self.info_page(cx),
+            Item::Info => self.info_page(window, cx),
             Item::SaveAs => self.save_as_page(window, cx),
             Item::Export => self.export_page(cx),
             Item::Print => self.print_page(window, cx),
@@ -734,10 +769,14 @@ impl Workbook {
                     this.dialog_space(window, cx);
                 } else if this.backstage.page == Some(Item::SaveAs) {
                     this.save_from_backstage(window, cx);
+                } else {
+                    this.take_property(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                this.close_backstage(window, cx);
+                if this.dialog_keys.on_control() || !this.drop_property(cx) {
+                    this.close_backstage(window, cx);
+                }
             }));
         let surface = self.print_page_keys(surface, cx);
         let surface = self.text_keys(surface, TextTarget::Backstage, cx);

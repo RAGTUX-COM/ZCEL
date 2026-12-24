@@ -718,12 +718,7 @@ fn handles(id: DrawingId, rect: Rect, cx: &mut Context<Workbook>) -> Vec<gpui::A
             .border_1()
             .border_color(colors::grid_selection())
             .occlude()
-            .cursor(match (handle.dx, handle.dy) {
-                (0, _) => CursorStyle::ResizeUpDown,
-                (_, 0) => CursorStyle::ResizeLeftRight,
-                (dx, dy) if dx == dy => CursorStyle::ResizeUpLeftDownRight,
-                _ => CursorStyle::ResizeUpRightDownLeft,
-            })
+            .cursor(resize_cursor(handle))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -741,6 +736,16 @@ fn handles(id: DrawingId, rect: Rect, cx: &mut Context<Workbook>) -> Vec<gpui::A
             .into_any_element()
     }));
     out
+}
+
+/// The pointer over a handle: along the ways it pulls.
+pub(super) fn resize_cursor(handle: Handle) -> CursorStyle {
+    match (handle.dx, handle.dy) {
+        (0, _) => CursorStyle::ResizeUpDown,
+        (_, 0) => CursorStyle::ResizeLeftRight,
+        (dx, dy) if dx == dy => CursorStyle::ResizeUpLeftDownRight,
+        _ => CursorStyle::ResizeUpRightDownLeft,
+    }
 }
 
 /// One line of a chart's text, shaped at `size` pixels in `color`.
