@@ -138,6 +138,10 @@ impl Gallery {
     /// for a chart of one form on both pairs of axes, or of a kind zcel
     /// has no styles for.
     pub fn of(chart: &Chart) -> Option<Self> {
+        // Those of the kinds with depth are not offered.
+        if chart.view.is_some() {
+            return None;
+        }
         match chart.plots.as_slice() {
             [plot] if !plot.secondary => Self::of_form(ChartForm::of(plot)?),
             [_, _] if chart.chart_type() == Some(ChartType::Stock) => Self::of_form(chart.form()?),
@@ -175,6 +179,14 @@ impl Chart {
     pub fn first_style(&self) -> Option<u32> {
         if let Some(kind) = super::extended::of(self) {
             return Some(kind.style());
+        }
+        if self.view.is_some() {
+            return Some(match self.form()?.chart_type() {
+                ChartType::Column | ChartType::Bar => 286,
+                ChartType::Area => 276,
+                ChartType::Pie => 262,
+                _ => 307,
+            });
         }
         let gallery = Gallery::of(self)?;
         let marked = gallery == Gallery::Line

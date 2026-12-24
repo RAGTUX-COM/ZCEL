@@ -24,6 +24,8 @@ pub mod look;
 pub mod palette;
 mod radar;
 mod recommend;
+mod rotation;
+pub mod solid;
 pub mod styles;
 mod surface;
 mod switch;
@@ -37,6 +39,7 @@ pub use extended::{Bins, BoxOptions, Extended, ParentLabels};
 pub use fit::{Fit, error_extents, fit};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
 pub use recommend::Recommended;
+pub use rotation::ViewField;
 
 use crate::formula::{self, Expr};
 use crate::{Book, CellError, CellRange, CellValue, NumberFormat, SheetId, format_general};
@@ -262,6 +265,18 @@ pub struct SeriesDetail {
     pub labels: Option<DataLabels>,
     pub trendlines: Vec<Trendline>,
     pub error_bars: Vec<ErrorBars>,
+    /// How far each slice of a pie is pulled out, in percent of its
+    /// radius, and the slices with a distance of their own.
+    pub explosion: u32,
+    pub exploded: Vec<(u32, u32)>,
+}
+
+impl SeriesDetail {
+    /// How far slice `point` is pulled out, in percent of its radius.
+    pub fn pulled(&self, point: u32) -> u32 {
+        let own = self.exploded.iter().find(|(i, _)| *i == point);
+        own.map_or(self.explosion, |(_, by)| *by).min(400)
+    }
 }
 
 /// What a series' data labels show, and where.
@@ -581,6 +596,9 @@ pub struct Chart {
     pub data_table: Option<DataTable>,
     /// How its parts are painted, as its file or its style says.
     pub painted: look::Painted,
+    /// How it is turned and seen, for a chart in three dimensions. Such a
+    /// chart has one plot.
+    pub view: Option<solid::View3d>,
 }
 
 /// A chart's data table: each series' values in a row under the
@@ -716,6 +734,7 @@ impl Default for Chart {
             other_formulas: Vec::new(),
             data_table: None,
             painted: look::Painted::default(),
+            view: None,
         }
     }
 }
@@ -1312,6 +1331,11 @@ pub fn layout(
     (w, h): (f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
 ) -> Vec<Mark> {
+    let settled = match chart.plots.is_empty() {
+        true => None,
+        false => solid::settled(chart, data, (w, h)),
+    };
+    let chart = settled.as_ref().unwrap_or(chart);
     let look = chart.look();
     let mut marks = Vec::new();
     look::paint_rect((0., 0., w, h), &look.area, 0xFFFFFF, &mut marks);
@@ -1366,6 +1390,7 @@ pub fn layout(
         return marks;
     }
     let draw = match chart.plots[0].kind {
+        _ if chart.view.is_some() => solid::draw,
         PlotKind::Pie { .. } => pie,
         PlotKind::Radar { .. } => radar::draw,
         PlotKind::Surface { .. } => surface::draw,
@@ -1387,6 +1412,12 @@ fn axis_title(chart: &Chart, data: &ChartData, n: usize) -> Option<String> {
 }
 
 impl Chart {
+    /// Whether the series of `plot` are drawn as lines: those of a line
+    /// chart in three dimensions are ribbons, with a fill.
+    pub fn is_lined(&self, plot: &Plot) -> bool {
+        plot.kind.is_lined() && self.view.is_none()
+    }
+
     /// The colour of a series: the file's, or its automatic one.
     pub fn drawn_color(&self, plot: &Plot, series: &Series) -> u32 {
         series_color(self, plot, series)
@@ -1401,7 +1432,7 @@ impl Chart {
 
 /// The colour of a series: the file's, or its automatic one.
 fn series_color(chart: &Chart, plot: &Plot, series: &Series) -> u32 {
-    let explicit = if plot.kind.is_lined() {
+    let explicit = if chart.is_lined(plot) {
         series.line.or(series.fill)
     } else {
         series.fill.or(series.line)
@@ -1613,12 +1644,47 @@ fn ring(
         total,
         (cx, cy),
         (radius, inner),
+        1.,
         &slices,
         room,
         measure,
         &mut drawn,
     );
     drawn
+}
+
+/// Where each value of a plot's `series` is drawn from and to: stacking
+/// turns a value into a span.
+fn spans_of(chart: &Chart, plot: &Plot, series: &[SeriesData], count: usize) -> Vec<Vec<Span>> {
+    let grouping = plot.kind.grouping();
+    let (mut up, mut down) = (vec![0f64; count], vec![0f64; count]);
+    let totals: Vec<f64> = (0..count)
+        .map(|i| {
+            series
+                .iter()
+                .map(|s| s.values.get(i).copied().flatten().unwrap_or(0.).abs())
+                .sum()
+        })
+        .collect();
+    let mut span = |s: &SeriesData, i: usize| {
+        let v = s.values.get(i).copied().flatten();
+        if grouping == Grouping::Standard {
+            let zero = as_zero(chart, &plot.kind) && i < s.values.len();
+            return v.or(zero.then_some(0.)).map(|v| (0., v));
+        }
+        let mut v = v.unwrap_or(0.);
+        if grouping == Grouping::PercentStacked {
+            v = if totals[i] > 0. { v / totals[i] } else { 0. };
+        }
+        let base = if v >= 0. { &mut up[i] } else { &mut down[i] };
+        let from = *base;
+        *base += v;
+        Some((from, *base))
+    };
+    series
+        .iter()
+        .map(|s| (0..count).map(|i| span(s, i)).collect())
+        .collect()
 }
 
 /// Bars, lines, areas and scatter points over a category (or x) axis and
@@ -1671,46 +1737,12 @@ fn cartesian(
 
     // Where each value is drawn from and to, plot by plot, series by
     // series, point by point: stacking turns a value into a span.
-    let mut spans: Vec<Vec<Vec<Span>>> = Vec::new();
-    for (plot, series) in chart.plots.iter().zip(&data.plots) {
-        let grouping = plot.kind.grouping();
-        let mut plot_spans: Vec<Vec<Span>> = Vec::new();
-        let (mut up, mut down) = (vec![0f64; count], vec![0f64; count]);
-        let totals: Vec<f64> = (0..count)
-            .map(|i| {
-                series
-                    .iter()
-                    .map(|s| s.values.get(i).copied().flatten().unwrap_or(0.).abs())
-                    .sum()
-            })
-            .collect();
-        for s in series {
-            plot_spans.push(
-                (0..count)
-                    .map(|i| {
-                        let v = s.values.get(i).copied().flatten();
-                        match grouping {
-                            Grouping::Standard => {
-                                let zero = as_zero(chart, &plot.kind) && i < s.values.len();
-                                v.or(zero.then_some(0.)).map(|v| (0., v))
-                            }
-                            _ => {
-                                let mut v = v.unwrap_or(0.);
-                                if grouping == Grouping::PercentStacked {
-                                    v = if totals[i] > 0. { v / totals[i] } else { 0. };
-                                }
-                                let base = if v >= 0. { &mut up[i] } else { &mut down[i] };
-                                let from = *base;
-                                *base += v;
-                                Some((from, *base))
-                            }
-                        }
-                    })
-                    .collect(),
-            );
-        }
-        spans.push(plot_spans);
-    }
+    let mut spans: Vec<Vec<Vec<Span>>> = chart
+        .plots
+        .iter()
+        .zip(&data.plots)
+        .map(|(plot, series)| spans_of(chart, plot, series, count))
+        .collect();
     let axes = [&chart.value_axis, &chart.secondary_value_axis];
     // A logarithmic axis has no place for what is not above zero.
     let logs = [0, 1].map(|group: usize| log_base(axes[group]).filter(|_| !percent[group]));

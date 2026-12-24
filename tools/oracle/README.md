@@ -141,6 +141,7 @@ pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with label
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
+pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Excel makes it, and some turned, shaped and walled otherwise
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
@@ -259,6 +260,10 @@ the fixtures: a chart with colours set by hand before and after Style 5.
 **make-chart-kinds** writes `chart-kinds.xlsx` beside the first of these
 in the same way: stacked, doughnut, lined scatter, radar, bubble, stock,
 surface and combination charts in each style of their galleries.
+**make-chart-3d** writes `chart-3d.xlsx` there too, each kind of chart in
+three dimensions but bubbles in the one style Excel makes it in, and
+`chart-3d-views.xlsx` in the fixtures: such charts turned, seen from
+nearer, with cylinders and cones, coloured walls and slices pulled out.
 **make-insert-cells** writes `insert-cells-*.xlsx`
 there: a sheet whose cells B6:C7 are read by formulas, names, conditional
 formats, validation and editable ranges, with merged cells and tables past

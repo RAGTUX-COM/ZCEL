@@ -29,7 +29,7 @@ fn position_name(pos: LabelPos) -> &'static str {
 
 /// The labels a series of `kind` shows, a place the kind has none of
 /// left to the kind.
-fn labels(kind: &PlotKind, s: &Series) -> Option<DataLabels> {
+fn labels(chart: &Chart, kind: &PlotKind, s: &Series) -> Option<DataLabels> {
     if matches!(
         kind,
         PlotKind::Surface { .. } | PlotKind::Extended(_) | PlotKind::Other(_)
@@ -39,13 +39,13 @@ fn labels(kind: &PlotKind, s: &Series) -> Option<DataLabels> {
     let mut labels = s.labels()?.clone();
     labels.position = labels
         .position
-        .filter(|p| label_positions(kind).contains(&position_name(*p)));
+        .filter(|p| label_positions(kind, chart.view.is_some()).contains(&position_name(*p)));
     Some(labels)
 }
 
 /// The colour a series is drawn in.
 fn drawn(chart: &Chart, plot: &Plot, s: &Series) -> u32 {
-    let own = if plot.kind.is_lined() && !s.no_line {
+    let own = if chart.is_lined(plot) && !s.no_line {
         s.line.or(s.fill)
     } else {
         s.fill.or(s.line)
@@ -76,7 +76,7 @@ fn same_bars(a: &ErrorBars, b: &ErrorBars) -> bool {
 fn same_series(old: (&Chart, &Plot, &Series), new: (&Chart, &Plot, &Series)) -> bool {
     let bars = |s: &Series| s.error_bars().cloned().collect::<Vec<_>>();
     let (was, now) = (bars(old.2), bars(new.2));
-    labels(&old.1.kind, old.2) == labels(&new.1.kind, new.2)
+    labels(old.0, &old.1.kind, old.2) == labels(new.0, &new.1.kind, new.2)
         && trendlines(old.0, old.1, old.2) == trendlines(new.0, new.1, new.2)
         && was.len() == now.len()
         && was.iter().zip(&now).all(|(a, b)| same_bars(a, b))
@@ -384,10 +384,15 @@ pub(super) fn patch_series(
 
 /// Whether the series of `plot` have the labels they had, `matched` being
 /// the place in `was` of each that was there.
-pub(super) fn same_labels(was: &Plot, plot: &Plot, matched: &[Option<usize>]) -> bool {
+pub(super) fn same_labels(
+    was: &Plot,
+    plot: &Plot,
+    matched: &[Option<usize>],
+    ctx: &Ctx<'_>,
+) -> bool {
     plot.series.iter().zip(matched).all(|(s, j)| {
-        let there = j.and_then(|j| labels(&was.kind, &was.series[j]));
-        labels(&plot.kind, s) == there
+        let there = j.and_then(|j| labels(ctx.was, &was.kind, &was.series[j]));
+        labels(ctx.chart, &plot.kind, s) == there
     })
 }
 
@@ -401,8 +406,8 @@ pub(super) fn patch_labels(
     matched: &[Option<usize>],
     ctx: &Ctx<'_>,
 ) {
-    let of = |s: &Series| labels(&plot.kind, s);
-    let there = |k: usize| matched[k].and_then(|j| labels(&was.kind, &was.series[j]));
+    let of = |s: &Series| labels(ctx.chart, &plot.kind, s);
+    let there = |k: usize| matched[k].and_then(|j| labels(ctx.was, &was.kind, &was.series[j]));
     let sers: Vec<usize> = (0..kids.len())
         .filter(|&i| local(&kids[i].name) == "ser")
         .collect();
