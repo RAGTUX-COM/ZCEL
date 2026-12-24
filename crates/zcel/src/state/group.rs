@@ -12,7 +12,7 @@
 //! the sheet shown, the sheets share the selection, and one Undo takes
 //! the change back on all of them and leaves them grouped.
 
-use zcel_core::{Axis, CellInput, CellRange, CellRef, ColWidth, RowHeight, SheetId};
+use zcel_core::{Axis, CellInput, CellRange, CellRef, ColWidth, RowHeight, SheetError, SheetId};
 
 use super::{Change, FormatLayers, GridState};
 
@@ -280,6 +280,47 @@ impl GridState {
             }
         }
         true
+    }
+
+    /// Runs `command`, which takes the sheet shown out of sight (Hide,
+    /// Delete), for every sheet of the group, the one shown last, as one
+    /// undoable step if it records any; the sheets are ungrouped by it,
+    /// as in Excel. A group of every sheet is refused: a workbook keeps
+    /// one sheet in sight. `None`, having done nothing, with no group.
+    pub(super) fn each_grouped_sheet(
+        &mut self,
+        mut command: impl FnMut(&mut Self) -> Result<(), SheetError>,
+    ) -> Option<Result<(), SheetError>> {
+        let group = self.grouped_sheets();
+        if group.is_empty() {
+            return None;
+        }
+        if group.len() == self.book.visible_sheet_ids().len() {
+            return Some(Err(SheetError::LastSheet));
+        }
+        let home = self.sheet;
+        let (view, pushed) = (self.view(), self.pushed);
+        self.ungroup_sheets();
+        let mut result = Ok(());
+        let others = group.iter().filter(|s| **s != home);
+        for sheet in others.chain([&home]) {
+            self.switch_sheet(*sheet);
+            result = command(self);
+            if result.is_err() {
+                break;
+            }
+        }
+        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
+        let steps = steps.min(self.undo.len());
+        if steps > 0 {
+            let mut parts: Vec<Change> = (0..steps).filter_map(|_| self.undo.pop()).collect();
+            parts.reverse();
+            self.undo.push(Change {
+                parts,
+                ..Change::at(view)
+            });
+        }
+        Some(result)
     }
 
     /// A column sized or shut by dragging on the sheet shown, whose
@@ -618,6 +659,45 @@ mod tests {
         s.fill_down();
         assert_eq!(input(&s, ids[0], "A3"), "a1");
         assert_eq!(input(&s, ids[1], "A3"), "b1");
+    }
+
+    /// Read from Excel 365 (`ExecuteMso` of `SheetHide` and `SheetDelete`
+    /// with Sheet1 and Sheet2 of five grouped): both go, the next sheet
+    /// is shown by itself, and with every sheet grouped nothing happens.
+    /// A tab colour goes to each sheet of the group.
+    #[test]
+    fn hide_delete_and_tab_color_take_the_whole_group() {
+        let (mut s, ids) = four();
+        let red = Color::rgb(0xFF0000);
+        s.ctrl_click_sheet(ids[1]);
+        s.set_tab_color(Some(red));
+        assert_eq!(s.book.tab_color(ids[0]), Some(red));
+        assert_eq!(s.book.tab_color(ids[1]), Some(red));
+        assert_eq!(s.book.tab_color(ids[2]), None);
+        s.undo();
+        assert_eq!(s.book.tab_color(ids[1]), None);
+
+        let steps = s.undo_len();
+        s.hide_sheet().unwrap();
+        assert_eq!(s.book.visible_sheet_ids(), ids[2..]);
+        assert_eq!(s.sheet(), ids[2]);
+        assert!(!s.is_grouped());
+        assert_eq!(s.undo_len(), steps + 1);
+        s.undo();
+        assert_eq!(s.book.visible_sheet_ids(), ids);
+        assert_eq!(s.sheet(), ids[0]);
+
+        s.ctrl_click_sheet(ids[1]);
+        s.remove_sheet().unwrap();
+        assert_eq!(s.book.sheet_ids(), ids[2..]);
+        assert_eq!(s.sheet(), ids[2]);
+        assert!(!s.is_grouped());
+        // Every sheet grouped: the book keeps them.
+        s.group_all_sheets();
+        assert_eq!(s.hide_sheet(), Err(SheetError::LastSheet));
+        assert_eq!(s.remove_sheet(), Err(SheetError::LastSheet));
+        assert_eq!(s.book.visible_sheet_ids(), ids[2..]);
+        assert!(s.is_grouped());
     }
 
     /// Read from Excel 365 (`Sheets.FillAcrossSheets` of A1:A2, with 5

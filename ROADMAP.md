@@ -5995,14 +5995,38 @@ Names groups runs; none is shown disabled.
   outside the selection stay. Held by the tests of `state/group.rs`
   and `workbook/sheet_group.rs`; looked at in a window (two tabs
   grouped from the keys, typed and made bold, the Fill menu open).
-  Left for groups: the commands Excel greys while sheets are grouped
-  (Sort, Filter, tables, PivotTables, conditional formats, data
-  validation, comments, Protect Sheet, Remove Duplicates, Consolidate,
-  Goal Seek, outline groups, hyperlinks, pictures and shapes, page
-  breaks, print areas, sparklines, Fill Justify) still run in zcel, on
-  the sheet shown alone; the sheet commands (Delete, Hide, Tab Color,
-  Move or Copy) act on the sheet shown where Excel's act on the group;
-  merged cells, the Series dialog, the fill handle, Paste Special's
+  The commands Excel greys in a group are off in zcel too (same day):
+  `GetEnabledMso` was read for some 230 of Excel's control names with
+  one sheet selected and with two, and the 53 of zcel's ribbon
+  controls that go off are listed with Excel's names in
+  `ribbon/group_off.rs` (Conditional Formatting, Format as Table, Sort
+  & Filter, PivotTable, Table, Pictures, Shapes, the charts, the
+  sparklines, Link, Comment, Text Box, WordArt, Print Area,
+  Background, the tracing arrows, Error Checking, Evaluate Formula,
+  Refresh All, the sorts and filters, Text to Columns, Remove
+  Duplicates, Data Validation, Consolidate, What-If Analysis, Group,
+  Ungroup, Subtotal, New, Previous and Next Comment, Protect Sheet,
+  Custom Views; and Fill > Justify inside its menu). `Control::state_in`
+  shows them disabled while sheets are grouped, and the actions they
+  run, their menus' included, are refused with a notice whatever asks
+  (shortcut, context menu, command search): the kinds of action are
+  taken from the ribbon's own content, less any a control Excel leaves
+  on also runs (`refused_in_group`, `Workbook::group_refusals`). Held
+  by the tests of `group_off.rs` and by
+  `the_commands_excel_greys_in_a_group_are_refused`, which dispatches
+  every one. Hide, Delete and Tab Color take the whole group, as
+  `SheetHide` and `SheetDelete` did in Excel (the group's sheets go,
+  the next is shown alone, and a group of every sheet is refused).
+  Hide is one undo step for the group; Excel's Undo brought the sheets
+  back one at a time.
+  Left for groups: Move or Copy and Rename act on the sheet shown;
+  the grid's context menu still lists the refused commands as
+  available (they answer with the notice); the notice's words are
+  zcel's, Excel shows none; a few of Excel's names did not answer
+  (the Notes menu, Allow Edit Ranges, Flash Fill, Gridlines and
+  Headings Print) and those controls are left on; chart types other
+  than column, line and pie are off by likeness, not read; merged
+  cells, the Series dialog, the fill handle, Paste Special's
   other choices beyond what Paste does, and the Wrap Text a line break
   turns on reach the sheet shown only; where Ungroup Sheets stands in
   Excel's tab menu, a cut pasted over a group, the fill handle and

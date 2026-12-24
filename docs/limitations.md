@@ -442,11 +442,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   does: merging cells, the Series dialog, the fill handle and the Wrap
   Text that a line break turns on reach the sheet shown only. The
   commands Excel greys while sheets are grouped (Sort, Filter, tables,
-  PivotTables, conditional formatting, data validation, comments,
-  Protect Sheet, hyperlinks, pictures and shapes, page breaks, print
-  areas and others) stay available and act on the sheet shown. Delete,
-  Hide, Tab Color and Move or Copy act on the sheet shown where
-  Excel's act on every sheet of the group. A column fitted by a
+  PivotTables, charts, conditional formatting, data validation,
+  comments, Protect Sheet, hyperlinks, pictures and shapes, print
+  areas and others) are greyed in the ribbon and refused with a notice
+  from a shortcut or a menu; the cell menu still lists them as
+  available, and Excel says nothing where zcel shows the notice. The
+  Notes menu, Allow Edit Ranges and Flash Fill were not read from
+  Excel and stay on. Hiding a group's sheets is one step to undo,
+  where Excel brings them back one at a time. Move or Copy and Rename
+  act on the sheet shown. A column fitted by a
   double-click on its edge takes the same width on every sheet; Excel
   fits each to its own cells (Format > AutoFit Column Width does). Cut
   cells are pasted on the sheet shown alone. Fill > Across Worksheets

@@ -672,19 +672,28 @@ impl Workbook {
     /// Deletes the current sheet, asking first unless it is empty.
     pub(super) fn delete_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let sheet = self.state.sheet();
-        if self.state.book.sheet_count() == 1 {
+        // The sheets of a group go together, as in Excel.
+        let group = self.state.grouped_sheets();
+        let all = group.len() == self.state.book.visible_sheet_ids().len();
+        if self.state.book.sheet_count() == 1 || all {
             self.notice = Some(Notice::error(zcel_core::SheetError::LastSheet.to_string()));
             cx.notify();
             return;
         }
-        if self.state.book.len(sheet) == 0 {
+        let empty = |s: &SheetId| self.state.book.len(*s) == 0;
+        if empty(&sheet) && group.iter().all(empty) {
             self.remove_current_sheet(cx);
             return;
         }
         let name = self.state.book.sheet_name(sheet).to_owned();
+        let question = if group.is_empty() {
+            format!("Delete the sheet \u{201c}{name}\u{201d}?")
+        } else {
+            format!("Delete the {} sheets selected?", group.len())
+        };
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("Delete the sheet \u{201c}{name}\u{201d}?"),
+            &question,
             Some("Its contents will be deleted, and this cannot be undone."),
             &["Delete", "Cancel"],
             cx,

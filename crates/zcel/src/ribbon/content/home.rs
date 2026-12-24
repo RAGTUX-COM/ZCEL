@@ -664,7 +664,8 @@ pub const HOME: Tab = Tab {
                             MenuItem::action("Across Worksheets\u{2026}", ra::FillAcrossWorksheets)
                                 .disabled(!f.grouped),
                             MenuItem::action("Series\u{2026}", ra::FillSeries),
-                            MenuItem::action("Justify", ra::FillJustify),
+                            // Greyed in a group, as in Excel.
+                            MenuItem::action("Justify", ra::FillJustify).disabled(f.grouped),
                             ra::missing_item("Flash Fill"),
                         ]
                     },

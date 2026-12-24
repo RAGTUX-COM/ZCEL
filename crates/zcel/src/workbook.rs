@@ -3234,6 +3234,7 @@ impl Render for Workbook {
         // of their own, so that no frame grows large on the main thread's
         // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
         let root = self.root_el(window, cx);
+        let root = Self::group_refusals(root, cx);
         let root = Self::grid_handlers(root, cx);
         let root = Self::early_handlers(root, cx);
         let root = Self::command_handlers(root, cx);

@@ -7,6 +7,7 @@
 use gpui::{Context, Div, Stateful, Window, actions, prelude::*};
 
 use super::dialog_field::framed;
+use super::document::Notice;
 use super::forms::Form;
 use super::{Cancel, Confirm, Workbook, dialog};
 use crate::state::FillAcross;
@@ -35,7 +36,49 @@ pub(super) const GROUP_TITLE: &str = "  -  Group";
 
 const FILL_ACROSS_W: f32 = 220.;
 
+/// What is said of a command Excel greys while sheets are grouped, when
+/// a shortcut or a menu asks for it all the same.
+pub(super) const NOT_IN_GROUP: &str =
+    "This command is not available while sheets are grouped. Ungroup the sheets first.";
+
+thread_local! {
+    /// One action of each kind refused in a group
+    /// (`ribbon::group_off`), worked out once.
+    static REFUSED: Vec<Box<dyn gpui::Action>> = crate::ribbon::group_off::refused_in_group(
+        vec![Box::new(super::ribbon_actions::FillJustify)],
+    );
+}
+
 impl Workbook {
+    /// Keeps the commands Excel greys in a group from running while
+    /// sheets are grouped, whatever asks for them: the ribbon shows them
+    /// disabled, and their shortcuts and menu items are answered with a
+    /// notice. Put on the root before its other handlers, which an
+    /// action reaches only when this lets it by.
+    pub(super) fn group_refusals(mut root: Div, cx: &mut Context<Self>) -> Div {
+        let this = cx.weak_entity();
+        REFUSED.with(|refused| {
+            for action in refused {
+                let this = this.clone();
+                root.interactivity()
+                    .on_boxed_action(action.as_ref(), move |_, _, cx| {
+                        let refused = this.update(cx, |wb, cx| {
+                            let grouped = wb.state.is_grouped();
+                            if grouped {
+                                wb.notice = Some(Notice::error(NOT_IN_GROUP));
+                                cx.notify();
+                            }
+                            grouped
+                        });
+                        if !refused.unwrap_or(false) {
+                            cx.propagate();
+                        }
+                    });
+            }
+        });
+        root
+    }
+
     pub(super) fn group_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &SelectAllSheets, _, cx| {
             this.update(cx, |s| s.group_all_sheets());
@@ -176,6 +219,60 @@ mod tests {
         assert_eq!(grouped(vcx), ["Sheet2", "Sheet3"]);
         vcx.dispatch_action(SelectAllSheets);
         assert_eq!(grouped(vcx).len(), 3);
+    }
+
+    /// Every command Excel greys in a group is refused while sheets are
+    /// grouped, however it is asked for, and runs again once they are
+    /// not.
+    #[gpui::test]
+    fn the_commands_excel_greys_in_a_group_are_refused(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                for (row, text) in ["h", "2", "1"].iter().enumerate() {
+                    s.select(CellRef::new(row as u32, 0), false);
+                    s.type_text(text);
+                    s.commit();
+                }
+                s.select(CellRef::new(1, 0), false);
+                s.group_all_sheets();
+            });
+        });
+        vcx.run_until_parked();
+        let count = REFUSED.with(Vec::len);
+        assert!(count > 30, "{count} kinds of command");
+        for i in 0..count {
+            let action = REFUSED.with(|r| r[i].boxed_clone());
+            let name = action.name();
+            let before = wb.read_with(vcx, |wb, _| wb.state.revision());
+            wb.update(vcx, |wb, _| wb.notice = None);
+            vcx.update(|window, cx| window.dispatch_action(action, cx));
+            vcx.run_until_parked();
+            let (after, said, modal) = wb.read_with(vcx, |wb, _| {
+                let said = wb.notice.as_ref().map(|n| n.text.clone());
+                (wb.state.revision(), said, wb.is_modal())
+            });
+            assert_eq!(after, before, "{name} changed the book");
+            assert_eq!(said.as_deref(), Some(NOT_IN_GROUP), "{name}");
+            assert!(!modal, "{name} opened a dialog");
+        }
+        // Their shortcuts too, and not once the sheets are ungrouped.
+        let a2 = |vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let sheet = wb.state.sheet();
+                wb.state
+                    .book
+                    .input(sheet, CellRef::new(1, 0))
+                    .map(String::from)
+            })
+        };
+        vcx.simulate_keystrokes("ctrl-shift-l ctrl-t ctrl-k");
+        assert!(!wb.read_with(vcx, |wb, _| wb.is_modal()));
+        vcx.dispatch_action(crate::workbook::SortAscending);
+        assert_eq!(a2(vcx).as_deref(), Some("2"));
+        vcx.dispatch_action(UngroupSheets);
+        vcx.dispatch_action(crate::workbook::SortAscending);
+        assert_eq!(a2(vcx).as_deref(), Some("1"), "ungrouped, it sorts");
     }
 
     #[gpui::test]

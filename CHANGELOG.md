@@ -179,7 +179,11 @@ ordinary code changes meet the optimised build before a tag.
   or deleted on the sheet shown is done to the same cells of every
   sheet of the group, as one step to undo. Home > Fill > Across
   Worksheets copies the selection to the other sheets of the group: all
-  of it, its contents or its formats.
+  of it, its contents or its formats. The commands Excel greys in a
+  group (sorting, filtering, tables, PivotTables, charts, conditional
+  formatting, data validation, comments and the rest) are greyed and
+  refused, and Hide, Delete and Tab Color act on every sheet of the
+  group.
 - Comma Style and Accounting Number Format give the cells the book's
   `Comma` and `Currency` cell styles, as Excel does, so a change to
   either style reaches them.

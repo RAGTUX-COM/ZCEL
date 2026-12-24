@@ -1093,6 +1093,10 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        // Every sheet of a group is hidden, as in Excel.
+        if let Some(result) = self.each_grouped_sheet(Self::hide_sheet) {
+            return result;
+        }
         let gone = self.sheet;
         let view = self.view();
         self.book
@@ -1146,7 +1150,7 @@ impl GridState {
         if self.refuse_structure() {
             return;
         }
-        if !self.commit() {
+        if !self.commit() || self.over_group(|s| s.set_tab_color(color)) {
             return;
         }
         let before = self.book.tab_color(self.sheet);
@@ -1184,6 +1188,10 @@ impl GridState {
     pub fn remove_sheet(&mut self) -> Result<(), SheetError> {
         if self.refuse_structure() {
             return Ok(());
+        }
+        // Every sheet of a group goes, as in Excel.
+        if let Some(result) = self.each_grouped_sheet(Self::remove_sheet) {
+            return result;
         }
         let gone = self.sheet;
         let next = self.neighbour_tab(gone);
