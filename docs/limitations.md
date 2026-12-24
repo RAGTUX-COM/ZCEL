@@ -397,8 +397,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   machine with a localised Excel.
 - **Ranges between a spill or brackets and a cell.** `=SUM(E1#:E5)` and
   `=SUM(E4:(E6))` are refused when typed; Excel takes both.
-- **Locale.** Number separators in formats stay en-US. Localised month and day names
-  cover 18 languages; other locale ids fall back to English.
+- **Number formats of other languages.** A language tag changes names,
+  digits and the calendar, and no separator: the decimal point and the
+  thousands separator of a format are the system's in Excel whatever the
+  tag, and zcel's are en-US. The calendars zcel does not have, which are
+  Hebrew (`[$-8040D]`), the Gregorian calendar with French, Arabic or
+  transliterated names (9 to 12), the lunar calendars, Saka and Persian
+  (14 to 20 and 22), show Gregorian dates with the names of the tag's
+  language, as every tag did before. `[DBNum4]` beside a language tag
+  does nothing, as in Excel, which drops it. Three things Excel shows are
+  not followed: `bbbb bb` under a `[DBNum]` tag, where Excel loses and
+  doubles characters; the short names of days in the Taiwan calendar for
+  en-SG and es-CU, which Excel alone has in English; and a text value
+  under a format's text section in TEXT, which zcel returns unchanged.
+  The names are those Excel 365 showed on Windows 11 with English (United
+  States) settings; a language id Windows does not know shows English.
+  The Locale and Calendar type lists of Format Cells are not built.
 - **Shared formulas.** A formula shares its parsed form with the copies
   beside it only when its text is exactly what copying a neighbour there
   writes. Copies that use defined names, LET or LAMBDA, table references

@@ -88,6 +88,21 @@ ordinary code changes meet the optimised build before a tag.
   show as a ticked and an empty box, on the sheet and in print. Space
   ticks or unticks the selected ones, a click on a box that one, and
   Delete unticks them, then takes them away.
+- Number formats of other languages show what Excel shows. `[DBNum1]`,
+  `[DBNum2]` and `[DBNum3]` with a Japanese, Chinese or Korean language
+  tag write numbers in East Asian numerals: General spells them out with
+  their units (`[DBNum1][$-411]General` shows 2345 as 二千三百四十五),
+  other codes write digit for digit, and dates spell the day, month and
+  hour. The first byte of a language tag chooses the digits of another
+  script (`[$-2000000]0` in Arabic-Indic digits; eighteen scripts as far
+  as Mongolian, and Hangul). The second byte chooses a calendar: Japanese
+  eras, Taiwan, Korean, Thai Buddhist, Hijri and Um al-Qura, with `e`,
+  `g` to `ggg`, `b`, `bb` and the prefixes `B1` and `B2`. Month and day
+  names and the morning and afternoon marks are Excel's for each of the
+  430 language ids Windows knows, by number (`[$-407]`) or by name
+  (`[$-de-DE]`), where 17 languages were known before. Every answer was
+  measured from Excel's `TEXT()` and cells: about 64,000 of them are kept
+  as cases in `zcel_core/src/format/oracle/` and compared in the tests.
 - PivotTable Analyze has Clear (all, or the filters), Select (labels,
   values or the whole table) and Move PivotTable, to other cells or to a
   new sheet, and Change Data Source, which finds the fields again by
@@ -353,6 +368,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- A few month names follow Excel where zcel's own tables differed:
+  `[$-407]mmm` of a day in March is `Mrz`, and `[$-419]mmmm` is `Март`.
+  `e-m-d` is a year, a month and a day, not an exponent.
 - An item new in the source is hidden in a PivotTable field whose items
   are ticked by hand, as in Excel, unless Field Settings lets it in; it
   used to be shown.
@@ -402,6 +420,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Format on an element of a table style, closed with OK, no longer
+  loses the lines on the element's edges, and with nothing changed
+  leaves the element as the file had it, so a pattern or gradient fill
+  that zcel keeps for the file is still saved. Format in New Formatting
+  Rule and Edit Formatting Rule keeps a format's borders the same way.
 - Typing over a number that came with a format (`12%`, `$5`, a date)
   keeps the format, as in Excel, also after the cell was cleared, unless
   the new entry brings one of another kind. It used to go back to General.
