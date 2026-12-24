@@ -109,6 +109,19 @@ impl GridState {
         self.restyle_if(|book, sheet, _| book.remove_conditional_rule(sheet, index).is_some());
     }
 
+    /// Copies the rule at `index`, the copy going in just before it as
+    /// Excel's Duplicate Rule puts it, as one undoable step. A pivot
+    /// table's rule is copied as a rule of the cells.
+    pub fn duplicate_conditional_rule(&mut self, index: usize) {
+        self.restyle_if(|book, sheet, _| {
+            let Some(mut copy) = book.conditional_rules(sheet).get(index).cloned() else {
+                return false;
+            };
+            copy.pivot = None;
+            book.insert_conditional_rule(sheet, index, copy).is_ok()
+        });
+    }
+
     /// Raises (or lowers) the rule at `index` past its neighbour, as one
     /// undoable step.
     pub fn move_conditional_rule(&mut self, index: usize, up: bool) {

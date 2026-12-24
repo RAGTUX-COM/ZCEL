@@ -979,7 +979,7 @@ impl Workbook {
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.options.dialog.is_some()
-            || self.conditional.managing()
+            || self.conditional.is_modal()
             || self.links.is_modal()
     }
 
@@ -3542,6 +3542,10 @@ impl Workbook {
         // Before Format Cells, which its Number Format opens over it.
         entering(over, "motion: pivot_dialogs", DIALOG, || {
             dialog::scope(|| self.render_pivot_dialogs(window, cx))
+        });
+        // Under Format Cells, which its Format opens.
+        entering(over, "motion: rule_dialog", DIALOG, || {
+            dialog::scope(|| self.render_rule_dialog(window, cx))
         });
         // Under Format Cells, which the Style dialog opens.
         entering(over, "motion: cell_styles", DIALOG, || {

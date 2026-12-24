@@ -70,6 +70,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- New Formatting Rule, Excel's dialog for conditional formats: a list
+  of the six rule types over the description of the one chosen, where
+  a colour scale, a data bar with its Negative Value and Axis Settings,
+  an icon set, and the rules on a cell's value, text, date, blanks,
+  errors, rank, average, duplicates or a formula are made and given a
+  format. New Rule and More Rules of the Conditional Formatting menu
+  open it, and so do New Rule and Edit Rule of the Rules Manager, whose
+  Duplicate Rule now works. Its colour lists end in More Colors.
+
 - Trace arrows are followed: a double-click on an arrow selects the
   cells at its other end, and on a dashed arrow to another sheet opens
   Go To with the cells there to choose from.
@@ -89,6 +98,14 @@ ordinary code changes meet the optimised build before a tag.
   watches are kept with the file as Excel keeps them (`cellWatches`).
 - Show Formulas draws every column twice as wide, as Excel does, and
   gives the widths back when it is switched off.
+
+### Changed
+
+- Conditional formats: the menu's "New Rule with Formula" is New Rule,
+  which opens the New Formatting Rule dialog, and a scale, a bar or an
+  icon set is edited in that dialog (Edit Rule of the Rules Manager)
+  and no longer in the bar under the ribbon, which now only makes the
+  quick highlight rules.
 
 ### Fixed
 

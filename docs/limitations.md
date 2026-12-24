@@ -450,15 +450,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   column and the grey of a resolved thread's mark were drawn by eye, not
   measured. The soft shadow round a spilled array runs along its sides
   and not round its corners.
-- **Conditional formatting.** Colours for scales and bars are picked from a
-  fixed palette (no hex or "More Colors"). A bar's shortest and longest
+- **Conditional formatting.** A bar's shortest and longest
   lengths are kept but not editable (Excel's dialog lacks them too). Bars
   "as the sheet reads" always grow left to right, as zcel draws no sheet
   right to left. Percentile ends of a bar with an automatic axis are drawn
   as zcel works them out; Excel draws them otherwise, unexplained. The
-  axis is drawn dashed where Excel dots it. A new rule is a scale, bar or
-  icon set from the menu, then edited; there is no New Rule dialog for
-  them.
+  axis is drawn dashed where Excel dots it. In the New Formatting Rule
+  dialog a value is typed, not picked on the sheet (there is no
+  reference box to collapse the dialog), and an icon of an icon set is
+  chosen by its name from a list where Excel shows a gallery of
+  pictures. The dialog says what it cannot take in a line of its own,
+  in zcel's words, where Excel raises a message box. "Automatic" at the
+  top of a scale's or a bar's colour list is the colour Excel's dialog
+  starts that place with. A data bar starts filled solid with no border,
+  a 3-colour scale red, yellow and green, and an icon set as 3 traffic
+  lights at 33 and 67 percent: those were set from memory of Excel's
+  dialog, whose drop-down lists could not be driven to check them (the
+  2-colour scale and the rules for ranked, average and duplicate values
+  were checked). Pivot tables' rules are edited as rules of their cells;
+  the dialog has no "Apply Rule To" choices.
 - **Filters.** The Custom Autofilter dialog's values are typed, not
   picked from the column's values as Excel's boxes offer. Filter by
   Color shows a colour's swatch, not its name; a colour scale's colours
@@ -727,9 +737,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     only. The ribbon's PivotTable Name box is disabled; the name is in
     Options.
   - *Conditional formatting.* The Rules Manager lists the rules of the
-    sheet shown; it cannot show another sheet's or the selection's. New
-    Rule, Duplicate Rule and Apply are disabled: a rule is made from
-    the menu and edited in the rule bar, which Edit Rule opens. The
+    sheet shown; it cannot show another sheet's or the selection's.
+    Apply is disabled: every change is made at once, and Close does not
+    take it back (Undo does). While New Rule or Edit Rule has its dialog
+    open the manager is hidden, where Excel leaves it behind the
+    dialog. Duplicate Rule puts the copy just before the rule copied,
+    which was not checked against Excel. The
     range a rule applies to is shown and not edited. The Stop If True
     box carries its words in each row.
 - **Screen readers.** The window, its menus, dialogs and the cells on

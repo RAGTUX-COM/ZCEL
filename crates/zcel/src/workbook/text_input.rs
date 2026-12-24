@@ -47,6 +47,8 @@ pub(super) enum TextTarget {
     /// A field of the filter menu.
     Filter(filter::FilterField),
     Conditional(conditional::Field),
+    /// The current field of the New Formatting Rule dialog.
+    RuleDialog,
     /// The Page Setup dialog's current field.
     PageSetup,
     /// The table dialog's field.
@@ -179,11 +181,7 @@ impl Workbook {
             TextTarget::Filter(filter::FilterField::Count),
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
-            TextTarget::Conditional(conditional::Field::Value(0)),
-            TextTarget::Conditional(conditional::Field::Value(1)),
-            TextTarget::Conditional(conditional::Field::Value(2)),
-            TextTarget::Conditional(conditional::Field::Value(3)),
-            TextTarget::Conditional(conditional::Field::Value(4)),
+            TextTarget::RuleDialog,
             TextTarget::PageSetup,
             TextTarget::Table,
             TextTarget::Protection,
@@ -226,6 +224,7 @@ impl Workbook {
             TextTarget::Names => &self.names.focus,
             TextTarget::Filter(_) => &self.filter_focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
+            TextTarget::RuleDialog => &self.conditional.dialog_focus,
             TextTarget::PageSetup => &self.print_ui.focus,
             TextTarget::Table => &self.tables.focus,
             TextTarget::Protection => &self.protection.focus,
@@ -272,6 +271,7 @@ impl Workbook {
                 .filter(|m| m.field_is(field))
                 .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
+            TextTarget::RuleDialog => self.conditional.dialog_buffer_ref(),
             TextTarget::PageSetup => self.print_ui.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
@@ -354,6 +354,11 @@ impl Workbook {
                 }
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
+            TextTarget::RuleDialog => {
+                if let Some(b) = self.conditional.dialog_buffer() {
+                    f(b);
+                }
+            }
             TextTarget::PageSetup => {
                 if let Some(b) = self.print_ui.dialog.as_mut().and_then(|d| d.buffer()) {
                     f(b);

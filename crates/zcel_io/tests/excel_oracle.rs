@@ -97,6 +97,9 @@
 //!   option of Excel's Edit Formatting Rule dialog set, and `cf-bars.xlsx`:
 //!   data bars with every axis setting, lengths, ends and direction, whose
 //!   pictures Excel drew, from `tools/oracle/windows/make-cond-formats.ps1`.
+//! - `new-rules.xlsx`: the rule Excel's New Formatting Rule dialog makes
+//!   for each rule type that needs nothing typed, OK pressed on it as it
+//!   opens, from `tools/oracle/windows/make-new-rules.ps1`.
 //! - `rich-edit.xlsx`: cells before (column A) and after (column B) Excel
 //!   formatted, typed into and replaced some of their characters, from
 //!   `tools/oracle/windows/make-rich-edit.ps1`;
@@ -3162,6 +3165,80 @@ fn scale_bar_and_icon_options_are_read_and_written_as_excel_wrote_them() {
     }
 }
 
+/// The rules Excel's New Formatting Rule dialog makes with OK pressed
+/// on each rule type as it opens (`new-rules.xlsx`, from
+/// `make-new-rules.ps1`) are read as Excel meant them, with no format,
+/// and written back as Excel wrote them: no `dxfId`, and no `dxf` made.
+#[test]
+fn rules_of_excels_new_rule_dialog_are_read_and_written_as_excel_wrote_them() {
+    use zcel_core::{Color, Rule, ScalePoint, StylePatch, Threshold};
+    let source = fixtures().join("new-rules.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let rules = book.conditional_rules(sheet).to_vec();
+    let point = |threshold, rgb| ScalePoint {
+        threshold,
+        color: Color::rgb(rgb),
+    };
+    let expected = [
+        ("D1:D7", Rule::Duplicates { unique: false }),
+        (
+            "C1:C7",
+            Rule::Average {
+                below: false,
+                or_equal: false,
+                std_dev: 0,
+            },
+        ),
+        (
+            "B1:B7",
+            Rule::Top {
+                bottom: false,
+                percent: false,
+                rank: 10,
+            },
+        ),
+        (
+            "A1:A7",
+            Rule::ColorScale(vec![
+                point(Threshold::min(), 0xFF7128),
+                point(Threshold::max(), 0xFFEF9C),
+            ]),
+        ),
+    ];
+    assert_eq!(rules.len(), expected.len());
+    for (rule, (ranges, made)) in rules.iter().zip(&expected) {
+        assert_eq!(rule.ranges_text(), *ranges);
+        assert_eq!(rule.rule, *made, "{ranges}");
+        assert_eq!(rule.format, StylePatch::default(), "{ranges}: no format");
+        assert!(!rule.stop_if_true);
+    }
+    // Every `conditionalFormatting` of the sheet, by its cells: Excel
+    // writes them in the order of the cells and zcel in the rules'.
+    let written = |path: &Path| {
+        let xml = part_text(path, "xl/worksheets/sheet1.xml");
+        let close = "</conditionalFormatting>";
+        let from = xml.find("<conditionalFormatting").unwrap();
+        let to = xml.rfind(close).unwrap();
+        let mut each: Vec<String> = xml[from..to].split(close).map(str::to_owned).collect();
+        each.sort();
+        each
+    };
+    let excel = written(&source);
+    let dir = tempfile::tempdir().unwrap();
+    for into_excels in [true, false] {
+        let out = dir.path().join(format!("{into_excels}.xlsx"));
+        zcel_io::save_as(&book, sheet, &out, into_excels.then_some(source.as_path())).unwrap();
+        let ours = written(&out);
+        assert_eq!(ours, excel);
+        assert!(ours.iter().all(|rule| !rule.contains("dxfId")));
+        let styles = part_text(&out, "xl/styles.xml");
+        assert!(!styles.contains("<dxf>"), "no format, no dxf");
+        let again = zcel_io::load(&out).unwrap().book;
+        assert_eq!(again.conditional_rules(again.first_sheet()), rules);
+    }
+}
+
 /// Where Excel draws each bar of `cf-bars.xlsx` (from
 /// `make-cond-formats.ps1`), measured on its pictures of the columns: the
 /// first and last pixel of each bar, the cell's bar area being 340 pixels
@@ -4936,6 +5013,123 @@ fn write_files_for_excel() {
         )
         .unwrap();
         zcel_io::save(&book, sheet, &out.join("cf-menu-bar.xlsx")).unwrap();
+    }
+    {
+        // A rule of every kind the New Formatting Rule dialog makes, one
+        // to a column: each Format Style as the dialog starts it, then
+        // the rules that format cells, the first of each pair with no
+        // format set and the second with one.
+        use zcel_core::{
+            Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle, Rule, ScalePoint,
+            StylePatch, TextMatch, Threshold, TimePeriod,
+        };
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let point = |threshold, rgb| ScalePoint {
+            threshold,
+            color: Color::rgb(rgb),
+        };
+        let mut bar = DataBar::excel(Color::rgb(0x638EC6));
+        (bar.gradient, bar.border_color, bar.negative_border_color) = (false, None, None);
+        let rules = [
+            Rule::ColorScale(vec![
+                point(Threshold::min(), 0xFF7128),
+                point(Threshold::max(), 0xFFEF9C),
+            ]),
+            Rule::ColorScale(vec![
+                point(Threshold::min(), 0xF8696B),
+                point(Threshold::percentile(50.), 0xFFEB84),
+                point(Threshold::max(), 0x63BE7B),
+            ]),
+            Rule::DataBar(bar),
+            Rule::IconSet(IconSet::new(IconStyle::TrafficLights3)),
+            Rule::CellIs {
+                op: Comparison::Between,
+                value: "5".into(),
+                second: Some("$A$1*2".into()),
+            },
+            Rule::CellIs {
+                op: Comparison::NotEqual,
+                value: "\"a\"".into(),
+                second: None,
+            },
+            Rule::Text {
+                op: TextMatch::Contains,
+                text: "ab".into(),
+            },
+            Rule::Text {
+                op: TextMatch::EndsWith,
+                text: "0".into(),
+            },
+            Rule::TimePeriod(TimePeriod::Yesterday),
+            Rule::TimePeriod(TimePeriod::NextMonth),
+            Rule::Blanks { not: false },
+            Rule::Blanks { not: true },
+            Rule::Errors { not: false },
+            Rule::Errors { not: true },
+            Rule::Top {
+                bottom: false,
+                percent: false,
+                rank: 10,
+            },
+            Rule::Top {
+                bottom: true,
+                percent: true,
+                rank: 25,
+            },
+            Rule::Average {
+                below: false,
+                or_equal: false,
+                std_dev: 0,
+            },
+            Rule::Average {
+                below: true,
+                or_equal: false,
+                std_dev: 2,
+            },
+            Rule::Average {
+                below: false,
+                or_equal: true,
+                std_dev: 0,
+            },
+            Rule::Duplicates { unique: false },
+            Rule::Duplicates { unique: true },
+            Rule::Expression("$A1>5".into()),
+            Rule::Expression("MOD(ROW(),2)=0".into()),
+        ];
+        let formatted = StylePatch {
+            bold: Some(true),
+            fill: Some(Some(Color::rgb(0xFFC7CE))),
+            font_color: Some(Some(Color::rgb(0x9C0006))),
+            ..StylePatch::default()
+        };
+        for (c, rule) in rules.into_iter().enumerate() {
+            let c = c as u32;
+            for r in 0..7 {
+                let n = (i64::from(r) - 3) * 10;
+                book.set_input(sheet, CellRef::new(r, c), &n.to_string())
+                    .unwrap();
+            }
+            let range = CellRange::new(CellRef::new(0, c), CellRef::new(6, c));
+            let graded = matches!(
+                rule,
+                Rule::ColorScale(_) | Rule::DataBar(_) | Rule::IconSet(_)
+            );
+            let format = if graded || c.is_multiple_of(2) {
+                StylePatch::default()
+            } else {
+                formatted
+            };
+            book.add_conditional_rule(sheet, ConditionalRule::new(vec![range], rule, format))
+                .unwrap();
+        }
+        let path = out.join("cf-new-rules.xlsx");
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let again = zcel_io::load(&path).unwrap().book;
+        assert_eq!(
+            again.conditional_rules(again.first_sheet()),
+            book.conditional_rules(sheet)
+        );
     }
     {
         // Rich text as zcel's cell editor commits it: the cell in its first
