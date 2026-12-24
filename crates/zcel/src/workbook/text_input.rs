@@ -99,6 +99,9 @@ pub(super) enum TextTarget {
     Shape,
     /// The name typed in a row of the Selection pane.
     ObjectName,
+    /// The section of a header or footer typed in place in Page Layout
+    /// view.
+    HeaderFooter,
 }
 
 impl TextTarget {
@@ -237,6 +240,7 @@ impl Workbook {
             TextTarget::PivotSearch,
             TextTarget::Navigation,
             TextTarget::Shape,
+            TextTarget::HeaderFooter,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -282,6 +286,7 @@ impl Workbook {
             TextTarget::Navigation => &self.task_panes.nav.focus,
             TextTarget::Shape => &self.shape_tools.text_focus,
             TextTarget::ObjectName => &self.task_panes.focus,
+            TextTarget::HeaderFooter => &self.page_layout.focus,
         }
     }
 
@@ -335,6 +340,7 @@ impl Workbook {
             TextTarget::Navigation => Some(&self.task_panes.nav.search),
             TextTarget::Shape => self.shape_tools.typing.as_ref().map(|t| &t.text),
             TextTarget::ObjectName => self.task_panes.objects.naming.as_ref().map(|(_, n)| n),
+            TextTarget::HeaderFooter => self.page_layout.buffer_ref(),
         }
     }
 
@@ -500,6 +506,11 @@ impl Workbook {
             TextTarget::Shape => self.edit_shape_text(cx, f),
             TextTarget::ObjectName => {
                 if let Some((_, b)) = &mut self.task_panes.objects.naming {
+                    f(b);
+                }
+            }
+            TextTarget::HeaderFooter => {
+                if let Some(b) = self.page_layout.buffer() {
                     f(b);
                 }
             }
@@ -967,7 +978,7 @@ impl Workbook {
             };
             // Fields hold one line; a note keeps its line breaks.
             let text = match target {
-                TextTarget::Note | TextTarget::Shape => {
+                TextTarget::Note | TextTarget::Shape | TextTarget::HeaderFooter => {
                     text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
                 }
                 TextTarget::Form if this.forms.lines_active() => {
@@ -980,7 +991,8 @@ impl Workbook {
         // A line break has no place in a field but a note's; keep it from
         // the grid.
         .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
-            if target == TextTarget::Note || target == TextTarget::Form && this.forms.lines_active()
+            if matches!(target, TextTarget::Note | TextTarget::HeaderFooter)
+                || target == TextTarget::Form && this.forms.lines_active()
             {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }

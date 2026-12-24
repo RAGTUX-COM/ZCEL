@@ -359,6 +359,7 @@ macro_rules! size {
 mod chart;
 mod data;
 mod formulas;
+mod header_footer;
 mod home;
 mod insert;
 mod page_layout;
@@ -366,6 +367,7 @@ mod picture;
 mod pivot;
 mod review;
 mod shape;
+mod slicer;
 mod sparkline;
 mod table;
 mod view;
@@ -386,7 +388,9 @@ pub static TABS: &[Tab] = &[
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,
     shape::SHAPE_FORMAT,
+    slicer::SLICER,
     sparkline::SPARKLINE,
+    header_footer::HEADER_FOOTER,
 ];
 
 /// The tab with this id.

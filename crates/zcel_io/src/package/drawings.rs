@@ -16,7 +16,7 @@ use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
 use zcel_core::{
     Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingKind, Follows,
-    LoadedDrawing, Marker, Picture,
+    LoadedDrawing, Marker, Picture, SlicerSource,
 };
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
@@ -47,6 +47,7 @@ const CHART_EX_TYPE: &str = "application/vnd.ms-office.chartex+xml";
 /// A chart's colours part (`cs:colorStyle`): its Change Colors palette.
 const COLORS_REL: &str = "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle";
 const COLORS_TYPE: &str = "application/vnd.ms-office.chartcolorstyle+xml";
+const SLICER_NS: &str = "http://schemas.microsoft.com/office/drawing/2010/slicer";
 const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -459,7 +460,9 @@ pub(crate) fn apply(
                     })
                 })
         };
-        let written = |d: &Drawing| is_whole(d) || copies(d) || d.carried.is_some();
+        let written = |d: &Drawing| {
+            (is_whole(d) && can_be_written(book, d)) || copies(d) || d.carried.is_some()
+        };
         if original.is_none() && !book.drawings(sheet).any(written) {
             continue;
         }
@@ -613,7 +616,7 @@ pub(crate) fn apply(
             .flat_map(|(xml, _)| relationship_ids(xml))
             .collect();
         let mut anchors: Vec<Child> = Vec::new();
-        for drawing in book.drawings(sheet) {
+        for drawing in book.drawings(sheet).filter(|d| can_be_written(book, d)) {
             if let Some((xml, was)) = &drawing.source
                 && keeps(drawing)
             {
@@ -634,6 +637,22 @@ pub(crate) fn apply(
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
                     xml: new,
                 });
+                if let (DrawingKind::Slicer(slicer), Some(kept)) =
+                    (&drawing.kind, anchors.last_mut())
+                {
+                    kept.xml = super::slicers::renamed(&kept.xml, &slicer.name);
+                }
+                continue;
+            }
+            if let DrawingKind::Slicer(slicer) = &drawing.kind {
+                let of_table = book
+                    .slicer_cache(&slicer.cache)
+                    .is_some_and(|c| c.source != SlicerSource::Pivot);
+                anchors.push(Child {
+                    name: "xdr:twoCellAnchor".to_owned(),
+                    xml: slicer_xml(drawing, &slicer.name, of_table, next_shape_id),
+                });
+                next_shape_id += 1;
                 continue;
             }
             // A copy goes in with what it carries.
@@ -1245,12 +1264,21 @@ impl Doc {
 }
 
 /// Whether the book holds all of a drawing, so that it can be written
-/// without the file it came from: a picture or a chart.
+/// without the file it came from: a picture, a chart or a slicer.
 fn is_whole(drawing: &Drawing) -> bool {
     matches!(
         drawing.kind,
-        DrawingKind::Picture(_) | DrawingKind::Chart(_)
+        DrawingKind::Picture(_) | DrawingKind::Chart(_) | DrawingKind::Slicer(_)
     )
+}
+
+/// Whether a drawing has all it shows in the book: a slicer whose
+/// PivotTables are gone may not.
+fn can_be_written(book: &Book, drawing: &Drawing) -> bool {
+    match &drawing.kind {
+        DrawingKind::Slicer(slicer) => super::slicers::is_writable(book, slicer),
+        _ => true,
+    }
 }
 
 /// Where a save puts the parts it changes and adds.
@@ -1982,6 +2010,31 @@ fn frame_ex_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
         r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
+        cx = size.0,
+        cy = size.1,
+    )
+}
+
+/// The anchor element of a slicer made in zcel: for readers that do not
+/// know slicers, a box that says so.
+fn slicer_xml(drawing: &Drawing, slicer: &str, of_table: bool, shape_id: u32) -> String {
+    let (open, corners, close, size) = anchor_parts(drawing);
+    // Slicers on tables came after those on PivotTables.
+    let (prefix, needs) = match of_table {
+        true => (
+            "sle15",
+            "http://schemas.microsoft.com/office/drawing/2012/slicer",
+        ),
+        false => (
+            "a14",
+            "http://schemas.microsoft.com/office/drawing/2010/main",
+        ),
+    };
+    format!(
+        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="{needs}" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{SLICER_NS}"><sle:slicer xmlns:sle="{SLICER_NS}" name="{slicer}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show slicers.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
+        names = names(drawing),
+        end = properties_end(drawing),
+        slicer = escape(slicer),
         cx = size.0,
         cy = size.1,
     )

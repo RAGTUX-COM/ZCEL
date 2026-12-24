@@ -63,6 +63,10 @@ pub use super::options::OpenOptions;
 pub use super::outline::{
     AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
 };
+pub use super::page_layout::{
+    GoToFooter, GoToHeader, HEADER_PRESETS, InsertHeaderElement, InsertHeaderFooter,
+    SetHeaderPreset, ToggleHeaderOption, ToggleRuler, ViewPageLayout, header_preset_name,
+};
 pub use super::performance_pane::CheckPerformance;
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
@@ -94,6 +98,9 @@ pub use super::shape_tools::{
 };
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
+pub use super::slicers::{
+    InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles, TypeInSlicerBox,
+};
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;
 pub use super::sparkline_edit::{

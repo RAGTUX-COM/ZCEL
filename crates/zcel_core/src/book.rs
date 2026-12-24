@@ -96,6 +96,8 @@ mod pivots;
 mod print;
 mod runs;
 mod scenarios;
+mod slicer_look;
+mod slicers;
 mod sort;
 mod sparkline_styles;
 mod sparklines;
@@ -178,6 +180,14 @@ pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
 pub use scenarios::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
+pub use slicer_look::{
+    SLICER_STYLES, SlicerBar, SlicerBox, SlicerButtonLook, SlicerHeader, SlicerLayout, SlicerLook,
+    slicer_layout, slicer_look, slicer_marks,
+};
+pub use slicers::{
+    DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
+    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
+};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
 pub use sparklines::{
@@ -765,6 +775,8 @@ pub struct Book {
     next_drawing: u32,
     /// Pivot tables, in the order the file has them.
     pivots: Vec<PivotTable>,
+    /// What the book's slicers filter (see `slicers.rs`).
+    slicer_caches: Vec<slicers::SlicerCache>,
     /// Who threaded comments are by (see `notes.rs`).
     persons: Vec<notes::Person>,
     /// Every sheet's notes as the file had them (see `notes.rs`).
@@ -830,6 +842,7 @@ impl Book {
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
             pivots: Vec::new(),
+            slicer_caches: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
@@ -1071,6 +1084,9 @@ impl Book {
         if self.sheets.len() == 1 || (visible && self.visible_sheet_ids().len() == 1) {
             return Err(SheetError::LastSheet);
         }
+        let on_it = |i: &usize| self.pivots[*i].sheet == sheet;
+        let going: Vec<usize> = (0..self.pivots.len()).filter(on_it).collect();
+        self.keep_items_of_slicers(&going);
         let old = self.sheets[index].name.clone();
         let reader_addrs: Vec<Addr> = self
             .formulas_reading(sheet)
@@ -2327,6 +2343,7 @@ impl Book {
             touched.extend(self.relink_structured());
         }
         self.recalculate(&touched);
+        self.settle_slicers();
         Ok(LinesUndo {
             sheet,
             edits,

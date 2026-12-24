@@ -12,7 +12,8 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Unde
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{
-    GridState, PivotDesign, PivotStyleOption, SparklinePoint, TableOption, ThemeChoice,
+    GridState, PivotDesign, PivotStyleOption, SlicerMeasure, SparklinePoint, TableOption,
+    ThemeChoice,
 };
 use crate::workbook::ribbon_actions::{self as ra, CalcMode, FocusCell, PageFacts, WindowFacts};
 
@@ -61,6 +62,8 @@ pub struct Facts {
     pub selection_open: bool,
     /// The selected chart, if one is.
     pub chart: Option<ChartFacts>,
+    /// The selected slicer, if one is.
+    pub slicer: Option<SlicerFacts>,
     /// The table the active cell is in.
     pub table: Option<TableFacts>,
     /// The layout choices that hold for the PivotTable the active cell
@@ -84,6 +87,8 @@ pub struct Facts {
     pub pivot_style: [bool; 4],
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
+    /// The header or footer being typed in Page Layout view.
+    pub header_footer: Option<HeaderFacts>,
     /// The active cell is in a range with filter buttons.
     pub filtered: bool,
     /// A filter hides rows by something, which Clear takes off.
@@ -96,6 +101,8 @@ pub struct Facts {
     pub headings: bool,
     /// The formula bar is in the window. The view knows it, not the state.
     pub formula_bar: bool,
+    /// Whether View > Ruler is ticked.
+    pub ruler: bool,
     /// Focus Cell and its choices, the view's too.
     pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
@@ -146,6 +153,40 @@ pub struct Facts {
     pub all_notes_shown: bool,
     /// Whether sheets are grouped, which Fill > Across Worksheets needs.
     pub grouped: bool,
+}
+
+/// What the Slicer tab shows of the selected slicer, its lengths in
+/// inches.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SlicerFacts {
+    pub caption: SharedString,
+    pub columns: SharedString,
+    pub button: (SharedString, SharedString),
+    pub size: (SharedString, SharedString),
+    /// It filters PivotTables, which it can be connected to.
+    pub of_pivot: bool,
+}
+
+impl SlicerFacts {
+    fn read(state: &GridState) -> Option<Self> {
+        let (id, slicer) = state.selected_slicer()?;
+        let value = |what| -> SharedString {
+            let value = state.slicer_measure(id, what).unwrap_or_default();
+            what.show(value).into()
+        };
+        Some(Self {
+            caption: slicer.caption.clone().into(),
+            columns: value(SlicerMeasure::Columns),
+            button: (
+                value(SlicerMeasure::ButtonHeight),
+                value(SlicerMeasure::ButtonWidth),
+            ),
+            size: (value(SlicerMeasure::Height), value(SlicerMeasure::Width)),
+            of_pivot: state
+                .slicer_cache_of(id)
+                .is_some_and(|c| c.source == zcel_core::SlicerSource::Pivot),
+        })
+    }
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -441,6 +482,7 @@ impl Facts {
             Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
             Some(DrawingKind::Shape(_)) => contexts.push(Context::Shape),
+            Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
             Some(DrawingKind::Control(_) | DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
@@ -455,12 +497,13 @@ impl Facts {
             }
         }
 
-        let (mut charts, mut pictures, mut shapes) = (0, 0, 0);
+        let (mut charts, mut pictures, mut shapes, mut slicers) = (0, 0, 0, 0);
         for d in state.drawings() {
             match d.kind {
                 DrawingKind::Chart(_) => charts += 1,
                 DrawingKind::Picture(_) => pictures += 1,
                 DrawingKind::Shape(_) => shapes += 1,
+                DrawingKind::Slicer(_) => slicers += 1,
                 DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }
@@ -471,6 +514,7 @@ impl Facts {
             charts,
             pictures,
             shapes,
+            slicers,
             sparklines: state
                 .book
                 .sparklines(state.sheet())
@@ -506,6 +550,7 @@ impl Facts {
                 Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
                 _ => None,
             },
+            slicer: SlicerFacts::read(state),
             table,
             pivot_design: PIVOT_DESIGNS
                 .into_iter()
@@ -541,6 +586,9 @@ impl Facts {
             gridlines: state.show_gridlines(),
             headings: state.show_headings(),
             formula_bar: true,
+            ruler: state.show_rulers(),
+            // The workbook's: `Workbook::header_facts`.
+            header_footer: None,
             focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
             view_mode: state.view_mode(),
@@ -735,6 +783,70 @@ pub fn break_preview(f: &Facts) -> ControlState {
         .toggled(f.view_mode == zcel_core::SheetViewMode::PageBreakPreview)
 }
 
+/// The header or footer being typed in place, for the Header & Footer
+/// tab.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HeaderFacts {
+    /// It is a footer.
+    pub in_footer: bool,
+    pub different_first: bool,
+    pub different_odd_even: bool,
+    pub scale_with_document: bool,
+    pub align_with_margins: bool,
+    /// The ready-made headers as this sheet would show them.
+    pub presets: Vec<String>,
+}
+
+/// A command of the Header & Footer tab: while one is typed, also
+/// during the typing.
+pub fn header_footer(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && f.header_footer.is_some())
+}
+
+fn header_fact(f: &Facts, of: fn(&HeaderFacts) -> bool) -> bool {
+    f.header_footer.as_ref().is_some_and(of)
+}
+
+pub fn go_to_header(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && header_fact(f, |h| h.in_footer))
+}
+
+pub fn go_to_footer(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && header_fact(f, |h| !h.in_footer))
+}
+
+pub fn header_different_first(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.different_first))
+}
+
+pub fn header_different_odd_even(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.different_odd_even))
+}
+
+pub fn header_scales(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.scale_with_document))
+}
+
+pub fn header_aligns(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.align_with_margins))
+}
+
+/// Insert > Header & Footer, which a chart sheet has not.
+pub fn cells_sheet(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+}
+
+/// Page Layout, which a chart sheet has not.
+pub fn page_layout_view(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+        .toggled(f.view_mode == zcel_core::SheetViewMode::PageLayout)
+}
+
+/// Freeze Panes, which Page Layout view has not.
+pub fn panes(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.view_mode != zcel_core::SheetViewMode::PageLayout)
+}
+
 /// Custom Views, which Excel greys in a workbook with a table.
 pub fn custom_views(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.objects.tables == 0)
@@ -752,10 +864,11 @@ pub fn focus_cell(f: &Facts) -> ControlState {
     idle(f).toggled(f.focus_cell.on)
 }
 
-/// The ruler belongs to Page Layout view: in the normal one Excel shows
-/// it ticked and greyed.
-pub fn ruler(_: &Facts) -> ControlState {
-    ControlState::enabled(false).toggled(true)
+/// The ruler belongs to Page Layout view: in the other views Excel
+/// shows it greyed.
+pub fn ruler(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.view_mode == zcel_core::SheetViewMode::PageLayout)
+        .toggled(f.ruler)
 }
 
 pub fn formulas(f: &Facts) -> ControlState {
@@ -798,7 +911,7 @@ pub fn reset_position(f: &Facts) -> ControlState {
 }
 
 pub fn split(f: &Facts) -> ControlState {
-    idle(f).toggled(f.split)
+    panes(f).toggled(f.split)
 }
 
 /// Protect Sheet, which reads Unprotect Sheet on a protected one.
@@ -845,6 +958,45 @@ pub fn object_height(f: &Facts) -> ControlState {
 pub fn object_width(f: &Facts) -> ControlState {
     let size = f.object_size.as_ref().map(|(_, w)| w.clone());
     drawing(f).value(size.unwrap_or_default())
+}
+
+/// A command on the selected slicer.
+pub fn slicer(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.slicer.is_some())
+}
+
+fn slicer_value(f: &Facts, value: fn(&SlicerFacts) -> &SharedString) -> ControlState {
+    slicer(f).value(f.slicer.as_ref().map(value).cloned().unwrap_or_default())
+}
+
+pub fn slicer_caption(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.caption)
+}
+
+pub fn slicer_columns(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.columns)
+}
+
+pub fn slicer_button_height(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.button.0)
+}
+
+pub fn slicer_button_width(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.button.1)
+}
+
+pub fn slicer_height(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.size.0)
+}
+
+pub fn slicer_width(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.size.1)
+}
+
+/// Report Connections, which a table's slicer has none of.
+pub fn slicer_connections(f: &Facts) -> ControlState {
+    let of_pivot = f.slicer.as_ref().is_some_and(|s| s.of_pivot);
+    ControlState::enabled(f.idle() && of_pivot)
 }
 
 /// A command on the table of the active cell.

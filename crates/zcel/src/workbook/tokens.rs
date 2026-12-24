@@ -349,6 +349,11 @@ pub trait TokenStyle: Styled + Sized {
     fn radius_small(self) -> Self {
         self.rounded(px(RADIUS_SMALL))
     }
+    /// The small corners on a part of a sheet drawn at `zoom`: a
+    /// slicer's buttons.
+    fn radius_small_at(self, zoom: f32) -> Self {
+        self.rounded(px(RADIUS_SMALL * zoom))
+    }
     /// The corners of a control, a menu or a flyout.
     fn radius_medium(self) -> Self {
         self.rounded(px(RADIUS_MEDIUM))

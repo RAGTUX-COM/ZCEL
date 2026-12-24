@@ -97,7 +97,11 @@ impl GridState {
             y: rect.y.max(0.),
             ..rect
         };
-        if let Some(like) = self.book.drawing(self.sheet, id).map(|d| d.anchor) {
+        let drawing = self.book.drawing(self.sheet, id);
+        // A slicer set not to be moved or sized stays.
+        let free =
+            drawing.filter(|d| !matches!(&d.kind, DrawingKind::Slicer(slicer) if slicer.locked));
+        if let Some(like) = free.map(|d| d.anchor) {
             let anchor = self.anchor_at(&like, rect);
             self.book.set_drawing_anchor(self.sheet, id, anchor);
         }

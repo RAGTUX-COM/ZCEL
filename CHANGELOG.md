@@ -92,6 +92,38 @@ ordinary code changes meet the optimised build before a tag.
 - Tab and Shift+Tab go round the drawings of a sheet once one is selected,
   and screen readers are told the name and the alternative text of charts
   and pictures.
+- Page Layout view (View > Page Layout, and the button in the status
+  bar). The sheet is drawn as the sheets of paper it prints on, each
+  with its margins, at the paper's size for the print scale, with empty
+  pages after the last that say "Click to add data". Cells are selected,
+  typed in and scrolled as in the normal view. A header or footer is
+  typed in place: a click in one of its three sections opens it, as
+  does Insert > Header & Footer (which used to open Page Setup), with
+  the Header & Footer tab for the page number, the number of pages, the
+  date, the time, the file's path and name and the sheet's name, the
+  ready-made headers and footers, Go to Header and Go to Footer, and
+  the options for a different first page, different odd and even pages,
+  scaling with the document and aligning with the margins. Rulers
+  across the top and down the left measure the page of the active cell
+  in inches or centimetres, by the system's region, and a margin is
+  dragged where it ends on a ruler; View > Ruler hides them. A click
+  between two pages hides the white space round them, and another
+  shows it again. Frozen panes are unfrozen on the way in, after
+  asking, as in Excel. The view starts at 100%, keeps a zoom of its
+  own and is saved in the file.
+- Slicers. Insert > Slicer, Insert Slicer on Table Design and on
+  PivotTable Analyze put buttons on the sheet that filter a table by a
+  column, or PivotTables by a field. A click chooses one item, Ctrl+click
+  adds or takes one, Shift+click and a drag choose a run, and the header
+  has Multi-Select (Alt+S) and Clear Filter (Alt+C); items the other
+  filters leave no data for are dimmed and come last. A slicer is moved
+  and sized as a picture is, and Enter takes the keyboard into it. The
+  Slicer tab has its caption, Slicer Settings (its name, the order of
+  its items, those with no data), Report Connections (one slicer for
+  several PivotTables), Excel's fourteen styles, the columns and size of
+  its buttons, and its own size. Every choice is one step to undo.
+  Slicers in Excel's files are drawn and work, and those made or changed
+  in zcel are slicers in Excel.
 - Workbooks encrypted with a password open once it is typed, and File >
   Info > Encrypt with Password sets, changes or removes a workbook's
   password. The files are encrypted as Excel 365 encrypts them, and

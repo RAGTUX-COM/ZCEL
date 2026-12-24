@@ -221,7 +221,9 @@ F2's.
 | Chart Design | J C | a chart is selected | shown |
 | Format (chart) | J A | a chart is selected | shown, Arrange only |
 | Picture Format | J P | a picture is selected | shown, Arrange only |
+| Slicer | J O | a slicer is selected | shown |
 | Sparkline | J D | the active cell holds a sparkline | shown |
+| Header & Footer | J H | a header or footer is being typed in Page Layout view | shown; Excel selects it when the typing starts |
 
 Contextual tabs follow the main ones, in the order above. When the
 selection gains a contextual tab Excel does not switch to it; the
@@ -320,7 +322,7 @@ pub struct Tab {
 pub struct Step(pub &'static [(&'static str, u8)]);
 
 /// What makes a contextual tab appear.
-pub enum Context { Table, PivotTable, Chart, Picture, Sparkline }
+pub enum Context { Table, PivotTable, Chart, Picture, Sparkline, HeaderFooter }
 
 pub struct Group {
     pub id: &'static str,            // "home.clipboard"
@@ -445,6 +447,7 @@ set. `Facts::contexts()` returns the set for the selection:
 | `Chart` | `selected_chart()` is `Some` |
 | `Picture` | `selected_drawing()` is a picture |
 | `Sparkline` | `selected_sparkline_group()` is `Some` |
+| `HeaderFooter` | a header or footer is being typed in place (the workbook's, not `GridState`'s: `Workbook::header_facts`) |
 
 The ribbon keeps the selected tab by id. When the selected tab is a
 contextual one and its context goes, the selection returns to the tab
@@ -1205,7 +1208,7 @@ its icon.
 | Insert | Sparklines | Line | draw our own |
 | Insert | Sparklines | Column | draw our own |
 | Insert | Sparklines | Win/Loss | draw our own |
-| Insert | Filters | Slicer... | draw our own |
+| Insert | Filters | Slicer... | drawn: `zcel_slicer` |
 | Insert | Filters | Timeline | compose: calendar + filter |
 | Insert | Text | Signature Line | compose: pen + line_horizontal_1 |
 | Insert | Text | Object... | compose: document + add |
@@ -1253,11 +1256,11 @@ its icon.
 | View | Macros | Macros | compose: document + play |
 | Table Design | Tools | Summarize with PivotTable | compose: table + arrow_rotate_clockwise (PivotTable's) |
 | Table Design | Tools | Remove Duplicates | compose: table + dismiss (Data's) |
-| Table Design | Tools | Insert Slicer... | draw our own (Insert's Slicer) |
+| Table Design | Tools | Insert Slicer... | drawn: `zcel_slicer` (Insert's Slicer) |
 | Table Design | External Table Data | Properties | text only |
 | PivotTable Analyze | Active Field | Field Settings | compose: table + settings |
 | PivotTable Analyze | Active Field | Show Details | text only |
-| PivotTable Analyze | Filter | Insert Slicer... | draw our own (Insert's Slicer) |
+| PivotTable Analyze | Filter | Insert Slicer... | drawn: `zcel_slicer` (Insert's Slicer) |
 | PivotTable Analyze | Filter | Insert Timeline... | compose: calendar + filter (Insert's Timeline) |
 | PivotTable Analyze | Filter | Filter Connections... | text only |
 | PivotTable Analyze | Data | Change Data Source... | compose: database + arrow_swap |
@@ -1318,7 +1321,8 @@ become. None is drawn from Excel's.
 | PivotTable Analyze: Field Headers | `table_freeze_row` |
 | PivotTable Analyze: Relationships | `flowchart` |
 | PivotTable Analyze: Show Details | `list` |
-| Table Design and PivotTable Analyze: Insert Slicer | `table_settings` |
+| Insert and PivotTable Analyze: Timeline | `calendar_clock` |
+| Slicer: Report Connections | `table_settings` |
 | Chart Design: Quick Layout | `layout_row_two` |
 
 ## The mapping table
@@ -1448,12 +1452,12 @@ KeyTip N.
 | 24 | Sparklines | Line | button | large | N, S L | `drawings::LineSparklines` | yes | draw our own |
 | 25 |  | Column | button | large | N, S O | `drawings::ColumnSparklines` | yes | draw our own |
 | 26 |  | Win/Loss | button | large | N, S W | `drawings::WinLossSparklines` | yes | draw our own |
-| 27 | Filters | Slicer... | button | large | N, S F | missing | left out | draw our own |
-| 28 |  | Timeline | button | large | N, S T | missing | left out | compose: calendar + filter |
+| 27 | Filters | Slicer... | button | large | N, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
+| 28 |  | Timeline | button | large | N, S T | missing | disabled | `calendar_clock` 32/16 |
 | 29 | Links | Link | split | large | N, I 2 | `links::InsertHyperlink`; menu: recent items missing, Insert Link (`InsertHyperlink`) | yes | `link` 32/16 |
 | 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
 | 31 | Text | Text Box | toggle | large | N, X | `shape_tools::DrawTextBox`; toggled until the box is drawn | yes | `textbox` 32/16, filled |
-| 32 |  | Header & Footer... | button | large | N, H 1 | `PageSetupOn { page: HeaderFooter }` (new, see piece R2) | yes | `document_header_footer` 32/16 |
+| 32 |  | Header & Footer... | button | large | N, H 1 | `page_layout::InsertHeaderFooter`: Page Layout view, with the header of the active cell's page open to type in, as in Excel | yes | `document_header_footer` 32/16 |
 | 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
 | 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
@@ -1608,10 +1612,10 @@ KeyTip W.
 | 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
 | 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing (pressed: the only view) | disabled | compose: table (toggled while no other view) |
 | 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
-| 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
+| 8 |  | Page Layout | toggle | large | W, P | `page_layout::ViewPageLayout`; toggled in the view | yes | `document_one_page` 32/16, filled |
 | 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
 | 10 | Show | Navigation | toggle | large | W, K | `ToggleNavigation` | yes | `panel_left` 32/16, filled |
-| 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
+| 11 |  | Ruler | checkbox (on) | small | W, R | `page_layout::ToggleRuler`; enabled in Page Layout view | yes | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
 | 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |
 | 14 |  | Headings | checkbox (on) | small | W, V H | `ToggleHeadings` | yes | none (check box) |
@@ -1643,7 +1647,7 @@ KeyTip J T. Shown while the selection is a cell of a table.
 | 3 | Tools | Summarize with PivotTable | button | small | J T, V | `pivots::InsertPivotTable` | yes | compose: table + arrow_rotate_clockwise (PivotTable's) |
 | 4 |  | Remove Duplicates | button | small | J T, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss (Data's) |
 | 5 |  | Convert to Range | button | small | J T, G | `tables::ConvertToRange` | yes | `table_dismiss` 16 |
-| 6 |  | Insert Slicer... | button | large | J T, E | missing | disabled | draw our own (Insert's Slicer) |
+| 6 |  | Insert Slicer... | button | large | J T, E | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
 | 7 | External Table Data | Export | dropdown | large | J T, X | missing | left out | `arrow_export` 24→32/16 |
 | 8 |  | Refresh | split | large | J T, F | missing | left out | `arrow_sync` 24→32/16 |
 | 9 |  | Properties | button | small | J T, P | missing | left out |  |
@@ -1674,8 +1678,8 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | 8 | Group | Group Selection | button | small | J T, K | `pivot_dialogs::PivotGroup` | yes | `group` 20→16 |
 | 9 |  | Ungroup... | button | small | J T, U | `pivot_dialogs::PivotUngroup` | yes | `group_dismiss` 20→16 |
 | 10 |  | Group Field | button | small | J T, R | missing | disabled | `group_list` 20→16 |
-| 11 | Filter | Insert Slicer... | button | large | J T, S F | missing | left out | draw our own (Insert's Slicer) |
-| 12 |  | Insert Timeline... | button | large | J T, S T | missing | left out | compose: calendar + filter (Insert's Timeline) |
+| 11 | Filter | Insert Slicer... | button | large | J T, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
+| 12 |  | Insert Timeline... | button | large | J T, S T | missing | disabled | `calendar_clock` 32/16 |
 | 13 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
 | 14 | Data | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
 | 15 |  | Change Data Source... | split | large | J T, I | `pivot_manage::ChangePivotSource` | yes | compose: database + arrow_swap |
@@ -1817,6 +1821,30 @@ group.
 | 22 |  | Shape Width | spin | small | J D, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 23 |  | Size and Properties... | launcher | small | J D, S Z | missing | left out | `launcher` (ours, 16) |
 
+### Slicer (contextual)
+
+KeyTip J O. Shown while the selection is a slicer. Read with UI
+Automation from Excel's tab, narrowed 20 points at a time.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Slicer | Slicer Caption | textbox | small | J O, T | the selected slicer's caption, typed in | yes | none (field) |
+| 2 |  | Slicer Settings... | button | small | J O, E | `slicers::SlicerSettingsDialog` | yes | `slicer` (ours, 16) |
+| 3 |  | Report Connections... | button | large | J O, I | `slicers::ReportConnections` | yes | `table_settings` 28→32/16 |
+| 4 | Slicer Styles | Quick Styles | gallery | inline | J O, Q | `slicers::SlicerStyles` | yes | none (gallery of previews) |
+| 5 | Arrange | Bring Forward | split | large | J O, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 6 |  | Send Backward | split | large | J O, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 7 |  | Selection Pane... | toggle | large | J O, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 8 |  | Align | dropdown | large | J O, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 9 |  | Group | dropdown | large | J O, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 10 |  | Rotate | dropdown | large | J O, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 11 | Buttons | Columns | spin | small | J O, C | typed in or stepped | yes | none (field) |
+| 12 |  | Height | spin | small | J O, G | typed in or stepped | yes | none (field) |
+| 13 |  | Width | spin | small | J O, D | typed in or stepped; widens the slicer | yes | none (field) |
+| 14 | Size | Shape Height | spin | small | J O, H | typed in or stepped | yes | none (field) |
+| 15 |  | Shape Width | spin | small | J O, W | typed in or stepped | yes | none (field) |
+| 16 |  | Size and Properties... | launcher | small | J O, S Z | missing | left out | `launcher` (ours, 16) |
+
 ### Sparkline (contextual)
 
 KeyTip J D. Shown while the selection is a cell with a sparkline.
@@ -1840,6 +1868,32 @@ KeyTip J D. Shown while the selection is a cell with a sparkline.
 | 15 |  | Group | button | small | J D, G | `sparkline_edit::GroupSparklines` | yes | `group` 20→16 |
 | 16 |  | Ungroup | button | small | J D, U | `sparkline_edit::UngroupSparklines` | yes | `group_dismiss` 20→16 |
 | 17 |  | Clear | split | small | J D, C | `drawings::ClearSparklines`; menu: Clear Selected Sparklines, Clear Selected Sparkline Groups (`sparkline_edit::ClearSparklineGroups`) | yes | `eraser` 20→16 |
+
+### Header & Footer (contextual)
+
+KeyTip J H. Shown while a header or footer is typed in Page Layout view;
+Excel selects it when the typing starts. Read from Excel's window with
+UI Automation on 2026-12-24 (names, kinds and KeyTips).
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Header & Footer | Header | dropdown | large | J H, H | menu: the ready-made headers (`page_layout::SetHeaderPreset`), Excel's list without the ones that name the user | yes | `document_header_footer` 32/16 |
+| 2 |  | Footer | dropdown | large | J H, O | menu: the ready-made footers (`SetHeaderPreset`) | yes | `document_header_footer` 32/16 |
+| 3 | Header & Footer Elements | Page Number | button | large | J H, P | `InsertHeaderElement { Page }` | yes | `number_symbol` 32/16 |
+| 4 |  | Number of Pages | button | large | J H, U | `InsertHeaderElement { Pages }` | yes | `document_page_break` 32/16 |
+| 5 |  | Current Date | button | large | J H, D | `InsertHeaderElement { Date }` | yes | `calendar_clock` 32/16 |
+| 6 |  | Current Time | button | large | J H, R | `InsertHeaderElement { Time }` | yes | `calendar_clock` 32/16 |
+| 7 |  | File Path | button | large | J H, T | `InsertHeaderElement { Path }` | yes | `link` 32/16 |
+| 8 |  | File Name | button | large | J H, N | `InsertHeaderElement { File }` | yes | `document_text` 32/16 |
+| 9 |  | Sheet Name | button | large | J H, S | `InsertHeaderElement { Tab }` | yes | `table_simple` 32/16 |
+| 10 |  | Picture | button | large | J H, I | missing (a header's picture is kept, not placed) | disabled | `image` 32/16 |
+| 11 |  | Format Picture | button | large | J H, C | missing | disabled | `image_edit` 32/16 |
+| 12 | Navigation | Go to Header | button | large | J H, E | `GoToHeader`; enabled in a footer | yes | `arrow_up` 32/16 |
+| 13 |  | Go to Footer | button | large | J H, G | `GoToFooter`; enabled in a header | yes | `arrow_down` 32/16 |
+| 14 | Options | Different First Page | checkbox | small | J H, F | `ToggleHeaderOption { DifferentFirst }` | yes | none (check box) |
+| 15 |  | Different Odd & Even Pages | checkbox | small | J H, V | `ToggleHeaderOption { DifferentOddEven }` | yes | none (check box) |
+| 16 |  | Scale with Document | checkbox (on) | small | J H, A | `ToggleHeaderOption { ScaleWithDocument }` | yes | none (check box) |
+| 17 |  | Align with Page Margins | checkbox (on) | small | J H, L | `ToggleHeaderOption { AlignWithMargins }` | yes | none (check box) |
 
 ## Build pieces
 

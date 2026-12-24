@@ -94,6 +94,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         super::checkboxes::menu_item(),
         MenuItem::action("Picture…", InsertPicture),
+        MenuItem::action("Slicer…", super::slicers::InsertSlicer),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
             name: "Sparklines".into(),
@@ -364,6 +365,7 @@ impl Workbook {
                     let size = (rect.w / zoom, rect.h / zoom);
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
+                DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
                 DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
@@ -506,6 +508,11 @@ impl Workbook {
             )],
             _ => Vec::new(),
         };
+        if let Some((_, slicer)) = self.state.selected_slicer().filter(|_| !several) {
+            let items = self.slicer_menu(&slicer);
+            self.open_menu(items, position, cx);
+            return;
+        }
         let edit = self.state.selected_chart().map(|_| {
             [
                 MenuItem::action("Edit Chart\u{2026}", super::charts::EditChart),
@@ -789,9 +796,14 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
             title => format!("Chart: {title}"),
         },
         (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
+        (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
         _ => "Shape".to_owned(),
     };
-    Access::new(role, drawing.name.clone())
+    let name = match &drawing.kind {
+        DrawingKind::Slicer(slicer) => slicer.caption.clone(),
+        _ => drawing.name.clone(),
+    };
+    Access::new(role, name)
         .description(what)
         .selected(selected)
         .current(selected)
@@ -1094,6 +1106,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
+        DrawingKind::Slicer(_) => "Slicer",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",

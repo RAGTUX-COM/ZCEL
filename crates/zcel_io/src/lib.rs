@@ -461,6 +461,7 @@ fn save_over(
             let (package, shapes) = package::controls::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::pivots::apply(package, book)?;
+            let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
             let package = package::properties::apply(package, book, &package::properties::now())?;
             match &options.password {
@@ -1270,6 +1271,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
             }
         }
         None => report.unreadable("drawings"),
+    }
+    if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
+        report.unreadable("slicers");
     }
 
     match layout::read_layout(&archive, &mut found) {

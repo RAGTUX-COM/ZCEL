@@ -1,4 +1,4 @@
-//! The Insert tab. Left out: Filters and Symbols (zcel has
+//! The Insert tab. Left out: Symbols (zcel has
 //! none of their commands), Forms, Icons, 3D Models and Maps (online
 //! services).
 
@@ -354,6 +354,35 @@ pub const INSERT: Tab = Tab {
             ],
         },
         Group {
+            id: "insert.filters",
+            label: "Filters",
+            keytip: "ZF",
+            icon: zcel("slicer"),
+            controls: &[
+                button(
+                    "insert.filters.slicer",
+                    "Slicer...",
+                    "SF",
+                    zcel("slicer"),
+                    act!(ra::InsertSlicer),
+                )
+                .says("Put buttons on the sheet that filter a table or PivotTables."),
+                button(
+                    "insert.filters.timeline",
+                    "Timeline",
+                    "ST",
+                    fluent("calendar_clock"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("slicer"), Large("timeline")]),
+                Template(&[Stack(3, &[Lab("slicer"), Lab("timeline")])]),
+            ],
+        },
+        Group {
             id: "insert.links",
             label: "Links",
             keytip: "ZL",
@@ -412,11 +441,10 @@ pub const INSERT: Tab = Tab {
                     "Header & Footer...",
                     "H1",
                     fluent("document_header_footer"),
-                    act!(ra::PageSetupOn {
-                        page: ra::PageSetupPage::HeaderFooter
-                    }),
+                    act!(ra::InsertHeaderFooter),
                 )
-                .says("Set what is printed at the top and the bottom of each page."),
+                .with(st::cells_sheet)
+                .says("Type what is printed at the top and the bottom of each page."),
                 dropdown(
                     "insert.text.wordart",
                     "WordArt",

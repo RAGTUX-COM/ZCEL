@@ -12,14 +12,9 @@ impl GridState {
         self.view_mode_of(self.sheet)
     }
 
-    /// The view this window draws `sheet` in: the book's, but that a
-    /// sheet a file has in Page Layout view is drawn in the normal one,
-    /// there being no Page Layout view yet. The file keeps its view.
+    /// The view this window draws `sheet` in: the book's.
     pub(super) fn view_mode_of(&self, sheet: SheetId) -> SheetViewMode {
-        match self.book.view_mode(sheet) {
-            SheetViewMode::PageLayout => SheetViewMode::Normal,
-            mode => mode,
-        }
+        self.book.view_mode(sheet)
     }
 
     /// Whether the sheet shown is drawn as its pages, with their breaks
@@ -53,12 +48,22 @@ impl GridState {
                 self.book.set_view_zoom(sheet, was, Some(percent));
             }
             self.book.set_view_mode(sheet, mode);
+            // Page Layout view has no panes: entering it unfreezes them,
+            // as Excel does once it has asked.
+            if mode == SheetViewMode::PageLayout {
+                self.book.set_frozen(sheet, zcel_core::Frozen::NONE);
+            }
             changed = true;
         }
         if !changed {
             return;
         }
+        if mode == SheetViewMode::PageLayout {
+            self.remove_split();
+        }
         self.revision += 1;
+        self.origin = self.clamp_origin(self.origin);
+        self.scroll_into_view(self.active);
         let zoom = self.zoom_of(self.sheet);
         if zoom != self.zoom {
             self.zoom = zoom;
@@ -139,7 +144,7 @@ impl GridState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::Book;
+    use zcel_core::{Book, CellRef};
 
     #[test]
     fn view_toggles_are_per_sheet_and_change_the_document() {
@@ -289,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_a_file_has_in_page_layout_view_is_drawn_normally_and_kept() {
+    fn a_sheet_a_file_has_in_page_layout_view_is_shown_in_it_at_its_zoom() {
         use zcel_core::SheetViewMode as Mode;
         let mut book = Book::new();
         let sheet = book.first_sheet();
@@ -297,10 +302,31 @@ mod tests {
         book.set_view_zoom(sheet, Mode::PageLayout, Some(90));
         book.set_sheet_zoom(sheet, Some(130));
         let mut s = GridState::new(book);
-        assert_eq!((s.view_mode(), s.zoom()), (Mode::Normal, 1.3));
+        assert_eq!((s.view_mode(), s.zoom()), (Mode::PageLayout, 0.9));
+        assert!(s.in_page_layout());
         s.store_views();
         assert_eq!(s.book.view_mode(sheet), Mode::PageLayout);
         assert_eq!(s.book.view_zoom(sheet, Mode::PageLayout), Some(90));
+    }
+
+    #[test]
+    fn entering_page_layout_view_unfreezes_the_panes_and_starts_at_100_percent() {
+        use zcel_core::SheetViewMode as Mode;
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(400., 640.);
+        s.select(CellRef::new(2, 2), false);
+        s.freeze_panes().unwrap();
+        s.set_zoom(0.8);
+        s.set_view_mode(Mode::PageLayout);
+        assert!(s.frozen().is_none());
+        assert_eq!(s.zoom(), 1.);
+        // Nothing freezes or splits while in it.
+        s.freeze_panes().unwrap();
+        s.split_view();
+        assert!(s.frozen().is_none() && s.split().is_none());
+        s.set_view_mode(Mode::Normal);
+        assert_eq!(s.zoom(), 0.8);
+        assert!(s.frozen().is_none(), "the panes stay unfrozen");
     }
 
     #[test]

@@ -52,8 +52,9 @@ impl GridState {
             && self.selected_drawing().is_some_and(|d| match &d.kind {
                 // The part of a form control with what it is linked to is
                 // the sheet's, not the drawing's (docs/limitations.md).
-                DrawingKind::Control(_) => false,
-                // A slicer or a timeline is named by its own part.
+                // So is what a slicer filters.
+                DrawingKind::Control(_) | DrawingKind::Slicer(_) => false,
+                // A timeline is named by its own part.
                 DrawingKind::Other(_) => d
                     .source
                     .as_ref()
