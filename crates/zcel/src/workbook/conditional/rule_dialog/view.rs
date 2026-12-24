@@ -347,6 +347,8 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let d = self.conditional.dialog.as_ref()?;
+        // Made before the rows it names, so that Alt+S reaches the list.
+        let type_label = dialog::label("&Select a Rule Type:");
         let list = widgets::list_box("Select a Rule Type", LIST_H);
         let mut lit: Option<ElementId> = None;
         let mut rows = Vec::with_capacity(RuleType::ALL.len());
@@ -362,7 +364,6 @@ impl Workbook {
             }
             rows.push(row.h(px(TYPE_H)));
         }
-        let type_label = dialog::label("&Select a Rule Type:");
         let list = list.children(rows);
         let description_label = dialog::label("&Edit the Rule Description:");
         let description = match d.kind {

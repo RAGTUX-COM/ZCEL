@@ -228,6 +228,15 @@ pub const PIVOT_ANALYZE: Tab = Tab {
             keytip: "ZD",
             icon: fluent("arrow_sync"),
             controls: &[
+                // New in Excel's ribbon between 14 and 24 December 2026.
+                toggle(
+                    "pivot_analyze.data.auto_refresh",
+                    "Auto Refresh",
+                    "C1",
+                    fluent("arrow_sync"),
+                    Run::Missing,
+                )
+                .missing(),
                 split(
                     "pivot_analyze.data.refresh",
                     "Refresh",
@@ -260,7 +269,11 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                 .says("Have the PivotTable read another range or table."),
             ],
             launcher: None,
-            templates: &[Template(&[Large("refresh"), Large("change_data_source")])],
+            templates: &[Template(&[
+                Large("auto_refresh"),
+                Large("refresh"),
+                Large("change_data_source"),
+            ])],
         },
         Group {
             id: "pivot_analyze.actions",

@@ -477,6 +477,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The ribbon folds by measurements of Excel taken again on
+  2026-12-24, wider and narrower than before. In a wide window Home's
+  Cell Styles gallery shows five and four columns and Data > Outline
+  shows Show Detail and Hide Detail with their names. Formulas >
+  Function Library keeps AutoSum large when its lists become small, as
+  Excel does. The groups Excel never folds (Home's Styles, Page
+  Layout's Page Setup, Formulas' Calculation and others) stay open in a
+  narrow window, and the band scrolls under an arrow drawn as Excel's:
+  a box with a line round it, as high as the band.
+- PivotTable Analyze > Data shows Auto Refresh, which Excel added in
+  December 2026, disabled: zcel refreshes a PivotTable when asked or
+  when the workbook opens.
 - A number typed into a cell formatted as a percentage gets its `%` as
   it is typed, as in Excel: `9` is 9%. It used to be 900%.
 - In a workbook marked as final, Calculate Now, Calculate Sheet and Save
@@ -538,6 +550,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
+  OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
+- Go To, Add Watch and Options stay open on a click outside them, as
+  Excel's dialogs do.
 - Circular references are those Excel reports. A formula is circular when
   working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
   `=SUMIFS(...)` down a column it also adds from, and the like now give

@@ -138,6 +138,7 @@ pub const FORMULAS: Tab = Tab {
             templates: &[
                 Template(&[
                     Large("insert_function"),
+                    Separator,
                     Large("autosum"),
                     Large("recently_used"),
                     Large("financial"),
@@ -148,22 +149,24 @@ pub const FORMULAS: Tab = Tab {
                     Large("math_trig"),
                     Large("more_functions"),
                 ]),
+                // Excel keeps AutoSum large and sets the last two apart
+                // on two rows.
                 Template(&[
                     Large("insert_function"),
+                    Separator,
+                    Large("autosum"),
                     Stack(
                         3,
                         &[
-                            Lab("autosum"),
                             Lab("recently_used"),
                             Lab("financial"),
                             Lab("logical"),
                             Lab("text"),
                             Lab("date_time"),
                             Lab("lookup_reference"),
-                            Lab("math_trig"),
-                            Lab("more_functions"),
                         ],
                     ),
+                    Stack(2, &[Lab("math_trig"), Lab("more_functions")]),
                 ]),
             ],
         },

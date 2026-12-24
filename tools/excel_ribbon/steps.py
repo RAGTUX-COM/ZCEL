@@ -72,6 +72,7 @@ def reduce(snaps, tab):
     order = [g["name"] for g in snaps[0]["groups"]]
     shapes = {n: [] for n in order}   # the shapes seen, in order
     widths = {n: [] for n in order}   # the narrowest width of each
+    least = {n: [] for n in order}    # (points, template, width) seen again
     steps = []                        # (points, [(group, template)])
     for snap in snaps:
         changed = []
@@ -84,9 +85,18 @@ def reduce(snaps, tab):
                 if len(seen) > 1:
                     changed.append((g["name"], "FOLDED" if s == "folded" else str(len(seen) - 1)))
             else:
-                widths[g["name"]][-1] = min(widths[g["name"]][-1], g["w"])
+                least[g["name"]].append((snap["pts"], len(seen) - 1, g["w"]))
         if changed:
             steps.append((snap["pts"], changed))
+    # A padded group gives its padding back before the tab's next step.
+    # Narrower than the last step Excel squeezes the padding that is left
+    # (a collapsed PivotTable Styles goes from 84 px to 62) before its band
+    # scrolls: that is no template's width, so those snapshots are left out.
+    last = steps[-1][0] if steps else 0
+    for n in order:
+        for pts, at, w in least[n]:
+            if pts >= last:
+                widths[n][at] = min(widths[n][at], w)
     groups = []
     for n in order:
         folded = shapes[n][-1] == "folded"
