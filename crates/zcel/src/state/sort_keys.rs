@@ -250,6 +250,20 @@ fn a_sort_from_left_to_right_leaves_what_excel_leaves() {
     assert!(s.sort_left_to_right(range("D2"), keys()).is_err());
     assert_eq!(row(&s), ["4", "3", "2", "1"]);
 
+    // Nor does F8's mode, here or where a table is given headings.
+    let mut s = filled();
+    s.toggle_extending();
+    s.sort_left_to_right(range("D1"), keys()).unwrap();
+    assert_eq!(row(&s), ["1", "2", "3", "4"]);
+    assert!(s.extending_selection());
+    let mut s = filled();
+    s.select(at("F9"), false);
+    s.toggle_extending();
+    s.insert_table(range("D1"), false).unwrap();
+    let moved = s.display(at("A2"));
+    assert_eq!(moved.as_deref(), Some("4"));
+    assert_eq!(s.book.tables()[0].range, range("D2"));
+
     // More columns than there are undo steps are one step too.
     let mut s = GridState::new(Book::new());
     for col in 0..150 {
