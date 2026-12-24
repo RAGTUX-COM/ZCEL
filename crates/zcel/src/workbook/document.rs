@@ -16,7 +16,7 @@ use zcel_io::delimited::{self, ImportOptions};
 use zcel_io::{Format, Loaded};
 
 use super::arrange::bring_forward;
-use super::{Workbook, recent, templates};
+use super::{Workbook, recent, styling, templates};
 use crate::state::GridState;
 
 /// How often a window looks at its file for changes made elsewhere.
@@ -673,6 +673,15 @@ impl Workbook {
                             wb.saved_revision = wb.state.revision();
                         } else {
                             wb.notice = load_notice(&path, &report);
+                            // Pivot tables set to be are refreshed, which
+                            // leaves the book as saved.
+                            let kept = wb.state.refresh_pivots_on_open();
+                            wb.state.fit_pivots(|text, style| {
+                                styling::styled_text_width(window, text, style)
+                            });
+                            if !kept.is_empty() && wb.notice.is_none() {
+                                wb.notice = Some(Notice::warning(kept.join(" ")));
+                            }
                             wb.file_modified = modified(&path);
                             wb.path = Some(path.clone());
                             wb.template = None;

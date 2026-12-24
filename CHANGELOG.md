@@ -82,6 +82,21 @@ ordinary code changes meet the optimised build before a tag.
   60%, belongs to the window, is taken by every sheet of a group, and
   is saved in the file as Excel saves it; the zoom Excel kept for each
   view is read and kept too.
+- PivotTable Analyze has Clear (all, or the filters), Select (labels,
+  values or the whole table) and Move PivotTable, to other cells or to a
+  new sheet, and Change Data Source, which finds the fields again by
+  their names and gives the table a cache of its own, leaving others of
+  the same data as they were.
+- PivotTable Design has PivotTable Styles, a gallery of Excel's 84
+  built-in styles and the workbook's own, with New PivotTable Style and a
+  style's menu as for tables, and Row Headers, Column Headers, Banded
+  Rows and Banded Columns. A new PivotTable takes the workbook's default
+  style.
+- PivotTables in Excel's classic layout are refreshed and rearranged, and
+  the row "Values" over several value fields stays through a refresh.
+  PivotTable Options chooses both, the expand buttons, the field captions,
+  several filters on one field, and refreshing when the file opens, which
+  zcel now does for the tables of a file that ask for it.
 - Templates. Save As has Excel Template (`.xltx`) and, for a workbook
   with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
   folder Excel keeps them in. New lists the templates there and takes
@@ -114,10 +129,24 @@ ordinary code changes meet the optimised build before a tag.
   FORECAST.ETS.STAT: exponential smoothing with a trend and a season, with
   Excel's numbers. Where zcel is not sure of the season Excel would find
   by itself they give `#N/A`; giving the season's length gets the forecast.
+  It is sure for more than half of the series like real ones tried.
+  In a file Excel saved such a cell keeps the forecast Excel worked out,
+  shown and saved again, and `A1#` reads the cells of a spilled one. The
+  four functions have their names in the other formula languages.
+- Data > Forecast Sheet makes a new sheet with a table of a series and its
+  forecast, the bounds of a confidence interval and a line or column
+  chart, by Excel's formulas. Its dialog asks for the end and start, the
+  confidence level, the seasonality, the ranges, how missing and repeated
+  dates count, and whether to add the statistics.
+- Flash Fill (Ctrl+E, Data > Flash Fill and Home > Fill) fills a column
+  from an example or two typed in it: parts of the cells beside it,
+  joined, reordered or in another case. Where the examples could mean
+  more than one thing it fills nothing and says so.
 - Clicking a PivotTable's value while typing a formula writes
-  GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
-  than a reference. Generate GetPivotData, under PivotTable Options in
-  the ribbon, and Options > Formulas turn it off.
+  GETPIVOTDATA, as Excel writes it, which finds the value wherever a
+  refresh puts it, rather than a reference; so do the arrow keys. Generate
+  GetPivotData, under PivotTable Options in the ribbon, and Options >
+  Formulas turn it off.
 - PivotTable Field Settings: subtotals by one or several functions
   (Custom), new items let into a field filtered by hand, and a page break
   after each item. All three are read from and written to files, where a
@@ -174,6 +203,13 @@ ordinary code changes meet the optimised build before a tag.
   volume) and contour charts, drawn where a file has them and made from
   Insert > Charts and Insert Chart in the style Excel gives them. Edit
   Chart sets the sizes of a bubble chart's series.
+- Waterfall, funnel, histogram, Pareto, box and whisker, treemap and
+  sunburst charts: drawn where a file has them, made from Insert > Charts
+  and Insert Chart, edited, printed and written as Excel writes them.
+  They were a grey frame before.
+- The titles of a chart's side axes are turned and stand beside the middle
+  of the plot, as in Excel, and so are data labels a style or file turns.
+  They were level before. Turned cell text is turned in the print preview.
 - Charts: stacked and 100% stacked columns, bars, lines and areas, lines
   with markers, doughnuts, scatter charts with straight and smooth lines,
   and combinations of columns, lines and areas with a secondary axis,
@@ -360,6 +396,26 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Typing over a number that came with a format (`12%`, `$5`, a date)
+  keeps the format, as in Excel, also after the cell was cleared, unless
+  the new entry brings one of another kind. It used to go back to General.
+- Undoing the deletion of a sheet, or redoing one that was added, brings
+  its tables back too; only their cells came back before.
+- Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
+  and the database functions, refuse an array or a number typed there, as
+  Excel does. Files that have such a formula still open.
+- A screen reader can open a gallery of the ribbon in full: the button
+  that does it refused UI Automation's Expand.
+- A PivotTable's style is drawn as Excel draws it on the grand total row,
+  which takes the stripes too, and on the headings of groups.
+- A calculated field shows nothing on subtotals by a function chosen for
+  them, as in Excel.
+- GETPIVOTDATA takes months, quarters, days and hours of grouped dates by
+  number, ranges by their start, and items and fields by the names the
+  table shows them under, and is 0 for a value the table shows empty.
+- A workbook whose PivotTable groups items by hand opens in Excel again
+  after its data gained a value: zcel left the value out of the groups it
+  wrote, and Excel refused the file.
 - A colour or a font that only equals the theme's is no longer taken
   for the theme's. A cell filled by value in a colour the theme also
   has, or set by hand to the font the theme uses, keeps it when another

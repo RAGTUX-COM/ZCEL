@@ -1,0 +1,1359 @@
+# Made by tools/oracle/windows/flash-fill.ps1.
+=== first name
+Ada Lovelace	Ada	'Ada
+Grace Hopper		'Grace
+Alan Turing		'Alan
+Edsger Dijkstra		'Edsger
+Barbara Liskov		'Barbara
+=== last name
+Ada Lovelace	Lovelace	'Lovelace
+Grace Hopper		'Hopper
+Alan Turing		'Turing
+Edsger Dijkstra		'Dijkstra
+Barbara Liskov		'Liskov
+=== last name of two or three
+Ada Lovelace	Lovelace	'Lovelace
+Grace Brewster Hopper		'Hopper
+Alan Turing		'Turing
+John von Neumann		'Neumann
+Barbara Liskov		'Liskov
+=== middle name
+Ada King Lovelace	King	'King
+Grace Brewster Hopper		'Brewster
+Alan Mathison Turing		'Mathison
+Edsger Wybe Dijkstra		'Wybe
+=== first and last of three
+Ada King Lovelace	Ada Lovelace	'Ada Lovelace
+Grace Brewster Hopper		'Grace Hopper
+Alan Mathison Turing		'Alan Turing
+Edsger Wybe Dijkstra		'Edsger Dijkstra
+=== initials
+Ada Lovelace	AL	'AL
+Grace Hopper		'GH
+Alan Turing		'AT
+Edsger Dijkstra		'ED
+=== initials with dots
+Ada Lovelace	A.L.	'A.L.
+Grace Hopper		'G.H.
+Alan Turing		'A.T.
+Edsger Dijkstra		'E.D.
+=== initials of three
+Ada King Lovelace	AKL	'AKL
+Grace Brewster Hopper		'GBH
+Alan Mathison Turing		'AMT
+=== last comma first
+Ada Lovelace	Lovelace, Ada	'Lovelace, Ada
+Grace Hopper		'Hopper, Grace
+Alan Turing		'Turing, Alan
+Edsger Dijkstra		'Dijkstra, Edsger
+=== comma turned round
+Lovelace, Ada	Ada Lovelace	'Ada Lovelace
+Hopper, Grace		'Grace Hopper
+Turing, Alan		'Alan Turing
+Dijkstra, Edsger		'Edsger Dijkstra
+=== last and initial
+Ada Lovelace	Lovelace A.	'Lovelace A.
+Grace Hopper		'Hopper G.
+Alan Turing		'Turing A.
+Edsger Dijkstra		'Dijkstra E.
+=== initial and last
+Ada Lovelace	A. Lovelace	'A. Lovelace
+Grace Hopper		'G. Hopper
+Alan Turing		'A. Turing
+Edsger Dijkstra		'E. Dijkstra
+=== last comma initial
+Ada Lovelace	Lovelace, A.	'Lovelace, A.
+Grace Hopper		'Hopper, G.
+Alan Turing		'Turing, A.
+Edsger Dijkstra		'Dijkstra, E.
+=== joined with a space
+Ada	Lovelace	Ada Lovelace	'Ada Lovelace
+Grace	Hopper		'Grace Hopper
+Alan	Turing		'Alan Turing
+Edsger	Dijkstra		'Edsger Dijkstra
+=== joined last first
+Ada	Lovelace	Lovelace, Ada	'Lovelace, Ada
+Grace	Hopper		'Hopper, Grace
+Alan	Turing		'Turing, Alan
+Edsger	Dijkstra		'Dijkstra, Edsger
+=== joined initials
+Ada	Lovelace	AL	'AL
+Grace	Hopper		'GH
+Alan	Turing		'AT
+Edsger	Dijkstra		'ED
+=== three joined
+Ada	King	Lovelace	Ada King Lovelace	'Ada King Lovelace
+Grace	Brewster	Hopper		'Grace Brewster Hopper
+Alan	Mathison	Turing		'Alan Mathison Turing
+=== three with an initial
+Ada	King	Lovelace	Ada K. Lovelace	'Ada K. Lovelace
+Grace	Brewster	Hopper		'Grace B. Hopper
+Alan	Mathison	Turing		'Alan M. Turing
+=== first skipping the second
+Ada	King	Lovelace	Ada Lovelace	'Ada Lovelace
+Grace	Brewster	Hopper		'Grace Hopper
+Alan	Mathison	Turing		'Alan Turing
+=== address from names
+Ada	Lovelace	ada.lovelace@example.com	'ada.lovelace@example.com
+Grace	Hopper		'grace.hopper@example.com
+Alan	Turing		'alan.turing@example.com
+Edsger	Dijkstra		'edsger.dijkstra@example.com
+=== address from one name
+Ada Lovelace	ada.lovelace@example.com	'ada.lovelace@example.com
+Grace Hopper		'grace.hopper@example.com
+Alan Turing		'alan.turing@example.com
+Edsger Dijkstra		'edsger.dijkstra@example.com
+=== address from an initial
+Ada Lovelace	alovelace@example.com	'alovelace@example.com
+Grace Hopper		'ahopper@example.com
+Alan Turing		'aturing@example.com
+Edsger Dijkstra		'adijkstra@example.com
+=== account name
+Ada	Lovelace	alovelace	'alovelace
+Grace	Hopper		'ahopper
+Alan	Turing		'aturing
+Edsger	Dijkstra		'adijkstra
+=== user of an address
+ada@example.com	ada	'ada
+grace@example.org		'grace
+alan.turing@example.net		'alan.turing
+edsger@example.com		'edsger
+=== domain of an address
+ada@example.com	example.com	'example.com
+grace@sample.org		'sample.org
+alan@demo.net		'demo.net
+edsger@test.edu		'test.edu
+=== domain without its end
+ada@example.com	example	'example
+grace@sample.org		'sample
+alan@demo.net		'demo
+edsger@test.edu		'test
+=== first name of an address
+ada.lovelace@example.com	ada	'ada
+grace.hopper@example.com		'grace
+alan.turing@example.com		'alan
+=== first name of an address in capitals
+ada.lovelace@example.com	Ada	'Ada
+grace.hopper@example.com		'Grace
+alan.turing@example.com		'Alan
+=== name of an address
+ada.lovelace@example.com	Ada Lovelace	'Ada Lovelace
+grace.hopper@example.com		'Grace Hopper
+alan.turing@example.com		'Alan Turing
+=== last name of an address
+ada.lovelace@example.com	Lovelace	'Lovelace
+grace.hopper@example.com		'Hopper
+alan.turing@example.com		'Turing
+=== upper case
+Ada Lovelace	ADA LOVELACE	'ADA LOVELACE
+Grace Hopper		'GRACE HOPPER
+Alan Turing		'ALAN TURING
+=== lower case
+Ada Lovelace	ada lovelace	'ada lovelace
+Grace Hopper		'grace hopper
+Alan Turing		'alan turing
+=== proper case
+ada lovelace	Ada Lovelace	'Ada Lovelace
+grace hopper		'Grace Hopper
+alan turing		'Alan Turing
+=== proper from capitals
+ADA LOVELACE	Ada Lovelace	'Ada Lovelace
+GRACE HOPPER		'Grace Hopper
+ALAN TURING		'Alan Turing
+=== upper case of a word
+apple	APPLE	'APPLE
+pear		'PEAR
+quince		'QUINCE
+=== capital of a word
+apple	Apple	'Apple
+pear		'Pear
+quince		'Quince
+=== upper last name
+Ada Lovelace	Ada LOVELACE	'Ada LOVELACE
+Grace Hopper		'Grace HOPPER
+Alan Turing		'Alan TURING
+=== upper last name alone
+Ada Lovelace	LOVELACE	'LOVELACE
+Grace Hopper		'HOPPER
+Alan Turing		'TURING
+=== three letters in capitals
+January	JAN	'JAN
+February		'FEB
+March		'MAR
+August		'AUG
+=== three letters
+January	Jan	'Jan
+February		'Feb
+March		'Mar
+August		'Aug
+=== first letter
+Apple	A	'A
+Pear		'P
+Quince		'Q
+=== last three letters	!
+Springfield	eld	'eld
+Riverton		
+Lakeside		
+=== a plain phone number
+5550102345	(555) 010-2345	'(555) 010-2345
+5550116789		'(555) 011-6789
+5550134567		'(555) 013-4567
+=== phone number with dashes
+5550102345	555-010-2345	'555-010-2345
+5550116789		'555-011-6789
+5550134567		'555-013-4567
+=== dashes to brackets
+555-010-2345	(555) 010-2345	'(555) 010-2345
+555-011-6789		'(555) 011-6789
+444-013-4567		'(444) 013-4567
+=== dots to dashes
+555.010.2345	555-010-2345	'555-010-2345
+555.011.6789		'555-011-6789
+444.013.4567		'444-013-4567
+=== brackets to dashes
+(555) 010-2345	555-010-2345	'555-010-2345
+(555) 011-6789		'555-011-6789
+(444) 013-4567		'444-013-4567
+=== area code
+555-010-2345	555	555
+444-011-6789		444
+333-013-4567		333
+=== area code in brackets
+(555) 010-2345	555	555
+(444) 011-6789		444
+(333) 013-4567		333
+=== last four digits
+555-010-2345	2345	2345
+444-011-6789		6789
+333-013-4567		4567
+=== masked number
+555-010-2345	xxx-xxx-2345	'xxx-xxx-2345
+444-011-6789		'xxx-xxx-6789
+333-013-4567		'xxx-xxx-4567
+=== phone digits alone
+555-010-2345	5550102345	5550102345
+444-011-6789		4440116789
+333-013-4567		3330134567
+=== country code in front
+555-010-2345	+1 555-010-2345	'+1 555-010-2345
+444-011-6789		'+1 444-011-6789
+333-013-4567		'+1 333-013-4567
+=== card groups
+1.23457E+15	1234 5678 1234 5678	'1234 5678 1234 5678
+2.34568E+15		'1234 5678 1234 5678
+3.45679E+15		'1234 5678 1234 5678
+=== number in text
+Order 1234 shipped	1234	1234
+Order 5678 shipped		5678
+Order 91011 shipped		91011
+=== number at the end
+Invoice 1234	1234	1234
+Invoice 5678		5678
+Invoice 91011		91011
+=== number with a hash
+Ticket #1234 open	1234	1234
+Ticket #567 closed		567
+Ticket #89 open		89
+=== number before a unit
+12 kg	12	12
+7 kg		7
+150 kg		150
+=== unit after a number
+12 kg	kg	'kg
+7 lb		'lb
+150 oz		'oz
+=== number stuck to a unit
+12kg	12	12
+7lb		7
+150oz		150
+=== unit stuck to a number
+12kg	kg	'kg
+7lb		'lb
+150oz		'oz
+=== letters of a code
+ABC123	ABC	'ABC
+DE4567		'DE
+FGHI89		'FGHI
+=== digits of a code
+ABC123	123	123
+DE4567		4567
+FGHI89		89
+=== code before a dash
+AB-1234-X	AB	'AB
+CDE-567-Y		'CDE
+F-89-Z		'F
+=== code between dashes
+AB-1234-X	1234	1234
+CDE-567-Y		567
+F-89-Z		89
+=== code after dashes
+AB-1234-X	X	'X
+CDE-567-Y		'Y
+F-89-Z		'Z
+=== code without dashes
+AB-1234-X	AB1234X	'AB1234X
+CDE-567-Y		'CDE567Y
+F-89-Z		'F89Z
+=== a dash put in
+AB1234	AB-1234	'AB-1234
+CD5678		'CD-5678
+EF9012		'EF-9012
+=== a dash put in, other lengths
+AB1234	AB-1234	'AB-1234
+CDE567		'CDE-567
+F89		'F-89
+=== a prefix
+1234	ID-1234	'ID-1234
+5678		'ID-5678
+9012		'ID-9012
+=== a prefix on words
+apple	fruit apple	'fruit apple
+pear		'fruit pear
+quince		'fruit quince
+=== a suffix
+apple	apple.txt	'apple.txt
+pear		'pear.txt
+quince		'quince.txt
+=== brackets round
+apple	(apple)	'(apple)
+pear		'(pear)
+quince		'(quince)
+=== quotes round
+apple	"apple"	'"apple"
+pear		'"pear"
+quince		'"quince"
+=== city
+Springfield, IL 62701	Springfield	'Springfield
+Riverton, WY 82501		'Riverton
+Lakeside, CA 92040		'Lakeside
+=== city of two words
+Springfield, IL 62701	Springfield	'Springfield
+Salt Lake City, UT 84101		'Salt Lake City
+Lakeside, CA 92040		'Lakeside
+=== state
+Springfield, IL 62701	IL	'IL
+Riverton, WY 82501		'WY
+Lakeside, CA 92040		'CA
+=== post code
+Springfield, IL 62701	62701	62701
+Riverton, WY 82501		82501
+Lakeside, CA 92040		92040
+=== city and state
+Springfield, IL 62701	Springfield IL	'Springfield IL
+Riverton, WY 82501		'Riverton WY
+Lakeside, CA 92040		'Lakeside CA
+=== house number
+12 Main Street	12	12
+405 Oak Avenue		405
+7 Elm Road		7
+=== street without its number
+12 Main Street	Main Street	'Main Street
+405 Oak Avenue		'Oak Avenue
+7 Elm Road		'Elm Road
+=== street name
+12 Main Street	Main	'Main
+405 Oak Avenue		'Oak
+7 Elm Road		'Elm
+=== city and state joined
+Springfield	IL	62701	Springfield, IL 62701	'Springfield, IL 62701
+Riverton	WY	82501		'Riverton, WY 82501
+Lakeside	CA	92040		'Lakeside, CA 92040
+=== file name without its end
+report.docx	report	'report
+budget.xlsx		'budget
+notes.txt		'notes
+=== extension
+report.docx	docx	'docx
+budget.xlsx		'xlsx
+notes.txt		'txt
+=== file of a path
+C:\docs\report.docx	report.docx	'report.docx
+C:\work\budget.xlsx		'budget.xlsx
+C:\tmp\notes.txt		'notes.txt
+=== file of paths of any depth
+C:\docs\report.docx	report.docx	'report.docx
+C:\work\2024\budget.xlsx		'budget.xlsx
+C:\notes.txt		'notes.txt
+=== folder of a path
+C:\docs\report.docx	docs	'docs
+C:\work\budget.xlsx		'work
+C:\tmp\notes.txt		'tmp
+=== host of a link
+https://www.example.com/page	www.example.com	'www.example.com
+https://docs.sample.org/help		'docs.sample.org
+https://shop.demo.net/cart		'shop.demo.net
+=== page of a link
+https://www.example.com/page	page	'page
+https://docs.sample.org/help		'help
+https://shop.demo.net/cart		'cart
+=== second of a list
+red, green, blue	green	'green
+one, two, three		'two
+cat, dog, bird		'dog
+=== last of a list
+red, green, blue	blue	'blue
+one, two, three		'three
+cat, dog, bird		'bird
+=== first of lists of any length
+red, green, blue	red	'red
+one, two		'one
+cat, dog, bird, fish		'cat
+=== last of lists of any length
+red, green, blue	blue	'blue
+one, two		'two
+cat, dog, bird, fish		'fish
+=== list with other marks
+red, green, blue	red; green; blue	'red; green; blue
+one, two, three		'one; two;three
+cat, dog, bird		'cat; dog;bird
+=== list of any length with other marks
+red, green, blue	red; green; blue	'red; green; blue
+one, two		'two
+cat, dog, bird, fish		'cat; dog; bird;fish
+=== words to underscores
+blue green	blue_green	'blue_green
+red yellow		'red_yellow
+black white		'black_white
+=== spaces taken out
+Ada Lovelace	AdaLovelace	'AdaLovelace
+Grace Hopper		'GraceHopper
+Alan Turing		'AlanTuring
+=== underscores to spaces
+first_name	first name	'first name
+last_name		'last name
+home_address		'home address
+=== underscores to words
+first_name	First Name	'First Name
+last_name		'Last Name
+home_address		'Home Address
+=== text in brackets
+Ada (London)	London	'London
+Grace (New York)		'New York
+Alan (Wilmslow)		'Wilmslow
+=== text before brackets
+Ada (London)	Ada	'Ada
+Grace (New York)		'Grace
+Alan (Wilmslow)		'Alan
+=== after a colon
+Name: Ada	Ada	'Ada
+Name: Grace		'Grace
+Name: Alan		'Alan
+=== after a colon, two words
+Name: Ada Lovelace	Ada Lovelace	'Ada Lovelace
+Name: Grace Hopper		'Grace Hopper
+Name: Alan Turing		'Alan Turing
+=== after an equals sign
+colour=red	red	'red
+size=large		'large
+shape=round		'round
+=== spaces trimmed
+  Ada Lovelace	Ada Lovelace	'Ada Lovelace
+ Grace Hopper		'Grace Hopper
+   Alan Turing		'Alan Turing
+=== title taken off
+Dr. Ada Lovelace	Ada Lovelace	'Ada Lovelace
+Mr. Alan Turing		'Alan Turing
+Ms. Grace Hopper		'Grace Hopper
+=== title put on
+Ada Lovelace	Dr. Ada Lovelace	'Dr. Ada Lovelace
+Grace Hopper		'Dr. Grace Hopper
+Alan Turing		'Dr. Alan Turing
+=== a sentence of two cells
+Ada	36	Ada is 36 years old	'Ada is 36 years old
+Grace	85		'Grace is 85 years old
+Alan	41		'Alan is 41 years old
+=== two cells with a dash
+Red	Large	Red-Large	'Red-Large
+Blue	Small		'Blue-Small
+Green	Medium		'Green-Medium
+=== two cells the other way
+Red	Large	Large Red	'Large Red
+Blue	Small		'Small Blue
+Green	Medium		'Medium Green
+=== codes of two cells
+North	2024	NOR-2024	'NOR-2024
+South	2025		'SOU-2025
+East	2026		'EAS-2026
+=== the second cell alone
+Ada	Lovelace	Lovelace	'Lovelace
+Grace	Hopper		'Hopper
+Alan	Turing		'Turing
+=== price of a text
+Apple $1.50 each	1.5	1.5
+Pear $2.25 each		2.25
+Quince $13.75 each		13
+=== price with its sign
+Tea: $1.50	$1.50 	1.5
+Coffee: $2.25		2.25
+Cake: $13.75		13.75
+=== whole part
+12.75	12	12
+7.25		7
+150.5		150
+=== decimals
+12.75	75	75
+7.25		25
+150.54		54
+=== size of two numbers
+10x20	10	10
+5x35		5
+120x80		120
+=== second of two numbers
+10x20	20	20
+5x35		35
+120x80		80
+=== two numbers in words
+10x20	10 by 20	'10 by 20
+5x35		'5 by 35
+120x80		'120 by 80
+=== year of a compact date
+20240115	2024	2024
+20250220		2025
+20260325		2026
+=== month of a compact date
+20240115	1	1
+20250220		2
+20260325		3
+=== compact date with dashes
+20240115	2024/01/15x	'2024/01/15x
+20250220		'2025/02/15x
+20260325		'2026/03/15x
+=== time of a stamp
+log 10:35 ok	10:35x	'10:35x
+log 11:42 ok		'11:42x
+log 09:07 ok		'09:07x
+=== day of a date
+1/15/2024	15	15
+2/20/2025		20
+3/25/2026		25
+=== year of a date
+1/15/2024	2024	2024
+2/20/2025		2025
+3/25/2026		2026
+=== month of a date
+1/15/2024	1	1
+2/20/2025		2
+3/25/2026		3
+=== month name of a date
+1/15/2024	January	'January
+2/20/2025		'January
+3/25/2026		'January
+=== two examples, middle or none
+Ada Lovelace	A. Lovelace	'A. Lovelace
+Grace Brewster Hopper	G. B. Hopper	'G. B. Hopper
+Alan Turing		'A. Turing
+Edsger Wybe Dijkstra		'E. W. Dijkstra
+=== two examples, last name
+Ada Lovelace	Lovelace	'Lovelace
+Grace Brewster Hopper	Hopper	'Hopper
+Alan Turing		'Turing
+John von Neumann		'Neumann
+Edsger Wybe Dijkstra		'Dijkstra
+=== two examples, first letters
+north east	NE	'NE
+south west	SW	'SW
+far north west		'FW
+east		'EE
+=== two examples, two forms
+555-0102	555-0102	'555-0102
+(444) 555-0116	555-0116	'555-0116
+555-0134		'555-0134
+(333) 555-0199		'555-0199
+=== two examples, constant or part
+Ada (London)	London	'London
+Grace	none	'none
+Alan (Wilmslow)		'Wilmslow
+Edsger		'none
+=== two examples, codes
+AB-1234-X	1234	1234
+CDE-567-Y	567	567
+F-89-Z		89
+GH-1-QQ		1
+=== two examples, first words
+Ada King Lovelace	Ada	'Ada
+Alan Turing	Alan	'Alan
+Grace Brewster Hopper		'Grace
+=== two examples, two last words
+Ada King Lovelace	King Lovelace	'King Lovelace
+Grace Brewster Hopper	Brewster Hopper	'Brewster Hopper
+Alan Mathison Turing		'Mathison Turing
+=== nothing to see
+Ada	17	17
+Grace		17
+Alan		17
+=== nothing to see in words
+apple	zebra	'zebra
+pear		'zebra
+quince		'zebra
+=== a count
+apple	5	5
+pear		5
+quince		5
+=== a sum
+3	4	7	7
+5	6		7
+10	20		7
+=== a constant
+Ada	yes	'yes
+Grace		'yes
+Alan		'yes
+=== two constants	!
+apple	fruit	'fruit
+carrot	root	'root
+pear		
+potato		
+=== rounding
+12.756	12.76	12.76
+7.254		7.25
+150.549		150.49
+=== thousands
+1234567	1,234,567x	'1,234,567x
+7654321		'7,654,321x
+2345678		'2,345,678x
+=== headings	!
+Name		First	'First
+Ada Lovelace		Ada	'Ada
+Grace Hopper			
+Alan Turing			
+=== hyphenated last names
+Mary Smith-Jones	Smith-Jones	'Smith-Jones
+Ada Lovelace		'Ada Lovelace
+Anna Brown-Lee		'Brown-Lee
+=== last name before a suffix
+Ada Lovelace	Lovelace	'Lovelace
+Martin King Jr.		'Jr.
+Alan Turing		'Turing
+=== an empty row
+Ada Lovelace	Ada	'Ada
+		
+Grace Hopper		'Grace
+Alan Turing		'Alan
+=== an empty cell
+Ada	Lovelace	Ada Lovelace	'Ada Lovelace
+Grace			'Grace 
+Alan	Turing		'Alan Turing
+=== accents
+Zoë Ångström	Zoë	'Zoë
+Éva Novák		'Éva
+Øyvind Hansen		'Øyvind
+=== two examples, product codes
+Red Shirt Large	RSL	'RSL
+Blue Coat Small	BCS	'BCS
+Green Hat Medium		'GHM
+=== isbn prefix
+978-0-13-468599-1	978	978
+979-1-23-456789-0		979
+978-3-16-148410-0		978
+=== words two and one
+quick brown fox	brown quick	'brown quick
+lazy old dog		'old lazy
+small red hen		'red small
+=== first two words
+quick brown fox	quick brown	'quick brown
+lazy old dog		'lazy old
+small red hen		'small red
+=== first two words of any
+quick brown fox jumps	quick brown	'quick brown
+lazy old dog		'lazy old
+small red hen sits down		'small red
+=== last two words
+quick brown fox	brown fox	'brown fox
+lazy old dog		'old dog
+small red hen		'red hen
+=== first two letters
+quick	qu	'qu
+lazy		'la
+small		'sm
+=== two letters of each
+Ada Lovelace	AdLo	'AdLo
+Grace Hopper		'Gr
+Alan Turing		'AlT
+=== three and number
+Widget 55	WID55	'WID55
+Gadget 7		'GAD7
+Sprocket 123		'SPR123
+=== first letter and number
+Widget 55	W-55	'W-55
+Gadget 7		'G-7
+Sprocket 123		'S-123
+=== version
+app v1.2.3	1.2.3	'1.2.3
+tool v10.0.4		'10.0.4
+thing v3.14.15		'3.14.15
+=== number with thousands
+Total: 1,234 items	1,234	1234
+Total: 56,789 items		56789
+Total: 912 items		912
+=== key of a pair
+colour=red	colour	'colour
+size=large		'size
+shape=round		'shape
+=== line of a log
+ERROR 2024: disk full	disk full	'disk full
+WARN 2025: slow disk		'slow disk
+INFO 2026: all well		'all well
+=== level of a log
+ERROR 2024: disk full	ERROR	'ERROR
+WARN 2025: slow disk		'WARN
+INFO 2026: all well		'INFO
+=== initial from lower
+ada lovelace	AL	'AL
+grace hopper		'GH
+alan turing		'AT
+=== first name in capitals of a list
+Lovelace; Ada; 1815	ADA	'ADA
+Hopper; Grace; 1906		'GRACE
+Turing; Alan; 1912		'ALAN
+=== second of any length
+red, green, blue	green	'green
+one, two		'two
+cat, dog, bird, fish		'dog, bird
+=== second last of any length
+a1 b2 c3 d4	c3	'c3
+e5 f6 g7		'f6
+h8 i9 j1 k2 l3		'k2
+=== second word of any
+Mary Ann Jones	Ann	'Ann
+Peter Paul Van Dyke		'Van
+Susan Kay Lee		'Kay
+=== lines of parts
+Bolt M8 x 40 mm	M8	'M8
+Nut M10 x 20 mm		'M10
+Screw M6 x 100 mm		'M6
+=== length of parts
+Bolt M8 x 40 mm	40	40
+Nut M10 x 20 mm		20
+Screw M6 x 100 mm		100
+=== flight
+BA 117 London to Delhi	BA117	'BA117
+LH 2040 Munich to Oslo		'LH2040
+AF 9 Paris to Rome		'AF9
+=== route
+BA 117 London to Delhi	London - Delhi	'London - Delhi
+LH 2040 Munich to Oslo		'Munich - Oslo
+AF 9 Paris to Rome		'Paris - Rome
+=== destination
+BA 117 London to Delhi	Delhi	'Delhi
+LH 2040 Munich to Oslo		'Oslo
+AF 9 Paris to Rome		'Rome
+=== mail in brackets
+Ada Lovelace <ada@example.com>	ada@example.com	'ada@example.com
+Grace Hopper <grace@sample.org>		'grace@sample.org
+Alan Turing <alan.t@demo.net>		'alan.t@demo.net
+=== name before mail
+Ada Lovelace <ada@example.com>	Ada Lovelace	'Ada Lovelace
+Grace Hopper <grace@sample.org>		'Grace Hopper
+Alan Turing <alan.t@demo.net>		'Alan Turing
+=== user two examples
+Ada	Lovelace	alovelace	'alovelace
+Grace	Hopper	ghopper	'ghopper
+Alan	Turing		'aturing
+Edsger	Dijkstra		'edijkstra
+=== address two examples
+Ada Lovelace	alovelace@example.com	'alovelace@example.com
+Grace Hopper	ghopper@example.com	'ghopper@example.com
+Alan Turing		'aturing@example.com
+=== iban groups
+DE12345678	DE12 3456 78	'DE12 3456 78
+FR98765432		'FR98 7654 78
+IT11223344		'IT11 2233 78
+=== version major
+v1.2.3	1	1
+v10.0.4		10
+v3.14.15		3
+=== version minor
+v1.2.3	2	2
+v10.0.4		0
+v3.14.15		14
+=== hours
+10:35:20x	10	10
+11:42:10x		11
+09:07:55x		9
+=== hours and minutes
+10:35:20x	10:35x	'10:35x
+11:42:10x		'11:42x
+09:07:55x		'09:07x
+=== room
+Building 4, Room 210	4-210x	'4-210x
+Building 12, Room 33		'12-33x
+Building 7, Room 105		'7-105x
+=== room number
+Building 4, Room 210	210	210
+Building 12, Room 33		33
+Building 7, Room 105		105
+=== hashtag
+winter sale	#wintersale	'#wintersale
+summer party		'#summerparty
+spring cleaning		'#springcleaning
+=== camel
+winter sale	WinterSale	'WinterSale
+summer party		'SummerParty
+spring cleaning		'SpringCleaning
+=== slug
+Winter Sale	winter-sale	'winter-sale
+Summer Party		'summer-party
+Spring Cleaning		'spring-cleaning
+=== sentence
+Ada	London	Ada lives in London.	'Ada lives in London.
+Grace	New York		'Grace lives in New York.
+Alan	Wilmslow		'Alan lives in Wilmslow.
+=== three cells in a sentence
+Ada	36	London	Ada (36), London	'Ada (36), London
+Grace	85	New York		'Grace (85), New York
+Alan	41	Wilmslow		'Alan (41), Wilmslow
+=== label
+Tea	2.5	Tea: 2.5	'Tea: 2.5
+Coffee	3.75		'Coffee: 3.75
+Cake	4.25		'Cake: 4.25
+=== second column capitals
+Tea	green	GREEN	'GREEN
+Coffee	black		'BLACK
+Cake	plain		'PLAIN
+=== first of second
+Tea	green leaf	green	'green
+Coffee	black bean		'black
+Cake	plain flour		'plain
+=== state name
+Austin (TX)	TX	'TX
+New Orleans (LA)		'LA
+Santa Fe (NM)		'NM
+=== county and state
+Austin (TX)	Austin, TX	'Austin, TX
+New Orleans (LA)		'New Orleans, LA
+Santa Fe (NM)		'Santa Fe, NM
+=== query
+page?id=55&x=1	55	55
+page?id=123&x=2		123
+page?id=9&x=3		9
+=== top domain
+www.example.com	com	'com
+www.sample.org		'org
+www.demo.net		'net
+=== site
+www.example.com	example	'example
+www.sample.org		'sample
+www.demo.net		'demo
+=== site of any depth
+www.example.com	example.com	'example.com
+shop.sample.org		'sample.org
+mail.demo.net		'demo.net
+=== dates in words
+March 5, 2024 meeting	March	'March
+April 12, 2025 meeting		'April
+June 30, 2026 meeting		'June
+=== year in words
+In 2024 we grew	2024	2024
+In 2025 we shrank		2025
+In 2026 we slept		2026
+=== quantity and unit
+Milk 2 l	2 l	'2 l
+Flour 500 g		'500 g
+Sugar 1 kg		'1 kg
+=== unit last
+Milk 2 l	l	'l
+Flour 500 g		'o
+Sugar 1 kg		'g
+=== product
+Milk 2 l	Milk	'Milk
+Brown Flour 500 g		'Brown
+Sugar 1 kg		'Sugar
+=== product, two examples
+Milk 2 l	Milk	'Milk
+Brown Flour 500 g	Brown Flour	'Brown Flour
+Sugar 1 kg		'Sugar
+Fine Sea Salt 750 g		'Fine Sea Salt
+=== doubled
+ab	abab	'abab
+cd		'cdcd
+ef		'efef
+=== reversed
+abc	cba	'cba
+def		'fed
+ghi		'ihg
+=== first and last letters
+apple	ae	'ae
+pear		'p
+quince		'qce
+=== two letters and a number
+Springfield	7	SP7	'SP7
+Riverton	12		'RI12
+Lakeside	105		'LA105
+=== padded
+Item 7	007x	'007x
+Item 12		'007x
+Item 105		'007x
+=== colon time stamp
+2024-01-15T10:35	10:35x	'10:35x
+2025-02-20T11:42		'11:42x
+2026-03-25T09:07		'09:07x
+=== percent
+Growth: 12%	12%	0.12
+Growth: 7%		0.07
+Growth: 105%		1.05
+=== negative
+Change -5	-5	-5
+Change -12		-12
+Change -105		-105
+=== plus minus
+Change -5	5	5
+Change -12		12
+Change -105		105
+=== name with quotes
+say "hello" now	hello	'hello
+say "good bye" now		'good bye
+say "yes" now		'yes
+=== name between stars
+*new* tea	new	'new
+*old* coffee		'old
+*fresh* cake		'fresh
+=== slash pair
+red/blue	blue/red	'blue/red
+one/two		'two/one
+cat/dog		'dog/cat
+=== slash first
+red/blue	red	'red
+one/two		'one
+cat/dog		'cat
+=== pipes
+A;B;C	B	'B
+D;E;F		'E
+G;H;I		'H
+=== semicolons to commas
+A;B	A,B	'A,B
+D;E		'D,E
+G;H		'G,H
+=== two examples with none
+Ada, Countess	Countess	'Countess
+Grace	-	'-
+Alan, Doctor		'Doctor
+Edsger		'-
+=== two examples by comma
+Lovelace, Ada	Ada	'Ada
+Grace Hopper	Grace	'Grace
+Turing, Alan		'Alan
+Edsger Dijkstra		'Edsger
+=== two examples street
+12 Main Street	Main Street	'Main Street
+Oak Avenue	Oak Avenue	'Oak Avenue
+7 Elm Road		'Elm Road
+Birch Lane		'Birch Lane
+=== two examples brackets
+Ada Lovelace (London)	Ada Lovelace	'Ada Lovelace
+Grace Hopper	Grace Hopper	'Grace Hopper
+Alan Turing (Wilmslow)		'Alan Turing
+Edsger Dijkstra		'Edsger Dijkstra
+=== three examples
+John Smith	J. Smith	'J. Smith
+Mary Ann Jones	M. Jones	'M. Jones
+Peter Van Dyke	P. Dyke	'P. Dyke
+Susan Lee		'S. Lee
+Ann Marie Le Clerc		'A. Clerc
+=== apostrophes
+Conan O'Brien	O'Brien	'O'Brien
+Ada Lovelace		'Lovelace
+Alan Turing		'Turing
+=== plain name before
+Ada Lovelace	Lovelace	'Lovelace
+Conan O'Brien		'O'Brien
+Mary Smith-Jones		'Jones
+=== first with a hyphen after
+Ada Lovelace	Ada	'Ada
+Jean-Paul Sartre		'Jean
+Alan Turing		'Alan
+=== initials with a hyphen
+Ada Lovelace	AL	'AL
+Jean-Paul Sartre		'JPS
+Alan Turing		'AT
+=== ampersand
+Smith & Jones	Smith	'Smith
+Brown & Lee		'Brown
+Hill & Dale		'Hill
+=== and for ampersand
+Smith & Jones	Smith and Jones	'Smith and Jones
+Brown & Lee		'Brown and Lee
+Hill & Dale		'Hill and Dale
+=== digits in the middle
+AB12CD	12	12
+EF345GH		345
+IJ6KL		6
+=== last letters
+AB12CD	CD	'CD
+EF345GH		'GH
+IJ6KL		'KL
+=== first digit
+A-123	1	1
+B-456		4
+C-789		7
+=== first two digits
+A-123	12	12
+B-456		45
+C-789		78
+=== first two digits any length
+A-123	12	12
+B-4567		45
+C-78901		78
+=== last two digits
+A-1234	34	34
+B-5678		78
+C-9012		12
+=== last two digits any length
+A-1234	34	34
+B-56789		789
+C-901		1
+=== fixed code
+AXB7709	X	'X
+CYD8810		'Y
+EZF9911		'Z
+=== plate
+AB12 CDE	AB12CDE	'AB12CDE
+FG34 HIJ		'FG34HIJ
+KL56 MNO		'KL56MNO
+=== proper of capitals comma
+LOVELACE, ADA	Ada Lovelace	'Ada Lovelace
+HOPPER, GRACE		'Grace Hopper
+TURING, ALAN		'Alan Turing
+=== mixed case company
+acme trading ltd	Acme Trading Ltd	'Acme Trading Ltd
+smith brothers ltd		'Smith Brothers Ltd
+old mill ltd		'Old Mill Ltd
+=== mixed case company any length
+acme ltd	Acme Ltd	'Acme Ltd
+smith brothers ltd		'Smith Brothers Ltd
+the old mill ltd		'The Old Mill Ltd
+=== sentence case
+WINTER SALE	Winter sale	'Winter sale
+SUMMER PARTY		'Summer party
+SPRING CLEANING		'Spring cleaning
+=== money words
+12.5	$12.5x	'$12.5x
+7.25		'$7.25x
+105		'$105x
+=== file stamp
+photo_20240115_001.jpg	20240115	20240115
+photo_20250220_002.jpg		20250220
+photo_20260325_003.jpg		20260325
+=== file number
+photo_20240115_001.jpg	photo 001	'photo 001
+photo_20250220_002.jpg		'photo 002
+photo_20260325_003.jpg		'photo 003
+=== folder of any depth
+/home/ada/notes.txt	ada	'ada
+/home/grace/work/plan.txt		'work
+/home/alan/list.txt		'alan
+=== parent of any depth
+/home/ada/notes.txt	ada	'ada
+/srv/data/grace/plan.txt		'grace
+/alan/list.txt		'alan
+=== spaces between
+A B C	ABC	'ABC
+D E F		'DEF
+G H I		'GHI
+=== dots
+AL	A.L.	'A.L.
+GH		'G.L.
+AT		'A.L.
+=== country
+Paris, France	France	'France
+New Delhi, India		'India
+Oslo, Norway		'Norway
+=== country in capitals
+Paris, France	FRANCE	'FRANCE
+New Delhi, India		'INDIA
+Oslo, Norway		'NORWAY
+=== capital of two words
+Paris, France	Paris	'Paris
+New Delhi, India		'New Delhi
+Oslo, Norway		'Oslo
+=== country short
+Paris, France	FRA	'FRA
+New Delhi, India		'IN
+Oslo, Norway		'NORW
+=== score
+Reds 3 - 1 Blues	3-1x	'3-1x
+Greens 0 - 2 Whites		'0-2x
+Blacks 4 - 4 Greys		'4-4x
+=== teams
+Reds 3 - 1 Blues	Reds v Blues	'Reds v Blues
+Greens 0 - 2 Whites		'Greens v Whites
+Blacks 4 - 4 Greys		'Blacks v Greys
+=== passenger
+WEBB/CLARA MRS	Clara Webb	'Clara Webb
+STONE/PETER MR		'Peter Stone
+FIELD/NORA MS		'Nora Field
+=== seat row
+Seat 14C	14	14
+Seat 7A		7
+Seat 22F		22
+=== seat letter
+Seat 14C	C	'C
+Seat 7A		'A
+Seat 22F		'F
+=== sku size
+TSHIRT-BLUE-XL	XL	'XL
+JEANS-BLACK-M		'M
+CAP-RED-S		'S
+=== sku swap
+TSHIRT-BLUE-XL	BLUE TSHIRT	'BLUE TSHIRT
+JEANS-BLACK-M		'BLACK JEANS
+CAP-RED-S		'RED CAP
+=== sku words
+TSHIRT-BLUE-XL	Blue Tshirt (XL)	'Blue Tshirt (XL)
+JEANS-BLACK-M		'Black Jeans (M)
+CAP-RED-S		'Red Cap (S)
+=== team member
+Clara Webb - Finance	Finance	'Finance
+Peter Stone - Human Resources		'Human Resources
+Nora Field - Sales		'Sales
+=== team member name
+Clara Webb - Finance	Clara Webb	'Clara Webb
+Peter Stone - Human Resources		'Peter Stone
+Nora Field - Sales		'Nora Field
+=== phone extension
+555-0199 ext. 12	12	12
+555-0134 ext. 7		7
+555-0178 ext. 301		301
+=== phone without extension
+555-0199 ext. 12	555-0199	'555-0199
+555-0134 ext. 7		'555-0134
+555-0178 ext. 301		'555-0178
+=== coordinates
+51.50,-0.12	51.50x	'51.50x
+48.85,2.35		'48.85x
+40.71,-74.00		'40.71x
+=== second coordinate
+(12, 30)	30	30
+(5, 105)		105
+(120, 7)		7
+=== course
+MATH101 Algebra	MATH 101	'MATH 101
+PHYS2050 Waves		'PHYS 2050
+ART7 Colour		'ART 7
+=== course title
+MATH101 Algebra	Algebra	'Algebra
+PHYS2050 Waves and Light		'Light
+ART7 Colour		'Colour
+=== chapter
+Chapter 3: The River	The River	'The River
+Chapter 12: Home		'Home
+Chapter 7: A Long Road Back		'A Long Road Back
+=== chapter number
+Chapter 3: The River	3	3
+Chapter 12: Home		12
+Chapter 7: A Long Road Back		7
+=== handle
+@clara_webb	clara_webb	'clara_webb
+@peter_stone		'peter_stone
+@nora_field		'nora_field
+=== handle name
+@clara_webb	Clara Webb	'Clara Webb
+@peter_stone		'Peter Stone
+@nora_field		'Nora Field
+=== folder and file
+Clara	report	/home/clara/report.pdf	'/home/clara/report.pdf
+Peter	budget		'/home/peter/budget.pdf
+Nora	notes		'/home/nora/notes.pdf
+=== row label
+Clara	Webb	Finance	Webb, Clara (Finance)	'Webb, Clara (Finance)
+Peter	Stone	Sales		'Stone, Peter (Sales)
+Nora	Field	Human Resources		'Field, Nora (Human Resources)
+=== tag
+Finance	<b>Finance</b>	'<b>Finance</b>
+Sales		'<b>Sales</b>
+Human Resources		'<b>Human Resources</b>
+=== currency end
+120 EUR	EUR	'EUR
+35 USD		'USD
+1500 GBP		'GBP
+=== currency front
+120 EUR	EUR 120	'EUR 120
+35 USD		'USD 35
+1500 GBP		'GBP 1500
+=== quarter
+Q1 2024	2024-Q1	'2024-Q1
+Q2 2025		'2025-Q2
+Q4 2026		'2026-Q4
+=== quarter year
+Q1 2024	2024	2024
+Q2 2025		2025
+Q4 2026		2026
+=== weekday
+Monday, March 4	Mon	'Mon
+Tuesday, April 9		'Tue
+Friday, June 21		'Fri
+=== weekday date
+Monday, March 4	March 4x	'March 4x
+Tuesday, April 9		'April 9x
+Friday, June 21		'June 21x
+=== month short
+Monday, March 4	Mar	'Mar
+Tuesday, April 9		'Ap
+Friday, June 21		'Jun
+=== apartment
+Flat 3, 12 Mill Lane	12 Mill Lane	'12 Mill Lane
+Flat 10, 7 High Street		'7 High Street
+Flat 21, 105 Station Road		'105 Station Road
+=== postcode start
+SW1A 1AA	SW1A	'SW1A
+M1 1AE		'M1
+EH12 9DN		'EH12
+=== postcode end
+SW1A 1AA	1AA	'1AA
+M1 1AE		'1AE
+EH12 9DN		'9DN
+=== ip first
+192.168.0.1	192	192
+10.0.12.7		10
+172.16.5.30		172
+=== ip last
+192.168.0.1	1	1
+10.0.12.7		1
+172.16.5.30		1
+=== port
+localhost:8080	8080	8080
+server:22		22
+host:443		443
+=== protocol
+https://a.example.com	https	'https
+http://b.example.com		'http
+ftp://c.example.com		'ftp
+=== author
+Dune by Frank Herbert	Frank Herbert	'Frank Herbert
+Emma by Jane Austen		'Jane Austen
+Ulysses by James Joyce		'James Joyce
+=== title
+Dune by Frank Herbert	Dune	'Dune
+Emma by Jane Austen		'Emma
+Ulysses by James Joyce		'Ulysses
+=== title long
+Dune by Frank Herbert	Dune	'Dune
+Brave New World by Aldous Huxley		'Brave
+Ulysses by James Joyce		'Ulysses
+=== title two examples
+Dune by Frank Herbert	Dune	'Dune
+Brave New World by Aldous Huxley	Brave New World	'Brave New World
+Ulysses by James Joyce		'Ulysses
+The Old Man and the Sea by Ernest Hemingway		'The Old Man and the Sea
+=== colour of car
+Ford Focus (Blue, 2019)	Blue	'Blue
+Fiat Panda (Red, 2008)		'Red
+Seat Ibiza (Silver, 2015)		'Silver
+=== year of car
+Ford Focus (Blue, 2019)	2019	2019
+Fiat Panda (Red, 2008)		2008
+Seat Ibiza (Silver, 2015)		2015
+=== car and year
+Ford Focus (Blue, 2019)	Ford Focus 2019	'Ford Focus 2019
+Fiat Panda (Red, 2008)		'Fiat Panda 2008
+Seat Ibiza (Silver, 2015)		'Seat Ibiza 2015
+=== make
+Ford Focus (Blue, 2019)	FORD	'FORD
+Fiat Panda (Red, 2008)		'FIAT
+Seat Ibiza (Silver, 2015)		'SEAT
+=== size words
+W 32 L 34	32/34x	'32/34x
+W 30 L 32		'30/32x
+W 36 L 30		'36/30x
+=== account digits
+NL91ABNA0417164300	ABNA	'ABNA
+NL20INGB0001234567		'INGB
+NL44RABO0123456789		'RABO
+=== two initials two examples
+Clara Webb	CW	'CW
+Peter John Stone	PS	'PS
+Nora Field		'NF
+Anna Maria Lee		'AL
+=== all initials two examples
+Clara Webb	CW	'CW
+Peter John Stone	PJS	'PJS
+Nora Field		'NF
+Anna Maria Lee		'AML
+=== status
+Task 12 [done]	done	'done
+Task 7 [open]		'open
+Task 105 [on hold]		'on hold
+=== status capital
+Task 12 [done]	Done	'Done
+Task 7 [open]		'Open
+Task 105 [on hold]		'On Hold
+=== height
+180 cm	180cm	'180cm
+95 cm		'95cm
+203 cm		'203cm
+=== key id
+user-0012-eu	eu	'eu
+user-0450-us		'us
+user-7003-asia		'asia
+=== key middle word
+user-0012-eu	user_eu	'user_eu
+user-0450-us		'user_us
+user-7003-asia		'user_asia
+=== plain copy
+Finance	Finance	'Finance
+Sales		'Sales
+Human Resources		'Human Resources
+=== second of two cells first letter
+Finance	Clara	C	'C
+Sales	Peter		'P
+Support	Nora		'N
+=== department code
+Finance	Clara	FIN-Clara	'FIN-Clara
+Sales	Peter		'SAL-Peter
+Support	Nora		'SUP-Nora
+=== last three digits
+4417	417	417
+5520		520
+6093		93
+=== thousands split
+4417	4 417	'4 417
+5520		'5 520
+6093		'6 093
+=== dose
+Aspirin 100mg tablets	100mg	'100mg
+Ibuprofen 200mg tablets		'200mg
+Codeine 15mg tablets		'15mg
+=== dose number
+Aspirin 100mg tablets	100	100
+Ibuprofen 200mg tablets		200
+Codeine 15mg tablets		15
+=== medicine
+Aspirin 100mg tablets	Aspirin tablets	'Aspirin tablets
+Ibuprofen 200mg capsules		'Ibuprofen capsules
+Codeine 15mg tablets		'Codeine tablets
+=== range start
+10-20 people	10	10
+5-15 people		5
+100-250 people		100
+=== range end
+10-20 people	20	20
+5-15 people		15
+100-250 people		250
+=== honorific two examples
+Mr. Peter Stone	Peter	'Peter
+Clara Webb	Clara	'Clara
+Ms. Nora Field		'Nora
+John Lee		'John
+=== email or name two examples
+clara@example.com	clara	'clara
+Peter Stone	Peter	'Peter
+nora@example.com		'nora
+Anna Lee		'Anna
+=== constant for an empty one
+Finance	yes	Finance yes	'Finance yes
+Sales			'Sales 
+Support	yes		'Support yes
+=== emails with digits
+clara99@example.com	clara99	'clara99
+peter7@example.com		'peter7
+nora@example.com		'nora
+=== letters before digits
+clara99@example.com	clara	'clara
+peter7@example.com		'peter
+nora12@example.com		'nora
+=== movie year
+Metropolis (1927)	Metropolis - 1927	'Metropolis - 1927
+The Kid (1921)		'The Kid - 1921
+City Lights (1931)		'City Lights - 1931
+=== binary words
+on/off	ON/OFF	'ON/OFF
+yes/no		'YES/NO
+true/false		'TRUE/FALSE

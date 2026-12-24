@@ -813,7 +813,7 @@ impl Workbook {
                                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                                         cx.stop_propagation();
                                         let name = menu_name.clone();
-                                        this.open_table_style_menu(name, event.position, cx);
+                                        this.open_table_style_menu(name, false, event.position, cx);
                                     }),
                                 )
                             })
@@ -887,7 +887,7 @@ impl Workbook {
         if let Some(name) = names.into_iter().find(|n| short_name(n) == label.as_ref()) {
             let middle = window.viewport_size().width / 2.;
             let place = gpui::point(middle, px(self.bar_height() + 60.));
-            self.open_table_style_menu(name, place, cx);
+            self.open_table_style_menu(name, false, place, cx);
             self.show_menu_cues();
         }
     }

@@ -228,7 +228,7 @@ impl Chart {
             PlotKind::Radar { .. } => &RADAR,
             PlotKind::Surface { .. } => &SURFACE,
             PlotKind::Stock => &STOCK,
-            PlotKind::Other(_) => &[],
+            PlotKind::Extended(_) | PlotKind::Other(_) => &[],
         }
     }
 

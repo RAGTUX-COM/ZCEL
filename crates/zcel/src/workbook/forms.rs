@@ -12,8 +12,8 @@ use zcel_core::TextBuffer;
 use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, chart_design, commands, create_names,
-    custom_lists, custom_views, dialog, error_checking, function_dialogs, series_dialog,
-    special_dialog, what_if, zoom_dialog,
+    custom_lists, custom_views, dialog, error_checking, forecast_sheet, function_dialogs,
+    series_dialog, special_dialog, what_if, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -27,6 +27,7 @@ pub(super) enum Form {
     GoalSeek(what_if::GoalSeekDialog),
     GoalStatus(what_if::GoalStatus),
     DataTable(what_if::DataTableDialog),
+    Forecast(Box<forecast_sheet::ForecastForm>),
     Evaluate(Box<zcel_core::FormulaSteps>),
     Error(error_checking::ErrorDialog),
     MoveChart(chart_design::MoveChartDialog),
@@ -77,6 +78,7 @@ impl FormsUi {
             Form::AddView(d) => Some(&mut d.name),
             Form::GoalSeek(d) => Some(d.buffer()),
             Form::DataTable(d) => Some(d.buffer()),
+            Form::Forecast(d) => Some(d.buffer()),
             Form::Special(_)
             | Form::CreateNames(_)
             | Form::GoalStatus(_)
@@ -102,6 +104,7 @@ impl FormsUi {
             Form::AddView(d) => Some(&d.name),
             Form::GoalSeek(d) => Some(d.buffer_ref()),
             Form::DataTable(d) => Some(d.buffer_ref()),
+            Form::Forecast(d) => Some(d.buffer_ref()),
             Form::Special(_)
             | Form::CreateNames(_)
             | Form::GoalStatus(_)
@@ -234,6 +237,7 @@ impl Workbook {
             Form::GoalSeek(d) => self.goal_seek_panel(d, window, cx),
             Form::GoalStatus(d) => self.goal_status_panel(d, window, cx),
             Form::DataTable(d) => self.data_table_panel(d, window, cx),
+            Form::Forecast(d) => self.forecast_panel(d, window, cx),
             Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
             Form::Error(d) => self.error_panel(d, window, cx),
             Form::MoveChart(d) => self.move_chart_panel(d, window, cx),

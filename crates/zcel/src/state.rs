@@ -106,7 +106,9 @@ use notes::NoteStep;
 pub(crate) use notes::account_name;
 pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
-pub use pivots::{FilterChoice, PivotDesign, ValueSettings, value_field_name};
+pub use pivots::{
+    FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
+};
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
@@ -121,6 +123,8 @@ pub use split::{SPLIT_BAR, Split};
 mod break_preview;
 mod entry_width;
 mod error_checks;
+mod flash_fill;
+mod forecast_sheet;
 mod shortcuts;
 mod stats;
 mod tracing;
@@ -134,6 +138,7 @@ pub use break_preview::{BreakGrip, BreakSegment, PageLabel};
 
 pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
+pub use forecast_sheet::ForecastRanges;
 pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
@@ -2469,9 +2474,20 @@ impl GridState {
                     });
                 let extent = p.extent.offset(dr, dc);
                 let anchor = if extend { p.anchor } else { extent };
-                let away = (editor.home.0 != self.sheet)
-                    .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-                editor.point_at(anchor, extent, away);
+                // A PivotTable's value come to is written as one clicked.
+                if self.pivot_formulas
+                    && !extend
+                    && let Some(formula) =
+                        self.book
+                            .pivot_formula_at(self.sheet, extent, editor.home.0)
+                {
+                    let formula = self.formula_locale.localize(&formula);
+                    editor.point_with(extent, extent, self.sheet, &formula);
+                } else {
+                    let away = (editor.home.0 != self.sheet)
+                        .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
+                    editor.point_at(anchor, extent, away);
+                }
                 self.scroll_into_view(extent);
                 return;
             }
@@ -2962,7 +2978,7 @@ impl GridState {
             let refusals = self.refusal_count();
             // The sheets grouped with this one take the entry too.
             let inputs = self.for_group(at, &input);
-            self.apply_inputs_with(inputs, None);
+            self.apply_entry(inputs);
             if self.refusal_count() != refusals {
                 return true;
             }
@@ -2975,7 +2991,8 @@ impl GridState {
             self.book.set_style(sheet, CellRange::single(at), patch);
             if changes {
                 if let Some(change) = self.undo.last_mut() {
-                    change.formats = Some(FormatStep::Layers(previous));
+                    let previous = FormatStep::Layers(previous);
+                    change.formats.get_or_insert(previous);
                 }
             } else {
                 self.revision += 1;
@@ -3074,6 +3091,58 @@ impl GridState {
             formats: formats.map(FormatStep::Layers),
             ..Change::at(view)
         });
+    }
+
+    /// [`GridState::apply_inputs_with`] for what is typed or cleared: the
+    /// cells keep the number formats they show, where Excel's would, and
+    /// take those of the entries otherwise.
+    fn apply_entry(&mut self, edits: Vec<(SheetId, CellRef, CellInput)>) {
+        let had: Vec<_> = edits
+            .iter()
+            // A step puts back the formats of its own sheet alone.
+            .filter(|(sheet, _, _)| *sheet == self.sheet)
+            .filter_map(|(sheet, at, _)| {
+                let applied = self.book.applied_format(*sheet, *at);
+                let old = applied.or_else(|| self.book.implied_format(*sheet, *at))?;
+                Some((*sheet, *at, old.clone(), applied.is_some()))
+            })
+            .collect();
+        let refusals = self.refusal_count();
+        self.apply_inputs_with(edits, None);
+        if self.refusal_count() != refusals {
+            return;
+        }
+        // Runs down a column in one format are one range.
+        let mut formats: Vec<(CellRange, NumberFormat)> = Vec::new();
+        for (sheet, at, old, chosen) in had {
+            let typed = self.book.implied_format(sheet, at);
+            let format = match (old.outlasts(typed, chosen), chosen) {
+                (true, false) => old,
+                (false, true) => match typed {
+                    Some(typed) => typed.clone(),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            match formats.last_mut() {
+                Some((run, same))
+                    if *same == format && run.start.col == at.col && run.end.row + 1 == at.row =>
+                {
+                    run.end = at;
+                }
+                _ => formats.push((CellRange::single(at), format)),
+            }
+        }
+        if formats.is_empty() {
+            return;
+        }
+        let before = FormatLayers::capture(&self.book, self.sheet);
+        for (range, format) in formats {
+            self.book.set_format(self.sheet, range, format);
+        }
+        if let Some(change) = self.undo.last_mut() {
+            change.formats = Some(FormatStep::Layers(before));
+        }
     }
 
     /// Applies a number format to the selection, as one undoable step.
@@ -3488,11 +3557,11 @@ impl GridState {
                     .book
                     .inputs_in(sheet, range)
                     .into_iter()
-                    .map(|(at, _)| (sheet, at, String::new()))
+                    .map(|(at, _)| (sheet, at, CellInput::Typed(String::new())))
                     .collect();
                 let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
                 let refusals = self.refusal_count();
-                self.apply(edits);
+                self.apply_entry(edits);
                 // Excel's Clear Contents takes the cells' links too.
                 if self.refusal_count() == refusals {
                     self.clear_links_touching(range, links, undo_len);

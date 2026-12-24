@@ -42,6 +42,7 @@ pub use super::edit_ranges::AllowEditRanges;
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
 pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
+pub use super::forecast_sheet::ForecastSheetDialog;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
 pub use super::function_dialogs::InsertFunction;
@@ -66,13 +67,21 @@ pub use super::pivot_dialogs::{
 pub use super::pivot_drill::{
     PivotCollapseField, PivotExpandField, PivotShowDetails, TogglePivotButtons, TogglePivotHeaders,
 };
+pub use super::pivot_manage::{
+    ChangePivotSource, MovePivot, clear_items as pivot_clear_items,
+    select_items as pivot_select_items,
+};
+pub use super::pivot_styles::{
+    PivotStyles, TogglePivotBandedColumns, TogglePivotBandedRows, TogglePivotColumnHeaders,
+    TogglePivotRowHeaders,
+};
 pub use super::pivots::{
     InsertPivotTable, PivotFieldSettings, PivotFields, PivotGetPivotData, PivotOptions,
     RefreshAllPivots, RefreshPivot,
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
-pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp};
+pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;

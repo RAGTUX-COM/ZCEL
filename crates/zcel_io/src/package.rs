@@ -1605,7 +1605,7 @@ impl Tag {
         }
     }
 
-    fn remove(&mut self, key: &str) {
+    pub(crate) fn remove(&mut self, key: &str) {
         self.attrs.retain(|(k, _)| k != key);
     }
 

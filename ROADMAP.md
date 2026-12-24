@@ -91,7 +91,7 @@ layouts cell for cell, charts and threads as Excel reads them back, and
 the bond functions over 1,928 cases. Locale-aware entry needs an Excel
 with another display language, and has not been compared.
 
-Not done: the classic pivot layout, an accessibility tree, pinch to
+Not done: an accessibility tree, pinch to
 zoom and file-type filters (all three waiting on GPUI), code signing,
 and localised function names beyond six languages.
 
@@ -5397,7 +5397,10 @@ need has its API in `zcel_core`, tested without a window.
   `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
   formulas). Left, and `#N/A` until then because a forecast that differs
   from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
-  answers and the test that zcel never gives another:
+  answers and the test that zcel never gives another. A file's value for
+  a formula that meets either is kept, shown and saved
+  (`Book::keep_declined`, `book/kept.rs`; `zcel_io/tests/forecast_ets.rs`
+  over a book Excel made):
   - **The season Excel finds**, where it is not clear. It works like
     the published AUTOPERIOD: the residual of the least-squares line,
     its ends faded over a tenth of the length by a cosine, gives a
@@ -5405,11 +5408,26 @@ need has its API in `zcel_core`, tested without a window.
     p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
     from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
     fitted there rise and fall against the trend of the lags around and
-    the peak is above 0.45. When none is kept, the strongest frequency
-    counts if it is more than 2-3/n times the second. Not known: which of
-    several hints is kept, which lags the trend is taken over, and a
-    second way back for periods of six or more. A rule with these guesses
-    agreed on nine series in ten.
+    the peak is above 0.45. Worked out later on 2026-12-23, only from
+    what Excel answers: the lags around are the three before the window
+    and the last of it with the two next to it, from lag 2 on; the lines
+    may rise and fall over twice the window instead; hints are taken
+    strongest first and only some five different periods are looked at; a
+    hint of two or three is never kept this way. When none is kept, the
+    strongest frequency counts if it is more than 2-3/n times the second,
+    or if its period is six or more and it is above the mean of all by
+    more than 2.5 standard deviations. Of 12,000 new series (sales by
+    month and quarter, counts by day, working day and hour, noise, random
+    walks and mixtures) this answers 58%, where the first rule answered
+    20%; five answers (0.07%) were not Excel's, four of them in mixtures
+    and very short series, and the margins were drawn in again after.
+    `ets-seasons.txt` holds a sample. Not known: why a hint of two or
+    three before one of four or more at times leaves no season; which of
+    a season and its multiple is kept when both are hills; what is done
+    with hints of four and five whose first window is too narrow for two
+    lines. Quarterly data suffer most: a third answered. Tried and not
+    better: the highest likeness among the hills, the longest or the
+    shortest season, the strongest hint alone, three times the window.
   - **Timelines without a constant step.** Excel takes the commonest
     step, or the shortest when none is that of more than half, and puts
     dates on it; how was not worked out.
@@ -6025,7 +6043,7 @@ Names groups runs; none is shown disabled.
   the grid's context menu still lists the refused commands as
   available (they answer with the notice); the notice's words are
   zcel's, Excel shows none; a few of Excel's names did not answer
-  (the Notes menu, Allow Edit Ranges, Flash Fill, Gridlines and
+  (the Notes menu, Allow Edit Ranges, Gridlines and
   Headings Print) and those controls are left on; chart types other
   than column, line and pie are off by likeness, not read; merged
   cells, the Series dialog, the fill handle, Paste Special's
@@ -6335,13 +6353,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   edits inside one are refused in `state/data_tables.rs`. Excel opens
   tables of one row, one column and both as its own, with the same
   values, also after a full calculation.
-- **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
+- **L** ~~Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
   filling the column and offering to undo. The engine lives in
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
-  same, and where zcel cannot it fills nothing rather than guessing.
+  same, and where zcel cannot it fills nothing rather than guessing.~~
+  Done 2026-12-23 but for filling as a column is typed: the engine is
+  `zcel_core/src/flash_fill.rs`, the command `state/flash_fill.rs`. Of 327
+  columns filled by `Range.FlashFill` (`flash_fill/excel.txt`, made by
+  `tools/oracle/windows/flash-fill.ps1`) 294 come out the same and 24 are
+  left alone. Nine are filled as the example meant where Excel's own fill
+  goes wrong; the tests name them. 69 of the columns were written after
+  the engine's costs were settled: 65 the same, two left, two of the nine.
 - **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
@@ -6373,11 +6398,17 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   read from Excel. The rows and column put in for links take the look of
   those before them, and an error is a label of its own each time it is
   met. Left: sources in other workbooks (Browse is disabled).
-- **M** Forecast Sheet: the dialog (end, confidence interval,
+- **M** ~~Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
   chart with bounds. Needs FORECAST.ETS. Done when the sheet zcel makes
-  for a series has Excel's formulas.
+  for a series has Excel's formulas.~~ Done 2026-12-23:
+  `Book::add_forecast_sheet` makes the sheet, and its cells, formats and
+  tables are those of 20 sheets `Workbook.CreateForecastSheet` made
+  (`book/forecast_sheet/excel.txt`); the values are Excel's where the
+  season is known, and Excel opens a sheet zcel made and works out the
+  same values. Left: error bars on the column chart, which the chart
+  writer cannot add yet, and the dialog's preview.
 
 ### 0.4-E. Views and windows
 
@@ -6691,11 +6722,24 @@ and every chart element Excel can add can be added.
   `chart-elements-changed` (`write_files_for_excel`) without repair.
   Left: the Format pane, data callouts, and in some layouts the label of
   the last point and a hidden axis line (`docs/limitations.md`).
-- **L** Waterfall, funnel, histogram, Pareto, box and whisker: the
+- **L** ~~Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
   quartiles, outliers) in `chart::layout`. The layouts can start now.
   Done when each kind of a corpus Excel made is drawn within a few
-  pixels of Excel's picture and made charts open in Excel.
+  pixels of Excel's picture and made charts open in Excel.~~ Done
+  2026-12-24: the kinds are laid out in `chart/extended.rs` after 27
+  charts Excel made (`chart-ex.xlsx`, `make-chart-ex.ps1`, which exports
+  its pictures too) and read and written in `zcel_io/src/chart_ex.rs`.
+  `zcel_io/tests/chart_ex.rs` holds where Excel drew their blocks to
+  three pixels, that parts nobody changed keep every byte, and that a
+  changed one keeps what zcel does not read. They are made from Insert >
+  Charts' menus and Insert Chart, and any chart can be made one or one of
+  them another kind. Decisions: a part zcel writes reads its cells by
+  plain references, where Excel's reads them through hidden names
+  (`_xlchart.v1.0`), and Excel opens both alike; a kind's options (bins,
+  totals, quartiles) are read, drawn and kept, and not yet set in zcel,
+  which waits for the Format pane. Excel opens no such chart without its
+  style and colours parts, which come from `chart_parts/chart-ex.xlsx`.
 - **M** ~~Style fills and text: gradients, patterns, pictures, shadows,
   dark backgrounds and the style's fonts drawn; data labels kept apart
   where they overlap and leader lines drawn. Done when the 0.3-B chart
@@ -6706,9 +6750,12 @@ and every chart element Excel can add can be added.
   lines. The margins, the legend and the steps of the value axes are
   Excel's, measured on the pictures it exports; the 206 charts of the two
   corpora were compared with those by eye and
-  `zcel_io/tests/chart_looks.rs` holds some of the measurements. Left:
-  pictures as fills, fills that mix where they overlap, and text turned
-  on its side, which GPUI does not draw.
+  `zcel_io/tests/chart_looks.rs` holds some of the measurements. Since
+  2026-12-24 the titles of the axes beside the plot, and the data labels
+  a style turns, are turned as in Excel and the titles stand in the middle
+  of the plot, measured on charts of columns, bars and points with and
+  without a secondary axis. Left: pictures as fills, fills that mix where
+  they overlap, and the labels of an axis turned.
 - **M** ~~Chart sheets shown, with their tab, the chart filling the
   window, edited as embedded charts are. Done when Excel's chart sheets
   show and round-trip.~~ Done 2026-12-23: a chart sheet is a sheet whose
@@ -6740,8 +6787,14 @@ and every chart element Excel can add can be added.
   365 opens `chart-forms` and `chart-forms-changed` without repair and
   reports each kind as made. Left: the 3-D surfaces, which a file's are
   drawn as their contour, with the 3-D charts.
-- **M** Treemap and sunburst, after the `chartex` reader. Done when the
-  rectangles and rings lie where Excel's do.
+- **M** ~~Treemap and sunburst, after the `chartex` reader. Done when the
+  rectangles and rings lie where Excel's do.~~ Done 2026-12-24 with the
+  item above: a selection's leading columns of words are the levels, and
+  the rectangles are cut as Excel cuts them in each of the corpus' charts.
+  The names along a sunburst's rings brought text turned to any angle
+  into charts (`Mark::Turned`), which the grid paints as a picture of the
+  text, GPUI setting text level only; the print preview turns its turned
+  text the same way now.
 - **M** Recommended Charts and Insert Chart's All Charts page. Done when
   the first recommendation for a set of selections is Excel's.
 - **L** 3-D charts drawn: column, bar, line, pie, area and surface with
@@ -6793,20 +6846,40 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   no order that follows a rule); More Sort Options has Excel's More
   Options in the one dialog. Left: sorting by custom lists, filtering
   grouped dates by date, Excel's Filter and Sort submenus in the cell
-  menu, dragging items by hand, and the PivotTable option that allows
-  several filters on a field (followed and kept, not settable).
+  menu, and dragging items by hand.
 - **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.
-- **M** PivotTable styles and options: the style gallery with Excel's
+- **M** PivotTable styles and options: ~~the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
-  table's name, and the PivotTable Options dialog. Done when each
-  setting is written as Excel writes it. The Options dialog is there
-  (2026-12-14) with the name and the grand totals. Left: its other
-  settings, and the styles.
-- **M** Move, Clear and Select PivotTable, and Change Data Source (a
+  table's name~~, and the PivotTable Options dialog. Done when each
+  setting is written as Excel writes it. The styles were done 2026-12-23
+  (`workbook/pivot_styles.rs`, `Book::set_pivot_style`): the 84 built-in
+  styles in the Design tab's gallery and a dialog, and the four options,
+  each one undo step that does not refresh the table; the workbook's own
+  styles, New PivotTable Style and a style's menu share 0.4-J's dialog
+  (`workbook/table_styles.rs`). 8,880 cells of 148 looks have Excel's
+  fill, font colour, weight and rules
+  (`tools/oracle/windows/make-pivot-styles.ps1`): stripes run through the
+  grand total, and a group's heading is set apart only with Row Headers
+  on. The Options dialog is there (2026-12-14) with the name and the
+  grand totals, and since 2026-12-23 with several filters on a field, the
+  expand buttons, the captions, the classic layout, the row "Values" and
+  refreshing on open. Left: its other settings (merged labels, the
+  indent, the filters' places, texts for errors and empty cells, items
+  with no data, printing, retained items, alt text).
+- **M** ~~Move, Clear and Select PivotTable, and Change Data Source (a
   cache of its own where the cache is shared, as Excel does). Done when
-  each gives Excel's result.
+  each gives Excel's result.~~ Done 2026-12-23
+  (`zcel_core/src/book/pivot_manage.rs`): the Actions group, Change Data
+  Source and their two dialogs; eight files Excel made of the same steps
+  (`tools/oracle/windows/make-pivot-manage.ps1`) are equal in cells,
+  fields, items, filters and source. Decisions: a move onto cells that
+  hold something is refused, as a refresh is, where Excel asks to replace
+  them; Select always takes the whole table's labels or values, not one
+  item's; Refresh works out every table of the cache, as Excel does, and
+  grouped dates and numbers that start or end by the data follow it.
+  Left: Enable Selection, and pointing at cells from the dialogs.
 - **M** ~~The PivotTable Fields pane as Excel's: a field list with check
   boxes and a search box, four areas with a chip for each field, changes
   made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields
@@ -6832,28 +6905,47 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   for cell and written as Excel writes them. Page breaks go where Excel's
   went in 18 tables: under each item's group but the last, none for the
   innermost field, for one across the top, or from the first collapsed
-  item on (that last rule is read from four tables). Decisions: the PivotTable
+  item on (that last rule is read from four tables). A calculated field
+  is empty on subtotals by a function chosen, as in three tables of
+  Excel's (`pivot-calc-subtotals-*.xlsx`). Decisions: the PivotTable
   Name and Active Field boxes show the names and open the dialog a name is
   changed in, as Table Name does; Group Field is enabled on every field
   and says so where the field has no dates or numbers (Excel disables
   it), since telling them apart reads the whole source.
 - **S** ~~GETPIVOTDATA written by clicking a value while typing a formula,
   with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.~~ Done
-  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click
-  writes the formula, on another sheet with the sheet's name; a drag, a
-  Shift+click, the arrow keys and a label write a reference. Generate
+  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click or
+  an arrow key writes the formula, on another sheet with the sheet's
+  name; a drag, a Shift+click and a label write a reference. Generate
   GetPivotData (PivotTable > Options) and Options > Formulas turn it off,
-  for every window, kept as `getpivotdata` in `settings.txt`. Decision:
-  an empty value cell gives a reference. GETPIVOTDATA is now worked out
+  for every window, kept as `getpivotdata` in `settings.txt`. GETPIVOTDATA is now worked out
   after a refresh or an undo has put the table's lines in place; it read
-  the old ones until the next change. What Excel writes for each kind
-  of click was not compared, a click having no automation.
+  the old ones until the next change. The text is Excel's for 71 cells of
+  16 tables, picked by keys (`tools/oracle/windows/make-pivot-click.ps1`):
+  the pairs in the order of the data's fields, dates by `DATE`, months
+  and quarters by number, a range by its start, one value field by its
+  column and several by their captions, an empty value by a formula that
+  gives 0. Decision: a subtotal by functions of its own is a reference,
+  since Excel writes a form it answers with `#REF!`. Not compared, for
+  want of the keyboard: items and fields shown under names of their own,
+  times, days, hours, blank and TRUE items and groups by hand (Excel
+  accepts what zcel writes for the names, times and days).
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
   After slicers. Done as for slicers.
 - **M** Recommended PivotTables. Done when the first recommendation for
   a set of sources is Excel's.
-- **M** Refresh on open, and refreshing the classic layout. Done when
-  Excel's classic tables refresh to Excel's cells.
+- **M** ~~Refresh on open, and refreshing the classic layout. Done when
+  Excel's classic tables refresh to Excel's cells.~~ Done 2026-12-23: 29
+  classic tables and 8 with the row "Values" shown or not
+  (`tools/oracle/windows/make-pivot-classic.ps1`) refresh to Excel's
+  cells, and PivotTable Options sets both, refreshing on open, the
+  buttons, the captions and several filters on a field. Decisions: a
+  refresh on open is no step to undo and leaves the book as saved, as in
+  Excel. zcel marks every cache it saves for Excel to refresh, its
+  records being behind, so an extension of zcel's own says in the cache
+  when that is not the user's option. Choosing the classic layout for a
+  compact table makes it tabular (not compared with Excel). Left:
+  dragging fields in the grid.
 
 ### 0.4-J. Formatting, styles and themes
 
@@ -7021,12 +7113,10 @@ Themes galleries apply what Excel's do.
   reports every property of it as from its own file, with no repair
   (`a_table_styles_formats_are_saved_as_the_file_had_them`); a stripe
   with a size and an empty format opens in Excel too. An element takes
-  no number format in Excel's object model. Left: the PivotTable gallery's
-  New PivotTable Style and menu (the model and the file are ready:
-  `Book::pivot_style_names`, `new_table_style_name(true)`,
-  `set_default_table_style(name, true)`), and a new PivotTable taking
-  `Book::default_pivot_style`; the dialog's words and refusals, which
-  are from memory; pattern and gradient fills of an element, which are
+  no number format in Excel's object model. The PivotTable gallery has New
+  PivotTable Style and the menu too, and a new PivotTable takes
+  `Book::default_pivot_style` (0.4-I, 2026-12-23). Left:
+  the dialog's words and refusals, which are from memory; pattern and gradient fills of an element, which are
   kept and neither drawn nor made; setting
   the lines between an element's cells; the ribbon's strip of styles
   shows the built-in ones and has no menu, which the gallery under it

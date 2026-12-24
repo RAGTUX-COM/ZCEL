@@ -1146,7 +1146,7 @@ icon of each group, drawn when it is folded into one button, is:
 | Review | Proofing, Comments, Notes, Protect | `data_bar_vertical` 32, `comment_multiple` 32, `note` 28→32, `lock_closed` 32 |
 | View | Workbook Views, Show, Zoom, Window | `table` 32, `eye` 32, `zoom_in` 32, `window_multiple` 24→32 |
 | Table Design | Properties, Tools, Table Style Options, Table Styles | `table_edit` 28→32, `table_settings` 28→32, `checkbox_checked` 24→32, `paint_brush` 32 |
-| PivotTable Analyze | PivotTable, Active Field, Group, Filter, Data, Calculations, Tools, Show | `pivot_table` 32, `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
+| PivotTable Analyze | PivotTable, Active Field, Group, Filter, Data, Actions, Calculations, Tools, Show | `pivot_table` 32, `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `arrow_move` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
 | PivotTable Design | Layout, PivotTable Style Options, PivotTable Styles | `table_simple` 32, `checkbox_checked` 24→32, `paint_brush` 32 |
 | Chart Design | Chart Layouts, Chart Styles, Data, Type, Location | `data_bar_vertical` 32, `color` 32, `table` 32, `data_pie` 32, `arrow_move` 24→32 |
 | Chart Format, Picture Format | Arrange | `layer` 24→32 |
@@ -1410,7 +1410,7 @@ KeyTip H.
 | 40 |  | Delete | split | large | H, D | `DeleteLines`; menu: Delete Cells (`DeleteLines`), Delete Sheet Rows (`DeleteRows`), Delete Sheet Columns (`DeleteColumns`), Delete Sheet (`DeleteSheet`) | yes | `table_cell_cross` 24→32/16 |
 | 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Lock Cell (`styling::ToggleLocked`), Format Cells (`FormatCells`), AutoFit Row Height and Column Width (`commands::AutoFitRowHeight`, `AutoFitColumnWidth`), Default Width (`sizes::DefaultWidthDialog`), Move or Copy Sheet (`commands::MoveOrCopySheet`) | yes | `table_settings` 28→32/16 |
 | 42 | Editing | AutoSum | split | small | H, U | `autosum::AutoSum`; menu: Sum, Average, Count Numbers, Max, Min (`autosum::menu_items()`); More Functions missing | yes | `autosum` 16 |
-| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Across Worksheets (`sheet_group::FillAcrossWorksheets`, greyed unless sheets are grouped), Series (`FillSeries`), Justify (`FillJustify`); Flash Fill missing | yes | `arrow_down` 16 |
+| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Across Worksheets (`sheet_group::FillAcrossWorksheets`, greyed unless sheets are grouped), Series (`FillSeries`), Justify (`FillJustify`), Flash Fill (`series_dialog::FlashFill`) | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Comments and Notes (`ClearNotes`), Clear Hyperlinks (`links::RemoveHyperlink`) | yes | `eraser` 20→16 |
 | 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
 | 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
@@ -1437,10 +1437,10 @@ KeyTip N.
 | 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: the column and bar subtypes (`insert_chart::InsertChart`), More Column Charts | yes | `data_bar_vertical` 16 |
 | 14 |  | Insert Line or Area Chart | dropdown | small | N, N 1 | menu: the line and area subtypes (`insert_chart::InsertChart`), More Line Charts | yes | `data_line` 16 |
 | 15 |  | Insert Pie or Doughnut Chart | dropdown | small | N, Q | menu: Pie, Doughnut (`insert_chart::InsertChart`), More Pie Charts | yes | `data_pie` 16 |
-| 16 |  | Insert Hierarchy Chart | dropdown | small | N, H I | missing | disabled | `data_treemap` 20→16 |
-| 17 |  | Insert Statistic Chart | dropdown | small | N, S A | missing | disabled | `data_histogram` 16 |
+| 16 |  | Insert Hierarchy Chart | dropdown | small | N, H I | menu: Treemap, Sunburst (`insert_chart::InsertChart`), More Hierarchy Charts | yes | `data_treemap` 20→16 |
+| 17 |  | Insert Statistic Chart | dropdown | small | N, S A | menu: Histogram, Pareto, Box and Whisker (`insert_chart::InsertChart`), More Statistical Charts | yes | `data_histogram` 16 |
 | 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: the scatter subtypes (`insert_chart::InsertChart`), Bubble, More Scatter Charts | yes | `data_scatter` 20→16 |
-| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: the stock charts, contours and radars (`insert_chart::InsertChart`), More Stock Charts; Waterfall, Funnel and the 3-D surfaces missing | yes | `data_waterfall` 20→16 |
+| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: Waterfall, Funnel, the stock charts, contours and radars (`insert_chart::InsertChart`), More Stock Charts; the 3-D surfaces missing | yes | `data_waterfall` 20→16 |
 | 20 |  | Insert Combo Chart | dropdown | small | N, S D | menu: Excel's three combinations (`insert_chart::InsertChart`), Create Custom Combo Chart | yes | compose: data_bar_vertical + data_line |
 | 21 |  | Maps | dropdown | large | N, M 2 | out of scope (Bing geocoding) | left out | n/a |
 | 22 |  | PivotChart | split | large | N, S Z | missing | disabled | compose: data_bar_vertical + arrow_rotate_clockwise |
@@ -1555,14 +1555,14 @@ KeyTip A.
 | 18 |  | Reapply | button | small | A, Y | `advanced_filter::ReapplyFilter` | yes | `filter_sync` 16 |
 | 19 |  | Advanced... | button | small | A, Q | `advanced_filter::AdvancedFilterDialog` | yes | compose: filter + settings |
 | 20 | Data Tools | Text to Columns... | button | large | A, E | `text_to_columns::TextToColumnsWizard` | yes | draw our own |
-| 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
+| 21 |  | Flash Fill | button | large | A, F F | `series_dialog::FlashFill` | yes | `flash` 32/16 |
 | 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
 | 24 |  | Consolidate... | button | large | A, N | `consolidate::ConsolidateDialog` | yes | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
 | 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager (`scenarios::ScenarioManager`), Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
-| 28 |  | Forecast Sheet | button | large | A, F C | missing | disabled | `data_trending` 32/16 |
+| 28 |  | Forecast Sheet | button | large | A, F C | `forecast_sheet::ForecastSheetDialog` | yes | `data_trending` 32/16 |
 | 29 | Outline | Group... | split | large | A, G | `outline::GroupLines`; menu: Group (`GroupLines`), Auto Outline (`AutoOutline`) | yes | `group` 24→32/20→16 |
 | 30 |  | Ungroup... | split | large | A, U | `outline::UngroupLines`; menu: Ungroup (`UngroupLines`), Clear Outline (`ClearOutline`) | yes | `group_dismiss` 20→32/20→16 |
 | 31 |  | Subtotal | button | large | A, B | `subtotal::SubtotalDialog` | yes | `autosum` 24→32/16 |
@@ -1678,10 +1678,10 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | 12 |  | Insert Timeline... | button | large | J T, S T | missing | left out | compose: calendar + filter (Insert's Timeline) |
 | 13 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
 | 14 | Data | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
-| 15 |  | Change Data Source... | split | large | J T, I | missing | disabled | compose: database + arrow_swap |
-| 16 | Actions | Clear | dropdown | large | J T, E | missing | left out | `eraser` 24→32/20→16 |
-| 17 |  | Select | dropdown | large | J T, W | missing | left out | `select_all_on` 24→32/16 |
-| 18 |  | Move PivotTable | button | large | J T, V | missing | left out | `arrow_move` 24→32/20→16 |
+| 15 |  | Change Data Source... | split | large | J T, I | `pivot_manage::ChangePivotSource` | yes | compose: database + arrow_swap |
+| 16 | Actions | Clear | dropdown | large | J T, E | menu: Clear All (`pivot_manage::ClearPivot`), Clear Filters (`ClearPivotFilters`) | yes | `eraser` 24→32/20→16 |
+| 17 |  | Select | dropdown | large | J T, W | menu: the four `pivot_manage::SelectPivot { part }` items | yes | `select_all_on` 24→32/16 |
+| 18 |  | Move PivotTable | button | large | J T, V | `pivot_manage::MovePivot` | yes | `arrow_move` 24→32/20→16 |
 | 19 | Calculations | Fields, Items, & Sets | dropdown | large | J T, J | menu: Calculated Field (`pivot_dialogs::PivotCalculatedField`), Calculated Item (`PivotCalculatedItem`) | yes | `calculator` 24→32/16 |
 | 20 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
 | 21 |  | Relationships | button | large | J T, A | missing | disabled | draw our own |
@@ -1701,11 +1701,11 @@ KeyTip J Y. Shown while the selection is a cell of a PivotTable.
 | 2 |  | Grand Totals | dropdown | large | J Y, G | menu: the four `DesignPivot { GrandTotals {..} }` items | yes | draw our own |
 | 3 |  | Report Layout | dropdown | large | J Y, P | menu: the seven `DesignPivot { Layout / RepeatLabels }` items | yes | draw our own |
 | 4 |  | Blank Rows | dropdown | large | J Y, B | menu: the two `DesignPivot { BlankRows(..) }` items | yes | draw our own |
-| 5 | PivotTable Style Options | Row Headers | checkbox (on) | small | J Y, W | missing | left out | none (check box) |
-| 6 |  | Column Headers | checkbox (on) | small | J Y, H | missing | left out | none (check box) |
-| 7 |  | Banded Rows | checkbox | small | J Y, R | missing | left out | none (check box) |
-| 8 |  | Banded Columns | checkbox | small | J Y, U | missing | left out | none (check box) |
-| 9 | PivotTable Styles | Quick Styles | gallery | inline | J Y, S | missing | left out | none (gallery of previews) |
+| 5 | PivotTable Style Options | Row Headers | checkbox (on) | small | J Y, W | `pivot_styles::TogglePivotRowHeaders` | yes | none (check box) |
+| 6 |  | Column Headers | checkbox (on) | small | J Y, H | `pivot_styles::TogglePivotColumnHeaders` | yes | none (check box) |
+| 7 |  | Banded Rows | checkbox | small | J Y, R | `pivot_styles::TogglePivotBandedRows` | yes | none (check box) |
+| 8 |  | Banded Columns | checkbox | small | J Y, U | `pivot_styles::TogglePivotBandedColumns` | yes | none (check box) |
+| 9 | PivotTable Styles | Quick Styles | gallery | inline | J Y, S | `pivot_styles::PivotStyles` (the gallery in the ribbon and in a dialog) | yes | none (gallery of previews) |
 
 ### Chart Design (contextual)
 

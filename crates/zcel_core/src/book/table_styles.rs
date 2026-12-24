@@ -117,6 +117,45 @@ impl TableElement {
         Self::LastTotalCell,
     ];
 
+    /// The elements a PivotTable's style has, in the order Excel's New
+    /// PivotTable Style lists them, from memory.
+    pub const OF_PIVOTS: [Self; 25] = [
+        Self::WholeTable,
+        Self::PageFieldLabels,
+        Self::PageFieldValues,
+        Self::FirstColumnStripe,
+        Self::SecondColumnStripe,
+        Self::FirstRowStripe,
+        Self::SecondRowStripe,
+        Self::FirstColumn,
+        Self::HeaderRow,
+        Self::FirstHeaderCell,
+        Self::FirstSubtotalColumn,
+        Self::SecondSubtotalColumn,
+        Self::ThirdSubtotalColumn,
+        Self::FirstSubtotalRow,
+        Self::SecondSubtotalRow,
+        Self::ThirdSubtotalRow,
+        Self::BlankRow,
+        Self::FirstColumnSubheading,
+        Self::SecondColumnSubheading,
+        Self::ThirdColumnSubheading,
+        Self::FirstRowSubheading,
+        Self::SecondRowSubheading,
+        Self::ThirdRowSubheading,
+        Self::LastColumn,
+        Self::TotalRow,
+    ];
+
+    /// The element's name in the New PivotTable Style dialog.
+    pub fn pivot_label(self) -> &'static str {
+        match self {
+            Self::LastColumn => "Grand Total Column",
+            Self::TotalRow => "Grand Total Row",
+            _ => self.label(),
+        }
+    }
+
     /// The element's name in the New Table Style dialog; those only a
     /// PivotTable has are named as its dialog names them, from memory.
     pub fn label(self) -> &'static str {
