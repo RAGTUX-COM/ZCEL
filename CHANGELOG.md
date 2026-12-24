@@ -90,6 +90,13 @@ ordinary code changes meet the optimised build before a tag.
   set to right-to-left. The direction is each sheet's own, read from
   and written to the file (`rightToLeft`); a new sheet runs from left
   to right.
+- 3-D charts are drawn with their depth: columns, bars, lines, pies,
+  areas and surfaces, turned, tipped and seen in perspective as their
+  file says, with walls, floor, cylinders, cones and pyramids, and slices
+  pulled out. They were drawn flat before. Insert > Charts, Insert Chart
+  and Change Chart Type offer them, and Edit Chart has a 3-D Rotation
+  section: X and Y Rotation, Perspective, Right Angle Axes, Autoscale,
+  the depth, the height, the gap depth and the shape of the columns.
 - Insert > Recommended Charts offers charts drawn from the selection, in
   the order Excel recommends them; every kind is on the All Charts page
   beside it.

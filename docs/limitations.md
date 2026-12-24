@@ -1057,7 +1057,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     between and beyond their sizes the order may differ from Excel's. It
     leaves out maps and the PivotCharts Excel makes of a list whose names
     repeat, and Change Chart Type has no such page. All Charts has the
-    types zcel draws, their subtypes without the 3-D ones and pies of
+    types zcel draws, their subtypes without 3-D bubbles and pies of
     pies, and one preview, where Excel shows the data charted by rows and
     by columns; there is no Recent or Templates.
     The menus of Insert > Charts name the subtypes and do not picture
@@ -1265,9 +1265,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   label or trendline label, a legend or a plot moved by hand in Excel is
   drawn where it would be by itself. A bubble chart's value axis can
   start or step otherwise than Excel's. Error bars on percent-stacked
-  plots are not drawn. 3-D depth is not
-  drawn: a 3-D surface is drawn as its contour, seen from above.
+  plots are not drawn. 3-D bubbles are drawn flat.
   Text uses the window font.
+- **Charts in three dimensions** (columns, bars, lines, pies, areas and
+  surfaces) are drawn close to Excel's but not to the pixel: the corners
+  of the walls are up to two and a half pixels off in charts without
+  axes, and other edges can be a few pixels off. What shines on cones, pyramids and surfaces, bevels and a material set by
+  hand are not drawn, nor is a wall's thickness; a series with a shape of
+  column of its own is drawn in its plot's. A category axis run backwards
+  has its labels on the side they would have otherwise. X and Y
+  Rotation, Perspective, Right Angle Axes, Autoscale, the depth, the
+  height, the gap in depth and the shape of the columns are set in Edit
+  Chart, not by dragging the chart or in a Format pane; the colours of
+  the walls, how far slices of a pie are pulled out and the axis of the
+  series are kept from a file and cannot be set. These kinds have no
+  Chart Styles gallery and no Quick Layouts in zcel, and a data table is
+  neither drawn nor added; a new one is in the style Excel makes it in.
+  A chart in three dimensions cannot be combined with another kind, as in
+  Excel.
 - **Waterfalls, funnels, histograms, Paretos, box and whisker charts,
   treemaps and sunbursts** are drawn and made, and their title, legend,
   labels, ranges and colours edited. Their own options (which points are
