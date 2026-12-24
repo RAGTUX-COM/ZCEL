@@ -282,12 +282,14 @@ impl Workbook {
         let patch = format.map_or_else(StylePatch::default, |f| f.patch);
         self.table_styles.held = self.dialog_keys.held();
         self.table_styles.formatting = true;
-        self.open_format_for_rule(&patch, window, cx);
+        self.open_format_for_element(&patch, window, cx);
     }
 
-    /// Format Cells has closed over the dialog: with `made`, the chosen
-    /// element takes the format. The lines between its cells, which
-    /// Format Cells does not make here, stay as they were.
+    /// Format Cells has closed over the dialog: with `made`, what was
+    /// changed there, the chosen element's format changes so. OK with
+    /// nothing changed leaves the format the very one it was, and a save
+    /// goes on writing what the file said of it. The lines between its
+    /// cells, which Format Cells does not make here, stay as they were.
     pub(super) fn table_element_format_done(
         &mut self,
         made: Option<StylePatch>,
@@ -298,11 +300,12 @@ impl Workbook {
         let Some(d) = &mut self.table_styles.dialog else {
             return;
         };
-        if let Some(patch) = made {
+        if let Some(changes) = made.filter(|changes| !changes.is_empty()) {
             let was = d.style.element(d.element).map(|(_, f)| f);
+            let was = was.unwrap_or_default();
             let format = TableFormat {
-                patch,
-                ..was.unwrap_or_default()
+                patch: was.patch.changed_by(&changes),
+                ..was
             };
             d.style.set_element(d.element, settled(format));
         }
@@ -562,6 +565,80 @@ mod tests {
             wb.update(cx, |s| s.undo());
             assert!(wb.state.book.table_looks().custom.is_empty());
             assert_eq!(wb.state.book.default_table_style(), DEFAULT_TABLE_STYLE);
+        });
+    }
+
+    /// An element as a file gives it: a fill whose pattern and second
+    /// colour the file's own text holds, a font that says it is not
+    /// bold, a line on an edge and one between the rows.
+    fn from_a_file() -> TableFormat {
+        TableFormat {
+            patch: StylePatch {
+                bold: Some(false),
+                italic: Some(true),
+                top: Some(Some(zcel_core::Border::thin())),
+                ..fill(0x445566)
+            },
+            horizontal: Some(zcel_core::Border::thin()),
+            vertical: None,
+        }
+    }
+
+    #[gpui::test]
+    fn format_cells_closed_with_ok_and_nothing_changed_leaves_the_element(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // What the file said of the fill, which the model holds as a
+        // colour: a pattern of two colours, or a gradient.
+        let text = r#"<dxf><fill><patternFill patternType="darkGrid"/></fill></dxf>"#;
+        for format in [from_a_file(), TableFormat::default()] {
+            wb.update_in(vcx, |wb, window, cx| {
+                let d = wb.table_styles.dialog.as_mut().unwrap();
+                d.style.elements.clear();
+                d.style.set_element(d.element, Some(format));
+                d.style.kept.formats = vec![(d.element, format, text.into())];
+                wb.format_table_element(window, cx);
+            });
+            vcx.run_until_parked();
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+            wb.update_in(vcx, |wb, _, _| {
+                assert!(!wb.table_styles.is_formatting());
+                assert!(wb.format_cells.dialog.is_none());
+                let d = wb.table_styles.dialog.as_ref().unwrap();
+                // The format is the very one it was, so a save still
+                // writes the file's text of it (`kept_format`).
+                assert_eq!(d.style.element(d.element).map(|(_, f)| f), Some(format));
+                assert_eq!(d.style.kept_format(d.element), Some(text));
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_change_in_format_cells_keeps_what_was_not_changed(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update_in(vcx, |wb, window, cx| {
+            let d = wb.table_styles.dialog.as_mut().unwrap();
+            d.style.set_element(d.element, Some(from_a_file()));
+            wb.format_table_element(window, cx);
+            wb.format_cells
+                .dialog
+                .as_mut()
+                .unwrap()
+                .style_mut()
+                .strikethrough = true;
+        });
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, _, _| {
+            let d = wb.table_styles.dialog.as_ref().unwrap();
+            let (_, made) = d.style.element(d.element).unwrap();
+            let was = from_a_file();
+            assert_eq!(made.patch.strikethrough, Some(true));
+            assert_eq!(made.patch.italic, Some(true));
+            assert_eq!(made.patch.fill, was.patch.fill);
+            assert_eq!(made.patch.top, was.patch.top);
+            assert_eq!(made.horizontal, was.horizontal);
         });
     }
 

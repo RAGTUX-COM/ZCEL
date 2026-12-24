@@ -321,6 +321,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Format on an element of a table style, closed with OK, no longer
+  loses the lines on the element's edges, and with nothing changed
+  leaves the element as the file had it, so a pattern or gradient fill
+  that zcel keeps for the file is still saved. Format in New Formatting
+  Rule and Edit Formatting Rule keeps a format's borders the same way.
+
 - A colour or a font that only equals the theme's is no longer taken
   for the theme's. A cell filled by value in a colour the theme also
   has, or set by hand to the font the theme uses, keeps it when another

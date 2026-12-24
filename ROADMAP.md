@@ -6897,6 +6897,23 @@ Themes galleries apply what Excel's do.
   the lines between an element's cells; the ribbon's strip of styles
   shows the built-in ones and has no menu, which the gallery under it
   (Table Design > Table Styles, with a cell of a table selected) has.
+  Fixed 2026-12-24: Format Cells opened on an element and closed with OK
+  handed back the format as its pages told it from an empty one, which
+  was never the format it was given: a fill by colour came back with a
+  pattern and a second colour named, a font that said it was not bold
+  lost that, and every line on the element's edges was lost, changed or
+  not. So an element looked at and not changed stopped being "the one
+  read from the file" and its pattern or gradient was saved as a plain
+  fill. Format Cells now hands a table style what was changed and
+  nothing else (`open_format_for_element`, `StylePatch::changed_by`),
+  and OK with no change leaves the element and the file's text of it
+  (`format_cells_closed_with_ok_and_nothing_changed_leaves_the_element`,
+  `a_change_in_format_cells_keeps_what_was_not_changed`). The rule
+  dialog of conditional formats lost a format's lines the same way and
+  keeps them now
+  (`format_cells_closed_with_ok_keeps_the_lines_of_a_rules_format`).
+  Still not done: the dialog has not been compared with Excel's in the
+  running app.
 
 ### 0.4-K. Less often met
 
