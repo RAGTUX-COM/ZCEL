@@ -441,10 +441,10 @@ impl GridState {
                     .map(|(at, _)| (to, at, CellInput::Typed(String::new())));
                 edits.extend(gone.collect::<Vec<_>>());
                 let come = self.book.inputs_in(from, *area);
-                edits.extend(
-                    come.into_iter()
-                        .map(|(at, text)| (to, at, CellInput::Typed(text.into_owned()))),
-                );
+                edits.extend(come.into_iter().map(|(at, text)| {
+                    let shown = self.book.get(from, at);
+                    (to, at, self.book.copied_input(text.into_owned(), shown))
+                }));
             }
         }
         if edits.is_empty() && layers.is_none() {

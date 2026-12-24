@@ -934,6 +934,9 @@ ordinary code changes meet the optimised build before a tag.
 - The Check Performance pane no longer holds the window up after each
   change to a large workbook: it reads the workbook in the background and
   shows its last list until the next is ready.
+- Under manual calculation, a formula that is pasted, filled, dragged or
+  moved shows what its source showed until the next calculation, as in
+  Excel. zcel worked it out at once.
 
 ## [0.2.0] - 2026-12-15
 

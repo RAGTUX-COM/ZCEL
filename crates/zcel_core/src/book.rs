@@ -2,7 +2,7 @@
 //! including formulas that read other sheets.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -366,6 +366,13 @@ pub enum CellInput {
     Number {
         value: f64,
         format: Option<NumberFormat>,
+    },
+    /// A formula (with its `=`) copied, moved or put back along with the
+    /// value it shows. Under manual calculation it goes on showing that
+    /// until it is calculated, and otherwise is as if typed.
+    Shown {
+        formula: String,
+        value: CellValue,
     },
 }
 
@@ -952,7 +959,7 @@ impl Book {
                 name.to_owned()
             }
             None => {
-                let taken: std::collections::HashSet<String> =
+                let taken: HashSet<String> =
                     self.sheets.iter().map(|s| s.name.to_lowercase()).collect();
                 (self.sheets.len() + 1..)
                     .find(|n| !taken.contains(&format!("sheet{n}")))
@@ -1609,6 +1616,8 @@ impl Book {
     ) -> Vec<(SheetId, CellRef, CellInput)> {
         let mut previous = Vec::with_capacity(edits.len());
         let mut changed = Vec::with_capacity(edits.len());
+        let manual = !self.settings.automatic;
+        let mut waiting = HashSet::new();
         for (sheet, at, input) in edits {
             if !self.contains_sheet(*sheet) {
                 continue;
@@ -1620,16 +1629,50 @@ impl Book {
             let old = self
                 .cell(addr)
                 .map_or_else(|| CellInput::Typed(String::new()), Cell::to_input);
-            previous.push((*sheet, *at, old));
+            previous.push((*sheet, *at, self.as_shown(addr, old)));
             self.write_cell_input(addr, input);
+            // The last input for a cell is the one that counts.
+            if manual {
+                match input {
+                    CellInput::Shown { .. } => waiting.insert(addr),
+                    _ => waiting.remove(&addr),
+                };
+            }
             changed.push(addr);
         }
         // Header cells name their table's columns.
         changed.extend(self.follow_table_headers(&changed));
+        self.calc.shown = waiting;
         self.recalculate_written(&changed);
+        self.calc.shown.clear();
         // Undo must restore in reverse so repeated cells end at their oldest value.
         previous.reverse();
         previous
+    }
+
+    /// What copying a formula puts in a cell: `input`, the formula with
+    /// its references moved, and under manual calculation `shown`, the
+    /// value its source shows, which the copy shows until it is calculated.
+    pub fn copied_input(&self, input: String, shown: Option<&CellValue>) -> CellInput {
+        match shown {
+            Some(value) if !self.settings.automatic && input.starts_with('=') => CellInput::Shown {
+                formula: input,
+                value: value.clone(),
+            },
+            _ => CellInput::Typed(input),
+        }
+    }
+
+    /// `input`, which puts back the cell at `addr`, with the value the cell
+    /// shows. An array that spills is computed again instead, for the rest
+    /// of its values.
+    fn as_shown(&self, addr: Addr, input: CellInput) -> CellInput {
+        match input {
+            CellInput::Typed(text) if self.calc.spills.active_area(addr).is_none() => {
+                self.copied_input(text, self.cell(addr).map(Cell::value))
+            }
+            other => other,
+        }
     }
 
     /// The block from `A1` to the last row and column that is occupied or
@@ -1755,6 +1798,12 @@ impl Book {
     /// Writes `input` to a cell, without recalculating.
     fn write_cell_input(&mut self, addr: Addr, input: &CellInput) {
         match input {
+            CellInput::Shown { formula, value } => {
+                self.write_input(addr, formula);
+                if !self.settings.automatic {
+                    self.set_result(addr, value.clone());
+                }
+            }
             CellInput::Typed(input) => self.write_input(addr, input),
             CellInput::Kept(kept) => {
                 let input = format!("={}", kept.formula);
@@ -1982,7 +2031,7 @@ impl Book {
     /// each once, in the order of the sheets.
     pub fn used_format_codes(&self) -> Vec<String> {
         let mut codes = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for sheet in self.sheet_ids() {
             let Some(grid) = self.grid(sheet) else {
                 continue;

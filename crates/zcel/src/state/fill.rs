@@ -544,10 +544,10 @@ impl GridState {
 
         // Clear what is there first, as pasting does, so empty source
         // cells empty their targets.
-        let mut edits: Vec<(SheetId, CellRef, String)> = book
+        let mut edits: Vec<(SheetId, CellRef, zcel_core::CellInput)> = book
             .inputs_in(sheet, fill.dest)
             .into_iter()
-            .map(|(at, _)| (sheet, at, String::new()))
+            .map(|(at, _)| (sheet, at, String::new().into()))
             .collect();
         // Copies of cells holding rich text, which keep their runs, and of
         // kept formulas, which stay kept.
@@ -602,7 +602,8 @@ impl GridState {
                             Some(src) => {
                                 let rows = i64::from(to.row) - i64::from(from.row);
                                 let cols = i64::from(to.col) - i64::from(from.col);
-                                format!("={}", shift_references(src, rows, cols))
+                                let input = format!("={}", shift_references(src, rows, cols));
+                                book.copied_input(input, book.get(sheet, from))
                             }
                             None => {
                                 if let Some(runs) = book.rich_text(sheet, from) {
@@ -612,20 +613,23 @@ impl GridState {
                                         zcel_core::CellInput::Rich(runs.clone()),
                                     ));
                                 }
-                                input.into_owned()
+                                input.into_owned().into()
                             }
                         })
                     }
-                    Filled::Text(text) => Some(text),
-                    Filled::Number(n) => Some(match (&format, book.format_at(sheet, from)) {
-                        // A format implied by typing: type the new number the same way.
-                        (None, Some(implied)) => typed_as(implied, n, book.date_system())
-                            .unwrap_or_else(|| {
-                                format = Some(implied.clone());
-                                number_input(n)
-                            }),
-                        _ => number_input(n),
-                    }),
+                    Filled::Text(text) => Some(text.into()),
+                    Filled::Number(n) => {
+                        let input = match (&format, book.format_at(sheet, from)) {
+                            // A format implied by typing: type the new number the same way.
+                            (None, Some(implied)) => typed_as(implied, n, book.date_system())
+                                .unwrap_or_else(|| {
+                                    format = Some(implied.clone());
+                                    number_input(n)
+                                }),
+                            _ => number_input(n),
+                        };
+                        Some(input.into())
+                    }
                 };
                 if let Some(input) = input {
                     edits.push((sheet, to, input));
@@ -712,7 +716,7 @@ impl GridState {
                 self.book.copy_conditional_rules(sheet, source, sheet, dest);
             }
         }
-        let mut inverse = self.book.apply(&edits);
+        let mut inverse = self.book.apply_inputs(&edits);
         if !rich.is_empty() {
             let mut first = self.book.apply_inputs(&rich);
             first.append(&mut inverse);
