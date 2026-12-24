@@ -2664,11 +2664,19 @@ pub(crate) fn with_calc_settings(
 // ---- Sheet views -------------------------------------------------------
 
 /// The generated package with each first sheet view's active cell where
-/// the book has it. The writer puts it at the selection's first cell; a
-/// selection made upwards or leftwards has it elsewhere.
-pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Result<Vec<u8>, Error> {
-    let moved = |v: &Option<SheetView>| v.is_some_and(|v| v.active != v.selection.start);
-    if !views.iter().any(moved) {
+/// the book has it, and every area of a selection of several. The writer
+/// puts the active cell at the selection's first cell and knows one
+/// area; a selection made upwards or leftwards has the cell elsewhere.
+pub(crate) fn with_views(
+    generated: &[u8],
+    views: &[Option<SheetView>],
+    areas: &[&[CellRange]],
+) -> Result<Vec<u8>, Error> {
+    let moved =
+        |v: &SheetView, areas: &[CellRange]| v.active != v.selection.start || areas.len() > 1;
+    let several = |i: usize| areas.get(i).copied().unwrap_or_default();
+    let changed = |(i, v): (usize, &Option<SheetView>)| v.is_some_and(|v| moved(&v, several(i)));
+    if !views.iter().enumerate().any(changed) {
         return Ok(generated.to_vec());
     }
     let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
@@ -2676,8 +2684,13 @@ pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Resul
     let rels =
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
-    for (sheet, view) in sheet_entries(&workbook, &rels).iter().zip(views) {
-        let Some(view) = view.filter(|v| v.active != v.selection.start) else {
+    for (i, (sheet, view)) in sheet_entries(&workbook, &rels)
+        .iter()
+        .zip(views)
+        .enumerate()
+    {
+        let areas = several(i);
+        let Some(view) = view.filter(|v| moved(v, areas)) else {
             continue;
         };
         let doc = parse_part(&mut zip, &sheet.part)?;
@@ -2692,14 +2705,25 @@ pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Resul
             continue;
         };
         let (sqref, active) = (view.selection.to_string(), view.active.to_string());
+        let corners = sqref_area(&view.selection);
         let kids: String = children(&first.xml)
             .into_iter()
             .map(|c| match split_element(&c.xml) {
                 Some((mut t, _))
                     if local(&c.name) == "selection"
-                        && t.get("sqref").as_deref() == Some(&sqref) =>
+                        && t.get("sqref").is_some_and(|s| s == sqref || s == corners) =>
                 {
                     t.set("activeCell", active.clone());
+                    // As Excel writes several areas: all of them, and
+                    // which one the active cell is in.
+                    if areas.len() > 1 {
+                        let at = areas.iter().position(|a| *a == view.selection);
+                        if let Some(at) = at.filter(|at| *at > 0) {
+                            t.set("activeCellId", at.to_string());
+                        }
+                        let all: Vec<String> = areas.iter().map(sqref_area).collect();
+                        t.set("sqref", all.join(" "));
+                    }
                     t.to_xml("")
                 }
                 _ => c.xml,
@@ -2717,6 +2741,15 @@ pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Resul
         replaced.insert(sheet.part.clone(), xml.into_bytes());
     }
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// An area as `sqref` lists it: one cell by itself, else its corners.
+fn sqref_area(area: &CellRange) -> String {
+    if area.is_single() {
+        area.start.to_string()
+    } else {
+        format!("{}:{}", area.start, area.end)
+    }
 }
 
 // ---- Hyperlinks --------------------------------------------------------

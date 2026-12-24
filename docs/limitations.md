@@ -366,19 +366,34 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
-- **Several areas selected.** Insert Chart draws one area and says so
-  for several, where Excel draws a series from each. AutoSum, notes,
-  error checking's menu, the sparkline commands, Clear Outline and Auto
-  Outline work on the area with the active cell alone. A copy of
-  several areas is pasted once at the selection's first cell, not
-  repeated over a larger selection. Undo puts back the cells of every
-  area but leaves only the last area selected. While a formula is
-  typed, Ctrl+click points at a cell as a plain click does and does not
-  add a comma and a second reference. Go To and the Name Box select
-  one area: a name or reference of several (`A1,C3`) is not gone to.
-  F8 (Extend Selection) is not there. A selection of several areas is
-  not written to the file: a saved sheet reopens with the last area
-  selected.
+- **Several areas selected.** Insert Chart charts areas that close up
+  into one block of rows and columns (`A1:A5,C1:C5`), as Excel does, and
+  refuses the rest: areas that make no block, which Excel charts in
+  ways of its own, and a block whose series would read cells that are
+  apart (`A1:A3,C1:C3,A5,C5`), where Excel writes a reference of several
+  areas into each series. Notes, error checking's menu, the sparkline
+  commands, Clear Outline and Auto Outline work on the area with the
+  active cell alone. While a formula is typed, Ctrl+click points at a
+  cell as a plain click does and does not add a comma and a second
+  reference. Go To and the Name Box select one area: a name or reference
+  of several (`A1,C3`) is not gone to. F8's Extend Selection stays on
+  until F8 or Escape; whether Excel ends it at other moments was not
+  checked. The line round each area is Excel's grey, but Excel also
+  leaves a white line inside it on every side, and draws the active
+  cell's green line a pixel inside the cell.
+- **Indent, Comma Style and Accounting.** Increase Indent and Decrease
+  Indent give every cell selected the active cell's indent and one step
+  more or fewer; Excel steps each cell from its own. Comma Style and
+  Accounting Number Format set the number format alone, where Excel
+  gives the cell its `Comma` or `Currency` style; Accounting's list
+  offers the dollar and not Excel's other currencies.
+- **Fill > Justify.** A line may break a word earlier or later than
+  Excel's when it comes within a few pixels of the selection's width:
+  zcel measures the text with its own shaping, in the font of the first
+  text alone, and leaves three pixels of the width free where Excel's
+  margin is known only to lie between two and four. Excel keeps a line
+  to 255 characters; zcel does not. Rich text comes out plain. Fill >
+  Across Worksheets is not there: it needs several sheets selected.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is
