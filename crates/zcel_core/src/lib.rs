@@ -151,6 +151,6 @@ pub use style::{
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,
     ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, ThemeFont, Underline, VAlign,
 };
-pub use theme::{Theme, ThemeColors, ThemeFonts};
+pub use theme::{EffectLooks, Theme, ThemeColors, ThemeEffects, ThemeFonts};
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};

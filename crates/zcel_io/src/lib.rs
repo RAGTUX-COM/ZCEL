@@ -393,6 +393,16 @@ pub fn copied_drawing(
     package::drawings::copies::copied(book, sheet, drawing, package)
 }
 
+/// Excel's built-in themes whole, and the files themes are kept in.
+pub mod themes {
+    pub use crate::package::themes::{
+        read_colors, read_fonts, read_theme, write_colors, write_fonts, write_theme,
+    };
+    pub use crate::theme::{
+        EFFECT_LABELS, effect_sets, effects_picture, font_set, own_fonts, preset,
+    };
+}
+
 /// Making shapes and changing them, whatever the file says of them.
 pub mod shapes {
     pub use crate::package::drawings::edits::*;
@@ -468,7 +478,7 @@ fn save_over(
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = package::timelines::apply(package, book)?;
-            let package = theme::with_theme(package, book.theme())?;
+            let package = package::themes::apply(package, book.theme())?;
             let package = package::properties::apply(
                 package,
                 book,
@@ -1220,8 +1230,8 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
     {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
-        if let Some(theme) = &theme {
-            book.set_theme(theme::read(theme));
+        if let Some(theme) = package::themes::read(&archive, package::THEME) {
+            book.set_theme(theme);
         }
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
         if let Some(theme) = theme.as_deref().and_then(package::shapes::theme) {

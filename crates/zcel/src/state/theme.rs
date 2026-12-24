@@ -73,6 +73,7 @@ impl GridState {
             name: name.to_owned(),
             major: major.to_owned(),
             minor: minor.to_owned(),
+            scheme: None,
         };
         self.apply_theme(Theme {
             fonts,
