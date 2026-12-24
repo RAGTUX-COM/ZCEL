@@ -286,10 +286,13 @@ impl Book {
             pivot.source.sheet = name.map(|s| s.name.clone());
             pivot.refreshed = true;
         }
+        let name = pivot.name.clone();
         pivot.sheet = sheet;
         pivot.range = shifted_range(pivot.range, rows, cols).unwrap_or(pivot.range);
         pivot.moved = true;
         self.recalculate(&[]);
+        self.relink_pivot_charts((from, &name), (sheet, &name));
+        self.sync_pivot_charts(index);
         Ok(undo)
     }
 

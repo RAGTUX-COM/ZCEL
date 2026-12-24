@@ -68,6 +68,7 @@ mod drawings;
 mod duplicates;
 mod excess;
 mod extend;
+mod external;
 mod filter;
 mod forecast_sheet;
 mod goal_seek;
@@ -84,6 +85,7 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_charts;
 mod pivot_details;
 mod pivot_filters;
 mod pivot_formats;
@@ -92,6 +94,7 @@ mod pivot_hand;
 mod pivot_items;
 mod pivot_manage;
 mod pivot_place;
+mod pivot_recommend;
 mod pivot_shared;
 mod pivot_styles;
 mod pivots;
@@ -107,6 +110,8 @@ mod spatial;
 mod special_cells;
 mod spill;
 mod split_lines;
+mod timeline_look;
+mod timelines;
 mod validation;
 mod value_reads;
 mod views;
@@ -144,6 +149,10 @@ pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
 pub use evaluate::{FormulaSteps, StepPlace};
 pub use excess::{Excess, ExcessCells, SheetLooks};
+pub use external::{
+    ExternalBook, ExternalBookName, ExternalSheet, ExternalTarget, LinkEdits, LinkUpdate, LinkUse,
+    Links,
+};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
@@ -172,6 +181,7 @@ pub use pivot_formats::{
 pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_manage::PivotPart;
+pub use pivot_recommend::RecommendedPivot;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
@@ -208,11 +218,19 @@ pub use table_styles::{
     TableStyleDef, TableStyleKept, builtin_pivot_styles, builtin_table_styles, table_cell_look,
     under_table_look,
 };
-pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
+pub use tables::{Table, TableColumn, TableError, TableStyleInfo};
 pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
 pub use theme::ThemeSnapshot;
+pub use timeline_look::{
+    TIMELINE_STYLES, TimelineBar, TimelineBlock, TimelineLayout, TimelineLook, TimelineSpot,
+    timeline_layout, timeline_look, timeline_marks,
+};
+pub use timelines::{
+    DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
+    TimelineShown, TimelineTies, timeline_days_label,
+};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::{SheetView, SheetViewMode};
 
@@ -776,7 +794,7 @@ pub struct Book {
     /// Tables, in the order they were added (see `tables.rs`).
     tables: Vec<tables::Table>,
     /// Other workbooks' cells, as the file cached them.
-    externals: Vec<tables::ExternalBook>,
+    links: Arc<Links>,
     /// The theme and table styles tables are drawn with, and the styles
     /// resolved from them (see `table_styles.rs`).
     table_looks: derived::Derived<table_styles::TableLooks, table_styles::ResolvedStyles>,
@@ -792,6 +810,8 @@ pub struct Book {
     pivots: Vec<PivotTable>,
     /// What the book's slicers filter (see `slicers.rs`).
     slicer_caches: Vec<slicers::SlicerCache>,
+    /// What its timelines filter (see `timelines.rs`).
+    timeline_caches: Vec<timelines::TimelineCache>,
     /// Who threaded comments are by (see `notes.rs`).
     persons: Vec<notes::Person>,
     /// Every sheet's notes as the file had them (see `notes.rs`).
@@ -842,7 +862,7 @@ impl Book {
             next_id: 1,
             date_system: DateSystem::From1900,
             tables: Vec::new(),
-            externals: Vec::new(),
+            links: Arc::default(),
             table_looks: derived::Derived::default(),
             workbook_protection: None,
             dependents: deps::Readers::default(),
@@ -859,6 +879,7 @@ impl Book {
             next_drawing: 0,
             pivots: Vec::new(),
             slicer_caches: Vec::new(),
+            timeline_caches: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
@@ -916,9 +937,13 @@ impl Book {
 
     /// Finds a sheet by name, ignoring case.
     pub fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        let folded = name.to_lowercase();
         self.sheets
             .iter()
-            .find(|s| s.name.to_lowercase() == name.to_lowercase())
+            .find(|s| {
+                s.name.eq_ignore_ascii_case(name)
+                    || !(s.name.is_ascii() && name.is_ascii()) && s.name.to_lowercase() == folded
+            })
             .map(|s| s.id)
     }
 
@@ -942,10 +967,14 @@ impl Book {
                 self.validate_name(name, None)?;
                 name.to_owned()
             }
-            None => (self.sheets.len() + 1..)
-                .map(|n| format!("Sheet{n}"))
-                .find(|n| self.sheet_by_name(n).is_none())
-                .expect("some number is free"),
+            None => {
+                let taken: std::collections::HashSet<String> =
+                    self.sheets.iter().map(|s| s.name.to_lowercase()).collect();
+                (self.sheets.len() + 1..)
+                    .find(|n| !taken.contains(&format!("sheet{n}")))
+                    .map(|n| format!("Sheet{n}"))
+                    .expect("some number is free")
+            }
         };
         let id = SheetId(self.next_id);
         self.next_id += 1;
@@ -1140,7 +1169,10 @@ impl Book {
                 .into_iter()
                 .map(|(addr, kept)| (addr, CellInput::Kept(kept))),
         );
-        let charts = self.delete_sheet_in_charts(&old);
+        // Charts of its pivot tables keep what they draw.
+        let mut charts = self.unlink_pivot_charts(&|p| p.sheet == sheet);
+        let changed = self.delete_sheet_in_charts(&old);
+        charts.splice(0..0, changed);
 
         for addr in &reader_addrs {
             let input = self
@@ -1241,6 +1273,7 @@ impl Book {
         data.visibility = SheetVisibility::Visible;
         // Excel's copy of a sheet is not watched.
         data.grid.watches.clear();
+        drawings::leave_pivots(&mut data.grid, sheet);
         drawings::retarget(&mut data.grid, &base, &data.name);
         sparklines::retarget(&mut data.grid, &base, &data.name);
         let cells: Vec<(CellRef, Cell)> =
@@ -1262,6 +1295,7 @@ impl Book {
             touched.push(addr);
         }
         self.recalculate(&touched);
+        self.renumber_pivot_charts(id);
         Ok(id)
     }
 
@@ -2399,6 +2433,7 @@ impl Book {
             self.edit_lines_in_names(sheet, edit);
             self.edit_lines_in_validations(sheet, edit);
             headers.extend(self.edit_lines_in_tables(sheet, edit));
+            self.unlink_pivot_charts(&|p| p.sheet == sheet && edit.map_range(p.range).is_none());
             self.edit_lines_in_charts(sheet, edit);
             self.edit_lines_in_sparklines(sheet, edit);
             self.edit_lines_in_pivots(sheet, edit);
@@ -2500,9 +2535,17 @@ impl Book {
             .collect();
         self.leave_runs_where(sheet, |at| back.contains(&at));
         let mut rejoin = Vec::new();
+        // With calculation off, a formula comes back with the result it
+        // showed: what it reads may not be computed yet.
+        let mut results = Vec::new();
         for (addr, cell) in before {
             if let Content::Copy(c) = &cell.content {
                 rejoin.push((addr, c.tree.clone(), c.offset));
+            }
+            if !self.settings.automatic
+                && let Some(f) = cell.formula()
+            {
+                results.push((addr, f.value().clone()));
             }
             self.put_cell(addr, cell, false);
             touched.push(addr);
@@ -2515,6 +2558,14 @@ impl Book {
             touched.extend(self.relink_structured());
         }
         self.recalculate(&touched);
+        // One may have waited to be calculated when it went.
+        self.calc.wait_for(results.iter().map(|(addr, _)| *addr));
+        for (addr, value) in results {
+            // A spill's results are its anchor's to fill.
+            if self.calc.spills.active_area(addr).is_none() {
+                self.set_result(addr, value);
+            }
+        }
         (sheet, edits)
     }
 
@@ -3039,8 +3090,12 @@ impl CellSource for Book {
         self.settings.automatic
     }
 
-    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
-        self.external_cell(book, sheet, at)
+    fn external_sheet(&self, book: &str, sheet: &str) -> Option<&ExternalSheet> {
+        Book::external_sheet(self, book, sheet)
+    }
+
+    fn external_name(&self, book: &str, name: &str) -> Option<ExternalTarget> {
+        Book::external_name(self, book, name)
     }
 
     fn table_range(
@@ -3283,6 +3338,73 @@ mod tests {
         assert_eq!(show(&book, "A2"), "50.0%", "stored beats typed");
         book.set_format(S, CellRange::single(at("A1")), NumberFormat::general());
         assert_eq!(show(&book, "A1"), "1234.5", "applied beats stored");
+    }
+
+    /// Excel leaves every value as it was, on deleting and on undoing it.
+    #[test]
+    fn undoing_deleted_lines_with_calculation_off_brings_the_results_back() {
+        // The order the cells come back in is not the order they read
+        // each other in, so a long chain across two sheets.
+        let mut book = Book::new();
+        let second = book.add_sheet(None, None).unwrap();
+        book.set_input(S, at("A1"), "3").unwrap();
+        book.set_input(S, at("D1"), "=A1+4").unwrap();
+        for row in 2..=30 {
+            let input = format!("=D{}+1", row - 1);
+            book.set_input(S, at(&format!("D{row}")), &input).unwrap();
+            let input = format!("=Sheet1!D{row}*2");
+            book.set_input(second, at(&format!("A{row}")), &input)
+                .unwrap();
+        }
+        let mut settings = book.calc_settings();
+        settings.automatic = false;
+        book.set_calc_settings(settings);
+        // A result that waits is shown as it stands.
+        book.set_input(S, at("A1"), "100").unwrap();
+        let shown = |book: &Book| -> Vec<Option<CellValue>> {
+            (1..=30)
+                .flat_map(|row| {
+                    [
+                        book.get(S, at(&format!("D{row}"))).cloned(),
+                        book.get(second, at(&format!("A{row}"))).cloned(),
+                    ]
+                })
+                .collect()
+        };
+        let before = shown(&book);
+        assert_eq!(before[0], Some(CellValue::Number(7.)));
+        let undo = book.edit_lines(S, LineEdit::delete(Axis::Cols, 3, 1));
+        book.undo_lines(undo.unwrap());
+        assert_eq!(shown(&book), before);
+        book.calculate_now();
+        assert_eq!(
+            book.get(second, at("A30")),
+            Some(&CellValue::Number((104. + 29.) * 2.))
+        );
+    }
+
+    /// A formula that waits to be calculated waits where it moved to.
+    #[test]
+    fn a_formula_moved_with_calculation_off_still_waits() {
+        for delete in [true, false] {
+            let mut book = book(&[("A1", "3"), ("E1", "=A1*3")]);
+            let mut settings = book.calc_settings();
+            settings.automatic = false;
+            book.set_calc_settings(settings);
+            book.set_input(S, at("A1"), "100").unwrap();
+            let (edit, moved) = if delete {
+                (LineEdit::delete(Axis::Cols, 2, 1), "D1")
+            } else {
+                (LineEdit::insert(Axis::Cols, 2, 1), "F1")
+            };
+            let undo = book.edit_lines(S, edit).unwrap();
+            let mut there = book.clone();
+            there.calculate_now();
+            assert_eq!(show(&there, moved), "300", "delete: {delete}");
+            book.undo_lines(undo);
+            book.calculate_now();
+            assert_eq!(show(&book, "E1"), "300", "delete: {delete}, undone");
+        }
     }
 
     #[test]

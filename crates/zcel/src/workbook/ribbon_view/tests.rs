@@ -178,7 +178,7 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
 
     // A command zcel lacks is there, disabled, and says why.
     vcx.simulate_keystrokes("f10 n");
-    let lacking = find(Role::Button, "Recommended PivotTables");
+    let lacking = find(Role::Button, "SmartArt");
     assert!(lacking.disabled);
     assert_eq!(lacking.description.as_deref(), Some(MISSING));
 }
@@ -777,9 +777,9 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
             badges.map(|(k, _, on)| (k, on)).find(|(k, _)| *k == keys)
         })
     };
-    assert_eq!(badge("SP", vcx), Some(("SP", false)));
+    assert_eq!(badge("M1", vcx), Some(("M1", false)));
     // The keys of a disabled command do nothing.
-    vcx.simulate_keystrokes("s p");
+    vcx.simulate_keystrokes("m 1");
     assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
     vcx.simulate_keystrokes("escape h");
     assert_eq!(all(Role::TabPanel)[0].label, "Home");
@@ -1154,12 +1154,14 @@ fn draw_everything(cx: &mut TestAppContext) {
         wb.ribbon.forced = vec![
             C::Table,
             C::PivotTable,
+            C::PivotChart,
             C::Chart,
             C::Picture,
             C::Shape,
             C::Sparkline,
             C::HeaderFooter,
             C::Slicer,
+            C::Timeline,
         ];
         cx.notify();
     });
@@ -1529,6 +1531,7 @@ fn every_command_of_every_tab_runs_without_a_panic(cx: &mut TestAppContext) {
         wb.ribbon.forced = vec![
             C::Table,
             C::PivotTable,
+            C::PivotChart,
             C::Chart,
             C::Picture,
             C::Shape,

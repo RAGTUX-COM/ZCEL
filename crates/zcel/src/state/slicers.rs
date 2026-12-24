@@ -236,9 +236,15 @@ impl GridState {
 
     /// A measure of slicer `id`: columns, or inches.
     pub fn slicer_measure(&self, id: DrawingId, what: SlicerMeasure) -> Option<f32> {
-        let slicer = self.slicer_of(id)?;
         let (w, h) = self.slicer_size(id)?;
         let inch = |pixels: f32| pixels / PIXELS_PER_INCH;
+        // A timeline has these two.
+        match what {
+            SlicerMeasure::Height => return Some(inch(h)),
+            SlicerMeasure::Width => return Some(inch(w)),
+            _ => {}
+        }
+        let slicer = self.slicer_of(id)?;
         Some(match what {
             SlicerMeasure::Columns => slicer.columns as f32,
             SlicerMeasure::ButtonHeight => slicer.button_height as f32 / EMU_PER_INCH,
@@ -246,8 +252,7 @@ impl GridState {
                 let count = self.slicer_buttons(&slicer.cache).len();
                 inch(slicer_layout(slicer, count, (w, h), 0).button_width)
             }
-            SlicerMeasure::Height => inch(h),
-            SlicerMeasure::Width => inch(w),
+            SlicerMeasure::Height | SlicerMeasure::Width => return None,
         })
     }
 
@@ -371,10 +376,10 @@ impl GridState {
         })
     }
 
-    /// Changes slicers with `change`, which says which PivotTables to work
+    /// Changes slicers or timelines with `change`, which says which PivotTables to work
     /// out again, as one undoable step; `caches` are those chosen in. What
     /// cannot be worked out is refused, all left as it was.
-    fn slicer_step(
+    pub(super) fn slicer_step(
         &mut self,
         caches: &[String],
         change: impl FnOnce(&mut zcel_core::Book) -> Result<Vec<usize>, String>,
@@ -451,8 +456,11 @@ impl GridState {
             let p = self.book.active_protection(table.sheet)?;
             return (!p.auto_filter).then_some(protection::FILTER);
         }
-        let pivots = self.book.slicer_pivots(cache).into_iter();
-        let sheets = pivots.map(|i| self.book.pivot_tables()[i].sheet);
+        let mut pivots = self.book.slicer_pivots(cache);
+        pivots.extend(self.book.timeline_pivots(cache));
+        let sheets = pivots
+            .into_iter()
+            .map(|i| self.book.pivot_tables()[i].sheet);
         sheets
             .filter_map(|s| self.book.active_protection(s))
             .any(|p| !p.pivot_tables)
@@ -582,7 +590,7 @@ impl GridState {
         if self.is_grouped() || self.on_chart_sheet() {
             return Err(NOTHING);
         }
-        if let Some(index) = self.active_pivot() {
+        if let Some(index) = self.pivot_in_hand() {
             let fields = self.book.pivot_tables()[index].fields.iter();
             let fields = fields.filter(|f| f.formula.is_none());
             return Ok(fields.map(|f| f.name.clone()).collect());
@@ -603,18 +611,13 @@ impl GridState {
         if !self.may_drag_drawing() {
             return Ok(());
         }
-        let pivot = self.active_pivot();
+        let pivot = self.pivot_in_hand();
         let table = self.active_table().map(|t| t.name.clone());
-        if let Some(index) = pivot {
-            let sheet = self.book.pivot_tables()[index].sheet;
-            let kept = self.book.active_protection(sheet);
-            if kept.is_some_and(|p| !p.pivot_tables) {
-                self.refuse(protection::PIVOTS);
-                return Ok(());
-            }
+        if pivot.is_some_and(|index| !self.pivots_open(&[index])) {
+            return Ok(());
         }
         let anchors: Vec<Anchor> = (0..fields.len())
-            .map(|n| self.new_slicer_anchor(n, pivot.is_some()))
+            .map(|n| self.new_slicer_anchor(n, pivot.is_some(), SLICER_SIZE))
             .collect();
         let sheet = self.sheet;
         let mut last = None;
@@ -639,13 +642,14 @@ impl GridState {
         Ok(())
     }
 
-    /// Where the `n`th slicer made at once goes. A table's stays where it
+    /// Where the `n`th slicer or timeline made at once goes, `size` large
+    /// in EMU. A table's stays where it
     /// is when cells are moved or hidden, which its own filter does; a
     /// PivotTable's moves with them.
-    fn new_slicer_anchor(&self, n: usize, of_pivot: bool) -> Anchor {
+    pub(super) fn new_slicer_anchor(&self, n: usize, of_pivot: bool, emu: (i64, i64)) -> Anchor {
         let zoom = self.zoom();
         let size = |emu: i64| emu as f32 / zcel_core::EMU_PER_PIXEL as f32 * zoom;
-        let (w, h) = (size(SLICER_SIZE.0), size(SLICER_SIZE.1));
+        let (w, h) = (size(emu.0), size(emu.1));
         let middle = |start: f32, view: f32, frozen: f32, len: f32| {
             let room = view - frozen - len;
             start + (room / 2.).max(0.) + n as f32 * CASCADE * zoom
@@ -777,15 +781,22 @@ impl GridState {
         Ok(())
     }
 
-    /// The PivotTables slicer `id` can be connected to, and which it is.
-    /// Empty for a table's slicer, which has its table alone.
+    /// The PivotTables slicer or timeline `id` can be connected to, and
+    /// which it is. Empty for a table's slicer, which has its table alone.
     pub fn slicer_connections(&self, id: DrawingId) -> Vec<SlicerConnection> {
-        let Some(cache) = self.slicer_of(id).map(|s| s.cache.as_str()) else {
+        let (on, offered) = if let Some(slicer) = self.slicer_of(id) {
+            let cache = &slicer.cache;
+            let offered = self.book.slicer_connections(cache);
+            (self.book.slicer_pivots(cache), offered)
+        } else if let Some(timeline) = self.book.timeline(self.sheet, id) {
+            let cache = &timeline.cache;
+            let offered = self.book.timeline_connections(cache);
+            (self.book.timeline_pivots(cache), offered)
+        } else {
             return Vec::new();
         };
-        let on = self.book.slicer_pivots(cache);
-        let offered = self.book.slicer_connections(cache).into_iter();
         offered
+            .into_iter()
             .map(|index| {
                 let pivot = &self.book.pivot_tables()[index];
                 SlicerConnection {
@@ -798,39 +809,43 @@ impl GridState {
             .collect()
     }
 
-    /// Connects slicer `id` to the PivotTables `to` alone, as one undoable
-    /// step.
+    /// Connects slicer or timeline `id` to the PivotTables `to` alone, as
+    /// one undoable step.
     pub fn connect_slicer(&mut self, id: DrawingId, to: &[usize]) -> Result<(), String> {
-        let Some(cache) = self.slicer_of(id).map(|s| s.cache.clone()) else {
+        let slicer = self.slicer_of(id).map(|s| s.cache.clone());
+        let is_slicer = slicer.is_some();
+        let timeline = || Some(self.book.timeline(self.sheet, id)?.cache.clone());
+        let Some(cache) = slicer.or_else(timeline) else {
             return Ok(());
         };
-        let is = self.book.slicer_pivots(&cache);
+        let is = match is_slicer {
+            true => self.book.slicer_pivots(&cache),
+            false => self.book.timeline_pivots(&cache),
+        };
         let add: Vec<usize> = to.iter().copied().filter(|i| !is.contains(i)).collect();
         let drop: Vec<usize> = is.into_iter().filter(|i| !to.contains(i)).collect();
-        for &index in add.iter().chain(&drop) {
-            let sheet = self.book.pivot_tables()[index].sheet;
-            let kept = self.book.active_protection(sheet);
-            if kept.is_some_and(|p| !p.pivot_tables) {
-                self.refuse(protection::PIVOTS);
-                return Ok(());
-            }
+        let both: Vec<usize> = add.iter().chain(&drop).copied().collect();
+        if !self.pivots_open(&both) {
+            return Ok(());
         }
         self.slicer_step(&[], |book| {
-            for &index in &add {
-                book.connect_slicer(&cache, index, true);
+            for &index in &both {
+                let on = add.contains(&index);
+                match is_slicer {
+                    true => book.connect_slicer(&cache, index, on),
+                    false => book.connect_timeline(&cache, index, on),
+                }
             }
-            for &index in &drop {
-                book.connect_slicer(&cache, index, false);
-            }
-            Ok(add.iter().chain(&drop).copied().collect())
+            Ok(both)
         })
     }
 
-    /// Before a step is recorded: slicers whose table or column it took
+    /// Before a step is recorded: slicers and timelines whose table or column it took
     /// away go with it, in the same step.
     pub(super) fn settle_slicers(&mut self, change: &mut Change) {
         // Lines inserted or deleted settle them themselves.
-        if self.book.slicer_caches().is_empty() || change.lines.is_some() {
+        let none = self.book.slicer_caches().is_empty() && self.book.timeline_caches().is_empty();
+        if none || change.lines.is_some() {
             return;
         }
         let before = DrawingStep::capture(self);
@@ -1009,7 +1024,7 @@ mod tests {
         let (home, slicer) = (s.sheet(), s.selected_slicer().unwrap().1);
         s.add_sheet();
         let away = s.sheet();
-        let anchor = s.new_slicer_anchor(0, false);
+        let anchor = s.new_slicer_anchor(0, false, SLICER_SIZE);
         let cache = slicer.cache.clone();
         let kind = DrawingKind::Slicer(Arc::new(Slicer::new("Region 1", &cache, "Region")));
         let other = s.book.add_drawing(away, anchor, kind, None).unwrap();

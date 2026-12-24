@@ -46,7 +46,7 @@ impl Resources {
     }
 
     /// The number of `picture` with its colours put through `tints`.
-    fn tinted(&mut self, picture: &Arc<Picture>, tints: &Arc<[Tint]>) -> usize {
+    fn tinted(&mut self, picture: &Arc<Picture>, tints: &Arc<[Tint]>, fonts: &FontBook) -> usize {
         if tints.is_empty() {
             return self.picture(picture);
         }
@@ -56,8 +56,8 @@ impl Resources {
             .find(|((p, t), _)| Arc::ptr_eq(p, picture) && t == tints)
             .map(|(_, made)| made.clone());
         let made = made.unwrap_or_else(|| {
-            let made =
-                crate::raster::tinted(picture, tints).map_or_else(|| picture.clone(), Arc::new);
+            let made = crate::raster::tinted(picture, tints, fonts)
+                .map_or_else(|| picture.clone(), Arc::new);
             self.tinted
                 .push(((picture.clone(), tints.clone()), made.clone()));
             made
@@ -153,7 +153,7 @@ pub(super) fn draw(
                 } else if let Some(line) =
                     crate::raster::outline(path, *width, dash, *cap, *join, 4.)
                 {
-                    let line = segments(&line);
+                    let line = crate::raster::segments(&line);
                     trace(out, &line);
                     out.push_str("W n ");
                     painted(out, path_box(&line), paint, k, fonts, resources);
@@ -223,36 +223,6 @@ fn around(corners: &[Point; 4]) -> [Segment; 5] {
     ]
 }
 
-/// A path of tiny-skia's as ours.
-fn segments(path: &tiny_skia::Path) -> Vec<Segment> {
-    use tiny_skia::PathSegment;
-    let at = |p: tiny_skia::Point| (f64::from(p.x), f64::from(p.y));
-    let mut now = (0., 0.);
-    path.segments()
-        .map(|segment| match segment {
-            PathSegment::MoveTo(p) => {
-                now = at(p);
-                Segment::Move(now)
-            }
-            PathSegment::LineTo(p) => {
-                now = at(p);
-                Segment::Line(now)
-            }
-            PathSegment::QuadTo(c, p) => {
-                let (from, c, to) = (now, at(c), at(p));
-                let toward = |p: Point| (p.0 + (c.0 - p.0) * 2. / 3., p.1 + (c.1 - p.1) * 2. / 3.);
-                now = to;
-                Segment::Cubic(toward(from), toward(to), to)
-            }
-            PathSegment::CubicTo(a, b, p) => {
-                now = at(p);
-                Segment::Cubic(at(a), at(b), now)
-            }
-            PathSegment::Close => Segment::Close,
-        })
-        .collect()
-}
-
 /// Left, top, right and bottom of a path.
 fn path_box(path: &[Segment]) -> [f64; 4] {
     bounds(&[Mark::Fill {
@@ -279,6 +249,7 @@ fn painted(
         alpha,
         tints,
     } = paint
+        && !picture.format.is_metafile()
     {
         let Some(from_image) = to_image.inverse() else {
             return;
@@ -288,7 +259,7 @@ fn painted(
             .then(Affine::translate(0., 1.))
             .then(from_image);
         resources.alpha(out, *alpha);
-        let index = resources.tinted(picture, tints);
+        let index = resources.tinted(picture, tints, fonts);
         let _ = write!(out, "{} cm /Im{index} Do ", matrix(&place));
         return;
     }
@@ -298,9 +269,13 @@ fn painted(
         paint: paint.clone(),
     };
     // A pattern's dots are a pixel each at every scale, as in Excel; the
-    // rest is drawn at 200 to the inch.
+    // rest is drawn at 200 to the inch, and metafiles, which have words and
+    // thin lines, at 300.
     let per_pixel = match paint {
         Paint::Pattern { .. } => f64::from(scale) / 0.75,
+        Paint::Picture { picture, .. } if picture.format.is_metafile() => {
+            (f64::from(scale) * 300. / 72.).max(1.)
+        }
         _ => (f64::from(scale) * 200. / 72.).max(1.),
     };
     if let Some(raster) = crate::raster::draw(&[cover], per_pixel, None, fonts) {

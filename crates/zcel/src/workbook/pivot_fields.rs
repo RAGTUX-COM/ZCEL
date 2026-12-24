@@ -338,6 +338,24 @@ impl Workbook {
         cx.notify();
     }
 
+    /// What the pane `pane` of the dock is called now.
+    pub(super) fn pane_title(&self, pane: PaneId) -> &'static str {
+        match pane {
+            PaneId::PivotFields if self.state.chart_pivot().is_some() => "PivotChart Fields",
+            pane => pane.title(),
+        }
+    }
+
+    /// What the pane heads `area` with: a PivotChart's by what they are in
+    /// the chart.
+    fn area_name(&self, area: FieldArea) -> &'static str {
+        match area {
+            FieldArea::Columns if self.state.chart_pivot().is_some() => "Legend (Series)",
+            FieldArea::Rows if self.state.chart_pivot().is_some() => "Axis (Categories)",
+            area => area.name(),
+        }
+    }
+
     /// Whether the pane is the one the dock shows.
     pub(super) fn fields_pane_shown(&self) -> bool {
         self.task_panes.dock.shown() == Some(PaneId::PivotFields)
@@ -349,7 +367,7 @@ impl Workbook {
         if self.is_modal() {
             return;
         }
-        if self.state.active_pivot().is_none() {
+        if self.state.pivot_in_hand().is_none() {
             self.notice = Some(Notice::error(
                 "Select a cell in a PivotTable to see its fields",
             ));
@@ -367,7 +385,7 @@ impl Workbook {
     /// closed or is behind another pane. The grid keeps the keyboard.
     pub(super) fn show_field_list(&mut self, cx: &mut Context<Self>) {
         self.pivots.pane.closed = false;
-        if self.state.active_pivot().is_some() {
+        if self.state.pivot_in_hand().is_some() {
             self.task_panes.dock.open(PaneId::PivotFields);
             self.pivots.pane.wanted = true;
         }
@@ -383,7 +401,7 @@ impl Workbook {
     /// drawn: it opens when the active cell comes into a pivot table and
     /// closes when it leaves, unless the pane was closed by hand.
     pub(super) fn sync_fields_pane(&mut self) {
-        let wanted = !self.pivots.pane.closed && self.state.active_pivot().is_some();
+        let wanted = !self.pivots.pane.closed && self.state.pivot_in_hand().is_some();
         let was = std::mem::replace(&mut self.pivots.pane.wanted, wanted);
         let dock = &mut self.task_panes.dock;
         if wanted && !was {
@@ -398,7 +416,7 @@ impl Workbook {
     /// own, or the one held back for Update. A layout held back for a
     /// table that has since changed otherwise is dropped.
     fn fields_layout(&mut self) -> Option<(usize, PivotTable)> {
-        let index = self.state.active_pivot()?;
+        let index = self.state.pivot_in_hand()?;
         let table = self.state.book.pivot_tables().get(index)?;
         let pane = &mut self.pivots.pane;
         if pane
@@ -525,7 +543,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(index) = self.state.active_pivot() else {
+        let Some(index) = self.state.pivot_in_hand() else {
             return;
         };
         let pivot = &self.state.book.pivot_tables()[index];
@@ -864,7 +882,7 @@ impl Workbook {
         let el = Access::new(Role::Button, name.clone())
             .popup(HasPopup::Menu)
             .expanded(open)
-            .description(area.name())
+            .description(self.area_name(area))
             .current(focused)
             .apply(div().id(id));
         let el = on_expand(dialog::focusable(el, &stop, cx), open, cx, press);
@@ -904,7 +922,7 @@ impl Workbook {
             .map(|(at, chip)| self.field_chip(layout, area, at, chip, cx))
             .collect();
         let area_at = FieldArea::ALL.iter().position(|a| *a == area).unwrap_or(0);
-        let list = Access::new(Role::Group, area.name())
+        let list = Access::new(Role::Group, self.area_name(area))
             .apply(div().id(("pivot-area", area_at)))
             .flex_1()
             .min_h_0()
@@ -936,7 +954,7 @@ impl Workbook {
                     .gap(px(5.))
                     .pl(px(2.))
                     .child(icon(area_icon(area), tokens::ICON, colors::fg2()))
-                    .child(area.name()),
+                    .child(self.area_name(area)),
             )
             .child(list)
     }

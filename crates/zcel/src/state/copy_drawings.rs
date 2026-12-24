@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use zcel_core::{Anchor, Drawing, DrawingId, DrawingKind, Follows, Marker, SheetId};
+use zcel_core::{Anchor, Drawing, DrawingId, DrawingKind, Follows, Marker, SheetId, TimelineTies};
 
 use super::GridState;
 use super::drawings::{CHART_SIZE, DrawingStep, Rect};
@@ -12,6 +12,8 @@ use super::drawings::{CHART_SIZE, DrawingStep, Rect};
 /// How far a copy lands from what it is a copy of, across and down, in
 /// pixels at 100%: Excel's 12 points.
 const COPY_STEP: f32 = 16.;
+const TIMELINE_ELSEWHERE: &str = "zcel can't paste a timeline in another workbook: the PivotTables \
+     it filters are not there";
 
 /// A drawing copied or cut. It holds all of the drawing, so it pastes
 /// whatever becomes of the original, its book and its file.
@@ -26,11 +28,19 @@ pub struct CopiedDrawing {
     /// What it is in another book, which does not have the cells it
     /// reads.
     alone: DrawingKind,
+    /// For a timeline, what it was of.
+    ties: Option<TimelineTies>,
     /// Its width and height, in pixels at 100%.
     size: (f32, f32),
 }
 
 impl CopiedDrawing {
+    /// Whether it pastes in another book than its own as itself: a timeline
+    /// has nothing to filter there.
+    pub fn goes_anywhere(&self) -> bool {
+        self.ties.is_none()
+    }
+
     /// What it takes in memory, about, in bytes.
     pub fn weight(&self) -> usize {
         let picture = match &self.drawing.kind {
@@ -52,9 +62,12 @@ impl GridState {
             && self.selected_drawing().is_some_and(|d| match &d.kind {
                 // The part of a form control with what it is linked to is
                 // the sheet's, not the drawing's (docs/limitations.md).
-                // So is what a slicer filters.
-                DrawingKind::Control(_) | DrawingKind::Slicer(_) => false,
-                // A timeline is named by its own part.
+                // So is what a slicer filters, and the object behind the
+                // picture of an embedded one.
+                DrawingKind::Control(_) | DrawingKind::Slicer(_) | DrawingKind::Embedded(_) => {
+                    false
+                }
+                // One zcel cannot read is named by a part of its own.
                 DrawingKind::Other(_) => d
                     .source
                     .as_ref()
@@ -78,11 +91,28 @@ impl GridState {
         if self.on_chart_sheet() || size == (0., 0.) {
             size = CHART_SIZE;
         }
+        let (copy, ties) = match &drawing.kind {
+            DrawingKind::Timeline(timeline) => {
+                let mut copy = drawing.clone();
+                let mut timeline = timeline.clone();
+                // As far along as it is scrolled in this window.
+                std::sync::Arc::make_mut(&mut timeline).scroll =
+                    self.timeline_view(drawing.id)?.first;
+                let ties = self.book.timeline_ties(&timeline.cache)?;
+                copy.kind = DrawingKind::Timeline(timeline);
+                (copy, Some(ties))
+            }
+            _ => {
+                let copy = zcel_io::copied_drawing(&self.book, self.sheet, drawing, package)?;
+                (copy, None)
+            }
+        };
         let copied = CopiedDrawing {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             sheet: self.sheet,
             alone: self.book.drawing_alone(self.sheet, drawing),
-            drawing: zcel_io::copied_drawing(&self.book, self.sheet, drawing, package)?,
+            drawing: copy,
+            ties,
             size,
         };
         // The cells copied before are not on the clipboard any more.
@@ -119,6 +149,10 @@ impl GridState {
         if self.on_chart_sheet() || !self.commit() {
             return false;
         }
+        if copied.ties.is_some() && !here {
+            self.refuse(TIMELINE_ELSEWHERE);
+            return false;
+        }
         let mut drawing = copied.drawing.clone();
         if !here {
             // A chart's part would still name the cells of its own book.
@@ -152,6 +186,9 @@ impl GridState {
             anchor => anchor,
         };
         drawing.anchor = self.anchor_at(&like, rect);
+        if let Some(ties) = &copied.ties {
+            return self.paste_timeline(drawing, ties);
+        }
         let before = DrawingStep::capture(self);
         let id = self.book.paste_drawing(self.sheet, drawing);
         self.drawing = id;

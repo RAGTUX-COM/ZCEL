@@ -332,13 +332,11 @@ impl Object {
             && matches!(shape.line.fill, None | Some(Fill::None))
             && shape.style.is_none()
             && shape.effects.is_none();
-        // What only the window can draw it draws as it is.
+        // What only the window can draw it draws as it is; a metafile it
+        // has no way to draw.
         let format = fill.picture.format;
-        let only = matches!(
-            format,
-            PictureFormat::Svg | PictureFormat::Emf | PictureFormat::Wmf
-        );
-        (plain || only).then_some(&fill.picture)
+        let outright = !format.is_metafile() && (plain || format == PictureFormat::Svg);
+        outright.then_some(&fill.picture)
     }
 
     /// The marks that draw the object in a box `w` by `h` pixels, from the

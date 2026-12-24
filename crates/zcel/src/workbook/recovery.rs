@@ -3,7 +3,7 @@
 //! Copies left behind by a crash are opened at the next launch as
 //! unsaved changes to their files.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,6 +38,26 @@ pub(super) fn new_recovery_id() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as u64);
     nanos ^ NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The last order given for each recovery copy: to write it, by a number
+/// of its own, or `None` to have none. Copies are written away from the
+/// main thread, and one ordered before is not to end up over one ordered
+/// after, which may be the first under a password, nor to come back once
+/// the changes are saved.
+static ORDERS: Mutex<BTreeMap<u64, Option<u64>>> = Mutex::new(BTreeMap::new());
+
+/// Held while a copy is written, so that one is at a time.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn order(id: u64, number: Option<u64>) {
+    let mut orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
+    orders.insert(id, number);
+}
+
+fn ordered(id: u64) -> Option<u64> {
+    let orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
+    orders.get(&id).copied().flatten()
 }
 
 fn recovery_dir() -> Option<PathBuf> {
@@ -132,7 +152,7 @@ pub fn guard_against_crashes() {
             let stamp = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            let line = format!("{stamp} {info}\n");
+            let line = format!("{stamp} {}\n", without_text(&info.to_string()));
             let _ = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -143,6 +163,13 @@ pub fn guard_against_crashes() {
             write_at_risk(windows.values());
         }
     }));
+}
+
+/// What a panic says without the text it was about, which the standard
+/// library quotes when text is cut inside a character: it could be a
+/// cell's of an encrypted workbook, or a password.
+fn without_text(said: &str) -> &str {
+    said.split_once(" of `").map_or(said, |(before, _)| before)
 }
 
 /// What the sidecar of a recovery copy says: the file its changes belong
@@ -170,6 +197,14 @@ fn write_copy(
     {
         let _ = zcel_io::save_from(book, sheet, copy, &[], options);
     }
+}
+
+/// Whether no window has the unsaved changes `id` is of any more.
+fn given_up(id: u64) -> bool {
+    let kept = AT_RISK.lock().unwrap_or_else(|e| e.into_inner());
+    !kept
+        .as_ref()
+        .is_some_and(|windows| windows.contains_key(&id))
 }
 
 /// Writes `windows`' unsaved changes to their recovery copies, at once.
@@ -225,28 +260,62 @@ impl Workbook {
         let Some(dir) = copy.parent().map(Path::to_path_buf) else {
             return;
         };
+        self.keep_for_crash();
         self.state.store_views();
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
         let source = self.save_source();
-        let options = self.keys.save_options(false);
+        let options = self.keys.recovery_options();
         let revision = self.state.revision();
         self.autosaved_revision = revision;
+        let id = self.recovery_id;
+        let number = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        order(id, Some(number));
         cx.background_executor()
             .spawn(async move {
+                let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+                if ordered(id) != Some(number) {
+                    return;
+                }
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(meta_path(&copy), meta_of(source.as_ref()));
                 write_copy(&book, sheet, &copy, source.as_ref(), options);
+                // Saved or given up while it was written: nothing would
+                // remove it any more, and the next launch would open it.
+                if given_up(id) || ordered(id).is_none() {
+                    remove(&copy);
+                }
             })
             .detach();
     }
 
+    /// Writes the recovery copy again at once, if there is one, when the
+    /// workbook's password has changed: one written before the workbook
+    /// had a password can be read by anybody.
+    pub(super) fn rewrite_recovery(&mut self, cx: &mut Context<Self>) {
+        let Some(copy) = self.recovery_path().filter(|_| {
+            // One may be on its way.
+            ordered(self.recovery_id).is_some()
+        }) else {
+            return;
+        };
+        if autosave_every().1 {
+            self.autosave_now(cx);
+        }
+        if self.autosaved_revision != self.state.revision() {
+            order(self.recovery_id, None);
+            remove(&copy);
+        }
+    }
+
     /// Drops the recovery copy: the changes were saved or given up.
     pub(super) fn clear_recovery(&mut self) {
+        order(self.recovery_id, None);
         if let Some(copy) = self.recovery_path() {
             remove(&copy);
         }
-        self.autosaved_revision = self.state.revision();
+        // What was changed while the file was written is in no copy yet.
+        self.autosaved_revision = self.saved_revision;
         if let Ok(mut kept) = AT_RISK.lock()
             && let Some(windows) = kept.as_mut()
         {
@@ -284,7 +353,7 @@ impl Workbook {
                 sheet: self.state.sheet(),
                 source: self.save_source(),
                 copy,
-                options: self.keys.save_options(false),
+                options: self.keys.recovery_options(),
             },
         );
     }
@@ -305,8 +374,23 @@ impl Workbook {
         }
     }
 
-    /// Removes a recovery copy left by an earlier launch, once restored.
-    pub(super) fn remove_recovered(copy: &Path) {
+    /// Takes over a recovery copy left by an earlier launch, once
+    /// restored: it is this window's from now on and stays until the
+    /// changes are saved or given up, or a second crash before the first
+    /// new copy would lose them.
+    pub(super) fn keep_recovered(&mut self, copy: &Path) {
+        let id = copy.file_stem().and_then(|name| name.to_str());
+        let before = self.recovery_id;
+        if let Some(id) = id.and_then(|name| u64::from_str_radix(name, 16).ok()) {
+            self.recovery_id = id;
+            if self.recovery_path().as_deref() == Some(copy) {
+                self.autosaved_revision = self.state.revision();
+                return;
+            }
+        }
+        // Not a name zcel gives: the next copy is written afresh.
+        self.recovery_id = before;
+        self.autosaved_revision = u64::MAX;
         remove(copy);
     }
 }
@@ -314,6 +398,14 @@ impl Workbook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crash_is_noted_without_the_text_it_was_about() {
+        let said = "panicked at src/a.rs:1:2:\nbyte index 1 is not a char boundary; it is inside \
+                    'é' (bytes 0..2) of `é-zcel-test-1`";
+        assert!(without_text(said).ends_with("(bytes 0..2)"));
+        assert_eq!(without_text("panicked at 1:2"), "panicked at 1:2");
+    }
 
     #[test]
     fn a_crash_writes_the_changes_kept_to_the_recovery_copy() {
@@ -341,6 +433,102 @@ mod tests {
         );
         let meta = std::fs::read_to_string(meta_path(&copy)).unwrap();
         assert_eq!(PathBuf::from(meta), source);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A window with an unsaved change.
+    fn changed(cx: &mut gpui::TestAppContext) -> gpui::WindowHandle<Workbook> {
+        let window = cx.add_window(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        window
+            .update(cx, |wb, _, cx| {
+                wb.apply(cx, |s| {
+                    s.type_text("kept");
+                    s.commit();
+                });
+            })
+            .unwrap();
+        window
+    }
+
+    #[gpui::test]
+    fn a_copy_still_being_written_when_the_changes_go_goes_too(cx: &mut gpui::TestAppContext) {
+        let window = changed(cx);
+        let copy = window
+            .update(cx, |wb, _, cx| {
+                wb.autosave_now(cx);
+                wb.saved_revision = wb.state.revision();
+                wb.clear_recovery();
+                wb.recovery_path().unwrap()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(!copy.exists() && !meta_path(&copy).exists());
+    }
+
+    /// What is typed while a save is under way is in no copy, so the next
+    /// one is due.
+    #[gpui::test]
+    fn a_change_made_during_a_save_is_written_to_the_next_copy(cx: &mut gpui::TestAppContext) {
+        let window = changed(cx);
+        let copy = window
+            .update(cx, |wb, _, cx| {
+                wb.saved_revision = wb.state.revision() - 1;
+                wb.clear_recovery();
+                wb.autosave_now(cx);
+                wb.recovery_path().unwrap()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(copy.exists());
+        remove(&copy);
+    }
+
+    /// The copy is all there is of the changes until they are saved.
+    #[gpui::test]
+    fn a_recovered_copy_stays_until_its_changes_are_saved(cx: &mut gpui::TestAppContext) {
+        let window = changed(cx);
+        let copy = window
+            .update(cx, |wb, _, cx| {
+                wb.autosave_now(cx);
+                wb.recovery_path().unwrap()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.restoring = Some((None, copy.clone()));
+            wb.load_in_place(copy.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(copy.exists());
+        wb.update(vcx, |wb, _| {
+            assert!(wb.is_dirty());
+            assert_eq!(wb.recovery_path().as_ref(), Some(&copy));
+            wb.saved_revision = wb.state.revision();
+            wb.clear_recovery();
+        });
+        assert!(!copy.exists());
+    }
+
+    /// Custom XML data taken out before a crash is in the original still,
+    /// and saving the recovered workbook there must not keep it.
+    #[gpui::test]
+    fn a_recovered_copy_without_custom_xml_drops_the_originals(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("zcel-recover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (original, copy) = (dir.join("book.xlsx"), dir.join("copy.xlsx"));
+        let book = Book::new();
+        zcel_io::save(&book, book.first_visible_sheet(), &copy).unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.restoring = Some((Some(original.clone()), copy.clone()));
+            wb.load_in_place(copy.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.path.as_ref(), Some(&original));
+            assert!(wb.state.book.properties().drop_custom_xml);
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

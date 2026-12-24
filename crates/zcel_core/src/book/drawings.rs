@@ -139,7 +139,7 @@ pub enum PictureFormat {
     Tiff,
     Webp,
     Svg,
-    /// Windows metafiles, which zcel keeps but cannot draw.
+    /// Windows metafiles: drawings, which are drawn again at each size.
     Emf,
     Wmf,
 }
@@ -176,9 +176,18 @@ impl PictureFormat {
             Some(Self::Tiff)
         } else if starts(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
             Some(Self::Webp)
+        } else if starts(b"\x01\0\0\0") && bytes.get(40..44) == Some(b" EMF") {
+            Some(Self::Emf)
+        } else if starts(b"\xd7\xcd\xc6\x9a") {
+            Some(Self::Wmf)
         } else {
             None
         }
+    }
+
+    /// Whether it is a list of things to draw, for GDI, and no image.
+    pub const fn is_metafile(self) -> bool {
+        matches!(self, Self::Emf | Self::Wmf)
     }
 
     pub const fn extension(self) -> &'static str {
@@ -230,7 +239,8 @@ impl Picture {
     }
 
     /// Width and height in pixels, read from the image's header (PNG, GIF,
-    /// BMP and JPEG).
+    /// BMP and JPEG), or for a metafile, at 96 to the inch, from the size
+    /// it says it has.
     pub fn pixel_size(&self) -> Option<(u32, u32)> {
         let b = &self.bytes[..];
         let be16 = |at: usize| {
@@ -265,6 +275,23 @@ impl Picture {
                     at += 2 + be16(at + 2)? as usize;
                 }
             }
+            PictureFormat::Emf => {
+                // Its frame, in hundredths of a millimetre.
+                let side = |from: usize, to: usize| {
+                    let long = |at: usize| Some(f64::from(le32(at)?.cast_signed()));
+                    Some(((long(to)? - long(from)?) / 2540. * 96.).round() as u32)
+                };
+                (side(24, 32)?, side(28, 36)?)
+            }
+            PictureFormat::Wmf if b.starts_with(b"\xd7\xcd\xc6\x9a") => {
+                // Its box, in units it says how many make an inch.
+                let inch = f64::from(le16(14)?.max(1));
+                let side = |from: usize, to: usize| {
+                    let short = |at: usize| Some(f64::from(le16(at)? as u16 as i16));
+                    Some(((short(to)? - short(from)?).abs() / inch * 96.).round() as u32)
+                };
+                (side(6, 10)?, side(8, 12)?)
+            }
             _ => return None,
         };
         (size.0 > 0 && size.1 > 0).then_some(size)
@@ -279,6 +306,8 @@ pub enum DrawingKind {
     Chart(Arc<Chart>),
     /// Buttons that filter a table or PivotTables (see `slicers.rs`).
     Slicer(Arc<super::slicers::Slicer>),
+    /// A bar of dates that filters PivotTables (see `timelines.rs`).
+    Timeline(Arc<super::timelines::Timeline>),
     /// A shape, a text box, a connector or a group of them.
     Shape(Arc<Object>),
     /// A form control.
@@ -286,6 +315,9 @@ pub enum DrawingKind {
     /// A SmartArt diagram: the shapes the program that saved it drew, a
     /// group in EMU from the corner of the diagram's box.
     Diagram(Arc<Object>),
+    /// Another program's document or control in the sheet, with the
+    /// picture it left of itself, which is all that zcel shows of it.
+    Embedded(Arc<Picture>),
     /// Something zcel does not draw: the element's name in the file
     /// (`graphicFrame`, a `pic` without its image, `contentPart`...).
     Other(Box<str>),
@@ -325,7 +357,7 @@ impl DrawingKind {
     /// Whether it is drawn from marks (see [`Book::drawing_marks`]).
     pub fn has_marks(&self) -> bool {
         match self {
-            Self::Shape(_) | Self::Control(_) | Self::Diagram(_) => true,
+            Self::Shape(_) | Self::Control(_) | Self::Diagram(_) | Self::Embedded(_) => true,
             Self::Picture(object) => object.plain_picture().is_none(),
             _ => false,
         }
@@ -346,7 +378,12 @@ impl DrawingKind {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
             Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
-            Self::Picture(_) | Self::Slicer(_) | Self::Diagram(_) | Self::Other(_) => None,
+            Self::Picture(_)
+            | Self::Slicer(_)
+            | Self::Timeline(_)
+            | Self::Diagram(_)
+            | Self::Embedded(_)
+            | Self::Other(_) => None,
         }
     }
 
@@ -354,6 +391,7 @@ impl DrawingKind {
     fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
+            (Self::Embedded(a), Self::Embedded(b)) => Arc::ptr_eq(a, b),
             (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
             (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
             (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
@@ -498,6 +536,8 @@ pub struct DrawingSnapshot(
     Vec<(SheetId, Drawings)>,
     /// What the slicers among them filter.
     Vec<super::slicers::SlicerCache>,
+    /// And the timelines.
+    Vec<super::timelines::TimelineCache>,
 );
 
 impl DrawingSnapshot {
@@ -574,7 +614,9 @@ impl Book {
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Slicer(_) => "Slicer",
             DrawingKind::Diagram(_) => "Diagram",
+            DrawingKind::Timeline(_) => "Timeline",
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
+            DrawingKind::Embedded(_) => "Object",
             DrawingKind::Control(control) => control.kind.name(),
         };
         self.paste_drawing(
@@ -600,6 +642,8 @@ impl Book {
     /// Excel does both.
     pub fn paste_drawing(&mut self, sheet: SheetId, mut drawing: Drawing) -> Option<DrawingId> {
         let id = DrawingId(self.next_drawing + 1);
+        self.grid_mut(sheet)?;
+        self.number_pivot_chart(&mut drawing);
         let grid = self.grid_mut(sheet)?;
         let numbered = drawing
             .name
@@ -624,7 +668,7 @@ impl Book {
     pub fn drawing_alone(&self, sheet: SheetId, drawing: &Drawing) -> DrawingKind {
         match &drawing.kind {
             DrawingKind::Chart(chart) => {
-                let mut chart = Chart::clone(chart);
+                let mut chart = chart.without_pivot();
                 chart.write_values_in(&|source, text| {
                     let (items, format) = self.chart_source(sheet, source, false);
                     let whole = |(number, shown): (Option<f64>, String)| match number {
@@ -1069,6 +1113,7 @@ impl Book {
                 .map(|s| (s.id, s.grid.drawings.clone()))
                 .collect(),
             self.slicer_caches.clone(),
+            self.timeline_caches.clone(),
         )
     }
 
@@ -1082,6 +1127,7 @@ impl Book {
             }
         }
         self.slicer_caches = snapshot.1;
+        self.timeline_caches = snapshot.2;
         current
     }
 }
@@ -1093,6 +1139,19 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     }
 }
 
+/// Makes ordinary charts of the PivotCharts of a copied sheet whose
+/// tables were on it, `from`: the copy has the tables' cells alone.
+pub(super) fn leave_pivots(grid: &mut Grid, from: SheetId) {
+    for drawing in &mut grid.drawings.items {
+        if let DrawingKind::Chart(chart) = &drawing.kind
+            && let Some((on, _)) = chart.pivot.as_ref().and_then(|l| l.table.as_ref())
+            && *on == from
+        {
+            drawing.kind = DrawingKind::Chart(Arc::new(chart.without_pivot()));
+        }
+    }
+}
+
 /// Makes a copied sheet's drawings its own: its charts and the shapes
 /// linked to a cell read the copy where they read the sheet it was copied
 /// from, named `from`, and what they read elsewhere stays. Each keeps the
@@ -1100,6 +1159,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 /// drawing part.
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
     super::slicers::leave_behind(&mut grid.drawings.items);
+    super::timelines::leave_behind(&mut grid.drawings.items);
     for drawing in &mut grid.drawings.items {
         let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
         if let Some(kind) = drawing.kind.with_formulas(&rewrite) {

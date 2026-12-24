@@ -75,6 +75,9 @@ pub use super::picture_tools::{
     PictureTransparency, ResetPicture, border_menu, change_menu, crop_menu, effects_menu,
     reset_menu,
 };
+pub use super::pivot_charts::{
+    CollapseChartAxis, ExpandChartAxis, InsertPivotChart, ToggleAllFieldButtons, field_buttons_menu,
+};
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
     PivotValueSettings,
@@ -86,6 +89,7 @@ pub use super::pivot_manage::{
     ChangePivotSource, MovePivot, clear_items as pivot_clear_items,
     select_items as pivot_select_items,
 };
+pub use super::pivot_recommend::RecommendedPivotTables;
 pub use super::pivot_styles::{
     PivotStyles, TogglePivotBandedColumns, TogglePivotBandedRows, TogglePivotColumnHeaders,
     TogglePivotRowHeaders,
@@ -115,6 +119,7 @@ pub use super::sparkline_edit::{
     SetSparklineKind, SparklineStyles, ToggleSparklinePoint, UngroupSparklines,
 };
 pub use super::special_dialog::{GoToSpecial, SelectSpecial};
+pub use super::spelling::CheckSpelling;
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::statistics::WorkbookStatistics;
 pub use super::status::ZoomActual;
@@ -133,6 +138,10 @@ pub use super::tables::{
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
 pub use super::task_pane::ShowComments;
 pub use super::text_to_columns::TextToColumnsWizard;
+pub use super::timelines::{
+    InsertTimeline, TimelineStyles, ToggleTimelineHeader, ToggleTimelineLabel, ToggleTimelineLevel,
+    ToggleTimelineScrollbar,
+};
 pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
@@ -140,6 +149,7 @@ pub use super::validation::{
 pub use super::views::{ToggleFormulaBar, ToggleHeadings};
 pub use super::watch_window::WatchWindow;
 pub use super::windows::NewWindowOnBook;
+pub use super::workbook_links::WorkbookLinks;
 pub use super::zoom_dialog::{OpenZoom, ZoomToSelection};
 
 /// The items of the submenu called `name` among `items`.

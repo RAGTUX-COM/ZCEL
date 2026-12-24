@@ -5,16 +5,18 @@
 //! or picked by dragging over the grid, on any sheet, as Excel's range picker does),
 //! their colours, line widths and markers, the colours of single bars and
 //! slices, and the axes' titles (written, or read from a cell), bounds,
-//! units, formats and gridlines, the secondary value axis' too. Charts
+//! units, formats and gridlines, the secondary value axis' too, and how
+//! a chart in three dimensions is turned (Excel's 3-D Rotation). Charts
 //! are drawn, moved and resized as drawings (`drawings.rs`).
 
 use gpui::{
     Context, Div, FocusHandle, Menu, MenuItem, ScrollHandle, SharedString, Stateful, Window,
     actions, div, prelude::*, px, rgb,
 };
+use zcel_core::chart::solid::BarShape;
 use zcel_core::chart::{
     AxisField, AxisPart, Blanks, Chart, ChartChoice, ChartForm, ChartType, LegendPos, PlotKind,
-    Series, SeriesPart, Source, palette,
+    Series, SeriesPart, Source, ViewField, palette,
 };
 use zcel_core::{CellRange, DrawingId, SheetId, TextBuffer};
 
@@ -30,6 +32,8 @@ const DIALOG_W: f32 = 500.;
 const PICKER_W: f32 = 460.;
 const DIALOG_CONTEXT: &str = "ChartDialog";
 const LABEL_W: f32 = 76.;
+/// The labels of 3-D Rotation, which are longer.
+const VIEW_LABEL_W: f32 = 130.;
 /// The combo boxes, and a cell of the gallery of chart types.
 const COMBO_W: f32 = 160.;
 const TYPE_W: f32 = 86.;
@@ -95,6 +99,8 @@ enum Paint {
 enum Field {
     Title,
     Axis(AxisPart, AxisField),
+    /// A setting of 3-D Rotation.
+    View(ViewField),
     /// A series, by its index, which stays through a change of kind and
     /// series coming and going.
     Series(u32, SeriesPart),
@@ -134,6 +140,11 @@ pub(super) struct ChartDialog {
     blanks: Option<Blanks>,
     /// The palette picked (Change Colors), if one was.
     palette: Option<u32>,
+    /// Right Angle Axes and Autoscale ticked or not, and the shape of
+    /// the columns picked, of a chart in three dimensions.
+    right_angle: Option<bool>,
+    autoscale: Option<bool>,
+    bar_shape: Option<BarShape>,
     looks: Vec<(u32, Look)>,
     /// Points given a colour (or their automatic one), by series index
     /// and point.
@@ -223,6 +234,7 @@ impl ChartDialog {
                 .iter()
                 .map(|&(a, f)| (Field::Axis(a, f), chart.axis_input(a, f))),
         );
+        fields.extend(ViewField::ALL.map(|f| (Field::View(f), chart.view_input(f))));
         for s in chart.all_series() {
             fields.extend(series_fields(&chart, s.index));
         }
@@ -238,6 +250,9 @@ impl ChartDialog {
             kind_look: None,
             blanks: None,
             palette: None,
+            right_angle: None,
+            autoscale: None,
+            bar_shape: None,
             looks: Vec::new(),
             point_looks: Vec::new(),
             points: Vec::new(),
@@ -267,6 +282,15 @@ impl ChartDialog {
         chart.legend = self.legend;
         chart.value_axis.gridlines = self.gridlines;
         chart.blanks = self.blanks.unwrap_or(chart.blanks);
+        if let Some(on) = self.right_angle {
+            chart.set_right_angle_axes(on);
+        }
+        if let Some(on) = self.autoscale {
+            chart.set_autoscale(on);
+        }
+        if let Some(shape) = self.bar_shape {
+            chart.set_bar_shape(shape);
+        }
         for (index, look) in &self.looks {
             let Some(n) = position(&chart, *index) else {
                 continue;
@@ -334,6 +358,7 @@ impl ChartDialog {
                         || matches!(f, AxisField::Title | AxisField::Format)
                         || has_x_values(&self.chart))
             }
+            Field::View(f) => self.chart.takes_view_field(f),
             Field::Series(_, SeriesPart::Sizes) => {
                 self.chart.chart_type() == Some(ChartType::Bubble)
             }
@@ -385,6 +410,39 @@ impl ChartDialog {
 
     fn toggle_gridlines(&mut self) {
         self.gridlines = !self.gridlines;
+        self.rebuild();
+    }
+
+    fn toggle_right_angle(&mut self) {
+        let on = self.chart.view.is_some_and(|v| v.right_angle);
+        self.right_angle = Some(!on);
+        self.rebuild();
+    }
+
+    fn toggle_autoscale(&mut self) {
+        let on = self.chart.view.is_some_and(|v| v.height.is_none());
+        self.autoscale = Some(!on);
+        self.rebuild();
+    }
+
+    fn set_bar_shape(&mut self, shape: BarShape) {
+        self.bar_shape = Some(shape);
+        self.rebuild();
+    }
+
+    /// Excel's Default Rotation: the fields and the tick as a new chart of
+    /// the kind has them.
+    fn reset_rotation(&mut self) {
+        self.store();
+        let mut fresh = self.chart.clone();
+        fresh.reset_rotation();
+        self.right_angle = fresh.view.map(|v| v.right_angle);
+        for f in [ViewField::X, ViewField::Y, ViewField::Perspective] {
+            if let Some(at) = self.field_index(Field::View(f)) {
+                self.fields[at].1 = fresh.view_input(f);
+            }
+        }
+        self.buffer = TextBuffer::new(self.fields[self.current].1.clone());
         self.rebuild();
     }
 
@@ -582,6 +640,7 @@ impl ChartDialog {
                 format!("Series {n} {what}")
             }
             Field::Title => "Title".to_owned(),
+            Field::View(f) => f.name().to_owned(),
             Field::Axis(axis, f) => {
                 let axis = match axis {
                     AxisPart::Category => "Category axis",
@@ -626,6 +685,13 @@ impl ChartDialog {
                     chart
                         .set_axis_input(axis, f, text)
                         .map_err(|e| format!("{name}: {e}"))?;
+                }
+                Field::View(f) => {
+                    if self.shows(*field) && self.chart.view_input(f) != *text {
+                        chart
+                            .set_view_input(f, text)
+                            .map_err(|e| format!("{}: {e}", f.name()))?;
+                    }
                 }
                 Field::Series(index, part) => {
                     if !self.shows(*field) {
@@ -796,7 +862,12 @@ impl Workbook {
         let Some(d) = self.charts.dialog.as_mut() else {
             return;
         };
-        match d.result(&self.state.book, sheet) {
+        let result = d.result(&self.state.book, sheet);
+        let refused = |chart| match self.state.chart_kind_refusal(&chart) {
+            Some(why) => Err(why.to_owned()),
+            None => Ok(chart),
+        };
+        match result.and_then(refused) {
             Ok(chart) => {
                 let id = d.id;
                 self.apply(cx, |s| {
@@ -1277,6 +1348,69 @@ impl Workbook {
         )
     }
 
+    /// The settings of Excel's 3-D Rotation, and the depth and shape of
+    /// its Format Data Series, for a chart in three dimensions.
+    fn chart_view(&self, d: &ChartDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let label = |text: &'static str| div().w(px(VIEW_LABEL_W)).flex_none().child(text);
+        let mut rows = div().flex().flex_col();
+        let field = |this: &Self, f: ViewField, cx: &mut Context<Self>| {
+            let at = d
+                .field_index(Field::View(f))
+                .filter(|_| d.chart.takes_view_field(f))?;
+            let row = div().mt_1().flex().items_center().gap_2();
+            Some(
+                row.child(label(f.name()))
+                    .child(this.chart_field(at, window, cx)),
+            )
+        };
+        for f in [ViewField::X, ViewField::Y, ViewField::Perspective] {
+            rows = rows.children(field(self, f, cx));
+        }
+        let view = d.chart.view.unwrap_or_default();
+        rows = rows.child(
+            div()
+                .mt_1()
+                .flex()
+                .items_center()
+                .gap_4()
+                .child(dialog::checkbox(
+                    "Right Angle Axes",
+                    view.right_angle,
+                    cx,
+                    |this, _, cx| this.chart_dialog_mut(cx, ChartDialog::toggle_right_angle),
+                ))
+                .child(dialog::checkbox(
+                    "Autoscale",
+                    view.height.is_none(),
+                    cx,
+                    |this, _, cx| this.chart_dialog_mut(cx, ChartDialog::toggle_autoscale),
+                ))
+                .child(dialog::button("Default Rotation", cx, |this, _, cx| {
+                    this.chart_dialog_mut(cx, ChartDialog::reset_rotation);
+                })),
+        );
+        for f in [ViewField::Depth, ViewField::Height, ViewField::GapDepth] {
+            rows = rows.children(field(self, f, cx));
+        }
+        if d.chart.has_bar_shape() {
+            let names = BarShape::ALL.map(|s| SharedString::from(s.name()));
+            let at = BarShape::ALL.iter().position(|s| *s == view.shape);
+            let row = div().mt_1().flex().items_center().gap_2();
+            rows = rows.child(row.child(label("Column Shape")).child(widgets::combo(
+                "Column Shape",
+                &names,
+                at,
+                &[],
+                COMBO_W,
+                cx,
+                |this, at, _, cx| {
+                    this.chart_dialog_mut(cx, |d| d.set_bar_shape(BarShape::ALL[at]));
+                },
+            )));
+        }
+        rows
+    }
+
     /// The dialog stepped aside while a range is picked: a line naming
     /// the field, the field itself and its buttons, with no backdrop, so
     /// the grid takes the mouse.
@@ -1511,6 +1645,11 @@ impl Workbook {
                 body = body
                     .child(dialog::section("Axes"))
                     .child(self.chart_axes(d, window, cx));
+            }
+            if d.chart.view.is_some() {
+                body = body
+                    .child(dialog::section("3-D Rotation"))
+                    .child(self.chart_view(d, window, cx));
             }
             body
         });
@@ -2085,5 +2224,98 @@ mod tests {
         // Untouched, a title read from a cell stays as it was.
         let mut again = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), edited.clone());
         assert_eq!(again.result(&book, sheet).unwrap(), edited);
+    }
+
+    #[test]
+    fn a_chart_with_depth_is_turned_in_the_dialog() {
+        let book = book();
+        let sheet = book.first_sheet();
+        let mut flat = chart(&book);
+        let d = ChartDialog::new(DrawingId(1), sheet, flat.clone());
+        assert!(!d.shows(Field::View(ViewField::X)));
+
+        flat.set_form(ChartForm::Clustered3dColumn);
+        let mut d = ChartDialog::new(DrawingId(1), sheet, flat.clone());
+        assert_eq!(d.result(&book, sheet).unwrap(), flat);
+        assert!(!d.shows(Field::View(ViewField::Perspective)));
+        d.toggle_right_angle();
+        d.toggle_autoscale();
+        d.set_bar_shape(BarShape::Cylinder);
+        type_in(&mut d, Field::View(ViewField::X), "130");
+        type_in(&mut d, Field::View(ViewField::Perspective), "40");
+        type_in(&mut d, Field::View(ViewField::Height), "60");
+        let view = d.result(&book, sheet).unwrap().view.unwrap();
+        assert_eq!((view.turn, view.tip, view.perspective), (130., 15., 80.));
+        assert_eq!((view.right_angle, view.height), (false, Some(60.)));
+        assert_eq!(view.shape, BarShape::Cylinder);
+
+        type_in(&mut d, Field::View(ViewField::X), "400");
+        assert_eq!(
+            d.result(&book, sheet).unwrap_err(),
+            "X Rotation: Type a number from 0 to 360"
+        );
+        // Back to how Excel turns a new one, its shape and height kept.
+        d.reset_rotation();
+        let view = d.result(&book, sheet).unwrap().view.unwrap();
+        assert_eq!((view.turn, view.right_angle), (20., true));
+        assert_eq!(view.height, Some(60.));
+    }
+
+    #[gpui::test]
+    fn turning_a_chart_is_one_step_and_its_controls_say_what_they_are(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::accesskit::Role;
+
+        use crate::workbook::a11y_shell::seen;
+
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.insert_chart(ChartForm::Clustered3dColumn).unwrap()
+            });
+        });
+        let view = |vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let sheet = wb.state.book.first_sheet();
+                let drawings = wb.state.book.drawings(sheet);
+                match &drawings.last().unwrap().kind {
+                    zcel_core::DrawingKind::Chart(chart) => chart.view,
+                    _ => panic!("not a chart"),
+                }
+            })
+        };
+        let before = view(vcx).unwrap();
+        vcx.dispatch_action(EditChart);
+        vcx.run_until_parked();
+        let of = |role: Role, name: &str| {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        of(Role::TextInput, "X Rotation");
+        of(Role::TextInput, "Depth (% of base)");
+        of(Role::CheckBox, "Right Angle Axes");
+        of(Role::CheckBox, "Autoscale");
+        of(Role::Button, "Default Rotation");
+        of(Role::ComboBox, "Column Shape");
+        wb.update(vcx, |wb, cx| {
+            wb.chart_dialog_mut(cx, |d| {
+                type_in(d, Field::View(ViewField::X), "70");
+                type_in(d, Field::View(ViewField::Y), "30");
+            });
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let turned = view(vcx).unwrap();
+        assert_eq!((turned.turn, turned.tip), (70., 30.));
+        wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.undo()));
+        assert_eq!(view(vcx), Some(before));
     }
 }

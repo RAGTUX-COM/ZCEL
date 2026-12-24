@@ -15,6 +15,8 @@ pub enum ThemeChoice {
     Fonts(usize),
 }
 
+const THEME: &str = "The theme can't be changed on a protected sheet.";
+
 impl GridState {
     /// Whether `choice` is what the workbook's theme is in.
     pub fn theme_is(&self, choice: ThemeChoice) -> bool {
@@ -97,9 +99,10 @@ impl GridState {
         self.set_font_family(Some(self.theme_font(which)));
     }
 
-    /// Gives the workbook `theme`.
+    /// Gives the workbook `theme`. Refused on a protected sheet, where
+    /// Excel greys the themes.
     pub fn apply_theme(&mut self, theme: Theme) {
-        if theme == *self.book.theme() || !self.commit() {
+        if theme == *self.book.theme() || !self.commit() || self.refuse_protected(THEME) {
             return;
         }
         let was: ThemeSnapshot = self.book.apply_theme(theme);
@@ -123,6 +126,19 @@ mod tests {
 
     fn themes() -> Vec<&'static str> {
         THEMES.iter().map(|t| t.label).collect()
+    }
+
+    #[test]
+    fn a_protected_sheet_keeps_the_theme() {
+        let mut s = GridState::new(Book::new());
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        let was = s.book.theme().clone();
+        s.apply_theme_choice(ThemeChoice::Theme(place(&themes(), "Facet")));
+        assert_eq!(s.book.theme(), &was);
+        assert!(s.take_refusal().is_some());
+        s.unprotect_sheet("").unwrap();
+        s.apply_theme_choice(ThemeChoice::Theme(place(&themes(), "Facet")));
+        assert_ne!(s.book.theme(), &was);
     }
 
     #[test]

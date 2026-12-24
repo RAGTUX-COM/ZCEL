@@ -28,6 +28,10 @@ pub struct DocProperties {
     /// The workbook is marked as final (Info > Protect Workbook): it
     /// opens to be read, until someone chooses to edit it anyway.
     pub is_final: bool,
+    /// How many properties the file has of its makers' own (Advanced
+    /// Properties > Custom). zcel does not show them; a save keeps them,
+    /// unless this is made 0.
+    pub custom: usize,
     /// A save takes out the names of people (`filterPrivacy` in the file):
     /// Inspect Document's Remove All sets it, and the file keeps it.
     pub remove_personal: bool,

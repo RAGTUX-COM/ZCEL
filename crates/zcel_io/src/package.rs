@@ -44,14 +44,17 @@ pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
 pub(crate) mod controls;
 pub(crate) mod drawings;
+pub(crate) mod links;
 mod pivot_filters;
 mod pivot_formats;
 pub(crate) mod pivots;
+mod privacy;
 pub(crate) mod properties;
 pub(crate) mod shapes;
 pub(crate) mod slicers;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
+pub(crate) mod timelines;
 mod vml;
 
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
@@ -449,7 +452,13 @@ pub(crate) fn merge(
                 // The sheet's relationships: the original's, minus those of
                 // the elements the generated sheet brings, plus its own.
                 let rels_name = rels_part(&p.part);
-                let orig_rels = text(&mut orig, &rels_name);
+                let had_rels = has(&orig_names, &rels_name);
+                let mut orig_rels = text(&mut orig, &rels_name);
+                // The pictures of a header go with the last of its text.
+                let picture = header_picture(&orig_doc, &gen_xml);
+                if let Some(id) = &picture {
+                    orig_rels = orig_rels.map(|xml| without_rel(&xml, id));
+                }
                 let mut gen_rels = match text(&mut built, &rels_part(&gen_sheet.part)) {
                     Some(xml) => Some(Rels::parse(&xml).ok_or_else(|| malformed(&rels_name))?),
                     None => None,
@@ -507,6 +516,9 @@ pub(crate) fn merge(
                     .collect();
                 // Tables are the book's; `tables::prepare` sorts them out.
                 let mut also_owned: Vec<&str> = vec!["tableParts"];
+                if picture.is_some() {
+                    also_owned.push("legacyDrawingHF");
+                }
                 if owns_notes {
                     owned_types.extend(["/comments", "/threadedComment"]);
                     if !keep_vml {
@@ -529,7 +541,6 @@ pub(crate) fn merge(
                         }
                     }
                 }
-                let had_rels = orig_rels.is_some();
                 let mut gen_xml = gen_xml;
                 let (orig_rels, sheet_tables) = tables::prepare(
                     &mut tables::Merge {
@@ -598,8 +609,15 @@ pub(crate) fn merge(
             Some(index) if orig_sheets[index].kind.ends_with("/chartsheet") => {
                 if let Some(orig_doc) = orig_sheet_docs.remove(&p.part) {
                     let made = Doc::parse(&gen_xml).ok_or_else(|| malformed(&gen_sheet.part))?;
-                    let xml = chart_sheets::merged(&orig_doc, &made);
+                    let picture = header_picture(&orig_doc, &gen_xml);
+                    let xml = chart_sheets::merged(&orig_doc, &made, picture.is_some());
                     replaced.insert(p.part.clone(), xml.into_bytes());
+                    let rels_name = rels_part(&p.part);
+                    if let Some(id) = picture
+                        && let Some(xml) = text(&mut orig, &rels_name)
+                    {
+                        replaced.insert(rels_name, without_rel(&xml, &id).into_bytes());
+                    }
                 }
             }
             // A dialog sheet has no cells; it stays as it is.
@@ -936,6 +954,7 @@ struct SheetEntry {
 }
 
 fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
+    let by_id = rels.by_ids();
     workbook
         .child("sheets")
         .map(|s| children(&s.xml))
@@ -950,13 +969,13 @@ fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
                 .iter()
                 .find(|(k, _)| k == "r:id" || k.ends_with(":id"))
                 .map(|(_, v)| unescape(v))?;
-            let rel = rels.by_id(&rid)?;
+            let rel = by_id.get(&rid)?;
             Some(SheetEntry {
                 name,
                 sheet_id,
                 rid,
                 part: rel.part("xl"),
-                kind: rel.kind,
+                kind: rel.kind.clone(),
                 tag,
             })
         })
@@ -1403,6 +1422,16 @@ impl Rels {
                 })
             })
             .collect()
+    }
+
+    /// All of them by id, for one who looks up many: [`Self::by_id`] goes
+    /// through the whole list.
+    fn by_ids(&self) -> HashMap<String, Rel> {
+        let mut out = HashMap::new();
+        for rel in self.all() {
+            out.entry(rel.id.clone()).or_insert(rel);
+        }
+        out
     }
 
     fn by_id(&self, id: &str) -> Option<Rel> {
@@ -2432,6 +2461,29 @@ fn drawing_parts(zip: &mut Zip<'_>, sheet_part: &str) -> Vec<String> {
     parts
 }
 
+/// The relationship of the pictures in the header and footer of the sheet
+/// `orig`, when the sheet written for the book, `gen_xml`, has lost the
+/// header and footer the file had.
+fn header_picture(orig: &Doc, gen_xml: &str) -> Option<String> {
+    let id = Tag::parse(&orig.child("legacyDrawingHF")?.xml)?.get("r:id")?;
+    let said = |sheet: &Doc| {
+        let text = sheet.child("headerFooter").map(|h| inner_text(&h.xml));
+        text.is_some_and(|t| !t.trim().is_empty())
+    };
+    (said(orig) && !said(&Doc::parse(gen_xml)?)).then_some(id)
+}
+
+/// The relationships part `xml` without the relationship `id`.
+fn without_rel(xml: &str, id: &str) -> String {
+    Rels::parse(xml).map_or_else(
+        || xml.to_owned(),
+        |mut rels| {
+            rels.remove(|r| r.id == id);
+            rels.to_xml()
+        },
+    )
+}
+
 /// The VML part a worksheet's `legacyDrawing` refers to, the drawing its
 /// notes are in.
 fn legacy_drawing_part(sheet: &Doc, rels: Option<&str>) -> Option<String> {
@@ -2825,7 +2877,9 @@ pub(crate) fn read_hyperlinks(
         };
         let sheet_rels = archive
             .read_entry(&rels_part(&sheet.part))
-            .and_then(|xml| Rels::parse(&xml));
+            .and_then(|xml| Rels::parse(&xml))
+            .map(|rels| rels.by_ids())
+            .unwrap_or_default();
         let links: Vec<(CellRange, Hyperlink)> = doc
             .children_named("hyperlinks")
             .flat_map(|h| children(&h.xml))
@@ -2840,10 +2894,10 @@ pub(crate) fn read_hyperlinks(
                     .map(|(_, v)| unescape(v));
                 let target = match rid {
                     Some(rid) => {
-                        let rel = sheet_rels.as_ref()?.by_id(&rid)?;
+                        let rel = sheet_rels.get(&rid)?;
                         match location {
                             Some(location) => LinkTarget::Url(format!("{}#{location}", rel.target)),
-                            None => LinkTarget::Url(rel.target),
+                            None => LinkTarget::Url(rel.target.clone()),
                         }
                     }
                     None => LinkTarget::Location(location?),

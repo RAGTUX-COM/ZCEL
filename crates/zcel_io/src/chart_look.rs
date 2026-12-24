@@ -471,6 +471,10 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
         up: bars("upBars", &default.up),
         down: bars("downBars", &default.down),
         leader: default.leader,
+        walls: ["floor", "sideWall", "backWall"].map(|name| {
+            part.and_then(|c| c.child(name))
+                .map_or(Surface::NONE, |w| surface(w, accents, &Surface::NONE))
+        }),
         series: Vec::new(),
     };
     for (look, node) in look.axes.iter_mut().zip(axes) {
@@ -483,7 +487,7 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
     for (node, plot) in plots.zip(&chart.plots) {
         for (ser, series) in node.all("ser").zip(&plot.series) {
             let color = chart.drawn_color(plot, series);
-            let lined = plot.kind.is_lined();
+            let lined = chart.is_lined(plot);
             let plain = Surface {
                 line: lined.then(|| Stroke::new(color, 1.)),
                 ..Surface::solid(color)

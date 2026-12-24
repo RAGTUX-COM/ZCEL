@@ -9,8 +9,8 @@ use super::{Addr, Book, Cell, CellInput, Content, DrawingSnapshot};
 use crate::control::{Checked, Control, ControlKind, Picks};
 use crate::formula::{self, Expr};
 use crate::print::Measure;
-use crate::shape::Scene;
 use crate::shape::mark::Mark;
+use crate::shape::{Object, Scene};
 use crate::{
     Anchor, CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, SheetId,
 };
@@ -399,6 +399,10 @@ impl Book {
                 let control = now.as_ref().unwrap_or(control);
                 let items = self.control_items(sheet, control);
                 Some(self.with_scene(sheet, measure, |scene| control.draw(size, &items, scene)))
+            }
+            DrawingKind::Embedded(picture) => {
+                let object = Object::of_picture(picture.clone());
+                Some(self.shape_marks(sheet, &object, size, measure))
             }
             _ => None,
         }

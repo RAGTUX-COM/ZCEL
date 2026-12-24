@@ -941,7 +941,10 @@ impl Workbook {
         {
             return taken;
         }
-        if !self.menu.active() && self.slicer_keystroke(keystroke, window, cx) {
+        if !self.menu.active()
+            && (self.slicer_keystroke(keystroke, window, cx)
+                || self.timeline_keystroke(keystroke, window, cx))
+        {
             return true;
         }
         let Some(key) = NavKey::of(keystroke) else {
@@ -1850,11 +1853,16 @@ mod tests {
             assert_eq!(got.len(), named, "{name}: every item has a letter");
             got.sort_unstable();
             got.dedup();
-            if name == "the bar" || named <= 12 {
+            // Which files are recent, and so which letters there are to
+            // choose from, is up to the tests that ran before.
+            if name == "the bar" || named <= 12 && name != "Open Recent" {
                 assert_eq!(got.len(), named, "{name}: no letter twice");
             }
             for item in items {
-                if let OwnedMenuItem::Submenu(sub) = item {
+                // Open Recent has whatever files other tests opened.
+                if let OwnedMenuItem::Submenu(sub) = item
+                    && sub.name != "Open Recent"
+                {
                     check(&sub.name, &sub.items);
                 }
             }

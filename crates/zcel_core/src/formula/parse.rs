@@ -8,6 +8,7 @@
 use std::fmt;
 use std::ops::Range;
 
+use super::external::split_prefix;
 use super::{BinaryOp, Expr, StructuredRef, UnaryOp, functions};
 use crate::address::parse_column_name;
 use crate::value::parse_number;
@@ -154,7 +155,8 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
                 let ident_len = after
                     .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '.')))
                     .unwrap_or(after.len());
-                if ident_len > 0 && after[ident_len..].starts_with('!') {
+                // Files write a name of that workbook `[1]!Rate`.
+                if after[ident_len..].starts_with('!') {
                     i = end + ident_len + 1;
                     tokens.push((
                         Token::Sheet(src[start..end + ident_len].to_owned()),
@@ -823,8 +825,30 @@ impl fmt::Display for RangeText {
     }
 }
 
-fn parse_cell_ref(s: &str) -> Option<CellRef> {
+pub(super) fn parse_cell_ref(s: &str) -> Option<CellRef> {
     RefText::parse(s).map(|r| r.at)
+}
+
+/// Whole columns `A:C` or rows `2:5` starting at token `i`.
+pub(super) fn whole_lines_at(tokens: &[Spanned], i: usize) -> Option<CellRange> {
+    let end = |i: usize| match tokens.get(i) {
+        Some((Token::Ident(name), _, _)) => EndText::parse_line(name),
+        Some((Token::Number(n), _, _)) => EndText::row_number(*n),
+        _ => None,
+    };
+    let first = end(i)?;
+    if !matches!(tokens.get(i + 1), Some((Token::Colon, _, _))) {
+        return None;
+    }
+    match (first, end(i + 2)?) {
+        (EndText::Col { col: a, .. }, EndText::Col { col: b, .. }) => {
+            Some(CellRange::columns(a, b))
+        }
+        (EndText::Row { row: a, .. }, EndText::Row { row: b, .. }) => {
+            Some(CellRange::rows_span(a, b))
+        }
+        _ => None,
+    }
 }
 
 /// Whether `s` reads as a cell reference in either notation, as Excel
@@ -1254,44 +1278,6 @@ pub fn eta_to_file(src: &str) -> String {
             out.push_str("_xleta.");
             copied = *start;
         }
-    }
-    out.push_str(&src[copied..]);
-    out
-}
-
-/// Formula text with the books of its external references renamed:
-/// `f` maps what stands in the brackets (`1`, or `Budget.xlsx`) to its
-/// replacement, or `None` to leave it. Files number the books; zcel
-/// shows their names.
-pub fn map_external_books(src: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
-    let Ok(tokens) = tokenize(src) else {
-        return src.to_owned();
-    };
-    let mut out = String::with_capacity(src.len());
-    let mut copied = 0;
-    for (token, start, end) in &tokens {
-        let Token::Sheet(name) = token else {
-            continue;
-        };
-        let Some(rest) = name.strip_prefix('[') else {
-            continue;
-        };
-        let Some((book, _)) = rest.split_once(']') else {
-            continue;
-        };
-        let Some(new_book) = f(book) else {
-            continue;
-        };
-        let text = &src[*start..*end];
-        let Some(open) = text.find('[') else {
-            continue;
-        };
-        let Some(close) = text[open..].find(']').map(|c| open + c) else {
-            continue;
-        };
-        out.push_str(&src[copied..start + open + 1]);
-        out.push_str(&new_book);
-        copied = start + close;
     }
     out.push_str(&src[copied..]);
     out
@@ -2112,30 +2098,10 @@ impl Parser<'_> {
                 .is_some_and(|t| t.1 > self.tokens[self.pos - 1].2)
     }
 
-    /// One end of a whole-column or whole-row reference at token `i`.
-    fn line_end(&self, i: usize) -> Option<EndText> {
-        match self.tokens.get(i) {
-            Some((Token::Ident(name), _, _)) => EndText::parse_line(name),
-            Some((Token::Number(n), _, _)) => EndText::row_number(*n),
-            _ => None,
-        }
-    }
-
     /// Whole columns `A:C` or rows `2:5` starting at token `i`, consuming
     /// them when they are there.
     fn whole_lines(&mut self, i: usize) -> Option<CellRange> {
-        let first = self.line_end(i)?;
-        if !matches!(self.tokens.get(i + 1), Some((Token::Colon, _, _))) {
-            return None;
-        }
-        let second = self.line_end(i + 2)?;
-        let range = match (first, second) {
-            (EndText::Col { col: a, .. }, EndText::Col { col: b, .. }) => CellRange::columns(a, b),
-            (EndText::Row { row: a, .. }, EndText::Row { row: b, .. }) => {
-                CellRange::rows_span(a, b)
-            }
-            _ => return None,
-        };
+        let range = whole_lines_at(&self.tokens, i)?;
         self.pos = i + 3;
         Some(range)
     }
@@ -2365,30 +2331,12 @@ impl Parser<'_> {
     /// `Sheet2!A1`, `'My Sheet'!A1:B2`, `Sheet1:Sheet3!A1` or `Sheet2!Name`,
     /// after the sheet prefix.
     fn sheet_reference(&mut self, name: &str, at: usize) -> Result<Expr, FormulaError> {
-        // `[1]Sheet1` or `[Budget.xlsx]Sheet1`: another workbook.
-        if let Some(rest) = name.strip_prefix('[')
-            && let Some((book, sheet)) = rest.split_once(']')
+        // `[1]Sheet1` or `[Budget.xlsx]Sheet1`: another workbook. A name
+        // without brackets is one only if no sheet here has it.
+        if (name.contains('[') || (self.sheets)(name).is_none())
+            && let Some((book, sheet)) = split_prefix(name)
         {
-            let ref_at = self.offset();
-            let Some(Token::Ident(text)) = self.peek().cloned() else {
-                return err(
-                    format!("Expected a cell reference after \"{name}!\""),
-                    ref_at,
-                );
-            };
-            let Some(start) = parse_cell_ref(&text) else {
-                return err(format!("Invalid reference \"{text}\""), ref_at);
-            };
-            self.pos += 1;
-            let range = self.range_from(start)?;
-            return Ok(self.node(
-                Expr::External(Box::new(super::ExternalRef {
-                    book: book.to_owned(),
-                    sheet: sheet.to_owned(),
-                    range,
-                })),
-                at,
-            ));
+            return self.external_reference(name, book, sheet, at);
         }
         // `Data!#REF!`: cells deleted by Delete Cells, as Excel writes it.
         if let Some(Token::Error(e)) = self.peek().cloned() {
@@ -2442,6 +2390,49 @@ impl Parser<'_> {
         }
         let range = self.range_from(start)?;
         Ok(self.node(sheet_ref(range), at))
+    }
+
+    /// Cells of `sheet` of another workbook, or one of its names, after
+    /// the prefix `name`.
+    fn external_reference(
+        &mut self,
+        name: &str,
+        book: String,
+        sheet: Option<&str>,
+        at: usize,
+    ) -> Result<Expr, FormulaError> {
+        if let Some(Token::Error(e)) = self.peek().cloned() {
+            self.pos += 1;
+            return Ok(self.node(Expr::Error(e), at));
+        }
+        let ref_at = self.offset();
+        let lines = sheet.and_then(|_| self.whole_lines(self.pos));
+        let range = match (lines, sheet) {
+            (Some(range), _) => range,
+            (None, _) => {
+                let Some(Token::Ident(text)) = self.peek().cloned() else {
+                    return err(
+                        format!("Expected a cell reference after \"{name}!\""),
+                        ref_at,
+                    );
+                };
+                self.pos += 1;
+                if sheet.is_none() {
+                    let name = super::ExternalName { book, name: text };
+                    return Ok(self.node(Expr::ExternalName(Box::new(name)), at));
+                }
+                let Some(start) = parse_cell_ref(&text) else {
+                    return err(format!("Invalid reference \"{text}\""), ref_at);
+                };
+                self.range_from(start)?
+            }
+        };
+        let external = super::ExternalRef {
+            book,
+            sheet: sheet.unwrap_or_default().to_owned(),
+            range,
+        };
+        Ok(self.node(Expr::External(Box::new(external)), at))
     }
 
     /// A single cell, or a range if `:` follows.
@@ -3158,15 +3149,16 @@ mod tests {
     fn references_in_text_the_parser_rejects_are_rewritten_as_excel_rewrites_them() {
         use crate::Axis;
         // Formulas Excel takes and zcel's parser does not (range chains, a
-        // sheet prefix on both ends, another book's whole columns), and
-        // what Excel for Windows made of them (COM, 2026-11-15).
+        // sheet prefix on both ends), and what Excel for Windows made of
+        // them (COM, 2026-11-15). Another book's whole columns parse.
         let chain = "SUM(A2:B3:C4)";
         let unquoted = "SUM(Other!A2:Other!B3)";
         let both = "SUM(Other!A2:'Other'!B3)";
         let external = "VLOOKUP(A2,[1]Sheet1!$A:$C,2,0)";
-        for src in [chain, both, unquoted, external] {
+        for src in [chain, both, unquoted] {
             assert!(parse_with(src, &|n| (n == "Other").then_some(SheetId(1))).is_err());
         }
+        assert!(parse_with(external, &|_| None).is_ok());
         let data = |sheet: Option<&str>| sheet.is_none_or(|s| s == "Data");
         let rows = LineEdit::insert(Axis::Rows, 1, 1);
         assert_eq!(adjust_references(chain, &rows, &data), "SUM(A3:B4:C5)");

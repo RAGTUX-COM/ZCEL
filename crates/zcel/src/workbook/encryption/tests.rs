@@ -284,6 +284,62 @@ fn a_save_asks_for_the_password_of_a_file_it_cannot_open(cx: &mut TestAppContext
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A recovery copy written before the workbook had a password is not left
+/// for anybody to read, and one of a workbook whose password is taken off
+/// is under it until the file is saved without.
+#[gpui::test]
+fn the_recovery_copy_is_never_plainer_than_the_file(cx: &mut TestAppContext) {
+    let dir = folder("recovery-plain");
+    let path = dir.join("Book.xlsx");
+    let (wb, vcx) = open(cx);
+    let copy = wb.update(vcx, |wb, cx| {
+        wb.apply(cx, |s| {
+            s.type_text("secret");
+            s.commit();
+        });
+        wb.autosave_now(cx);
+        wb.recovery_path().unwrap()
+    });
+    vcx.run_until_parked();
+    assert!(zcel_io::load(&copy).is_ok());
+    let under = |copy: &Path, key: &str| {
+        assert!(matches!(
+            zcel_io::load(copy),
+            Err(zcel_io::Error::Encrypted)
+        ));
+        zcel_io::load_with_password(copy, password(key).as_ref()).unwrap();
+    };
+    // At once, and not at the next turn of AutoRecover, also with an older
+    // copy still on its way.
+    wb.update(vcx, |wb, cx| {
+        wb.state.mark_changed();
+        wb.autosave_now(cx);
+        wb.set_password(password(KEY), cx).unwrap();
+    });
+    vcx.run_until_parked();
+    under(&copy, KEY);
+    let to = path.clone();
+    wb.update_in(vcx, |wb, window, cx| wb.save_to(to, window, cx).detach());
+    vcx.run_until_parked();
+    assert!(!copy.exists());
+
+    wb.update(vcx, |wb, cx| {
+        wb.set_password(None, cx).unwrap();
+        wb.autosave_now(cx);
+    });
+    vcx.run_until_parked();
+    under(&copy, KEY);
+    // One given up is not written after.
+    wb.update(vcx, |wb, cx| {
+        wb.state.mark_changed();
+        wb.autosave_now(cx);
+        wb.clear_recovery();
+    });
+    vcx.run_until_parked();
+    assert!(!copy.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The password reaches the disk nowhere: not in the recovery copy, its
 /// sidecar, the settings or the recent list.
 #[gpui::test]

@@ -5,7 +5,7 @@
 
 use super::{
     AxisOptions, Bins, BoxOptions, Chart, ChartType, DataLabels, Extended, Grouping, LabelPos,
-    LegendPos, Plot, PlotKind, PlotLines, Series, UpDownBars,
+    LegendPos, Plot, PlotKind, PlotLines, Series, UpDownBars, solid::View3d,
 };
 
 /// A chart as Excel's galleries have it: a subtype of a [`ChartType`].
@@ -14,20 +14,32 @@ pub enum ChartForm {
     ClusteredColumn,
     StackedColumn,
     PercentColumn,
+    Clustered3dColumn,
+    Stacked3dColumn,
+    Percent3dColumn,
+    Deep3dColumn,
     Line,
     StackedLine,
     PercentLine,
     LineMarkers,
     StackedLineMarkers,
     PercentLineMarkers,
+    Line3d,
     Pie,
+    Pie3d,
     Doughnut,
     ClusteredBar,
     StackedBar,
     PercentBar,
+    Clustered3dBar,
+    Stacked3dBar,
+    Percent3dBar,
     Area,
     StackedArea,
     PercentArea,
+    Area3d,
+    Stacked3dArea,
+    Percent3dArea,
     Scatter,
     ScatterSmoothMarkers,
     ScatterSmooth,
@@ -38,6 +50,8 @@ pub enum ChartForm {
     OpenHighLowClose,
     VolumeHighLowClose,
     VolumeOpenHighLowClose,
+    Surface3d,
+    WireframeSurface3d,
     Contour,
     WireframeContour,
     Radar,
@@ -53,24 +67,36 @@ pub enum ChartForm {
 }
 
 impl ChartForm {
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 53] = [
         Self::ClusteredColumn,
         Self::StackedColumn,
         Self::PercentColumn,
+        Self::Clustered3dColumn,
+        Self::Stacked3dColumn,
+        Self::Percent3dColumn,
+        Self::Deep3dColumn,
         Self::Line,
         Self::StackedLine,
         Self::PercentLine,
         Self::LineMarkers,
         Self::StackedLineMarkers,
         Self::PercentLineMarkers,
+        Self::Line3d,
         Self::Pie,
+        Self::Pie3d,
         Self::Doughnut,
         Self::ClusteredBar,
         Self::StackedBar,
         Self::PercentBar,
+        Self::Clustered3dBar,
+        Self::Stacked3dBar,
+        Self::Percent3dBar,
         Self::Area,
         Self::StackedArea,
         Self::PercentArea,
+        Self::Area3d,
+        Self::Stacked3dArea,
+        Self::Percent3dArea,
         Self::Scatter,
         Self::ScatterSmoothMarkers,
         Self::ScatterSmooth,
@@ -81,6 +107,8 @@ impl ChartForm {
         Self::OpenHighLowClose,
         Self::VolumeHighLowClose,
         Self::VolumeOpenHighLowClose,
+        Self::Surface3d,
+        Self::WireframeSurface3d,
         Self::Contour,
         Self::WireframeContour,
         Self::Radar,
@@ -153,23 +181,124 @@ impl ChartForm {
             Self::Pareto => "Pareto",
             Self::BoxWhisker => "Box and Whisker",
             Self::Waterfall => "Waterfall",
+            Self::Clustered3dColumn => "3-D Clustered Column",
+            Self::Stacked3dColumn => "3-D Stacked Column",
+            Self::Percent3dColumn => "3-D 100% Stacked Column",
+            Self::Deep3dColumn => "3-D Column",
+            Self::Line3d => "3-D Line",
+            Self::Pie3d => "3-D Pie",
+            Self::Clustered3dBar => "3-D Clustered Bar",
+            Self::Stacked3dBar => "3-D Stacked Bar",
+            Self::Percent3dBar => "3-D 100% Stacked Bar",
+            Self::Area3d => "3-D Area",
+            Self::Stacked3dArea => "3-D Stacked Area",
+            Self::Percent3dArea => "3-D 100% Stacked Area",
+            Self::Surface3d => "3-D Surface",
+            Self::WireframeSurface3d => "Wireframe 3-D Surface",
             Self::Funnel => "Funnel",
         }
+    }
+
+    /// The flat form it is with depth, or itself: what its series and its
+    /// groupings are.
+    pub const fn flat(self) -> Self {
+        match self {
+            Self::Clustered3dColumn => Self::ClusteredColumn,
+            Self::Stacked3dColumn => Self::StackedColumn,
+            Self::Percent3dColumn => Self::PercentColumn,
+            Self::Deep3dColumn => Self::ClusteredColumn,
+            Self::Line3d => Self::Line,
+            Self::Pie3d => Self::Pie,
+            Self::Clustered3dBar => Self::ClusteredBar,
+            Self::Stacked3dBar => Self::StackedBar,
+            Self::Percent3dBar => Self::PercentBar,
+            Self::Area3d => Self::Area,
+            Self::Stacked3dArea => Self::StackedArea,
+            Self::Percent3dArea => Self::PercentArea,
+            Self::Surface3d => Self::Contour,
+            Self::WireframeSurface3d => Self::WireframeContour,
+            _ => self,
+        }
+    }
+
+    /// Whether it is drawn in three dimensions.
+    pub const fn is_solid(self) -> bool {
+        matches!(
+            self,
+            Self::Clustered3dColumn
+                | Self::Stacked3dColumn
+                | Self::Percent3dColumn
+                | Self::Deep3dColumn
+                | Self::Line3d
+                | Self::Pie3d
+                | Self::Clustered3dBar
+                | Self::Stacked3dBar
+                | Self::Percent3dBar
+                | Self::Area3d
+                | Self::Stacked3dArea
+                | Self::Percent3dArea
+                | Self::Surface3d
+                | Self::WireframeSurface3d
+        )
+    }
+
+    /// How a new chart of this form is turned and seen; `None` for a flat
+    /// one.
+    pub fn view(self) -> Option<View3d> {
+        self.is_solid().then(|| View3d {
+            in_depth: self == Self::Deep3dColumn,
+            ..View3d::of(&self.plot_kind())
+        })
+    }
+
+    /// The form this one is with a view: as it is without, or where Excel
+    /// has none with depth.
+    fn seen(self, view: Option<&View3d>) -> Self {
+        let Some(view) = view else { return self };
+        if self == Self::ClusteredColumn && view.in_depth {
+            return Self::Deep3dColumn;
+        }
+        // Lines and areas in depth have the one form.
+        let flat = match self.chart_type() {
+            ChartType::Line => Self::Line,
+            _ => self,
+        };
+        Self::ALL
+            .into_iter()
+            .find(|f| f.is_solid() && *f != Self::Deep3dColumn && f.flat() == flat)
+            .unwrap_or(self)
     }
 
     /// The kind it is a form of.
     pub const fn chart_type(self) -> ChartType {
         match self {
-            Self::ClusteredColumn | Self::StackedColumn | Self::PercentColumn => ChartType::Column,
-            Self::ClusteredBar | Self::StackedBar | Self::PercentBar => ChartType::Bar,
+            Self::ClusteredColumn
+            | Self::StackedColumn
+            | Self::PercentColumn
+            | Self::Clustered3dColumn
+            | Self::Stacked3dColumn
+            | Self::Percent3dColumn
+            | Self::Deep3dColumn => ChartType::Column,
+            Self::ClusteredBar
+            | Self::StackedBar
+            | Self::PercentBar
+            | Self::Clustered3dBar
+            | Self::Stacked3dBar
+            | Self::Percent3dBar => ChartType::Bar,
             Self::Line
             | Self::StackedLine
             | Self::PercentLine
             | Self::LineMarkers
             | Self::StackedLineMarkers
-            | Self::PercentLineMarkers => ChartType::Line,
-            Self::Pie | Self::Doughnut => ChartType::Pie,
-            Self::Area | Self::StackedArea | Self::PercentArea => ChartType::Area,
+            | Self::PercentLineMarkers
+            | Self::Line3d => ChartType::Line,
+            Self::Pie | Self::Pie3d | Self::Doughnut => ChartType::Pie,
+            Self::Area
+            | Self::StackedArea
+            | Self::PercentArea
+            | Self::Area3d
+            | Self::Stacked3dArea
+            | Self::Percent3dArea => ChartType::Area,
             Self::Scatter
             | Self::ScatterSmoothMarkers
             | Self::ScatterSmooth
@@ -180,7 +309,9 @@ impl ChartForm {
             | Self::OpenHighLowClose
             | Self::VolumeHighLowClose
             | Self::VolumeOpenHighLowClose => ChartType::Stock,
-            Self::Contour | Self::WireframeContour => ChartType::Surface,
+            Self::Contour | Self::WireframeContour | Self::Surface3d | Self::WireframeSurface3d => {
+                ChartType::Surface
+            }
             Self::Radar | Self::RadarMarkers | Self::FilledRadar => ChartType::Radar,
             Self::Treemap => ChartType::Treemap,
             Self::Sunburst => ChartType::Sunburst,
@@ -199,7 +330,7 @@ impl ChartForm {
     }
 
     pub const fn grouping(self) -> Grouping {
-        match self {
+        match self.flat() {
             Self::StackedColumn
             | Self::StackedBar
             | Self::StackedLine
@@ -236,11 +367,13 @@ impl ChartForm {
                 horizontal: kind == ChartType::Bar,
                 grouping,
                 gap: match (grouping, kind) {
+                    _ if self.is_solid() => 1.5,
                     (Grouping::Standard, ChartType::Column) => 2.19,
                     (Grouping::Standard, _) => 1.82,
                     _ => 1.5,
                 },
                 overlap: match (grouping, kind) {
+                    _ if self.is_solid() => 0.,
                     (Grouping::Standard, ChartType::Column) => -0.27,
                     (Grouping::Standard, _) => 0.,
                     _ => 1.,
@@ -267,7 +400,7 @@ impl ChartForm {
             },
             ChartType::Stock => PlotKind::Stock,
             ChartType::Surface => PlotKind::Surface {
-                wireframe: self == Self::WireframeContour,
+                wireframe: self.flat() == Self::WireframeContour,
             },
             // As Excel has it, each series saying when it has no markers.
             ChartType::Radar => PlotKind::Radar {
@@ -434,7 +567,7 @@ impl ChartForm {
                 count == 5,
                 "This stock chart needs five series, in this order: volume, open, high, low, close",
             ),
-            Self::Contour | Self::WireframeContour => {
+            Self::Contour | Self::WireframeContour | Self::Surface3d | Self::WireframeSurface3d => {
                 (count >= 2, "A surface chart needs two series or more")
             }
             _ => return None,
@@ -531,6 +664,7 @@ impl ChartForm {
     /// kinds.
     pub fn has_trendlines(self) -> bool {
         self.grouping() == Grouping::Standard
+            && !self.is_solid()
             && !self.is_extended()
             && !matches!(
                 self.chart_type(),
@@ -540,7 +674,8 @@ impl ChartForm {
 
     /// Whether a series of this form can have error bars.
     pub const fn has_error_bars(self) -> bool {
-        !self.is_extended()
+        !self.is_solid()
+            && !self.is_extended()
             && !matches!(
                 self.chart_type(),
                 ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
@@ -550,7 +685,8 @@ impl ChartForm {
     /// Whether a chart of this form can draw series on secondary axes
     /// that are its own to choose.
     const fn has_secondary_axes(self) -> bool {
-        !self.is_extended()
+        !self.is_solid()
+            && !self.is_extended()
             && !matches!(
                 self.chart_type(),
                 ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
@@ -562,6 +698,8 @@ impl ChartForm {
     pub(super) fn dress(self, series: &mut Series) {
         series.no_line = self == Self::Scatter || self.chart_type() == ChartType::Stock;
         series.markers = match self.chart_type() {
+            // Ribbons have none to leave out.
+            _ if self.view().is_some() => None,
             ChartType::Line | ChartType::Stock => Some(self.markers()),
             ChartType::Radar if self != Self::FilledRadar => Some(self.markers()),
             ChartType::Scatter if self != Self::Scatter => Some(self.markers()),
@@ -726,7 +864,9 @@ impl Chart {
         }
         let mut forms = self.plots.iter().map(ChartForm::of);
         let first = forms.next()??;
-        forms.all(|f| f == Some(first)).then_some(first)
+        forms
+            .all(|f| f == Some(first))
+            .then(|| first.seen(self.view.as_ref()))
     }
 
     /// Whether the chart draws series in more than one form.
@@ -738,6 +878,10 @@ impl Chart {
     /// them. Empty if any is of a form that is not combined.
     pub fn series_forms(&self) -> Vec<SeriesForm> {
         let mut out = Vec::new();
+        // A chart in three dimensions is of one kind.
+        if self.view.is_some() {
+            return out;
+        }
         for plot in &self.plots {
             for s in &plot.series {
                 // A line's markers are its own.
@@ -773,6 +917,7 @@ impl Chart {
             return;
         }
         let first = self.is_in_first_style();
+        self.view = None;
         let before: Vec<u32> = self.all_series().map(|s| s.index).collect();
         let old = std::mem::take(&mut self.plots);
         let all_secondary = !forms.is_empty() && forms.iter().all(|f| f.secondary);
@@ -949,6 +1094,7 @@ impl Chart {
         }
         let first = self.is_in_first_style();
         let kind = form.chart_type();
+        let same_type = self.form().map(ChartForm::chart_type) == Some(kind);
         let pie = kind == ChartType::Pie;
         let flat: Vec<bool> = self
             .plots
@@ -997,6 +1143,15 @@ impl Chart {
             primary.sort_by_key(|s| s.index);
         }
         self.plots = form.plots(primary);
+        // Turned as it was, between forms with depth that start alike.
+        let (new, old) = (form.view(), self.view);
+        self.view = match (new, old) {
+            (Some(new), Some(old)) if same_type => Some(View3d {
+                in_depth: new.in_depth,
+                ..old
+            }),
+            (new, _) => new,
+        };
         if form.is_extended() {
             self.settle_extended(form);
         }

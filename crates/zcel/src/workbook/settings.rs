@@ -27,6 +27,8 @@
 //! - AutoCorrect (Options > Proofing), `autocorrect-off = days, links`:
 //!   what is switched off, and the user's changes to the words replaced,
 //!   `autocorrect-added = zc, zcel` and `autocorrect-removed = teh`;
+//! - who new workbooks, notes and comments are by (Options > General),
+//!   `user-name = Jo Doe`: the system's account when it is not there;
 //! - whether the formula bar shows (View > Formula Bar), `formula-bar =
 //!   on` or `off`.
 
@@ -36,9 +38,11 @@ use std::sync::{Mutex, OnceLock};
 use gpui::{Action, App, Menu, MenuItem};
 use zcel_core::autocorrect::AutoCorrect;
 use zcel_core::formula::FormulaLocale;
+use zcel_core::spelling::SpellingOptions;
 use zcel_core::{ErrorCheck, ErrorCheckOptions};
 
 use super::recent::config_dir;
+use super::spelling::SpellingChoices;
 use super::theme::Choice;
 use crate::ribbon::display::Mode;
 
@@ -386,6 +390,33 @@ pub fn office_theme_menu() -> MenuItem {
         name: "Office Theme".into(),
         items,
     })
+}
+
+const USER_NAME: &str = "user-name";
+
+/// The user name a settings file has, `None` for the system's account.
+fn user_name_in(settings: Vec<(String, String)>) -> Option<String> {
+    let last = settings.into_iter().rev().find(|(k, _)| k == USER_NAME);
+    last.map(|(_, v)| v).filter(|v| !v.is_empty())
+}
+
+/// The user name set in Options, `None` when it is the system's account.
+/// Tests have the account's, whatever the settings of the machine say.
+pub fn user_name() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    user_name_in(read_settings(settings_file()))
+}
+
+/// Options > General > User name: who new workbooks, notes and comments
+/// are by from now on. An empty name is the system's account again.
+pub fn set_user_name(name: &str) {
+    let name = name.trim();
+    if cfg!(not(test)) {
+        write_setting(settings_file(), USER_NAME, name);
+    }
+    crate::state::set_user_name((!name.is_empty()).then(|| name.to_owned()));
 }
 
 const AUTORECOVER: &str = "autorecover";
@@ -782,6 +813,69 @@ pub fn set_autocorrect(options: &AutoCorrect) {
     }
 }
 
+const SPELLING_OFF: &str = "spelling-off";
+const SPELLING_LANGUAGE: &str = "spelling-language";
+
+fn spelling_flags(o: &mut SpellingOptions) -> [(&'static str, &mut bool); 5] {
+    [
+        ("ignore-uppercase", &mut o.ignore_uppercase),
+        ("ignore-numbers", &mut o.ignore_numbers),
+        ("ignore-addresses", &mut o.ignore_addresses),
+        ("repeated-words", &mut o.flag_repeated),
+        ("custom-suggestions", &mut o.main_only),
+    ]
+}
+
+/// Whether a flag's name in `spelling-off` means it is set: that of the
+/// one Excel has the other way round, "Suggest from main dictionary only".
+fn off_value(name: &str) -> bool {
+    name == "custom-suggestions"
+}
+
+fn spelling_in(settings: Vec<(String, String)>) -> SpellingChoices {
+    let last = |key: &str| settings.iter().rev().find(|(k, _)| k == key);
+    let mut choices = SpellingChoices::default();
+    if let Some((_, off)) = last(SPELLING_OFF) {
+        let off: Vec<&str> = off.split(',').map(str::trim).collect();
+        for (name, flag) in spelling_flags(&mut choices.options) {
+            *flag = off.contains(&name) == off_value(name);
+        }
+    }
+    if let Some((_, language)) = last(SPELLING_LANGUAGE) {
+        choices.language.clone_from(language);
+    }
+    choices
+}
+
+fn spelling_settings(choices: &SpellingChoices) -> [(&'static str, String); 2] {
+    let off: Vec<&str> = spelling_flags(&mut choices.options.clone())
+        .into_iter()
+        .filter(|(name, flag)| **flag == off_value(name))
+        .map(|(name, _)| name)
+        .collect();
+    [
+        (SPELLING_OFF, off.join(", ")),
+        (SPELLING_LANGUAGE, choices.language.clone()),
+    ]
+}
+
+/// How words are checked. Tests have what zcel starts with, whatever the
+/// settings of the machine say.
+pub(super) fn spelling() -> SpellingChoices {
+    if cfg!(test) {
+        return SpellingChoices::default();
+    }
+    spelling_in(read_settings(settings_file()))
+}
+
+pub(super) fn set_spelling(choices: &SpellingChoices) {
+    if cfg!(not(test)) {
+        for (key, value) in spelling_settings(choices) {
+            write_setting(settings_file(), key, &value);
+        }
+    }
+}
+
 /// Keeps the user's custom lists.
 pub fn set_custom_lists(lists: &[Vec<String>]) {
     if cfg!(not(test)) {
@@ -836,6 +930,27 @@ mod tests {
             .map(|(k, v)| format!("{k} = {v}\n"))
             .collect();
         assert_eq!(autocorrect_in(parse_settings(&text)), options, "{text}");
+    }
+
+    #[test]
+    fn spelling_reads_back_as_it_was_kept() {
+        assert_eq!(spelling_in(Vec::new()), SpellingChoices::default());
+        let choices = SpellingChoices {
+            options: SpellingOptions {
+                ignore_numbers: false,
+                flag_repeated: false,
+                main_only: true,
+                ..SpellingOptions::default()
+            },
+            language: "en_GB".into(),
+        };
+        for choices in [choices, SpellingChoices::default()] {
+            let text: String = spelling_settings(&choices)
+                .iter()
+                .map(|(k, v)| format!("{k} = {v}\n"))
+                .collect();
+            assert_eq!(spelling_in(parse_settings(&text)), choices, "{text}");
+        }
     }
 
     #[test]
@@ -1094,5 +1209,13 @@ other = x
             "autorecover = off\n"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_user_name_is_the_last_one_set_and_none_when_empty() {
+        let name = |text: &str| user_name_in(parse_settings(text));
+        assert_eq!(name("ribbon = always"), None);
+        assert_eq!(name("user-name = Jo Doe\n").as_deref(), Some("Jo Doe"));
+        assert_eq!(name("user-name = Jo\nuser-name =\n"), None);
     }
 }

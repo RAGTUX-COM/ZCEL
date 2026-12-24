@@ -184,10 +184,24 @@ impl Clip {
 
     /// About how many bytes the copy takes.
     pub fn weight(&self) -> usize {
-        // A cell is held as its input and its value, each with its place
-        // and a string.
-        let own = self.text.len() + self.cells.len() * 96;
-        own + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
+        // A cell is held as its input and as its value, each its place and
+        // a string, whose text has room of its own.
+        const HELD: usize = std::mem::size_of::<(CellRef, String)>() + 16;
+        let strings = |cells: &[(CellRef, String)]| -> usize {
+            cells.iter().map(|(_, text)| HELD + text.len()).sum()
+        };
+        // What few cells have, at about what one takes.
+        let rare = self.untyped.len() + self.kept.len() + self.notes.len() + self.links.len();
+        let image = |(_, input): &(CellRef, CellInput)| match input {
+            CellInput::Picture(picture) => picture.image.bytes.len(),
+            _ => 0,
+        };
+        self.text.len()
+            + self.untyped.iter().map(image).sum::<usize>()
+            + strings(&self.cells)
+            + strings(&self.values)
+            + rare * 512
+            + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
     }
 
     /// The copy with rows and columns swapped.
@@ -707,6 +721,7 @@ impl GridState {
                     };
                     first.validation = first.validation.or(step.validation);
                     first.links = first.links.or(step.links);
+                    first.book_links = first.book_links.or(step.book_links);
                     first.notes = first.notes.or(step.notes);
                     first.sparklines = first.sparklines.or(step.sparklines);
                     first.drawings = first.drawings.or(step.drawings);

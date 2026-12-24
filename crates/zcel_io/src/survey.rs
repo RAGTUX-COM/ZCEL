@@ -3,7 +3,7 @@
 //! and saving into the file carries it through unseen, so the load report
 //! says it is there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
 use quick_xml::Reader;
@@ -15,13 +15,16 @@ use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `drawn_charts`
 /// is how many charts were read into the book and can be drawn, and
-/// `read_pivots` and `drawn_controls` how many pivot tables and form
-/// controls were read into it.
+/// `read_pivots`, `read_links` and `drawn_controls` how many pivot tables,
+/// links to workbooks and form controls were read into it. `previewed`
+/// has the shapes on each sheet whose objects show the picture they left.
 pub(crate) fn survey(
     archive: &Archive,
     drawn_charts: usize,
     read_pivots: usize,
+    read_links: usize,
     drawn_controls: usize,
+    previewed: &HashMap<String, HashSet<u32>>,
     report: &mut LoadReport,
 ) {
     // Parts counted by their content type.
@@ -54,21 +57,23 @@ pub(crate) fn survey(
     );
     report.unsupported(
         Unsupported::ExternalLinks,
-        count(&["spreadsheetml.externalLink+xml"]),
+        // What is left are links to programs (DDE, OLE).
+        count(&["spreadsheetml.externalLink+xml"]).saturating_sub(read_links),
     );
 
     // Print settings are the book's; pictures in headers are not.
     let mut printing: Vec<String> = Vec::new();
 
     // Each worksheet part.
+    let none = HashSet::new();
     let (mut sparklines, mut objects, mut controls) = (0, 0, 0);
     for (name, entry) in archive.sheet_entries().unwrap_or_default() {
         let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
-        let found = scan_sheet(xml.as_bytes());
+        let found = scan_sheet(xml.as_bytes(), previewed.get(&name).unwrap_or(&none));
         sparklines += found.sparklines;
-        objects += found.objects;
+        objects += found.objects.len();
         controls += found.controls;
         if found.printing && !printing.contains(&name) {
             printing.push(name);
@@ -88,13 +93,15 @@ pub(crate) fn survey(
 #[derive(Debug, Default, PartialEq, Eq)]
 struct SheetSurvey {
     sparklines: usize,
-    objects: usize,
+    /// Objects without a picture shown, by the number of their shape: a
+    /// file has each twice, once for readers of the older format.
+    objects: HashSet<Option<u32>>,
     controls: usize,
     /// Pictures in the header or footer (`&G`, `<legacyDrawingHF>`).
     printing: bool,
 }
 
-fn scan_sheet(source: impl BufRead) -> SheetSurvey {
+fn scan_sheet(source: impl BufRead, previewed: &HashSet<u32>) -> SheetSurvey {
     let mut reader = Reader::from_reader(source);
     let mut buf = Vec::new();
     let mut out = SheetSurvey::default();
@@ -105,10 +112,17 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e) | Event::Empty(e)) => {
                 let name = e.local_name();
+                let shape = || attributes(&e).get("shapeId")?.parse::<u32>().ok();
+                let is_shown = |shape: Option<u32>| shape.is_some_and(|n| previewed.contains(&n));
                 match name.as_ref() {
                     "sparklineGroup" => out.sparklines += 1,
-                    "oleObject" => out.objects += 1,
-                    "control" => out.controls += 1,
+                    "oleObject" => {
+                        let shape = shape();
+                        if !is_shown(shape) {
+                            out.objects.insert(shape);
+                        }
+                    }
+                    "control" if !is_shown(shape()) => out.controls += 1,
                     "legacyDrawingHF" | "drawingHF" => out.printing = true,
                     "headerFooter" => in_header_footer = true,
                     _ => {}
@@ -165,19 +179,39 @@ mod tests {
             <extLst><ext><x14:sparklineGroups><x14:sparklineGroup/><x14:sparklineGroup/></x14:sparklineGroups></ext></extLst>
             </worksheet>"#;
         assert_eq!(
-            scan_sheet(xml.as_bytes()),
+            scan_sheet(xml.as_bytes(), &HashSet::new()),
             SheetSurvey {
                 sparklines: 2,
-                objects: 0,
+                objects: HashSet::new(),
                 controls: 0,
                 printing: true,
             }
         );
         let plain = r#"<worksheet><sheetData/><pageMargins left="0.7"/><pageSetup orientation="portrait"/><headerFooter/></worksheet>"#;
-        assert_eq!(scan_sheet(plain.as_bytes()), SheetSurvey::default());
+        assert_eq!(
+            scan_sheet(plain.as_bytes(), &HashSet::new()),
+            SheetSurvey::default()
+        );
         let modelled = r#"<worksheet><sheetData/><pageSetup orientation="landscape"/><headerFooter><oddHeader>&amp;CPage &amp;P</oddHeader></headerFooter><rowBreaks><brk id="3" man="1"/></rowBreaks></worksheet>"#;
-        assert!(!scan_sheet(modelled.as_bytes()).printing);
+        assert!(!scan_sheet(modelled.as_bytes(), &HashSet::new()).printing);
         let pictured = r#"<worksheet><sheetData/><legacyDrawingHF r:id="rId1"/></worksheet>"#;
-        assert!(scan_sheet(pictured.as_bytes()).printing);
+        assert!(scan_sheet(pictured.as_bytes(), &HashSet::new()).printing);
+    }
+
+    #[test]
+    fn objects_showing_their_picture_are_not_missing() {
+        let object = |n: u32| {
+            format!(
+                r#"<mc:AlternateContent><mc:Choice><oleObject shapeId="{n}"/></mc:Choice><mc:Fallback><oleObject shapeId="{n}"/></mc:Fallback></mc:AlternateContent>"#
+            )
+        };
+        let xml = format!(
+            r#"<worksheet><oleObjects>{}{}</oleObjects><controls><control shapeId="1027"/><control shapeId="1028"/></controls></worksheet>"#,
+            object(1025),
+            object(1026)
+        );
+        let found = scan_sheet(xml.as_bytes(), &HashSet::from([1025, 1027]));
+        assert_eq!(found.objects, HashSet::from([Some(1026)]));
+        assert_eq!(found.controls, 1);
     }
 }

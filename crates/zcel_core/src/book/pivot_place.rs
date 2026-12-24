@@ -96,7 +96,7 @@ impl Book {
     /// The cell of field `field` in each record of pivot table `index`'s
     /// source, `None` where it is empty. A row with nothing in it at all
     /// is not a record.
-    fn pivot_field_cells(&self, index: usize, field: usize) -> Vec<Option<&CellValue>> {
+    pub(super) fn pivot_field_cells(&self, index: usize, field: usize) -> Vec<Option<&CellValue>> {
         let found = || {
             let pivot = self.pivots.get(index)?;
             let (sheet, source) = self.pivot_source(pivot)?;

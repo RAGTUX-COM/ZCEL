@@ -131,6 +131,18 @@ pub static PIVOT_ANALYZE: &[Step] = &[
     Step(&[("pivot_analyze.data", FOLDED)]),
 ];
 
+pub static PIVOT_CHART_ANALYZE: &[Step] = &[
+    Step(&[("pivot_chart_analyze.calculations", 1)]),
+    Step(&[("pivot_chart_analyze.filter", 1)]),
+    Step(&[("pivot_chart_analyze.pivotchart", FOLDED)]),
+    Step(&[("pivot_chart_analyze.actions", FOLDED)]),
+    Step(&[("pivot_chart_analyze.show_hide", FOLDED)]),
+    Step(&[("pivot_chart_analyze.calculations", FOLDED)]),
+    Step(&[("pivot_chart_analyze.active_field", FOLDED)]),
+    Step(&[("pivot_chart_analyze.filter", FOLDED)]),
+    Step(&[("pivot_chart_analyze.data", FOLDED)]),
+];
+
 pub static PIVOT_DESIGN: &[Step] = &[
     Step(&[("pivot_design.pivottable_styles", 1)]),
     Step(&[("pivot_design.pivottable_styles", 2)]),
@@ -231,6 +243,19 @@ pub static SLICER: &[Step] = &[
     Step(&[("slicer.buttons", FOLDED)]),
     Step(&[("slicer.slicer", FOLDED)]),
     Step(&[("slicer.size", FOLDED)]),
+];
+
+/// Read off Excel's Timeline tab narrowed by hand, not by the sweep.
+pub static TIMELINE: &[Step] = &[
+    Step(&[("timeline.arrange", 1)]),
+    Step(&[("timeline.timeline_styles", 1)]),
+    Step(&[("timeline.timeline_styles", 2)]),
+    Step(&[("timeline.timeline_styles", 3)]),
+    Step(&[("timeline.timeline_styles", 4)]),
+    Step(&[("timeline.arrange", FOLDED)]),
+    Step(&[("timeline.timeline", FOLDED)]),
+    Step(&[("timeline.size", FOLDED)]),
+    Step(&[("timeline.show", FOLDED)]),
 ];
 
 pub static SPARKLINE: &[Step] = &[

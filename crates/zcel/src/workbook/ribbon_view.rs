@@ -127,29 +127,36 @@ const SIZE_BOX: &str = "home.font.font_size";
 const FORMAT_BOX: &str = "home.number.number_format";
 /// Scale to Fit's Scale, typed in as a percentage.
 const SCALE_BOX: &str = "page_layout.scale_to_fit.scale";
-/// The boxes of the Slicer tab: its caption, and its measures, which
-/// have arrows to step them.
+/// The boxes of the Slicer and Timeline tabs: the caption, and the
+/// measures, which have arrows to step them.
 const SLICER_CAPTION: &str = "slicer.slicer.slicer_caption";
-const SLICER_SPINS: [(&str, SlicerMeasure); 5] = [
+const TIMELINE_CAPTION: &str = "timeline.timeline.timeline_caption";
+const SLICER_SPINS: [(&str, SlicerMeasure); 7] = [
     ("slicer.buttons.columns", SlicerMeasure::Columns),
     ("slicer.buttons.height", SlicerMeasure::ButtonHeight),
     ("slicer.buttons.width", SlicerMeasure::ButtonWidth),
     ("slicer.size.shape_height", SlicerMeasure::Height),
     ("slicer.size.shape_width", SlicerMeasure::Width),
+    ("timeline.size.shape_height", SlicerMeasure::Height),
+    ("timeline.size.shape_width", SlicerMeasure::Width),
 ];
-const TYPED: [&str; 10] = [
+const TYPED: [&str; 13] = [
     FONT_BOX,
     SIZE_BOX,
     FORMAT_BOX,
     SCALE_BOX,
     SLICER_CAPTION,
+    TIMELINE_CAPTION,
     SLICER_SPINS[0].0,
     SLICER_SPINS[1].0,
     SLICER_SPINS[2].0,
     SLICER_SPINS[3].0,
     SLICER_SPINS[4].0,
+    SLICER_SPINS[5].0,
+    SLICER_SPINS[6].0,
 ];
 const SLICER_STYLES_BOX: &str = "slicer.slicer_styles.quick_styles";
+const TIMELINE_STYLES_BOX: &str = "timeline.timeline_styles.quick_styles";
 
 /// The boxes of the Size group, on the tab of each kind of object.
 const HEIGHT_BOX: &str = ".size.shape_height";
@@ -160,7 +167,7 @@ fn is_typed(id: &str) -> bool {
     TYPED.contains(&id) || id.ends_with(HEIGHT_BOX) || id.ends_with(WIDTH_BOX)
 }
 
-/// The measure of the selected slicer the box `id` sets.
+/// The measure of the selected slicer or timeline the box `id` sets.
 fn slicer_spin(id: &str) -> Option<SlicerMeasure> {
     SLICER_SPINS.iter().find(|(at, _)| *at == id).map(|s| s.1)
 }
@@ -228,7 +235,7 @@ pub(super) struct RibbonUi {
     /// it: its main half then does the same again.
     last: Vec<(&'static str, Box<dyn Action>)>,
     /// Contexts shown whatever is selected (`ZCEL_RIBBON_CONTEXTS`).
-    forced: Vec<crate::ribbon::model::Context>,
+    pub(super) forced: Vec<crate::ribbon::model::Context>,
     /// The ribbon's top-left corner in the window, from the last frame:
     /// its menus and popups open from there, whatever is drawn above it.
     origin: Rc<Cell<Point<Pixels>>>,
@@ -272,6 +279,7 @@ impl RibbonUi {
                     .filter_map(|name| match name {
                         "table" => Some(C::Table),
                         "pivot" => Some(C::PivotTable),
+                        "pivot_chart" => Some(C::PivotChart),
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
                         "shape" => Some(C::Shape),
@@ -1034,7 +1042,7 @@ impl Workbook {
         self.ribbon_type(id, &super::shape_tools::inches(side), window, cx);
     }
 
-    /// Shows the Slicer tab and starts typing in its box `id`, opening
+    /// Shows the Slicer or Timeline tab and starts typing in its box `id`, opening
     /// the group it is in when that is folded.
     pub(super) fn type_in_slicer_box(
         &mut self,
@@ -1042,11 +1050,13 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.state.selected_slicer().is_none() {
-            return;
-        }
+        let tab = match (self.state.selected_slicer(), self.state.selected_timeline()) {
+            (Some(_), _) if id.starts_with("slicer.") => "slicer",
+            (_, Some(_)) if id.starts_with("timeline.") => "timeline",
+            _ => return,
+        };
         self.ribbon.display.show();
-        self.select_tab("slicer");
+        self.select_tab(tab);
         let frame = self.ribbon_frame(window, cx);
         let folded = frame.tab.groups.iter().zip(&frame.layout.groups);
         self.ribbon.folded = folded
@@ -1103,10 +1113,16 @@ impl Workbook {
                     self.update(cx, |s| s.change_slicer(slicer, |s| s.caption = caption));
                 }
             }
+            TIMELINE_CAPTION => {
+                let caption = typed.to_owned();
+                if let Some((timeline, _)) = self.state.selected_timeline() {
+                    self.update(cx, |s| {
+                        s.change_timeline(timeline, |t| t.caption = caption);
+                    });
+                }
+            }
             _ if slicer_spin(id).is_some() => {
-                if let (Some(what), Some((slicer, _))) =
-                    (slicer_spin(id), self.state.selected_slicer())
-                {
+                if let (Some(what), Some(slicer)) = (slicer_spin(id), self.measured_drawing()) {
                     self.refusable(cx, |s| {
                         let value = what.parse(typed)?;
                         s.set_slicer_measure(slicer, what, value);
@@ -1203,6 +1219,8 @@ impl Workbook {
         facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
         facts.cropping = self.pictures.crop.is_some();
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.links_open = self.task_pane_open(super::task_pane::PaneId::WorkbookLinks);
+        facts.has_book_links = !self.state.book_links().is_empty();
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
@@ -1308,6 +1326,8 @@ impl Workbook {
         facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
         facts.cropping = self.pictures.crop.is_some();
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.links_open = self.task_pane_open(super::task_pane::PaneId::WorkbookLinks);
+        facts.has_book_links = !self.state.book_links().is_empty();
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
@@ -1995,10 +2015,14 @@ impl Workbook {
 
     pub(super) fn ribbon_opened_drawing(&mut self, cx: &mut Context<Self>) {
         let context = match self.state.selected_drawing().map(|d| &d.kind) {
+            Some(zcel_core::DrawingKind::Chart(_)) if self.state.chart_pivot().is_some() => {
+                crate::ribbon::model::Context::PivotChart
+            }
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
             Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
             Some(zcel_core::DrawingKind::Shape(_)) => crate::ribbon::model::Context::Shape,
             Some(zcel_core::DrawingKind::Slicer(_)) => crate::ribbon::model::Context::Slicer,
+            Some(zcel_core::DrawingKind::Timeline(_)) => crate::ribbon::model::Context::Timeline,
             _ => return,
         };
         self.ribbon.tabs.activate(context);
@@ -2342,6 +2366,28 @@ impl Workbook {
                                 this.ribbon_ran(cx);
                                 window.focus(&this.focus, cx);
                                 this.pick_slicer_style(i, cx);
+                            }),
+                            style: None,
+                        }
+                    })
+                    .collect()
+            }
+            TIMELINE_STYLES_BOX => {
+                if self.state.selected_timeline().is_none() {
+                    return Vec::new();
+                }
+                let at = self.timeline_style_at();
+                row(at, zcel_core::TIMELINE_STYLES.len())
+                    .map(|i| {
+                        let name = zcel_core::TIMELINE_STYLES[i];
+                        GalleryPreview {
+                            name: super::slicer_dialogs::slicer_style_label(name).into(),
+                            selected: at == Some(i),
+                            picture: self.timeline_style_swatch(name, (74., 50.)),
+                            pick: Rc::new(move |this, window, cx| {
+                                this.ribbon_ran(cx);
+                                window.focus(&this.focus, cx);
+                                this.pick_timeline_style(i, cx);
                             }),
                             style: None,
                         }
@@ -2783,7 +2829,7 @@ impl Workbook {
         }
     }
 
-    /// A box of the Slicer tab with the arrows that step it.
+    /// A box of the Slicer or Timeline tab with the arrows that step it.
     fn slicer_spin_el(
         &self,
         c: &Drawn,
@@ -2815,10 +2861,16 @@ impl Workbook {
             .child(div().absolute().top_0().right_0().h_full().child(arrows))
     }
 
-    /// One step of a measure of the selected slicer, up or down.
+    /// The selected slicer or timeline.
+    fn measured_drawing(&self) -> Option<zcel_core::DrawingId> {
+        let slicer = self.state.selected_slicer().map(|(id, _)| id);
+        slicer.or_else(|| self.state.selected_timeline().map(|(id, _)| id))
+    }
+
+    /// One step of a measure of the selected slicer or timeline, up or down.
     fn step_slicer_measure(&mut self, what: SlicerMeasure, up: bool, cx: &mut Context<Self>) {
         self.ribbon.typing = None;
-        if let Some((id, _)) = self.state.selected_slicer()
+        if let Some(id) = self.measured_drawing()
             && let Some(value) = self.state.slicer_measure(id, what)
         {
             let to = what.step(value, up);
@@ -2860,7 +2912,9 @@ impl Workbook {
                 this.ribbon_press(item, Half::Arrow, window, cx);
             }));
         let el = self.text_field(el, TextTarget::Ribbon, cx);
-        if c.control.id == SLICER_CAPTION || slicer_spin(c.control.id).is_some() {
+        if matches!(c.control.id, SLICER_CAPTION | TIMELINE_CAPTION)
+            || slicer_spin(c.control.id).is_some()
+        {
             return controls::text_field(el, true, false).child(value);
         }
         controls::combo_box_sized(el, value, true, true, false, COMBO_ARROW).cursor_text()

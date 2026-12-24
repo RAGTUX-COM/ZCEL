@@ -123,10 +123,17 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Whether the sheet is protected, which is said.
+    pub(super) fn naming_refused(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut refused = false;
+        self.apply(cx, |s| refused = s.refuse_naming());
+        refused
+    }
+
     /// Define Name: New Name by itself, for the selection, with the
     /// label beside the active cell proposed as the name.
     pub(super) fn open_define_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() {
+        if self.is_modal() || self.naming_refused(cx) {
             return;
         }
         self.open_name_manager(window, cx);
@@ -179,6 +186,15 @@ impl Workbook {
         let definition = locale
             .localize(&self.state.selection_definition())
             .into_owned();
+        let dialog = self.names.dialog.as_ref();
+        let shown = dialog
+            .and_then(|d| d.names.get(d.selected?))
+            .map(|n| {
+                self.state
+                    .shown_input(&format!("={}", n.formula))
+                    .into_owned()
+            })
+            .unwrap_or_default();
         self.edit_name_dialog(cx, |d| {
             d.error = None;
             let existing = edit
@@ -188,7 +204,7 @@ impl Workbook {
                 Some(n) => NameForm {
                     editing: Some((n.name.clone(), n.scope)),
                     name: TextBuffer::new(n.name.clone()),
-                    refers_to: TextBuffer::new(format!("={}", locale.localize(&n.formula))),
+                    refers_to: TextBuffer::new(shown),
                     scope: n.scope,
                     comment: n.comment.clone().unwrap_or_default(),
                     field: Field::Name,
@@ -213,11 +229,9 @@ impl Workbook {
         let name = form.name.text().trim().to_owned();
         // Typed in the formula language, kept in the invariant form.
         let typed = form.refers_to.text().trim();
-        let refers_to = self
-            .state
-            .formula_locale()
-            .delocalize(typed.strip_prefix('=').unwrap_or(typed))
-            .into_owned();
+        let typed = typed.strip_prefix('=').unwrap_or(typed);
+        let refers_to = self.state.typed_input(&format!("={typed}"));
+        let refers_to = refers_to.strip_prefix('=').unwrap_or_default().to_owned();
         let (scope, editing) = (form.scope, form.editing.clone());
         if refers_to.trim_start_matches('=').is_empty() {
             self.edit_name_dialog(cx, |d| {
@@ -526,7 +540,6 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let locale = self.state.formula_locale();
         let cell = |width: f32| div().w(px(width)).flex_none().overflow_hidden();
         let header = div()
             .flex()
@@ -549,7 +562,8 @@ impl Workbook {
             .iter()
             .enumerate()
             .map(|(i, n)| {
-                let formula = format!("={}", locale.localize(&n.formula));
+                let formula = format!("={}", n.formula);
+                let formula = self.state.shown_input(&formula);
                 let name = format!("{}, {formula}, {}", n.name, n.scope_label);
                 let selected = d.selected == Some(i);
                 let row = dialog::option(div(), i, name, selected, selected, cx, {
@@ -616,7 +630,10 @@ impl Workbook {
         // What the selected name refers to. Excel's box can be typed in,
         // with a button each to take and to drop the change; zcel changes
         // a name in Edit Name.
-        let refers = chosen.map(|n| format!("={}", locale.localize(&n.formula)));
+        let refers = chosen.map(|n| {
+            let formula = format!("={}", n.formula);
+            self.state.shown_input(&formula).into_owned()
+        });
         let refers_to = column()
             .mt_1()
             .child(widgets::disabled_label("&Refers to:"))

@@ -79,6 +79,9 @@ fn main() {
         }
         // Changes a crash left unsaved come back in windows of their own.
         workbook::restore_all(cx);
+        cx.background_executor()
+            .spawn(async { workbook::clear_printed() })
+            .detach();
         cx.activate(true);
     });
 }

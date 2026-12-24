@@ -52,8 +52,14 @@ pub enum PivotFormatKind {
     /// A conditional format (`conditionalFormat`): its rule on the sheet
     /// is the one whose [`ConditionalRule::pivot`] is this.
     Conditional(u32),
-    /// A pivot chart's format for a series or point (`chartFormat`).
-    Chart,
+    /// How a PivotChart draws a series, or a point of one (`chartFormat`):
+    /// the number the table knows the chart by, and the chart the look
+    /// ([`crate::chart::PivotLink`]).
+    Chart {
+        chart: u32,
+        format: u32,
+        series: bool,
+    },
 }
 
 /// Which kind of part of a table an area is (`pivotArea type`).
@@ -607,7 +613,7 @@ impl Book {
                 PivotFormatKind::Conditional(id) => {
                     rules.push((*id, pivot.format_ranges(format)));
                 }
-                PivotFormatKind::Chart => {}
+                PivotFormatKind::Chart { .. } => {}
             }
         }
         let range = pivot.range;

@@ -60,6 +60,9 @@ enum Drag {
     /// Dragging over a slicer's items, or by its scroll bar.
     Slicer(slicers::SlicerRun),
     SlicerScroll(slicers::SlicerScroll),
+    /// Dragging over a timeline's periods, or by its scroll bar.
+    Timeline(timelines::TimelineRun),
+    TimelineScroll(timelines::TimelineScroll),
     /// Dragging over the text of an entry or a field to select it.
     Text(text_input::Surface),
     /// Dragging a sheet tab; `target` is the tab position it would land
@@ -379,6 +382,7 @@ mod data_tools;
 mod dialog;
 mod dialog_field;
 mod dialog_keys;
+mod dictionaries;
 mod direction;
 mod document;
 mod drawings;
@@ -424,11 +428,13 @@ mod page_layout;
 mod panes;
 mod performance_pane;
 mod picture_tools;
+mod pivot_charts;
 mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_manage;
+mod pivot_recommend;
 mod pivot_settings;
 mod pivot_sort;
 mod pivot_styles;
@@ -463,6 +469,7 @@ mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
 mod special_dialog;
+mod spelling;
 mod split;
 mod statistics;
 mod status;
@@ -480,6 +487,8 @@ mod text_import;
 mod text_input;
 mod text_to_columns;
 mod theme;
+mod timeline_dialogs;
+mod timelines;
 mod title_bar;
 mod tokens;
 mod tracing;
@@ -491,6 +500,7 @@ mod widgets;
 #[cfg(windows)]
 mod window_place;
 mod windows;
+mod workbook_links;
 mod zoom_dialog;
 
 use formula_aids::ToggleAbsolute;
@@ -503,6 +513,7 @@ pub use arrange::window_closed;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
+pub use print::clear_printed;
 pub use prompt::install as draw_prompts;
 pub use recovery::{guard_against_crashes, restore_all};
 
@@ -921,6 +932,8 @@ pub struct Workbook {
     compatibility_ui: compatibility::CompatibilityUi,
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
+    /// The Workbook Links pane and what became of reading each link.
+    links_ui: workbook_links::LinksUi,
     data_ui: data_tools::DataUi,
     /// Where the slicer last drawn is in the window.
     #[cfg(test)]
@@ -931,6 +944,9 @@ pub struct Workbook {
     traced_from: Option<CellRef>,
     /// The user's custom lists (`custom_lists.rs`).
     user_lists: Vec<Vec<String>>,
+    /// How words are checked, and the check that waits for Options.
+    spelling: spelling::SpellingChoices,
+    waiting_spelling: Option<Box<spelling::SpellingDialog>>,
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
     focus_cell: focus_cell::FocusCell,
@@ -1000,11 +1016,16 @@ impl Workbook {
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
                 state.set_autocorrect(settings::autocorrect());
+                if let Some(name) = settings::user_name() {
+                    crate::state::set_user_name(Some(name));
+                }
                 state.set_error_options(settings::error_checks());
                 state.set_pivot_formulas(settings::pivot_formulas());
                 state
             },
             user_lists: settings::custom_lists(),
+            spelling: settings::spelling(),
+            waiting_spelling: None,
             focus: cx.focus_handle(),
             drag: Drag::None,
             asking_drop: None,
@@ -1095,6 +1116,7 @@ impl Workbook {
             inspect_ui: inspect::InspectUi::new(cx),
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
+            links_ui: workbook_links::LinksUi::default(),
             data_ui: data_tools::DataUi::new(cx),
             #[cfg(test)]
             slicer_corner: std::rc::Rc::default(),
@@ -1617,6 +1639,7 @@ impl Workbook {
             // The whole image is drawn as large as it is now.
             Drag::Crop(_) => cx.notify(),
             Drag::Slicer(run) => self.drop_slicer_run(run, cx),
+            Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => self.released_drawing(cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
@@ -1772,6 +1795,7 @@ impl Workbook {
         if self.drag_shape(event.position, event.modifiers.shift, cx)
             || self.drag_drawing(event.position, event.modifiers.shift, cx)
             || self.drag_slicer(event.position, cx)
+            || self.drag_timeline(event.position, cx)
             || self.drag_note(event.position, cx)
         {
             return;
@@ -3635,6 +3659,7 @@ impl Render for Workbook {
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
         self.settle_desk(window, cx);
+        self.settle_links(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
@@ -3888,6 +3913,7 @@ impl Workbook {
         let root = Self::picture_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
+        let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::command_actions(root, cx);
@@ -4148,6 +4174,7 @@ impl Workbook {
         let root = self.access_actions(root, cx);
         let root = self.office_clipboard_actions(root, cx);
         let root = self.performance_actions(root, cx);
+        let root = self.workbook_links_actions(root, cx);
         let root = self.navigation_actions(root, cx);
         let root = self.selection_pane_actions(root, cx);
         let root = self.table_actions(root, cx);
@@ -4156,6 +4183,7 @@ impl Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.statistics_actions(root, cx);
+        let root = self.spelling_actions(root, cx);
         let root = self.final_actions(root, cx);
         let root = self.inspect_actions(root, cx);
         let root = self.compatibility_actions(root, cx);
@@ -4190,6 +4218,7 @@ impl Workbook {
             motion::DIALOG,
             || self.render_find_dialog(window, cx),
         );
+        l.bars.extend(layer(|| self.render_links_bar(cx)));
         l.bars.extend(layer(|| self.render_final_bar(cx)));
         l.bars.extend(layer(|| self.render_note_bar(window, cx)));
         l.bars.extend(layer(|| self.render_rule_bar(window, cx)));
@@ -4515,6 +4544,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f11", charts::InsertChartSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
+    bindings.push(KeyBinding::new("f7", spelling::CheckSpelling, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
     bindings.extend(sheet_group::key_bindings(ctx));
@@ -4624,6 +4654,8 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Find Next", FindNext),
                 MenuItem::action("Find Previous", FindPrevious),
                 MenuItem::action("Go To…", GoTo),
+                MenuItem::separator(),
+                MenuItem::action("Spelling…", spelling::CheckSpelling),
             ])
             .chain(links::menu_items())
             .chain(notes::menu_items())
@@ -5118,6 +5150,9 @@ mod scroll_drag_tests {
 
 #[cfg(test)]
 mod areas_tests;
+
+#[cfg(test)]
+mod integration_tests;
 
 #[cfg(test)]
 mod header_edge_tests {

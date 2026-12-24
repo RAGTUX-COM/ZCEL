@@ -422,6 +422,10 @@ impl Book {
         if self.calc.tables_written.contains(&anchor) {
             return;
         }
+        // No place for its formulas and values.
+        if table.range.start.row == 0 || table.range.start.col == 0 {
+            return;
+        }
         let sheet = anchor.sheet;
         if [table.row_input, table.col_input]
             .iter()

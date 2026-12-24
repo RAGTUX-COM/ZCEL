@@ -9,11 +9,14 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-aes = "0.8.4"
+aes = { version = "0.8.4", features = ["zeroize"] }
 base64 = "0.22.1"
 calamine = "0.39.0"
-cbc = "0.1.2"
+cbc = { version = "0.1.2", features = ["zeroize"] }
 cfb = "0.16.0"
+# The code pages of text in Windows metafiles (`metafile.rs`): already in
+# the graph through calamine.
+encoding_rs = "0.8.35"
 flate2 = "1.1.11"
 fontdb = "0.23.0"
 getrandom = "0.2.17"
@@ -21,10 +24,11 @@ hmac = "0.12.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp"] }
 md-5 = "0.10.6"
 quick-xml = "0.42.0"
-rc4 = "0.1.0"
+rc4 = { version = "0.1.0", features = ["zeroize"] }
 rust_xlsxwriter = "0.102.0"
 sha1 = "0.10.6"
 sha2 = "0.10.9"
+subtle = "2.6.1"
 tempfile = "3.27.0"
 tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
 ttf-parser = "0.25.1"

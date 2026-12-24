@@ -4,8 +4,8 @@
 
 use gpui::SharedString;
 use zcel_core::chart::{
-    AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
-    PlotKind, PlotLine, TitlePlace, TrendChoice,
+    AxisPart, Chart, ChartElement, DataTable, ErrorChoice, FieldButtons, LabelChoice, LabelPos,
+    LegendPos, PlotKind, PlotLine, TitlePlace, TrendChoice,
 };
 use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Underline, VAlign};
 
@@ -62,8 +62,12 @@ pub struct Facts {
     pub selection_open: bool,
     /// The selected chart, if one is.
     pub chart: Option<ChartFacts>,
+    /// It is a PivotChart with more than one field on its axis.
+    pub chart_levels: bool,
     /// The selected slicer, if one is.
     pub slicer: Option<SlicerFacts>,
+    /// The selected timeline, if one is.
+    pub timeline: Option<TimelineFacts>,
     /// The table the active cell is in.
     pub table: Option<TableFacts>,
     /// The layout choices that hold for the PivotTable the active cell
@@ -139,6 +143,10 @@ pub struct Facts {
     /// The sheet has a picture behind its cells.
     pub has_background: bool,
     pub performance_open: bool,
+    /// So is the Workbook Links pane, and the workbook has links to show
+    /// in it.
+    pub links_open: bool,
+    pub has_book_links: bool,
     /// So is the Clipboard pane.
     pub clipboard_open: bool,
     /// The Navigation pane is.
@@ -194,6 +202,36 @@ impl SlicerFacts {
     }
 }
 
+/// What the Timeline tab shows of the selected timeline, its lengths in
+/// inches.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TimelineFacts {
+    pub caption: SharedString,
+    pub size: (SharedString, SharedString),
+    pub header: bool,
+    pub label: bool,
+    pub scrollbar: bool,
+    pub level: bool,
+}
+
+impl TimelineFacts {
+    fn read(state: &GridState) -> Option<Self> {
+        let (id, timeline) = state.selected_timeline()?;
+        let value = |what: SlicerMeasure| -> SharedString {
+            what.show(state.slicer_measure(id, what).unwrap_or_default())
+                .into()
+        };
+        Some(Self {
+            caption: timeline.caption.clone().into(),
+            size: (value(SlicerMeasure::Height), value(SlicerMeasure::Width)),
+            header: timeline.show_header,
+            label: timeline.show_label,
+            scrollbar: timeline.show_bar,
+            level: timeline.show_level,
+        })
+    }
+}
+
 /// A table's name and the options of its Table Style Options group.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TableFacts {
@@ -221,6 +259,10 @@ pub struct ChartFacts {
     pub layouts: Vec<SharedString>,
     /// It is of a kind Excel 2016 brought.
     pub newer: bool,
+    /// What it is called.
+    pub name: String,
+    /// The buttons a PivotChart shows.
+    pub field_buttons: Option<FieldButtons>,
 }
 
 impl ChartFacts {
@@ -236,6 +278,7 @@ impl ChartFacts {
                 )
             }),
             secondary: chart.has_secondary_axis(),
+            field_buttons: chart.pivot.as_ref().map(|link| link.buttons),
             newer: chart
                 .plots
                 .iter()
@@ -490,11 +533,22 @@ impl Facts {
         // tabs show, and the table's or PivotTable's do not.
         let mut contexts = Vec::new();
         match drawing {
-            Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
+            Some(DrawingKind::Chart(_)) => {
+                if state.chart_pivot().is_some() {
+                    contexts.push(Context::PivotChart);
+                }
+                contexts.push(Context::Chart);
+            }
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
             Some(DrawingKind::Shape(_)) => contexts.push(Context::Shape),
             Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
-            Some(DrawingKind::Control(_) | DrawingKind::Diagram(_) | DrawingKind::Other(_)) => {}
+            Some(DrawingKind::Timeline(_)) => contexts.push(Context::Timeline),
+            Some(
+                DrawingKind::Control(_)
+                | DrawingKind::Diagram(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Other(_),
+            ) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -508,14 +562,23 @@ impl Facts {
             }
         }
 
-        let (mut charts, mut pictures, mut shapes, mut slicers) = (0, 0, 0, 0);
+        let (mut charts, mut pictures, mut shapes) = (0, 0, 0);
+        let (mut slicers, mut timelines) = (0, 0);
+        let mut pivot_charts = 0;
         for d in state.drawings() {
-            match d.kind {
-                DrawingKind::Chart(_) => charts += 1,
+            match &d.kind {
+                DrawingKind::Chart(chart) => {
+                    charts += 1;
+                    pivot_charts += usize::from(chart.pivot.is_some());
+                }
                 DrawingKind::Picture(_) => pictures += 1,
                 DrawingKind::Shape(_) => shapes += 1,
                 DrawingKind::Slicer(_) => slicers += 1,
-                DrawingKind::Control(_) | DrawingKind::Diagram(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Timeline(_) => timelines += 1,
+                DrawingKind::Control(_)
+                | DrawingKind::Diagram(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {
@@ -523,9 +586,11 @@ impl Facts {
             tables: state.book.tables().len(),
             pivots: state.book.pivot_tables().len(),
             charts,
+            pivot_charts,
             pictures,
             shapes,
             slicers,
+            timelines,
             sparklines: state
                 .book
                 .sparklines(state.sheet())
@@ -558,10 +623,19 @@ impl Facts {
             draws_text_box: false,
             selection_open: false,
             chart: match drawing {
-                Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
+                Some(DrawingKind::Chart(chart)) => {
+                    let mut facts = ChartFacts::read(chart);
+                    let name = state.selected_drawing().map(|d| d.name.clone());
+                    facts.name = name.unwrap_or_default();
+                    Some(facts)
+                }
                 _ => None,
             },
+            chart_levels: state
+                .chart_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].rows.len() > 1),
             slicer: SlicerFacts::read(state),
+            timeline: TimelineFacts::read(state),
             table,
             pivot_design: PIVOT_DESIGNS
                 .into_iter()
@@ -622,6 +696,8 @@ impl Facts {
             cropping: false,
             has_background: state.book.background(state.sheet()).is_some(),
             performance_open: false,
+            links_open: false,
+            has_book_links: false,
             clipboard_open: false,
             navigation_open: false,
             windows: WindowFacts::default(),
@@ -676,7 +752,15 @@ pub fn calculates(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && !f.is_final)
 }
 
-/// A data tool over any cells, which Excel greys on a protected sheet.
+/// What the file keeps of how a sheet is shown, which Excel greys in a
+/// workbook marked as final (Normal, the panes and the zoom stay).
+pub fn look(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.is_final)
+}
+
+/// A data tool over any cells, which Excel greys on a protected sheet,
+/// as it does the themes, Define Name, Create from Selection and
+/// PivotTable.
 pub fn data_tool(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && !f.sheet_protected)
 }
@@ -754,7 +838,7 @@ pub fn number_format(f: &Facts) -> ControlState {
 }
 
 pub fn gridlines(f: &Facts) -> ControlState {
-    idle(f).toggled(f.gridlines)
+    look(f).toggled(f.gridlines)
 }
 
 /// Whether the gridlines print, and the headings.
@@ -793,7 +877,7 @@ pub fn normal_view(f: &Facts) -> ControlState {
 
 /// Page Break Preview, which a chart sheet has not.
 pub fn break_preview(f: &Facts) -> ControlState {
-    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+    ControlState::enabled(look(f).enabled && !f.on_chart_sheet)
         .toggled(f.view_mode == zcel_core::SheetViewMode::PageBreakPreview)
 }
 
@@ -852,7 +936,7 @@ pub fn cells_sheet(f: &Facts) -> ControlState {
 
 /// Page Layout, which a chart sheet has not.
 pub fn page_layout_view(f: &Facts) -> ControlState {
-    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+    ControlState::enabled(look(f).enabled && !f.on_chart_sheet)
         .toggled(f.view_mode == zcel_core::SheetViewMode::PageLayout)
 }
 
@@ -867,12 +951,12 @@ pub fn custom_views(f: &Facts) -> ControlState {
 }
 
 pub fn headings(f: &Facts) -> ControlState {
-    idle(f).toggled(f.headings)
+    look(f).toggled(f.headings)
 }
 
 /// Whether the sheet runs from right to left.
 pub fn right_to_left(f: &Facts) -> ControlState {
-    idle(f).toggled(f.right_to_left)
+    look(f).toggled(f.right_to_left)
 }
 
 pub fn formula_bar(f: &Facts) -> ControlState {
@@ -891,7 +975,7 @@ pub fn ruler(f: &Facts) -> ControlState {
 }
 
 pub fn formulas(f: &Facts) -> ControlState {
-    idle(f).toggled(f.formulas)
+    look(f).toggled(f.formulas)
 }
 
 pub fn clear_filter(f: &Facts) -> ControlState {
@@ -1037,6 +1121,47 @@ pub fn slicer_width(f: &Facts) -> ControlState {
     slicer_value(f, |s| &s.size.1)
 }
 
+/// A command on the selected timeline.
+pub fn timeline(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.timeline.is_some())
+}
+
+fn timeline_value(f: &Facts, value: fn(&TimelineFacts) -> &SharedString) -> ControlState {
+    timeline(f).value(f.timeline.as_ref().map(value).cloned().unwrap_or_default())
+}
+
+pub fn timeline_caption(f: &Facts) -> ControlState {
+    timeline_value(f, |t| &t.caption)
+}
+
+pub fn timeline_height(f: &Facts) -> ControlState {
+    timeline_value(f, |t| &t.size.0)
+}
+
+pub fn timeline_width(f: &Facts) -> ControlState {
+    timeline_value(f, |t| &t.size.1)
+}
+
+fn timeline_part(f: &Facts, part: fn(&TimelineFacts) -> bool) -> ControlState {
+    timeline(f).toggled(f.timeline.as_ref().is_some_and(part))
+}
+
+pub fn timeline_header(f: &Facts) -> ControlState {
+    timeline_part(f, |t| t.header)
+}
+
+pub fn timeline_label(f: &Facts) -> ControlState {
+    timeline_part(f, |t| t.label)
+}
+
+pub fn timeline_scrollbar(f: &Facts) -> ControlState {
+    timeline_part(f, |t| t.scrollbar)
+}
+
+pub fn timeline_level(f: &Facts) -> ControlState {
+    timeline_part(f, |t| t.level)
+}
+
 /// Report Connections, which a table's slicer has none of.
 pub fn slicer_connections(f: &Facts) -> ControlState {
     let of_pivot = f.slicer.as_ref().is_some_and(|s| s.of_pivot);
@@ -1136,6 +1261,24 @@ pub fn field_list(f: &Facts) -> ControlState {
     pivot(f).toggled(f.field_list_open)
 }
 
+/// A command on the PivotTable of the selected PivotChart.
+pub fn pivot_chart(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::PivotChart))
+}
+
+pub fn pivot_chart_name(f: &Facts) -> ControlState {
+    let name = f.chart.as_ref().map(|c| c.name.clone());
+    pivot_chart(f).value(name.unwrap_or_default())
+}
+
+pub fn pivot_chart_levels(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot_chart(f).enabled && f.chart_levels)
+}
+
+pub fn pivot_chart_field_list(f: &Facts) -> ControlState {
+    pivot_chart(f).toggled(f.field_list_open)
+}
+
 /// Review > Show Comments: on while the Comments pane is open.
 pub fn show_comments(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.comments_open)
@@ -1154,6 +1297,12 @@ pub fn check_accessibility(f: &Facts) -> ControlState {
 /// Review > Check Performance: on while its pane is open.
 pub fn check_performance(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.performance_open)
+}
+
+/// Data > Workbook Links: on while its pane is open, and for a workbook
+/// that has links alone.
+pub fn workbook_links(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has_book_links).toggled(f.links_open)
 }
 
 /// Home > Clipboard's launcher: on while the pane is open. It pastes
@@ -1434,6 +1583,52 @@ mod tests {
             shown("review.protect.protect_sheet", &facts).label,
             Some("Unprotect Sheet")
         );
+    }
+
+    /// Read from Excel 365's ribbon over UI Automation, on a workbook
+    /// marked as final and on a sheet protected as its dialog proposes.
+    #[test]
+    fn a_final_workbook_and_a_protected_sheet_grey_what_excel_does() {
+        let ids = [
+            "view.workbook_views.page_break_preview",
+            "view.workbook_views.page_layout",
+            "view.show.gridlines",
+            "view.show.headings",
+            "page_layout.sheet_options.gridlines_view",
+            "page_layout.sheet_options.headings_view",
+            "formulas.formula_auditing.show_formulas",
+        ];
+        let on_both = [
+            "view.workbook_views.normal",
+            "view.window.freeze_panes",
+            "view.zoom.zoom",
+            "view.show.formula_bar",
+        ];
+        let mut state = state();
+        state.set_final(true);
+        let is_final = Facts::read(&state);
+        state.set_final(false);
+        state.protect_sheet(SheetProtection::default(), "");
+        let protected = Facts::read(&state);
+        for id in ids {
+            assert!(!shown(id, &is_final).enabled, "{id}");
+            assert!(shown(id, &protected).enabled, "{id}");
+        }
+        for id in on_both {
+            assert!(shown(id, &is_final).enabled, "{id}");
+            assert!(shown(id, &protected).enabled, "{id}");
+        }
+        for id in [
+            "page_layout.themes.themes",
+            "page_layout.themes.colors",
+            "page_layout.themes.fonts",
+            "formulas.defined_names.define_name",
+            "formulas.defined_names.create_from_selection",
+            "insert.tables.pivottable",
+        ] {
+            assert!(!shown(id, &protected).enabled, "{id}");
+        }
+        assert!(shown("formulas.defined_names.name_manager", &protected).enabled);
     }
 
     #[test]

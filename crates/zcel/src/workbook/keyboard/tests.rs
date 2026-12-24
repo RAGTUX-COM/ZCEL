@@ -135,7 +135,7 @@ const SPOTS: [(&str, f32, f32); 12] = [
 ];
 
 /// Keys pressed.
-const KEYS: [&str; 26] = [
+const KEYS: [&str; 27] = [
     "escape",
     "escape",
     "f6",
@@ -154,6 +154,7 @@ const KEYS: [&str; 26] = [
     "ctrl-f",
     "ctrl-h",
     "f5",
+    "f7",
     "ctrl-shift-l",
     "ctrl-pagedown",
     "ctrl-pageup",

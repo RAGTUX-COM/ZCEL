@@ -11,9 +11,9 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::{
     Context, CursorStyle, Div, MenuItem, MouseButton, MouseDownEvent, PathPromptOptions, Pixels,
-    Point, Window, actions, canvas, div, prelude::*, px,
+    Point, Stateful, Window, actions, canvas, div, prelude::*, px,
 };
-use zcel_core::chart::{Align, Chart, Mark};
+use zcel_core::chart::{Align, Chart, FieldButton, Mark};
 use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
@@ -52,13 +52,17 @@ type LaidOutFor = (u64, u32, u32);
 /// A sparkline's cell with the cell's width and height in pixels at 100%.
 type SparklineKey = (CellRef, u32, u32);
 
+/// A chart as last laid out: what for, its marks, and the buttons of a
+/// PivotChart.
+type LaidOut = (LaidOutFor, Rc<[Mark]>, Rc<[FieldButton]>);
+
 /// The images of the pictures drawn, decoded once each.
 #[derive(Default)]
 pub(super) struct DrawingUi {
     images: Vec<(Arc<Picture>, Arc<gpui::Image>)>,
     /// Each chart on screen laid out, with the revision of the book and
     /// the size (in pixels at 100%) the layout was made for.
-    charts: HashMap<DrawingId, (LaidOutFor, Rc<[Mark]>)>,
+    charts: HashMap<DrawingId, LaidOut>,
     /// The sparklines on screen laid out, by cell and cell size (in
     /// pixels at 100%), for the revision of the book they were made at.
     sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
@@ -66,6 +70,8 @@ pub(super) struct DrawingUi {
     /// Where the Chart Elements button's menu opens: beside it, as last
     /// drawn.
     pub(super) elements_at: gpui::Point<gpui::Pixels>,
+    /// Where the selected timeline is in the window, as last drawn.
+    pub(super) timeline_at: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
 }
 
 impl DrawingUi {
@@ -103,6 +109,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         super::checkboxes::menu_item(),
         MenuItem::action("Picture…", InsertPicture),
         MenuItem::action("Slicer…", super::slicers::InsertSlicer),
+        MenuItem::action("Timeline…", super::timelines::InsertTimeline),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
             name: "Sparklines".into(),
@@ -340,8 +347,7 @@ impl Workbook {
                         .plain_picture()
                         .is_none()
                 }
-                DrawingKind::Control(_) | DrawingKind::Diagram(_) => true,
-                _ => false,
+                kind => kind.has_marks(),
             };
             if drawing.hidden {
                 continue;
@@ -401,12 +407,15 @@ impl Workbook {
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
                 DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
+                DrawingKind::Timeline(_) => self.timeline_element(id, rect, cx),
                 DrawingKind::Shape(_)
                 | DrawingKind::Control(_)
                 | DrawingKind::Diagram(_)
+                | DrawingKind::Embedded(_)
                 | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
+            let buttons = self.chart_field_buttons(id, rect, self.state.zoom(), cx);
             let is_selected = selected.contains(&id);
             let alone = is_selected && selected.len() == 1;
             let press: super::a11y_shell::Press = Rc::new(move |this, _, cx| {
@@ -445,7 +454,8 @@ impl Workbook {
                         this.drawing_context_menu(id, event.position, cx);
                     }),
                 )
-                .child(content);
+                .child(content)
+                .children(buttons);
             if is_selected {
                 frame = frame.children(match drawing.kind {
                     DrawingKind::Picture(_) => self.shape_handles(&drawing, rect, alone, cx),
@@ -545,6 +555,9 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
+        if self.state.is_grouped() {
+            return;
+        }
         if !self.state.selected_drawings().contains(&id) {
             self.update(cx, |s| s.select_drawing(Some(id)));
         }
@@ -565,6 +578,11 @@ impl Workbook {
         };
         if let Some((_, slicer)) = self.state.selected_slicer().filter(|_| !several) {
             let items = self.slicer_menu(&slicer);
+            self.open_menu(items, position, cx);
+            return;
+        }
+        if let Some((_, timeline)) = self.state.selected_timeline().filter(|_| !several) {
+            let items = self.timeline_menu(&timeline);
             self.open_menu(items, position, cx);
             return;
         }
@@ -642,7 +660,7 @@ impl Workbook {
             size.1.round() as u32,
         );
         let marks = match self.drawings.charts.get(&id) {
-            Some((cached, marks)) if *cached == key => marks.clone(),
+            Some((cached, marks, _)) if *cached == key => marks.clone(),
             _ => {
                 let data = self.state.book.chart_data(self.state.sheet(), chart);
                 let measure = |text: &str, size: f32, bold: bool| {
@@ -651,11 +669,30 @@ impl Workbook {
                 let size = (key.1 as f32, key.2 as f32);
                 let marks: Rc<[Mark]> =
                     zcel_core::chart::layout(chart, &data, size, &measure).into();
-                self.drawings.charts.insert(id, (key, marks.clone()));
+                let buttons = zcel_core::chart::field_buttons(chart, &data, size, &measure);
+                let laid_out = (key, marks.clone(), buttons.into());
+                self.drawings.charts.insert(id, laid_out);
                 marks
             }
         };
         chart_canvas(marks, zoom).into_any_element()
+    }
+
+    /// The buttons a PivotChart just laid out by [`Self::chart_element`]
+    /// has for its table's fields; none on any other drawing.
+    pub(super) fn chart_field_buttons(
+        &self,
+        id: DrawingId,
+        rect: Rect,
+        zoom: f32,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        match self.drawings.charts.get(&id) {
+            Some((_, _, buttons)) if !buttons.is_empty() => {
+                self.field_button_layer(id, &buttons.clone(), rect, zoom, cx)
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Selects the drawing and starts dragging it, or one of its handles.
@@ -891,7 +928,7 @@ pub(super) fn read_picture(path: &std::path::Path) -> Result<Picture, String> {
 /// text, and that the keyboard is on it while it is selected.
 fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
     let role = match &drawing.kind {
-        DrawingKind::Picture(_) => Role::Image,
+        DrawingKind::Picture(_) | DrawingKind::Embedded(_) => Role::Image,
         _ => Role::Group,
     };
     // Its alternative text, or what it is.
@@ -902,11 +939,14 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
             title => format!("Chart: {title}"),
         },
         (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
+        (_, DrawingKind::Embedded(_)) => "Embedded object".to_owned(),
         (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
+        (_, DrawingKind::Timeline(_)) => "Timeline".to_owned(),
         _ => "Shape".to_owned(),
     };
     let name = match &drawing.kind {
         DrawingKind::Slicer(slicer) => slicer.caption.clone(),
+        DrawingKind::Timeline(timeline) => timeline.caption.clone(),
         _ => drawing.name.clone(),
     };
     Access::new(role, name)
@@ -1254,6 +1294,8 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
         DrawingKind::Slicer(_) => "Slicer",
+        DrawingKind::Embedded(_) => "Embedded object",
+        DrawingKind::Timeline(_) => "Timeline",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Diagram(_) => "SmartArt",
         DrawingKind::Other(kind) => match &**kind {

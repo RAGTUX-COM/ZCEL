@@ -30,6 +30,7 @@ mod search;
 pub mod series;
 pub mod shape;
 mod sheet_id;
+pub mod spelling;
 pub mod style;
 pub mod theme;
 pub mod validation;
@@ -38,13 +39,14 @@ mod value;
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, BoxCorner, CellInput, ColWidth, ColumnFilter, Condition, Criteria,
-    CustomView, DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalSheet,
-    FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSplit,
-    LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note,
-    NoteBox, NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetCustomView, SheetError,
-    SheetFormats, SheetView, SheetViewMode, SheetVisibility, SortError, SortKey, SortState,
-    SortUndo, StyleEdit, Table, TableColumn, TableError, TableStyleInfo, ValidationRule,
-    ValidationSnapshot, ViewsSnapshot, compare_values,
+    CustomView, DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalBookName,
+    ExternalSheet, ExternalTarget, FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink,
+    KeptFormula, LineSplit, LinesUndo, LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate, LinkUse,
+    Links, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note, NoteBox, NoteSnapshot,
+    RemovedSheet, Reply, RowHeight, SheetCustomView, SheetError, SheetFormats, SheetView,
+    SheetViewMode, SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit, Table,
+    TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, ViewsSnapshot,
+    compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
@@ -58,6 +60,10 @@ pub use book::{
     SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
 };
 pub use book::{
+    DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
+    TimelineShown, TimelineTies, timeline_days_label,
+};
+pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
     TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
     TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
@@ -67,6 +73,10 @@ pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, Workbo
 pub use book::{
     SLICER_STYLES, SlicerBar, SlicerBox, SlicerButtonLook, SlicerHeader, SlicerLayout, SlicerLook,
     slicer_layout, slicer_look, slicer_marks,
+};
+pub use book::{
+    TIMELINE_STYLES, TimelineBar, TimelineBlock, TimelineLayout, TimelineLook, TimelineSpot,
+    timeline_layout, timeline_look, timeline_marks,
 };
 
 pub use book::ArgumentValue;
@@ -86,8 +96,8 @@ pub use book::{
     PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
     PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotPart,
     PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, ShowAs,
-    pivot_cell_look, under_pivot_look,
+    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, RecommendedPivot,
+    ShowAs, pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,

@@ -706,10 +706,21 @@ impl Workbook {
                             });
                             wb.file_modified = original.as_deref().and_then(modified);
                             wb.saved_revision = u64::MAX;
+                            // The copy does not say that custom XML data
+                            // was taken out, only has none; the file would
+                            // put it back.
+                            if wb.path.is_some()
+                                && zcel_io::package_parts(&copy, wb.keys.file.as_ref()).custom_xml
+                                    == 0
+                            {
+                                let mut properties = wb.state.book.properties().clone();
+                                properties.drop_custom_xml = true;
+                                wb.state.book.set_properties(properties);
+                            }
                             // The notes read are the copy's, not the
                             // original's the next save carries parts from.
                             wb.state.book.forget_loaded_notes();
-                            Self::remove_recovered(&copy);
+                            wb.keep_recovered(&copy);
                         } else if let Some(package) = package {
                             // A new workbook, which has no file yet and
                             // nothing to save.
@@ -737,6 +748,7 @@ impl Workbook {
                             recent::remember(&path, cx);
                         }
                         wb.watch_file(window, cx);
+                        wb.links_on_open(window, cx);
                         wb.sync_siblings(cx);
                     }
                     Err(e @ (zcel_io::Error::Encrypted | zcel_io::Error::WrongPassword)) => {

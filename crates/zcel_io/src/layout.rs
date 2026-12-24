@@ -677,8 +677,9 @@ fn read_filter(
         "filterColumn" => {
             let id = attrs.get("colId").and_then(|c| c.parse::<u32>().ok());
             let first = layout.auto_filter.as_ref().map(|f| f.range.start.col);
-            *column = id.zip(first).map(|(id, first)| OpenColumn {
-                col: first + id,
+            let col = id.zip(first).and_then(|(id, first)| first.checked_add(id));
+            *column = col.map(|col| OpenColumn {
+                col,
                 ..OpenColumn::default()
             });
         }

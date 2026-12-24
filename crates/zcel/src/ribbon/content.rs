@@ -380,11 +380,13 @@ mod insert;
 mod page_layout;
 mod picture;
 mod pivot;
+mod pivot_chart;
 mod review;
 mod shape;
 mod slicer;
 mod sparkline;
 mod table;
+mod timeline;
 mod view;
 
 /// Every tab, main tabs first, in the order they stand on the strip.
@@ -399,11 +401,13 @@ pub static TABS: &[Tab] = &[
     table::TABLE_DESIGN,
     pivot::PIVOT_ANALYZE,
     pivot::PIVOT_DESIGN,
+    pivot_chart::PIVOT_CHART_ANALYZE,
     chart::CHART_DESIGN,
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,
     shape::SHAPE_FORMAT,
     slicer::SLICER,
+    timeline::TIMELINE,
     sparkline::SPARKLINE,
     header_footer::HEADER_FOOTER,
 ];

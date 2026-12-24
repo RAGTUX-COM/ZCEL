@@ -199,7 +199,7 @@ fn patch_series(
     points: u32,
     ctx: &Ctx<'_>,
 ) -> Option<String> {
-    let lined = plot.kind.is_lined();
+    let lined = ctx.chart.is_lined(plot);
     let (old_auto, new_auto) = (
         ctx.was.automatic_color(old.index),
         ctx.chart.automatic_color(new.index),
@@ -646,7 +646,7 @@ fn patch_plot(
         changed = true;
         moved = true;
     }
-    let labels_change = !details::same_labels(was, plot, &matched);
+    let labels_change = !details::same_labels(was, plot, &matched, ctx);
     if !changed && !labels_change {
         return None;
     }
@@ -1297,7 +1297,9 @@ pub(super) fn apply(
     data: &Data<'_>,
     decls: &str,
 ) -> Option<String> {
-    let same_shape = was.plots.len() == chart.plots.len()
+    let depth = |c: &Chart| c.view.map(|v| v.in_depth);
+    let same_shape = depth(was) == depth(chart)
+        && was.plots.len() == chart.plots.len()
         && was
             .plots
             .iter()
@@ -1371,6 +1373,12 @@ pub(super) fn apply(
             }
         }
     }
+
+    // How it is turned: before the plot area, whose place may move.
+    let area_at = {
+        changed |= super::views::patch(&mut kids, &mut area, &ctx)?;
+        find(&kids, "plotArea")?
+    };
 
     if was.data_table != chart.data_table {
         let at = find(&area, "dTable");

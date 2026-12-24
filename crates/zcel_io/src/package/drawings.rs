@@ -52,6 +52,7 @@ const CHART_EX_TYPE: &str = "application/vnd.ms-office.chartex+xml";
 const COLORS_REL: &str = "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle";
 const COLORS_TYPE: &str = "application/vnd.ms-office.chartcolorstyle+xml";
 const SLICER_NS: &str = "http://schemas.microsoft.com/office/drawing/2010/slicer";
+const TIMELINE_NS: &str = "http://schemas.microsoft.com/office/drawing/2012/timeslicer";
 const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -70,6 +71,7 @@ pub(crate) fn read(
     let names = crate::chart_ex::names(&workbook);
     // An image used twice is held once.
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
+    let mut linked: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
         let Some(sheet_rels) = archive
@@ -93,19 +95,27 @@ pub(crate) fn read(
         let part_rels = archive
             .read_entry(&rels_part(&part))
             .and_then(|x| Rels::parse(&x));
-        let mut image = |rid: &str| -> Option<Arc<Picture>> {
-            let rel = part_rels.as_ref()?.by_id(rid)?;
-            if rel.external {
-                return images
-                    .entry(format!("link {}", rel.target))
-                    .or_insert_with(|| crate::linked::picture(&rel.target, folder).map(Arc::new))
-                    .clone();
-            }
-            let name = rel.part(dir_of(&part));
+        let previews = super::controls::previews(archive, &sheet.part, &sheet_rels);
+        let mut held = |name: String| -> Option<Arc<Picture>> {
             images
                 .entry(name.clone())
                 .or_insert_with(|| image_in(archive, &name))
                 .clone()
+        };
+        // What stands for each object of another program's.
+        let previews: HashMap<u32, Arc<Picture>> = previews
+            .into_iter()
+            .filter_map(|(shape, part)| Some((shape, held(part)?)))
+            .collect();
+        let mut image = |rid: &str| -> Option<Arc<Picture>> {
+            let rel = part_rels.as_ref()?.by_id(rid)?;
+            if rel.external {
+                return linked
+                    .entry(rel.target.clone())
+                    .or_insert_with(|| crate::linked::picture(&rel.target, folder).map(Arc::new))
+                    .clone();
+            }
+            held(rel.part(dir_of(&part)))
         };
         let mut chart = |rid: &str| -> Option<Arc<Chart>> {
             let rel = part_rels.as_ref()?.by_id(rid)?;
@@ -178,6 +188,12 @@ pub(crate) fn read(
                         .unwrap_or_default();
                     description = alt;
                     kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
+                } else if let DrawingKind::Other(what) = &kind
+                    && &**what == "control"
+                    && let Some(picture) =
+                        super::controls::stands_for(&child.xml).and_then(|n| previews.get(&n))
+                {
+                    kind = DrawingKind::Embedded(picture.clone());
                 }
                 if let DrawingKind::Other(what) = &kind
                     && &**what == "graphicFrame"
@@ -311,6 +327,12 @@ fn read_anchor(
                 .next()
                 .filter(|c| local(&c.name) == "graphicFrame")
         });
+    // The frame of a slicer has no size of its own in the choice, and the
+    // one it is drawn with in the shape that stands for it.
+    let stand_in = choice
+        .as_ref()
+        .filter(|c| c.xml.contains("slicer\""))
+        .and(object);
     let object = choice.as_ref().or(object);
     let pair = |c: &Child, a: &str, b: &str| -> Option<(i64, i64)> {
         let tag = Tag::parse(&c.xml)?;
@@ -318,21 +340,24 @@ fn read_anchor(
     };
     // The size the object's own transform gives, when it gives one: that
     // of the box around it, as the corners of the anchor are.
-    let own_size = object.and_then(|o| {
-        let at = o.xml.find("xfrm")?;
-        let rest = &o.xml[at..];
+    let sized = |xml: &str| {
+        let at = xml.find("xfrm")?;
+        let rest = &xml[at..];
         let ext = rest.find(":ext ").or_else(|| rest.find("<ext "))?;
         let end = rest[ext..].find('>')?;
         let tag = Tag::parse(&format!("<e {}", rest[ext..][..=end].split_once(' ')?.1))?;
         let size: (i64, i64) = (tag.get("cx")?.parse().ok()?, tag.get("cy")?.parse().ok()?);
         (size.0 > 0 && size.1 > 0).then(|| {
-            if is_sideways(&o.xml) {
+            if is_sideways(xml) {
                 (size.1, size.0)
             } else {
                 size
             }
         })
-    });
+    };
+    let own_size = object
+        .and_then(|o| sized(&o.xml))
+        .or_else(|| sized(stand_in?.xml.split_once(":Fallback>")?.1));
     let anchor = match local(&element.name) {
         "twoCellAnchor" => find("from").zip(find("to")).map(|(from, to)| {
             let follows = match Tag::parse(&element.xml)
@@ -704,7 +729,12 @@ pub(crate) fn apply(
                 if let (DrawingKind::Slicer(slicer), Some(kept)) =
                     (&drawing.kind, anchors.last_mut())
                 {
-                    kept.xml = super::slicers::renamed(&kept.xml, &slicer.name);
+                    kept.xml = super::slicers::renamed("slicer", &kept.xml, &slicer.name);
+                }
+                if let (DrawingKind::Timeline(timeline), Some(kept)) =
+                    (&drawing.kind, anchors.last_mut())
+                {
+                    kept.xml = super::slicers::renamed("timeslicer", &kept.xml, &timeline.name);
                 }
                 continue;
             }
@@ -715,6 +745,14 @@ pub(crate) fn apply(
                 anchors.push(Child {
                     name: "xdr:twoCellAnchor".to_owned(),
                     xml: slicer_xml(drawing, &slicer.name, of_table, next_shape_id),
+                });
+                next_shape_id += 1;
+                continue;
+            }
+            if let DrawingKind::Timeline(timeline) = &drawing.kind {
+                anchors.push(Child {
+                    name: "xdr:twoCellAnchor".to_owned(),
+                    xml: timeline_xml(drawing, &timeline.name, next_shape_id),
                 });
                 next_shape_id += 1;
                 continue;
@@ -1369,19 +1407,24 @@ fn is_picture(xml: &str) -> bool {
 }
 
 /// Whether the book holds all of a drawing, so that it can be written
-/// without the file it came from: a picture, a chart or a slicer.
+/// without the file it came from: a picture, a chart, a slicer or a
+/// timeline.
 fn is_whole(drawing: &Drawing) -> bool {
     matches!(
         drawing.kind,
-        DrawingKind::Picture(_) | DrawingKind::Chart(_) | DrawingKind::Slicer(_)
+        DrawingKind::Picture(_)
+            | DrawingKind::Chart(_)
+            | DrawingKind::Slicer(_)
+            | DrawingKind::Timeline(_)
     )
 }
 
-/// Whether a drawing has all it shows in the book: a slicer whose
-/// PivotTables are gone may not.
+/// Whether a drawing has all it shows in the book: a slicer or a
+/// timeline whose PivotTables are gone may not.
 fn can_be_written(book: &Book, drawing: &Drawing) -> bool {
     match &drawing.kind {
         DrawingKind::Slicer(slicer) => super::slicers::is_writable(book, slicer),
+        DrawingKind::Timeline(timeline) => super::timelines::is_writable(book, timeline),
         _ => true,
     }
 }
@@ -2191,7 +2234,6 @@ fn frame_ex_xml(
 /// The anchor element of a slicer made in zcel: for readers that do not
 /// know slicers, a box that says so.
 fn slicer_xml(drawing: &Drawing, slicer: &str, of_table: bool, shape_id: u32) -> String {
-    let (open, corners, close, size) = anchor_parts(drawing);
     // Slicers on tables came after those on PivotTables.
     let (prefix, needs) = match of_table {
         true => (
@@ -2203,11 +2245,39 @@ fn slicer_xml(drawing: &Drawing, slicer: &str, of_table: bool, shape_id: u32) ->
             "http://schemas.microsoft.com/office/drawing/2010/main",
         ),
     };
+    let graphic = format!(
+        r#"<a:graphicData uri="{SLICER_NS}"><sle:slicer xmlns:sle="{SLICER_NS}" name="{}"/></a:graphicData>"#,
+        escape(slicer)
+    );
+    let says = "This program cannot show slicers.";
+    filter_frame_xml(drawing, (prefix, needs), &graphic, says, shape_id)
+}
+
+/// The anchor element of a timeline made in zcel, with a box for readers
+/// that do not know timelines.
+fn timeline_xml(drawing: &Drawing, timeline: &str, shape_id: u32) -> String {
+    let graphic = format!(
+        r#"<a:graphicData uri="{TIMELINE_NS}"><tsle:timeslicer xmlns:tsle="{TIMELINE_NS}" name="{}"/></a:graphicData>"#,
+        escape(timeline)
+    );
+    let says = "This program cannot show timelines.";
+    filter_frame_xml(drawing, ("tsle", TIMELINE_NS), &graphic, says, shape_id)
+}
+
+/// The anchor element of a frame holding `graphic`, for readers that know
+/// the namespace `needs`, and a box that says `says` for the others.
+fn filter_frame_xml(
+    drawing: &Drawing,
+    (prefix, needs): (&str, &str),
+    graphic: &str,
+    says: &str,
+    shape_id: u32,
+) -> String {
+    let (open, corners, close, size) = anchor_parts(drawing);
     format!(
-        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="{needs}" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{SLICER_NS}"><sle:slicer xmlns:sle="{SLICER_NS}" name="{slicer}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show slicers.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
+        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="{needs}" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic>{graphic}</a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>{says}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
-        slicer = escape(slicer),
         cx = size.0,
         cy = size.1,
     )

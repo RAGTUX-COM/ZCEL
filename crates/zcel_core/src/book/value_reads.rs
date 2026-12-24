@@ -22,7 +22,7 @@ use super::deps::{FastMap, FastSet};
 use super::spill::intersection;
 use super::{Addr, Book, Cell};
 use crate::formula::{self, CellSource, Expr, Watch};
-use crate::{CellRange, CellRef, CellValue, SheetId};
+use crate::{CellRange, CellRef, CellValue, ExternalSheet, ExternalTarget, SheetId};
 
 /// The cells a calculation has yet to work out.
 #[derive(Default)]
@@ -235,8 +235,12 @@ impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> CellSource for Watched<'_, F
         CellSource::calc_automatic(self.book)
     }
 
-    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
-        CellSource::external_value(self.book, book, sheet, at)
+    fn external_sheet(&self, book: &str, sheet: &str) -> Option<&ExternalSheet> {
+        CellSource::external_sheet(self.book, book, sheet)
+    }
+
+    fn external_name(&self, book: &str, name: &str) -> Option<ExternalTarget> {
+        CellSource::external_name(self.book, book, name)
     }
 
     fn table_range(

@@ -6,10 +6,11 @@
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+use zcel_core::chart::solid::{BarShape, View3d};
 use zcel_core::chart::{
     AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
-    Grouping, LabelPos, LabelSide, LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail,
-    SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
+    FieldButtons, Grouping, LabelPos, LabelSide, LegendPos, PivotLink, Plot, PlotKind, PlotLines,
+    Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -213,7 +214,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
                 }
             }
             "stockChart" => PlotKind::Stock,
-            // A surface in three dimensions is drawn as seen from above.
+            // Seen from right above.
             "surfaceChart" | "surface3DChart" => PlotKind::Surface {
                 wireframe: node.flag("wireframe").unwrap_or(false),
             },
@@ -388,6 +389,8 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             keys: table.flag("showKeys").unwrap_or(true),
         }),
         painted: Default::default(),
+        pivot: pivot_link(space, &accents),
+        view: view(chart, area),
     };
     // One that says nothing shows the only series' name, or Excel's words
     // where there are several.
@@ -415,6 +418,46 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     all.retain(|(slot, _)| !taken.contains(slot));
     chart.other_formulas = all;
     Some(chart)
+}
+
+/// How a chart with depth is turned and seen: `None` for a flat one, and
+/// for a surface seen from above, which Excel has as a kind of its own.
+fn view(chart: &Node, area: &Node) -> Option<View3d> {
+    let solid = |n: &&Node| n.name.ends_with("3DChart");
+    let plot = area.children.iter().find(solid)?;
+    let view = chart.child("view3D");
+    let number = |node: Option<&Node>, name: &str| -> Option<f32> {
+        let val = node?.val(name)?;
+        val.trim_end_matches('%').parse().ok()
+    };
+    let default = View3d::default();
+    let shape = plot
+        .val("shape")
+        .or_else(|| plot.child("ser")?.val("shape"));
+    Some(
+        View3d {
+            tip: number(view, "rotX").unwrap_or(default.tip),
+            turn: number(view, "rotY").unwrap_or(default.turn),
+            right_angle: view.and_then(|v| v.flag("rAngAx")).unwrap_or(false),
+            perspective: number(view, "perspective").unwrap_or(default.perspective),
+            height: number(view, "hPercent"),
+            depth: number(view, "depthPercent").unwrap_or(default.depth),
+            gap_depth: number(Some(plot), "gapDepth").unwrap_or(default.gap_depth),
+            shape: match shape {
+                Some("cylinder") => BarShape::Cylinder,
+                Some("cone") => BarShape::Cone,
+                Some("coneToMax") => BarShape::ConeToMax,
+                Some("pyramid") => BarShape::Pyramid,
+                Some("pyramidToMax") => BarShape::PyramidToMax,
+                _ => BarShape::Box,
+            },
+            in_depth: plot.name == "bar3DChart" && plot.val("grouping") == Some("standard"),
+            names: !area
+                .child("serAx")
+                .is_some_and(|a| a.flag("delete").unwrap_or(false)),
+        }
+        .held(),
+    )
 }
 
 /// `xml`, a chart part, with the formulas `formulas` gives by slot in
@@ -519,6 +562,84 @@ pub(crate) fn literal(text: &str) -> Source {
     }
 }
 
+/// The PivotTable a chart is of (`pivotSource`), the formats its series
+/// have and the buttons it shows.
+fn pivot_link(space: &Node, accents: &[u32; 6]) -> Option<PivotLink> {
+    let from = space.child("pivotSource")?;
+    let exts = || space.child("extLst").into_iter().flat_map(|l| l.all("ext"));
+    let options = exts().find_map(|e| e.child("pivotOptions"));
+    let shows = |name: &str| options.and_then(|o| o.flag(name)).unwrap_or(false);
+    // Without the options, as files before Excel 2010 are, it has none.
+    let buttons = FieldButtons {
+        filters: shows("dropZoneFilter"),
+        axis: shows("dropZoneCategories"),
+        values: shows("dropZoneData"),
+        legend: shows("dropZoneSeries"),
+        shown: shows("dropZonesVisible"),
+        expand: exts()
+            .find_map(|e| e.child("pivotOptions16"))
+            .and_then(|o| o.flag("showExpandCollapseFieldButtons"))
+            .unwrap_or(false),
+    };
+    let formats = space
+        .at(&["chart", "pivotFmts"])
+        .into_iter()
+        .flat_map(|l| l.all("pivotFmt"))
+        .filter_map(|node| {
+            let mut look = series(node, accents, None);
+            // The first accent is what one without a colour of its own is
+            // given.
+            for color in [&mut look.fill, &mut look.line] {
+                *color = color.filter(|c| *c != accents[0]);
+            }
+            Some((node.val("idx")?.parse().ok()?, 0, look))
+        })
+        .collect();
+    // The series all have the table's lines for categories.
+    let categories = space
+        .at(&["chart", "plotArea"])?
+        .children
+        .iter()
+        .filter(|n| n.name.ends_with("Chart"))
+        .find_map(|n| n.child("ser")?.child("cat"));
+    let mut levels = Vec::new();
+    if let Some(cache) = categories.and_then(|c| c.at(&["multiLvlStrRef", "multiLvlStrCache"])) {
+        let count = cache.val("ptCount").and_then(|v| v.parse::<usize>().ok());
+        let count = count.unwrap_or(0).min(1 << 20);
+        for level in cache.all("lvl") {
+            let mut names = vec![String::new(); count];
+            for pt in level.all("pt") {
+                if let Some(i) = pt.attr("idx").and_then(|i| i.parse::<usize>().ok())
+                    && let (Some(name), Some(v)) = (names.get_mut(i), pt.child("v"))
+                {
+                    name.clone_from(&v.text);
+                }
+            }
+            levels.insert(0, names);
+        }
+    } else if let Some(one) = categories.and_then(data) {
+        let text = |d: Option<Datum>| match d {
+            Some(Datum::Text(t)) => t,
+            Some(Datum::Number(n)) => n.to_string(),
+            None => String::new(),
+        };
+        levels.push(one.cached.into_iter().map(text).collect());
+    }
+    Some(PivotLink {
+        source: from.child("name")?.text.clone(),
+        table: None,
+        id: from.val("fmtId").and_then(|v| v.parse().ok()).unwrap_or(0),
+        buttons,
+        formats,
+        shown: Vec::new(),
+        worn: Vec::new(),
+        keys: Vec::new(),
+        points: Vec::new(),
+        point_fills: Vec::new(),
+        levels,
+    })
+}
+
 /// A reference with its cache (`strRef`, `numRef`, `multiLvlStrRef`), or
 /// literal data (`strLit`, `numLit`).
 fn source(node: &Node) -> Source {
@@ -534,6 +655,8 @@ fn source(node: &Node) -> Source {
     if let Some(cache) = cache {
         let count = cache
             .val("ptCount")
+            // Of several levels, given once for all.
+            .or_else(|| node.child("multiLvlStrCache")?.val("ptCount"))
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(0)
             // A file can claim any count; the points say how many matter.
@@ -802,6 +925,19 @@ fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> 
             error_bars: node
                 .all("errBars")
                 .filter_map(|e| error_bars(e, accents))
+                .collect(),
+            explosion: node
+                .val("explosion")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+            exploded: node
+                .all("dPt")
+                .filter_map(|p| {
+                    Some((
+                        p.val("idx")?.parse().ok()?,
+                        p.val("explosion")?.parse().ok()?,
+                    ))
+                })
                 .collect(),
         },
     }

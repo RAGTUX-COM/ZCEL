@@ -55,15 +55,16 @@ pub const INSERT: Tab = Tab {
                         ]
                     },
                 )
+                .with(st::data_tool)
                 .says("Summarise the data around the active cell in a PivotTable."),
                 button(
                     "insert.tables.recommended_pivottables",
                     "Recommended PivotTables",
                     "SP",
                     fluent("table_lightning"),
-                    Run::Missing,
+                    act!(ra::RecommendedPivotTables),
                 )
-                .missing(),
+                .says("Choose among PivotTables that suit the data."),
                 button(
                     "insert.tables.table",
                     "Table",
@@ -251,8 +252,6 @@ pub const INSERT: Tab = Tab {
                         items.push(MenuItem::separator());
                         items.extend(ra::form_items(ChartForm::of_type(ChartType::Stock)));
                         items.push(MenuItem::separator());
-                        items.push(ra::missing_item("3-D Surface"));
-                        items.push(ra::missing_item("Wireframe 3-D Surface"));
                         items.extend(ra::form_items(ChartForm::of_type(ChartType::Surface)));
                         items.push(MenuItem::separator());
                         items.extend(ra::form_items(ChartForm::of_type(ChartType::Radar)));
@@ -284,10 +283,15 @@ pub const INSERT: Tab = Tab {
                     "PivotChart",
                     "SZ",
                     fluent("data_histogram"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::InsertPivotChart),
+                    |_| {
+                        vec![
+                            MenuItem::action("PivotChart", ra::InsertPivotChart),
+                            ra::missing_item("PivotChart & PivotTable"),
+                        ]
+                    },
                 )
-                .missing(),
+                .says("Chart the PivotTable, or the data around the active cell in a new one."),
             ],
             launcher: Some(
                 launcher(
@@ -372,9 +376,9 @@ pub const INSERT: Tab = Tab {
                     "Timeline",
                     "ST",
                     fluent("calendar_clock"),
-                    Run::Missing,
+                    act!(ra::InsertTimeline),
                 )
-                .missing(),
+                .says("Put a line of dates on the sheet that filters PivotTables by them."),
             ],
             launcher: None,
             templates: &[

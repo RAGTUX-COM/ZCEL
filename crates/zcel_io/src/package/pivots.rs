@@ -554,7 +554,7 @@ fn read_table_in(
 }
 
 /// A serial from a cache's date (`2024-01-15T00:00:00`).
-fn cache_date(text: &str) -> Option<f64> {
+pub(super) fn cache_date(text: &str) -> Option<f64> {
     let (date, time) = text.split_once('T').unwrap_or((text, "00:00:00"));
     let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, day) = (d.next()??, d.next()??, d.next()??);
@@ -619,7 +619,7 @@ fn page_item(pivot: &PivotTable, index: usize) -> Option<&str> {
 }
 
 /// Whether field `index` is on one of the table's axes: the rows, the
-/// columns or the filters; or a slicer filters by it, for which the file
+/// columns or the filters; or a slicer or a timeline filters by it, for which the file
 /// lists its items the same way.
 fn on_an_axis(pivot: &PivotTable, index: usize) -> bool {
     pivot.fields[index].sliced
@@ -1221,7 +1221,7 @@ fn calculated_items_xml(pivot: &PivotTable, fresh: bool) -> Option<String> {
 }
 
 /// A cache's date from a serial, as Excel writes one.
-fn cache_date_text(serial: f64) -> String {
+pub(super) fn cache_date_text(serial: f64) -> String {
     match zcel_core::format::serial_to_datetime(serial) {
         Some(d) => format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
@@ -2520,8 +2520,18 @@ fn sorted_table(book: &Book, xml: &str, pivot: &PivotTable, fresh: bool) -> Stri
         None => Vec::new(),
     };
     let today = book.today_for_pivots(pivot);
-    let xml =
-        pivot_filters::with_sorting(xml, pivot, &lists, today).unwrap_or_else(|| xml.to_owned());
+    let timelines: Vec<(usize, String)> = book
+        .timelines()
+        .filter(|(_, _, t)| pivot.timelines.contains(&t.cache))
+        .filter_map(|(_, _, t)| {
+            let cache = book.timeline_cache(&t.cache)?;
+            let mut fields = pivot.fields.iter();
+            let at = fields.position(|f| f.name.eq_ignore_ascii_case(&cache.field))?;
+            Some((at, t.name.clone()))
+        })
+        .collect();
+    let xml = pivot_filters::with_sorting(xml, pivot, &lists, today, &timelines)
+        .unwrap_or_else(|| xml.to_owned());
     with_values_row(&xml, pivot.values_row).unwrap_or(xml)
 }
 
@@ -2612,7 +2622,13 @@ fn with_format_lists(
     if lists.is_empty() {
         return None;
     }
-    let doc = Doc::parse(ours)?;
+    let mut doc = Doc::parse(ours)?;
+    // What its next chart is to be known as.
+    if let Some(next) = pivot_formats::next_chart(pivot) {
+        let had = doc.root.get("chartFormat").and_then(|n| n.parse().ok());
+        let next = next.max(had.unwrap_or(0));
+        doc.root.set("chartFormat", next.to_string());
+    }
     let replace: std::collections::BTreeMap<&str, Vec<String>> = lists
         .into_iter()
         .map(|(name, xml)| (name, vec![xml]))
@@ -2991,7 +3007,7 @@ fn records_listed(
 }
 
 /// Which table's cache each table made in zcel is written with: its own,
-/// or that of an earlier one when a slicer filters both, for which Excel
+/// or that of an earlier one when a slicer or a timeline filters both, for which Excel
 /// has them read one cache. Tables that share one are given the same
 /// values listed for each field.
 fn share_new_caches(pivots: &mut [PivotTable]) -> Vec<usize> {
@@ -3003,7 +3019,11 @@ fn share_new_caches(pivots: &mut [PivotTable]) -> Vec<usize> {
         }
         let with = (0..index).find(|i| {
             pivots[*i].can_share_cache(table)
-                && pivots[*i].slicers.iter().any(|s| table.slicers.contains(s))
+                && (pivots[*i].slicers.iter().any(|s| table.slicers.contains(s))
+                    || pivots[*i]
+                        .timelines
+                        .iter()
+                        .any(|t| table.timelines.contains(t)))
         });
         if let Some(with) = with {
             cache_of[index] = cache_of[with];
@@ -3050,7 +3070,12 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         .iter()
         .map(|p| {
             let mut pivot = with_format_ids(p, &mut formats);
-            for field in p.sliced_fields(book.slicer_caches()) {
+            let timed = p.timed_fields(book.timeline_caches()).into_iter();
+            for field in p
+                .sliced_fields(book.slicer_caches())
+                .into_iter()
+                .chain(timed)
+            {
                 pivot.fields[field].sliced = true;
             }
             with_whole_groups(pivot)
@@ -3392,6 +3417,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         }
                     };
                     let table = table_xml(pivot, cache_id, true);
+                    let none = r#"<pivotTableDefinition/>"#;
+                    let table =
+                        with_format_lists(&table, none, pivot, written, true).unwrap_or(table);
                     let table = sorted_table(book, &table, pivot, true);
                     added.push((part.clone(), table.into_bytes()));
                     let file = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();

@@ -18,7 +18,8 @@ crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
 
 - **`zcel_core`** depends on no UI or file crate (only small crates such as
-  `chrono`, `regex` and the hash crates used for protection passwords). It
+  `chrono`, `regex`, `spellbook` for the spelling checker and the hash
+  crates used for protection passwords). It
   owns the `Book` (`crates/zcel_core/src/book.rs` and `book/*`), the formula
   language (`formula/*`), cell values (`value.rs`), number formats
   (`format.rs`), styles (`style.rs`), conditional formats, validation,
@@ -84,6 +85,12 @@ does not model and what was not understood, so the user is told once.
   (`formula_input` in `lib.rs`). Cells are written through
   `Book::apply_inputs` (constants through `Book::load_value`,
   `book/load.rs`), then the file's calculation settings are applied.
+- **Links to other workbooks** are read and written by
+  `package/links.rs`, which turns a link's targets into a path as text
+  (no file is looked for) and the numbers in formulas (`[1]Sheet1!A1`)
+  into those paths. The book keeps them with the cells it has read
+  (`book/external.rs`); only `zcel/src/workbook/workbook_links.rs` opens a
+  linked file, once the user has asked for it.
 - **xlsb** is turned into the xlsx package that says the same and read as
   one (`binary.rs`): `binary/xlsb.rs` rewrites each binary part as XML
   through the shared pieces of `binary/model.rs`, and
@@ -94,6 +101,17 @@ does not model and what was not understood, so the user is told once.
   `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
   readers, and writes the rest as XML itself. `encryption/legacy.rs`
   decrypts the stream first where it is encrypted.
+- Both converters take their files as untrusted: every read is checked
+  (`binary/reader.rs`), what a record repeats or points at is read once,
+  and formula text, which a small file can ask for any amount of, comes
+  out of a fixed room (`Refs::room_for`).
+- **An encrypted workbook** is a compound file round the package.
+  `encryption.rs` opens it before the format's reader sees it and
+  encrypts it after everything else is written, both in memory, so that
+  no plain copy is on disk. A `Password` is wiped when the last copy of it
+  is dropped and prints as `Password(..)`; the window keeps the one for
+  the next save and the one that opens the file (`workbook/encryption.rs`),
+  and recovery copies are written under them (`workbook/recovery.rs`).
 - **ods**, and .xls files older than Excel 97, are read through
   `calamine::open_workbook_auto` (`read_other`). All of these are
   read-only.
@@ -146,6 +164,20 @@ into images with tiny-skia (`zcel_io::raster`), the grid on a background
 task (`workbook/shapes.rs`). `shape::mark::hit` says whether a press lands
 on what is drawn. A shape is never written from this model: a save patches
 the anchor, extent and cell link into the XML the file had.
+
+An EMF or WMF picture is a list of drawing calls, not an image.
+`crates/zcel_io/src/metafile.rs` plays it straight into pixels at the size
+it is shown: `emf.rs`, `wmf.rs` and `plus.rs` read the three kinds of
+records, `player.rs` keeps the state GDI would and makes outlines of its
+shapes, and `canvas.rs` paints them, tiny-skia covering the edges. It goes
+to pixels and not to marks because GDI's raster operations mix with what is
+already drawn. In the book such a picture is one mark, a box filled with the
+picture, so that the shapes' path above draws, caches and prints it; an
+embedded object (`DrawingKind::Embedded`) is the same mark with the picture
+its program left. No Windows API is asked, so the picture is the same on
+every system. A metafile comes from anybody: each length in it is checked
+against the bytes there, bitmaps have a largest size, and a page is given up
+after so many pixels painted, showing what was drawn by then.
 
 A form control (`crates/zcel_core/src/control.rs`) draws marks in the same
 way. What is chosen in one is what its linked cell says, so it is asked of
@@ -298,8 +330,9 @@ left waiting on itself is a true cycle. `tests/circular_oracle.rs` holds
 the outcome against Excel's. Without iteration,
 each cell on such a cycle shows 0 and is recorded in `Calc.circular`
 (reported by `Book::circular_references`). With iteration on, the cycle
-is evaluated round and round in cell order until no value moves by more
-than `max_change` or `max_iterations` is reached. A formula whose own
+is evaluated round and round in cell order until every number moves by
+less than `max_change` or `max_iterations` is reached, and again at every
+calculation. A formula whose own
 resolved reference points back at itself is treated as a cycle of one.
 
 ### Calculation settings
@@ -363,7 +396,10 @@ and `Book::place` puts it on the sheet:
 
 Cells that start or stop showing spilled values are queued as `moved` and
 feed the next recalculation round, so their readers and any spill that
-was blocked by them are recomputed. Readers of an anchor also include
+was blocked by them are recomputed. Rounds go on until nothing moves; an
+array over a cell that has come and gone for more than eight of them
+reads what it spills into by way of other cells, and is a circular
+reference. Readers of an anchor also include
 readers of every cell in its active area. Merging or unmerging cells calls
 `Book::respill` for spills over the range.
 

@@ -227,7 +227,11 @@ fn needs_text(drawing: &Drawing) -> bool {
     match &drawing.kind {
         DrawingKind::Picture(_) | DrawingKind::Chart(_) => true,
         DrawingKind::Shape(object) => matches!(object.kind, ObjectKind::Group { .. }) && holds,
-        DrawingKind::Control(_) | DrawingKind::Slicer(_) | DrawingKind::Diagram(_) => false,
+        DrawingKind::Control(_)
+        | DrawingKind::Slicer(_)
+        | DrawingKind::Timeline(_)
+        | DrawingKind::Diagram(_)
+        | DrawingKind::Embedded(_) => false,
         DrawingKind::Other(kind) => match &**kind {
             "pic" => true,
             "grpSp" => holds,

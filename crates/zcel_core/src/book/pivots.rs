@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Book;
+use super::drawings::{DrawingId, DrawingKind};
 use super::pivot_filters::{PivotLabelFilter, PivotSort, PivotValueFilter, kept_by_value};
 use super::pivot_formats::{FormatUndo, PivotFormat};
 use super::pivot_groups::FieldGroup;
@@ -797,6 +798,8 @@ pub struct PivotTable {
     pub formats: Vec<PivotFormat>,
     /// The caches of the slicers connected to it, by name.
     pub slicers: Vec<String>,
+    /// The caches of the timelines connected to it, by name.
+    pub timelines: Vec<String>,
 }
 
 impl PivotTable {
@@ -856,6 +859,7 @@ impl PivotTable {
             col_header_caption: None,
             formats: Vec::new(),
             slicers: Vec::new(),
+            timelines: Vec::new(),
         }
     }
 
@@ -1702,6 +1706,8 @@ pub struct PivotSnapshot(
     Vec<PivotTable>,
     Vec<(SheetId, Vec<(CellRange, NumberFormat)>)>,
     Vec<FormatUndo>,
+    /// The charts of the tables, on whichever sheet.
+    Vec<(SheetId, DrawingId, DrawingKind)>,
 );
 
 impl PivotSnapshot {
@@ -1928,13 +1934,23 @@ impl Book {
             .iter()
             .map(|(f, item)| Ok((column(*f)?, item, *f)))
             .collect::<Result<_, PivotError>>()?;
+        let timed = pivot.timed_fields(&self.timeline_caches).into_iter();
         let sliced: Vec<(usize, u32)> = pivot
             .sliced_fields(&self.slicer_caches)
             .into_iter()
+            .chain(timed)
             .filter(|f| {
                 let placed = pivot.rows.contains(f) || pivot.cols.contains(f);
                 !placed && !pivot.filters.iter().any(|(at, _)| at == f)
             })
+            .map(|f| Ok((f, column(f)?)))
+            .collect::<Result<_, PivotError>>()?;
+
+        // The date filters that go by the records' own dates, with the
+        // columns those are in.
+        let today = self.today_for_pivots(pivot);
+        let dated: Vec<(usize, u32)> = (0..pivot.fields.len())
+            .filter(|f| self.filters_records(pivot, *f))
             .map(|f| Ok((f, column(f)?)))
             .collect::<Result<_, PivotError>>()?;
 
@@ -1998,6 +2014,10 @@ impl Book {
                 note(*field, &value);
                 passes &= !hides(*field, &value);
             }
+            passes &= dated.iter().all(|(field, col)| {
+                let value = self.get(source_sheet, CellRef::new(row, *col));
+                pivot.fields[*field].date_passes(value, today, self.date_system())
+            });
             let hidden = |fields: &[usize], keys: &[String]| {
                 fields.iter().zip(keys).any(|(f, k)| hides(*f, k))
             };
@@ -2028,15 +2048,15 @@ impl Book {
         }
         // The items filters by label leave out: of the fields on the rows
         // and columns, whose filters they are.
-        let today = self.today_for_pivots(pivot);
         let left_out: Vec<Vec<String>> = items
             .iter()
             .zip(&pivot.fields)
             .enumerate()
             .map(|(at, (list, field))| {
                 let on_axis = pivot.rows.contains(&at) || pivot.cols.contains(&at);
+                let by_items = on_axis && !dated.iter().any(|(f, _)| *f == at);
                 list.iter()
-                    .filter(|i| on_axis && !field.label_passes(i, today, self.date_system()))
+                    .filter(|i| by_items && !field.label_passes(i, today, self.date_system()))
                     .cloned()
                     .collect()
             })
@@ -3173,6 +3193,7 @@ impl Book {
         // The cells were written before the table had its new lines, which
         // GETPIVOTDATA goes by.
         self.recalculate(&[]);
+        self.sync_pivot_charts(index);
         Ok(before)
     }
 
@@ -3215,6 +3236,10 @@ impl Book {
             if before.has_no_fields() && !self.pivots[index].has_no_fields() {
                 self.unframe(before.sheet, before.range);
             }
+            let name = self.pivots[index].name.clone();
+            if name != before.name {
+                self.rename_pivot_in_charts(sheet, &before.name, &name);
+            }
         }
     }
 
@@ -3228,6 +3253,10 @@ impl Book {
     /// cells.
     pub fn remove_pivot_table(&mut self, index: usize) -> Option<PivotTable> {
         self.keep_items_of_slicers(&[index]);
+        if let Some(p) = self.pivots.get(index) {
+            let (sheet, name) = (p.sheet, p.name.clone());
+            self.unlink_pivot_charts(&|p| p.sheet == sheet && p.name == name);
+        }
         let pivot = (index < self.pivots.len()).then(|| self.pivots.remove(index))?;
         if pivot.has_no_fields() {
             self.unframe(pivot.sheet, pivot.range);
@@ -3317,6 +3346,7 @@ impl Book {
             self.pivots.clone(),
             self.pivot_sheet_formats(),
             self.pivot_format_state(),
+            self.pivot_chart_state(),
         )
     }
 
@@ -3370,9 +3400,10 @@ impl Book {
             self.set_format_layers(sheet, layers);
         }
         self.restore_pivot_format_state(snapshot.2);
+        let charts = self.restore_pivot_chart_state(snapshot.3);
         let tables = std::mem::replace(&mut self.pivots, snapshot.0);
         self.recalculate(&[]);
-        PivotSnapshot(tables, formats, state)
+        PivotSnapshot(tables, formats, state, charts)
     }
 }
 
@@ -4393,7 +4424,11 @@ mod tests {
         book.refresh_pivot(index).unwrap();
         assert_eq!(book.pivot_tables()[index].fields[8].name, "Region2");
         let format = PivotFormat {
-            kind: PivotFormatKind::Chart,
+            kind: PivotFormatKind::Chart {
+                chart: 0,
+                format: 0,
+                series: true,
+            },
             areas: vec![PivotArea {
                 field: Some(8),
                 label_only: true,

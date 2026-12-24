@@ -226,19 +226,18 @@ impl GridNodes {
 /// when the sheet hides it.
 pub(super) fn shown_formula(state: &GridState, at: CellRef) -> Option<String> {
     let sheet = state.sheet();
-    let locale = state.formula_locale();
     if let Some(block) = state.book.fixed_array(sheet, at) {
         if state.formula_hidden(block.start) {
             return None;
         }
         let formula = state.input(block.start)?;
-        return Some(format!("{{{}}}", locale.localize_input(&formula)));
+        return Some(format!("{{{}}}", state.shown_input(&formula)));
     }
     if !state.book.is_formula(sheet, at) || state.formula_hidden(at) {
         return None;
     }
     let input = state.input(at)?;
-    Some(locale.localize_input(&input).into_owned())
+    Some(state.shown_input(&input).into_owned())
 }
 
 /// The nodes for the cells `rows` by `cols` on screen, the cell area's top

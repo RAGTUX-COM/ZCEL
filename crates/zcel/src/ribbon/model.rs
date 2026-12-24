@@ -32,10 +32,12 @@ pub const FOLDED: u8 = u8::MAX;
 pub enum Context {
     Table,
     PivotTable,
+    PivotChart,
     Chart,
     Picture,
     Shape,
     Slicer,
+    Timeline,
     Sparkline,
     /// A header or footer is being typed in Page Layout view.
     HeaderFooter,
