@@ -46,14 +46,17 @@ pub const DATA: Tab = Tab {
                     Run::Missing,
                 )
                 .missing(),
-                button(
+                toggle(
                     "data.queries_connections.workbook_links",
                     "Workbook Links",
                     "K",
                     fluent("link_multiple"),
-                    Run::Missing,
+                    act!(ra::WorkbookLinks),
                 )
-                .missing(),
+                .with(st::workbook_links)
+                .says(
+                    "See the workbooks the formulas read, and refresh, change or break the links.",
+                ),
             ],
             launcher: None,
             templates: &[

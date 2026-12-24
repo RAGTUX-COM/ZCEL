@@ -53,7 +53,7 @@ impl Workbook {
     }
 
     pub(super) fn open_create_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() || !self.state.commit() {
+        if self.is_modal() || self.naming_refused(cx) || !self.state.commit() {
             cx.notify();
             return;
         }

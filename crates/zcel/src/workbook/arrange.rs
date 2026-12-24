@@ -171,10 +171,21 @@ pub(super) struct Desk {
     /// (`App::with_window`), and what the workbook does later would be
     /// done to the wrong one.
     titles: Vec<(WindowId, SharedString)>,
+    /// Which file each window has, and those its links lead to, by path
+    /// (`workbook_links.rs`): said by each window too.
+    books: Vec<DeskBook>,
     pair: Option<Pair>,
     /// Where the tests' windows were last put.
     #[cfg(test)]
     put: Vec<(WindowId, Place)>,
+}
+
+/// A window's workbook as links find it.
+#[derive(Debug, Clone, PartialEq)]
+struct DeskBook {
+    window: WindowId,
+    path: Option<String>,
+    links: Vec<String>,
 }
 
 impl Global for Desk {}
@@ -229,6 +240,49 @@ fn workbooks(cx: &App) -> Vec<WindowHandle<Workbook>> {
         .collect();
     all.sort_by_key(|w| w.window_id().as_u64());
     all
+}
+
+/// Says which file `window` has and which its links lead to; every window
+/// is drawn again when that is news. Returns the files the others have.
+pub(super) fn say_book(
+    cx: &mut App,
+    window: WindowId,
+    path: Option<String>,
+    links: Vec<String>,
+) -> Vec<String> {
+    let desk = cx.default_global::<Desk>();
+    let said = DeskBook {
+        window,
+        path,
+        links,
+    };
+    let news = match desk.books.iter_mut().find(|b| b.window == window) {
+        Some(had) if *had == said => false,
+        Some(had) => {
+            *had = said;
+            true
+        }
+        None => {
+            desk.books.push(said);
+            true
+        }
+    };
+    let others = desk.books.iter().filter(|b| b.window != window);
+    let open = others.filter_map(|b| b.path.clone()).collect();
+    if news {
+        cx.defer(redraw_all);
+    }
+    open
+}
+
+/// Whether the links of a window other than `window` lead to `path`.
+pub(super) fn is_read_by_others(cx: &mut App, window: WindowId, path: &str) -> bool {
+    let desk = cx.default_global::<Desk>();
+    desk.books.iter().filter(|b| b.window != window).any(|b| {
+        b.links
+            .iter()
+            .any(|l| super::workbook_links::same_text(l, path))
+    })
 }
 
 /// Draws every window again: its Window group shows what changed.
@@ -479,6 +533,7 @@ pub fn window_closed(cx: &mut App) {
     desk.recent.retain(|w| !gone(w));
     desk.hidden.retain(|w| !gone(w));
     desk.titles.retain(|(w, _)| !gone(w));
+    desk.books.retain(|b| !gone(&b.window));
     let lost = desk
         .pair
         .as_ref()

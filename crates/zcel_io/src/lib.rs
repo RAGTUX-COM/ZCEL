@@ -25,6 +25,7 @@ mod ignored_errors;
 mod layout;
 mod merges;
 mod metadata;
+mod metafile;
 mod names;
 mod outline;
 mod package;
@@ -268,7 +269,7 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = match binary::convert(&opened.bytes)? {
                 Some(package) => {
-                    let mut loaded = read_package(package.bytes)?;
+                    let mut loaded = read_package(package.bytes, Some(path))?;
                     for what in package.lost {
                         loaded.report.unreadable(what);
                     }
@@ -283,7 +284,7 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
             loaded.report.read_only(&extension_of(path));
             loaded
         }
-        _ => read_package(opened.bytes)?,
+        _ => read_package(opened.bytes, Some(path))?,
     };
     loaded.encrypted = opened.encrypted;
     if opened.changed {
@@ -405,6 +406,11 @@ pub mod themes {
     };
 }
 
+/// Where links to other workbooks lead.
+pub mod links {
+    pub use crate::package::links::{is_absolute, is_web};
+}
+
 /// Making shapes and changing them, whatever the file says of them.
 pub mod shapes {
     pub use crate::package::drawings::edits::*;
@@ -481,6 +487,7 @@ fn save_over(
             let package = package::slicers::apply(package, book)?;
             let package = package::timelines::apply(package, book)?;
             let package = package::themes::apply(package, book.theme())?;
+            let package = package::links::apply(package, book, path)?;
             let package = package::properties::apply(
                 package,
                 book,
@@ -996,8 +1003,9 @@ impl Arrays {
 /// Reads an xlsx package: cells straight from the worksheet parts in one
 /// pass each, then layout, styles, names, validation, conditional formats,
 /// links, notes and the rest from the other parts. The file is read once
-/// and each part inflated at most once.
-fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
+/// and each part inflated at most once. `path` is where it was read from,
+/// which links to other workbooks may start at.
+fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     let compound = bytes.starts_with(&encryption::COMPOUND_FILE);
     let archive = match Archive::from_bytes(bytes) {
         Ok(archive) => archive,
@@ -1052,26 +1060,33 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         .filter(|d| d.name == package::FILTER_DATABASE)
         .filter_map(|d| Some((d.sheet.clone()?, package::name_range(&d.formula)?)))
         .collect();
+    // Other workbooks and their cached cells, for external references;
+    // formulas number the workbooks, zcel says where they are.
+    let external_books = package::links::read(&archive, path);
+    let paths: Vec<String> = external_books.iter().map(|b| b.path.clone()).collect();
+    book.set_external_books(external_books);
+    book.set_link_update(package::links::read_update(&archive));
+    let book_name = |index: &str| -> Option<String> {
+        let n: usize = index.parse().ok()?;
+        paths
+            .get(n.checked_sub(1)?)
+            .filter(|path| !path.is_empty())
+            .cloned()
+    };
+    for def in &mut defined {
+        if def.formula.contains('[') {
+            def.formula = formula::map_external_books(&def.formula, &book_name);
+        }
+    }
     define_names(&mut book, defined, &sheet_named, &mut report);
 
-    // Tables, for structured references, and other workbooks' cached
-    // cells, for external references; formulas number the books, zcel
-    // names them.
+    // Tables, for structured references.
     for file_table in tables::read_tables(&archive, &sheet_named) {
         if book.add_table(file_table.table).is_err() {
             report.not_understood(NotUnderstood::Names, None, 1);
         }
     }
     book.set_table_looks(tables::read_table_looks(&archive));
-    let external_books = tables::read_external_books(&archive);
-    book.set_external_books(external_books.clone());
-    let book_name = |index: &str| -> Option<String> {
-        let n: usize = index.parse().ok()?;
-        external_books
-            .get(n.checked_sub(1)?)
-            .map(|b| b.name.clone())
-            .filter(|name| !name.is_empty())
-    };
 
     // Constants go straight into the book as each sheet streams past;
     // formulas wait until every constant is in, so each one is computed
@@ -1261,6 +1276,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         None => report.unreadable("pivot tables"),
     }
     let (mut drawn_charts, mut drawn_controls) = (0, 0);
+    let mut previewed = HashMap::new();
     match package::drawings::read(&archive) {
         Some(drawings) => {
             // A picture linked to a file elsewhere has no image to show.
@@ -1302,6 +1318,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 .flatten()
                 .filter(|d| matches!(d.kind, zcel_core::DrawingKind::Control(_)))
                 .count();
+            previewed = package::controls::previewed(&drawings);
             for (name, drawings) in drawings {
                 if let Some(sheet) = sheet_named(&name) {
                     book.load_drawings(sheet, drawings);
@@ -1313,6 +1330,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
     if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
         report.unreadable("slicers");
     }
+    book.bind_pivot_charts();
     if package::timelines::read(&archive, &mut book, &sheet_named).is_none() {
         report.unreadable("timelines");
     }
@@ -1455,11 +1473,15 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
+    let links = book.external_books().iter();
+    let read_links = links.filter(|b| !b.path.is_empty()).count();
     survey::survey(
         &archive,
         drawn_charts,
         read_pivots,
+        read_links,
         drawn_controls,
+        &previewed,
         &mut report,
     );
     archive.check()?;
@@ -1586,7 +1608,7 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
         archive::check_declared(&zip)?;
         // An .xlsx file with another extension.
         if zip.by_name(package::WORKBOOK).is_ok() {
-            return read_package(file.get_ref().to_vec());
+            return read_package(file.get_ref().to_vec(), None);
         }
         // Only an .ods file is left for calamine.
         if zip.by_name("content.xml").is_err() {
@@ -1977,10 +1999,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             ),
             None => name.name().to_owned(),
         };
+        let definition = package::links::numbered(book, name.formula());
         let definition = if name.is_opaque() {
-            name.formula().to_owned()
+            definition
         } else {
-            arrays::to_file(name.formula())
+            arrays::to_file(&definition)
         };
         workbook.define_name(full, &format!("={definition}"))?;
     }

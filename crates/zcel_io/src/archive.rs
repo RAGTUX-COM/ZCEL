@@ -140,6 +140,13 @@ impl Archive {
         })
     }
 
+    /// The names of every entry.
+    pub(crate) fn entry_names(&self) -> Vec<String> {
+        let zip = self.zip.borrow();
+        let names = zip.file_names().flatten();
+        names.map(|n| n.into_owned()).collect()
+    }
+
     /// Fails if an entry went past a limit while inflating. Readers that
     /// met it saw the part as missing, so loading must not carry on.
     pub(crate) fn check(&self) -> Result<(), Error> {

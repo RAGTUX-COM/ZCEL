@@ -66,6 +66,10 @@ impl GridState {
     /// round (Switch Row/Column).
     pub fn switch_chart(&mut self) -> Result<(), &'static str> {
         let (id, chart) = self.selected_chart().ok_or(SELECT_CHART)?;
+        if let Some(index) = self.chart_pivot() {
+            let switched = self.switch_pivot(index);
+            return switched.map_err(|_| "The PivotTable's rows and columns cannot be switched");
+        }
         let turned = self.book.chart_switched(self.sheet, &chart)?;
         let turned = zcel_io::chart_in_its_style(&turned, &self.book, self.sheet);
         self.edit_chart(id, turned);
@@ -144,7 +148,7 @@ impl GridState {
     }
 
     /// The place of a new chart in the middle of the cells shown.
-    fn middle_anchor(&self) -> Anchor {
+    pub(super) fn middle_anchor(&self) -> Anchor {
         let (w, h) = (CHART_SIZE.0 * self.zoom(), CHART_SIZE.1 * self.zoom());
         let (view_w, view_h) = (self.viewport_width(), self.viewport_height());
         let like = Anchor::TwoCell {

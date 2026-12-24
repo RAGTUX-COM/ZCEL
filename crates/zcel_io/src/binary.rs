@@ -113,7 +113,7 @@ mod tests {
                 }
                 let bytes = zip_parts(parts.into_iter()).unwrap();
                 if let Ok(Some(package)) = convert(&bytes) {
-                    let _ = crate::read_package(package.bytes);
+                    let _ = crate::read_package(package.bytes, None);
                 }
             }
         }
@@ -250,7 +250,7 @@ mod tests {
             };
             let try_it = |bytes: Vec<u8>| {
                 if let Ok(Some(package)) = convert(&bytes) {
-                    let _ = crate::read_package(package.bytes);
+                    let _ = crate::read_package(package.bytes, None);
                 }
             };
             let whole = parts(&read("xlsb"));
@@ -363,7 +363,7 @@ mod tests {
                 drop(workbook);
                 file.flush().unwrap();
                 if let Ok(Some(package)) = convert(&file.into_inner().into_inner()) {
-                    let _ = crate::read_package(package.bytes);
+                    let _ = crate::read_package(package.bytes, None);
                 }
             }
         }

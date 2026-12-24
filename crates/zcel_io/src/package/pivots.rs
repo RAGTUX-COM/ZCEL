@@ -2622,7 +2622,13 @@ fn with_format_lists(
     if lists.is_empty() {
         return None;
     }
-    let doc = Doc::parse(ours)?;
+    let mut doc = Doc::parse(ours)?;
+    // What its next chart is to be known as.
+    if let Some(next) = pivot_formats::next_chart(pivot) {
+        let had = doc.root.get("chartFormat").and_then(|n| n.parse().ok());
+        let next = next.max(had.unwrap_or(0));
+        doc.root.set("chartFormat", next.to_string());
+    }
     let replace: std::collections::BTreeMap<&str, Vec<String>> = lists
         .into_iter()
         .map(|(name, xml)| (name, vec![xml]))
@@ -3411,6 +3417,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         }
                     };
                     let table = table_xml(pivot, cache_id, true);
+                    let none = r#"<pivotTableDefinition/>"#;
+                    let table =
+                        with_format_lists(&table, none, pivot, written, true).unwrap_or(table);
                     let table = sorted_table(book, &table, pivot, true);
                     added.push((part.clone(), table.into_bytes()));
                     let file = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();

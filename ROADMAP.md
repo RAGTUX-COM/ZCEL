@@ -1338,8 +1338,8 @@ The one item left open is the accessibility tree, which waits on GPUI.
   Delete removes it, a right-click offers Bring to Front, Send to Back
   and Delete; Edit > Picture… and dropping an image file on the window
   insert one at the active cell. PNG, JPEG, GIF, BMP, TIFF, WebP and SVG
-  are drawn; anything zcel keeps but cannot draw (EMF and WMF pictures,
-  shapes, and charts until the next item) shows as a dashed outline with
+  are drawn; anything zcel keeps but cannot draw (EMF and WMF pictures until
+  2026-12-24, shapes, and charts until the next item) shows as a dashed outline with
   its name and can still be moved or deleted. Excel opens files with
   moved, deleted and inserted pictures without repair and keeps them
   through its own save. A selected picture is copied and cut to the
@@ -6996,10 +6996,40 @@ dashed outline.
   `made_shapes.rs`. Left: Regroup, the Snap commands, charts and controls
   in groups, pictures turned and flipped (with picture formatting), and
   copying several at once.
-- **L** EMF and WMF pictures drawn, which also gives embedded objects
+- **L** ~~EMF and WMF pictures drawn, which also gives embedded objects
   their preview: a metafile renderer covering what Office writes. Done
   when the metafiles of a corpus draw within a few pixels of Excel's
-  rendering.
+  rendering.~~ Done 2026-12-24: `zcel_io/src/metafile.rs` and its folder
+  play WMF, EMF and EMF+ into pixels at the size shown, without any
+  Windows API: mapping modes and world transforms, pens with dashes, caps
+  and joins, hatches and patterns, text with its given widths, alignment
+  and turn, curves, paths, clips and regions, the sixteen drawing modes
+  and 256 raster operations, bitmaps of every depth, `AlphaBlend` and
+  gradient fills. A picture on the sheet, an embedded object and an ActiveX
+  control (`DrawingKind::Embedded`) and a shape's fill go through the
+  shapes' path, on the sheet, in Print Preview and in the PDF (300 dots to
+  the inch). The corpus is fifteen files of our own making
+  (`make-metafiles.ps1`; `fixtures/metafiles`), each with Excel's drawing
+  of it, 1260 dots across, kept as text, the mean colour of every nine by
+  nine dots: text and not a picture so that no image of Excel's is in the
+  repository. In eleven of the fifteen every such mean of zcel's agrees
+  within 24 of 255 with one no more than three dots away; in the worst,
+  the one of text, 1.4 in a thousand do not. Files PowerPoint and Word
+  wrote were compared with Excel by eye only, and are not kept. Decisions:
+  of a file of both kinds the EMF+ records are played, as in Excel, if
+  zcel knows all of them, and else the EMF ones; an EMF+-only file is
+  played as far as it is known; shapes filled by `FillRgn` are drawn, as
+  GDI does and Excel does not; inverting and blending over the bare page
+  reckons with white, where Excel shows grey; axis-aligned fills end on
+  whole pixels. Damaged files are held by tests that cut and change every
+  file of the corpus and by crafted ones, and a picture is given up after
+  a set number of pixels painted. `encoding_rs`, in the graph already, is
+  now a dependency of `zcel_io`, for text in code pages. Tests:
+  `zcel_io/tests/metafiles.rs`, `metafile::{dib,player}`. Left: EMF+
+  hatch, texture and path gradient brushes, cardinal curves, image effects
+  and custom line caps (arrow heads drawn that way fall back to the EMF
+  records); square dash ends lie half a pen's width early; turned or
+  flipped pictures (with picture formatting).
 - **M** Pictures in cells: Place in Cell and Place over Cells, pictures
   held as rich values (`metadata.xml`, `richData`) drawn in their cells
   and printed. Done when Excel's in-cell pictures round-trip and show.
@@ -7133,8 +7163,8 @@ and every chart element Excel can add can be added.
   (`Plot::lines`). The styles come from `chart-kinds.xlsx` as for the
   kinds above, and the same tests compare the parts with Excel's; Excel
   365 opens `chart-forms` and `chart-forms-changed` without repair and
-  reports each kind as made. Left: the 3-D surfaces, which a file's are
-  drawn as their contour, with the 3-D charts.
+  reports each kind as made. The 3-D surfaces followed with the 3-D
+  charts below.
 - **M** ~~Treemap and sunburst, after the `chartex` reader. Done when the
   rectangles and rings lie where Excel's do.~~ Done 2026-12-24 with the
   item above: a selection's leading columns of words are the levels, and
@@ -7171,9 +7201,32 @@ and every chart element Excel can add can be added.
   release build, as at most 14,000 marks where there were up to 300,000;
   a box and whisker chart of as many names has 80,000. Left: charts
   already there take a new theme only when the file is opened again.
-- **L** 3-D charts drawn: column, bar, line, pie, area and surface with
+- **L** ~~3-D charts drawn: column, bar, line, pie, area and surface with
   rotation, perspective and depth. Done when they draw within a few
-  pixels of Excel's pictures.
+  pixels of Excel's pictures.~~ Done 2026-12-24: fourteen kinds, all
+  but 3-D bubbles, are drawn, made from Insert > Charts and Insert Chart, and
+  turned in Edit Chart. The box they stand in, its projection, the light
+  and how many steps an axis has were worked out from over two hundred
+  charts Excel exported, and are written down in `chart/solid.rs`; its
+  tests hold the corners of the walls to within 2.5 pixels of where Excel
+  has them in fifteen charts without axes (half are within 1.2), the height of the box
+  for eighteen sizes of data, the shades of the faces and what is drawn
+  over what. Compared with Excel's pictures of a hundred and fifty charts
+  at different angles, perspectives, depths and sizes, 1.75 times as
+  large, the share of pixels clearly of another colour, with none like
+  them within two, is: pies up to 0.2%, and 2.5% at the widest
+  perspective; areas up to 0.5%; cylinders, cones and pyramids up to
+  0.3%; surfaces up to 1.2%; columns and bars seen in perspective up to
+  1.8%; lines, and columns and bars with right angle axes, up to 2.8%.
+  The comparison was made by hand and is not a test. How a
+  chart is turned, its walls, the depth of its gaps and the shape of its
+  columns are read and written as Excel writes them: a new chart's part
+  is Excel's (`a_new_chart_in_three_dimensions_is_written_as_excels`), a
+  setting changed is written in its place (`tests/chart_3d.rs`). Left:
+  3-D bubbles; the Chart Styles galleries, Quick Layouts and data tables
+  of these kinds; walls, slices pulled out and the axis of the series set
+  in zcel; what shines on cones and surfaces, a wall's thickness; turning
+  a chart by dragging it.
 - **S** ~~A series' ranges picked on any sheet and as whole rows or
   columns. Done when the formulas written are Excel's.~~ Done 2026-12-23:
   while Edit Chart waits for a range, a tab shows its sheet and a header
@@ -7239,9 +7292,30 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   Options in the one dialog. Left: sorting by custom lists, filtering
   grouped dates by date, Excel's Filter and Sort submenus in the cell
   menu, and dragging items by hand.
-- **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
+- **M** ~~PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
-  show and round-trip, and one made in zcel is a PivotChart in Excel.
+  show and round-trip, and one made in zcel is a PivotChart in Excel.~~
+  Done 2026-12-24 (`zcel_core/src/book/pivot_charts.rs`,
+  `chart/pivot.rs`, `zcel_io/src/package/chart_parts/pivot.rs`,
+  `state/pivot_charts.rs`, `workbook/pivot_charts.rs`): the charts of
+  three workbooks Excel made (`tools/oracle/windows/make-pivot-charts.ps1`)
+  are the same bytes after a refresh in zcel, and a table filtered and
+  rearranged there gives the series Excel gave it
+  (`zcel_io/tests/pivot_charts.rs`). Files with charts made and followed in
+  zcel opened in Excel without repair, their charts PivotCharts with the
+  right series. Insert > PivotChart, PivotChart on PivotTable Analyze,
+  F11 and the chart commands in a table make one; on a list, Create
+  PivotChart makes the table and the chart as one step. Field buttons, +
+  and - run the table's own menus, and the PivotChart Analyze tab has what
+  zcel can run. Decisions: a PivotChart draws from what its table worked
+  out, never from the cells; the looks of its series stay with the items
+  as the table's chart formats, those out of use kept as Excel keeps them.
+  Left: writing the look of a single point coloured in zcel; combinations
+  whose series a filter hides (not measured); copying a table with its
+  chart; Field Settings, Calculated Item and Filter Connections on the
+  tab, whose order of folding was not measured; reaching the field buttons
+  from the keyboard (a screen reader and the mouse do; the keys open the
+  table's own); Excel's name "Design" for Chart Design.
 - **M** PivotTable styles and options: ~~the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
   table's name~~, and the PivotTable Options dialog. Done when each
@@ -7349,8 +7423,26 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   sheet, which waits for PivotTables that are copied so, and as itself
   into another workbook; saving where it is scrolled to; timelines of a
   data model.
-- **M** Recommended PivotTables. Done when the first recommendation for
-  a set of sources is Excel's.
+- **M** ~~Recommended PivotTables. Done when the first recommendation for
+  a set of sources is Excel's.~~ Done 2026-12-24
+  (`zcel_core/src/book/pivot_recommend.rs`, `state/pivot_recommend.rs`,
+  `workbook/pivot_recommend.rs`): of 360 lists put to Excel, whose dialog
+  was read over UI Automation as it has no API
+  (`tools/oracle/windows/measure-recommended-pivots.ps1`), the first
+  recommendation is Excel's for 348. Of those 333 went to make the rule
+  (321 right, 22 of them repeats or nearly) and 27, ordinary lists of
+  sales, staff, marks and the like, were kept out: 25 were right at the
+  first try, and 27 after two corrections those brought. The whole list in
+  its order is Excel's for only 213 (9 of the 27). A test holds these
+  counts. The 12 whose first differs are 11 made-up lists of 20 and 50
+  rows and one with a date and a name. Origin: the scores and the order
+  of steps began from a published Microsoft patent, US 8,793,567 B2,
+  which Google Patents lists as expired for fees; that is not a legal
+  finding, and the project's owner should decide whether it matters
+  before a release. Decisions: the previews wear the table style new
+  tables get; over 20,000 rows only the table looked at is worked out.
+  Left: Excel's second row field ("(+)"), the order after the first where
+  sums, counts and averages mix, lists of over 1,000 rows.
 - **M** ~~Refresh on open, and refreshing the classic layout. Done when
   Excel's classic tables refresh to Excel's cells.~~ Done 2026-12-23: 29
   classic tables and 8 with the row "Values" shown or not
@@ -7738,11 +7830,26 @@ under "Not planned" with its reason.
   of `workbook/spelling.rs`. Left: captions of form controls, several
   custom dictionaries, and what Excel does with a word typed over the
   wrong one that is itself unknown, which was not measured.
-- **L** Workbook links: the Workbook Links pane (update from the source
+- **L** ~~Workbook links: the Workbook Links pane (update from the source
   file, change source, open source, break link), the prompt to update on
   opening, and references typed to another open book, which zcel cannot
   make now (`docs/limitations.md`). Done when updating from Excel's
-  linked pair gives Excel's values and links made in zcel work in Excel.
+  linked pair gives Excel's values and links made in zcel work in Excel.~~
+  Done 2026-12-24: a cell holds the whole path of the workbook it reads
+  and a file numbers them (`zcel_core/src/book/external.rs`,
+  `zcel_io/src/package/links.rs`); the window shows an open workbook by
+  its file name and reads the sources (`zcel/src/state/book_links.rs`,
+  `workbook/workbook_links.rs`). `crates/zcel_io/tests/links.rs` updates,
+  changes and breaks the links of a pair Excel made
+  (`make-links.ps1`) and compares every cell with what Excel made of it;
+  `check-links.ps1` has Excel open and update what zcel wrote.
+  Decided: Break Links and Change Source are one undo step each, so
+  zcel does not ask before breaking, where Excel does because it cannot
+  undo it; a file that says to update always waits for a press in a bar,
+  since its author wrote that; the path of a link is looked up only once
+  the person asks. Left: cells pointed at in another window while
+  typing, links to a workbook not saved yet, links that follow a source
+  saved under another name, and `SUMIF` and its like on an open source.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
   Excel writes them.~~ Done 2026-12-23: the commands are in

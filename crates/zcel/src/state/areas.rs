@@ -514,12 +514,13 @@ impl GridState {
     /// did is taken back, and the selection and what could be redone are
     /// as they were. Returns whether it went through.
     pub(super) fn one_step(&mut self, run: impl FnOnce(&mut Self) -> bool) -> bool {
-        let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
+        let (view, undo_len, refusals) = (self.view(), self.undo.len(), self.refusal_count());
         let (held, redo) = (self.held_areas(), self.redo.clone());
         let nested = std::mem::replace(&mut self.areas.folding, true);
         let done = run(self) && self.refusal_count() == refusals;
         self.areas.folding = nested;
-        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
+        // Counted by what is there: a step made of several is one.
+        let steps = self.undo.len().saturating_sub(undo_len);
         self.fold_steps(steps, view.clone());
         if !done {
             if steps > 0

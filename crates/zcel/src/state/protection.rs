@@ -187,6 +187,29 @@ impl GridState {
         false
     }
 
+    /// Whether the sheet shown is protected; refuses with `reason` if so:
+    /// for what changes more than the sheet, which no step's own check
+    /// stops.
+    pub fn refuse_protected(&mut self, reason: &str) -> bool {
+        let protected = self.book.active_protection(self.sheet).is_some();
+        if protected {
+            self.refuse(reason);
+        }
+        protected
+    }
+
+    /// Whether Define Name and Create from Selection are refused, as
+    /// Excel greys them on a protected sheet.
+    pub fn refuse_naming(&mut self) -> bool {
+        self.refuse_protected("Names can't be defined on a protected sheet.")
+    }
+
+    /// Whether a new PivotTable is refused, even one for another sheet:
+    /// Excel greys the command on a protected sheet.
+    pub fn refuse_new_pivot(&mut self) -> bool {
+        self.refuse_protected("PivotTables can't be inserted from a protected sheet.")
+    }
+
     /// Records a refusal for the window to show.
     pub(super) fn refuse(&mut self, reason: &str) {
         self.refusals += 1;

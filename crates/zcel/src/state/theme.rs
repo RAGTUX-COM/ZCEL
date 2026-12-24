@@ -39,6 +39,8 @@ fn same_effects(a: &ThemeEffects, b: &ThemeEffects) -> bool {
     look(a).is_some() && look(a) == look(b)
 }
 
+const THEME: &str = "The theme can't be changed on a protected sheet.";
+
 impl GridState {
     /// Whether `choice` is what the workbook's theme is in.
     pub fn theme_is(&self, choice: ThemeChoice) -> bool {
@@ -127,7 +129,8 @@ impl GridState {
     /// it so.
     pub fn preview_theme(&mut self, theme: Theme) {
         self.end_theme_preview();
-        if theme.is_same(self.book.theme()) {
+        let protected = self.book.active_protection(self.sheet).is_some();
+        if protected || theme.is_same(self.book.theme()) {
             return;
         }
         let kept = self.book.theme().clone();
@@ -170,10 +173,11 @@ impl GridState {
         }
     }
 
-    /// Gives the workbook `theme`.
+    /// Gives the workbook `theme`. Refused on a protected sheet, where
+    /// Excel greys the themes.
     pub fn apply_theme(&mut self, theme: Theme) {
         self.end_theme_preview();
-        if theme.is_same(self.book.theme()) || !self.commit() {
+        if theme.is_same(self.book.theme()) || !self.commit() || self.refuse_protected(THEME) {
             return;
         }
         let was: ThemeSnapshot = self.book.apply_theme(theme);
@@ -197,6 +201,22 @@ mod tests {
 
     fn labels() -> Vec<&'static str> {
         THEMES.iter().map(|t| t.label).collect()
+    }
+
+    #[test]
+    fn a_protected_sheet_keeps_the_theme() {
+        let mut s = GridState::new(Book::new());
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        let was = s.book.theme().clone();
+        s.apply_theme_choice(ThemeChoice::Theme(place(&labels(), "Facet")));
+        assert_eq!(s.book.theme(), &was);
+        assert!(s.take_refusal().is_some());
+        let facet = s.theme_of(ThemeChoice::Theme(place(&labels(), "Facet")));
+        s.preview_theme(facet.unwrap());
+        assert!(!s.is_previewing_theme());
+        s.unprotect_sheet("").unwrap();
+        s.apply_theme_choice(ThemeChoice::Theme(place(&labels(), "Facet")));
+        assert_ne!(s.book.theme(), &was);
     }
 
     #[test]

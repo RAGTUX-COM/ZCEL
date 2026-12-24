@@ -155,8 +155,8 @@ fn when(there: bool, what: &str) -> Option<String> {
     there.then(|| what.to_owned())
 }
 
-/// Whether `expr` calls RTD, or reads another workbook.
-fn reads(expr: &Expr, found: &impl Fn(&Expr) -> bool) -> bool {
+/// Whether `found` holds of `expr` or of anything in it.
+pub(super) fn reads(expr: &Expr, found: &impl Fn(&Expr) -> bool) -> bool {
     found(expr)
         || match expr {
             Expr::Call(_, args) | Expr::Union(args) => args.iter().any(|e| reads(e, found)),
@@ -345,7 +345,7 @@ impl Book {
             InspectItem::Links => vec![
                 count(self.external_books().len(), "linked workbook"),
                 count(
-                    formula(&|e| matches!(e, Expr::External(_))),
+                    formula(&|e| matches!(e, Expr::External(_) | Expr::ExternalName(_))),
                     "formula reading them",
                 )
                 .map(|s| s.replace("formula reading thems", "formulas reading them")),
@@ -383,7 +383,7 @@ impl Book {
             InspectItem::LongReferences => vec![count(
                 self.external_books()
                     .iter()
-                    .filter(|b| b.name.chars().count() > LONG_PATH)
+                    .filter(|b| b.path.chars().count() > LONG_PATH)
                     .count(),
                 "long reference",
             )],

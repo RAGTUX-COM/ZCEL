@@ -197,6 +197,7 @@ pub const FORMULAS: Tab = Tab {
                         ]
                     },
                 )
+                .with(st::data_tool)
                 .says("Give the selected cells a name to use in formulas."),
                 dropdown(
                     "formulas.defined_names.use_in_formula",
@@ -214,6 +215,7 @@ pub const FORMULAS: Tab = Tab {
                     fluent("table_lightning"),
                     act!(ra::CreateFromSelection),
                 )
+                .with(st::data_tool)
                 .says("Make names from the labels in the top row, the left column, the bottom row or the right column of the selection."),
             ],
             launcher: None,

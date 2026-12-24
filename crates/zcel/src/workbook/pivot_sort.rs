@@ -20,6 +20,7 @@ use super::a11y_shell::{Access, Press, on_expand};
 use super::dialog_field::{column, heading, row};
 use super::dialog_keys::Kind;
 use super::document::Notice;
+use super::pivot_charts::Under;
 use super::pivot_dialogs::{FieldDialogs, PivotPanel};
 use super::pivot_filter::item_shown;
 use super::text_input::TextTarget;
@@ -76,8 +77,8 @@ enum Order {
 pub(super) struct HeadingDialog {
     pub(super) index: usize,
     pub(super) name: String,
-    /// The heading whose button opened it.
-    cell: CellRef,
+    /// The button that opened it.
+    under: Under,
     /// The fields the heading is for, and the one chosen.
     fields: Vec<usize>,
     field: usize,
@@ -444,6 +445,25 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(pivot) = self.state.book.pivot_tables().get(index) else {
+            return;
+        };
+        let headings = pivot.heading_fields();
+        if let Some((_, fields)) = headings.into_iter().find(|(at, _)| *at == cell) {
+            self.open_field_menu(index, fields, Under::Cell(cell), window, cx);
+        }
+    }
+
+    /// The menu to sort and filter `fields` of pivot table `index`, of
+    /// which it opens on the first.
+    pub(super) fn open_field_menu(
+        &mut self,
+        index: usize,
+        fields: Vec<usize>,
+        under: Under,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.state.is_grouped() {
             self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
             cx.notify();
@@ -456,15 +476,13 @@ impl Workbook {
         let Some(pivot) = self.state.book.pivot_tables().get(index) else {
             return;
         };
-        let headings = pivot.heading_fields();
-        let Some((_, fields)) = headings.into_iter().find(|(at, _)| *at == cell) else {
+        let Some(&field) = fields.first() else {
             return;
         };
-        let field = fields[0];
         let mut d = HeadingDialog {
             index,
             name: pivot.name.clone(),
-            cell,
+            under,
             fields,
             field,
             kind: FieldKind::Items,
@@ -488,7 +506,9 @@ impl Workbook {
             heading: Some(d),
             ..FieldDialogs::default()
         };
-        self.state.select(cell, false);
+        if let Under::Cell(cell) = under {
+            self.state.select(cell, false);
+        }
         window.focus(&self.pivots.focus, cx);
         cx.notify();
     }
@@ -849,12 +869,8 @@ impl Workbook {
     ) -> Div {
         let f = &pivot.fields[d.field];
         let name = f.shown_name().to_owned();
+        let (left, top) = self.panel_under(d.under, (MENU_W, LIST_H + REST_H), window);
         let viewport = window.viewport_size();
-        let most = |size: gpui::Pixels, taken: f32| (f32::from(size) - taken).max(0.);
-        let left = (self.grid_left() + self.state.header_width() + self.col_x(d.cell.col))
-            .clamp(0., most(viewport.width, MENU_W));
-        let top = (self.grid_top() + self.state.header_height() + self.row_y(d.cell.row + 1))
-            .clamp(0., most(viewport.height, LIST_H + REST_H));
 
         let choose = (d.fields.len() > 1).then(|| {
             let names: Vec<SharedString> = d

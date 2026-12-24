@@ -7172,6 +7172,7 @@ dependencies = [
  "zcel_core",
  "zcel_io",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -7197,6 +7198,7 @@ dependencies = [
  "cbc",
  "cfb",
  "divan",
+ "encoding_rs",
  "flate2",
  "fontdb",
  "getrandom 0.2.17",
