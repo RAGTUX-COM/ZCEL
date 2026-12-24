@@ -10,7 +10,8 @@
 use super::{Arg, Eval, Result, Value};
 use crate::entry::{EntryLocale, Kind, Place, read_number};
 use crate::{
-    CellError, CellRange, CellRef, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotLine, PivotTable,
+    CellError, CellRange, CellRef, CellValue, DateUnit, GroupBy, PIVOT_ANY, PIVOT_FOLDED, PivotDim,
+    PivotField, PivotLine, PivotTable, format::serial_to_datetime, format_general,
 };
 
 /// A table's body as laid out: what each line and column is and sums.
@@ -202,6 +203,140 @@ fn place(
     Some((line, column))
 }
 
+/// The item of `field` that GETPIVOTDATA is asked for as `asked`: one the
+/// table shows under a name of its own by that name, and a group by its
+/// number as Excel takes them. Months, quarters and days of the year are
+/// counted from 1, hours, minutes and seconds from 0; a run of days is
+/// named by any of its days and a range of numbers by its start.
+fn item_named(field: &PivotField, asked: &str) -> String {
+    if let Some((item, _)) = field
+        .item_names
+        .iter()
+        .find(|(_, name)| same_name(name, asked))
+    {
+        return item.clone();
+    }
+    let (Some(group), Ok(n)) = (&field.group, asked.parse::<f64>()) else {
+        return asked.to_owned();
+    };
+    let names = group.by.names();
+    let last = names.len().saturating_sub(1);
+    let place = match &group.by {
+        GroupBy::Dates {
+            unit: DateUnit::Days,
+            interval,
+            ..
+        } if *interval > 1. => group.by.index(Some(&CellValue::Number(n)), &[]),
+        GroupBy::Dates { unit, .. } => {
+            group_offset(*unit).map(|offset| (n.trunc().max(-1.) + offset).max(0.) as usize)
+        }
+        GroupBy::Numbers {
+            start, interval, ..
+        } => group
+            .by
+            .index(Some(&CellValue::Number(n)), &[])
+            .filter(|at| *at > 0 && start + (*at - 1) as f64 * interval == n),
+        GroupBy::Items(_) => None,
+    };
+    place
+        .filter(|at| (1..last).contains(at))
+        .and_then(|at| names.get(at).cloned())
+        .unwrap_or_else(|| asked.to_owned())
+}
+
+/// What is added to the number of a group of dates for its place among
+/// the groups' names, whose first is for the dates before the start;
+/// `None` for years, which are named by their own number.
+const fn group_offset(unit: DateUnit) -> Option<f64> {
+    match unit {
+        DateUnit::Months | DateUnit::Quarters | DateUnit::Days => Some(0.),
+        DateUnit::Hours | DateUnit::Minutes | DateUnit::Seconds => Some(1.),
+        DateUnit::Years => None,
+    }
+}
+
+/// A date and time as Excel writes one in GETPIVOTDATA: `DATE(2024,1,15)`,
+/// with a `TIME` added where it has one.
+fn date_call(serial: f64) -> Option<String> {
+    let d = serial_to_datetime(serial)?;
+    let time = format!("TIME({},{},{})", d.hour, d.minute, d.second);
+    Some(match (serial >= 1., serial.fract() != 0.) {
+        (true, false) => format!("DATE({},{},{})", d.year, d.month, d.day),
+        (true, true) => format!("DATE({},{},{})+{time}", d.year, d.month, d.day),
+        (false, _) => time,
+    })
+}
+
+/// `item` of `field` as an argument of the formula Excel writes, the
+/// other way round from [`item_named`]. `date` where the field's numbers
+/// are dates.
+fn item_argument(field: &PivotField, item: &str, date: bool) -> String {
+    if let Some((_, name)) = field.item_names.iter().find(|(i, _)| i == item) {
+        return quoted(name);
+    }
+    let number = item
+        .parse::<f64>()
+        .ok()
+        .filter(|n| format_general(*n) == item);
+    if let Some(group) = &field.group {
+        let names = group.by.names();
+        let place = names
+            .iter()
+            .position(|n| n == item)
+            .filter(|at| *at > 0 && at + 1 < names.len());
+        let said = place.and_then(|at| match &group.by {
+            GroupBy::Dates {
+                unit: DateUnit::Days,
+                start,
+                interval,
+                ..
+            } if *interval > 1. => date_call(start.floor() + (at - 1) as f64 * interval),
+            GroupBy::Dates { unit, .. } => {
+                group_offset(*unit).map(|offset| format_general(at as f64 - offset))
+            }
+            GroupBy::Numbers {
+                start, interval, ..
+            } => Some(format_general(start + (at - 1) as f64 * interval)),
+            GroupBy::Items(_) => None,
+        });
+        if let Some(said) = said {
+            return said;
+        }
+    } else if let Some(said) = number.filter(|_| date).and_then(date_call) {
+        return said;
+    }
+    // A number is written bare.
+    if number.is_some() {
+        item.to_owned()
+    } else {
+        quoted(item)
+    }
+}
+
+/// Whether line `at` only heads the lines under it, showing no value: an
+/// item of an outer field whose subtotals are off or under its group.
+fn only_heads(
+    pivot: &PivotTable,
+    dims: &[PivotDim],
+    kinds: &[PivotLine],
+    keys: &[Vec<String>],
+    at: usize,
+) -> bool {
+    let (Some(PivotLine::Item { .. }), Some(key)) = (kinds.get(at), keys.get(at)) else {
+        return false;
+    };
+    let Some((dim, item)) = dims.iter().zip(key).next_back() else {
+        return false;
+    };
+    key.len() < dims.len()
+        && match dim {
+            PivotDim::Field(f) => pivot.fields.get(*f).is_some_and(|f| {
+                !(f.subtotal && f.subtotal_top || f.collapsed.iter().any(|c| c == item))
+            }),
+            PivotDim::Values => true,
+        }
+}
+
 /// The place in a table's body, line and column, of the value of
 /// `data_field` for the `pairs` of field and item; `None` where the
 /// table does not show it.
@@ -217,7 +352,7 @@ pub fn pivot_data_place(
         let found = pivot
             .fields
             .iter()
-            .position(|f| same_name(&f.name, field) || same_name(f.shown_name(), field));
+            .position(|f| same_name(f.shown_name(), field));
         let Some(found) = found else {
             // The value fields as a field, whose items are their names.
             if same_name(field, "Values") && same_name(&pivot.data[data].name, item) {
@@ -225,10 +360,11 @@ pub fn pivot_data_place(
             }
             return None;
         };
+        let item = item_named(&pivot.fields[found], item);
         match asked.iter().find(|(f, _)| *f == found) {
-            Some((_, other)) if !same_item(other, item) => return None,
+            Some((_, other)) if !same_item(other, &item) => return None,
             Some(_) => {}
-            None => asked.push((found, item.clone())),
+            None => asked.push((found, item)),
         }
     }
     place(pivot, body, data, &asked)
@@ -339,8 +475,8 @@ pub fn pivot_data_at(
 /// The formula, without its `=`, that Excel writes when the value at
 /// `line` and `column` of a table's body is picked while a formula is
 /// typed: `GETPIVOTDATA("Amount",$A$3,"Region","East")`, the table named
-/// by its first cell, the items down the side and then those across the
-/// top, outermost first. `sheet` is the table's sheet as a reference
+/// by its first cell and the pairs in the order of the data's fields.
+/// `dates` says whether a field's numbers are dates. `sheet` is the table's sheet as a reference
 /// writes it ("Sheet1", "'My Sheet'") when the formula is on another.
 /// `None` for a line or column that is not a value's (a blank line).
 pub fn pivot_data_formula(
@@ -349,6 +485,7 @@ pub fn pivot_data_formula(
     line: usize,
     column: usize,
     sheet: Option<&str>,
+    dates: &dyn Fn(usize) -> bool,
 ) -> Option<String> {
     let (rows, cols) = (pivot.row_dims(), pivot.col_dims());
     let (line_key, column_key) = (body.line_keys.get(line)?, body.column_keys.get(column)?);
@@ -358,7 +495,8 @@ pub fn pivot_data_formula(
         return None;
     }
     // A subtotal by one of several functions, or of the innermost items
-    // over all of those around them, pairs do not name.
+    // over all of those around them, pairs do not name. For the first
+    // Excel writes a form that it then answers with `#REF!`.
     for (kinds, keys, at) in [
         (body.lines, body.line_keys, line),
         (body.columns, body.column_keys, column),
@@ -367,7 +505,7 @@ pub fn pivot_data_formula(
             return None;
         }
     }
-    let mut pairs = String::new();
+    let mut pairs = Vec::new();
     for (dims, key) in [(&rows, line_key), (&cols, column_key)] {
         for (dim, item) in dims.iter().zip(key) {
             // A field inside a collapsed item is not one of the pairs.
@@ -375,24 +513,22 @@ pub fn pivot_data_formula(
                 && item != PIVOT_FOLDED
             {
                 let field = pivot.fields.get(*f)?;
-                // A number is written bare, as Excel writes it.
-                let item = match item.parse::<f64>() {
-                    Ok(n) if crate::format_general(n) == *item => item.clone(),
-                    _ => quoted(item),
-                };
-                pairs.push_str(&format!(",{},{item}", quoted(&field.name)));
+                let item = item_argument(field, item, dates(*f));
+                pairs.push((*f, format!(",{},{item}", quoted(field.shown_name()))));
             }
         }
     }
+    pairs.sort_by_key(|(f, _)| *f);
+    let pairs: String = pairs.into_iter().map(|(_, pair)| pair).collect();
     let data = pivot_data_at(pivot, body, line, column)?;
     let field = pivot.data.get(data)?;
-    // The source column's name where that names this value field, else
-    // what the table calls it.
+    // A value field alone goes by its source column's name, one of
+    // several by what the table calls it.
     let name = pivot
         .fields
         .get(field.field)
         .map(|f| f.name.as_str())
-        .filter(|name| data_field(pivot, name) == Some(data))
+        .filter(|name| pivot.data.len() == 1 && data_field(pivot, name) == Some(data))
         .unwrap_or(&field.name);
     let start = pivot.range.start;
     let anchor = format!("${}${}", crate::column_name(start.col), start.row + 1);
@@ -476,29 +612,50 @@ impl Eval<'_> {
         let laid_out = pivot.line_keys.len() == pivot.lines.len()
             && pivot.column_keys.len() == pivot.columns.len()
             && !pivot.lines.is_empty();
+        // A value the table shows as an empty cell is 0.
+        let empty = |body: &PivotBody, line: usize, column: usize| {
+            let heads = only_heads(pivot, &pivot.row_dims(), body.lines, body.line_keys, line)
+                || only_heads(
+                    pivot,
+                    &pivot.col_dims(),
+                    body.columns,
+                    body.column_keys,
+                    column,
+                );
+            if heads {
+                Value::Blank
+            } else {
+                Value::Number(0.)
+            }
+        };
         let value = if laid_out {
-            let (line, column) = find(&PivotBody {
+            let body = PivotBody {
                 lines: &pivot.lines,
                 columns: &pivot.columns,
                 line_keys: &pivot.line_keys,
                 column_keys: &pivot.column_keys,
-            })?;
+            };
+            let (line, column) = find(&body)?;
             let cell = at(line, column, pivot.header_rows, pivot.label_cols);
-            self.cells.value(*sheet, cell).into()
+            match self.cells.value(*sheet, cell).into() {
+                Value::Blank => empty(&body, line, column),
+                v => v,
+            }
         } else {
             // A table as a file left it says what kind each line is but
             // not what it sums: work it out as a refresh would.
             let worked = self.cells.pivot_worked(index).ok_or(CellError::Ref)?;
-            let (line, column) = find(&PivotBody {
+            let body = PivotBody {
                 lines: &worked.lines,
                 columns: &worked.columns,
                 line_keys: &worked.line_keys,
                 column_keys: &worked.column_keys,
-            })?;
+            };
+            let (line, column) = find(&body)?;
             let cell = at(line, column, worked.header_rows, worked.label_cols);
             match worked.cells.iter().find(|(c, _)| *c == cell) {
                 Some((_, v)) => Some(v).into(),
-                None => Value::Blank,
+                None => empty(&body, line, column),
             }
         };
         match value {

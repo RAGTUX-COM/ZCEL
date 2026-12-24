@@ -17,18 +17,19 @@ impl GridState {
     /// Puts `style` among the workbook's own table styles: a new one, or
     /// with `old` in place of the style of that name, whose tables follow
     /// it under a new name. With `default` it becomes the style new
-    /// tables are given (new PivotTables, when it is for those alone).
+    /// tables are given, or with `pivot` new PivotTables.
     /// One undo step.
     pub fn save_table_style(
         &mut self,
         old: Option<&str>,
         style: TableStyleDef,
         default: bool,
+        pivot: bool,
     ) -> Result<(), TableStyleError> {
         if !self.commit() {
             return Ok(());
         }
-        let (name, pivot) = (style.name.clone(), !style.for_tables);
+        let name = style.name.clone();
         let was = match old {
             Some(old) => self.book.change_table_style(old, style)?,
             None => self.book.add_table_style(style)?,
@@ -113,10 +114,11 @@ mod tests {
     fn a_style_made_changed_and_deleted_is_an_undo_step_each() {
         let mut s = state();
         assert_eq!(style_of(&s), DEFAULT_TABLE_STYLE);
-        s.save_table_style(None, filled("Mine", 1), true).unwrap();
+        s.save_table_style(None, filled("Mine", 1), true, false)
+            .unwrap();
         assert_eq!(s.book.default_table_style(), "Mine");
         s.set_table_style("Mine").unwrap();
-        s.save_table_style(Some("Mine"), filled("Yours", 2), false)
+        s.save_table_style(Some("Mine"), filled("Yours", 2), false, false)
             .unwrap();
         assert_eq!(style_of(&s), "Yours");
         s.delete_table_style("Yours").unwrap();
@@ -140,10 +142,11 @@ mod tests {
         assert!(s.book.table_looks().custom.is_empty());
 
         // A name taken changes nothing and leaves no step.
-        s.save_table_style(None, filled("One", 1), false).unwrap();
+        s.save_table_style(None, filled("One", 1), false, false)
+            .unwrap();
         let steps = s.undo_len();
         assert_eq!(
-            s.save_table_style(None, filled("one", 2), false),
+            s.save_table_style(None, filled("one", 2), false, false),
             Err(TableStyleError::NameTaken)
         );
         assert_eq!(s.undo_len(), steps);
@@ -152,7 +155,8 @@ mod tests {
     #[test]
     fn a_new_table_is_in_the_default_style() {
         let mut s = state();
-        s.save_table_style(None, filled("Mine", 1), false).unwrap();
+        s.save_table_style(None, filled("Mine", 1), false, false)
+            .unwrap();
         s.set_default_table_style("Mine", false);
         let steps = s.undo_len();
         s.set_default_table_style("mine", false);

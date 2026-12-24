@@ -91,7 +91,7 @@ layouts cell for cell, charts and threads as Excel reads them back, and
 the bond functions over 1,928 cases. Locale-aware entry needs an Excel
 with another display language, and has not been compared.
 
-Not done: the classic pivot layout, an accessibility tree, pinch to
+Not done: an accessibility tree, pinch to
 zoom and file-type filters (all three waiting on GPUI), code signing,
 and localised function names beyond six languages.
 
@@ -6782,20 +6782,40 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   no order that follows a rule); More Sort Options has Excel's More
   Options in the one dialog. Left: sorting by custom lists, filtering
   grouped dates by date, Excel's Filter and Sort submenus in the cell
-  menu, dragging items by hand, and the PivotTable option that allows
-  several filters on a field (followed and kept, not settable).
+  menu, and dragging items by hand.
 - **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.
-- **M** PivotTable styles and options: the style gallery with Excel's
+- **M** PivotTable styles and options: ~~the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
-  table's name, and the PivotTable Options dialog. Done when each
-  setting is written as Excel writes it. The Options dialog is there
-  (2026-12-14) with the name and the grand totals. Left: its other
-  settings, and the styles.
-- **M** Move, Clear and Select PivotTable, and Change Data Source (a
+  table's name~~, and the PivotTable Options dialog. Done when each
+  setting is written as Excel writes it. The styles were done 2026-12-23
+  (`workbook/pivot_styles.rs`, `Book::set_pivot_style`): the 84 built-in
+  styles in the Design tab's gallery and a dialog, and the four options,
+  each one undo step that does not refresh the table; the workbook's own
+  styles, New PivotTable Style and a style's menu share 0.4-J's dialog
+  (`workbook/table_styles.rs`). 8,880 cells of 148 looks have Excel's
+  fill, font colour, weight and rules
+  (`tools/oracle/windows/make-pivot-styles.ps1`): stripes run through the
+  grand total, and a group's heading is set apart only with Row Headers
+  on. The Options dialog is there (2026-12-14) with the name and the
+  grand totals, and since 2026-12-23 with several filters on a field, the
+  expand buttons, the captions, the classic layout, the row "Values" and
+  refreshing on open. Left: its other settings (merged labels, the
+  indent, the filters' places, texts for errors and empty cells, items
+  with no data, printing, retained items, alt text).
+- **M** ~~Move, Clear and Select PivotTable, and Change Data Source (a
   cache of its own where the cache is shared, as Excel does). Done when
-  each gives Excel's result.
+  each gives Excel's result.~~ Done 2026-12-23
+  (`zcel_core/src/book/pivot_manage.rs`): the Actions group, Change Data
+  Source and their two dialogs; eight files Excel made of the same steps
+  (`tools/oracle/windows/make-pivot-manage.ps1`) are equal in cells,
+  fields, items, filters and source. Decisions: a move onto cells that
+  hold something is refused, as a refresh is, where Excel asks to replace
+  them; Select always takes the whole table's labels or values, not one
+  item's; Refresh works out every table of the cache, as Excel does, and
+  grouped dates and numbers that start or end by the data follow it.
+  Left: Enable Selection, and pointing at cells from the dialogs.
 - **M** ~~The PivotTable Fields pane as Excel's: a field list with check
   boxes and a search box, four areas with a chip for each field, changes
   made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields
@@ -6821,28 +6841,47 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   for cell and written as Excel writes them. Page breaks go where Excel's
   went in 18 tables: under each item's group but the last, none for the
   innermost field, for one across the top, or from the first collapsed
-  item on (that last rule is read from four tables). Decisions: the PivotTable
+  item on (that last rule is read from four tables). A calculated field
+  is empty on subtotals by a function chosen, as in three tables of
+  Excel's (`pivot-calc-subtotals-*.xlsx`). Decisions: the PivotTable
   Name and Active Field boxes show the names and open the dialog a name is
   changed in, as Table Name does; Group Field is enabled on every field
   and says so where the field has no dates or numbers (Excel disables
   it), since telling them apart reads the whole source.
 - **S** ~~GETPIVOTDATA written by clicking a value while typing a formula,
   with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.~~ Done
-  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click
-  writes the formula, on another sheet with the sheet's name; a drag, a
-  Shift+click, the arrow keys and a label write a reference. Generate
+  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click or
+  an arrow key writes the formula, on another sheet with the sheet's
+  name; a drag, a Shift+click and a label write a reference. Generate
   GetPivotData (PivotTable > Options) and Options > Formulas turn it off,
-  for every window, kept as `getpivotdata` in `settings.txt`. Decision:
-  an empty value cell gives a reference. GETPIVOTDATA is now worked out
+  for every window, kept as `getpivotdata` in `settings.txt`. GETPIVOTDATA is now worked out
   after a refresh or an undo has put the table's lines in place; it read
-  the old ones until the next change. What Excel writes for each kind
-  of click was not compared, a click having no automation.
+  the old ones until the next change. The text is Excel's for 71 cells of
+  16 tables, picked by keys (`tools/oracle/windows/make-pivot-click.ps1`):
+  the pairs in the order of the data's fields, dates by `DATE`, months
+  and quarters by number, a range by its start, one value field by its
+  column and several by their captions, an empty value by a formula that
+  gives 0. Decision: a subtotal by functions of its own is a reference,
+  since Excel writes a form it answers with `#REF!`. Not compared, for
+  want of the keyboard: items and fields shown under names of their own,
+  times, days, hours, blank and TRUE items and groups by hand (Excel
+  accepts what zcel writes for the names, times and days).
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
   After slicers. Done as for slicers.
 - **M** Recommended PivotTables. Done when the first recommendation for
   a set of sources is Excel's.
-- **M** Refresh on open, and refreshing the classic layout. Done when
-  Excel's classic tables refresh to Excel's cells.
+- **M** ~~Refresh on open, and refreshing the classic layout. Done when
+  Excel's classic tables refresh to Excel's cells.~~ Done 2026-12-23: 29
+  classic tables and 8 with the row "Values" shown or not
+  (`tools/oracle/windows/make-pivot-classic.ps1`) refresh to Excel's
+  cells, and PivotTable Options sets both, refreshing on open, the
+  buttons, the captions and several filters on a field. Decisions: a
+  refresh on open is no step to undo and leaves the book as saved, as in
+  Excel. zcel marks every cache it saves for Excel to refresh, its
+  records being behind, so an extension of zcel's own says in the cache
+  when that is not the user's option. Choosing the classic layout for a
+  compact table makes it tabular (not compared with Excel). Left:
+  dragging fields in the grid.
 
 ### 0.4-J. Formatting, styles and themes
 
@@ -7010,12 +7049,10 @@ Themes galleries apply what Excel's do.
   reports every property of it as from its own file, with no repair
   (`a_table_styles_formats_are_saved_as_the_file_had_them`); a stripe
   with a size and an empty format opens in Excel too. An element takes
-  no number format in Excel's object model. Left: the PivotTable gallery's
-  New PivotTable Style and menu (the model and the file are ready:
-  `Book::pivot_style_names`, `new_table_style_name(true)`,
-  `set_default_table_style(name, true)`), and a new PivotTable taking
-  `Book::default_pivot_style`; the dialog's words and refusals, which
-  are from memory; pattern and gradient fills of an element, which are
+  no number format in Excel's object model. The PivotTable gallery has New
+  PivotTable Style and the menu too, and a new PivotTable takes
+  `Book::default_pivot_style` (0.4-I, 2026-12-23). Left:
+  the dialog's words and refusals, which are from memory; pattern and gradient fills of an element, which are
   kept and neither drawn nor made; setting
   the lines between an element's cells; the ribbon's strip of styles
   shows the built-in ones and has no menu, which the gallery under it

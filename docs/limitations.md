@@ -329,14 +329,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
   differ from Excel's by rounding.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
-  so it has the limits of zcel's PivotTables: a table with fields only
-  across the top, or with no field at all, is not refreshed and gives
-  `#REF!`. A subtotal by one of several functions is `#REF!` too, and the
-  older form that names it (`"Region[North;Sum]"`) is not read; a click on such a subtotal while typing a formula writes a
-  plain reference, and so do a click on a value cell that is empty and
-  one with a file's table that no longer matches its source. Grouped fields, calculated items and values shown as a share
-  were not compared with Excel. It is recalculated with every change, as
-  NOW is, rather than only when its table changes.
+  so it has the limits of zcel's PivotTables. A subtotal by one of
+  several functions is `#REF!`, and the older form that names it
+  (`"Region[North;Data,Sum]"`) is not read. Clicking such a subtotal
+  while typing a formula writes a plain reference, where Excel writes
+  that form and shows `#REF!`; so does clicking a table of a file that no
+  longer matches its source. Values shown as a share were not compared
+  with Excel, nor were the formulas Excel writes for items under names of
+  their own, times, and dates grouped by days or hours. It is
+  recalculated with every change, as NOW is, rather than only when its
+  table changes.
 - **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which
   only one built to be slow reaches.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
@@ -616,10 +618,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lines between an element's cells can be read and kept, not set in
   the dialog. The New
   Table Style dialog's words and the messages for a name refused are
-  from memory, not read from Excel. PivotTable styles of the workbook
-  are kept, written and can be the default, but there is no New
-  PivotTable Style dialog, and a new PivotTable does not yet take the
-  workbook's default PivotTable style.
+  from memory, not read from Excel, and so are the PivotTable's.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
   cells take the format of the cell above them or to their left without
@@ -900,8 +899,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
     Model (PivotTable from table or range); and in
-    PivotTable Options everything but the name, the two grand totals
-    and Autofit column widths on update. A range
+    PivotTable Options merged labels, the indent, the place of the
+    filters, texts for errors and empty cells, items with no data,
+    tooltips, custom lists, printing, retained items and alt text.
+    Connection Properties and Enable Selection are disabled too. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
     units are check boxes, not a list, and a field that is neither dates
     nor numbers opens it with its items to tick. Calculated fields and
@@ -1139,8 +1140,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; the tables of 258 files Excel for Windows made
-  are compared cell for cell. The classic layout and external sources are shown and
+  and calculated items, in the classic layout too (without dragging
+  fields in the grid); the tables of 322 files Excel for Windows made
+  are compared cell for cell. A table of an external source is shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
@@ -1154,9 +1156,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ranges are not grouped by hand on top of it, nor those of a field with
   calculated items, which Excel groups (each calculated item a group of
   its own). Where two tables read one cache, a field added to it or
-  taken from it in one is put in the other as Excel does, but Change
-  Data Source on one changes the source of both (Excel gives that table
-  a cache of its own), and Refresh refreshes only the table it is on.
+  taken from it in one is put in the other as Excel does. Move
+  PivotTable will not put a table over cells that hold something, where
+  Excel asks whether to replace them, and Select takes all the table's
+  labels or values, not those of one item. Every cache zcel saves asks
+  Excel to refresh it when the file opens, since its records are behind,
+  so Excel shows Refresh data when opening the file ticked for it.
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming
@@ -1164,11 +1169,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not average (nor take deviations or variances) with calculated items;
   "Show Values As" over calculated items was not checked against Excel. "Show items with no data" is followed only on the innermost
   fields: on a field above one that does not show its own, it changes
-  nothing until Excel refreshes the table. Subtotals by functions chosen
-  in Field Settings leave a calculated field's value as it is, whatever
-  the function, which was not compared with Excel. The row "Values" Excel
-  writes over several value fields when nothing else is across the top
-  (its option "Show the Values row") goes on a refresh. Show Details lists the
+  nothing until Excel refreshes the table. Show Details lists the
   records as the source has them now, where Excel lists those of the last
   refresh, and always in the table style new tables get (Excel uses the
   book's default table style); it does not follow the option of a file's
@@ -1179,7 +1180,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
   wrote (AutoShow) is kept and not followed. There are no slicers or pivot
-  charts, and refreshing does not happen automatically. Typing into a
+  charts, and a table is refreshed by command or when its file opens, not
+  as its data changes. Typing into a
   pivot table is refused.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
@@ -1192,6 +1194,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Row Labels" and "Column Labels" are shown; with several value fields
   zcel still heads each grand total "Total Sum of ...", which was not
   checked against Excel.
+- PivotTable styles: the 84 built-in ones look as in Excel on the table's
+  labels, values and totals (148 looks of one table were compared; tables
+  in the outline and tabular forms, with several row fields' own
+  subtotals or blank rows were not). What a style says of the filters
+  above the table (lines around them in some styles) is not drawn.
+  PivotTable Options has no merged
+  labels, indent, places of the filters, texts for errors and empty
+  cells, printing, retained items or alt text; a file's own settings of
+  these are kept.
 
 ## Printing and PDF
 
