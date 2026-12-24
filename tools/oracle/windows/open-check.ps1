@@ -1,7 +1,11 @@
 # Opens each file in its own hidden Excel with alerts on, and reports
 # whether Excel opened it (CLEAN), refused it (FAILED: a repair or an open
-# error), raised a dialog (DIALOG) or hung (TIMEOUT). Exits 1 unless every
-# file is CLEAN. With -Failed, copies each file that is not CLEAN there.
+# error), raised a dialog (DIALOG) or hung (TIMEOUT). Excel's wait for the
+# printer Windows is connecting to ("Please wait for printer connection or
+# cancel connection.") says nothing of the file: it is left to end, noted
+# under the file, and is a verdict of its own (PRINTER) only if it lasts
+# until the timeout. Exits 1 unless every file is CLEAN. With -Failed,
+# copies each file that is not CLEAN there.
 # Usage: open-check.ps1 [-Timeout 60] [-Retries 2] [-Failed dir] file1.xlsx ...
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -40,7 +44,7 @@ function Check([string] $f) {
         } catch { "ERROR " + $_.Exception.Message }
         $x.Quit()
     }
-    $verdict = $null; $texts = @(); $out = @(); $excel = $null
+    $verdict = $null; $texts = @(); $printer = $false; $waiting = $false; $out = @(); $excel = $null
     $deadline = (Get-Date).AddSeconds($Timeout)
     while (-not $verdict) {
         Start-Sleep -Milliseconds 500
@@ -50,12 +54,18 @@ function Check([string] $f) {
             if ($line) { $excel = [int]("$line".Substring(4)) }
         }
         if ($job.State -ne 'Running') { break }
-        if ((Get-Date) -gt $deadline) { $verdict = 'TIMEOUT'; break }
+        if ((Get-Date) -gt $deadline) { $verdict = if ($waiting) { 'PRINTER' } else { 'TIMEOUT' }; break }
         if (-not $excel) { continue }
+        $waiting = $false
         foreach ($d in (Dialogs $excel)) {
-            $texts = $d.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            $said = $d.FindAll([System.Windows.Automation.TreeScope]::Descendants,
                 [System.Windows.Automation.Condition]::TrueCondition) |
                 ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique
+            if ("$said" -match 'wait for printer connection') {
+                $printer = $waiting = $true
+                continue
+            }
+            $texts = $said
             $verdict = 'DIALOG'
             # Answer No (do not repair) or close, so Excel can quit.
             $buttons = $d.FindAll([System.Windows.Automation.TreeScope]::Descendants,
@@ -65,7 +75,7 @@ function Check([string] $f) {
             if ($no) { $no.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
         }
     }
-    if ($verdict -eq 'TIMEOUT') {
+    if ($verdict -in 'TIMEOUT', 'PRINTER') {
         if ($excel) { Stop-Process -Id $excel -Force -ErrorAction SilentlyContinue }
         Stop-Job $job
     }
@@ -80,6 +90,7 @@ function Check([string] $f) {
     $notes = @()
     if ($texts) { $notes += "        " + (($texts | Select-Object -First 8) -join ' | ') }
     if ($verdict -eq 'FAILED') { $notes += "        $result" }
+    if ($printer) { $notes += '        (Excel waited for a printer connection, which is not the file''s doing)' }
     [pscustomobject]@{ Verdict = $verdict; Notes = $notes }
 }
 
@@ -91,12 +102,14 @@ foreach ($f in $Files) {
     # or hangs. A repair is the same every time, so a file that does not
     # open cleanly is tried again before it counts.
     $c = Check $f
+    $tries = @()
     for ($try = 1; $c.Verdict -ne 'CLEAN' -and $try -le $Retries; $try++) {
-        "        ($($c.Verdict) on try $try, trying again)"
+        $tries += "        ($($c.Verdict) on try $try, tried again)"
         $c = Check $f
     }
     $verdict = $c.Verdict
     "{0,-7} {1}" -f $verdict, (Split-Path $f -Leaf)
+    $tries
     $c.Notes
     if ($verdict -ne 'CLEAN') {
         $bad++

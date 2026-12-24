@@ -108,7 +108,7 @@ PowerShell 7. It was first used to check pull request #6 against Excel 365
 ```
 pwsh tools/oracle/windows/resave-check.ps1             # the whole open check, as CI runs it
 pwsh tools/oracle/windows/make-excel-files.ps1          # Excel makes the excel-oracle fixtures
-pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair), DIALOG or TIMEOUT
+pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair), DIALOG, PRINTER or TIMEOUT
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
@@ -292,6 +292,9 @@ line for line.
 **open-check** exits 1 unless every file opened cleanly, and with
 `-Failed dir` copies each file that did not there. `-Timeout` (seconds,
 default 60) bounds each open; a file that takes longer is a `TIMEOUT`.
+Excel's "Please wait for printer connection", which comes up now and then
+whatever the file, is left to end and noted under the file; it is the
+verdict `PRINTER` if it lasts until the timeout.
 
 **resave-check** is the open check end to end, and what
 `.forgejo/workflows/excel-oracle.yml` runs on the w11 runner: nightly, by
