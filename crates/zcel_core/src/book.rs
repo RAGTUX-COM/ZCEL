@@ -105,6 +105,8 @@ mod spatial;
 mod special_cells;
 mod spill;
 mod split_lines;
+mod timeline_look;
+mod timelines;
 mod validation;
 mod value_reads;
 mod views;
@@ -211,6 +213,14 @@ pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
 pub use theme::ThemeSnapshot;
+pub use timeline_look::{
+    TIMELINE_STYLES, TimelineBar, TimelineBlock, TimelineLayout, TimelineLook, TimelineSpot,
+    timeline_layout, timeline_look, timeline_marks,
+};
+pub use timelines::{
+    DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
+    TimelineShown, TimelineTies, timeline_days_label,
+};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::{SheetView, SheetViewMode};
 
@@ -785,6 +795,8 @@ pub struct Book {
     pivots: Vec<PivotTable>,
     /// What the book's slicers filter (see `slicers.rs`).
     slicer_caches: Vec<slicers::SlicerCache>,
+    /// What its timelines filter (see `timelines.rs`).
+    timeline_caches: Vec<timelines::TimelineCache>,
     /// Who threaded comments are by (see `notes.rs`).
     persons: Vec<notes::Person>,
     /// Every sheet's notes as the file had them (see `notes.rs`).
@@ -851,6 +863,7 @@ impl Book {
             next_drawing: 0,
             pivots: Vec::new(),
             slicer_caches: Vec::new(),
+            timeline_caches: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
@@ -908,9 +921,13 @@ impl Book {
 
     /// Finds a sheet by name, ignoring case.
     pub fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        let folded = name.to_lowercase();
         self.sheets
             .iter()
-            .find(|s| s.name.to_lowercase() == name.to_lowercase())
+            .find(|s| {
+                s.name.eq_ignore_ascii_case(name)
+                    || !(s.name.is_ascii() && name.is_ascii()) && s.name.to_lowercase() == folded
+            })
             .map(|s| s.id)
     }
 
@@ -934,10 +951,14 @@ impl Book {
                 self.validate_name(name, None)?;
                 name.to_owned()
             }
-            None => (self.sheets.len() + 1..)
-                .map(|n| format!("Sheet{n}"))
-                .find(|n| self.sheet_by_name(n).is_none())
-                .expect("some number is free"),
+            None => {
+                let taken: std::collections::HashSet<String> =
+                    self.sheets.iter().map(|s| s.name.to_lowercase()).collect();
+                (self.sheets.len() + 1..)
+                    .find(|n| !taken.contains(&format!("sheet{n}")))
+                    .map(|n| format!("Sheet{n}"))
+                    .expect("some number is free")
+            }
         };
         let id = SheetId(self.next_id);
         self.next_id += 1;

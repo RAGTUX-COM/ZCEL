@@ -297,6 +297,8 @@ pub enum DrawingKind {
     Chart(Arc<Chart>),
     /// Buttons that filter a table or PivotTables (see `slicers.rs`).
     Slicer(Arc<super::slicers::Slicer>),
+    /// A bar of dates that filters PivotTables (see `timelines.rs`).
+    Timeline(Arc<super::timelines::Timeline>),
     /// A shape, a text box, a connector or a group of them.
     Shape(Arc<Object>),
     /// A form control.
@@ -327,7 +329,11 @@ impl DrawingKind {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
             Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
-            Self::Picture(_) | Self::Slicer(_) | Self::Embedded(_) | Self::Other(_) => None,
+            Self::Picture(_)
+            | Self::Slicer(_)
+            | Self::Timeline(_)
+            | Self::Embedded(_)
+            | Self::Other(_) => None,
         }
     }
 
@@ -480,6 +486,8 @@ pub struct DrawingSnapshot(
     Vec<(SheetId, Drawings)>,
     /// What the slicers among them filter.
     Vec<super::slicers::SlicerCache>,
+    /// And the timelines.
+    Vec<super::timelines::TimelineCache>,
 );
 
 impl DrawingSnapshot {
@@ -555,6 +563,7 @@ impl Book {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Slicer(_) => "Slicer",
+            DrawingKind::Timeline(_) => "Timeline",
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
             DrawingKind::Embedded(_) => "Object",
             DrawingKind::Control(control) => control.kind.name(),
@@ -1051,6 +1060,7 @@ impl Book {
                 .map(|s| (s.id, s.grid.drawings.clone()))
                 .collect(),
             self.slicer_caches.clone(),
+            self.timeline_caches.clone(),
         )
     }
 
@@ -1064,6 +1074,7 @@ impl Book {
             }
         }
         self.slicer_caches = snapshot.1;
+        self.timeline_caches = snapshot.2;
         current
     }
 }
@@ -1082,6 +1093,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 /// drawing part.
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
     super::slicers::leave_behind(&mut grid.drawings.items);
+    super::timelines::leave_behind(&mut grid.drawings.items);
     for drawing in &mut grid.drawings.items {
         let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
         if let Some(kind) = drawing.kind.with_formulas(&rewrite) {

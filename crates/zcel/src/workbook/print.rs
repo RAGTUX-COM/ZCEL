@@ -835,6 +835,12 @@ impl Workbook {
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        // Of a workbook under a password too: only its own file has one.
+        let open = if self.is_encrypted() {
+            " A PDF can't be encrypted: the file opens without the password."
+        } else {
+            ""
+        };
         self.notice = Some(Notice::info(if print {
             "Preparing the pages to print\u{2026}".to_owned()
         } else {
@@ -860,7 +866,7 @@ impl Workbook {
                     (Ok(_), Some(Ok(how))) => Notice::info(how),
                     (Ok(_), Some(Err(e))) => Notice::error(format!("Couldn't print: {e}")),
                     (Ok(n), None) => Notice::info(format!(
-                        "Exported {n} page{} to {name}.",
+                        "Exported {n} page{} to {name}.{open}",
                         if n == 1 { "" } else { "s" }
                     )),
                     (Err(e), _) => Notice::error(format!("Couldn't export {name}: {e}")),
@@ -874,8 +880,11 @@ impl Workbook {
     /// Print in the preview: the pages go to a PDF in the temporary
     /// folder, which the system prints.
     pub(super) fn print_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        clear_printed();
         let stem = self.stem();
-        let path = std::env::temp_dir().join(format!(
+        let folder = printed_folder();
+        let _ = std::fs::create_dir_all(&folder);
+        let path = folder.join(format!(
             "{stem} \u{2013} {} ({}).pdf",
             self.state.book.sheet_name(self.state.sheet()),
             std::process::id()
@@ -1673,6 +1682,53 @@ const TITLES_W: f32 = 128.;
 const COMBO_LABEL_W: f32 = 106.;
 const SHEET_COMBO_W: f32 = 197.;
 
+/// Where the pages to print are written: the person's own temporary folder.
+/// Linux has one for everybody, where another could read the pages, or put
+/// a link of this name to a folder whose files would then be deleted, so
+/// there they are beside the recovery copies.
+fn printed_folder() -> PathBuf {
+    let shared = !cfg!(any(target_os = "windows", target_os = "macos"));
+    shared
+        .then(super::recent::config_dir)
+        .flatten()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("zcel-print")
+}
+
+/// Deletes the pages printed a while ago, as zcel starts and before each
+/// print: they can be read by whoever finds them, whatever password the
+/// workbook has. The program that prints them does not say when it is
+/// done, and keeps those it has open.
+pub fn clear_printed() {
+    clear_older(&printed_folder(), std::time::Duration::from_secs(600));
+}
+
+fn clear_older(folder: &Path, age: std::time::Duration) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|e| e >= age));
+        if old && entry.path().extension().is_some_and(|x| x == "pdf") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Has Windows print the file at `path` with the program that opens it. The
+/// name has a sheet's in it, which a workbook from anywhere may choose, so
+/// it goes beside the command and not into it: PowerShell ends a quoted
+/// text at a curly quote too.
+fn print_with_shell(path: &Path) -> std::process::Command {
+    const PATH: &str = "ZCEL_PRINT_FILE";
+    let mut command = std::process::Command::new("powershell");
+    command
+        .args(["-NoProfile", "-Command"])
+        .arg(format!("Start-Process -FilePath $env:{PATH} -Verb Print"))
+        .env(PATH, path);
+    command
+}
+
 /// Hands the PDF at `path` to the system to print. Returns what the
 /// status bar says happened.
 fn send_to_printer(path: &Path) -> Result<String, String> {
@@ -1704,14 +1760,7 @@ fn send_to_printer(path: &Path) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
         Ok("The pages are open in Preview, ready to print.".to_owned())
     } else if cfg!(target_os = "windows") {
-        run(Command::new("powershell").args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Start-Process -FilePath '{}' -Verb Print",
-                path.display().to_string().replace('\'', "''")
-            ),
-        ]))?;
+        run(&mut print_with_shell(path))?;
         Ok("The pages went to the PDF viewer's Print command.".to_owned())
     } else {
         match run(Command::new("lp").arg(path)) {
@@ -1738,6 +1787,36 @@ mod tests {
 
     fn type_into(d: &mut PageSetupDialog, field: Field, text: &str) {
         d.texts[field.index()] = TextBuffer::new(text);
+    }
+
+    #[test]
+    fn pages_printed_a_while_ago_are_deleted() {
+        use std::time::Duration;
+        let folder = std::env::temp_dir().join(format!("zcel-printed-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["a.pdf", "b.txt"] {
+            std::fs::write(folder.join(name), "x").unwrap();
+        }
+        super::clear_older(&folder, Duration::from_secs(600));
+        assert!(folder.join("a.pdf").exists());
+        super::clear_older(&folder, Duration::ZERO);
+        assert!(!folder.join("a.pdf").exists());
+        assert!(folder.join("b.txt").exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A sheet can be named to end the quotes of a command and go on with
+    /// another.
+    #[test]
+    fn a_sheets_name_is_no_part_of_the_command_that_prints() {
+        let path = Path::new("Book \u{2013} x\u{2019};calc;\u{2019} (1).pdf");
+        let command = super::print_with_shell(path);
+        assert!(
+            command
+                .get_args()
+                .all(|a| !a.to_string_lossy().contains("calc"))
+        );
+        assert!(command.get_envs().any(|(_, v)| v == Some(path.as_os_str())));
     }
 
     #[test]

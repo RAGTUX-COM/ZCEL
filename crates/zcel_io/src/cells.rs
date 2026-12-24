@@ -538,6 +538,34 @@ pub(crate) struct SheetRead {
     pub styles: Vec<(CellRef, usize)>,
     /// The data tables declared on cells (`<f t="dataTable">`).
     pub data_tables: Vec<zcel_core::DataTable>,
+    /// Some were left out, for being none Excel could have written.
+    pub lost_tables: bool,
+    /// How many cells the file has.
+    count: u64,
+}
+
+/// How many more results the data tables of a sheet may have than it has
+/// cells. Excel writes every result, so there are none it did not, but
+/// another program may leave them to be worked out.
+const TABLE_ROOM: u64 = 1 << 14;
+
+impl SheetRead {
+    /// Leaves out data tables with no row above their results or no column
+    /// beside them, where their formulas would be, and those with results
+    /// out of all proportion to the sheet: a few bytes can ask for one over
+    /// every cell, which would be worked out for days.
+    fn check_tables(&mut self) {
+        let mut room = self.count.saturating_add(TABLE_ROOM);
+        let before = self.data_tables.len();
+        self.data_tables.retain(|table| {
+            let range = table.range;
+            let cells = u64::from(range.rows()) * u64::from(range.cols());
+            let sound = range.start.row > 0 && range.start.col > 0 && cells <= room;
+            room -= if sound { cells } else { 0 };
+            sound
+        });
+        self.lost_tables = self.data_tables.len() < before;
+    }
 }
 
 /// A shared formula's master: its text and the top left of its range,
@@ -575,6 +603,7 @@ pub(crate) fn read_sheet<E>(
         }
     }
     out.skeleton = String::from_utf8(writer.into_inner()).unwrap_or_default();
+    out.check_tables();
     Ok(out)
 }
 
@@ -624,6 +653,7 @@ fn read_data<R: BufRead, E>(
             "c" => {
                 let record = cell.read(reader, &start, empty, (row, col), strings);
                 col = record.col.saturating_add(1);
+                out.count += 1;
                 if let (Some(style), Some(at)) = (record.style, record.at()) {
                     out.styles.push((at, style));
                 }

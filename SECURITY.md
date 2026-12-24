@@ -3,6 +3,9 @@
 zcel opens files from anywhere, so a workbook that makes it crash, hang,
 use memory without bound, or run or fetch anything when opened is a
 security problem, as is anything that lets a file reach outside itself.
+So is anything that puts the password of an encrypted workbook, or what
+such a workbook holds, on disk where it can be read without the password,
+apart from the CSV, TSV and PDF files zcel warns about.
 
 ## Reporting a problem
 

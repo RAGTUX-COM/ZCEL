@@ -170,7 +170,14 @@ fn slicers_are_read_as_excel_shows_them() {
 
 #[test]
 fn a_save_leaves_slicers_nobody_changed_as_they_were() {
-    for name in ["table", "pivot", "settings", "apart", "timeline"] {
+    for name in [
+        "table",
+        "pivot",
+        "settings",
+        "apart",
+        "timeline",
+        "timelines",
+    ] {
         let source = fixture(&format!("slicers-{name}.xlsx"));
         let book = load(&source);
         let (_dir, out) = save(&book, Some(&source), &format!("same-{name}.xlsx"));

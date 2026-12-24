@@ -6,8 +6,8 @@
 //! written: the password and a salt are hashed as many times as the file
 //! says to a key that opens the package's own key; the package is AES in
 //! segments of 4,096 bytes, and a keyed hash (HMAC) over it shows a file
-//! that was damaged or changed. Standard encryption, Excel 2007's, is
-//! read; it has no such hash.
+//! that was damaged or changed, which opens with a warning. Standard
+//! encryption, Excel 2007's, is read; it has no such hash.
 //!
 //! The ciphers and hashes are RustCrypto's; what is here is the format
 //! around them. Passwords and keys are wiped from memory when they are
@@ -27,6 +27,7 @@ use hmac::{Hmac, Mac};
 use quick_xml::events::Event;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha384, Sha512};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::Error;
@@ -73,6 +74,11 @@ impl fmt::Debug for Password {
 /// workbooks and of encrypted ones.
 pub(crate) const COMPOUND_FILE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
+/// The password Excel itself encrypts a workbook with when it is to be
+/// opened without one, as an .xls whose structure is protected. It tries
+/// this one before it asks, and the workbook then counts as having none.
+const EXCELS_OWN: &str = "VelvetSweatshop";
+
 const PACKAGE: &str = "/EncryptedPackage";
 const INFO: &str = "/EncryptionInfo";
 
@@ -100,11 +106,38 @@ fn unsupported(what: impl Into<String>) -> Error {
     Error::UnsupportedEncryption(what.into())
 }
 
-/// A file's bytes as the reader of its format takes them, and whether
-/// they were encrypted.
+/// A file's bytes as the reader of its format takes them.
 pub(crate) struct Opened {
     pub bytes: Vec<u8>,
+    /// They were encrypted under a password somebody chose.
     pub encrypted: bool,
+    /// The keyed hash over the encrypted content is not the content's, or
+    /// is not there: the file was damaged or changed since it was saved.
+    pub changed: bool,
+}
+
+/// What `open` makes of `password`, or of Excel's own password when that is
+/// none or not the right one, and whether it was the one given.
+fn with_password<T>(
+    password: Option<&Password>,
+    open: impl Fn(&Password) -> Result<T, Error>,
+) -> Result<(T, bool), Error> {
+    let refused = match password.map(&open) {
+        None => Error::Encrypted,
+        Some(Err(Error::WrongPassword)) => Error::WrongPassword,
+        Some(opened) => return opened.map(|o| (o, true)),
+    };
+    let own = Password(Arc::new(Zeroizing::new(EXCELS_OWN.to_owned())));
+    match open(&own) {
+        Err(Error::WrongPassword) => Err(refused),
+        opened => opened.map(|o| (o, false)),
+    }
+}
+
+/// Whether `a` and `b` are the same, without telling by the time taken
+/// where they differ.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.ct_eq(b).into()
 }
 
 /// `bytes` as they are, unless they are an encrypted workbook: then the
@@ -114,6 +147,7 @@ pub(crate) fn open(bytes: Vec<u8>, password: Option<&Password>) -> Result<Opened
     let plain = |bytes| Opened {
         bytes,
         encrypted: false,
+        changed: false,
     };
     if !bytes.starts_with(&COMPOUND_FILE) {
         return Ok(plain(bytes));
@@ -149,15 +183,18 @@ pub(crate) fn open(bytes: Vec<u8>, password: Option<&Password>) -> Result<Opened
     };
     let major = u16::from_le_bytes([version[0], version[1]]);
     let minor = u16::from_le_bytes([version[2], version[3]]);
-    let bytes = match (major, minor) {
+    let ((bytes, changed), encrypted) = match (major, minor) {
         (4, 4) => {
             // Four bytes of flags, then the XML.
             let agile = Agile::parse(rest.get(4..).unwrap_or_default())?;
-            agile.decrypt(package, password.ok_or(Error::Encrypted)?)?
+            let (key, given) = with_password(password, |p| agile.package_key(p))?;
+            (agile.decrypt(package, &key)?, given)
         }
         (2..=4, 2) => {
             let standard = Standard::parse(rest)?;
-            standard.decrypt(package, password.ok_or(Error::Encrypted)?)?
+            let (key, given) = with_password(password, |p| standard.package_key(p))?;
+            // This kind has no hash over the content.
+            ((standard.decrypt(package, &key)?, false), given)
         }
         _ => {
             return Err(unsupported(format!(
@@ -167,7 +204,8 @@ pub(crate) fn open(bytes: Vec<u8>, password: Option<&Password>) -> Result<Opened
     };
     Ok(Opened {
         bytes,
-        encrypted: true,
+        encrypted,
+        changed,
     })
 }
 
@@ -225,7 +263,9 @@ impl Hash {
             for part in parts {
                 hash.update(part);
             }
-            Zeroizing::new(hash.finalize().to_vec())
+            let mut out = Zeroizing::new(vec![0; <D as Digest>::output_size()]);
+            hash.finalize_into(out.as_mut_slice().into());
+            out
         }
         match self {
             Self::Sha1 => run::<Sha1>(parts),
@@ -240,12 +280,12 @@ impl Hash {
     fn spun(self, salt: &[u8], password: &Password, spins: u32) -> Zeroizing<Vec<u8>> {
         fn run<D: Digest>(first: &[u8], spins: u32) -> Zeroizing<Vec<u8>> {
             let mut last = Zeroizing::new(first.to_vec());
+            // Each turn is written over the last, so none is left behind.
             for turn in 0..spins {
-                let next = D::new()
+                D::new()
                     .chain_update(turn.to_le_bytes())
                     .chain_update(last.as_slice())
-                    .finalize();
-                last.copy_from_slice(&next);
+                    .finalize_into(last.as_mut_slice().into());
             }
             last
         }
@@ -387,8 +427,8 @@ impl Params {
 /// An agile `EncryptionInfo`.
 struct Agile {
     package: Params,
-    hmac_key: Vec<u8>,
-    hmac_value: Vec<u8>,
+    /// The key and the value of the hash over the content, encrypted.
+    integrity: Option<(Vec<u8>, Vec<u8>)>,
     password: Params,
     spins: u32,
     verifier_input: Vec<u8>,
@@ -458,19 +498,18 @@ impl Agile {
         let package = package.ok_or_else(wrong)?;
         let key =
             key.ok_or_else(|| unsupported("it opens with a certificate and not a password"))?;
-        // Excel writes the hash always; a file without it cannot be told
-        // from one somebody changed.
-        let integrity = integrity.ok_or_else(|| {
-            damaged("its encryption lacks the check that shows whether it was changed")
-        })?;
+        // Excel writes the hash always, and opens a file without it.
+        let integrity = integrity.and_then(|i| {
+            let part = |name| i.bytes(name).ok();
+            Some((part("encryptedHmacKey")?, part("encryptedHmacValue")?))
+        });
         let spins = key.number("spinCount")?;
         if spins > MAX_SPIN_COUNT {
             return Err(wrong());
         }
         Ok(Self {
             package: Params::parse(&package)?,
-            hmac_key: integrity.bytes("encryptedHmacKey")?,
-            hmac_value: integrity.bytes("encryptedHmacValue")?,
+            integrity,
             password: Params::parse(&key)?,
             spins,
             verifier_input: key.bytes("encryptedVerifierHashInput")?,
@@ -496,7 +535,10 @@ impl Agile {
         let input = input
             .get(..p.salt.len())
             .ok_or_else(|| damaged("its encryption is described wrongly"))?;
-        if hash.get(..p.hash.size()) != Some(p.hash.of(&[input]).as_slice()) {
+        let right = hash
+            .get(..p.hash.size())
+            .is_some_and(|hash| same(hash, &p.hash.of(&[input])));
+        if !right {
             return Err(Error::WrongPassword);
         }
         let mut key = open(&self.key, &FOR_KEY)?;
@@ -507,22 +549,32 @@ impl Agile {
         Ok(key)
     }
 
-    fn decrypt(&self, stream: Vec<u8>, password: &Password) -> Result<Vec<u8>, Error> {
-        let key = self.package_key(password)?;
+    /// Whether the hash in the file is that of `stream`, the content as it
+    /// is there, whose key is `key`.
+    fn is_intact(&self, stream: &[u8], key: &[u8]) -> bool {
         let p = &self.package;
-        let changed = || damaged("its encrypted content was changed after it was saved");
-        // The hash is over the stream as it is in the file.
-        let mut hmac_key = Zeroizing::new(self.hmac_key.clone());
-        cbc_decrypt(&key, &p.iv(&FOR_HMAC_KEY), &mut hmac_key)?;
-        let mut hmac_value = self.hmac_value.clone();
-        cbc_decrypt(&key, &p.iv(&FOR_HMAC_VALUE), &mut hmac_value)?;
         let size = p.hash.size();
-        let (Some(hmac_key), Some(tag)) = (hmac_key.get(..size), hmac_value.get(..size)) else {
-            return Err(changed());
+        let open = |data: &[u8], purpose: &[u8]| -> Option<Zeroizing<Vec<u8>>> {
+            let mut data = Zeroizing::new(data.to_vec());
+            cbc_decrypt(key, &p.iv(purpose), &mut data).ok()?;
+            data.truncate(size);
+            (data.len() == size).then_some(data)
         };
-        if !p.hash.hmac_is(hmac_key, &stream, tag) {
-            return Err(changed());
-        }
+        self.integrity.as_ref().is_some_and(|(mac_key, tag)| {
+            let mac_key = open(mac_key, &FOR_HMAC_KEY);
+            let tag = open(tag, &FOR_HMAC_VALUE);
+            mac_key
+                .zip(tag)
+                .is_some_and(|(mac_key, tag)| p.hash.hmac_is(&mac_key, stream, &tag))
+        })
+    }
+
+    /// The package in `stream`, and whether it was changed since it was
+    /// saved. Excel opens a changed one if there is still a workbook in it,
+    /// and says nothing; refusing would keep people from what is left.
+    fn decrypt(&self, stream: Vec<u8>, key: &[u8]) -> Result<(Vec<u8>, bool), Error> {
+        let p = &self.package;
+        let changed = !self.is_intact(&stream, key);
         let length = declared_length(&stream)?;
         let mut content = stream;
         content.drain(..8);
@@ -532,10 +584,10 @@ impl Agile {
             return Err(damaged("its encrypted content is cut short"));
         }
         for (i, segment) in content.chunks_mut(SEGMENT).enumerate() {
-            cbc_decrypt(&key, &p.iv(&(i as u32).to_le_bytes()), segment)?;
+            cbc_decrypt(key, &p.iv(&(i as u32).to_le_bytes()), segment)?;
         }
         content.truncate(length);
-        Ok(content)
+        Ok((content, changed))
     }
 }
 
@@ -613,15 +665,20 @@ impl Standard {
         key
     }
 
-    fn decrypt(&self, stream: Vec<u8>, password: &Password) -> Result<Vec<u8>, Error> {
+    /// The package's key, if `password` is the right one.
+    fn package_key(&self, password: &Password) -> Result<Zeroizing<Vec<u8>>, Error> {
         let key = self.key(password);
         let mut input = Zeroizing::new(self.verifier.clone());
         let mut hash = Zeroizing::new(self.verifier_hash.clone());
         ecb_decrypt(&key, &mut input)?;
         ecb_decrypt(&key, &mut hash)?;
-        if hash[..20] != Hash::Sha1.of(&[&input])[..] {
+        if !same(&hash[..20], &Hash::Sha1.of(&[&input])) {
             return Err(Error::WrongPassword);
         }
+        Ok(key)
+    }
+
+    fn decrypt(&self, stream: Vec<u8>, key: &[u8]) -> Result<Vec<u8>, Error> {
         let length = declared_length(&stream)?;
         let mut content = stream;
         content.drain(..8);
@@ -629,7 +686,7 @@ impl Standard {
         if content.len() < length {
             return Err(damaged("its encrypted content is cut short"));
         }
-        ecb_decrypt(&key, &mut content)?;
+        ecb_decrypt(key, &mut content)?;
         content.truncate(length);
         Ok(content)
     }

@@ -2,7 +2,8 @@
 //! ([MS-XLSB]) and whose drawings, charts, theme, pictures and macros are
 //! the very parts an .xlsx file has.
 
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 use super::Converted;
@@ -14,6 +15,9 @@ use super::reader::Bytes;
 use crate::Error;
 use crate::layout::elements;
 use crate::package::escape;
+
+const PHONETIC: &str = "phonetic guides";
+pub(super) const SORTING: &str = "the sorting a table or a sheet remembers";
 
 const BINARY: &str = "application/vnd.ms-excel.";
 const XML: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
@@ -79,14 +83,43 @@ impl<'a> Iterator for Known<'a> {
 }
 
 /// The parts of a package by name, in its order.
-struct Parts(Vec<(String, Vec<u8>)>);
+#[derive(Default)]
+struct Parts {
+    list: Vec<(String, Vec<u8>)>,
+    /// Where each is, by its name in lower case.
+    places: HashMap<String, usize>,
+}
 
 impl Parts {
+    /// Adds a part, unless there is one of that name: names that differ in
+    /// their case alone are the same.
+    fn add(&mut self, name: String, data: Vec<u8>) {
+        if let Entry::Vacant(place) = self.places.entry(name.to_ascii_lowercase()) {
+            place.insert(self.list.len());
+            self.list.push((name, data));
+        }
+    }
+
     fn get(&self, name: &str) -> Option<&[u8]> {
-        self.0
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, data)| data.as_slice())
+        let place = *self.places.get(&name.to_ascii_lowercase())?;
+        Some(&self.list[place].1)
+    }
+
+    fn get_mut(&mut self, name: &str) -> Option<&mut Vec<u8>> {
+        let place = *self.places.get(&name.to_ascii_lowercase())?;
+        Some(&mut self.list[place].1)
+    }
+
+    /// Takes the contents of a part to read while the rest is changed, to
+    /// be put back.
+    fn take(&mut self, name: &str) -> Vec<u8> {
+        self.get_mut(name).map(std::mem::take).unwrap_or_default()
+    }
+
+    fn put(&mut self, name: &str, data: Vec<u8>) {
+        if let Some(part) = self.get_mut(name) {
+            *part = data;
+        }
     }
 
     fn text(&self, name: &str) -> &str {
@@ -155,7 +188,7 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     crate::archive::check_bytes(bytes)?;
     let zip_error = |e| Error::from(calamine::Error::Xlsx(calamine::XlsxError::Zip(e)));
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(zip_error)?;
-    let mut parts = Parts(Vec::with_capacity(zip.len()));
+    let mut parts = Parts::default();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(zip_error)?;
         if entry.is_dir() {
@@ -169,14 +202,23 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
             .to_owned();
         let mut data = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut data)?;
-        parts.0.push((name, data));
+        parts.add(name, data);
     }
     drop(zip);
-    Converter::new(parts, main).finish().map(Some)
+    Converter::new(parts, main, bytes.len()).finish().map(Some)
 }
 
-/// The workbook part of an .xlsb package.
+/// The workbook part of an .xlsb package: the one its relationships name,
+/// or else the one Excel would write.
 fn main_part(bytes: &[u8]) -> Option<String> {
+    const USUAL: &str = "xl/workbook.bin";
+    named_main_part(bytes).or_else(|| {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+        zip.by_name(USUAL).is_ok().then(|| USUAL.to_owned())
+    })
+}
+
+fn named_main_part(bytes: &[u8]) -> Option<String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
     let mut rels = String::new();
     {
@@ -207,10 +249,13 @@ pub(super) struct Converter {
     dynamic: Vec<bool>,
     /// Formulas were left out.
     lost: bool,
+    /// What else the file has that is not read, as the load report says it.
+    missing: BTreeSet<&'static str>,
 }
 
 impl Converter {
-    fn new(parts: Parts, main: String) -> Self {
+    /// `size` is that of the file.
+    fn new(parts: Parts, main: String, size: usize) -> Self {
         let types_xml = parts.text("[Content_Types].xml");
         let defaults: HashMap<String, String> = elements(types_xml, "Default")
             .into_iter()
@@ -222,7 +267,7 @@ impl Converter {
             })
             .collect();
         let mut types: HashMap<String, String> = HashMap::new();
-        for (name, _) in &parts.0 {
+        for (name, _) in &parts.list {
             if let Some(kind) = name
                 .rsplit_once('.')
                 .and_then(|(_, e)| defaults.get(&e.to_ascii_lowercase()))
@@ -241,12 +286,14 @@ impl Converter {
             types,
             refs: Refs {
                 wide: true,
+                room: Refs::room_for(size),
                 ..Refs::default()
             },
             sheets: Vec::new(),
             fonts: Vec::new(),
             dynamic: Vec::new(),
             lost: false,
+            missing: BTreeSet::new(),
         }
     }
 
@@ -289,7 +336,7 @@ impl Converter {
         let styles_part = self.part_of(&self.main, "styles");
         let styles = styles_part.as_deref().map(|name| self.styles(name));
 
-        let names: Vec<String> = self.parts.0.iter().map(|(n, _)| n.clone()).collect();
+        let names: Vec<String> = self.parts.list.iter().map(|(n, _)| n.clone()).collect();
         let mut out: Vec<(String, Vec<u8>)> = Vec::new();
         let mut kinds = String::new();
         for name in &names {
@@ -301,7 +348,7 @@ impl Converter {
             };
             let kind = self.binary(name).map(str::to_owned);
             let data = match kind.as_deref() {
-                None => std::mem::take(&mut self.part_mut(name).1),
+                None => self.parts.take(name),
                 Some("main") => workbook.clone().into_bytes(),
                 Some("styles") => styles.clone().unwrap_or_default().into_bytes(),
                 Some("sharedStrings") => self.strings(name).into_bytes(),
@@ -336,7 +383,12 @@ impl Converter {
         }
         let root = self
             .relationships_xml("")
-            .ok_or(Error::NoWorksheet)?
+            .unwrap_or_else(|| {
+                // The file has lost them, and the workbook has its usual name.
+                format!(
+                    r#"{DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+                )
+            })
             .into_bytes();
         let types = format!(
             r#"{DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{kinds}</Types>"#
@@ -349,9 +401,17 @@ impl Converter {
         if self.lost {
             lost.push("some formulas");
         }
+        lost.extend(&self.missing);
         let has = |kind: &str| names.iter().any(|n| self.binary(n) == Some(kind));
         if has("pivotTable") {
             lost.push("PivotTables, whose cells are plain values now,");
+        }
+        if names
+            .iter()
+            .filter_map(|n| self.binary(n))
+            .any(|kind| kind.starts_with("slicer"))
+        {
+            lost.push("slicers");
         }
         if has("connections") || has("queryTable") {
             lost.push("connections to outside data");
@@ -372,14 +432,6 @@ impl Converter {
             lost,
             controls,
         })
-    }
-
-    fn part_mut(&mut self, name: &str) -> &mut (String, Vec<u8>) {
-        self.parts
-            .0
-            .iter_mut()
-            .find(|(n, _)| n == name)
-            .expect("the name is from the list")
     }
 
     fn has_macros(&self) -> bool {
@@ -467,7 +519,8 @@ impl Converter {
     // The workbook.
 
     fn workbook(&mut self) -> String {
-        let main = std::mem::take(&mut self.part_mut_of_main().1);
+        let main = self.main.clone();
+        let data = self.parts.take(&main);
         let mut properties = String::new();
         let mut protection = String::new();
         let mut views = String::new();
@@ -475,7 +528,7 @@ impl Converter {
         let mut books: Vec<Option<String>> = Vec::new();
         let mut names: Vec<NameRecord> = Vec::new();
         let mut externs = Vec::new();
-        for (kind, mut r) in known(&main) {
+        for (kind, mut r) in known(&data) {
             let _ = (|| -> Option<()> {
                 match kind {
                     153 => {
@@ -585,16 +638,26 @@ impl Converter {
                         }
                     }
                     39 => names.push(NameRecord::read(r)?),
+                    397 => {
+                        self.missing.insert("custom views");
+                    }
                     _ => {}
                 }
                 Some(())
             })();
         }
-        self.part_mut_of_main().1 = main;
+        self.parts.put(&main, data);
 
         // What sheet references go to, then the names' formulas, which
         // may use any of them and each other.
-        let relations = self.parts.relationships(&self.main);
+        let mut relations: HashMap<String, Option<String>> = HashMap::new();
+        for r in self.parts.relationships(&self.main) {
+            relations.entry(r.id).or_insert(r.part);
+        }
+        // How many books there are, and the parts read for one: a file has
+        // each book once.
+        let mut count = 0;
+        let mut read: HashSet<String> = HashSet::new();
         let mut numbers: Vec<Option<usize>> = Vec::new();
         let mut external_sheets: Vec<Vec<String>> = Vec::new();
         let mut references = String::new();
@@ -605,10 +668,12 @@ impl Converter {
                 continue;
             };
             let part = relations
-                .iter()
-                .find(|r| r.id == *relation)
-                .and_then(|r| r.part.clone());
-            let number = 1 + numbers.iter().flatten().count();
+                .get(relation)
+                .cloned()
+                .flatten()
+                .filter(|part| read.insert(part.to_ascii_lowercase()));
+            count += 1;
+            let number = count;
             numbers.push(Some(number));
             let mut sheets = Vec::new();
             if let Some(data) = part.as_deref().and_then(|p| self.parts.get(p)) {
@@ -703,21 +768,6 @@ impl Converter {
         .concat()
     }
 
-    fn part_mut_of_main(&mut self) -> &mut (String, Vec<u8>) {
-        let index = self
-            .parts
-            .0
-            .iter()
-            .position(|(n, _)| n.eq_ignore_ascii_case(&self.main));
-        match index {
-            Some(index) => &mut self.parts.0[index],
-            None => {
-                self.parts.0.push((self.main.clone(), Vec::new()));
-                self.parts.0.last_mut().expect("one was just added")
-            }
-        }
-    }
-
     // Metadata: only which cells' formulas spill, all zcel reads of it.
 
     fn read_metadata(&mut self) {
@@ -759,6 +809,7 @@ impl Converter {
         // The list the formats and table styles read are in.
         let mut of_styles = false;
         let mut table_styles = String::new();
+        let mut in_table_style = false;
         let mut table_style_defaults = String::new();
         for (kind, mut r) in known(data) {
             let _ = (|| -> Option<()> {
@@ -827,8 +878,12 @@ impl Converter {
                     510 => {
                         let flags = r.u16()?;
                         let count = r.u32()?;
+                        let name = r.wide()?;
+                        if std::mem::replace(&mut in_table_style, true) {
+                            table_styles += "</tableStyle>";
+                        }
                         table_styles += "<tableStyle";
-                        table_styles += &format!(r#" name="{}""#, text_value(&r.wide()?));
+                        table_styles += &format!(r#" name="{}""#, text_value(&name));
                         if flags & 1 == 0 {
                             table_styles += &attr("pivot", 0);
                         }
@@ -838,7 +893,7 @@ impl Converter {
                         table_styles += &attr("count", count);
                         table_styles.push('>');
                     }
-                    512 => {
+                    512 if in_table_style => {
                         let element = r.u32()?;
                         let size = r.u32()?;
                         let look = r.u32()?;
@@ -851,11 +906,16 @@ impl Converter {
                             table_styles += "/>";
                         }
                     }
-                    511 => table_styles += "</tableStyle>",
+                    511 if std::mem::take(&mut in_table_style) => {
+                        table_styles += "</tableStyle>";
+                    }
                     _ => {}
                 }
                 Some(())
             })();
+        }
+        if in_table_style {
+            table_styles += "</tableStyle>";
         }
         out.table_styles =
             format!("<tableStyles{table_style_defaults}>{table_styles}</tableStyles>");
@@ -864,10 +924,13 @@ impl Converter {
         xml
     }
 
-    fn strings(&self, name: &str) -> String {
+    fn strings(&mut self, name: &str) -> String {
         let mut out = format!("{DECLARATION}<sst {MAIN}>");
         for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
             if kind == 19 {
+                if r.0.first().is_some_and(|flags| flags & 2 != 0) {
+                    self.missing.insert(PHONETIC);
+                }
                 let text = read_rich(&mut r).unwrap_or_default();
                 let _ = write!(out, "<si>{}</si>", text.xml(&self.fonts));
             }
@@ -880,6 +943,7 @@ impl Converter {
     fn comments(&self, name: &str) -> String {
         let mut authors = String::new();
         let mut list = String::new();
+        let mut open = false;
         for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
             match kind {
                 632 => {
@@ -889,19 +953,25 @@ impl Converter {
                 635 => {
                     let author = r.u32().unwrap_or_default();
                     let range = read_range(&mut r).unwrap_or_default();
+                    if std::mem::replace(&mut open, true) {
+                        list += "</comment>";
+                    }
                     let _ = write!(
                         list,
                         r#"<comment ref="{}" authorId="{author}">"#,
                         range_of(range)
                     );
                 }
-                637 => {
+                637 if open => {
                     let text = read_rich(&mut r).unwrap_or_default();
                     let _ = write!(list, "<text>{}</text>", text.xml(&self.fonts));
                 }
-                636 => list += "</comment>",
+                636 if std::mem::take(&mut open) => list += "</comment>",
                 _ => {}
             }
+        }
+        if open {
+            list += "</comment>";
         }
         format!(
             "{DECLARATION}<comments {MAIN}><authors>{authors}</authors><commentList>{list}</commentList></comments>"
@@ -914,7 +984,7 @@ impl Converter {
     fn read_tables(&mut self) {
         let names: Vec<String> = self
             .parts
-            .0
+            .list
             .iter()
             .map(|(n, _)| n.clone())
             .filter(|n| self.binary(n) == Some("table"))
@@ -1066,6 +1136,9 @@ impl Converter {
                         columns.last_mut()?.1 +=
                             &format!("<{tag}{array}>{}</{tag}>", text_value(&text));
                     }
+                    530 => {
+                        self.missing.insert(SORTING);
+                    }
                     513 => {
                         let flags = r.u16()?;
                         look = String::from("<tableStyleInfo");
@@ -1104,7 +1177,8 @@ impl Converter {
         let mut relation = String::new();
         let mut sheets = String::new();
         let mut data = String::new();
-        let mut row_open = false;
+        // What is written must end what it begins, whatever is left out.
+        let (mut sheet_open, mut row_open) = (false, false);
         let mut row = 0;
         let mut ordinary = false;
         let (_, defined) = external_names(self.parts.get(name).unwrap_or_default());
@@ -1143,35 +1217,46 @@ impl Converter {
                     363 => {
                         let sheet = r.u32()?;
                         let failed = r.u8()? & 1 != 0;
+                        if row_open {
+                            data += "</row>";
+                        }
+                        if std::mem::replace(&mut sheet_open, true) {
+                            data += "</sheetData>";
+                        }
                         data += &format!(
                             r#"<sheetData sheetId="{sheet}"{}>"#,
                             flag("refreshError", failed)
                         );
                         row_open = false;
                     }
-                    364 => {
-                        if row_open {
+                    364 if std::mem::take(&mut sheet_open) => {
+                        if std::mem::take(&mut row_open) {
                             data += "</row>";
                         }
-                        row_open = false;
                         data += "</sheetData>";
                     }
-                    366 => {
-                        if row_open {
+                    366 if sheet_open => {
+                        if std::mem::take(&mut row_open) {
                             data += "</row>";
                         }
                         row = r.u32()?;
                         row_open = true;
                         let _ = write!(data, r#"<row r="{}">"#, u64::from(row) + 1);
                     }
-                    368 => cell(Value::Number(0.))?,
-                    369 => cell(Value::Bool(false))?,
-                    370 => cell(Value::Error(""))?,
-                    371 => cell(Value::None)?,
+                    368 if row_open => cell(Value::Number(0.))?,
+                    369 if row_open => cell(Value::Bool(false))?,
+                    370 if row_open => cell(Value::Error(""))?,
+                    371 if row_open => cell(Value::None)?,
                     _ => {}
                 }
                 Some(())
             })();
+        }
+        if row_open {
+            data += "</row>";
+        }
+        if sheet_open {
+            data += "</sheetData>";
         }
         if !ordinary {
             return format!("{DECLARATION}<externalLink {MAIN}/>");
@@ -1228,11 +1313,11 @@ impl Converter {
     }
 
     fn sheet(&mut self, name: &str) -> String {
-        let data = std::mem::take(&mut self.part_mut(name).1);
+        let data = self.parts.take(name);
         let mut sheet = SheetXml::default();
         self.read_cells(&data, &mut sheet);
         self.read_sheet(&data, &mut sheet);
-        self.part_mut(name).1 = data;
+        self.parts.put(name, data);
         sheet.xml()
     }
 
@@ -1255,7 +1340,7 @@ impl Converter {
                         default_height = r.u16()?;
                     }
                     0 => {
-                        if open {
+                        if std::mem::take(&mut open) {
                             out.push_str("</row>");
                         }
                         row = r.u32()?;
@@ -1367,7 +1452,7 @@ impl Converter {
         let mut rules = Conditional::default();
         let mut extended = Extended::default();
         // The ranges with a hash come again without it.
-        let mut hashed: Vec<String> = Vec::new();
+        let mut hashed: HashSet<String> = HashSet::new();
         let (mut in_rows, mut newer) = (true, false);
         for (kind, mut r) in Records(data) {
             let _ = (|| -> Option<()> {
@@ -1387,7 +1472,7 @@ impl Converter {
                     137 => view = View::read(&mut r)?,
                     151 => view.pane = pane(&mut r)?,
                     152 => view.selections += &selection(&mut r)?,
-                    138 => sheet.views += &view.xml(),
+                    138 => sheet.views += &std::mem::take(&mut view).xml(),
                     485 => sheet.format = sheet_format(&mut r)?,
                     60 => sheet.columns += &column(&mut r)?,
                     535 if sheet.protection.is_empty() => {
@@ -1417,13 +1502,16 @@ impl Converter {
                         let descriptor = sized(&mut r)?;
                         if kind == 680 {
                             out += &hash_attributes(&mut r, "", spin)?;
-                            hashed.push(name);
+                            hashed.insert(name);
                         } else if hashed.contains(&name) {
                             return None;
                         } else if password != 0 {
                             out += &attr("password", format!("{password:04X}"));
                         }
-                        let _ = descriptor;
+                        if !descriptor.is_empty() {
+                            self.missing
+                                .insert("which accounts may edit a range without its password");
+                        }
                         sheet.editable += &format!("<protectedRange{out}/>");
                     }
                     161 => filter = Some(Filter::new(range_of(read_range(&mut r)?))),
@@ -1477,6 +1565,9 @@ impl Converter {
                         }
                         sheet.links += &format!("<hyperlink{out}/>");
                     }
+                    530 => {
+                        self.missing.insert(SORTING);
+                    }
                     607 => {
                         let (row, col) = (r.u32()?, r.u32()?);
                         let cell = attr("r", range_of([row, row, col, col]));
@@ -1502,7 +1593,7 @@ impl Converter {
                 Some(())
             })();
         }
-        sheet.conditional = rules.xml;
+        sheet.conditional = rules.xml();
         sheet.extensions = extended.xml();
     }
 }
@@ -2429,7 +2520,9 @@ pub(super) fn selection(r: &mut Bytes) -> Option<String> {
 /// The conditional formats, as their records come.
 #[derive(Default)]
 struct Conditional {
-    xml: String,
+    out: String,
+    /// The element of some cells' rules is begun and not ended.
+    open: bool,
     /// The cell the formulas are written for.
     at: (u32, u32),
     rule: Rule,
@@ -2440,19 +2533,32 @@ struct Conditional {
 }
 
 impl Conditional {
+    fn end(&mut self) {
+        if std::mem::take(&mut self.open) {
+            self.out += "</conditionalFormatting>";
+        }
+    }
+
+    fn xml(mut self) -> String {
+        self.end();
+        self.out
+    }
+
     fn record(&mut self, converter: &mut Converter, kind: u16, mut r: Bytes) -> Option<()> {
         match kind {
             461 => {
+                self.end();
                 r.u32()?;
                 let pivot = r.u32()?;
                 let ranges = read_ranges(&mut r)?;
                 self.at = top_left(&ranges);
-                self.xml += "<conditionalFormatting";
-                self.xml += &flag("pivot", pivot != 0);
-                self.xml += &attr("sqref", ranges_of(&ranges));
-                self.xml.push('>');
+                self.out += "<conditionalFormatting";
+                self.out += &flag("pivot", pivot != 0);
+                self.out += &attr("sqref", ranges_of(&ranges));
+                self.out.push('>');
+                self.open = true;
             }
-            462 => self.xml += "</conditionalFormatting>",
+            462 => self.end(),
             463 => {
                 self.rule = Rule::default();
                 let (kind, template) = (r.u32()?, r.u32()?);
@@ -2479,8 +2585,9 @@ impl Conditional {
                 self.rule.set_flags(flags);
             }
             464 => {
-                if let Some(rule) = std::mem::take(&mut self.rule).xml() {
-                    self.xml += &rule;
+                let rule = std::mem::take(&mut self.rule).xml();
+                if let Some(rule) = rule.filter(|_| self.open) {
+                    self.out += &rule;
                 }
             }
             465 => {
@@ -2548,5 +2655,182 @@ impl Conditional {
             _ => {}
         }
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The records `list`, each a kind and what it holds.
+    fn records(list: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (kind, data) in list {
+            if *kind < 0x80 {
+                out.push(*kind as u8);
+            } else {
+                out.extend([(kind & 0x7F) as u8 | 0x80, (kind >> 7) as u8]);
+            }
+            let mut size = data.len();
+            while size >= 0x80 {
+                out.push(size as u8 | 0x80);
+                size >>= 7;
+            }
+            out.push(size as u8);
+            out.extend(*data);
+        }
+        out
+    }
+
+    fn numbers(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    fn text(s: &str) -> Vec<u8> {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        let mut out = (units.len() as u32).to_le_bytes().to_vec();
+        out.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        out
+    }
+
+    fn converter(part: Vec<u8>) -> Converter {
+        let mut parts = Parts::default();
+        parts.add("xl/part.bin".into(), part);
+        Converter::new(parts, "xl/workbook.bin".into(), 1000)
+    }
+
+    /// `xml` ends every element it begins, and no other.
+    fn assert_whole(xml: &str) {
+        let mut reader = quick_xml::Reader::from_str(xml);
+        loop {
+            match reader.read_event() {
+                Ok(quick_xml::events::Event::Eof) => break,
+                Ok(_) => {}
+                Err(e) => panic!("{e}: {xml}"),
+            }
+        }
+    }
+
+    #[test]
+    fn parts_whose_names_differ_in_case_are_one() {
+        let mut parts = Parts::default();
+        parts.add("xl/A.bin".into(), vec![1]);
+        parts.add("XL/a.BIN".into(), vec![2]);
+        assert_eq!(parts.list.len(), 1);
+        assert_eq!(parts.get("xl/a.bin"), Some(&[1][..]));
+    }
+
+    /// A record that is cut short is left out, and so is the end of what
+    /// it would have begun; one that is never ended is ended all the same.
+    #[test]
+    fn what_is_written_is_whole_whatever_is_cut_short() {
+        let cut: &[u8] = &[1];
+        let area = numbers(&[0, 9, 0, 3]);
+        let one_area = [numbers(&[1]), area.clone()].concat();
+        // The rules of an area: a head of flags, its cells, no formulas.
+        let begun = [numbers(&[0, 0]), one_area.clone()].concat();
+        let newer = [numbers(&[2, 1, 0]), one_area].concat();
+        // A sparkline group with a date axis whose formula cannot be said.
+        let odd = [numbers(&[4, 1, 0, 1, 0]), vec![0x7F]].concat();
+        for list in [
+            &[(461, cut), (464, &[]), (462, &[])][..],
+            &[(461, &begun), (461, &begun)],
+            &[(462, &[]), (461, &begun)],
+            &[(35, &[]), (1046, &odd), (1047, &[])],
+            &[(35, &[]), (1046, &newer), (1046, &newer)],
+            &[(35, &[]), (1041, &odd), (1043, &newer), (1042, &[])],
+            &[(145, &[]), (0, cut), (0, cut), (146, &[])],
+        ] {
+            let part = records(list);
+            for at in 0..=list.len() {
+                let part = [&part[..], &records(&list[at..])].concat();
+                assert_whole(&converter(part).sheet("xl/part.bin"));
+            }
+        }
+        let comment = [numbers(&[0]), area.clone()].concat();
+        let notes = [
+            (635, &comment[..]),
+            (636, &[]),
+            (636, &[]),
+            (637, &[]),
+            (635, &comment),
+        ];
+        assert_whole(&converter(records(&notes)).comments("xl/part.bin"));
+        let style = [vec![3, 0], numbers(&[1]), text("Mine")].concat();
+        let styles = [(510, cut), (511, &[]), (510, &style), (510, &style)];
+        assert_whole(&converter(records(&styles)).styles("xl/part.bin"));
+        let book = [vec![0, 0], text("rId1")].concat();
+        let sheet = [numbers(&[0]), vec![0]].concat();
+        let row = numbers(&[4]);
+        let number = [numbers(&[2]), 7f64.to_le_bytes().to_vec()].concat();
+        let external = [
+            (360, &book[..]),
+            (368, &number),
+            (364, &[]),
+            (363, &sheet),
+            (366, &row),
+            (368, &number),
+            (363, &sheet),
+            (366, &row),
+        ];
+        let xml = converter(records(&external)).external("xl/part.bin");
+        assert_whole(&xml);
+        assert_eq!(xml.matches("<cell ").count(), 1);
+    }
+
+    #[test]
+    fn a_view_is_written_once() {
+        let mut one = vec![0; 30];
+        one[14] = 100;
+        let part = records(&[(137, &one), (138, &[]), (138, &[]), (138, &[])]);
+        let xml = converter(part).sheet("xl/part.bin");
+        assert_eq!(xml.matches("workbookViewId").count(), 1);
+    }
+
+    /// The part of another book is read for the first record that names
+    /// it: a file could name one with many names many times.
+    #[test]
+    fn another_books_part_is_read_once() {
+        let mut converter = converter(Vec::new());
+        let relation = text("rId1");
+        converter.parts.add(
+            "xl/workbook.bin".into(),
+            records(&[(355, &relation), (355, &relation), (355, &relation)]),
+        );
+        converter.parts.add(
+            "xl/_rels/workbook.bin.rels".into(),
+            br#"<Relationships><Relationship Id="rId1" Type="t" Target="other.bin"/></Relationships>"#
+                .to_vec(),
+        );
+        converter.parts.add(
+            "xl/other.bin".into(),
+            records(&[(577, &text("One")), (577, &text("Two"))]),
+        );
+        converter.workbook();
+        assert_eq!(converter.refs.others.len(), 2);
+        assert_eq!(converter.refs.others[&(1, 2)], "Two");
+    }
+
+    #[test]
+    fn phonetic_guides_are_missed() {
+        let string = |flags: u8| [vec![flags], text("a")].concat();
+        for (flags, missed) in [(0, false), (1, false), (2, true)] {
+            let mut converter = converter(records(&[(19, &string(flags))]));
+            converter.strings("xl/part.bin");
+            assert_eq!(converter.missing.contains(PHONETIC), missed);
+        }
+    }
+
+    #[test]
+    fn views_and_sorts_are_missed() {
+        let mut converter = converter(records(&[(145, &[]), (146, &[]), (530, &[]), (531, &[])]));
+        converter
+            .parts
+            .add("xl/workbook.bin".into(), records(&[(397, &[])]));
+        converter.workbook();
+        assert!(converter.missing.contains("custom views"));
+        assert!(!converter.missing.contains(SORTING));
+        converter.sheet("xl/part.bin");
+        assert!(converter.missing.contains(SORTING));
     }
 }

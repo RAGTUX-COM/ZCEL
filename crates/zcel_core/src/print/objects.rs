@@ -420,6 +420,30 @@ pub(super) fn objects(
                     let marks = crate::slicer_marks(slicer, &shown, &look, size, &text);
                     marks_to_items(&marks, (rect.x, rect.y), k, region.clip, measure, items);
                 }
+                DrawingKind::Timeline(timeline) => {
+                    let Some(shown) = book.timeline_shown(&timeline.cache) else {
+                        continue;
+                    };
+                    let text = |text: &str, size: f32, bold: bool| {
+                        let font = Font {
+                            family: CHART_FONT.to_owned(),
+                            size: size * POINTS_PER_PIXEL,
+                            bold,
+                            italic: false,
+                        };
+                        measure.width(text, &font) / POINTS_PER_PIXEL
+                    };
+                    let look = crate::timeline_look(timeline.style.as_deref(), book.theme());
+                    let size = (rect.w / k, rect.h / k);
+                    let marks = crate::timeline_marks(timeline, &shown, &look, size, &text);
+                    // What does not fit in its height is cut off.
+                    let bottom = (rect.y + rect.h + k).min(region.clip.y + region.clip.h);
+                    let clip = Rect {
+                        h: (bottom - region.clip.y).max(0.),
+                        ..region.clip
+                    };
+                    marks_to_items(&marks, (rect.x, rect.y), k, clip, measure, items);
+                }
                 DrawingKind::Shape(_)
                 | DrawingKind::Control(_)
                 | DrawingKind::Embedded(_)
