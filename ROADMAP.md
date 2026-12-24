@@ -5386,35 +5386,33 @@ need has its API in `zcel_core`, tested without a window.
   are the oracle to reach it by. Done when forecasts, intervals,
   seasonality and statistics for a corpus of series match Excel's to
   nine digits.
-  Not done 2026-12-14; studied, and nothing shipped, because a forecast
-  that differs from Excel's is worse than `#NAME?`. What Excel was found
-  to do (cases in `tools/oracle/windows/function-cases/forecast-ets.txt`):
-  the seasonality argument 1 means detect and 0 none. Without
-  seasonality the level starts at the first value and the trend at the
-  least-squares slope of the values over their positions (for seven
-  points or more; a shorter series starts from another slope, which for
-  six points is that of the series with a seventh point put on the line
-  from the first value, and for four and five was not worked out). From
-  the second point, with e = y - (level + trend): level becomes level +
-  trend + alpha e, trend becomes trend + beta e. The forecast h steps
-  on is level + h trend; a target inside the history lies on that same
-  line run backwards, one between two steps is interpolated, one before
-  the first date is `#NUM!`. RMSE is the root of the squared errors over
-  the count of points (the first, with no error, counted), MAE the same
-  of the absolute errors, MASE that over the mean absolute step of the
-  values. With these, forecasts and both errors agree to all digits for
-  the short series tried once Excel's alpha and beta are given. Left:
-  how Excel chooses alpha, beta and gamma. They are not a minimum over a
-  fine grid: the values it reports are few (0.002, 0.1, 0.126, 0.25,
-  0.251, 0.5, 0.501, 0.751, 0.9, 0.998 for alpha; 0.001 and 0.099 for
-  beta; 0.001, 0.099, 0.125 for gamma, and 2.2E-16 without
-  seasonality), which looks like a few halvings between bounds from
-  fixed starts, and the search has to be reproduced step for step for
-  any digit to agree. Also left: the seasonal recursion and its start,
-  the detection of the season, the interval, SMAPE, the errors Excel
-  reported for a twenty-point series under detection (they did not
-  agree with the above though the trend did), and the handling of
-  dates, repeats and gaps.
+  Done 2026-12-23 but for two things, so the item stays open. The four
+  functions are in `formula/eval/ets.rs`, whose comments say how Excel
+  was found to work: a fixed list of 25 parameter pairs (39 triples with
+  a season) judged on one-step errors and on a forecast of the points
+  held back, the start of the level, trend and season, the trend given
+  up when it wanders, the interval, the eight statistics, missing points,
+  repeated dates and steps counted by the calendar. With a season given
+  or none they agree with Excel to nine digits on
+  `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
+  formulas). Left, and `#N/A` until then because a forecast that differs
+  from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
+  answers and the test that zcel never gives another:
+  - **The season Excel finds**, where it is not clear. It works like
+    the published AUTOPERIOD: the residual of the least-squares line,
+    its ends faded over a tenth of the length by a cosine, gives a
+    periodogram; frequencies above its mean are hints; a hint of period
+    p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
+    from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
+    fitted there rise and fall against the trend of the lags around and
+    the peak is above 0.45. When none is kept, the strongest frequency
+    counts if it is more than 2-3/n times the second. Not known: which of
+    several hints is kept, which lags the trend is taken over, and a
+    second way back for periods of six or more. A rule with these guesses
+    agreed on nine series in ten.
+  - **Timelines without a constant step.** Excel takes the commonest
+    step, or the shortest when none is that of more than half, and puts
+    dates on it; how was not worked out.
 - **S** ~~Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as

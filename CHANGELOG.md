@@ -70,6 +70,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
+  FORECAST.ETS.STAT: exponential smoothing with a trend and a season, with
+  Excel's numbers. Where zcel is not sure of the season Excel would find
+  by itself they give `#N/A`; giving the season's length gets the forecast.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
   chart title, a data table, gridlines, the legend, drop lines, high-low
   lines and up/down bars are shown, hidden and drawn from it, and written

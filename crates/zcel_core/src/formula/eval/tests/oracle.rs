@@ -311,6 +311,61 @@ fn filterxml_agrees_with_excel() {
 }
 
 #[test]
+fn exponential_smoothing_agrees_with_excel() {
+    let known = [(
+        "FORECAST.ETS.STAT(B1:B2,A1:A2,{1,2,3,4,5,6,7,8},0)",
+        "every fit of two points is exact, and rounding picks the alpha",
+    )];
+    let n = run(
+        include_str!("oracle/forecast-ets.txt"),
+        Close::USUAL,
+        &known,
+    );
+    assert!(n >= 1200, "{n} cases");
+}
+
+/// Where zcel does not know what Excel does, a season to be found or a
+/// timeline without a constant step, it gives `#N/A`: never a number
+/// other than Excel's.
+#[test]
+fn exponential_smoothing_never_differs_where_it_answers() {
+    let (mut book, mut s) = (Book::new(), None);
+    let (mut answered, mut open, mut wrong) = (0, 0, Vec::new());
+    for line in include_str!("oracle/forecast-ets-open.txt").lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        match parts[..] {
+            [name] if name.starts_with("=== ") => {
+                book = Book::new();
+                s = Some(book.first_sheet());
+            }
+            ["C", cell, input] => {
+                book.set_input(s.unwrap(), at(cell), input).unwrap();
+            }
+            ["F", formula, ref want @ ..] => {
+                let sheet = s.unwrap();
+                book.set_input(sheet, at("Z1"), &format!("={formula}"))
+                    .unwrap();
+                let got = shown(&book, sheet);
+                book.set_input(sheet, at("Z1"), "").unwrap();
+                for (g, w) in got.iter().zip(want) {
+                    if agree(Close::USUAL, g, w) {
+                        answered += 1;
+                    } else if g == "e:#N/A" {
+                        open += 1;
+                    } else {
+                        wrong.push(format!("{formula}: zcel {g}, Excel {w}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(answered >= 500, "{answered} answered, {open} not");
+    println!("{answered} answered, {open} not");
+}
+
+#[test]
 fn database_functions_agree_with_excel() {
     let reason = "Excel refuses a formula whose list is not a reference";
     let known = [
