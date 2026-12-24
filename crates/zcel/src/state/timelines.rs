@@ -43,8 +43,19 @@ pub enum TimelineFocus {
     Clear,
     /// The box that says the time level.
     Level,
-    /// The periods.
-    Periods,
+    /// The period that starts on this day.
+    Period(i64),
+}
+
+/// Where a key moves the keyboard among a timeline's periods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimelineStep {
+    Back,
+    On,
+    PageBack,
+    PageOn,
+    First,
+    Last,
 }
 
 /// A timeline as it stands: how it looks, what is chosen and what of it
@@ -62,6 +73,19 @@ impl TimelineView {
     /// Some dates are not chosen, so that Clear Filter has something to do.
     pub fn filtered(&self) -> bool {
         self.shown.choice != TimelineChoice::All
+    }
+
+    /// The first and the last day of the period `day` is in, or of the
+    /// nearest there is.
+    pub fn period(&self, day: f64) -> (f64, f64) {
+        let ((start, end), level) = (self.shown.bounds, self.timeline.level);
+        let day = day.clamp(start, end - 1.);
+        (level.start(day), level.next(day) - 1.)
+    }
+
+    /// The keyboard on the period `day` is in.
+    fn on(&self, day: f64) -> TimelineFocus {
+        TimelineFocus::Period(self.period(day).0 as i64)
     }
 }
 
@@ -139,52 +163,77 @@ impl GridState {
         Ok(())
     }
 
-    /// Left or Right among the periods: the one beside what is chosen, or
-    /// the first of `view` (its days in view) with nothing chosen; with
-    /// `extend` the run chosen ends a period further that way.
-    pub fn step_in_timeline(
-        &mut self,
-        forward: bool,
-        extend: bool,
-        view: (f64, f64),
-    ) -> Result<(), String> {
-        let Some((id, TimelineFocus::Periods)) = self.timeline_focus() else {
+    /// Shift with Left or Right among the periods: the run chosen ends a
+    /// period further that way, or is the period the keyboard is on where
+    /// there is none. The keyboard goes to the end that moved.
+    pub fn extend_in_timeline(&mut self, forward: bool) -> Result<(), String> {
+        let Some((id, TimelineFocus::Period(on))) = self.timeline_focus() else {
             return Ok(());
         };
         let Some(at) = self.timeline_view(id) else {
             return Ok(());
         };
         let level = at.timeline.level;
-        let (start, end) = at.shown.bounds;
-        let period = |day: f64| {
-            let day = day.clamp(start, end - 1.);
-            (level.start(day), level.next(day) - 1.)
+        let period = |day: f64| at.period(day);
+        let to = match (at.shown.choice, forward) {
+            (TimelineChoice::Days(from, to), true) => (from, period(to + 1.).1.max(to)),
+            (TimelineChoice::Days(from, to), false) => match level.start(to) > from {
+                // The run gives back its last period, and past its first
+                // grows the other way.
+                true => (from, level.start(to) - 1.),
+                false => (period(from - 1.).0.min(from), to),
+            },
+            _ => period(on as f64),
         };
-        let to = match (at.shown.choice, forward, extend) {
-            (TimelineChoice::Days(from, to), true, false) => period(to.max(from) + 1.),
-            (TimelineChoice::Days(from, _), false, false) => period(from - 1.),
-            (TimelineChoice::Days(from, to), true, true) => (from, period(to + 1.).1.max(to)),
-            (TimelineChoice::Days(from, to), false, true) => {
-                match level.start(to) > from {
-                    // The run gives back its last period, and past its
-                    // first grows the other way.
-                    true => (from, level.start(to) - 1.),
-                    false => (period(from - 1.).0.min(from), to),
-                }
-            }
-            (_, true, _) => period(view.0),
-            (_, false, _) => period(view.1),
+        let was = at.shown.choice;
+        let end = match was {
+            TimelineChoice::Days(from, _) if to.0 < from => to.0,
+            _ => to.1,
         };
+        self.timing.focus = Some(((self.sheet, id), at.on(end)));
         self.choose_in_timeline(id, Some(to))
     }
 
-    // ---- The keyboard --------------------------------------------------
-
-    /// Selects timeline `id` with the keyboard in it at `focus`.
-    pub fn focus_timeline(&mut self, id: DrawingId, focus: TimelineFocus) {
-        self.select_drawing(Some(id));
-        self.timing.focus = Some(((self.sheet, id), focus));
+    /// Moves the keyboard among the periods, choosing nothing, as Excel's
+    /// arrows, Home, End, Page Up and Page Down do; `page` is how many
+    /// periods are in view.
+    pub fn move_in_timeline(&mut self, step: TimelineStep, page: usize) {
+        let Some((id, TimelineFocus::Period(on))) = self.timeline_focus() else {
+            return;
+        };
+        let Some(at) = self.timeline_view(id) else {
+            return;
+        };
+        let (start, end) = at.shown.bounds;
+        let by = |forward: bool, times: usize| {
+            (0..times).fold(on as f64, |day, _| {
+                let (from, to) = at.period(day);
+                at.period(if forward { to + 1. } else { from - 1. }).0
+            })
+        };
+        let day = match step {
+            TimelineStep::Back => by(false, 1),
+            TimelineStep::On => by(true, 1),
+            TimelineStep::PageBack => by(false, page),
+            TimelineStep::PageOn => by(true, page),
+            TimelineStep::First => start,
+            TimelineStep::Last => end - 1.,
+        };
+        self.timing.focus = Some(((self.sheet, id), at.on(day)));
     }
+
+    /// Enter or Space on a period: it alone is chosen.
+    pub fn choose_period_in_focus(&mut self) -> Result<(), String> {
+        let Some((id, TimelineFocus::Period(on))) = self.timeline_focus() else {
+            return Ok(());
+        };
+        let Some(at) = self.timeline_view(id) else {
+            return Ok(());
+        };
+        self.choose_in_timeline(id, Some(at.period(on as f64)))
+    }
+
+    // ---- The keyboard --------------------------------------------------
 
     /// Escape in a timeline: the keyboard leaves it, the timeline staying
     /// selected.
@@ -192,27 +241,39 @@ impl GridState {
         self.timing.focus = None;
     }
 
-    /// Tab in a timeline: from its periods to the header's button, the
-    /// level and round, past what it does not show.
-    pub fn timeline_tab(&mut self, back: bool) {
-        let Some((id, focus)) = self.timeline_focus() else {
-            return;
+    /// Tab with a timeline selected: into it, to its header's button, the
+    /// level and the period of day `first`, past what it does not show, and
+    /// on out of it, as in Excel. Says whether it stays with the timeline.
+    pub fn timeline_tab(&mut self, back: bool, first: f64) -> bool {
+        let Some((id, _)) = self.selected_timeline() else {
+            return false;
         };
-        let Some(timeline) = self.timeline_of(id) else {
-            return;
+        let Some(view) = self.timeline_view(id) else {
+            return false;
         };
-        let mut round = Vec::new();
-        if timeline.show_header {
-            round.push(TimelineFocus::Clear);
+        let mut stops = Vec::new();
+        if view.timeline.show_header {
+            stops.push(TimelineFocus::Clear);
         }
-        if timeline.show_level {
-            round.push(TimelineFocus::Level);
+        if view.timeline.show_level {
+            stops.push(TimelineFocus::Level);
         }
-        round.push(TimelineFocus::Periods);
-        let at = round.iter().position(|f| *f == focus).unwrap_or(0);
-        let step = if back { round.len() - 1 } else { 1 };
-        let next = round[(at + step) % round.len()];
-        self.timing.focus = Some(((self.sheet, id), next));
+        stops.push(view.on(first));
+        let same = |a: &TimelineFocus, b: &TimelineFocus| {
+            std::mem::discriminant(a) == std::mem::discriminant(b)
+        };
+        let at = view
+            .focus
+            .and_then(|f| stops.iter().position(|s| same(s, &f)));
+        let next = match (at, back) {
+            (None, true) => return false,
+            (None, false) => Some(0),
+            (Some(at), true) => at.checked_sub(1),
+            (Some(at), false) => Some(at + 1).filter(|n| *n < stops.len()),
+        };
+        self.timing.focus = next.map(|n| ((self.sheet, id), stops[n]));
+        // Back from the first is the timeline itself.
+        next.is_some() || back
     }
 
     /// Scrolls timeline `id` so that `day` is the first in view. No step to
@@ -586,27 +647,48 @@ mod tests {
     #[test]
     fn the_keyboard_goes_from_period_to_period() {
         let (mut s, id) = made();
-        let view = (day(2024, 3, 10), day(2024, 11, 2));
-        s.focus_timeline(id, TimelineFocus::Periods);
-        let mut step = |forward, extend| {
-            s.step_in_timeline(forward, extend, view).unwrap();
-            label(&s, id)
-        };
-        assert_eq!(step(true, false), "Mar 2024");
-        assert_eq!(step(true, false), "Apr 2024");
-        assert_eq!(step(true, true), "Apr - May 2024");
-        assert_eq!(step(false, true), "Apr 2024");
-        assert_eq!(step(false, true), "Mar - Apr 2024");
-        assert_eq!(step(false, false), "Feb 2024");
-        for _ in 0..3 {
-            step(false, false);
+        let first = day(2024, 3, 10);
+        let on = |y, m| Some((id, TimelineFocus::Period(day(y, m, 1) as i64)));
+        // What Excel does: Tab goes through its parts to a period and on
+        // to the next drawing, and only Enter or Space chooses one.
+        for stop in [TimelineFocus::Clear, TimelineFocus::Level] {
+            assert!(s.timeline_tab(false, first));
+            assert_eq!(s.timeline_focus(), Some((id, stop)));
         }
-        assert_eq!(step(false, false), "Jan 2024", "no further than the data");
-        s.timeline_tab(false);
-        assert_eq!(s.timeline_focus(), Some((id, TimelineFocus::Clear)));
-        s.timeline_tab(false);
-        s.timeline_tab(false);
-        assert_eq!(s.timeline_focus(), Some((id, TimelineFocus::Periods)));
+        assert!(s.timeline_tab(false, first));
+        assert_eq!(s.timeline_focus(), on(2024, 3));
+        for (step, to) in [
+            (TimelineStep::On, on(2024, 4)),
+            (TimelineStep::First, on(2024, 1)),
+            (TimelineStep::Back, on(2024, 1)),
+            (TimelineStep::PageOn, on(2024, 7)),
+            (TimelineStep::Last, on(2025, 12)),
+            (TimelineStep::PageBack, on(2025, 6)),
+            (TimelineStep::Last, on(2025, 12)),
+            (TimelineStep::On, on(2025, 12)),
+        ] {
+            s.move_in_timeline(step, 6);
+            assert_eq!(s.timeline_focus(), to, "{step:?}");
+        }
+        assert_eq!(label(&s, id), "All Periods");
+        s.choose_period_in_focus().unwrap();
+        assert_eq!(label(&s, id), "Dec 2025");
+        s.move_in_timeline(TimelineStep::First, 6);
+        s.move_in_timeline(TimelineStep::On, 6);
+        s.choose_period_in_focus().unwrap();
+        // Shift is zcel's own.
+        let mut extend = |forward| {
+            s.extend_in_timeline(forward).unwrap();
+            (label(&s, id), s.timeline_focus())
+        };
+        assert_eq!(extend(true), ("Feb - Mar 2024".to_owned(), on(2024, 3)));
+        assert_eq!(extend(false), ("Feb 2024".to_owned(), on(2024, 2)));
+        assert_eq!(extend(false), ("Jan - Feb 2024".to_owned(), on(2024, 1)));
+        assert!(!s.timeline_tab(false, first), "on to the next drawing");
+        assert!(s.timeline_focus().is_none() && s.selected_timeline().is_some());
+        assert!(!s.timeline_tab(true, first), "back to the one before");
+        assert!(s.timeline_tab(false, first) && s.timeline_tab(true, first));
+        assert!(s.timeline_focus().is_none());
     }
 
     #[test]

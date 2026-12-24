@@ -145,7 +145,9 @@ ordinary code changes meet the optimised build before a tag.
   its caption, Report Connections (one timeline for several PivotTables),
   Excel's twelve styles, its size and which of its parts are shown. A
   copy filters with the first, and one cut and pasted on another sheet
-  goes on filtering its PivotTables.
+  goes on filtering its PivotTables. Tab takes the keyboard into it as in
+  Excel: the arrows, Home, End, Page Up and Page Down go from period to
+  period, and Enter or Space chooses one.
   Timelines in Excel's files are drawn and work, and those made or changed
   in zcel are timelines in Excel.
 - Slicers. Insert > Slicer, Insert Slicer on Table Design and on
@@ -154,7 +156,9 @@ ordinary code changes meet the optimised build before a tag.
   adds or takes one, Shift+click and a drag choose a run, and the header
   has Multi-Select (Alt+S) and Clear Filter (Alt+C); items the other
   filters leave no data for are dimmed and come last. A slicer is moved
-  and sized as a picture is, and Enter takes the keyboard into it. The
+  and sized as a picture is, and Tab takes the keyboard into it. A copy
+  of one filters with the first, and one cut and pasted goes on filtering
+  what it filtered. On a sheet from right to left it is mirrored. The
   Slicer tab has its caption, Slicer Settings (its name, the order of
   its items, those with no data), Report Connections (one slicer for
   several PivotTables), Excel's fourteen styles, the columns and size of
@@ -611,6 +615,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A table with a line break in a column's header is saved so that Excel
+  opens the file, and its header is read as it is.
+- A PivotTable of dates in January and February 1900 is saved with the
+  days Excel has there, and one of dates out of range no longer stops
+  zcel.
 - Cells with Excel's own fraction formats, Up to one digit and Up to two
   digits, keep them: a workbook opened with them showed decimals and was
   saved without the format.

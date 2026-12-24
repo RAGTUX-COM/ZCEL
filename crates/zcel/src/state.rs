@@ -47,6 +47,7 @@ mod data;
 mod data_tables;
 mod data_tools;
 pub mod direction;
+pub use direction::mirrored;
 mod outline;
 pub use outline::{BarRect, BarShape, OutlineBar};
 
@@ -129,7 +130,7 @@ pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
 pub use theme::ThemeChoice;
-pub use timelines::{TimelineFocus, TimelinePart, TimelineView};
+pub use timelines::{TimelineFocus, TimelinePart, TimelineStep, TimelineView};
 mod cell_styles;
 mod checkboxes;
 mod clipboard;

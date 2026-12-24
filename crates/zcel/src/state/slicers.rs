@@ -474,27 +474,6 @@ impl GridState {
 
     // ---- The keyboard --------------------------------------------------
 
-    /// Enter on a selected slicer: the keyboard goes into it, to its first
-    /// chosen item. Says whether there was one to go into.
-    pub fn enter_slicer(&mut self) -> bool {
-        if self.editor.is_some() || self.slicer_focus().is_some() {
-            return false;
-        }
-        let Some((id, _)) = self.selected_slicer() else {
-            return false;
-        };
-        let items = self.slicer_view(id).map(|v| v.items);
-        let first = items.and_then(|i| i.iter().position(|i| i.selected));
-        self.focus_slicer(id, SlicerSpot::Item(first.unwrap_or(0)));
-        true
-    }
-
-    /// Selects slicer `id` with the keyboard in it at `spot`.
-    pub fn focus_slicer(&mut self, id: DrawingId, spot: SlicerSpot) {
-        self.select_drawing(Some(id));
-        self.slicing.focus = Some(((self.sheet, id), spot));
-    }
-
     /// Escape in a slicer: the keyboard leaves it, the slicer staying
     /// selected. Says whether it was in one.
     pub fn leave_slicer(&mut self) -> bool {
@@ -542,21 +521,38 @@ impl GridState {
         Ok(true)
     }
 
-    /// Tab in a slicer: from its header's buttons to its items and round.
-    /// Says whether the keyboard was in one.
+    /// Tab with a slicer selected: into it, to its header's buttons and its
+    /// first item, and on out of it, as in Excel. Says whether it stays with
+    /// the slicer.
     pub fn slicer_tab(&mut self, back: bool) -> bool {
-        let Some((id, spot)) = self.slicer_focus() else {
+        let Some((id, slicer)) = self.selected_slicer() else {
             return false;
         };
-        let header = self.slicer_of(id).is_some_and(|s| s.show_header);
+        let spot = self.slicer_focus().map(|f| f.1);
         let item = SlicerSpot::Item(0);
         let next = match (spot, back) {
-            _ if !header => spot,
-            (SlicerSpot::Item(_), false) | (SlicerSpot::Clear, true) => SlicerSpot::Multi,
-            (SlicerSpot::Multi, false) | (SlicerSpot::Item(_), true) => SlicerSpot::Clear,
-            (SlicerSpot::Clear, false) | (SlicerSpot::Multi, true) => item,
+            (None, true) => return false,
+            (None, false) if slicer.show_header => Some(SlicerSpot::Multi),
+            (None, false) | (Some(SlicerSpot::Clear), false) => Some(item),
+            (Some(SlicerSpot::Multi), false) => Some(SlicerSpot::Clear),
+            (Some(SlicerSpot::Item(_)), false) | (Some(SlicerSpot::Multi), true) => None,
+            (Some(SlicerSpot::Clear), true) => Some(SlicerSpot::Multi),
+            (Some(SlicerSpot::Item(_)), true) => slicer.show_header.then_some(SlicerSpot::Clear),
         };
-        self.slicing.focus = Some(((self.sheet, id), next));
+        self.slicing.focus = next.map(|spot| ((self.sheet, id), spot));
+        // Back from the first is the slicer itself.
+        next.is_some() || back
+    }
+
+    /// Moves the keyboard to item `to` of the slicer it is among the items
+    /// of, or the last. Says whether it was.
+    pub fn slicer_to(&mut self, to: usize) -> bool {
+        let Some((id, SlicerSpot::Item(_))) = self.slicer_focus() else {
+            return false;
+        };
+        let count = self.slicer_view(id).map_or(0, |v| v.items.len());
+        let to = SlicerSpot::Item(to.min(count.saturating_sub(1)));
+        self.slicing.focus = Some(((self.sheet, id), to));
         true
     }
 
@@ -1236,7 +1232,11 @@ mod tests {
         let id = make(&mut s, &["Region"]);
         let spot = |s: &GridState| s.slicer_focus().map(|f| f.1);
         s.choose_in_slicer(id, 1, 1, PLAIN).unwrap();
-        assert!(s.enter_slicer());
+        for _ in 0..3 {
+            assert!(s.slicer_tab(false));
+        }
+        assert_eq!(spot(&s), Some(SlicerSpot::Item(0)));
+        s.slicer_arrow(Direction::Down, false).unwrap();
         assert_eq!(spot(&s), Some(SlicerSpot::Item(1)));
         assert!(s.slicer_arrow(Direction::Down, false).unwrap());
         assert_eq!(items(&s, id), "-East +North -South -West");
@@ -1246,6 +1246,12 @@ mod tests {
         assert_eq!(items(&s, id), "-East -North +South +West");
         s.slicer_arrow(Direction::Down, false).unwrap();
         assert_eq!(spot(&s), Some(SlicerSpot::Item(3)), "the last stays");
+        s.slicer_to(0);
+        assert_eq!(spot(&s), Some(SlicerSpot::Item(0)));
+        s.slicer_to(9);
+        assert_eq!(spot(&s), Some(SlicerSpot::Item(3)));
+        assert!(!s.slicer_tab(false), "on to the next drawing");
+        assert_eq!(spot(&s), None);
         assert!(s.slicer_tab(false));
         assert_eq!(spot(&s), Some(SlicerSpot::Multi));
         s.press_in_slicer(false).unwrap();

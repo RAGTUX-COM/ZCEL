@@ -814,6 +814,12 @@ impl Workbook {
         }
     }
 
+    /// Whether the menu that is open is the one opened from `owner`.
+    pub(super) fn menu_of(&self, owner: &str) -> bool {
+        let open = self.menu.open.as_ref();
+        open.is_some_and(|m| m.owner == Some(owner))
+    }
+
     /// The keyboard opened the menu that is open (a KeyTip of the
     /// ribbon did): its first item that can run is highlighted and its access letters
     /// are underlined, as after Alt.

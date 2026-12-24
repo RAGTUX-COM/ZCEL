@@ -23,7 +23,7 @@ use super::a11y_shell::{Access, on_press};
 use super::drawings::{BringToFront, DeleteDrawing, SendToBack};
 use super::tokens::TokenStyle;
 use super::{Drag, Workbook, controls};
-use crate::state::{Rect, SlicerKeys, SlicerSpot, SlicerView};
+use crate::state::{Rect, SlicerKeys, SlicerSpot, SlicerView, mirrored};
 
 actions!(
     zcel,
@@ -199,6 +199,7 @@ impl Workbook {
         let zoom = self.state.zoom();
         let size = (rect.w / zoom, rect.h / zoom);
         let (view, layout) = self.slicer_laid_out(id, Some(size))?;
+        let rtl = self.state.right_to_left();
         let look = self.slicer_colors(&view.slicer);
         let family = super::styling::shown_name(&self.state.book.theme().fonts.minor);
         // Where the slicer is in the window, for the listeners below.
@@ -220,7 +221,7 @@ impl Workbook {
         };
         let header = self.slicer_header(id, &view, &layout, &look, zoom, cx);
         let buttons = self.slicer_buttons(id, &view, &layout, &look, &corner, zoom, cx);
-        let bar = slicer_bar(id, &layout, zoom, cx);
+        let bar = slicer_bar(id, &layout, rtl, zoom, cx);
         let last = layout.last_first_row;
         let first = layout.first_row;
         let row = (view.slicer.button_height as f32 / zcel_core::EMU_PER_PIXEL as f32) * zoom;
@@ -268,9 +269,12 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let header = layout.header?;
+        // On a sheet from right to left everything in it is mirrored.
+        let rtl = self.state.right_to_left();
+        let from_left = move |b: &zcel_core::SlicerBox| mirrored(rtl, layout.size.0, b.x, b.w);
         let caption = div()
             .absolute()
-            .left(px((header.caption.x - 1.) * zoom))
+            .left(px((from_left(&header.caption) - 1.) * zoom))
             .top_0()
             .w(px(header.caption.w * zoom))
             .h(px(header.caption.h * zoom))
@@ -278,6 +282,7 @@ impl Workbook {
             .items_center()
             .font_weight(gpui::FontWeight::BOLD)
             .text_color(rgb(look.header_text))
+            .when(rtl, |d| d.text_right())
             .child(div().w_full().truncate().child(view.slicer.caption.clone()));
         let line = div()
             .absolute()
@@ -297,7 +302,7 @@ impl Workbook {
                 .current(focused)
                 .apply(div().id(ElementId::NamedInteger(name.into(), id.0.into())))
                 .absolute()
-                .left(px((at.x - 1.) * zoom))
+                .left(px((from_left(&at) - 1.) * zoom))
                 .top(px((at.y - 1.) * zoom))
                 .w(px(at.w * zoom))
                 .h(px(at.h * zoom))
@@ -374,6 +379,7 @@ impl Workbook {
         let hover = look.hover;
         let hovers = matches!(self.drag, Drag::None);
         let body = layout.body;
+        let rtl = self.state.right_to_left();
         let count = view.items.len();
         let buttons = layout.buttons.iter().filter_map(|&(at, b)| {
             let mut item = view.items.get(at)?.clone();
@@ -390,7 +396,7 @@ impl Workbook {
             let el = access
                 .apply(div().id(at))
                 .absolute()
-                .left(px((b.x - body.x) * zoom))
+                .left(px(mirrored(rtl, body.w, b.x - body.x, b.w) * zoom))
                 .top(px((b.y - body.y) * zoom))
                 .w(px(b.w * zoom))
                 .h(px(b.h * zoom))
@@ -409,6 +415,7 @@ impl Workbook {
                             .text_color(rgb(hover.text))
                     })
                 })
+                .when(rtl, |d| d.text_right())
                 .child(div().w_full().truncate().child(item.label.clone()))
                 .when(focused, |d| {
                     d.child(
@@ -455,7 +462,9 @@ impl Workbook {
         });
         div()
             .absolute()
-            .left(px((body.x - 1.) * zoom))
+            .left(px(
+                (mirrored(rtl, layout.size.0, body.x, body.w) - 1.) * zoom
+            ))
             .top(px((body.y - 1.) * zoom))
             .w(px(body.w * zoom))
             .h(px(body.h * zoom))
@@ -471,8 +480,12 @@ impl Workbook {
                 let zoom = self.state.zoom();
                 let x = f32::from(position.x - run.corner.x) / zoom;
                 let y = f32::from(position.y - run.corner.y) / zoom;
+                let rtl = self.state.right_to_left();
                 let over = self.slicer_laid_out(run.id, None);
-                if let Some(to) = over.and_then(|(_, layout)| layout.item_near(x, y))
+                let near = over.and_then(|(_, layout)| {
+                    layout.item_near(mirrored(rtl, layout.size.0, x, 0.), y)
+                });
+                if let Some(to) = near
                     && to != run.to
                 {
                     self.drag = Drag::Slicer(SlicerRun { to, ..run });
@@ -513,9 +526,10 @@ impl Workbook {
     }
 
     /// A key while a slicer is selected and the grid has the keyboard:
-    /// Alt+C and Alt+S press the buttons of its header, Enter goes into
-    /// it, and there the arrows, Tab, Enter, Space and Escape are its own.
-    /// Says whether the slicer took it.
+    /// Alt+C and Alt+S press the buttons of its header, and Tab goes into
+    /// it, to those buttons, its first item and on to the next drawing, as
+    /// in Excel. In it the arrows, Home, End, the page keys, Enter and Space
+    /// are its own. Says whether the slicer took it.
     pub(super) fn slicer_keystroke(
         &mut self,
         keystroke: &Keystroke,
@@ -538,15 +552,37 @@ impl Workbook {
             }
             return true;
         }
-        if self.state.slicer_focus().is_none() {
-            if keystroke.key != "enter" || control || m.shift {
-                return false;
-            }
-            self.update(cx, |s| {
-                s.enter_slicer();
-            });
+        if keystroke.key == "tab" && !control {
+            let mut stays = false;
+            self.update(cx, |s| stays = s.slicer_tab(m.shift));
             self.show_slicer_focus();
-            return true;
+            return stays;
+        }
+        let Some((_, spot)) = self.state.slicer_focus() else {
+            // Enter does nothing to a slicer that is only selected.
+            return keystroke.key == "enter" && !control && !m.shift;
+        };
+        if let SlicerSpot::Item(at) = spot
+            && !control
+            && !m.shift
+        {
+            let page = self.slicer_laid_out(id, None).map_or(1, |(view, layout)| {
+                layout.rows.max(1) * view.slicer.columns.max(1) as usize
+            });
+            let to = match keystroke.key.as_str() {
+                "home" => Some(0),
+                "end" => Some(usize::MAX),
+                "pageup" => Some(at.saturating_sub(page)),
+                "pagedown" => Some(at.saturating_add(page)),
+                _ => None,
+            };
+            if let Some(to) = to {
+                self.update(cx, |s| {
+                    s.slicer_to(to);
+                });
+                self.show_slicer_focus();
+                return true;
+            }
         }
         let arrow = match keystroke.key.as_str() {
             "left" => Some(Direction::Left),
@@ -557,17 +593,19 @@ impl Workbook {
         };
         match (keystroke.key.as_str(), arrow) {
             (_, Some(dir)) if !control => {
+                let dir = self.state.turned(dir);
                 self.refusable(cx, |s| s.slicer_arrow(dir, m.shift).map(|_| ()));
             }
-            ("tab", _) if !control => self.update(cx, |s| {
-                s.slicer_tab(m.shift);
-            }),
             ("enter" | "space", _) => {
                 self.refusable(cx, |s| s.press_in_slicer(control).map(|_| ()));
             }
-            ("escape", _) => self.update(cx, |s| {
-                s.leave_slicer();
-            }),
+            // Escape leaves the slicer for the cells.
+            ("escape", _) => {
+                self.update(cx, |s| {
+                    s.leave_slicer();
+                });
+                return false;
+            }
             _ => return false,
         }
         self.show_slicer_focus();
@@ -633,6 +671,7 @@ pub(super) fn pressable(
 fn slicer_bar(
     id: DrawingId,
     layout: &SlicerLayout,
+    rtl: bool,
     zoom: f32,
     cx: &mut Context<Workbook>,
 ) -> Option<Stateful<Div>> {
@@ -671,7 +710,9 @@ fn slicer_bar(
             .value(format!("{} of {}", row + 1, last + 1))
             .apply(div().id("bar"))
             .absolute()
-            .left(px((bar.track.x - 1.) * zoom))
+            .left(px((mirrored(rtl, layout.size.0, bar.track.x, bar.track.w)
+                - 1.)
+                * zoom))
             .top(px((bar.track.y - 1.) * zoom))
             .w(px(bar.track.w * zoom))
             .h(px(bar.track.h * zoom))
@@ -707,6 +748,7 @@ mod tests {
     use zcel_core::{Book, CellRange, CellRef};
 
     use super::*;
+    use crate::state::SlicerMeasure;
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
 
@@ -786,7 +828,8 @@ mod tests {
             let (_, layout) = wb.slicer_laid_out(id, None).unwrap();
             let b = layout.buttons[item].1;
             let corner = wb.slicer_corner.get();
-            point(corner.x + px(b.x + b.w / 2.), corner.y + px(b.y + b.h / 2.))
+            let x = mirrored(wb.state.right_to_left(), layout.size.0, b.x, b.w);
+            point(corner.x + px(x + b.w / 2.), corner.y + px(b.y + b.h / 2.))
         })
     }
 
@@ -820,9 +863,31 @@ mod tests {
     }
 
     #[gpui::test]
+    fn on_a_sheet_from_right_to_left_a_slicer_is_mirrored(cx: &mut TestAppContext) {
+        let (wb, vcx, id) = window(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.toggle_right_to_left();
+                s.set_slicer_measure(id, SlicerMeasure::Columns, 3.);
+                s.select_drawing(Some(id));
+            });
+        });
+        vcx.run_until_parked();
+        let (first, second) = (middle(&wb, vcx, id, 0), middle(&wb, vcx, id, 1));
+        assert!(first.x > second.x, "the first is at the right");
+        vcx.simulate_click(second, Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(heard(), "-East +North -South");
+        // As in Excel the Left key goes to the next item there.
+        vcx.simulate_keystrokes("tab tab tab left left enter");
+        vcx.run_until_parked();
+        assert_eq!(heard(), "-East -North +South");
+    }
+
+    #[gpui::test]
     fn the_keys_of_a_selected_slicer_are_excels(cx: &mut TestAppContext) {
         let (wb, vcx, id) = window(cx);
-        vcx.simulate_keystrokes("enter down enter");
+        vcx.simulate_keystrokes("enter tab tab tab down enter");
         vcx.run_until_parked();
         assert_eq!(heard(), "-East +North -South");
         vcx.simulate_keystrokes("shift-down");
@@ -837,13 +902,14 @@ mod tests {
         vcx.simulate_keystrokes("alt-c");
         vcx.run_until_parked();
         assert_eq!(heard(), "+East +North +South");
-        vcx.simulate_keystrokes("alt-s ctrl-enter escape");
+        vcx.simulate_keystrokes("alt-s home end ctrl-enter escape");
         vcx.run_until_parked();
         assert_eq!(heard(), "+East +North -South");
-        wb.read_with(vcx, |wb, _| {
+        wb.update(vcx, |wb, _| {
             assert!(wb.state.slicer_view(id).unwrap().multi);
             assert!(wb.state.slicer_focus().is_none());
-            assert!(wb.state.selected_slicer().is_some());
+            assert!(wb.state.selected_slicer().is_none());
+            wb.state.select_drawing(Some(id));
         });
         // Out of it, the arrows move the slicer and Delete takes it away.
         let left = |wb: &Workbook| {
