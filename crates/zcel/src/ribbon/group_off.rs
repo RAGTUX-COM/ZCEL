@@ -73,6 +73,37 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "review.comments.next_comment",               // ReviewNextComment
     "review.protect.protect_sheet",               // SheetProtect
     "view.workbook_views.custom_views",           // ViewCustomViews
+    // Excel takes the PivotTable tabs away in a group, and what is on
+    // them reads off.
+    "pivot_analyze.pivottable.pivottable_name", // PivotTableName
+    "pivot_analyze.pivottable.options",         // PivotTableOptionsMenu
+    "pivot_analyze.active_field.pivotfield_name", // PivotTableFieldSettings
+    "pivot_analyze.active_field.field_settings", // PivotTableFieldSettings
+    "pivot_analyze.active_field.show_details",  // PivotTableExpandField
+    "pivot_analyze.active_field.expand_field",  // PivotTableExpandField
+    "pivot_analyze.active_field.collapse_field", // PivotCollapseField
+    "pivot_analyze.group.group_selection",      // PivotTableGroupSelection
+    "pivot_analyze.group.ungroup",              // as the selection's
+    "pivot_analyze.group.group_field",          // PivotTableGroupField
+    "pivot_analyze.data.refresh",               // RefreshAllMenu
+    "pivot_analyze.data.change_data_source",    // PivotTableChangeDataSource
+    "pivot_analyze.actions.clear",              // PivotTableClearMenu
+    "pivot_analyze.actions.select",             // PivotTableSelectEntireTable
+    "pivot_analyze.actions.move_pivottable",    // PivotTableMove
+    "pivot_analyze.calculations.fields_items_sets", // PivotTableFormulasMenu
+    "pivot_analyze.show.field_list",            // PivotFieldListShowHide
+    "pivot_analyze.show.buttons",               // PivotPlusMinusButtonsShowHide
+    "pivot_analyze.show.field_headers",         // as the two beside it
+    "pivot_design.layout.subtotals",            // PivotTableLayoutSubtotals
+    "pivot_design.layout.grand_totals",         // PivotTableLayoutGrandTotals
+    "pivot_design.layout.report_layout",        // PivotTableLayoutReportLayout
+    "pivot_design.layout.blank_rows",           // PivotTableLayoutBlankRows
+    // The style options, as the gallery beside them reads.
+    "pivot_design.pivottable_style_options.row_headers",
+    "pivot_design.pivottable_style_options.column_headers",
+    "pivot_design.pivottable_style_options.banded_rows",
+    "pivot_design.pivottable_style_options.banded_columns",
+    "pivot_design.pivottable_styles.quick_styles", // PivotTableStylesGallery
 ];
 
 /// Whether `id` is a control Excel greys in a group.

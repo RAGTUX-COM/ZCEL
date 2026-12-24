@@ -23,7 +23,9 @@ use super::Book;
 use super::pivot_calc::without_fields;
 use super::pivot_formats::PivotFormatKind;
 use super::pivot_groups::{FieldGroup, GroupBy};
-use super::pivots::{PivotError, PivotField, PivotSource, PivotTable, item_text, page_area};
+use super::pivots::{
+    PivotError, PivotField, PivotSnapshot, PivotSource, PivotTable, item_text, page_area,
+};
 use crate::{
     CellInput, CellRange, CellRef, CellStyle, CellValue, NumberFormat, SheetId, StylePatch,
 };
@@ -201,7 +203,11 @@ impl Book {
                 .enumerate()
                 .filter(|(i, p)| *i != index && p.sheet == sheet)
                 .find_map(|(_, p)| p.areas().iter().find_map(|a| a.intersection(area)));
-            if let Some(range) = cell.map(CellRange::single).or(other) {
+            let table = || {
+                self.tables_on(sheet)
+                    .find_map(|t| t.range.intersection(area))
+            };
+            if let Some(range) = cell.map(CellRange::single).or(other).or_else(table) {
                 return Err(PivotError::WouldOverwrite(range));
             }
         }
@@ -376,7 +382,13 @@ impl Book {
                 .filter_map(|d| {
                     let mut d = d.clone();
                     d.field = now(d.field)?;
-                    d.base_field = now(d.base_field).unwrap_or(0);
+                    match now(d.base_field) {
+                        Some(base) => d.base_field = base,
+                        // What it is compared with is gone, and so is the
+                        // calculation, as in Excel.
+                        None if d.show_as.needs_field() => d.show_as_they_are(),
+                        None => d.base_field = 0,
+                    }
                     Some(d)
                 })
                 .collect(),
@@ -391,11 +403,55 @@ impl Book {
         }
         self.pivots[index] = out;
         self.settle_items(index);
-        self.settle_pivot(index, &pivot);
+        // A heading may be written with other capitals than it was.
+        let mut before = pivot;
+        for (name, at) in names.iter().zip(&was) {
+            let Some(at) = at else { continue };
+            let old = std::mem::replace(&mut before.fields[*at].name, name.clone());
+            let fields = before.fields.iter_mut();
+            for field in fields.chain(&mut self.pivots[index].fields) {
+                let by = field.sort.as_mut().and_then(|s| s.by.as_mut());
+                for (named, _) in by.into_iter().flat_map(|by| &mut by.line) {
+                    if *named == old {
+                        named.clone_from(name);
+                    }
+                }
+            }
+        }
+        self.settle_pivot(index, &before);
         // Its definition names its fields by their new places.
         self.pivots[index].rearranged = true;
         self.pivots[index].refreshed = true;
         Ok(())
+    }
+
+    /// Gives pivot table `index` the columns its data has now, as a refresh
+    /// does in Excel: a field whose heading went (or is another now) comes
+    /// off the table, and a new column is a new field. Data that is no
+    /// list any more is left for the refresh to refuse. Returns the tables
+    /// as they were where something changed.
+    pub(super) fn follow_source_columns(&mut self, index: usize) -> Option<PivotSnapshot> {
+        let pivot = self.pivots.get(index)?;
+        if pivot.unsupported.is_some() {
+            return None;
+        }
+        let names = self.pivot_source_fields(&pivot.source, pivot.sheet).ok()?;
+        let had: Vec<&String> = pivot
+            .fields
+            .iter()
+            .filter(|f| f.database)
+            .map(|f| &f.name)
+            .collect();
+        let same = had.len() == names.len()
+            && had
+                .iter()
+                .all(|h| names.iter().any(|n| n.eq_ignore_ascii_case(h)));
+        if same {
+            return None;
+        }
+        let (source, before) = (pivot.source.clone(), self.pivot_snapshot());
+        self.change_pivot_source(index, source).ok()?;
+        Some(before)
     }
 
     /// Gives pivot table `index`, whose data is another, the items that
@@ -531,22 +587,18 @@ impl Book {
         if data.rows() < 2 {
             return Err("This command requires at least two rows of source data.".to_owned());
         }
-        let names: Vec<String> = (data.start.col..=data.end.col)
-            .map(
-                |col| match self.get(sheet, CellRef::new(data.start.row, col)) {
-                    None => String::new(),
-                    value => item_text(value),
-                },
-            )
-            .collect();
-        if names.iter().any(|n| n.trim().is_empty() || n == "(blank)") {
+        let blank = |col: u32| {
+            let heading = item_text(self.get(sheet, CellRef::new(data.start.row, col)));
+            heading.trim().is_empty() || heading == "(blank)"
+        };
+        if (data.start.col..=data.end.col).any(blank) {
             return Err(
                 "The PivotTable field name is not valid. To create a PivotTable report, you must \
                  use data that is organized as a list with labeled columns."
                     .to_owned(),
             );
         }
-        Ok(names)
+        Ok(self.pivot_headings(sheet, data))
     }
 }
 
@@ -799,6 +851,219 @@ mod tests {
         book.clear_pivot_filters(0);
         book.refresh_pivot(0).unwrap();
         assert_eq!(lines(&book), all);
+    }
+
+    #[test]
+    fn a_table_does_not_cover_the_blank_cells_of_a_list() {
+        let (mut book, _, sheet) = book();
+        put(&mut book, sheet, "F2", &[&["One", "Two"]]);
+        let column = |name: &str| crate::TableColumn {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let columns = vec![column("One"), column("Two")];
+        book.add_table(crate::Table::new(sheet, "List", range("F2:G30"), columns))
+            .unwrap();
+        let more = |p: &mut PivotTable| {
+            p.data.push(DataField {
+                field: 4,
+                name: "Sum of Units".to_owned(),
+                ..DataField::default()
+            });
+        };
+        let before = book.pivot_snapshot();
+        book.arrange_pivot(0, more);
+        assert!(matches!(
+            book.refresh_pivot(0),
+            Err(PivotError::WouldOverwrite(_))
+        ));
+        book.restore_pivots(before);
+        assert!(matches!(
+            book.move_pivot(0, sheet, at("E5")),
+            Err(PivotError::WouldOverwrite(_))
+        ));
+    }
+
+    #[test]
+    fn a_lists_totals_are_no_record() {
+        let (mut book, data, _) = book();
+        let shown = lines(&book);
+        put(&mut book, data, "A14", &[&["Total", "", "", "975", ""]]);
+        let column = |name: &&str| crate::TableColumn {
+            name: (*name).to_owned(),
+            ..Default::default()
+        };
+        let names = ["Region", "Product", "Quarter", "Amount", "Units"];
+        let columns = names.iter().map(column).collect();
+        let mut table = crate::Table::new(data, "List", range("A1:E14"), columns);
+        table.totals_rows = 1;
+        book.add_table(table).unwrap();
+        let source = PivotSource {
+            sheet: None,
+            range: None,
+            name: Some("List".to_owned()),
+        };
+        book.change_pivot_source(0, source).unwrap();
+        book.refresh_pivot(0).unwrap();
+        assert_eq!(lines(&book), shown);
+    }
+
+    #[test]
+    fn a_refresh_follows_the_datas_headings() {
+        // Excel's: the renamed column's field comes off the table, and
+        // naming it back does not put it there again.
+        let (mut book, data, _) = book();
+        let names = |book: &Book| -> Vec<String> {
+            let fields = &book.pivot_tables()[0].fields;
+            fields.iter().map(|f| f.name.clone()).collect()
+        };
+        let without = [
+            "Sum of Amount|Column Labels||",
+            "Row Labels|Q1|Q2|Grand Total",
+            "Apples|285|255|540",
+            "Pears|80|260|340",
+            "Figs|25|70|95",
+            "Grand Total|390|585|975",
+        ];
+        book.set_input(data, at("A1"), "Zone").unwrap();
+        book.refresh_pivot(0).unwrap();
+        assert_eq!(lines(&book), without);
+        assert_eq!(
+            names(&book),
+            ["Zone", "Product", "Quarter", "Amount", "Units"]
+        );
+        book.set_input(data, at("A1"), "Region").unwrap();
+        book.refresh_pivot(0).unwrap();
+        assert_eq!(lines(&book), without);
+        // Refused, the table is as it was, fields and all.
+        book.set_input(data, at("A1"), "Zone").unwrap();
+        book.arrange_pivot(0, |p| p.cols.push(4));
+        let was = book.pivot_tables()[0].clone();
+        let sheet = was.sheet;
+        book.set_input(sheet, at("F6"), "x").unwrap();
+        assert!(book.refresh_pivot(0).is_err());
+        assert_eq!(book.pivot_tables()[0], was);
+    }
+
+    #[test]
+    fn headings_met_again_are_numbered() {
+        // Excel's names for these headings.
+        let mut book = Book::new();
+        let data = book.first_sheet();
+        let headings = ["A", "A", "A2", "A", "b", "B", "2024", "a2"];
+        put(
+            &mut book,
+            data,
+            "A1",
+            &[&headings, &["1", "2", "3", "4", "5", "6", "7", "8"]],
+        );
+        let source = PivotSource {
+            sheet: None,
+            range: Some(range("A1:H2")),
+            name: None,
+        };
+        let names = book.pivot_source_fields(&source, data).unwrap();
+        assert_eq!(names, ["A", "A2", "A22", "A3", "b", "B2", "2024", "a23"]);
+        let sheet = book.add_sheet(None, None).unwrap();
+        let field = |name: String| PivotField {
+            name,
+            ..PivotField::default()
+        };
+        let source = PivotSource {
+            sheet: Some(book.sheet_name(data).to_owned()),
+            ..source
+        };
+        book.add_pivot_table(PivotTable {
+            source,
+            fields: names.into_iter().map(field).collect(),
+            data: vec![DataField {
+                field: 3,
+                name: "Fourth".to_owned(),
+                ..DataField::default()
+            }],
+            ..PivotTable::new("P", sheet, at("A3"))
+        });
+        book.refresh_pivot(0).unwrap();
+        assert_eq!(lines(&book), ["Fourth", "4"]);
+    }
+
+    #[test]
+    fn a_base_item_is_followed_wherever_it_goes() {
+        use crate::{BaseItem, PivotSort, ShowAs};
+        let (mut book, _, _) = book();
+        book.arrange_pivot(0, |p| {
+            p.rows = vec![0];
+            p.cols.clear();
+            p.data[0].set_show_as(ShowAs::Difference, 0, BaseItem::Item(1));
+        });
+        book.refresh_pivot(0).unwrap();
+        let of = |book: &Book, name: &str| {
+            let start = format!("{name}|");
+            let line = lines(book).into_iter().find(|l| l.starts_with(&start));
+            line.unwrap()[start.len()..].to_owned()
+        };
+        // North 470, South 350, East 155: from South.
+        let south = |book: &Book| {
+            assert_eq!([of(book, "North"), of(book, "East")], ["120", "-195"]);
+            assert_eq!(of(book, "South"), "");
+        };
+        south(&book);
+        for descending in [false, true] {
+            book.arrange_pivot(0, |p| {
+                p.fields[0].sort = Some(PivotSort {
+                    descending,
+                    by: None,
+                });
+            });
+            book.refresh_pivot(0).unwrap();
+            south(&book);
+            book.refresh_pivot(0).unwrap();
+            south(&book);
+        }
+        book.arrange_pivot(0, |p| {
+            p.fields[0].sort = None;
+            p.fields[0].items = ["South", "East", "North"].map(str::to_owned).to_vec();
+        });
+        book.refresh_pivot(0).unwrap();
+        south(&book);
+
+        // Data without it: the sums are shown as they are.
+        book.arrange_pivot(0, |p| p.data[0].base_item = BaseItem::Item(1));
+        book.change_pivot_source(0, other_data()).unwrap();
+        book.refresh_pivot(0).unwrap();
+        assert_eq!(of(&book, "North"), "5");
+        assert_eq!(book.pivot_tables()[0].data[0].show_as, ShowAs::Normal);
+    }
+
+    #[test]
+    fn a_sort_by_value_outlives_a_heading_in_other_capitals() {
+        use crate::{PivotSort, PivotSortBy};
+        let (mut book, data, _) = book();
+        book.arrange_pivot(0, |p| {
+            p.rows = vec![0];
+            p.fields[0].sort = Some(PivotSort {
+                descending: true,
+                by: Some(PivotSortBy {
+                    data: 0,
+                    line: vec![("Quarter".to_owned(), "Q2".to_owned())],
+                }),
+            });
+        });
+        book.refresh_pivot(0).unwrap();
+        let shown = lines(&book);
+        book.set_input(data, at("C1"), "QUARTER").unwrap();
+        let source = book.pivot_tables()[0].source.clone();
+        book.change_pivot_source(0, source).unwrap();
+        book.refresh_pivot(0).unwrap();
+        assert_eq!(lines(&book), shown);
+        assert!(
+            book.pivot_tables()[0].fields[0]
+                .sort
+                .as_ref()
+                .unwrap()
+                .by
+                .is_some()
+        );
     }
 
     #[test]

@@ -77,6 +77,11 @@ pub struct SheetLayout {
     pub headings_hidden: bool,
     /// The first view's zoom in normal view, in percent, when it says.
     pub zoom: Option<u16>,
+    /// The view the first view is in, and the zooms it keeps for Page
+    /// Break Preview and Page Layout view.
+    pub view_mode: zcel_core::SheetViewMode,
+    pub zoom_preview: Option<u16>,
+    pub zoom_layout: Option<u16>,
     /// The first view hides the outline bar (`showOutlineSymbols="0"`).
     pub outline_symbols_hidden: bool,
     /// Styles of cells that have one other than the default.
@@ -308,20 +313,33 @@ pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
     })
 }
 
-/// The zoom a `<sheetView>` has in normal view, in percent: its
-/// `zoomScale`, or `zoomScaleNormal` when it is in another view, whose
-/// zoom the first then is.
-fn normal_zoom(attrs: &HashMap<String, String>) -> Option<u16> {
+/// The view a `<sheetView>` is in and its zoom, in percent, in the
+/// normal view, in Page Break Preview and in Page Layout view, where it
+/// says: `zoomScale` is that of the view it is in, and each view has an
+/// attribute for the zoom it was last given. A view other than the
+/// normal one without a `zoomScale` is at 100%.
+fn view_zooms(attrs: &HashMap<String, String>) -> (zcel_core::SheetViewMode, [Option<u16>; 3]) {
+    use zcel_core::SheetViewMode as Mode;
     let percent = |key: &str| {
         attrs
             .get(key)
             .and_then(|v| v.parse::<u16>().ok())
             .filter(|z| (10..=400).contains(z))
     };
-    match attrs.get("view").map(String::as_str) {
-        None | Some("normal") => percent("zoomScale").or_else(|| percent("zoomScaleNormal")),
-        Some(_) => percent("zoomScaleNormal"),
-    }
+    let mode = attrs
+        .get("view")
+        .map_or(Mode::Normal, |v| Mode::from_file(v));
+    let own = |of: Mode, key: &str| match (mode == of, of) {
+        (false, _) => percent(key),
+        (true, Mode::Normal) => percent("zoomScale").or_else(|| percent(key)),
+        (true, _) => percent("zoomScale").or_else(|| percent(key)).or(Some(100)),
+    };
+    let zooms = [
+        own(Mode::Normal, "zoomScaleNormal"),
+        own(Mode::PageBreakPreview, "zoomScaleSheetLayoutView"),
+        own(Mode::PageLayout, "zoomScalePageLayoutView"),
+    ];
+    (mode, zooms)
 }
 
 /// Frozen panes from `<sheetViews>`, widths and groups from `<cols>`,
@@ -426,7 +444,11 @@ fn sheet_layout(
                         layout.show_formulas = flag("showFormulas", false);
                         layout.zeros_hidden = !flag("showZeros", true);
                         layout.headings_hidden = !flag("showRowColHeaders", true);
-                        layout.zoom = normal_zoom(&attrs);
+                        let (mode, [normal, preview, page]) = view_zooms(&attrs);
+                        layout.view_mode = mode;
+                        layout.zoom = normal;
+                        layout.zoom_preview = preview;
+                        layout.zoom_layout = page;
                         layout.outline_symbols_hidden = !flag("showOutlineSymbols", true);
                     }
                 }

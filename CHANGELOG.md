@@ -73,6 +73,34 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Shapes, text boxes, connectors and groups are drawn, on the sheet, in
+  Print Preview, on paper and in PDFs: all of Excel's preset shapes and
+  freeforms, with their solid, gradient, pattern and picture fills,
+  dashed, compound and arrow-headed lines, turned and flipped, and their
+  text with its fonts, alignment, bullets, columns and direction. A shape
+  is picked up where it is drawn, and moved, sized, put in front or behind
+  and deleted. One linked to a cell shows the cell and follows it.
+- Form controls are drawn and work: check boxes, option buttons, list and
+  combo boxes, spin buttons, scroll bars, group boxes, labels and buttons
+  (which run no macro). A press changes the control and its linked cell,
+  and the control follows the cell. Ctrl+click or a right press selects
+  one, to move, size or delete it; its menu has Format Control, for its
+  range, linked cell, limits, look, positioning and printing.
+- Insert > Checkbox makes the selected cells checkboxes: TRUE and FALSE
+  show as a ticked and an empty box, on the sheet and in print. Space
+  ticks or unticks the selected ones, a click on a box that one, and
+  Delete unticks them, then takes them away.
+- Page Break Preview (View > Page Break Preview, and the button in the
+  status bar). The sheet is drawn as the pages it prints on: what does
+  not print is grey, each page has its number behind its cells, the
+  print area has a solid blue line round it, a page break someone put
+  in is a solid line and one the paper makes is dashed. Every line is
+  dragged: a break to where the page should end, the scale coming down
+  when the page would not fit otherwise, and a side of the print area
+  to set the print area. The view has a zoom of its own, starting at
+  60%, belongs to the window, is taken by every sheet of a group, and
+  is saved in the file as Excel saves it; the zoom Excel kept for each
+  view is read and kept too.
 - Number formats of other languages show what Excel shows. `[DBNum1]`,
   `[DBNum2]` and `[DBNum3]` with a Japanese, Chinese or Korean language
   tag write numbers in East Asian numerals: General spells them out with
@@ -447,6 +475,34 @@ ordinary code changes meet the optimised build before a tag.
   working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
   `=SUMIFS(...)` down a column it also adds from, and the like now give
   their values.
+- A PivotTable in the tabular form shows its style as Excel does: the
+  labels of outer fields are set apart down their column, and a subtotal
+  is filled from its own label.
+- While sheets are grouped, no PivotTable command runs and the PivotTable
+  tabs go away, as in Excel.
+- On a protected sheet that lets PivotTables be used, one is arranged and
+  styled but not refreshed or cleared, as in Excel; Refresh All leaves
+  those of protected sheets as they are. A change that protection refuses
+  no longer resizes columns.
+- Redoing a PivotTable made on or moved to a new worksheet brings its
+  cells back; the sheet came back empty.
+- A workbook with a PivotTable opens in Excel again after its data gains
+  a number, a blank or text in a column of another kind, or loses a value
+  of a column of numbers, and one made in zcel with whole numbers or
+  dates on its rows or columns opens: Excel refused such files or closed.
+- A PivotTable field whose heading has a line break keeps its name in the
+  file, and one Excel saved is matched with its column.
+- Numbers grouped in ranges end as Excel's do where the end falls on a
+  range's start: 2 to 12 by 5 is 2-6 and 7-12, not a third range.
+- A PivotTable whose data had a heading renamed or gained a column is
+  refreshed as in Excel: the field whose heading went comes off the
+  table and the new column is a new field, where zcel refused. Headings
+  used twice are numbered ("Amount2"), and the totals row of a table is
+  no longer read as a record.
+- A PivotTable's "Difference From" and the like go on comparing with the
+  item chosen after the field is sorted or its items are moved, and
+  become plain values when that item goes with other data, as in Excel.
+- A PivotTable no longer grows or moves over the blank cells of a table.
 - Any workbook can be saved as an Excel Macro-Enabled Workbook or
   Template (`.xlsm`, `.xltm`), as in Excel. One without macros was
   refused.
@@ -458,6 +514,9 @@ ordinary code changes meet the optimised build before a tag.
   leaves the element as the file had it, so a pattern or gradient fill
   that zcel keeps for the file is still saved. Format in New Formatting
   Rule and Edit Formatting Rule keeps a format's borders the same way.
+- A `~` in a criterion, in what a lookup or SEARCH looks for and in Find is
+  read as Excel reads it: a criterion without `*` or `?` takes it as it is
+  (`a~b` finds "a~b"), and one at the end of a pattern is left out.
 - Typing over a number that came with a format (`12%`, `$5`, a date)
   keeps the format, as in Excel, also after the cell was cleared, unless
   the new entry brings one of another kind. It used to go back to General.

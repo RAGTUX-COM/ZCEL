@@ -99,6 +99,42 @@ fn alternative_text_is_written_and_read_back() {
     }
 }
 
+/// Saves a file of shapes, groups or form controls to `out` with every
+/// object of its first sheet with any described.
+fn describe_all(name: &str, out: &Path) -> (Vec<String>, SheetId) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/excel-oracle")
+        .join(name);
+    let mut book = load(&source);
+    let sheets = book.sheet_ids();
+    let holds = |s: &&SheetId| book.drawings(**s).count() > 0;
+    let sheet = *sheets.iter().find(holds).unwrap();
+    let drawings: Vec<_> = book
+        .drawings(sheet)
+        .map(|d| (d.id, d.name.clone()))
+        .collect();
+    for (id, _) in &drawings {
+        book.set_alt_text(sheet, *id, Some(WORDS.to_owned()), false);
+    }
+    zcel_io::save_as(&book, sheet, out, Some(&source)).unwrap();
+    (drawings.into_iter().map(|(_, name)| name).collect(), sheet)
+}
+
+#[test]
+fn shapes_groups_and_controls_are_described_too() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["shapes.xlsx", "form-controls.xlsx"] {
+        let out = dir.path().join(name);
+        let (names, sheet) = describe_all(name, &out);
+        let again = load(&out);
+        let read: Vec<_> = again.drawings(sheet).map(|d| d.name.clone()).collect();
+        assert_eq!(read, names, "{name}");
+        for d in again.drawings(sheet) {
+            assert_eq!(d.description.as_deref(), Some(WORDS), "{name}: {}", d.name);
+        }
+    }
+}
+
 /// Saves a book with formatting far from its data, as it is and cleared.
 fn clear(full: &Path, cleared: &Path) {
     let mut book = Book::new();
@@ -148,6 +184,9 @@ fn write_for_excel() {
     std::fs::create_dir_all(&dir).unwrap();
     for name in FILES {
         describe(name, &dir.join(format!("alt-{name}")));
+    }
+    for name in ["shapes.xlsx", "form-controls.xlsx"] {
+        describe_all(name, &dir.join(format!("alt-{name}")));
     }
     clear(
         &dir.join("excess-full.xlsx"),

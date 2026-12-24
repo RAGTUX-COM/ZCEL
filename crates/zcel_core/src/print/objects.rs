@@ -1,5 +1,5 @@
 //! What floats over the cells or sits inside them, on a printed page:
-//! pictures, charts and sparklines, each placed by the cells it is
+//! pictures, charts, shapes and sparklines, each placed by the cells it is
 //! anchored to and cut off at the edge of the part of the page those
 //! cells print in, so one that spans a page break shows partly on each.
 
@@ -279,11 +279,12 @@ fn chart_items(
 }
 
 /// Adds the sheet's sparklines and drawings to a page whose regions are
-/// laid out.
+/// laid out. `room` is how far right and down a shape may reach past the
+/// last cells: the page's edge where the sheet ends on it.
 pub(super) fn objects(
     book: &Book,
     sheet: SheetId,
-    regions: &[Region],
+    (regions, room): (&[Region], (f32, f32)),
     scale: f32,
     geo: &Geometry,
     measure: &dyn Measure,
@@ -328,6 +329,9 @@ pub(super) fn objects(
     }
     // Drawings, back to front, in every part of the page they reach.
     for drawing in book.drawings(sheet) {
+        if matches!(&drawing.kind, DrawingKind::Control(c) if !c.prints) {
+            continue;
+        }
         for region in regions {
             let placer = Placer {
                 book,
@@ -349,6 +353,41 @@ pub(super) fn objects(
             let Some(rect) = placer.rect(&drawing.anchor) else {
                 continue;
             };
+            // A line across or down has a box with no height or width, and
+            // a turned shape reaches out of its box.
+            if let DrawingKind::Shape(_) | DrawingKind::Control(_) = &drawing.kind {
+                let clip = Rect {
+                    w: (room.0 - region.clip.x).max(region.clip.w),
+                    h: (room.1 - region.clip.y).max(region.clip.h),
+                    ..region.clip
+                };
+                let size = (f64::from(rect.w / k), f64::from(rect.h / k));
+                let marks = book
+                    .drawing_marks(sheet, drawing, size, measure)
+                    .unwrap_or_default();
+                let shows = crate::shape::mark::bounds(&marks).is_some_and(|[l, t, r, b]| {
+                    let at = |v: f64, from: f32| from + v as f32 * k;
+                    let (x, y) = (at(l, rect.x), at(t, rect.y));
+                    overlap(
+                        &Rect {
+                            x,
+                            y,
+                            w: at(r, rect.x) - x,
+                            h: at(b, rect.y) - y,
+                        },
+                        &clip,
+                    )
+                });
+                if shows {
+                    items.push(Item::Drawn {
+                        marks: marks.into(),
+                        origin: (rect.x, rect.y),
+                        scale: k,
+                        clip,
+                    });
+                }
+                continue;
+            }
             if rect.w <= 0. || rect.h <= 0. || !overlap(&rect, &region.clip) {
                 continue;
             }
@@ -361,7 +400,7 @@ pub(super) fn objects(
                 DrawingKind::Chart(c) => {
                     chart_items(book, sheet, c, rect, k, region.clip, measure, items);
                 }
-                DrawingKind::Other(_) => {}
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }
     }

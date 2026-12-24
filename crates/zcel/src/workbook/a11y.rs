@@ -60,6 +60,8 @@ pub(super) struct CellNode {
     /// formula bar shows it, unless the sheet hides it.
     pub formula: Option<String>,
     pub selected: bool,
+    /// For a cell that shows a checkbox, whether it is ticked.
+    pub ticked: Option<bool>,
     pub bounds: Bounds,
 }
 
@@ -119,6 +121,9 @@ impl GridNodes {
             node.set_description(formula.clone());
         }
         node.set_selected(cell.selected);
+        if let Some(ticked) = cell.ticked {
+            node.set_toggled(ticked.into());
+        }
         node.set_row_index(cell.at.row as usize);
         node.set_column_index(cell.at.col as usize);
         if cell.span != (1, 1) {
@@ -314,6 +319,7 @@ pub(super) fn grid_nodes(
                 text: state.display(at).unwrap_or_default(),
                 formula: shown_formula(state, at),
                 selected: state.in_selection(at),
+                ticked: state.checkbox(at).map(|t| t.unwrap_or(false)),
                 bounds,
             });
             if at == active {
@@ -402,6 +408,7 @@ mod tests {
             text: text.into(),
             formula: formula.map(Into::into),
             selected: false,
+            ticked: None,
             bounds: (10., 20., 74., 40.),
         }
     }

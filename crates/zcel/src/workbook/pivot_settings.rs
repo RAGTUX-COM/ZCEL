@@ -15,7 +15,8 @@ use crate::state::PivotChoices;
 const CREATE_W: f32 = 397.;
 /// Excel's is 400; the longest label needs more in zcel's font.
 const SETTINGS_W: f32 = 460.;
-const OPTIONS_W: f32 = 438.;
+/// Excel's is 438; the names of the six tabs need more in zcel's font.
+const OPTIONS_W: f32 = 450.;
 const SETTINGS_PAGE_H: f32 = 290.;
 const OPTIONS_PAGE_H: f32 = 400.;
 const LIST_W: f32 = 253.;

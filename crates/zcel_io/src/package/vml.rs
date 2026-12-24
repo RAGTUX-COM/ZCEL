@@ -288,7 +288,7 @@ pub(crate) fn merge(orig: &Doc, generated: &str) -> Option<String> {
 }
 
 /// A shape layout whose id map claims `blocks` too.
-fn with_blocks(layout: &str, blocks: &BTreeSet<u32>) -> String {
+pub(super) fn with_blocks(layout: &str, blocks: &BTreeSet<u32>) -> String {
     let Some((tag, _)) = split_element(layout) else {
         return layout.to_owned();
     };

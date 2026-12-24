@@ -351,3 +351,97 @@ fn a_style_is_saved_as_excel_writes_it() {
         }
     }
 }
+
+/// The tag of the list of values field `index` of the first cache has.
+fn listed(path: &Path, index: usize) -> String {
+    let cache = part(path, "xl/pivotCache/pivotCacheDefinition1.xml").unwrap();
+    let field = cache.split("<cacheField ").nth(index + 1).unwrap();
+    let from = field.find("<sharedItems").unwrap();
+    field[from..=from + field[from..].find('>').unwrap()].to_owned()
+}
+
+/// Excel opens no file whose cache lists a value of a kind its list does
+/// not speak of, whole numbers included, nor one whose field leaves out a
+/// value the cache lists.
+#[test]
+fn values_of_another_kind_and_values_gone_are_spoken_of() {
+    let source = fixture("corpus/pivot.xlsx");
+    let read = zcel_io::load(&source).unwrap().book;
+    let data = read.sheet_by_name("Data").unwrap();
+    let with = |cell: &str, text: &str, rows: &[usize], name: &str| {
+        let mut book = read.clone();
+        book.set_input(data, at(cell), text).unwrap();
+        book.arrange_pivot(0, |p| p.rows = rows.to_vec());
+        book.refresh_pivot(0).unwrap();
+        saved(&book, &source, name)
+    };
+    let has = |tag: &str, says: &[&str], not: &[&str]| {
+        assert!(says.iter().all(|s| tag.contains(s)), "{tag}");
+        assert!(!not.iter().any(|s| tag.contains(s)), "{tag}");
+    };
+    let mixed = r#"containsMixedTypes="1""#;
+    let whole = r#"containsInteger="1""#;
+    let blank = r#"containsBlank="1""#;
+    let no_text = r#"containsString="0""#;
+
+    let (_dir, out, _) = with("A3", "12", &[0, 1], "kind-number.xlsx");
+    has(&listed(&out, 0), &[mixed, whole], &[blank]);
+    let (_dir, out, _) = with("A3", "1.5", &[0, 1], "kind-fraction.xlsx");
+    has(&listed(&out, 0), &[mixed, "containsNumber"], &[whole]);
+    let (_dir, out, _) = with("A3", "", &[0, 1], "kind-blank.xlsx");
+    has(&listed(&out, 0), &[blank], &[mixed]);
+    let (_dir, out, _) = with("E3", "", &[4], "kind-numbers-blank.xlsx");
+    has(&listed(&out, 4), &[blank, whole, no_text], &["SemiMixed"]);
+    let table = part(&out, "xl/pivotTables/pivotTable1.xml").unwrap();
+    assert!(
+        table.contains(r#"<item m="1" x="1"/><item t="default"/>"#),
+        "the 7 that went: {table}"
+    );
+    let (_dir, out, _) = with("E3", "x", &[4], "kind-numbers-text.xlsx");
+    has(&listed(&out, 4), &[mixed, whole], &[no_text]);
+
+    // A table made here, its numbers whole.
+    let mut book = read.clone();
+    let sheet = book.add_sheet(Some("Own"), None).unwrap();
+    let mut own = zcel_core::PivotTable::new("Own", sheet, at("A3"));
+    own.source = read.pivot_tables()[0].source.clone();
+    own.fields = read.pivot_tables()[0].fields.clone();
+    for field in &mut own.fields {
+        (field.items, field.cache_items) = (Vec::new(), Vec::new());
+    }
+    (own.rows, own.data) = (vec![4], read.pivot_tables()[0].data.clone());
+    book.add_pivot_table(own);
+    book.refresh_pivot(1).unwrap();
+    let (_dir, out, _) = saved(&book, &source, "kind-own.xlsx");
+    let cache = part(&out, "xl/pivotCache/pivotCacheDefinition2.xml").unwrap();
+    assert!(
+        cache.contains(r#"containsNumber="1" containsInteger="1" count="9""#),
+        "{cache}"
+    );
+}
+
+#[test]
+fn a_heading_of_two_lines_is_written_as_excel_writes_it() {
+    let source = fixture("corpus/pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let data = book.sheet_by_name("Data").unwrap();
+    let heading = zcel_core::CellInput::Typed("Unit\nPrice".to_owned());
+    book.apply_inputs(&[(data, at("D1"), heading)]);
+    book.refresh_pivot(0).unwrap();
+    book.arrange_pivot(0, |p| {
+        p.data = vec![zcel_core::DataField {
+            field: 3,
+            name: "Sum of\nit".to_owned(),
+            ..Default::default()
+        }];
+    });
+    book.refresh_pivot(0).unwrap();
+    let (_dir, out, again) = saved(&book, &source, "two-lines.xlsx");
+    let table = &again.pivot_tables()[0];
+    assert_eq!(table.fields[3].name, "Unit\nPrice");
+    assert_eq!(table.data[0].name, "Sum of\nit");
+    let caches = (1..4)
+        .filter_map(|n| part(&out, &format!("xl/pivotCache/pivotCacheDefinition{n}.xml")))
+        .filter(|c| c.contains(r#"name="Unit_x000A_Price""#));
+    assert_eq!(caches.count(), 1);
+}

@@ -19,7 +19,7 @@ use super::Book;
 use super::filter::{DynamicKind, wildcard_match};
 use super::pivot_groups::FieldGroup;
 use super::pivots::{
-    DataField, PivotDim, PivotField, PivotLine, PivotTable, is_pivot_item, item_order,
+    BaseItem, DataField, PivotDim, PivotField, PivotLine, PivotTable, is_pivot_item, item_order,
 };
 use crate::formula::{self, Expr};
 use crate::{CellRef, CellValue, DateSystem};
@@ -472,6 +472,33 @@ impl PivotTable {
                     Some(at) => filter.data = at,
                     None => field.value_filter = None,
                 }
+            }
+        }
+    }
+
+    /// Follows the items value fields are compared with ("Difference
+    /// From") from `before`, each named by its place among its field's: to
+    /// where a sort or a move put it, and where the field has it no more,
+    /// the field's values are shown as they are, as in Excel. One set with
+    /// the change is left.
+    pub(super) fn follow_base_items(&mut self, before: &Self) {
+        for d in &mut self.data {
+            let (BaseItem::Item(at), true) = (d.base_item, d.show_as.needs_item()) else {
+                continue;
+            };
+            let was = before.data.iter().find(|was| was.name == d.name);
+            let was = was.filter(|w| (w.show_as, w.base_item) == (d.show_as, d.base_item));
+            let old = was.and_then(|w| before.fields.get(w.base_field));
+            let (Some(old), Some(now)) = (old, self.fields.get(d.base_field)) else {
+                continue;
+            };
+            let same = old.name.eq_ignore_ascii_case(&now.name);
+            let Some(item) = old.items.get(at).filter(|_| same && !now.items.is_empty()) else {
+                continue;
+            };
+            match now.items.iter().position(|i| i == item) {
+                Some(at) => d.base_item = BaseItem::Item(at),
+                None => d.show_as_they_are(),
             }
         }
     }

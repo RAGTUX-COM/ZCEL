@@ -39,11 +39,13 @@ pub(crate) use tables::{header_text, with_tables};
 
 pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
+pub(crate) mod controls;
 pub(crate) mod drawings;
 mod pivot_filters;
 mod pivot_formats;
 pub(crate) mod pivots;
 pub(crate) mod properties;
+pub(crate) mod shapes;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
 mod vml;
@@ -1051,8 +1053,9 @@ fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     }
 }
 
-/// The first view with the original's zoom, direction and other settings
-/// under the generated gridlines, headings, zeros, formulas, tab and pane; the original's
+/// The first view with the original's direction and other settings
+/// under the generated gridlines, headings, zeros, formulas, view, zooms,
+/// tab and pane; the original's
 /// selection stays while the panes are as they were.
 fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     let gen_views = built.map(|g| children(&g.xml)).unwrap_or_default();
@@ -1068,13 +1071,8 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         Some((tag, _)) => (tag, children(&orig_views[0].xml)),
         None => (gen_tag.clone(), Vec::new()),
     };
-    // In another view than the normal one, which zcel keeps, the scale is
-    // that view's; the book's is the normal view's.
-    let normal = !matches!(tag.get("view"), Some(v) if v != "normal");
     for (k, v) in &gen_tag.attrs {
-        if k != "zoomScale" || normal {
-            tag.set(k, v.clone());
-        }
+        tag.set(k, v.clone());
     }
     for k in [
         "showGridLines",
@@ -1084,6 +1082,11 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         "showOutlineSymbols",
         "tabSelected",
         "topLeftCell",
+        "view",
+        "zoomScale",
+        "zoomScaleNormal",
+        "zoomScaleSheetLayoutView",
+        "zoomScalePageLayoutView",
     ] {
         if !gen_tag.has(k) {
             tag.remove(k);
@@ -3154,9 +3157,10 @@ mod tests {
             doc.child("sheetPr").unwrap().xml,
             r#"<sheetPr codeName="Budget"><tabColor rgb="FFFF0000"/></sheetPr>"#
         );
-        // The view keeps its zoom, takes the generated gridlines and pane.
+        // The view takes the generated gridlines and pane, and its zoom
+        // is the book's: the generated view has none, so the file's goes.
         let views = doc.child("sheetViews").unwrap().xml.clone();
-        assert!(views.contains(r#"zoomScale="80""#), "{views}");
+        assert!(!views.contains("zoomScale"), "{views}");
         assert!(views.contains(r#"showGridLines="0""#), "{views}");
         assert!(
             views.contains(r#"<selection pane="bottomLeft"/>"#),
@@ -3204,7 +3208,7 @@ mod tests {
         let doc = Doc::parse(&merged).unwrap();
         assert_eq!(
             doc.child("sheetViews").unwrap().xml,
-            r#"<sheetViews><sheetView tabSelected="1" zoomScale="80" zoomScaleNormal="80" workbookViewId="0" showGridLines="0"/></sheetViews>"#
+            r#"<sheetViews><sheetView tabSelected="1" workbookViewId="0" showGridLines="0"/></sheetViews>"#
         );
     }
 

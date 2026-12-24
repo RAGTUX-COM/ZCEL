@@ -96,10 +96,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   saved file does not say so, and the style is offered again. Undoing a
   paste from another workbook leaves the style it brought in the book. A
   style's tint is kept to a millionth.
-- **Cell checkboxes.** A cell made a checkbox by Insert > Checkbox in
-  Excel stays one through a save, but shows TRUE or FALSE, not a box,
-  and no command makes one. Any `xfComplement` of a cell format is read
-  as a checkbox, the only kind Excel writes.
+- **Cell checkboxes.** Insert > Checkbox puts FALSE in the empty cells
+  of a selection of up to 100,000 cells; of a larger one, such as whole
+  columns, only as far as the sheet is used, where Excel fills every row.
+  The cells below still are checkboxes, and show the faint box of an
+  empty one. Any `xfComplement` of a cell format is read as a checkbox,
+  the only kind Excel writes.
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
@@ -201,8 +203,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
 - **A notes' drawing that cannot be read blocks saving changed notes.**
-  On a sheet whose notes or threads changed, the form controls and other
-  shapes in the sheet's VML are kept as written, VML that is not
+  On a sheet whose notes or threads changed, the other shapes in the
+  sheet's VML are kept as written, VML that is not
   well-formed XML included (Excel 2007 and 2010 write unclosed `<br>`
   tags, and zcel reads it as loosely as Excel does). A VML that cannot be
   read even so, where a shape is never closed or the part is not UTF-8,
@@ -758,9 +760,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   recent files, and it has no suggestions before something is typed.
   Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
   keep no history of their own, and the sheet's is not theirs.
-- **Views.** Page Layout and Page Break Preview are not built; their
-  status bar buttons are shown disabled, and Ruler, which belongs to
-  Page Layout, is greyed. A book has one record of each sheet's zoom,
+- **Views.** Page Layout view is not built; its buttons are shown
+  disabled, and Ruler, which belongs to it, is greyed. A sheet a file
+  has in Page Layout view is shown in the normal view and saved in
+  Page Layout view again. In Page Break Preview the automatic breaks
+  are where zcel's pagination puts them, which can be a column or a
+  row from where Excel puts them for a given printer; a break dragged
+  to the edge of the window scrolls the sheet only as the pointer
+  moves, not while it rests there; and
+  a custom view does not keep which view a sheet was in. A book has one record of each sheet's zoom,
   headings, gridlines and zeros: of two windows on it, the headings,
   gridlines and zeros follow each other, where Excel keeps them apart,
   and a save writes the zoom of the window saved from. Focus Cell offers the ten theme and ten
@@ -1209,8 +1217,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
-- **Pictures.** No cropping, rotation or effects.
-  EMF and WMF pictures and shapes show as a dashed outline. Linked (not
+- **Shapes** are drawn as they are in the file, and can be moved, sized,
+  reordered and deleted, not made, turned or retyped. Shadows, glows,
+  reflections, bevels and soft edges are not drawn; WordArt bent along a
+  path is set straight, a gradient in text shows as its first colour, and
+  charts, SmartArt and form controls inside a group are not drawn. A
+  picture fill that is an SVG, EMF or WMF is left empty. A selected shape
+  that is turned has its handles on the box around it, not turned with it.
+  Text in a font the computer does not have (Office downloads Aptos, its
+  own default) is set in another, and may wrap elsewhere.
+- **Form controls** work as Excel's do, but cannot be made in zcel, and
+  Format Control has the Control and Properties tabs only: not Size,
+  Protection, or a label's and a button's font and alignment; its Alt Text
+  is the pane of that name. A
+  button's macro does not run, as no macro does. The wheel over a list
+  scrolls the sheet. ActiveX controls are kept in the file and show as a
+  dashed outline.
+- **Pictures.** No cropping, rotation or effects. EMF and WMF pictures show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot
   be copied, and a pasted picture comes in at its natural size.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,
@@ -1229,8 +1252,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and calculated items, in the classic layout too (without dragging
   fields in the grid); the tables of 322 files Excel for Windows made
   are compared cell for cell. A table of an external source is shown and
-  kept but refused a refresh. A heading used twice in the data is
-  kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
+  kept but refused a refresh. Two tables reading one cache whose
+  data's headings change have a cache each when next refreshed, where
+  Excel keeps them on one. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
   Group (Alt+Shift+Right) groups the items whose labels are selected,
   as Excel's Group Selection does, but zcel selects one range at a time,
@@ -1281,14 +1305,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   zcel still heads each grand total "Total Sum of ...", which was not
   checked against Excel.
 - PivotTable styles: the 84 built-in ones look as in Excel on the table's
-  labels, values and totals (148 looks of one table were compared; tables
-  in the outline and tabular forms, with several row fields' own
-  subtotals or blank rows were not). What a style says of the filters
+  labels, values and totals (148 looks of one table were compared, and
+  12 styles in the compact, outline and tabular forms with two and three
+  row fields; tables with blank rows were not). A tabular table without
+  subtotals, as read from a file, lacks some styles' line between two
+  groups until it is refreshed. What a style says of the filters
   above the table (lines around them in some styles) is not drawn.
   PivotTable Options has no merged
   labels, indent, places of the filters, texts for errors and empty
   cells, printing, retained items or alt text; a file's own settings of
   these are kept.
+- A PivotTable takes a number and text that looks the same (12 and "12")
+  for one item, where Excel has two, and in a column that mixes dates
+  with other values its date labels show as numbers.
 
 ## Printing and PDF
 

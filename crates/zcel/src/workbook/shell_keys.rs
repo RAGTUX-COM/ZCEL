@@ -224,8 +224,10 @@ impl Workbook {
             // Undo also abandons an entry in progress.
             Control::Undo => self.state.can_undo() || self.state.editor().is_some(),
             Control::Redo => self.state.can_redo(),
-            // zcel has the normal view only.
-            Control::PageLayout | Control::PageBreakPreview => false,
+            // zcel has no Page Layout view, and a chart sheet no pages
+            // of cells.
+            Control::PageLayout => false,
+            Control::PageBreakPreview => !self.state.on_chart_sheet(),
             _ => true,
         }
     }
@@ -393,8 +395,14 @@ impl Workbook {
             Control::Undo => window.dispatch_action(Box::new(Undo), cx),
             Control::Redo => window.dispatch_action(Box::new(Redo), cx),
             Control::Search => self.open_search(window, cx),
-            // The normal view is the one shown.
-            Control::Normal | Control::PageLayout | Control::PageBreakPreview => {}
+            Control::Normal => {
+                window.dispatch_action(Box::new(super::break_preview::ViewNormal), cx);
+            }
+            Control::PageBreakPreview => {
+                let action = super::break_preview::ViewPageBreakPreview;
+                window.dispatch_action(Box::new(action), cx);
+            }
+            Control::PageLayout => {}
             Control::ZoomOut => window.dispatch_action(Box::new(ZoomOut), cx),
             Control::ZoomIn => window.dispatch_action(Box::new(ZoomIn), cx),
             Control::ZoomLevel => self.open_zoom(window, cx),
@@ -469,7 +477,7 @@ mod tests {
             step(&TITLE, Control::Search, false, nothing_to_undo),
             Control::Save
         );
-        // The views zcel lacks are passed over.
+        // A view that cannot be shown is passed over.
         let normal_only =
             |c: Control| !matches!(c, Control::PageLayout | Control::PageBreakPreview);
         assert_eq!(
@@ -553,12 +561,20 @@ mod tests {
         let (wb, vcx) = open(cx);
         assert!(current().is_empty());
 
-        // The status bar: the current view, then on past the views zcel
-        // has not to the zoom controls.
+        // The status bar: the current view, then on past the view zcel
+        // has not to Page Break Preview, which Enter shows, and to the
+        // zoom controls.
         vcx.simulate_keystrokes("f6");
         assert_eq!(current(), ["Normal"]);
         assert_eq!(wb.read_with(vcx, |wb, _| wb.root_focus()), RootFocus::Shell);
         vcx.simulate_keystrokes("tab");
+        assert_eq!(current(), ["Page Break Preview"]);
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| assert!(wb.state.in_break_preview()));
+        vcx.simulate_keystrokes("shift-tab enter");
+        wb.read_with(vcx, |wb, _| assert!(!wb.state.in_break_preview()));
+        assert_eq!(current(), ["Normal"]);
+        vcx.simulate_keystrokes("tab tab");
         assert_eq!(current(), ["Zoom Out"]);
         vcx.simulate_keystrokes("enter");
         wb.read_with(vcx, |wb, _| assert!(wb.state.zoom() < 1.));

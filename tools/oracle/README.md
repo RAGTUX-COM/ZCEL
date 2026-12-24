@@ -99,6 +99,25 @@ from `crates/zcel_io/examples/make_fixtures.rs` into the corpus under
 - A workbook already open under the same name would be mistaken for the one
   being opened, so it is closed first.
 
+## Clean fixtures
+
+Excel stamps the account's name, the folder a file was saved in and the
+printer into every workbook it saves. None of it may be committed:
+
+- run `python tools/oracle/windows/scrub.py`, which goes through every
+  workbook in the repository (or the files it is given) and changes only
+  those marks. It reads the names to look for from the account and from
+  Office's settings, so no script holds one;
+- a script that makes a workbook can also set the workbook's
+  `RemovePersonalInformation` before saving, as `make-statistics.ps1`
+  does, which leaves the names out but may leave the folder;
+- `crates/zcel_io/tests/fixtures_are_clean.rs` fails, naming the file and
+  the part, on a user's folder or on a name other than "Excel User",
+  "zcel" and "openpyxl".
+
+A workbook with a password to open it hides its marks from both: make it
+from one that is clean already.
+
 ## Excel for Windows
 
 `tools/oracle/windows/` drives a desktop Excel for Windows through COM from
@@ -151,7 +170,7 @@ pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Ex
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
-python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
+python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
 
 **make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:

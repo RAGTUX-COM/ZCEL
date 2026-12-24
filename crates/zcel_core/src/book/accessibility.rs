@@ -4,6 +4,7 @@
 //! wording is zcel's.
 
 use super::{Book, Drawing, DrawingId, DrawingKind, SheetVisibility};
+use crate::shape::ObjectKind;
 use crate::{CellRange, CellRef, CellStyle, Color, SheetId};
 
 /// A rule, in the order the pane lists them.
@@ -220,14 +221,19 @@ fn describes(text: Option<&str>) -> bool {
 /// Whether an object needs words: a picture or a chart, or a group with
 /// one in it. Excel asks none of a shape, a line or a text box.
 fn needs_text(drawing: &Drawing) -> bool {
+    let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
+    let chart = xml.contains("/chart");
+    let holds = chart || xml.contains(":pic>") || xml.contains("<pic>");
     match &drawing.kind {
         DrawingKind::Picture(_) | DrawingKind::Chart(_) => true,
-        DrawingKind::Other(kind) => {
-            let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
-            &**kind == "pic"
-                || (&**kind == "grpSp" && (xml.contains(":pic>") || xml.contains("<pic>")))
-                || (matches!(&**kind, "grpSp" | "graphicFrame") && xml.contains("/chart"))
-        }
+        DrawingKind::Shape(object) => matches!(object.kind, ObjectKind::Group { .. }) && holds,
+        DrawingKind::Control(_) => false,
+        DrawingKind::Other(kind) => match &**kind {
+            "pic" => true,
+            "grpSp" => holds,
+            "graphicFrame" => chart,
+            _ => false,
+        },
     }
 }
 
@@ -642,6 +648,25 @@ mod tests {
             found(&book, AccessRule::AltText),
             ["none", "file", "blank", "pictures"]
         );
+        // A group zcel draws is asked for words by what is in it too.
+        let group = |inside: &str| LoadedDrawing {
+            kind: DrawingKind::Shape(std::sync::Arc::new(crate::shape::Object {
+                name: String::new(),
+                hidden: false,
+                place: crate::shape::Place::default(),
+                kind: ObjectKind::Group {
+                    space: [0.; 4],
+                    fill: None,
+                    members: Vec::new(),
+                },
+            })),
+            ..loaded("group", "grpSp", None, inside)
+        };
+        let mut drawn = Book::new();
+        drawn.load_drawings(S, vec![group("<xdr:sp></xdr:sp>")]);
+        assert!(found(&drawn, AccessRule::AltText).is_empty());
+        drawn.load_drawings(S, vec![group("<xdr:pic></xdr:pic>")]);
+        assert_eq!(found(&drawn, AccessRule::AltText), ["group"]);
         let id = book.drawings(S).next().unwrap().id;
         assert!(book.set_alt_text(S, id, Some("A blue square".into()), false));
         assert_eq!(found(&book, AccessRule::AltText).len(), 3);
