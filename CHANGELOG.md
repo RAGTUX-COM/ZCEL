@@ -766,6 +766,10 @@ ordinary code changes meet the optimised build before a tag.
   over and over. Their memory is now limited together, and all that
   drawing costs is counted. A picture that asks for too much shows what
   was drawn by then.
+- A picture a workbook links to is not read where a symbolic link or a
+  junction on the disk leads to another computer, nor from a device, nor
+  when the workbook is only read as the source of a link; and all of a
+  workbook's linked pictures together may hold 512 MB.
 - An EMF or WMF picture, or a shape, with lines that go millions of pixels
   off the page could end zcel when it was shown. Such lines are cut to the
   page first.

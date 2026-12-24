@@ -261,7 +261,7 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
 /// the report says so.
 pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
     Format::from_path(path)?;
-    load_bytes(path, std::fs::read(path)?, password)
+    load_bytes(path, std::fs::read(path)?, password, path.parent())
 }
 
 /// The largest file a link is updated from. One opened by hand may be as
@@ -305,10 +305,19 @@ pub fn load_source(path: &Path, stop: &std::sync::atomic::AtomicBool) -> Result<
     if bytes.len() as u64 > LARGEST_SOURCE {
         return Err(too_large());
     }
-    load_bytes(path, bytes, None)
+    // Its values are all that is wanted: the pictures it links to are other
+    // files, which nobody asked for.
+    load_bytes(path, bytes, None, None)
 }
 
-fn load_bytes(path: &Path, bytes: Vec<u8>, password: Option<&Password>) -> Result<Loaded, Error> {
+/// Reads the workbook in `bytes`, from the file at `path`. `folder` is where
+/// the pictures it links to are looked for; without one none is read.
+fn load_bytes(
+    path: &Path,
+    bytes: Vec<u8>,
+    password: Option<&Password>,
+    folder: Option<&Path>,
+) -> Result<Loaded, Error> {
     let format = Format::from_path(path)?;
     if format == Format::Csv {
         return load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes));
@@ -319,7 +328,7 @@ fn load_bytes(path: &Path, bytes: Vec<u8>, password: Option<&Password>) -> Resul
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = match binary::convert(&opened.bytes)? {
                 Some(package) => {
-                    let mut loaded = read_package(package.bytes, Some(path))?;
+                    let mut loaded = read_package_in(package.bytes, Some(path), folder)?;
                     for what in package.lost {
                         loaded.report.unreadable(what);
                     }
@@ -334,7 +343,7 @@ fn load_bytes(path: &Path, bytes: Vec<u8>, password: Option<&Password>) -> Resul
             loaded.report.read_only(&extension_of(path));
             loaded
         }
-        _ => read_package(opened.bytes, Some(path))?,
+        _ => read_package_in(opened.bytes, Some(path), folder)?,
     };
     loaded.encrypted = opened.encrypted;
     if opened.changed {
@@ -996,6 +1005,16 @@ impl Arrays {
 /// and each part inflated at most once. `path` is where it was read from,
 /// which links to other workbooks and to pictures may start at.
 fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
+    read_package_in(bytes, path, path.and_then(Path::parent))
+}
+
+/// The same, with the pictures it links to looked for in `folder`, and none
+/// read without one.
+fn read_package_in(
+    bytes: Vec<u8>,
+    path: Option<&Path>,
+    folder: Option<&Path>,
+) -> Result<Loaded, Error> {
     let compound = bytes.starts_with(&encryption::COMPOUND_FILE);
     let archive = match Archive::from_bytes(bytes) {
         Ok(archive) => archive,
@@ -1287,7 +1306,7 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     }
     let (mut drawn_charts, mut drawn_controls) = (0, 0);
     let mut previewed = HashMap::new();
-    match package::drawings::read(&archive, path.and_then(Path::parent)) {
+    match package::drawings::read(&archive, folder) {
         Some(drawings) => {
             // A picture linked to a file that is not there, as Excel says
             // in its place, or one zcel cannot read.

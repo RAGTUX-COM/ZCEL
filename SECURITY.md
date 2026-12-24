@@ -7,8 +7,9 @@ So is anything that puts the password of an encrypted workbook, or what
 such a workbook holds, on disk where it can be read without the password,
 apart from the CSV, TSV and PDF files zcel warns about.
 
-A workbook can name files in other places: the sources of its links. zcel
-looks for none of them until the person asks for the links to be updated,
+A workbook can name files in other places: the sources of its links, and
+pictures it shows without holding them. zcel looks for none of the sources
+until the person asks for the links to be updated,
 or for one to be opened. On Windows, opening a path such as
 `\\name\share\book.xlsx` signs the person in to the computer it names,
 which learns who they are and can try to guess their password from what it
@@ -20,6 +21,19 @@ another workbook is opened in it. Devices, pipes and `http` addresses are
 never opened. A network drive with a letter of its own counts as this
 computer: the person connected it. Anything that gets a workbook to reach
 another computer without that question is a security problem.
+
+Pictures a workbook links to are read when it is opened, without a
+question, but only from this computer's drives (network drives with a
+letter among them) or, for a workbook opened from a server, from its own
+share there. One anywhere else on another computer or on the web is left
+alone, as is one that a symbolic link or a junction leads to there. They
+are not
+read from a workbook that is only the source of another's links, and
+saving keeps the link, not the picture.
+
+EMF and WMF pictures are played by zcel itself, not by Windows. The work
+and the memory one may take are limited, and what is drawn is cut to the
+page before it is painted.
 
 ## Reporting a problem
 

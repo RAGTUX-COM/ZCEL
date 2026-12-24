@@ -2,22 +2,46 @@
 //! files on this computer's drives are read: one on a server or on the web
 //! is not asked for, as opening a workbook must not tell anybody of it.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use zcel_core::Picture;
 
+use crate::links::{Reach, led_away, reach};
+
 /// The most a linked file may hold; a larger one is not read.
 const MOST: u64 = 64 << 20;
 
+/// The most all the linked files of a workbook may hold: it can name the
+/// same few, or large ones there are on every computer, any number of
+/// times.
+pub(crate) const ROOM: u64 = 512 << 20;
+
 /// The image in the file `target` names, a relationship's target. One that
-/// is no whole path is looked for in `folder`, the workbook's.
-pub(crate) fn picture(target: &str, folder: Option<&Path>) -> Option<Picture> {
+/// is no whole path is looked for in `folder`, the workbook's. What is read
+/// is taken off `room`.
+pub(crate) fn picture(target: &str, folder: Option<&Path>, room: &mut u64) -> Option<Picture> {
     let path = path_of(&decoded(target), folder)?;
-    let file = std::fs::metadata(&path).ok()?;
-    if !file.is_file() || file.len() > MOST {
+    // A folder or file on the way may be a link to another computer.
+    if led_away(&path).is_some() {
         return None;
     }
-    Picture::from_bytes(std::fs::read(&path).ok()?, None)
+    let most = MOST.min(*room);
+    // Before it is opened, which waits for ever on some that are no files.
+    let file = std::fs::metadata(&path).ok()?;
+    if !file.is_file() || file.len() > most {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(&path).ok()?;
+    // It may grow as it is read.
+    file.take(most + 1).read_to_end(&mut bytes).ok()?;
+    let size = bytes.len() as u64;
+    *room = room.saturating_sub(size);
+    if size > most {
+        return None;
+    }
+    Picture::from_bytes(bytes, None)
 }
 
 /// The path on this computer a target names, if it is on it.
@@ -36,7 +60,8 @@ fn path_of(target: &str, folder: Option<&Path>) -> Option<PathBuf> {
     };
     // Later colons name streams and the like, not files.
     if on_drive(named) {
-        let plain = cfg!(windows) && !named[2..].contains(':');
+        // Nor is a device a file (`C:\CON`).
+        let plain = cfg!(windows) && reach(named) == Reach::Here;
         return plain.then(|| PathBuf::from(named));
     }
     if scheme.is_some() {
@@ -47,6 +72,9 @@ fn path_of(target: &str, folder: Option<&Path>) -> Option<PathBuf> {
         return None;
     }
     let named = named.replace('\\', "/");
+    if cfg!(windows) && reach(&format!("C:/{named}")) != Reach::Here {
+        return None;
+    }
     Some(folder?.join(named))
 }
 
@@ -89,6 +117,8 @@ mod tests {
             "\\\\?\\UNC\\server\\a.png",
             "\\\\.\\pipe\\a",
             "a.png:stream",
+            "nul.png",
+            "pictures/COM1",
             "#a",
             "",
         ] {
@@ -103,5 +133,24 @@ mod tests {
             assert_eq!(whole, None);
             assert_eq!(at("file:///home/a.png"), Some(PathBuf::from("/home/a.png")));
         }
+    }
+
+    #[test]
+    fn all_a_workbook_links_to_is_limited_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut png = Vec::new();
+        let image = image::RgbaImage::new(3, 3);
+        image
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        std::fs::write(dir.path().join("a.png"), &png).unwrap();
+        let size = png.len() as u64;
+        let mut room = 2 * size + 1;
+        let mut read = |target: &str| picture(target, Some(dir.path()), &mut room).is_some();
+        assert!(read("a.png"));
+        assert!(read("./a.png"), "the same by another name");
+        assert!(!read("././a.png"));
+        assert!(!read("."), "a folder");
+        assert_eq!(room, 1);
     }
 }
