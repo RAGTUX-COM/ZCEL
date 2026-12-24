@@ -44,8 +44,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   with no format of its own is written with all its fifteen digits, where
   Excel writes the eleven characters its cell shows.
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
-  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm`
-  or `.xltm` is refused.
+  dropped, as in Excel.
 - **Named cell styles.** Home > Cell Styles gives, makes, changes,
   duplicates, deletes and merges styles as Excel does, with these
   differences. The Normal style (the book's default font) cannot be

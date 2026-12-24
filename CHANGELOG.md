@@ -71,12 +71,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
-- Templates. Save As has Excel Template (`.xltx`) and, for a workbook
-  with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
-  folder Excel keeps them in. New lists the templates there and takes
-  one from any other folder; the workbook it starts has the template's
-  content and a name of its own, and asks where to be saved. A template
-  opened from the file manager starts a new workbook too.
+- Templates. Save As has Excel Template (`.xltx`) and Excel
+  Macro-Enabled Template (`.xltm`), and suggests the folder Excel keeps
+  them in. New lists the templates there and takes one from any other
+  folder; the workbook it starts has the template's content and a name
+  of its own, and asks where to be saved. A template opened from the
+  file manager starts a new workbook too.
 - Document properties in File > Info: title, tags, categories and
   author, and with Show All Properties comments, status, subject,
   hyperlink base, company and manager, saved as Excel saves them. A save
@@ -319,6 +319,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Any workbook can be saved as an Excel Macro-Enabled Workbook or
+  Template (`.xlsm`, `.xltm`), as in Excel. One without macros was
+  refused.
 - A formula may ask for the row, column, size or formula of a reference
   that includes its own cell: `=ROW(1:3)` entered in C1:C3 gives 1, 2
   and 3, where it was called a circular reference and gave 0.

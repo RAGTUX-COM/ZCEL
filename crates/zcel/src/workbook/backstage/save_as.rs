@@ -122,16 +122,6 @@ impl SaveFormat {
     }
 }
 
-/// The types offered: all of them, the macro-enabled ones only for a
-/// workbook that came from such a file, since zcel carries macros over
-/// and makes none (`zcel_io::save_as`).
-pub(super) fn formats(has_macros: bool) -> Vec<SaveFormat> {
-    SaveFormat::ALL
-        .into_iter()
-        .filter(|f| has_macros || !f.keeps_macros())
-        .collect()
-}
-
 /// What Save on the page asks before it writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Question {
@@ -494,7 +484,7 @@ impl Workbook {
                 this.close_backstage(window, cx);
                 this.save(true, window, cx).detach();
             }));
-        let offered = formats(self.has_macros());
+        let offered = SaveFormat::ALL;
         let labels: Vec<SharedString> = offered.iter().map(|f| f.label().into()).collect();
         let selected = offered.iter().position(|f| *f == form.format);
         let folder_line = div()
