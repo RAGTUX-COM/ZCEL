@@ -97,13 +97,33 @@ impl Fonts {
             .filter_map(|c| system.advance(id, em, c).ok())
             .map(|advance| share(advance.width))
             .fold(0., f32::max);
-        FontMetrics {
-            ascent: share(system.ascent(id, em)),
-            descent: share(system.descent(id, em)),
-            digit: if digit > 0. {
-                digit
-            } else {
-                FontMetrics::CALIBRI.digit
+        let digit = if digit > 0. {
+            digit
+        } else {
+            FontMetrics::CALIBRI.digit
+        };
+        // The font's own tables, where its file is found: what GDI and
+        // so Excel size a line by. Tests measure with their own fonts.
+        let tables = if cfg!(test) {
+            None
+        } else {
+            zcel_io::FontBook::system().line_tables(shown)
+        };
+        match tables {
+            Some(t) => FontMetrics::from_tables(
+                t.units_per_em,
+                (t.win_ascent, t.win_descent),
+                (t.ascender, t.descender, t.line_gap),
+                // Kept for as long as the app runs: once per family.
+                Vec::leak(t.device),
+                digit,
+            ),
+            None => FontMetrics {
+                ascent: share(system.ascent(id, em)),
+                descent: share(system.descent(id, em)),
+                leading: 0.,
+                digit,
+                device: &[],
             },
         }
     }

@@ -12,6 +12,7 @@
 
 mod fonts;
 mod images;
+mod line_tables;
 mod subset;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -21,6 +22,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use fonts::FontBook;
+pub use line_tables::LineTables;
 use zcel_core::print::{
     HeaderContext, Item, PageLayout, PageSetup, PrintWhat, layout_page, paginate, part_context,
     print_job,
