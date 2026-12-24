@@ -560,6 +560,7 @@ pub struct RemovedSheet {
     data: SheetData,
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
+    tables: Vec<Table>,
     readers: Vec<(Addr, CellInput)>,
     /// Charts on other sheets that read it, as they were.
     charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
@@ -1042,7 +1043,7 @@ impl Book {
             }
         }
         self.dependents.forget_sheet(sheet);
-        self.tables.retain(|t| t.sheet != sheet);
+        let tables = self.tables.extract_if(.., |t| t.sheet == sheet).collect();
         self.calc.forget_sheet(sheet);
         self.lookups.invalidate_sheet(sheet);
         let mut data = self.sheets.remove(index);
@@ -1079,6 +1080,7 @@ impl Book {
             data,
             readers,
             charts,
+            tables,
         })
     }
 
@@ -1094,6 +1096,7 @@ impl Book {
             mut data,
             readers,
             charts,
+            tables,
         } = removed;
         let sheet = data.id;
         if self.sheet_index(sheet).is_some() {
@@ -1110,6 +1113,13 @@ impl Book {
         self.sheets.insert(index.min(self.sheets.len()), data);
         let mut touched = Vec::with_capacity(cells.len() + readers.len());
         for (at, cell) in cells {
+        for mut table in tables {
+            // Another may have taken the name meanwhile.
+            if self.table_named(&table.name).is_some() {
+                table.name = self.fresh_table_name();
+            }
+            self.tables.push(table);
+        }
             let addr = Addr { sheet, at };
             self.put(addr, cell);
             touched.push(addr);
@@ -1326,7 +1336,15 @@ impl Book {
     /// Checks formula text (without its `=`) against this book's sheets.
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
         let expr = formula::parse_with(src, &|name| self.sheet_by_name(name))?;
-        self.check_tables(&expr)
+        self.check_tables(&expr)?;
+        formula::check_references(&expr)
+    }
+
+    /// Whether zcel can work out `src`, which may be a formula nobody
+    /// could type: a file's.
+    pub fn reads_formula(&self, src: &str) -> bool {
+        formula::parse_with(src, &|name| self.sheet_by_name(name))
+            .is_ok_and(|expr| self.check_tables(&expr).is_ok())
     }
 
     /// Every table a formula names must exist, as Excel insists on entry.
@@ -1462,6 +1480,9 @@ impl Book {
         };
         self.write(addr, input, content);
         let mut changed = vec![addr];
+        if let Some((Content::Formula(f), _)) = &content {
+            formula::check_references(&f.expr)?;
+        }
         changed.extend(self.follow_table_headers(&[addr]));
         self.recalculate_written(&changed);
         Ok(())
@@ -1778,6 +1799,12 @@ impl Book {
 
     /// The format applied to a cell or stored for it from a file, General
     /// included, leaving out the format its input implies.
+    /// The format what is in a cell implies: `0%` for `12%`, or that of
+    /// the cells a formula reads.
+    pub fn implied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
+        self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
+    }
+
     pub fn applied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         let grid = self.grid(sheet)?;
         grid.formats

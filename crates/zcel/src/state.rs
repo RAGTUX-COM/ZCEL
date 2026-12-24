@@ -2916,7 +2916,7 @@ impl GridState {
         self.clip = None;
         if changes {
             let refusals = self.refusal_count();
-            self.apply_inputs_with(vec![(sheet, at, input)], None);
+            self.apply_entry(vec![(sheet, at, input)]);
             if self.refusal_count() != refusals {
                 return true;
             }
@@ -2929,7 +2929,8 @@ impl GridState {
             self.book.set_style(sheet, CellRange::single(at), patch);
             if changes {
                 if let Some(change) = self.undo.last_mut() {
-                    change.formats = Some(FormatStep::Layers(previous));
+                    let previous = FormatStep::Layers(previous);
+                    change.formats.get_or_insert(previous);
                 }
             } else {
                 self.revision += 1;
@@ -3033,6 +3034,59 @@ impl GridState {
     /// Applies a number format to the selection, as one undoable step.
     pub fn set_number_format(&mut self, format: NumberFormat) {
         if !self.commit() {
+    /// [`GridState::apply_inputs_with`] for what is typed or cleared: the
+    /// cells keep the number formats they show, where Excel's would, and
+    /// take those of the entries otherwise.
+    fn apply_entry(&mut self, edits: Vec<(SheetId, CellRef, CellInput)>) {
+        let had: Vec<_> = edits
+            .iter()
+            .filter_map(|(sheet, at, _)| {
+                let applied = self.book.applied_format(*sheet, *at);
+                let old = applied.or_else(|| self.book.implied_format(*sheet, *at))?;
+                Some((*sheet, *at, old.clone(), applied.is_some()))
+            })
+            .collect();
+        let refusals = self.refusal_count();
+        self.apply_inputs_with(edits, None);
+        if self.refusal_count() != refusals {
+            return;
+        }
+        // Runs down a column in one format are one range.
+        let mut formats: Vec<(CellRange, NumberFormat)> = Vec::new();
+        for (sheet, at, old, chosen) in had {
+            let typed = self.book.implied_format(sheet, at);
+            let format = match (old.outlasts(typed, chosen), chosen) {
+                (true, false) => old,
+                (false, true) => match typed {
+                    Some(typed) => typed.clone(),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            match formats.last_mut() {
+                Some((run, same))
+                    if *same == format
+                        && run.start.col == at.col
+                        && run.end.row + 1 == at.row
+                        && sheet == self.sheet =>
+                {
+                    run.end = at;
+                }
+                _ => formats.push((CellRange::single(at), format)),
+            }
+        }
+        if formats.is_empty() {
+            return;
+        }
+        let before = FormatLayers::capture(&self.book, self.sheet);
+        for (range, format) in formats {
+            self.book.set_format(self.sheet, range, format);
+        }
+        if let Some(change) = self.undo.last_mut() {
+            change.formats = Some(FormatStep::Layers(before));
+        }
+    }
+
             return;
         }
         if self.over_areas(|s| s.set_number_format(format.clone())) {
@@ -3417,11 +3471,11 @@ impl GridState {
                     .book
                     .inputs_in(sheet, range)
                     .into_iter()
-                    .map(|(at, _)| (sheet, at, String::new()))
+                    .map(|(at, _)| (sheet, at, CellInput::Typed(String::new())))
                     .collect();
                 let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
                 let refusals = self.refusal_count();
-                self.apply(edits);
+                self.apply_entry(edits);
                 // Excel's Clear Contents takes the cells' links too.
                 if self.refusal_count() == refusals {
                     self.clear_links_touching(range, links, undo_len);

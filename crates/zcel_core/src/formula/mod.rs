@@ -10,6 +10,7 @@ mod locale;
 mod locale_names;
 mod parse;
 mod r1c1;
+mod reference_arguments;
 mod relative;
 mod shared;
 mod structured;
@@ -42,6 +43,7 @@ pub use parse::{
 };
 pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
 pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
+pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;
 
 use crate::{CellError, CellRange, CellRef, SheetId};

@@ -266,9 +266,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   compared: binary searches (approximate VLOOKUP, MATCH, LOOKUP and
   XLOOKUP's binary modes) over unsorted data with empty cells among it,
   where zcel searches the filled cells and Excel may land elsewhere.
-  The database functions are checked against 638 more. Excel refuses to
-  enter one whose first argument is not a reference; zcel takes the
-  formula and gives `#VALUE!`.
+  The database functions are checked against 638 more.
 - **Odd-period bonds.** ODDFYIELD with a negative yield returns the
   exact root, where Excel's iteration can stop a little short of it or
   land on a value that is not a root (Excel's own ODDFPRICE then rejects

@@ -293,6 +293,14 @@ ordinary code changes meet the optimised build before a tag.
   reads the sheet the criteria are on, as in Excel, and no longer the
   list's.
 - A union of cells of two sheets, `SUM((Sheet1!A1,Sheet2!A1))`, is
+- Typing over a number that came with a format (`12%`, `$5`, a date)
+  keeps the format, as in Excel, also after the cell was cleared, unless
+  the new entry brings one of another kind. It used to go back to General.
+- Undoing the deletion of a sheet, or redoing one that was added, brings
+  its tables back too; only their cells came back before.
+- Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
+  and the database functions, refuse an array or a number typed there, as
+  Excel does. Files that have such a formula still open.
   `#VALUE!` as in Excel.
 - Consolidate with links: the rows and the column put in take the
   formats of those before them, and errors among the labels are listed

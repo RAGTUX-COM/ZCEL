@@ -734,7 +734,7 @@ fn formula_input(
     array: Option<arrays::ArrayFormula>,
     value: impl FnOnce() -> CellValue,
 ) -> (CellInput, bool) {
-    if book.check_formula(&src).is_ok() {
+    if book.reads_formula(&src) {
         let input = match array {
             // Entered with Ctrl+Shift+Enter: it fills its block.
             Some(a) if !a.dynamic => CellInput::Array {

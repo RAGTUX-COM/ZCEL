@@ -284,9 +284,7 @@ fn bessel_functions_agree_with_excel() {
 
 #[test]
 fn double_byte_text_functions_agree_with_excel() {
-    let reason = "Excel refuses a formula whose PHONETIC is not given a reference";
-    let known = [("PHONETIC(\"abc\")", reason), ("PHONETIC(1)", reason)];
-    let n = run(include_str!("oracle/double-byte.txt"), Close::USUAL, &known);
+    let n = run(include_str!("oracle/double-byte.txt"), Close::USUAL, &[]);
     assert!(n >= 850, "{n} cases");
 }
 
@@ -395,13 +393,7 @@ fn seasons_are_excels_where_it_answers() {
 
 #[test]
 fn database_functions_agree_with_excel() {
-    let reason = "Excel refuses a formula whose list is not a reference";
-    let known = [
-        ("DSUM({\"Key\",\"d\";\"a\",1},2,G1:G2)", reason),
-        ("DSUM(5,5,G1:G2)", reason),
-        ("DSUM(#N/A,5,G1:G2)", reason),
-    ];
-    let n = run(include_str!("oracle/database.txt"), Close::USUAL, &known);
+    let n = run(include_str!("oracle/database.txt"), Close::USUAL, &[]);
     assert!(n >= 630, "{n} cases");
 }
 
