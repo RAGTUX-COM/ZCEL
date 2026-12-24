@@ -1,28 +1,16 @@
 //! The database functions: DSUM, DAVERAGE, DCOUNT, DCOUNTA, DGET, DMAX,
 //! DMIN, DPRODUCT, DSTDEV, DSTDEVP, DVAR and DVARP, over the rows of a
-//! table (first row headings) that pass a criteria block (first row the
-//! column headings, each row below a set of conditions that must all
-//! hold; any row holding makes a record pass).
+//! table (first row headings) that pass a range of criteria, read as the
+//! Advanced Filter reads its (`list_criteria.rs`).
 
 use super::array::Array;
-use super::criteria::{Criterion, has_wildcards};
+use super::criteria::Criterion;
 use super::index::fewest;
+use super::list_criteria::{ListCriteria, list_headings};
 use super::{Arg, Eval, Result, Value};
-use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
+use crate::{CellError, CellRange, CellRef, MAX_ROWS, SheetId};
 
 impl Eval<'_> {
-    /// The headings of a range's first row, lower-cased, by column offset.
-    fn headings(&self, sheet: SheetId, range: CellRange) -> Vec<String> {
-        (range.start.col..=range.end.col)
-            .map(|col| {
-                self.cells
-                    .value(sheet, CellRef::new(range.start.row, col))
-                    .map(|v| v.to_string().trim().to_lowercase())
-                    .unwrap_or_default()
-            })
-            .collect()
-    }
-
     /// The records (0-based, below the headings) that can pass some row
     /// of tests, in order, found with lookup indexes over the table's
     /// columns: for each row, the cells its test passing fewest passes.
@@ -32,7 +20,7 @@ impl Eval<'_> {
         &self,
         sheet: SheetId,
         table: CellRange,
-        rows_of_tests: &[Vec<(u32, Criterion)>],
+        rows_of_tests: &[Vec<(u32, &Criterion)>],
     ) -> Option<Vec<u32>> {
         let mut found: Vec<u32> = Vec::new();
         for tests in rows_of_tests {
@@ -63,85 +51,70 @@ impl Eval<'_> {
     }
 
     pub(super) fn database(&self, name: &str, args: &[Arg]) -> Result<Value> {
-        let (sheet, table) = self.range_arg(&args[0])?;
-        let (criteria_sheet, criteria) = self.range_arg(&args[2])?;
-        if table.rows() < 2 || criteria.rows() < 2 {
+        // Arrays give a result for each of their values.
+        let array = |arg: &Arg| matches!(arg, Arg::Value(Value::Array(_)));
+        let spread: Vec<usize> = (0..args.len()).filter(|&i| array(&args[i])).collect();
+        if !spread.is_empty() {
+            return Ok(self.lift(name, args, &spread));
+        }
+        let (sheet, mut table) = self.range_arg(&args[0])?;
+        let criteria = self.range_arg(&args[2])?;
+        if table.rows() < 2 || criteria.1.rows() < 2 {
             return Err(CellError::Value);
         }
-        let headings = self.headings(sheet, table);
-        // The field: a heading, a 1-based column number, or none for the
-        // counting functions, which then count whole records.
-        let field: Option<u32> = match self.arg_scalar(&args[1]) {
-            Value::Blank => None,
-            Value::Number(n) => {
+        let headings = list_headings(self.cells, sheet, table);
+        // The field: a heading, a 1-based column number, or left out for
+        // the counting functions, which then count whole records.
+        let given = match &args[1] {
+            Arg::Value(Value::Blank) => None,
+            Arg::Value(Value::Error(e)) => return Err(*e),
+            Arg::Value(value) => Some(value.clone()),
+            Arg::Range(sheet, range) if range.is_single() => {
+                match Value::from(self.cells.value(*sheet, range.start)) {
+                    Value::Blank | Value::Error(_) => return Err(CellError::Value),
+                    value => Some(value),
+                }
+            }
+            Arg::Range(..) | Arg::Union(_) => return Err(CellError::Value),
+        };
+        let field: Option<u32> = match given {
+            None if matches!(name, "DCOUNT" | "DCOUNTA") => None,
+            None => return Err(CellError::Value),
+            Some(Value::Text(t)) => {
+                let heading = t.to_lowercase();
+                let at = headings.iter().position(|h| *h == heading && !h.is_empty());
+                Some(at.ok_or(CellError::Value)? as u32)
+            }
+            Some(value) => {
+                let n = value.to_number()?.trunc();
                 if n < 1. || n > f64::from(table.cols()) {
                     return Err(CellError::Value);
                 }
-                Some(n.trunc() as u32 - 1)
+                Some(n as u32 - 1)
             }
-            Value::Text(t) => Some(
-                headings
-                    .iter()
-                    .position(|h| *h == t.trim().to_lowercase())
-                    .ok_or(CellError::Value)? as u32,
-            ),
-            Value::Error(e) => return Err(e),
-            _ => return Err(CellError::Value),
         };
-        if field.is_none() && !matches!(name, "DCOUNT" | "DCOUNTA") {
-            return Err(CellError::Value);
+        // Whole columns mean their filled part.
+        if table.end.row == MAX_ROWS - 1 {
+            let mut last = table.start.row + 1;
+            let below = CellRange::new(CellRef::new(last, table.start.col), table.end);
+            self.cells
+                .for_each_cell(sheet, below, &mut |at, _| last = last.max(at.row));
+            table.end.row = last;
         }
-        // The criteria: for each row below the headings, the tests on
-        // the table's columns.
-        let criteria_headings = self.headings(criteria_sheet, criteria);
-        let mut rows_of_tests: Vec<Vec<(u32, Criterion)>> = Vec::new();
-        for row in criteria.start.row + 1..=criteria.end.row {
-            let mut tests = Vec::new();
-            for (i, heading) in criteria_headings.iter().enumerate() {
-                let at = CellRef::new(row, criteria.start.col + i as u32);
-                let Some(cell) = self.cells.value(criteria_sheet, at) else {
-                    continue;
-                };
-                let Some(col) = headings.iter().position(|h| h == heading) else {
-                    // A heading the table lacks (a computed criterion) is
-                    // not read here.
-                    continue;
-                };
-                let criterion = match cell {
-                    CellValue::Number(n) => Criterion::equal_number(*n),
-                    CellValue::Bool(b) => Criterion::equal_bool(*b),
-                    CellValue::Error(e) => return Err(*e),
-                    CellValue::Text(t) => {
-                        let bare = !t.starts_with(['<', '>', '=']) && !has_wildcards(t);
-                        // Bare text matches the start of a cell's text.
-                        if bare && !t.is_empty() {
-                            Criterion::parse(&format!("{t}*"))
-                        } else {
-                            Criterion::parse(t)
-                        }
-                    }
-                };
-                tests.push((col as u32, criterion));
-            }
-            rows_of_tests.push(tests);
+        let criteria = ListCriteria::read(self.cells, (sheet, table), &headings, criteria);
+        for (sheet, range) in criteria.reads(self.cells) {
+            self.reads.borrow_mut().push((sheet, range));
         }
         // The values of the field in the records that pass.
         let mut values: Vec<Value> = Vec::new();
         let first = table.start.row + 1;
-        let rows: Box<dyn Iterator<Item = u32>> = match self.records(sheet, table, &rows_of_tests) {
+        let tests = criteria.column_tests();
+        let rows: Box<dyn Iterator<Item = u32>> = match self.records(sheet, table, &tests) {
             Some(found) => Box::new(found.into_iter().map(|p| first + p)),
             None => Box::new(first..=table.end.row),
         };
         for row in rows {
-            let passes = rows_of_tests.iter().any(|tests| {
-                tests.iter().all(|(col, c)| {
-                    c.matches(
-                        self.cells
-                            .value(sheet, CellRef::new(row, table.start.col + col)),
-                    )
-                })
-            });
-            if !passes {
+            if !criteria.passes(self.cells, row) {
                 continue;
             }
             match field {

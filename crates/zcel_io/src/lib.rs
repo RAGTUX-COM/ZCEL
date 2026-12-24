@@ -9,7 +9,9 @@
 mod archive;
 mod arrays;
 mod cells;
+mod chart_look;
 mod charts;
+mod color_marks;
 mod compare;
 mod conditional;
 mod consolidate;
@@ -30,10 +32,12 @@ mod protection;
 pub mod raster;
 mod report;
 mod rich;
+mod scenarios;
 mod shared_formulas;
 mod styles;
 mod survey;
 mod tables;
+mod theme;
 mod validation;
 mod watches;
 
@@ -369,10 +373,13 @@ pub fn save_with(
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
+            // The book's own table styles, which the writer cannot say.
+            let package = tables::with_table_styles(&package, book)?;
             let package = package::chart_sheets::apply(package, book)?;
             let (package, shapes) = package::controls::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
-            package::pivots::apply(package, book)?
+            let package = package::pivots::apply(package, book)?;
+            theme::with_theme(package, book.theme())?
         }
     };
     replace_file(path, &bytes)
@@ -1029,6 +1036,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
+        if let Some(theme) = &theme {
+            book.set_theme(theme::read(theme));
+        }
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
         if let Some(theme) = theme.as_deref().and_then(package::shapes::theme) {
             book.set_shape_theme(theme);
@@ -1146,6 +1156,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 book.set_show_headings(sheet, !layout.headings_hidden);
                 book.set_sheet_zoom(sheet, layout.zoom);
                 book.set_consolidation(sheet, layout.consolidation.clone());
+                book.set_scenarios(sheet, layout.scenarios.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
                 for (at, code) in &layout.formats {
                     let format = parsed
@@ -1200,6 +1211,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 }
                 book.set_tab_color(sheet, layout.tab_color);
                 book.set_sheet_view(sheet, layout.view);
+                book.set_selection_areas(sheet, layout.view_areas.clone());
                 book.set_sheet_split(sheet, layout.split);
                 // CELL reads formats, styles and widths, applied just now.
                 book.calculate_now();
@@ -1467,9 +1479,9 @@ fn write_xlsx(
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
     // Cells' rich text, in the order placeholders stand for it.
     let mut riches: Vec<zcel_core::RichText> = Vec::new();
-    // Colours named by theme, by the rgb the writer puts down for them, so
-    // the package can name them by theme again.
-    let mut themes: HashMap<u32, (u8, f64)> = HashMap::new();
+    // The colours the writer is given, each as a value of its own, so the
+    // package can name by theme again those the book names so.
+    let colors = std::cell::RefCell::new(color_marks::ColorMarks::default());
     // The formats in a named style or with a gradient fill, which the
     // writer has no setting for; see `styles::Marks`. Shared by the cells'
     // formats and the rows' and columns'.
@@ -1481,7 +1493,8 @@ fn write_xlsx(
         formats
             .entry((code, style))
             .or_insert_with_key(|(code, style)| {
-                marks.borrow_mut().format(code.as_deref(), style, &base)
+                let style = colors.borrow_mut().style(style);
+                marks.borrow_mut().format(code.as_deref(), &style, &base)
             })
             .clone()
     };
@@ -1529,6 +1542,7 @@ fn write_xlsx(
             worksheet.set_active(true);
         }
         if let Some(color) = book.tab_color(sheet) {
+            let color = colors.borrow_mut().mark(color);
             worksheet.set_tab_color(rust_xlsxwriter::Color::RGB(color.to_rgb()));
         }
         if let Some(view) = book.sheet_view(sheet) {
@@ -1563,30 +1577,14 @@ fn write_xlsx(
             worksheet.set_column_hidden(col as u16)?;
         }
         for (col, style) in book.col_styles(sheet) {
-            themed_colors(&style, &mut themes);
+            let style = colors.borrow_mut().style(&style);
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_column_format(col as u16, &format)?;
         }
         for (row, style) in book.row_styles(sheet) {
-            themed_colors(&style, &mut themes);
+            let style = colors.borrow_mut().style(&style);
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_row_format(row, &format)?;
-        }
-        if let Some(color) = book
-            .tab_color(sheet)
-            .and_then(|c| c.theme().map(|t| (c, t)))
-        {
-            themes.insert(color.0.to_rgb(), color.1);
-        }
-        for rule in book.conditional_rules(sheet) {
-            for color in rule.rule.colors() {
-                if let Some(theme) = color.theme() {
-                    themes.insert(color.to_rgb(), theme);
-                }
-            }
-            let mut style = CellStyle::default();
-            rule.format.apply(&mut style);
-            themed_colors(&style, &mut themes);
         }
         // The writer stores heights in whole pixels of 0.75 points, as
         // Excel does, and marks every height it writes as custom: a
@@ -1611,7 +1609,7 @@ fn write_xlsx(
             ));
         }
         validation::write(book, sheet, worksheet)?;
-        conditional::write_conditional_formats(book, sheet, worksheet)?;
+        conditional::write_conditional_formats(book, sheet, worksheet, &mut colors.borrow_mut())?;
         let frozen = book.frozen(sheet);
         if !frozen.is_none() {
             // Frozen columns are below MAX_COLS, so they fit in a u16.
@@ -1704,10 +1702,6 @@ fn write_xlsx(
             shared_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), runs));
         }
     }
-    // The colours cell formats named by theme, once every cell is in.
-    for (_, style) in formats.keys() {
-        themed_colors(style, &mut themes);
-    }
     for name in book.names() {
         let full = match name.scope() {
             Some(sheet) => format!(
@@ -1754,7 +1748,12 @@ fn write_xlsx(
         .iter()
         .map(|&s| book.sheet_view(s))
         .collect();
-    let bytes = package::with_views(&bytes, &views)?;
+    let areas: Vec<&[zcel_core::CellRange]> = book
+        .sheet_ids()
+        .iter()
+        .map(|&s| book.selection_areas(s))
+        .collect();
+    let bytes = package::with_views(&bytes, &views, &areas)?;
     let bytes = panes::with_splits(&bytes, book)?;
     let filters: Vec<Option<&zcel_core::AutoFilter>> = book
         .sheet_ids()
@@ -1782,13 +1781,20 @@ fn write_xlsx(
         .filter_map(|(index, &s)| Some((index, consolidate::element(book.consolidation(s)?))))
         .collect();
     let bytes = package::with_sheet_element(&bytes, "dataConsolidate", &consolidated)?;
+    let scenarios: Vec<(usize, String)> = book
+        .sheet_ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &s)| Some((index, scenarios::element(book.scenarios(s)?)?)))
+        .collect();
+    let bytes = package::with_sheet_element(&bytes, "scenarios", &scenarios)?;
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = custom_views::with_custom_views(bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
     let bytes = watches::with_watches(bytes, book)?;
-    let bytes = package::with_theme_colors(&bytes, &themes)?;
+    let bytes = package::with_theme_colors(&bytes, colors.borrow().stands())?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     let bytes = patched(&bytes, |name, xml| {
@@ -2063,31 +2069,6 @@ fn error_name(e: &calamine::CellErrorType) -> CellError {
         // ours, and is otherwise #UNKNOWN!.
         E::Other(text) => CellError::parse(text).unwrap_or(CellError::Unknown),
         _ => CellError::Unknown,
-    }
-}
-
-/// Notes the colours of `style` that a file named by theme, by the rgb
-/// they resolved to.
-fn themed_colors(style: &CellStyle, into: &mut HashMap<u32, (u8, f64)>) {
-    let colors = [style.font_color, style.fill, style.fill_background]
-        .into_iter()
-        .flatten()
-        .chain(
-            [
-                style.borders.left,
-                style.borders.right,
-                style.borders.top,
-                style.borders.bottom,
-            ]
-            .into_iter()
-            .flatten()
-            .filter_map(|b| b.color),
-        )
-        .chain(style.borders.diagonal.and_then(|d| d.border.color));
-    for color in colors {
-        if let Some(theme) = color.theme() {
-            into.insert(color.to_rgb(), theme);
-        }
     }
 }
 
@@ -3114,6 +3095,59 @@ mod tests {
     }
 
     #[test]
+    fn xlsx_round_trips_a_selection_of_several_areas() {
+        use zcel_core::{CellRange, SheetView};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("areas.xlsx");
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        // What Excel wrote for B2:B3, D2:E3 and G1 selected with D3 active:
+        // `<selection activeCell="D3" activeCellId="1" sqref="B2:B3 D2:E3 G1"/>`.
+        let areas = vec![range("B2", "B3"), range("D2", "E3"), range("G1", "G1")];
+        let view = SheetView {
+            active: at("D3"),
+            selection: areas[1],
+            top_left: at("A1"),
+        };
+        book.set_sheet_view(sheet, Some(view));
+        book.set_selection_areas(sheet, areas.clone());
+        save(&book, sheet, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),
+            &mut xml,
+        )
+        .unwrap();
+        assert!(
+            xml.contains(r#"<selection activeCell="D3" sqref="B2:B3 D2:E3 G1" activeCellId="1"/>"#)
+                || xml.contains(
+                    r#"<selection activeCell="D3" activeCellId="1" sqref="B2:B3 D2:E3 G1"/>"#
+                ),
+            "{xml}"
+        );
+        let loaded = load(&path).unwrap().book;
+        let sheet = loaded.first_sheet();
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert_eq!(loaded.selection_areas(sheet), areas);
+        // Saved again from the loaded book, through the package it kept.
+        let again = dir.path().join("again.xlsx");
+        save(&loaded, sheet, &again).unwrap();
+        let loaded = load(&again).unwrap().book;
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert_eq!(loaded.selection_areas(sheet), areas);
+        // One area again: the others are gone from the file.
+        let mut book = loaded;
+        book.set_selection_areas(sheet, Vec::new());
+        save(&book, sheet, &again).unwrap();
+        let loaded = load(&again).unwrap().book;
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert!(loaded.selection_areas(sheet).is_empty());
+    }
+
+    #[test]
     fn xlsx_round_trips_tab_colours_selections_and_the_active_sheet() {
         use zcel_core::{CellRange, Color, Frozen, SheetView};
         let dir = tempfile::tempdir().unwrap();
@@ -3372,9 +3406,13 @@ mod tests {
         let mut styles = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("xl/styles.xml").unwrap(), &mut styles)
             .unwrap();
-        // The fill (and, sharing the colour, the font) are named by theme.
-        assert!(styles.contains(r#"theme="4" tint="0.5999""#), "{styles}");
-        assert!(!styles.contains(r#"rgb="FFB4C7E7""#), "{styles}");
+        // The fill is named by theme; the font, in the same colour by
+        // value, is not.
+        assert!(
+            styles.contains(r#"<fgColor theme="4" tint="0.5999"/>"#),
+            "{styles}"
+        );
+        assert!(styles.contains(r#"<color rgb="FFB4C7E7"/>"#), "{styles}");
         let mut sheet = String::new();
         std::io::Read::read_to_string(
             &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),

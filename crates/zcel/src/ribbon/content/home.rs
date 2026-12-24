@@ -156,7 +156,7 @@ pub const HOME: Tab = Tab {
                     |_| {
                         vec![
                             MenuItem::action("Underline", ra::ToggleUnderline),
-                            ra::missing_item("Double Underline"),
+                            MenuItem::action("Double Underline", ra::ToggleDoubleUnderline),
                         ]
                     },
                 )
@@ -253,25 +253,28 @@ pub const HOME: Tab = Tab {
                     "Top Align",
                     "AT",
                     fluent("align_top"),
-                    Run::Missing,
+                    act!(ra::AlignTop),
                 )
-                .missing(),
+                .with(st::align_top)
+                .says("Put the contents at the top of the cell."),
                 toggle(
                     "home.alignment.middle_align",
                     "Middle Align",
                     "AM",
                     fluent("align_center_vertical"),
-                    Run::Missing,
+                    act!(ra::AlignMiddle),
                 )
-                .missing(),
+                .with(st::align_middle)
+                .says("Put the contents midway between the top and the bottom of the cell."),
                 toggle(
                     "home.alignment.bottom_align",
                     "Bottom Align",
                     "AB",
                     fluent("align_bottom"),
-                    Run::Missing,
+                    act!(ra::AlignBottom),
                 )
-                .missing(),
+                .with(st::align_bottom)
+                .says("Put the contents at the bottom of the cell."),
                 dropdown(
                     "home.alignment.orientation",
                     "Orientation",
@@ -312,17 +315,17 @@ pub const HOME: Tab = Tab {
                     "Decrease Indent",
                     "5",
                     fluent("text_indent_decrease"),
-                    Run::Missing,
+                    act!(ra::DecreaseIndent),
                 )
-                .missing(),
+                .says("Move the contents closer to the cell's edge."),
                 button(
                     "home.alignment.increase_indent",
                     "Increase Indent",
                     "6",
                     fluent("text_indent_increase"),
-                    Run::Missing,
+                    act!(ra::IncreaseIndent),
                 )
-                .missing(),
+                .says("Move the contents farther from the cell's edge."),
                 toggle(
                     "home.alignment.wrap_text",
                     "Wrap Text",
@@ -441,10 +444,15 @@ pub const HOME: Tab = Tab {
                     "Accounting Number Format",
                     "AN",
                     fluent("money"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::FormatAccounting),
+                    |_| {
+                        vec![
+                            MenuItem::action("$ English (United States)", ra::FormatAccounting),
+                            MenuItem::action("More Accounting Formats\u{2026}", ra::FormatCells),
+                        ]
+                    },
                 )
-                .missing(),
+                .says("Show the number as an amount of money, the signs in line down the column."),
                 button(
                     "home.number.percent",
                     "Percent Style",
@@ -458,9 +466,9 @@ pub const HOME: Tab = Tab {
                     "Comma Style",
                     "K",
                     fluent("comma"),
-                    Run::Missing,
+                    act!(ra::FormatComma),
                 )
-                .missing(),
+                .says("Show the number with a thousands separator and two decimals."),
                 button(
                     "home.number.increase_decimal",
                     "Increase Decimal",
@@ -654,7 +662,7 @@ pub const HOME: Tab = Tab {
                             MenuItem::action("Left", ra::FillLeft),
                             ra::missing_item("Across Worksheets\u{2026}"),
                             MenuItem::action("Series\u{2026}", ra::FillSeries),
-                            ra::missing_item("Justify"),
+                            MenuItem::action("Justify", ra::FillJustify),
                             ra::missing_item("Flash Fill"),
                         ]
                     },
@@ -667,7 +675,7 @@ pub const HOME: Tab = Tab {
                         MenuItem::action("Clear All", wb::ClearAll),
                         MenuItem::action("Clear Formats", ra::ClearFormatting),
                         MenuItem::action("Clear Contents", wb::ClearContents),
-                        ra::missing_item("Clear Comments and Notes"),
+                        MenuItem::action("Clear Comments and Notes", ra::ClearNotes),
                         MenuItem::action("Clear Hyperlinks", ra::RemoveHyperlink),
                     ];
                     during_entry(f, items, &[])
@@ -831,7 +839,7 @@ fn format_items(f: &Facts) -> Vec<MenuItem> {
         } else {
             MenuItem::action("Protect Sheet\u{2026}", ra::ProtectSheet)
         },
-        ra::missing_item("Lock Cell"),
+        MenuItem::action("Lock Cell", ra::ToggleLocked),
         MenuItem::action("Format Cells\u{2026}", ra::FormatCells),
     ]
 }

@@ -1149,6 +1149,30 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "A value predicted on a linear trend.",
     ),
     f(
+        "FORECAST.ETS",
+        Statistical,
+        "target_date, values, timeline, [seasonality], [data_completion], [aggregation]",
+        "A value predicted by exponential smoothing with a trend and a season.",
+    ),
+    f(
+        "FORECAST.ETS.CONFINT",
+        Statistical,
+        "target_date, values, timeline, [confidence_level], [seasonality], [data_completion], [aggregation]",
+        "How far a value predicted by FORECAST.ETS may be off at a confidence.",
+    ),
+    f(
+        "FORECAST.ETS.SEASONALITY",
+        Statistical,
+        "values, timeline, [data_completion], [aggregation]",
+        "The length of the repeating pattern FORECAST.ETS finds in a series.",
+    ),
+    f(
+        "FORECAST.ETS.STAT",
+        Statistical,
+        "values, timeline, statistic_type, [seasonality], [data_completion], [aggregation]",
+        "A statistic of the smoothing FORECAST.ETS fits to a series.",
+    ),
+    f(
         "FORECAST.LINEAR",
         Statistical,
         "x, known_ys, known_xs",

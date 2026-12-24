@@ -41,6 +41,7 @@ pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
 pub(crate) mod controls;
 pub(crate) mod drawings;
+mod pivot_filters;
 mod pivot_formats;
 pub(crate) mod pivots;
 pub(crate) mod shapes;
@@ -86,6 +87,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "hyperlinks",
     "customSheetViews",
     "cellWatches",
+    "scenarios",
 ];
 
 /// Worksheet extensions the book models: x14 conditional formatting, x14
@@ -357,12 +359,12 @@ pub(crate) fn merge(
             orig_sheet_docs.insert(p.part.clone(), doc);
         }
     }
-    if let Some(styles) = &orig_styles {
-        for name in ["tableStyles", "extLst"] {
-            if let Some(child) = styles.child(name) {
-                scan(&child.xml);
-            }
-        }
+    // The table styles are the book's, written from it afterwards
+    // (`tables::with_table_styles`) with formats of their own.
+    if let Some(styles) = &orig_styles
+        && let Some(child) = styles.child("extLst")
+    {
+        scan(&child.xml);
     }
     referenced.retain(|&n| (n as usize) < orig_dxfs.len());
     referenced.sort_unstable();
@@ -1106,7 +1108,7 @@ fn merge_extensions(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> 
 }
 
 /// The generated stylesheet with the kept differential formats in front of
-/// its own, and the original's table styles, colours and extensions.
+/// its own, and the original's colours and extensions.
 fn merge_styles(
     orig: Option<&Doc>,
     gen_xml: &str,
@@ -1132,7 +1134,7 @@ fn merge_styles(
     let mut root = built.root.clone();
     if let Some(orig) = orig {
         add_namespaces(&mut root, &orig.root);
-        for name in ["tableStyles", "colors", "extLst"] {
+        for name in ["colors", "extLst"] {
             if let Some(child) = orig.child(name) {
                 replace.insert(name, vec![renumber(&child.xml)]);
             }
@@ -1781,11 +1783,12 @@ fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
 
 /// The generated package with colours the book named by theme named so
 /// again. The writer puts every colour down as rgb; here each `rgb`
-/// attribute in the stylesheet and the worksheets whose value a theme
-/// colour resolved to becomes `theme` and `tint` attributes.
+/// attribute in the stylesheet and the worksheets whose value stands
+/// for another colour (`color_marks`) becomes that colour: `theme` and
+/// `tint` attributes, or the value another colour's stood in for.
 pub(crate) fn with_theme_colors(
     generated: &[u8],
-    themes: &HashMap<u32, (u8, f64)>,
+    themes: &HashMap<u32, zcel_core::Color>,
 ) -> Result<Vec<u8>, Error> {
     if themes.is_empty() {
         return Ok(generated.to_vec());
@@ -1809,9 +1812,9 @@ pub(crate) fn with_theme_colors(
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
 }
 
-/// `xml` with each `rgb="AARRGGBB"` attribute whose colour `themes` knows
-/// replaced by the theme index and tint.
-fn name_by_theme(xml: &str, themes: &HashMap<u32, (u8, f64)>) -> String {
+/// `xml` with each `rgb="AARRGGBB"` attribute whose value `themes` knows
+/// replaced by the colour it stands for.
+fn name_by_theme(xml: &str, themes: &HashMap<u32, zcel_core::Color>) -> String {
     const NEEDLE: &str = " rgb=\"";
     let mut out = String::with_capacity(xml.len());
     let mut rest = xml;
@@ -1823,13 +1826,14 @@ fn name_by_theme(xml: &str, themes: &HashMap<u32, (u8, f64)>) -> String {
         let hex = &rest[value_start..value_start + len];
         let rgb = u32::from_str_radix(hex, 16).ok().map(|v| v & 0xff_ffff);
         out.push_str(&rest[..i]);
-        match rgb.and_then(|rgb| themes.get(&rgb)) {
-            Some((index, tint)) => {
+        match rgb.and_then(|rgb| themes.get(&rgb)).map(|c| (c, c.theme())) {
+            Some((_, Some((index, tint)))) => {
                 out.push_str(&format!(" theme=\"{index}\""));
-                if *tint != 0. {
+                if tint != 0. {
                     out.push_str(&format!(" tint=\"{tint}\""));
                 }
             }
+            Some((color, None)) => out.push_str(&format!(" rgb=\"FF{:06X}\"", color.to_rgb())),
             None => out.push_str(&rest[i..value_start + len + 1]),
         }
         rest = &rest[value_start + len + 1..];
@@ -2128,8 +2132,8 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
             // automatic font colour as an automatic foreground.
             let dxf = match (color, font) {
                 (Some(c), _) => format!(
-                    r#"<dxf><fill><patternFill patternType="solid"><fgColor rgb="FF{:06X}"/><bgColor rgb="FFFFFFFF"/></patternFill></fill></dxf>"#,
-                    c.to_rgb()
+                    r#"<dxf><fill><patternFill patternType="solid">{}<bgColor rgb="FFFFFFFF"/></patternFill></fill></dxf>"#,
+                    crate::styles::color_xml(*c).replacen("color", "fgColor", 1)
                 ),
                 (None, false) => r#"<dxf><fill><patternFill patternType="none"><fgColor indexed="64"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
                 (None, true) => r#"<dxf><fill><patternFill patternType="solid"><fgColor auto="1"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
@@ -2666,11 +2670,19 @@ pub(crate) fn with_calc_settings(
 // ---- Sheet views -------------------------------------------------------
 
 /// The generated package with each first sheet view's active cell where
-/// the book has it. The writer puts it at the selection's first cell; a
-/// selection made upwards or leftwards has it elsewhere.
-pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Result<Vec<u8>, Error> {
-    let moved = |v: &Option<SheetView>| v.is_some_and(|v| v.active != v.selection.start);
-    if !views.iter().any(moved) {
+/// the book has it, and every area of a selection of several. The writer
+/// puts the active cell at the selection's first cell and knows one
+/// area; a selection made upwards or leftwards has the cell elsewhere.
+pub(crate) fn with_views(
+    generated: &[u8],
+    views: &[Option<SheetView>],
+    areas: &[&[CellRange]],
+) -> Result<Vec<u8>, Error> {
+    let moved =
+        |v: &SheetView, areas: &[CellRange]| v.active != v.selection.start || areas.len() > 1;
+    let several = |i: usize| areas.get(i).copied().unwrap_or_default();
+    let changed = |(i, v): (usize, &Option<SheetView>)| v.is_some_and(|v| moved(&v, several(i)));
+    if !views.iter().enumerate().any(changed) {
         return Ok(generated.to_vec());
     }
     let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
@@ -2678,8 +2690,13 @@ pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Resul
     let rels =
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
-    for (sheet, view) in sheet_entries(&workbook, &rels).iter().zip(views) {
-        let Some(view) = view.filter(|v| v.active != v.selection.start) else {
+    for (i, (sheet, view)) in sheet_entries(&workbook, &rels)
+        .iter()
+        .zip(views)
+        .enumerate()
+    {
+        let areas = several(i);
+        let Some(view) = view.filter(|v| moved(v, areas)) else {
             continue;
         };
         let doc = parse_part(&mut zip, &sheet.part)?;
@@ -2694,14 +2711,25 @@ pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Resul
             continue;
         };
         let (sqref, active) = (view.selection.to_string(), view.active.to_string());
+        let corners = sqref_area(&view.selection);
         let kids: String = children(&first.xml)
             .into_iter()
             .map(|c| match split_element(&c.xml) {
                 Some((mut t, _))
                     if local(&c.name) == "selection"
-                        && t.get("sqref").as_deref() == Some(&sqref) =>
+                        && t.get("sqref").is_some_and(|s| s == sqref || s == corners) =>
                 {
                     t.set("activeCell", active.clone());
+                    // As Excel writes several areas: all of them, and
+                    // which one the active cell is in.
+                    if areas.len() > 1 {
+                        let at = areas.iter().position(|a| *a == view.selection);
+                        if let Some(at) = at.filter(|at| *at > 0) {
+                            t.set("activeCellId", at.to_string());
+                        }
+                        let all: Vec<String> = areas.iter().map(sqref_area).collect();
+                        t.set("sqref", all.join(" "));
+                    }
                     t.to_xml("")
                 }
                 _ => c.xml,
@@ -2719,6 +2747,15 @@ pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Resul
         replaced.insert(sheet.part.clone(), xml.into_bytes());
     }
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// An area as `sqref` lists it: one cell by itself, else its corners.
+fn sqref_area(area: &CellRange) -> String {
+    if area.is_single() {
+        area.start.to_string()
+    } else {
+        format!("{}:{}", area.start, area.end)
+    }
 }
 
 // ---- Hyperlinks --------------------------------------------------------

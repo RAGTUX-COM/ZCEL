@@ -264,12 +264,35 @@ fn run_font_part(
                 .and_then(|v| v.parse::<f32>().ok())
                 .map(zcel_core::FontSize::from_points);
         }
-        "rFont" => font.family = a.get("val").map(|v| zcel_core::FontFamily::named(v)),
+        "rFont" => {
+            font.family = a.get("val").map(|v| zcel_core::FontFamily::named(v));
+            name_by_scheme(font);
+        }
+        // Kept as written, and the family is the theme's font it names.
+        "scheme" => {
+            push_raw(font, e);
+            name_by_scheme(font);
+        }
         "color" => match palette.color(&a) {
             Some(c) if !a.contains_key("indexed") || a.len() == 1 => font.color = Some(c),
             _ => push_raw(font, e),
         },
         _ => push_raw(font, e),
+    }
+}
+
+/// Makes a run's family the theme font its `<scheme>` names, once both
+/// are read.
+fn name_by_scheme(font: &mut RunFont) {
+    let which = if font.file_extras.contains(r#"<scheme val="minor"/>"#) {
+        zcel_core::ThemeFont::Minor
+    } else if font.file_extras.contains(r#"<scheme val="major"/>"#) {
+        zcel_core::ThemeFont::Major
+    } else {
+        return;
+    };
+    if let Some(family) = font.family {
+        font.family = Some(zcel_core::FontFamily::themed(which, family.name()));
     }
 }
 

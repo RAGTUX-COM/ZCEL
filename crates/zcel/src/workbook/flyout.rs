@@ -474,9 +474,9 @@ impl Workbook {
             ))
             .child(self.mini_button(
                 "Accounting Number Format",
-                face("money", "$", false, false),
+                face("money", "$", false, true),
                 None,
-                None,
+                act(&super::FormatAccounting),
                 cx,
             ))
             .child(self.mini_button(
@@ -488,9 +488,9 @@ impl Workbook {
             ))
             .child(self.mini_button(
                 "Comma Style",
-                face("comma", ",", false, false),
+                face("comma", ",", false, true),
                 None,
-                None,
+                act(&super::FormatComma),
                 cx,
             ))
             .child(self.mini_button(
@@ -667,8 +667,8 @@ mod tests {
         assert_eq!(find(Role::Button, "Italic").toggled, Some(Toggled::False));
         assert!(!find(Role::Button, "Percent Style").disabled);
         assert!(!find(Role::Button, "Format Painter").disabled);
-        for missing in ["Accounting Number Format", "Comma Style"] {
-            assert!(find(Role::Button, missing).disabled, "{missing}");
+        for runs in ["Accounting Number Format", "Comma Style"] {
+            assert!(!find(Role::Button, runs).disabled, "{runs}");
         }
         for split in ["Fill Color", "Font Color", "Borders"] {
             find(Role::Button, split);

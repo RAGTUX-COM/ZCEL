@@ -35,6 +35,9 @@ pub(super) struct Held {
     more: bool,
 }
 
+/// A control under the pointer (see [`Workbook::control_under`]).
+type UnderPointer = (Control, (f64, f64), (f64, f64), usize);
+
 /// The open list of a combo box.
 struct Dropped {
     sheet: SheetId,
@@ -65,11 +68,7 @@ impl Workbook {
 
     /// A control with its size and the pointer's place in it, both in
     /// pixels at 100%, and how many items it offers.
-    fn control_under(
-        &self,
-        id: DrawingId,
-        position: Point<Pixels>,
-    ) -> Option<(Control, (f64, f64), (f64, f64), usize)> {
+    fn control_under(&self, id: DrawingId, position: Point<Pixels>) -> Option<UnderPointer> {
         let control = self.state.control(id)?;
         let sheet = self.state.sheet();
         let rect = self.drawing_in_window(self.state.book.drawing(sheet, id)?);

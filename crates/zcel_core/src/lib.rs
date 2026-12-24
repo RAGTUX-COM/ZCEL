@@ -16,6 +16,7 @@ pub mod entry;
 pub mod fill;
 pub mod format;
 pub mod formula;
+pub mod justify;
 mod lines;
 pub mod paint;
 mod panes;
@@ -27,6 +28,7 @@ pub mod series;
 pub mod shape;
 mod sheet_id;
 pub mod style;
+pub mod theme;
 pub mod validation;
 mod value;
 
@@ -45,23 +47,31 @@ pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use book::{
+    DEFAULT_PIVOT_STYLE, DEFAULT_TABLE_STYLE, TableStyleError, TableStylesSnapshot,
+    builtin_pivot_styles,
+};
+pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
-    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TotalsCell, TotalsFunction,
-    Unlist, builtin_table_styles, table_cell_look, under_table_look, valid_table_name,
+    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
+    TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
+    valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;
+pub use book::ThemeSnapshot;
 pub use book::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
     AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
 };
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
-    GroupBy, Grouping, PivotArea, PivotAreaKind, PivotAxis, PivotDim, PivotError, PivotField,
-    PivotFormat, PivotFormatKind, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotReference,
-    PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
+    GroupBy, Grouping, PIVOT_ANY, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
+    PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
+    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput,
+    PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
+    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, ShowAs,
     pivot_cell_look, under_pivot_look,
 };
 pub use book::{
@@ -84,6 +94,7 @@ pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPl
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{LabelSides, name_from_label};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
 pub use book::{Pick, Work};
 pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
@@ -107,7 +118,8 @@ pub use sheet_id::SheetId;
 pub use style::{
     Border, BorderStyle, Borders, CellStyle, Color, DefaultColWidth, DefaultFont, Diagonal,
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,
-    ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, Underline, VAlign,
+    ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, ThemeFont, Underline, VAlign,
 };
+pub use theme::{Theme, ThemeColors, ThemeFonts};
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};

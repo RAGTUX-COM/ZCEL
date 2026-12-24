@@ -52,6 +52,7 @@ pub struct SheetLayout {
     /// What Consolidate last did on the sheet, unless a source of it is
     /// in another file.
     pub consolidation: Option<zcel_core::Consolidation>,
+    pub scenarios: Option<zcel_core::Scenarios>,
     pub row_levels: Vec<(u32, u8)>,
     pub collapsed_rows: Vec<u32>,
     pub summary_above: bool,
@@ -89,6 +90,8 @@ pub struct SheetLayout {
     pub tab_color: Option<Color>,
     /// Where the first view left the sheet: its selection and scroll.
     pub view: Option<SheetView>,
+    /// Every area of the first view's selection, when it has several.
+    pub view_areas: Vec<CellRange>,
     /// Filter columns holding nothing zcel reads, which are left out.
     pub skipped_filters: usize,
     /// Colour filters by column, with the `dxfId` naming the colour and
@@ -447,12 +450,20 @@ fn sheet_layout(
                     if selected.is_none() || for_active_pane {
                         let active: Option<CellRef> =
                             attrs.get("activeCell").and_then(|c| c.parse().ok());
-                        let range = attrs
+                        // Of several areas, the one `activeCellId` counts
+                        // to holds the active cell.
+                        let areas: Vec<CellRange> = attrs
                             .get("sqref")
-                            .and_then(|s| s.split_whitespace().next())
-                            .and_then(parse_range);
+                            .map(|s| s.split_whitespace().filter_map(parse_range).collect())
+                            .unwrap_or_default();
+                        let id: usize = attrs
+                            .get("activeCellId")
+                            .and_then(|i| i.parse().ok())
+                            .unwrap_or(0);
+                        let range = areas.get(id).or(areas.first()).copied();
                         if let Some(active) = active.or(range.map(|r| r.start)) {
                             selected = Some((active, range.unwrap_or(CellRange::single(active))));
+                            layout.view_areas = if areas.len() > 1 { areas } else { Vec::new() };
                         }
                     }
                 }
@@ -464,6 +475,22 @@ fn sheet_layout(
                 }
                 "dataConsolidate" => {
                     layout.consolidation = Some(crate::consolidate::settings(&attributes(&e)));
+                }
+                "scenarios" => {
+                    layout.scenarios = Some(crate::scenarios::list(&attributes(&e)));
+                }
+                "scenario" => {
+                    if let Some(s) = &mut layout.scenarios {
+                        s.list.push(crate::scenarios::scenario(&attributes(&e)));
+                    }
+                }
+                "inputCells" => {
+                    let scenario = layout.scenarios.as_mut().and_then(|s| s.list.last_mut());
+                    if let Some(scenario) = scenario {
+                        scenario
+                            .cells
+                            .extend(crate::scenarios::cell(&attributes(&e)));
+                    }
                 }
                 "dataRef" => {
                     layout.consolidation = layout.consolidation.take().and_then(|mut c| {
@@ -773,6 +800,7 @@ pub(crate) fn custom_view(doc: &Doc) -> SheetCustomView {
     let read = sheet_layout(tag.to_xml(&inner).as_bytes(), &[], &[]);
     SheetCustomView {
         view: read.view.unwrap_or_default(),
+        areas: read.view_areas,
         frozen: read.frozen,
         frozen_from: CellRef::new(
             if read.frozen.rows > 0 { from.row } else { 0 },
@@ -839,7 +867,7 @@ pub(crate) fn table_filter(xml: &str, dxfs: &[Option<Color>]) -> Option<AutoFilt
 }
 
 /// `A1:D9` or `A1`.
-fn parse_range(text: &str) -> Option<CellRange> {
+pub(crate) fn parse_range(text: &str) -> Option<CellRange> {
     let (a, b) = text.split_once(':').unwrap_or((text, text));
     let strip = |s: &str| s.replace('$', "");
     Some(CellRange::new(

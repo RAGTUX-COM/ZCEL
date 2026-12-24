@@ -14,63 +14,79 @@
 
 use std::rc::Rc;
 
-use zcel_core::{Book, CellRef};
+use zcel_core::Book;
 
 use super::clipboard::Clip;
-use super::{Change, GridState};
+use super::panes::scrolled_with;
+use super::{Change, GridState, View};
 
 /// The undo or redo steps of a document, shared between its windows: a
 /// step is copied only when a window changes one that another still has.
+/// The oldest go when there are too many; a step's place counts them, so
+/// that a place noted before a command stands for the same step after it.
 #[derive(Debug, Clone, Default)]
-pub(super) struct History(Vec<Rc<Change>>);
+pub(super) struct History {
+    steps: Vec<Rc<Change>>,
+    /// How many of the oldest have gone.
+    gone: usize,
+}
 
 impl History {
     pub(super) fn push(&mut self, change: Change) {
-        self.0.push(Rc::new(change));
+        self.steps.push(Rc::new(change));
     }
 
     pub(super) fn pop(&mut self) -> Option<Change> {
-        self.0
+        self.steps
             .pop()
             .map(|c| Rc::try_unwrap(c).unwrap_or_else(|c| (*c).clone()))
     }
 
+    /// The place the next step takes, those gone counted.
     pub(super) fn len(&self) -> usize {
-        self.0.len()
+        self.gone + self.steps.len()
     }
 
-    #[allow(dead_code)]
+    /// How many steps there are to undo.
+    pub(super) fn kept(&self) -> usize {
+        self.steps.len()
+    }
+
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.steps.is_empty()
     }
 
     pub(super) fn last_mut(&mut self) -> Option<&mut Change> {
-        self.0.last_mut().map(Rc::make_mut)
+        self.steps.last_mut().map(Rc::make_mut)
     }
 
     /// The step at `at`, or the last when those after it were folded
-    /// into one.
+    /// into one; none when it has gone.
     pub(super) fn get_mut(&mut self, at: usize) -> Option<&mut Change> {
-        let last = self.0.len().checked_sub(1)?;
-        self.0.get_mut(at.min(last)).map(Rc::make_mut)
+        let last = self.steps.len().checked_sub(1)?;
+        let at = at.checked_sub(self.gone)?;
+        self.steps.get_mut(at.min(last)).map(Rc::make_mut)
     }
 
     pub(super) fn retain(&mut self, keep: impl Fn(&Change) -> bool) {
-        self.0.retain(|c| keep(c));
+        self.steps.retain(|c| keep(c));
     }
 
-    pub(super) fn drain(&mut self, range: std::ops::RangeTo<usize>) {
-        self.0.drain(range);
+    /// Lets the oldest steps go until `most` are left.
+    pub(super) fn trim(&mut self, most: usize) {
+        let excess = self.steps.len().saturating_sub(most);
+        self.steps.drain(..excess);
+        self.gone += excess;
     }
 
     pub(super) fn clear(&mut self) {
-        self.0.clear();
+        self.steps.clear();
     }
 
     /// The steps from `at` on, taken off.
     pub(super) fn split_off(&mut self, at: usize) -> Vec<Change> {
-        self.0
-            .split_off(at)
+        self.steps
+            .split_off(at.saturating_sub(self.gone).min(self.steps.len()))
             .into_iter()
             .map(|c| Rc::try_unwrap(c).unwrap_or_else(|c| (*c).clone()))
             .collect()
@@ -116,11 +132,16 @@ impl GridState {
     /// window's view of it, whether it shows gridlines, headings, zeros
     /// and formulas and what it has frozen included: a sheet that has gone
     /// is left for the nearest one there is, and an entry on it is
-    /// dropped.
+    /// dropped. Rows and columns inserted or deleted among the frozen ones
+    /// change how many are, and the rest scrolls along, as in Excel.
     pub fn adopt(&mut self, doc: Document) {
         let mut book = doc.book;
         book.look_as(&self.book);
-        self.book = book;
+        let before = std::mem::replace(&mut self.book, book);
+        for (sheet, view) in &mut self.views {
+            view.origin =
+                scrolled_with(view.origin, before.frozen(*sheet), self.book.frozen(*sheet));
+        }
         self.undo = doc.undo;
         self.redo = doc.redo;
         self.revision = doc.revision;
@@ -134,22 +155,26 @@ impl GridState {
             && self.book.sheet_visibility(self.sheet) == zcel_core::SheetVisibility::Visible;
         if !shown {
             self.editor = None;
+            // Hidden, it is found as it was left when it shows again.
+            if self.book.contains_sheet(self.sheet) {
+                self.views.insert(self.sheet, self.view());
+            }
             let next = self.book.first_visible_sheet();
-            self.sheet = next;
-            self.take_zoom();
-            let a1 = CellRef::new(0, 0);
-            let view = self.views.get(&next).copied();
-            self.active = view.map_or(a1, |v| v.active);
-            self.anchor = view.map_or(a1, |v| v.anchor);
-            self.extent = view.map_or(a1, |v| v.extent);
-            self.origin = view.map_or(a1, |v| v.origin);
-            self.split = view.and_then(|v| v.split);
-            self.pane = zcel_core::PaneId::BottomRight;
-            let (h, w) = self.full_view;
-            self.set_full_view(h, w);
+            let view = self.views.get(&next).cloned();
+            // Not a split of the sheet left.
+            self.split = None;
+            self.restore(view.unwrap_or_else(|| View::at_top(next)));
+        } else {
+            let sheet = self.sheet;
+            self.follow_split(before.frozen(sheet));
         }
-        self.origin = self.clamp_origin(self.origin);
         self.drawing = None;
+    }
+
+    /// Counts on from `revision`, that of the document this one was read in
+    /// place of: the other windows see that it is another.
+    pub fn count_on_from(&mut self, revision: u64) {
+        self.revision = revision + 1;
     }
 
     /// A second view of this window's document, as Window > New Window
@@ -165,16 +190,7 @@ impl GridState {
         other.zooms.clear();
         other.views.clear();
         other.split = None;
-        let a1 = CellRef::new(0, 0);
-        other.restore(super::View {
-            sheet: self.sheet,
-            active: a1,
-            anchor: a1,
-            extent: a1,
-            origin: a1,
-            split: None,
-            pane: zcel_core::PaneId::BottomRight,
-        });
+        other.restore(View::at_top(self.sheet));
         other
     }
 }
@@ -182,7 +198,7 @@ impl GridState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::Direction;
+    use zcel_core::{Axis, CellRef, Direction, Frozen};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -237,6 +253,64 @@ mod tests {
     }
 
     #[test]
+    fn frozen_panes_follow_lines_changed_in_the_other_window() {
+        let mut one = GridState::new(Book::new());
+        one.set_viewport(400., 600.);
+        one.select(at("A6"), false);
+        one.freeze_panes().unwrap();
+        let mut two = one.new_view();
+        two.set_viewport(400., 600.);
+        two.select(at("C4"), false);
+        two.freeze_panes().unwrap();
+        one.adopt(two.document());
+        two.select(at("D10"), false);
+        two.scroll_to(Axis::Rows, 20);
+        let frozen = |s: &GridState| s.book.frozen(s.sheet());
+        // Rows 2 and 3 inserted in the first, as tried in Excel 365.
+        one.select(at("A2"), false);
+        one.select(at("A3"), true);
+        one.insert_lines(Axis::Rows).unwrap();
+        two.adopt(one.document());
+        assert_eq!(frozen(&one), Frozen::new(7, 0));
+        assert_eq!(frozen(&two), Frozen::new(5, 2));
+        assert_eq!((two.origin().row, two.active()), (22, at("D10")));
+        // Undone from the second, each has its own again.
+        two.undo();
+        one.adopt(two.document());
+        assert_eq!(frozen(&one), Frozen::new(5, 0));
+        assert_eq!(frozen(&two), Frozen::new(3, 2));
+        two.redo();
+        one.adopt(two.document());
+        assert_eq!(frozen(&one), Frozen::new(7, 0));
+        assert_eq!(frozen(&two), Frozen::new(5, 2));
+        two.undo();
+        // Undoing what one window froze leaves the panes of the other.
+        two.undo();
+        one.adopt(two.document());
+        assert_eq!(frozen(&two), Frozen::NONE, "its own");
+        two.undo();
+        one.adopt(two.document());
+        assert_eq!(frozen(&one), Frozen::new(5, 0), "the first's");
+        one.redo();
+        two.adopt(one.document());
+        assert_eq!(frozen(&one), Frozen::new(5, 0));
+        assert_eq!(frozen(&two), Frozen::NONE);
+    }
+
+    #[test]
+    fn a_window_leaves_a_sheet_with_the_areas_selected_on_it() {
+        let mut one = GridState::new(Book::new());
+        one.add_sheet();
+        let mut two = one.new_view();
+        two.select(at("B2"), false);
+        two.add_area(at("D4"));
+        assert_eq!(two.areas().len(), 2);
+        one.remove_sheet().unwrap();
+        two.adopt(one.document());
+        assert_eq!(two.areas().len(), 1);
+    }
+
+    #[test]
     fn a_window_on_a_deleted_sheet_moves_to_another() {
         let mut one = GridState::new(Book::new());
         one.add_sheet();
@@ -256,6 +330,6 @@ mod tests {
         one.type_text("x");
         one.confirm(true);
         let two = one.new_view();
-        assert!(Rc::ptr_eq(&one.undo.0[0], &two.undo.0[0]));
+        assert!(Rc::ptr_eq(&one.undo.steps[0], &two.undo.steps[0]));
     }
 }

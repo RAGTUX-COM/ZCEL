@@ -271,3 +271,34 @@ fn a_split_in_a_view_is_counted_in_lines() {
     show(&mut back, "both");
     assert_eq!(back.sheet_split(back.first_sheet()), Some(split));
 }
+
+#[test]
+fn a_view_of_several_areas_is_kept() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let range =
+        |a: &str, b: &str| zcel_core::CellRange::new(a.parse().unwrap(), b.parse().unwrap());
+    let areas = vec![range("C5", "D6"), range("F8", "F8")];
+    let view = SheetView {
+        active: CellRef::new(7, 5),
+        selection: areas[1],
+        top_left: CellRef::new(3, 0),
+    };
+    book.set_sheet_view(sheet, Some(view));
+    book.set_selection_areas(sheet, areas.clone());
+    book.add_custom_view("areas", true, true, Vec::new());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("areas.xlsx");
+    save(&book, sheet, &path).unwrap();
+    // As Excel writes it.
+    let xml = part(&path, "xl/worksheets/sheet1.xml");
+    let excels = r#"<selection activeCell="F8" activeCellId="1" sqref="C5:D6 F8"/>"#;
+    assert!(element(&xml, "customSheetViews").contains(excels), "{xml}");
+    let mut back = load(&path).unwrap().book;
+    let sheet = back.first_sheet();
+    back.set_sheet_view(sheet, None);
+    back.set_selection_areas(sheet, Vec::new());
+    show(&mut back, "areas");
+    assert_eq!(back.selection_areas(sheet), areas);
+    assert_eq!(back.sheet_view(sheet), Some(view));
+}

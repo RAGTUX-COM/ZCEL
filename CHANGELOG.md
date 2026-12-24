@@ -24,7 +24,8 @@ and their files can rely on.
     `settings.txt` in the configuration directory, `formula-language`
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
-    `formula-bar` (`on` or `off`), `custom-lists` (the lists of the Custom Lists dialog) and
+    `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `custom-lists` (the lists of the Custom Lists dialog) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -87,12 +88,76 @@ ordinary code changes meet the optimised build before a tag.
   show as a ticked and an empty box, on the sheet and in print. Space
   ticks or unticks the selected ones, a click on a box that one, and
   Delete unticks them, then takes them away.
+- Table styles of your own. The Table Style gallery has New Table
+  Style, and a right-click on a style (Shift+F10 from the keyboard)
+  gives Apply, Modify, Duplicate, Delete and Set As Default. The dialog
+  names the style, gives each element of a table (whole table, stripes
+  and their size, header and total rows, first and last columns and
+  their corner cells) a font, border and fill through Format Cells,
+  shows a preview, and can make the style the default for new tables.
+  A deleted style's tables take the default style. Each is one undo
+  step, and the styles, PivotTable styles included, and the workbook's
+  default table and PivotTable style are saved as Excel saves them.
+- FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
+  FORECAST.ETS.STAT: exponential smoothing with a trend and a season, with
+  Excel's numbers. Where zcel is not sure of the season Excel would find
+  by itself they give `#N/A`; giving the season's length gets the forecast.
+- Clicking a PivotTable's value while typing a formula writes
+  GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
+  than a reference. Generate GetPivotData, under PivotTable Options in
+  the ribbon, and Options > Formulas turn it off.
+- PivotTable Field Settings: subtotals by one or several functions
+  (Custom), new items let into a field filtered by hand, and a page break
+  after each item. All three are read from and written to files, where a
+  refresh used to put the plain subtotal back. The ribbon shows the
+  PivotTable's and the active field's names, and has Group Field.
+- PivotTables sort and filter from the buttons on their headings: up or
+  down by labels or by a value field (its totals or one line's values),
+  label, date, value and Top 10 filters, and items ticked from a list with
+  a search box. A field keeps its sort and filters through a refresh, and
+  both are read from and written to files as Excel writes them; a refresh
+  used to undo Excel's. Data > Sort in a PivotTable sorts the field at the
+  cell.
+- PivotTables expand and collapse: + and - buttons beside the labels, a
+  double-click on a label, Expand Field and Collapse Field, and
+  Expand/Collapse in the cell menu. Double-clicking a value (or Show
+  Details) lists the records behind it in a table on a new sheet. +/-
+  Buttons and Field Headers show and hide the buttons and the headings.
+  Collapsed items, and these two settings, are read from and written to
+  files, where a refresh used to expand every item.
+- Themes. Page Layout has Themes, Colors and Fonts, each a list of
+  Excel's built-in ones by name: the 11 themes installed with Excel, its
+  24 colour sets and its 26 font pairs. Choosing one recolours
+  everything in the workbook that uses a theme colour (cells, cell and
+  table styles, conditional formats, sparklines, sheet tabs) and changes
+  the theme's fonts, as one undo step, and is saved in the file's theme
+  as Excel saves it. A file's own theme is read, so its colours and
+  fonts are what Colors and Fonts change.
+- New Formatting Rule, Excel's dialog for conditional formats: a list
+  of the six rule types over the description of the one chosen, where
+  a colour scale, a data bar with its Negative Value and Axis Settings,
+  an icon set, and the rules on a cell's value, text, date, blanks,
+  errors, rank, average, duplicates or a formula are made and given a
+  format. New Rule and More Rules of the Conditional Formatting menu
+  open it, and so do New Rule and Edit Rule of the Rules Manager, whose
+  Duplicate Rule now works. Its colour lists end in More Colors.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
-  chart title, a data table, gridlines, the legend, drop lines, high-low
-  lines and up/down bars are shown, hidden and drawn from it, and written
-  as Excel writes them. Switch Row/Column turns the selected chart's rows
+  chart title (above the plot or over it), data labels, a data table,
+  error bars, major and minor gridlines, the legend, drop, high-low and
+  series lines, trendlines and up/down bars are shown, hidden and drawn
+  from it, those of the secondary axes too, and written as Excel writes
+  them. Quick Layout arranges a chart in one of the layouts Excel has for
+  its kind, and the + button beside the selected chart shows and hides
+  its elements. Switch Row/Column turns the selected chart's rows
   into its series and back, and Move Chart puts it on a chart sheet of its
   own or on another worksheet.
+- Charts are drawn in the fills of their style or file: gradients,
+  patterns, shadows, glows and dark backgrounds, with the colour, size
+  and weight of its text. Margins, legends and the steps of the axes are
+  Excel's; an area chart runs from edge to edge. The labels of a pie's
+  small slices stand clear of one another, with leader lines.
+- Edit Chart's ranges are picked on any sheet, by its tab, and as whole
+  rows or columns, by their headers.
 - Radar, bubble, stock (high-low-close, with opening prices, with
   volume) and contour charts, drawn where a file has them and made from
   Insert > Charts and Insert Chart in the style Excel gives them. Edit
@@ -117,9 +182,28 @@ ordinary code changes meet the optimised build before a tag.
   Name and the status bar's sums take every area; Copy takes areas
   that close up into one block and Paste fills each area selected.
   Cut, Sort, Filter, tables, Subtotal, Remove Duplicates, Text to
-  Columns, Group, sparklines, data tables, the Format Painter and
-  links refuse several areas as Excel does ("This action won't work on
-  multiple selections."). Go To Special selects every area it finds.
+  Columns, Group, Auto Outline, Insert Sparklines, data tables, the
+  Format Painter and links refuse several areas as Excel does ("This
+  action won't work on multiple selections."). Go To Special selects
+  every area it finds, and Print Selection prints each area on pages of its own.
+- Ctrl+dragging the selection's edge copies the cells, as Alt does.
+- Several areas selected, continued. Undo and Redo select every area
+  a step was made from again. AutoSum gives each area its totals at
+  once. Insert Chart charts areas that close up into one block
+  (`A1:A5,C1:C5` draws column C over the labels in A). A copy of
+  several areas is repeated over a larger selection as a copy of one
+  block is. F8 turns Extend Selection on and off: the arrows and a
+  click then extend the selection as with Shift held. The areas
+  selected on each sheet are written to the file and read from it, as
+  Excel writes them.
+- Home's Top Align, Middle Align and Bottom Align, Decrease Indent and
+  Increase Indent, Comma Style and Accounting Number Format, Underline >
+  Double Underline, Clear > Clear Comments and Notes and Format > Lock
+  Cell run; they were shown disabled.
+- Home > Fill > Justify: the text down the first column of the
+  selection is joined and broken again into lines as wide as the
+  selection, one line to a cell, as Excel's does. It asks before lines
+  go below the selection, and refuses numbers and formulas.
 - Formulas > Create from Selection (Ctrl+Shift+F3): names from the
   labels in the top row, left column, bottom row or right column of
   the selection, the names Excel makes of the same labels. Define Name
@@ -148,8 +232,8 @@ ordinary code changes meet the optimised build before a tag.
   a box to search them. A click or Enter goes to one.
 - On Windows, View > Arrange All tiles, stacks or cascades the open
   windows, Hide and Unhide take one off the screen and bring it back, and
-  View Side by Side puts two one above the other, scrolling together
-  while Synchronous Scrolling is on; Reset Window Position gives them the
+  View Side by Side puts two one above the other, scrolling together,
+  as far apart as they were, while Synchronous Scrolling is on; Reset Window Position gives them the
   same room again. Switch Windows lists the open windows.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
@@ -158,6 +242,11 @@ ordinary code changes meet the optimised build before a tag.
   asked.
 - Data > Clear and Reapply (Ctrl+Alt+L), for filters by the heading
   buttons, tables' filters and, for Clear, advanced filters.
+- Data > What-If Analysis > Scenario Manager: named sets of values for
+  up to 32 cells, added, edited, deleted, shown, merged from another
+  sheet and compared with their results on a Scenario Summary sheet.
+  Scenarios of Excel's files are listed and saved back, and Protect
+  Sheet's Edit scenarios can be ticked.
 - Data > Consolidate: ranges of any sheets worked into one with Sum or
   ten other functions, by position or by labels, with links to the
   source data if asked.
@@ -185,6 +274,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- An item new in the source is hidden in a PivotTable field whose items
+  are ticked by hand, as in Excel, unless Field Settings lets it in; it
+  used to be shown.
+- A field put in a PivotTable made in zcel lists its items A to Z
+  (numbers up, blanks last), as Excel does, rather than in the order of
+  the data.
+- Conditional formats: the menu's "New Rule with Formula" is New Rule,
+  which opens the New Formatting Rule dialog, and a scale, a bar or an
+  icon set is edited in that dialog (Edit Rule of the Rules Manager)
+  and no longer in the bar under the ribbon, which now only makes the
+  quick highlight rules.
 - Two windows on one workbook each have their own gridlines, headings,
   zeros, Show Formulas and frozen panes. New Window opens at A1 and 100%,
   a step below the window it came from, and the titles are numbered
@@ -200,6 +300,16 @@ ordinary code changes meet the optimised build before a tag.
   borders, as Excel does; they were left unformatted.
 - Dragging cells onto cells that hold something asks "There's already
   data here. Do you want to replace it?" first, as Excel does.
+- A copy pasted onto a selection one row high or one column wide is
+  repeated along it when the other way fits (two rows copied and pasted
+  onto `E1:G1` fill `E1:G2`), as in Excel; it was pasted once.
+- The Underline button over a double underline gives a single one, as
+  in Excel; it took the underline off.
+- The line round each of several areas selected is grey, as in Excel;
+  only the active cell's is green.
+- A defined name may read as a row or column past the sheet's last
+  (`R1048577`, `C0`), and may not start with a row or column the sheet
+  has in R1C1's way (`R2X`, `C3PO`), as Excel has it.
 - Text to Columns reads a day and month without a year (`1/2`) in the
   order chosen for the column, and leaves a date with a time to General,
   as Excel does.
@@ -208,6 +318,36 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A colour or a font that only equals the theme's is no longer taken
+  for the theme's. A cell filled by value in a colour the theme also
+  has, or set by hand to the font the theme uses, keeps it when another
+  theme is chosen and is saved as the file had it; two theme colours
+  that show the same (black, and black made darker) are saved as the two
+  they are. Before, a save named all of them by the theme, and a new
+  theme moved the fonts by their names.
+- The database functions (DSUM, DCOUNT, DGET and the others) read their
+  criteria as Excel does: computed criteria are evaluated for each
+  record, `5` kept as text no longer finds `50`, an error finds the cells
+  with that error, and a blank or misspelt field gives `#VALUE!`.
+- Computed criteria on another sheet than their list, in Data > Advanced
+  and the database functions: a reference with an absolute row (`$H$1`)
+  reads the sheet the criteria are on, as in Excel, and no longer the
+  list's.
+- A union of cells of two sheets, `SUM((Sheet1!A1,Sheet2!A1))`, is
+  `#VALUE!` as in Excel.
+- Consolidate with links: the rows and the column put in take the
+  formats of those before them, and errors among the labels are listed
+  as Excel lists them.
+- GETPIVOTDATA is right at once after its PivotTable is refreshed,
+  rearranged or undone; it could show `#REF!` or an old value until the
+  next change.
+- Conditional formats and data validation that read cells cut and pasted
+  elsewhere go on reading them where they are now, on another sheet too,
+  and say `#REF!` for cells pasted over. A cut leaves names with relative
+  references as they are.
+- With a hundred steps to undo, a command made of several steps (cells
+  inserted with the names that move, a paste with its validation) is
+  still taken back by one Undo.
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
 - Precedents and dependents follow Excel where a formula reads a spill

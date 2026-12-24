@@ -3,8 +3,11 @@
 //! in front. The book holds them for the window to start from and for a
 //! save to write back; none of it is content, so none of it is undoable.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use super::Book;
-use crate::{CellRange, CellRef, Color, Frozen, SheetId};
+use crate::{CellRange, CellRef, Color, Frozen, LineEdit, SheetId};
 
 /// Where a sheet was left: its active cell, selection and the cell at the
 /// top left of the scrolling area.
@@ -40,7 +43,77 @@ struct Look {
     split: Option<crate::PaneSplit>,
 }
 
+/// Rows or columns inserted or deleted on a sheet, or that undone.
+#[derive(Debug, Clone)]
+struct LineMove {
+    sheet: SheetId,
+    edits: Vec<LineEdit>,
+    /// The place of the edit this undoes.
+    undoes: Option<usize>,
+}
+
+/// The edits of lines since the book was opened. Every window's frozen
+/// panes move with them, each window having its own: the list is the same
+/// in all copies of the book, a copy handed over having more, and what
+/// the panes were is the window's.
+#[derive(Debug, Clone, Default)]
+pub(super) struct LineMoves {
+    all: Arc<Vec<LineMove>>,
+    /// The frozen panes before each edit that changed them and after it,
+    /// by its place.
+    frozen: HashMap<usize, (Frozen, Frozen)>,
+}
+
+impl LineMoves {
+    /// What a window's frozen panes `now` are after the edit at `place`.
+    fn follow(&mut self, place: usize, now: Frozen) -> Frozen {
+        let edit = &self.all[place];
+        if let Some(undone) = edit.undoes
+            && let Some((before, after)) = self.frozen.remove(&undone)
+            && after == now
+        {
+            return before;
+        }
+        let then = edit.edits.iter().fold(now, |f, e| f.after(e));
+        if edit.undoes.is_none() && then != now {
+            self.frozen.insert(place, (now, then));
+        }
+        then
+    }
+}
+
 impl Book {
+    /// Moves the frozen panes of `sheet` with `edits` of its lines, and
+    /// returns their place for [`Book::lines_undone`].
+    pub(super) fn lines_made(&mut self, sheet: SheetId, edits: &[LineEdit]) -> usize {
+        self.move_frozen(sheet, edits, None)
+    }
+
+    /// Puts the frozen panes back as the edit at `made` found them, now
+    /// that `back` undoes it; panes frozen since move with the lines.
+    pub(super) fn lines_undone(&mut self, sheet: SheetId, back: &[LineEdit], made: usize) {
+        self.move_frozen(sheet, back, Some(made));
+    }
+
+    fn move_frozen(&mut self, sheet: SheetId, edits: &[LineEdit], undoes: Option<usize>) -> usize {
+        let place = self.line_moves.all.len();
+        Arc::make_mut(&mut self.line_moves.all).push(LineMove {
+            sheet,
+            edits: edits.to_vec(),
+            undoes,
+        });
+        self.follow_line_move(place);
+        place
+    }
+
+    fn follow_line_move(&mut self, place: usize) {
+        let sheet = self.line_moves.all[place].sheet;
+        let frozen = self.line_moves.follow(place, self.frozen(sheet));
+        if frozen != self.frozen(sheet) {
+            self.set_frozen(sheet, frozen);
+        }
+    }
+
     fn look(&self, sheet: SheetId) -> Option<Look> {
         self.grid(sheet).map(|g| Look {
             gridlines_hidden: g.gridlines_hidden,
@@ -72,12 +145,24 @@ impl Book {
 
     /// Shows each sheet as `window` does, another copy of this book:
     /// its gridlines, headings, zeros, formulas, frozen panes, zoom and
-    /// split. A sheet `window` has not got keeps its own.
+    /// split. Its panes move with the rows and columns inserted or deleted
+    /// since `window` had the book. A sheet `window` has not got keeps its
+    /// own.
     pub fn look_as(&mut self, window: &Book) {
         for sheet in self.sheet_ids() {
             if let Some(look) = window.look(sheet) {
                 self.set_look(sheet, look);
             }
+        }
+        let known = window.line_moves.all.len();
+        // A book read again from its file starts anew.
+        self.line_moves.frozen = if known <= self.line_moves.all.len() {
+            window.line_moves.frozen.clone()
+        } else {
+            HashMap::new()
+        };
+        for place in known..self.line_moves.all.len() {
+            self.follow_line_move(place);
         }
     }
 
@@ -88,6 +173,7 @@ impl Book {
         for sheet in self.sheet_ids() {
             self.set_look(sheet, Look::default());
         }
+        self.line_moves.frozen.clear();
     }
 
     /// The colour of the sheet's tab, if it has one.
@@ -109,6 +195,19 @@ impl Book {
     pub fn set_sheet_view(&mut self, sheet: SheetId, view: Option<SheetView>) {
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.view = view;
+        }
+    }
+
+    /// Every area selected where the sheet was left, in the order they
+    /// were selected, when they were several: the view's own selection
+    /// is the one of them that holds the active cell. Empty otherwise.
+    pub fn selection_areas(&self, sheet: SheetId) -> &[CellRange] {
+        self.data(sheet).map_or(&[], |s| &s.view_areas)
+    }
+
+    pub fn set_selection_areas(&mut self, sheet: SheetId, areas: Vec<CellRange>) {
+        if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
+            data.view_areas = if areas.len() > 1 { areas } else { Vec::new() };
         }
     }
 
@@ -160,6 +259,54 @@ mod tests {
         assert_eq!(handed.frozen(first), Frozen::NONE);
         assert!(!handed.show_zeros(added));
         assert!(!one.show_gridlines(first));
+    }
+
+    #[test]
+    fn each_windows_frozen_panes_move_with_the_lines_and_come_back() {
+        use crate::Axis;
+        let mut one = Book::new();
+        let s = one.first_sheet();
+        one.set_frozen(s, Frozen::new(5, 0));
+        let mut two = one.clone();
+        two.look_plain();
+        two.set_frozen(s, Frozen::new(3, 2));
+        // The book as the window `to` has it once `from` handed it over.
+        let hand = |from: &Book, to: &mut Book| {
+            let mut book = from.clone();
+            book.look_as(to);
+            *to = book;
+        };
+        let rows = |book: &Book| book.frozen(s).rows;
+        // What Excel 365 did with two windows on a book.
+        let undo = one
+            .edit_lines(s, LineEdit::insert(Axis::Rows, 1, 2))
+            .unwrap();
+        hand(&one, &mut two);
+        assert_eq!((rows(&one), two.frozen(s)), (7, Frozen::new(5, 2)));
+        // Undone in the other window, each has its own back.
+        two.undo_lines(undo);
+        hand(&two, &mut one);
+        assert_eq!((one.frozen(s), rows(&two)), (Frozen::new(5, 0), 3));
+        // Deleting past the frozen rows, which the inverse alone would
+        // not freeze again, and with one window's panes gone by it.
+        let undo = one
+            .edit_lines(s, LineEdit::delete(Axis::Rows, 1, 8))
+            .unwrap();
+        hand(&one, &mut two);
+        assert_eq!((rows(&one), rows(&two)), (1, 1));
+        two.set_frozen(s, Frozen::NONE);
+        two.undo_lines(undo);
+        hand(&two, &mut one);
+        assert_eq!((rows(&one), rows(&two)), (5, 0), "unfrozen since");
+        // A window opened later has no part in what came before it.
+        let undo = one
+            .edit_lines(s, LineEdit::delete(Axis::Rows, 0, 9))
+            .unwrap();
+        let mut late = one.clone();
+        late.look_plain();
+        late.undo_lines(undo);
+        hand(&late, &mut one);
+        assert_eq!((rows(&one), rows(&late)), (5, 0));
     }
 
     #[test]

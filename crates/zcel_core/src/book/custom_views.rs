@@ -9,7 +9,7 @@ use std::hash::{BuildHasher, Hasher};
 
 use super::{AutoFilter, Book, Grid, LineSplit, SheetView};
 use crate::print::PageSetup;
-use crate::{Axis, CellRef, Frozen, LineEdit, PaneSplit, SheetId, SheetVisibility};
+use crate::{Axis, CellRange, CellRef, Frozen, LineEdit, PaneSplit, SheetId, SheetVisibility};
 
 /// A custom view, but for the sheets' parts ([`Book::sheet_custom_view`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +41,8 @@ pub struct HiddenView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetCustomView {
     pub view: SheetView,
+    /// Every area selected, when several are ([`Book::selection_areas`]).
+    pub areas: Vec<CellRange>,
     pub frozen: Frozen,
     /// The first frozen cell Excel shows: it can freeze a sheet scrolled
     /// past its first rows, which zcel then shows with the others.
@@ -138,6 +140,7 @@ impl Book {
         let filtered = grid.filter.as_ref().is_some_and(|f| !f.columns.is_empty());
         Some(SheetCustomView {
             view: data.view.unwrap_or_default(),
+            areas: data.view_areas.clone(),
             frozen: grid.frozen,
             frozen_from: CellRef::new(0, 0),
             split: grid.split.map(|s| self.split_in_lines(sheet, &s)),
@@ -261,6 +264,7 @@ impl Book {
     /// the split.
     fn look_at(&mut self, sheet: SheetId, view: &SheetCustomView) {
         self.set_sheet_view(sheet, Some(view.view));
+        self.set_selection_areas(sheet, view.areas.clone());
         if let Some(grid) = self.grid_mut(sheet) {
             grid.frozen = view.frozen;
             grid.zoom = Some(view.zoom);

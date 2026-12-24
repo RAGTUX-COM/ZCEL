@@ -23,9 +23,11 @@ mod styles;
 mod subtotal;
 mod table_edit;
 mod table_presets;
+mod table_style_edit;
 mod table_styles;
 mod tables;
 mod text_to_columns;
+mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
@@ -72,6 +74,8 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_details;
+mod pivot_filters;
 mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
@@ -82,6 +86,7 @@ mod pivot_styles;
 mod pivots;
 mod print;
 mod runs;
+mod scenarios;
 mod sort;
 mod sparkline_styles;
 mod sparklines;
@@ -134,6 +139,11 @@ pub use notes::{
     comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use pivot_details::{PivotDetails, PivotDrill};
+pub use pivot_filters::{
+    PivotCompare, PivotLabelFilter, PivotLabelTest, PivotSort, PivotSortBy, PivotTopOf,
+    PivotValueFilter, PivotValueTest,
+};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
@@ -141,13 +151,14 @@ pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
-    Aggregate, BaseItem, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout,
-    PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, ShowAs,
+    Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
 };
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
+pub use scenarios::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
 pub use sparklines::{
@@ -160,14 +171,17 @@ pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
+pub use table_style_edit::{TableStyleError, TableStylesSnapshot};
 pub use table_styles::{
-    OFFICE_THEME, TableElement, TableFormat, TableLooks, TableStyleDef, builtin_table_styles,
-    table_cell_look, under_table_look,
+    DEFAULT_PIVOT_STYLE, DEFAULT_TABLE_STYLE, OFFICE_THEME, TableElement, TableFormat, TableLooks,
+    TableStyleDef, TableStyleKept, builtin_pivot_styles, builtin_table_styles, table_cell_look,
+    under_table_look,
 };
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
 pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
+pub use theme::ThemeSnapshot;
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
@@ -435,6 +449,8 @@ struct Grid {
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     /// What Consolidate last did here (see `consolidate.rs`).
     consolidation: Option<Box<consolidate::Consolidation>>,
+    /// The sheet's scenarios (see `scenarios.rs`).
+    scenarios: Option<Box<scenarios::Scenarios>>,
     /// The error-checking rules ignored for ranges of the sheet (see
     /// `error_check.rs`).
     ignored_errors: Vec<error_check::IgnoredError>,
@@ -526,6 +542,9 @@ struct SheetData {
     tab_color: Option<crate::Color>,
     /// Where it was left, when known (see `views.rs`).
     view: Option<SheetView>,
+    /// Every area selected where it was left, in the order selected,
+    /// when they were several (else empty).
+    view_areas: Vec<crate::CellRange>,
 }
 
 /// The number formats of a sheet's cells, kept to give them back.
@@ -610,8 +629,7 @@ pub struct LinesUndo {
     edits: Vec<LineEdit>,
     /// Cells the edit deleted or rewrote, as and where they were before.
     before: Vec<(Addr, Cell)>,
-    /// The sheet's formats, styles, column widths and frozen panes before the
-    /// edit.
+    /// The sheet's formats, styles and column widths before the edit.
     layout: Layout,
     /// Defined names before the edit moved their references.
     names: Vec<DefinedName>,
@@ -626,6 +644,9 @@ pub struct LinesUndo {
     sparklines: SparklineSnapshot,
     /// Pivot tables before the edit moved them.
     pivots: PivotSnapshot,
+    /// Its place among the edits of lines the book was told of (see
+    /// `views.rs`), by which each window has its frozen panes back.
+    made: usize,
 }
 
 impl LinesUndo {
@@ -638,8 +659,8 @@ impl LinesUndo {
     }
 }
 
-/// A sheet's formats, styles, column widths, hidden lines, filter, frozen
-/// panes and merged cells, kept to undo moving them.
+/// A sheet's formats, styles, column widths, hidden lines, filter and
+/// merged cells, kept to undo moving them.
 #[derive(Debug, Clone)]
 struct Layout {
     formats: Indexed<(CellRange, NumberFormat)>,
@@ -654,7 +675,6 @@ struct Layout {
     hidden_cols: BTreeSet<u32>,
     outline: outline::Outline,
     filter: Option<AutoFilter>,
-    frozen: Frozen,
     merges: Indexed<CellRange>,
     links: Indexed<(CellRange, Hyperlink)>,
     notes: BTreeMap<CellRef, Note>,
@@ -664,6 +684,7 @@ struct Layout {
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     ignored_errors: Vec<error_check::IgnoredError>,
+    scenarios: Option<Box<scenarios::Scenarios>>,
     custom_views: BTreeMap<String, SheetCustomView>,
     watches: Vec<CellRef>,
 }
@@ -695,6 +716,9 @@ pub struct Book {
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
     active_sheet: Option<SheetId>,
+    /// The edits of lines made and undone, and what this window's frozen
+    /// panes were before them (see `views.rs`).
+    line_moves: views::LineMoves,
     /// The custom views, the newest first (see `custom_views.rs`).
     custom_views: Vec<CustomView>,
     /// Tables, in the order they were added (see `tables.rs`).
@@ -723,6 +747,8 @@ pub struct Book {
     chart_accents: [u32; 6],
     /// The fonts, lines and fills of the file's theme that shapes take.
     shape_theme: Arc<crate::shape::ShapeTheme>,
+    /// The theme (see `theme.rs`).
+    theme: crate::theme::Theme,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -754,6 +780,7 @@ impl Book {
                 drawings_from: None,
                 tab_color: None,
                 view: None,
+                view_areas: Vec::new(),
             }],
             next_id: 1,
             date_system: DateSystem::From1900,
@@ -769,6 +796,7 @@ impl Book {
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,
             active_sheet: None,
+            line_moves: views::LineMoves::default(),
             custom_views: Vec::new(),
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
@@ -777,6 +805,7 @@ impl Book {
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
             shape_theme: Arc::default(),
+            theme: crate::theme::Theme::office_2013(),
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),
@@ -868,6 +897,7 @@ impl Book {
                 drawings_from: None,
                 tab_color: None,
                 view: None,
+                view_areas: Vec::new(),
             },
         );
         Ok(id)
@@ -2192,7 +2222,6 @@ impl Book {
             hidden_cols: grid.hidden_cols.clone(),
             outline: grid.outline.clone(),
             filter: grid.filter.clone(),
-            frozen: grid.frozen,
             merges: grid.merges.clone(),
             links: grid.links.clone(),
             notes: grid.notes.clone(),
@@ -2204,6 +2233,7 @@ impl Book {
             ignored_errors: grid.ignored_errors.clone(),
             custom_views: grid.custom_views.clone(),
             watches: grid.watches.clone(),
+            scenarios: grid.scenarios.clone(),
         };
         let names = self.names.clone();
         let validations = self.validation_snapshot();
@@ -2220,6 +2250,7 @@ impl Book {
             self.edit_lines_in_sparklines(sheet, edit);
             self.edit_lines_in_pivots(sheet, edit);
         }
+        let made = self.lines_made(sheet, &edits);
         let (before, mut touched) = self.shift_lines(sheet, &edits);
         touched.extend(self.name_table_headers(sheet, headers));
         touched.extend(self.data_tables_without_input(sheet));
@@ -2242,6 +2273,7 @@ impl Book {
             drawings,
             sparklines,
             pivots,
+            made,
         })
     }
 
@@ -2265,11 +2297,13 @@ impl Book {
             drawings,
             sparklines,
             pivots,
+            made,
         } = undo;
         self.names = names;
         self.tables = tables;
         self.restore_validations(validations);
         let back: Vec<LineEdit> = edits.iter().rev().map(|e| e.inverse()).collect();
+        self.lines_undone(sheet, &back, made);
         let (_, mut touched) = self.shift_lines(sheet, &back);
         // A data table that comes back different, its input cell there
         // again, is computed again.
@@ -2287,7 +2321,6 @@ impl Book {
             grid.hidden_cols = layout.hidden_cols;
             grid.outline = layout.outline;
             grid.filter = layout.filter;
-            grid.frozen = layout.frozen;
             grid.merges = layout.merges;
             grid.links = layout.links;
             grid.notes = layout.notes;
@@ -2299,6 +2332,7 @@ impl Book {
             grid.ignored_errors = layout.ignored_errors;
             grid.custom_views = layout.custom_views;
             grid.watches = layout.watches;
+            grid.scenarios = layout.scenarios;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2423,9 +2457,9 @@ impl Book {
                 data_tables::shift_lines(grid, edit);
                 error_check::shift_lines(grid, edit);
                 watches::shift_lines(grid, edit);
+                scenarios::shift_lines(grid, edit);
                 advanced_filter::shift_lines(grid, edit);
                 filter::shift_lines(grid, edit);
-                grid.frozen = grid.frozen.after(edit);
                 merges::shift_lines(grid, edit);
                 links::shift_lines(grid, edit);
                 notes::shift_lines(grid, edit);

@@ -602,6 +602,13 @@ impl Workbook {
         if closed == Some(Purpose::Style) {
             self.format_cell_style_done(None, window, cx);
         }
+        if closed == Some(Purpose::Conditional) {
+            if self.table_styles.is_formatting() {
+                self.table_element_format_done(None, window, cx);
+            } else {
+                self.rule_format_done(None, window, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -640,7 +647,11 @@ impl Workbook {
         if d.purpose == Purpose::Conditional {
             lines.put_in(&mut patch);
             self.close_format_cells(window, cx);
-            self.take_conditional_format(patch, window, cx);
+            if self.table_styles.is_formatting() {
+                self.table_element_format_done(Some(patch), window, cx);
+            } else {
+                self.take_conditional_format(patch, window, cx);
+            }
             return;
         }
         // The code is taken as it is: a trailing space can be part of it,
@@ -986,6 +997,7 @@ impl Workbook {
             Purpose::Selection | Purpose::Characters | Purpose::Style | Purpose::PivotValue => {
                 "Format Cells"
             }
+            Purpose::Conditional if self.table_styles.is_formatting() => "Format Cells",
             Purpose::Conditional => "Format for the Rule",
         };
         let error = d.error.clone();
@@ -1071,7 +1083,7 @@ pub(super) const STANDARD_NAMES: [&str; 10] = [
 
 /// The palette by rows of ten, each colour with its name: the base
 /// colours, five rows of their shades, then the standard colours.
-fn palette() -> Vec<(SharedString, u32)> {
+pub(super) fn palette() -> Vec<(SharedString, u32)> {
     let mut all = Vec::with_capacity(70);
     for (name, base) in BASE_NAMES.iter().zip(BASES) {
         all.push((SharedString::from(*name), base));

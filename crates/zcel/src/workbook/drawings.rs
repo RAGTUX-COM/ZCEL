@@ -19,6 +19,7 @@ use zcel_core::{
 };
 
 use super::a11y_shell::Access;
+use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
 use super::theme::colors;
 use super::{Drag, Workbook};
@@ -62,6 +63,9 @@ pub(super) struct DrawingUi {
     /// pixels at 100%), for the revision of the book they were made at.
     sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
     pub(super) shapes: super::shapes::ShapeUi,
+    /// Where the Chart Elements button's menu opens: beside it, as last
+    /// drawn.
+    pub(super) elements_at: gpui::Point<gpui::Pixels>,
 }
 
 impl DrawingUi {
@@ -374,7 +378,23 @@ impl Workbook {
             if selected == Some(id) {
                 frame = frame.children(handles(id, rect, cx));
             }
-            out.push(clipped((left, top, w, h)).child(frame));
+            // Beside the chart, or inside it where the window ends.
+            let elements = (selected == Some(id)
+                && dragged.is_none()
+                && matches!(drawing.kind, DrawingKind::Chart(_)))
+            .then(|| {
+                let beside = rect.x + rect.w + ELEMENTS_GAP;
+                let x = if beside + ELEMENTS_BUTTON <= w {
+                    beside
+                } else {
+                    rect.x + rect.w - ELEMENTS_BUTTON - ELEMENTS_GAP
+                };
+                self.chart_elements_button(cx)
+                    .absolute()
+                    .left(px(x - left))
+                    .top(px(rect.y.max(top) - top))
+            });
+            out.push(clipped((left, top, w, h)).child(frame).children(elements));
         }
         out
     }

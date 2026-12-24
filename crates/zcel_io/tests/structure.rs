@@ -816,6 +816,84 @@ fn what_consolidate_did_survives_a_load_and_save() {
     assert_eq!(book.consolidation(book.sheet_ids()[0]), Some(&other));
 }
 
+fn scenario_book() -> (Book, zcel_core::Scenarios) {
+    use zcel_core::{Scenario, Scenarios};
+    let at = |s: &str| s.parse::<zcel_core::CellRef>().unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let best = Scenario {
+        name: "Best & \"brightest\"".into(),
+        cells: vec![
+            (at("B3"), "12%".into()),
+            (at("B1"), String::new()),
+            (at("C2"), "1 < 2".into()),
+        ],
+        comment: "Two lines:\nthe other_x0041_".into(),
+        user: "Someone".into(),
+        locked: true,
+        hidden: true,
+    };
+    let worst = Scenario {
+        name: "Worst".into(),
+        cells: vec![(at("B1"), "8".into())],
+        ..Scenario::default()
+    };
+    let scenarios = Scenarios {
+        list: vec![best, worst],
+        current: Some(1),
+        shown: Some(0),
+        results: vec![
+            zcel_core::CellRange::new(at("B5"), at("B6")),
+            zcel_core::CellRange::single(at("D1")),
+        ],
+    };
+    book.set_scenarios(sheet, Some(scenarios.clone()));
+    (book, scenarios)
+}
+
+#[test]
+fn scenarios_survive_a_load_and_save() {
+    use zcel_core::{Axis, LineEdit};
+    let (book, scenarios) = scenario_book();
+    let sheet = book.first_sheet();
+    let dir = tempfile::tempdir().unwrap();
+    let made = dir.path().join("made.xlsx");
+    zcel_io::save(&book, sheet, &made).unwrap();
+    let xml = zip_part(&made, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(xml.contains(
+        r#"<scenarios current="1" show="0" sqref="B5:B6 D1"><scenario name="Best &amp; "#
+    ));
+    assert!(xml.contains(
+        r#"<scenario name="Worst" count="1"><inputCells r="B1" val="8"/></scenario></scenarios>"#
+    ));
+    let mut again = zcel_io::load(&made).unwrap().book;
+    let sheet = again.sheet_ids()[0];
+    assert_eq!(again.scenarios(sheet), Some(&scenarios));
+
+    // Saved into the file it came from, moved with a row and one fewer.
+    again
+        .edit_lines(sheet, LineEdit::insert(Axis::Rows, 0, 1))
+        .unwrap();
+    let mut fewer = again.scenarios(sheet).unwrap().clone();
+    fewer.remove(0);
+    again.set_scenarios(sheet, Some(fewer.clone()));
+    let out = save_into(&again, &made, dir.path(), "changed.xlsx");
+    let xml = zip_part(&out, "xl/worksheets/sheet1.xml").unwrap();
+    assert_eq!(xml.matches("<scenario ").count(), 1);
+    let book = zcel_io::load(&out).unwrap().book;
+    let sheet = book.sheet_ids()[0];
+    assert_eq!(book.scenarios(sheet), Some(&fewer));
+    assert_eq!(fewer.list[0].cells, [(at("B2"), "8".to_owned())]);
+
+    // The last one deleted, the file has none.
+    let mut none = book.clone();
+    fewer.remove(0);
+    none.set_scenarios(sheet, Some(fewer));
+    let gone = save_into(&none, &out, dir.path(), "none.xlsx");
+    let xml = zip_part(&gone, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(!xml.contains("scenario"));
+}
+
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
     let out = dir.join("zcel");
@@ -847,6 +925,12 @@ fn write_files_for_excel() {
         }
         save_into(&book, &source, &out, &format!("outline-{index}.xlsx"));
     }
+
+    // Scenarios, and the report of them.
+    let (mut book, scenarios) = scenario_book();
+    let sheet = book.first_sheet();
+    book.scenario_summary(sheet, &scenarios.results).unwrap();
+    zcel_io::save(&book, sheet, &out.join("scenarios.xlsx")).unwrap();
 
     // Groups made in a new book: collapsed over rows and columns with
     // nothing in them, summaries on either side, to the deepest level.

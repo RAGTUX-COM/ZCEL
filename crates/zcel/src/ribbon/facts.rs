@@ -3,12 +3,15 @@
 //! a control. Nothing here knows about a window.
 
 use gpui::SharedString;
-use zcel_core::chart::{AxisPart, Chart, ChartElement, DataTable, LegendPos, PlotKind, PlotLine};
-use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
+use zcel_core::chart::{
+    AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
+    PlotKind, PlotLine, TitlePlace, TrendChoice,
+};
+use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
-use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption, ThemeChoice};
 use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
 
 /// The facts of a frame.
@@ -27,6 +30,7 @@ pub struct Facts {
     pub italic: bool,
     pub underline: bool,
     pub align: HAlign,
+    pub v_align: VAlign,
     pub wrap: bool,
     /// The active cell is part of a merged cell.
     pub merged: bool,
@@ -49,6 +53,17 @@ pub struct Facts {
     /// The active cell is in a PivotTable's values, not on a field's
     /// label: Field Settings is then Value Field Settings, as in Excel.
     pub pivot_value: bool,
+    /// The field at the active cell has another under it, so its items
+    /// can be expanded and collapsed.
+    pub pivot_collapses: bool,
+    /// What the PivotTable and the field at the active cell are called.
+    pub pivot_name: String,
+    /// A value clicked in a formula is written as GETPIVOTDATA.
+    pub pivot_formulas: bool,
+    pub pivot_field_name: String,
+    /// The PivotTable shows its + and - buttons, and its field headers.
+    pub pivot_buttons: bool,
+    pub pivot_headers: bool,
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
     /// The active cell is in a range with filter buttons.
@@ -71,6 +86,9 @@ pub struct Facts {
     pub painter: bool,
     pub sheet_protected: bool,
     pub workbook_protected: bool,
+    /// The built-in theme, colours and fonts the workbook is in, those
+    /// it is in.
+    pub theme: Vec<ThemeChoice>,
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
@@ -110,10 +128,14 @@ pub struct ChartFacts {
     /// The menu's elements the chart's kind can have, and those it shows.
     pub takes: Vec<ChartElement>,
     pub shows: Vec<ChartElement>,
+    /// It has plots on the secondary axes.
+    pub secondary: bool,
+    /// What each of Quick Layout's layouts for its kind shows.
+    pub layouts: Vec<SharedString>,
 }
 
 impl ChartFacts {
-    fn read(chart: &Chart) -> Self {
+    pub fn read(chart: &Chart) -> Self {
         let mut facts = Self {
             sideways: chart.plots.iter().any(|p| {
                 matches!(
@@ -124,6 +146,10 @@ impl ChartFacts {
                     }
                 )
             }),
+            secondary: chart.has_secondary_axis(),
+            layouts: (1..=chart.layout_count())
+                .map(|n| chart.layout_shows(n).join(", ").into())
+                .collect(),
             ..Self::default()
         };
         for element in CHART_ELEMENTS {
@@ -139,17 +165,53 @@ impl ChartFacts {
 }
 
 /// Every element of Add Chart Element's menu.
-const CHART_ELEMENTS: [ChartElement; 21] = {
-    use ChartElement::{Axis, AxisTitle, Gridlines, Legend, Lines, Title, UpDownBars};
+const CHART_ELEMENTS: [ChartElement; 53] = {
+    use ChartElement::{
+        Axis, AxisTitle, DataLabels, ErrorBars, Gridlines, Legend, Lines, MinorGridlines, Title,
+        Trendline, UpDownBars,
+    };
+    use LabelChoice::{At, Shown};
     [
+        Axis(AxisPart::SecondaryCategory),
+        Axis(AxisPart::SecondaryValue),
+        AxisTitle(AxisPart::SecondaryCategory),
+        AxisTitle(AxisPart::SecondaryValue),
+        Gridlines(AxisPart::SecondaryCategory),
+        Gridlines(AxisPart::SecondaryValue),
+        MinorGridlines(AxisPart::Category),
+        MinorGridlines(AxisPart::Value),
+        MinorGridlines(AxisPart::SecondaryCategory),
+        MinorGridlines(AxisPart::SecondaryValue),
+        DataLabels(None),
+        DataLabels(Some(Shown)),
+        DataLabels(Some(At(LabelPos::Center))),
+        DataLabels(Some(At(LabelPos::InsideEnd))),
+        DataLabels(Some(At(LabelPos::InsideBase))),
+        DataLabels(Some(At(LabelPos::OutsideEnd))),
+        DataLabels(Some(At(LabelPos::BestFit))),
+        DataLabels(Some(At(LabelPos::Left))),
+        DataLabels(Some(At(LabelPos::Right))),
+        DataLabels(Some(At(LabelPos::Above))),
+        DataLabels(Some(At(LabelPos::Below))),
+        ErrorBars(None),
+        ErrorBars(Some(ErrorChoice::StandardError)),
+        ErrorBars(Some(ErrorChoice::Percentage)),
+        ErrorBars(Some(ErrorChoice::StandardDeviation)),
+        Trendline(None),
+        Trendline(Some(TrendChoice::Linear)),
+        Trendline(Some(TrendChoice::Exponential)),
+        Trendline(Some(TrendChoice::LinearForecast)),
+        Trendline(Some(TrendChoice::MovingAverage)),
+        Lines(PlotLine::Series),
         Axis(AxisPart::Category),
         Axis(AxisPart::Value),
         AxisTitle(AxisPart::Category),
         AxisTitle(AxisPart::Value),
         Gridlines(AxisPart::Category),
         Gridlines(AxisPart::Value),
-        Title(false),
-        Title(true),
+        Title(None),
+        Title(Some(TitlePlace::Above)),
+        Title(Some(TitlePlace::Overlay)),
         ChartElement::DataTable(None),
         ChartElement::DataTable(Some(DataTable { keys: true })),
         ChartElement::DataTable(Some(DataTable { keys: false })),
@@ -176,6 +238,17 @@ pub struct SparklineFacts {
     pub first: bool,
     pub last: bool,
     pub markers: bool,
+}
+
+/// The places in the Themes, Colors and Fonts lists of what the
+/// workbook's theme is in.
+fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
+    use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+    let themes = (0..THEMES.len()).map(ThemeChoice::Theme);
+    let colors = (0..COLOR_SETS.len()).map(ThemeChoice::Colors);
+    let fonts = (0..FONT_SETS.len()).map(ThemeChoice::Fonts);
+    let all = themes.chain(colors).chain(fonts);
+    all.filter(|c| state.theme_is(*c)).collect()
 }
 
 /// Every layout choice of the PivotTable Design tab's menus.
@@ -328,6 +401,7 @@ impl Facts {
             italic: style.italic,
             underline: style.underline != Underline::None,
             align: style.h_align,
+            v_align: style.v_align,
             wrap: style.wrap,
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
@@ -343,6 +417,19 @@ impl Facts {
                 .into_iter()
                 .filter(|d| state.pivot_design_is(*d) == Some(true))
                 .collect(),
+            pivot_collapses: state.active_pivot_field_can_collapse(),
+            pivot_name: state
+                .active_pivot()
+                .map(|i| state.book.pivot_tables()[i].name.clone())
+                .unwrap_or_default(),
+            pivot_formulas: state.pivot_formulas(),
+            pivot_field_name: state.active_pivot_field_name().unwrap_or_default(),
+            pivot_buttons: state
+                .active_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].show_buttons),
+            pivot_headers: state
+                .active_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].show_headers),
             pivot_value: state.active_pivot().is_some_and(|i| {
                 let table = &state.book.pivot_tables()[i];
                 let start = table.range.start;
@@ -364,6 +451,7 @@ impl Facts {
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
+            theme: theme_choices(state),
             field_list_open: false,
             comments_open: false,
             watch_open: false,
@@ -461,6 +549,18 @@ pub fn align_center(f: &Facts) -> ControlState {
 
 pub fn align_right(f: &Facts) -> ControlState {
     idle(f).toggled(f.align == HAlign::Right)
+}
+
+pub fn align_top(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Top)
+}
+
+pub fn align_middle(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Center)
+}
+
+pub fn align_bottom(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Bottom)
 }
 
 pub fn wrap(f: &Facts) -> ControlState {
@@ -619,6 +719,32 @@ pub fn filter_buttons(f: &Facts) -> ControlState {
 /// A command on the PivotTable of the active cell.
 pub fn pivot(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::PivotTable))
+}
+
+pub fn pivot_name(f: &Facts) -> ControlState {
+    pivot(f).value(f.pivot_name.clone())
+}
+
+pub fn pivot_field_name(f: &Facts) -> ControlState {
+    pivot(f).value(f.pivot_field_name.clone())
+}
+
+/// Show Details, on a value of a PivotTable.
+pub fn pivot_details(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot(f).enabled && f.pivot_value)
+}
+
+/// Expand Field and Collapse Field.
+pub fn pivot_expand(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot(f).enabled && f.pivot_collapses)
+}
+
+pub fn pivot_buttons(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_buttons)
+}
+
+pub fn pivot_headers(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_headers)
 }
 
 pub fn field_list(f: &Facts) -> ControlState {

@@ -300,6 +300,7 @@ mod advanced_filter;
 mod arrange;
 mod autosum;
 mod backstage;
+mod book_themes;
 mod border_lines;
 mod breaks;
 mod calc;
@@ -359,9 +360,11 @@ mod outline;
 mod outline_bar;
 mod panes;
 mod pivot_dialogs;
+mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_settings;
+mod pivot_sort;
 mod pivots;
 mod plain;
 mod preview;
@@ -373,6 +376,7 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
+mod scenarios;
 mod series_dialog;
 mod settings;
 mod shapes;
@@ -392,6 +396,7 @@ mod subtotal;
 mod system;
 #[cfg(target_os = "windows")]
 mod system_menu;
+mod table_styles;
 mod tables;
 mod tabs;
 mod task_pane;
@@ -603,6 +608,7 @@ actions!(
         Cancel,
         EditCell,
         AddToSelection,
+        ExtendSelection,
         Backspace,
         Delete,
         PageUp,
@@ -647,6 +653,9 @@ actions!(
         FormatNumber,
         FormatCurrency,
         FormatPercent,
+        FormatComma,
+        FormatAccounting,
+        ClearNotes,
         FormatScientific,
         FormatDate,
         FormatTime,
@@ -799,6 +808,7 @@ pub struct Workbook {
     conditional: conditional::ConditionalUi,
     /// The table dialogs and style gallery.
     tables: tables::TablesUi,
+    table_styles: table_styles::TableStylesUi,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
@@ -865,6 +875,12 @@ impl Focusable for Workbook {
     }
 }
 
+/// The number formats Excel's Comma Style and Accounting Number Format
+/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
+/// the dollar an English Excel has).
+const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
+const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
+
 impl Workbook {
     pub fn new(
         book: Book,
@@ -878,6 +894,7 @@ impl Workbook {
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
                 state.set_error_options(settings::error_checks());
+                state.set_pivot_formulas(settings::pivot_formulas());
                 state
             },
             user_lists: settings::custom_lists(),
@@ -952,6 +969,7 @@ impl Workbook {
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
+            table_styles: table_styles::TableStylesUi::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
@@ -1003,6 +1021,7 @@ impl Workbook {
             || (self.print_ui.is_modal()
                 && (self.print_ui.dialog.is_some() || !self.backstage_open()))
             || self.tables.is_modal()
+            || self.table_styles.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
@@ -1014,7 +1033,7 @@ impl Workbook {
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.options.dialog.is_some()
-            || self.conditional.managing()
+            || self.conditional.is_modal()
             || self.links.is_modal()
     }
 
@@ -1190,10 +1209,18 @@ impl Workbook {
         }
         let extend = event.modifiers.shift;
         let was_editing = self.state.editor().is_some();
+        // Picking the selection up by its edge drags it to a new place.
+        let on_edge = !was_editing
+            && !extend
+            && event.click_count == 1
+            && !self.state.adding_to_selection()
+            && self.on_selection_edge(event.position);
         // Ctrl+click starts another area of the selection, or on a cell
         // already selected starts taking cells out of it; a drag from
-        // there carries either on.
-        if event.modifiers.control && !extend && !was_editing && event.click_count == 1 {
+        // there carries either on. On the selection's edge Ctrl copies
+        // what is dragged, as in Excel.
+        if event.modifiers.control && !extend && !was_editing && event.click_count == 1 && !on_edge
+        {
             self.update(cx, |s| s.add_area(cell));
             self.drag = Drag::Cells;
             return;
@@ -1212,16 +1239,11 @@ impl Workbook {
         if !was_editing && !extend && self.arrow_mouse_down(event, window, cx) {
             return;
         }
-        // Picking the selection up by its edge drags it to a new place.
-        if !was_editing
-            && !extend
-            && event.click_count == 1
-            && !self.state.adding_to_selection()
-            && self.on_selection_edge(event.position)
-        {
+        if on_edge {
             // Moving empties the cells: on a protected sheet, locked ones
-            // refuse the drag before it starts. Alt copies instead.
-            if !event.modifiers.alt && !self.state.may_move_selection() {
+            // refuse the drag before it starts. Ctrl or Alt copies instead.
+            let copy = event.modifiers.control || event.modifiers.alt;
+            if !copy && !self.state.may_move_selection() {
                 self.apply(cx, |_| {});
                 return;
             }
@@ -1229,13 +1251,13 @@ impl Workbook {
             self.drag = Drag::Move {
                 grab: (cell.row - s.start.row, cell.col - s.start.col),
                 target: s,
-                copy: event.modifiers.alt,
+                copy,
             };
             cx.notify();
             return;
         }
         self.update(cx, |s| s.click(cell, extend));
-        if event.click_count >= 2 && !extend && !was_editing {
+        if event.click_count >= 2 && !extend && !was_editing && !self.double_click_pivot(cx) {
             self.edit_active(GridState::begin_edit, window, cx);
         }
         if !extend && event.click_count < 2 {
@@ -1391,12 +1413,27 @@ impl Workbook {
                 let series = !(copy || control);
                 self.refusable(cx, |s| s.try_fill_to_with(target, series));
             }
-            Drag::Move { target, copy, .. } => self.drop_selection(target.start, copy || alt, cx),
+            // Let go where it was picked up, a press with Ctrl was a
+            // Ctrl+click on a selected cell.
+            Drag::Move { grab, target, .. }
+                if control && target.start == self.state.selection().start =>
+            {
+                let cell = target.start.offset(i64::from(grab.0), i64::from(grab.1));
+                self.update(cx, |s| {
+                    s.add_area(cell);
+                    s.end_selecting();
+                });
+            }
+            Drag::Move { target, copy, .. } => {
+                self.drop_selection(target.start, copy || control || alt, cx);
+            }
             Drag::TableResize { table, target } => {
                 self.table_command(cx, |s| s.drop_table_handle(table, target));
             }
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
+            // Pressed and let go: what a drag hides beside it comes back.
+            Drag::Drawing { .. } => cx.notify(),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -1413,8 +1450,14 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.focus, cx);
         let extend = event.modifiers.shift;
+        // Edit Chart is waiting for a range: the press picks the line.
+        if self.charts.picking() {
+            self.chart_pick_line(line, extend, window, cx);
+            self.drag = Drag::Lines;
+            return;
+        }
+        window.focus(&self.focus, cx);
         // Ctrl+click adds the line to the selection as another area.
         let add = event.modifiers.control && !extend;
         self.update(cx, |s| match line {
@@ -1426,8 +1469,18 @@ impl Workbook {
         self.drag = Drag::Lines;
     }
 
-    fn header_mouse_move(&mut self, line: Line, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    fn header_mouse_move(
+        &mut self,
+        line: Line,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.drag != Drag::Lines || event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        if self.charts.picking() {
+            self.chart_pick_line(line, true, window, cx);
             return;
         }
         self.update(cx, |s| match line {
@@ -1635,6 +1688,10 @@ impl Workbook {
     /// Inserts or deletes the rows or columns the selection spans. With no
     /// axis given, columns when whole columns are selected, otherwise rows.
     fn edit_lines(&mut self, insert: bool, axis: Option<Axis>, cx: &mut Context<Self>) {
+        if axis.is_none() && self.state.refuse_mixed_lines() {
+            self.apply(cx, |_| {});
+            return;
+        }
         let axis = axis.unwrap_or(match self.state.whole_lines() {
             (true, false) => Axis::Cols,
             _ => Axis::Rows,
@@ -1834,9 +1891,9 @@ impl Workbook {
                     this.header_context_menu(line, event, window, cx)
                 }),
             )
-            .on_mouse_move(
-                cx.listener(move |this, event, _, cx| this.header_mouse_move(line, event, cx)),
-            );
+            .on_mouse_move(cx.listener(move |this, event, window, cx| {
+                this.header_mouse_move(line, event, window, cx);
+            }));
         // The handle on an edge is half in each header: the half over
         // this header's far edge, and over its near edge the half that
         // resizes the line drawn before it. Each is this header's child,
@@ -2401,7 +2458,9 @@ impl Workbook {
                     .children(spills)
                     .children(self.border_lines(row, &cols))
                     .children(self.filter_buttons(row, &cols, cx))
-                    .children(self.pivot_filter_buttons(row, &cols, cx)),
+                    .children(self.pivot_filter_buttons(row, &cols, cx))
+                    .children(self.pivot_heading_buttons(row, &cols, cx))
+                    .children(self.pivot_drill_buttons(row, &cols, cx)),
             );
         }
 
@@ -2437,15 +2496,24 @@ impl Workbook {
         // border, and so has the active cell; the cells a Ctrl+drag is
         // taking out are outlined as it goes.
         let several = self.state.several_areas();
-        let area_look = (colors::grid_selection(), panes::Outline::Area);
+        // Excel's line round an area is the gridline there with the
+        // selection's fill over it (`#AFAFAF` on a white sheet); the
+        // active cell's is the selection's green.
+        let area_look = (
+            colors::selected_over(colors::grid_line()),
+            panes::Outline::Area,
+        );
+        let active_look = (colors::grid_selection(), panes::Outline::Area);
         let areas: Vec<_> = if several && frame.is_some() {
             let active = self.state.active();
             let active = self
                 .state
                 .merge_at(active)
                 .unwrap_or(CellRange::single(active));
-            let all = self.state.areas().into_iter().chain([active]);
-            all.map(|area| (Some(area), area_look)).collect()
+            let all = self.state.areas().into_iter();
+            all.map(|area| (Some(area), area_look))
+                .chain([(Some(active), active_look)])
+                .collect()
         } else {
             Vec::new()
         };
@@ -3117,12 +3185,11 @@ impl Workbook {
     ) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
-        let selection = self.state.selection();
-        let (within, whole) = match line {
-            Line::Column(col) => (selection.contains_col(col), self.state.whole_lines().0),
-            Line::Row(row) => (selection.contains_row(row), self.state.whole_lines().1),
+        let selected = match line {
+            Line::Column(col) => self.state.line_selected(Axis::Cols, col),
+            Line::Row(row) => self.state.line_selected(Axis::Rows, row),
         };
-        if !(within && whole) {
+        if !selected {
             self.update(cx, |s| match line {
                 Line::Column(col) => s.select_columns(col, false),
                 Line::Row(row) => s.select_rows(row, false),
@@ -3416,6 +3483,11 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
+            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
+            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            ClearNotes => |s| {
+                let _ = s.clear_notes();
+            },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
             FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
@@ -3434,6 +3506,7 @@ impl Workbook {
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
+        let root = Self::on_pivot_drill_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
         Self::on_pivot_pane_actions(root, cx)
     }
@@ -3445,6 +3518,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &AddToSelection, _, cx| {
                 this.update(cx, GridState::toggle_adding);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendSelection, _, cx| {
+                this.update(cx, GridState::toggle_extending);
             }))
             .on_action(cx.listener(|this, _: &NewLine, window, cx| {
                 this.edit_active(GridState::insert_newline, window, cx);
@@ -3655,6 +3731,7 @@ impl Workbook {
         let root = Self::on_error_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
+        let root = self.theme_actions(root, cx);
         let root = self.status_actions(root, cx);
         let root = self.search_actions(root, cx);
         let root = self.shell_actions(root, cx);
@@ -3670,6 +3747,7 @@ impl Workbook {
         let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
+        let root = self.table_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.view_actions(root, cx);
@@ -3748,9 +3826,16 @@ impl Workbook {
         entering(over, "motion: pivot_dialogs", DIALOG, || {
             dialog::scope(|| self.render_pivot_dialogs(window, cx))
         });
+        // Under Format Cells, which its Format opens.
+        entering(over, "motion: rule_dialog", DIALOG, || {
+            dialog::scope(|| self.render_rule_dialog(window, cx))
+        });
         // Under Format Cells, which the Style dialog opens.
         entering(over, "motion: cell_styles", DIALOG, || {
             dialog::scope(|| self.render_cell_styles(window, cx))
+        });
+        entering(over, "motion: table_style", DIALOG, || {
+            dialog::scope(|| self.render_table_style_popup(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))
@@ -3868,6 +3953,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("escape", Cancel, ctx),
         KeyBinding::new("f2", EditCell, ctx),
         KeyBinding::new("shift-f8", AddToSelection, ctx),
+        KeyBinding::new("f8", ExtendSelection, ctx),
         KeyBinding::new("backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new("pageup", PageUp, ctx),

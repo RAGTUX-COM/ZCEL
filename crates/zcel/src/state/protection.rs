@@ -87,7 +87,8 @@ impl GridState {
         }
         let sheet = change.view.sheet;
         let p = self.book.active_protection(sheet)?;
-        if change.batch.is_some() || change.table_made.is_some() {
+        let tool = |b: &zcel_core::BatchUndo| !b.of_scenarios();
+        if change.batch.as_ref().is_some_and(tool) || change.table_made.is_some() {
             return Some(DATA_TOOL);
         }
         if let Some(step) = &change.formats {
@@ -560,6 +561,38 @@ mod tests {
         s.paste(None);
         assert_eq!(s.input(at("A5")), None);
         assert_eq!(s.input(at("B1")).as_deref(), Some("z"));
+    }
+
+    #[test]
+    fn sorting_takes_the_sheets_leave_and_unlocked_cells() {
+        // As `Range.Sort` on a protected sheet: refused without
+        // AllowSorting, and with it when any cell sorted is locked.
+        let sorted =
+            |s: &GridState| [s.input(at("B1")), s.input(at("B2"))].map(|i| i.unwrap().into_owned());
+        let mut s = protected();
+        s.select(at("B1"), false);
+        s.select(at("B2"), true);
+        let _ = s.sort_by_active(true);
+        assert_eq!(s.take_refusal().as_deref(), Some(SORT));
+        assert_eq!(sorted(&s), ["x", "y"]);
+        s.unprotect_sheet("pw").unwrap();
+        let allow = SheetProtection {
+            sort: true,
+            ..SheetProtection::default()
+        };
+        s.protect_sheet(allow, "");
+        s.select(at("B1"), false);
+        s.select(at("B2"), true);
+        let _ = s.sort_by_active(true);
+        assert_eq!(s.take_refusal(), None);
+        assert_eq!(sorted(&s), ["y", "x"], "unlocked cells are sorted");
+        // A1:B2 holds locked cells.
+        s.select(at("A1"), false);
+        s.select(at("B2"), true);
+        let _ = s.sort_by_active(true);
+        assert_eq!(s.take_refusal().as_deref(), Some(SORT));
+        assert_eq!(sorted(&s), ["y", "x"]);
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
     }
 
     #[test]

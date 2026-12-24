@@ -125,11 +125,15 @@ fn rpr_xml(font: &RunFont, themed: bool) -> String {
     if let Some(family) = font.family {
         out.push_str(&format!(r#"<rFont val="{}"/>"#, escape(family.name())));
     }
-    if themed {
-        out.push_str(&font.file_extras);
-    } else {
-        out.push_str(&without_scheme(&font.file_extras));
-    }
+    // The scheme goes with a family that is the theme's font: a run
+    // given another family here no longer follows the theme.
+    let of_theme = font.family.and_then(|f| f.theme()).filter(|_| themed);
+    out.push_str(&without_scheme(&font.file_extras));
+    out.push_str(match of_theme {
+        Some(zcel_core::ThemeFont::Major) => r#"<scheme val="major"/>"#,
+        Some(zcel_core::ThemeFont::Minor) => r#"<scheme val="minor"/>"#,
+        None => "",
+    });
     out.push_str("</rPr>");
     out
 }
@@ -145,9 +149,9 @@ fn without_scheme(extras: &str) -> String {
     format!("{}{}", &extras[..start], &extras[end..])
 }
 
-/// A `<t>` holding `text`, with Excel's `_xHHHH_` escapes for control
-/// characters and for text that looks like one, keeping its spaces.
-fn t_xml(text: &str) -> String {
+/// `text` with Excel's `_xHHHH_` escapes for control characters but those
+/// of `keep`, and for text that looks like one.
+pub(crate) fn escape_excel(text: &str, keep: &[char]) -> String {
     let mut escaped = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
@@ -158,12 +162,18 @@ fn t_xml(text: &str) -> String {
             && chars[i + 2..i + 6].iter().all(char::is_ascii_hexdigit);
         if looks_escaped {
             escaped.push_str("_x005F_");
-        } else if (c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r') {
+        } else if (c as u32) < 0x20 && !keep.contains(&c) {
             escaped.push_str(&format!("_x{:04X}_", c as u32));
         } else {
             escaped.push(c);
         }
     }
+    escaped
+}
+
+/// A `<t>` holding `text`, keeping its spaces.
+fn t_xml(text: &str) -> String {
+    let escaped = escape_excel(text, &['\t', '\n', '\r']);
     let preserve = text.starts_with(char::is_whitespace)
         || text.ends_with(char::is_whitespace)
         || text.contains(['\n', '\t']);
@@ -185,7 +195,7 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::{Color, FontFamily, FontSize, TextRun};
+    use zcel_core::{Color, FontFamily, FontSize, TextRun, ThemeFont};
 
     #[test]
     fn a_runs_underline_is_written_as_it_is_now() {
@@ -223,7 +233,7 @@ mod tests {
                         bold: true,
                         size: Some(FontSize::from_points(11.)),
                         color: Some(Color::themed(1, 0., 0)),
-                        family: Some(FontFamily::named("Calibri")),
+                        family: Some(FontFamily::themed(ThemeFont::Minor, "Calibri")),
                         file_extras: r#"<family val="2"/><scheme val="minor"/>"#.into(),
                         ..RunFont::default()
                     }),
@@ -261,7 +271,7 @@ mod tests {
             runs: vec![TextRun {
                 text: "x".into(),
                 font: Some(RunFont {
-                    family: Some(FontFamily::named("Aptos Narrow")),
+                    family: Some(FontFamily::themed(ThemeFont::Minor, "Aptos Narrow")),
                     file_extras: r#"<family val="2"/><scheme val="minor"/>"#.into(),
                     ..RunFont::default()
                 }),
@@ -269,6 +279,10 @@ mod tests {
             phonetic: String::new(),
         };
         assert!(si_xml(&rich, true).contains(r#"<scheme val="minor"/>"#));
+        // Given a family of its own, the run no longer names the theme.
+        let mut own = rich.clone();
+        own.runs[0].font.as_mut().unwrap().family = Some(FontFamily::named("Arial"));
+        assert!(!si_xml(&own, true).contains("scheme"));
         assert_eq!(
             si_xml(&rich, false),
             r#"<si><r><rPr><rFont val="Aptos Narrow"/><family val="2"/></rPr><t>x</t></r></si>"#

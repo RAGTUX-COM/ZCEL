@@ -97,14 +97,14 @@ pub fn export_job(
     context: &HeaderContext,
     path: &Path,
 ) -> Result<usize, Error> {
-    let pages = layout_job(book, sheet, what, context);
-    if pages.is_empty() {
-        return Ok(0);
-    }
     let title = match what {
         PrintWhat::Workbook if !context.file.is_empty() => context.file.clone(),
         _ => book.sheet_name(sheet).to_owned(),
     };
+    let pages = layout_job(book, sheet, what, context);
+    if pages.is_empty() {
+        return Ok(0);
+    }
     let bytes = write_pdf(&pages, FontBook::system(), &title);
     crate::replace_file(path, &bytes)?;
     Ok(pages.len())
