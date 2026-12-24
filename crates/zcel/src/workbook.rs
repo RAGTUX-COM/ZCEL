@@ -57,6 +57,9 @@ enum Drag {
         track: (f32, f32),
         grab: f32,
     },
+    /// Dragging over a slicer's items, or by its scroll bar.
+    Slicer(slicers::SlicerRun),
+    SlicerScroll(slicers::SlicerScroll),
     /// Dragging over the text of an entry or a field to select it.
     Text(text_input::Surface),
     /// Dragging a sheet tab; `target` is the tab position it would land
@@ -75,6 +78,27 @@ enum Drag {
         from: crate::state::Rect,
         now: crate::state::Rect,
     },
+    /// Drawing a new shape, from one place of the sheet to another;
+    /// `even` (Shift held) makes it as wide as it is high.
+    NewShape {
+        shape: zcel_core::shape::gallery::GalleryShape,
+        from: (f32, f32),
+        to: (f32, f32),
+        even: bool,
+    },
+    /// Turning a shape by the handle over it, which was taken hold of
+    /// `from` degrees round its middle.
+    Turn {
+        id: zcel_core::DrawingId,
+        from: f64,
+    },
+    /// Changing a shape's form by the `index`th of its yellow handles.
+    Grip {
+        id: zcel_core::DrawingId,
+        index: usize,
+    },
+    /// Selecting in the text of a shape.
+    ShapeText,
     /// Holding a form control down.
     Control(form_controls::Held),
     /// Dragging the box of a note that is shown, or one of its handles,
@@ -343,6 +367,7 @@ mod compatibility;
 mod conditional;
 mod consolidate;
 mod controls;
+mod copy_drawings;
 mod create_names;
 mod custom_lists;
 mod custom_views;
@@ -415,8 +440,11 @@ mod ribbon_view;
 mod rich;
 mod rulers;
 mod scenarios;
+mod selection_pane;
 mod series_dialog;
 mod settings;
+mod shape_text;
+mod shape_tools;
 mod shapes;
 mod sheet_group;
 mod sheet_look;
@@ -424,6 +452,8 @@ mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
 mod sizes;
+mod slicer_dialogs;
+mod slicers;
 mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
@@ -870,6 +900,7 @@ pub struct Workbook {
     tables: tables::TablesUi,
     table_styles: table_styles::TableStylesUi,
     themes: book_themes::ThemesUi,
+    shape_tools: shape_tools::ShapeTools,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
@@ -885,6 +916,9 @@ pub struct Workbook {
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
     data_ui: data_tools::DataUi,
+    /// Where the slicer last drawn is in the window.
+    #[cfg(test)]
+    slicer_corner: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     go_to_ui: go_to::GoToUi,
     /// The cell active before the last press on the cells, which a
     /// double-click on a trace arrow follows the arrow from.
@@ -1044,6 +1078,7 @@ impl Workbook {
             tables: tables::TablesUi::new(cx),
             table_styles: table_styles::TableStylesUi::new(cx),
             themes: book_themes::ThemesUi::new(cx),
+            shape_tools: shape_tools::ShapeTools::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
@@ -1054,6 +1089,8 @@ impl Workbook {
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
             data_ui: data_tools::DataUi::new(cx),
+            #[cfg(test)]
+            slicer_corner: std::rc::Rc::default(),
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
             forms: forms::FormsUi::new(cx),
@@ -1101,6 +1138,7 @@ impl Workbook {
             || self.tables.is_modal()
             || self.table_styles.is_modal()
             || self.themes.is_modal()
+            || self.shape_tools.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
@@ -1273,6 +1311,10 @@ impl Workbook {
         if self.data_takes_cells() {
             self.point_data_dialog(cell, event.modifiers.shift, window, cx);
             self.drag = Drag::Cells;
+            return;
+        }
+        if self.begin_shape(event, cx) {
+            window.focus(&self.focus, cx);
             return;
         }
         // A shape lets a press through where it draws nothing.
@@ -1522,12 +1564,37 @@ impl Workbook {
             Drag::PageBreak { grip, to } => self.drop_break(grip, to, cx),
             Drag::Margin { grip, to } => self.drop_margin(grip, to, cx),
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
+            // Ctrl held at the end of a move leaves the drawing where it
+            // was and drops a copy, as in Excel.
+            Drag::Drawing {
+                id,
+                handle: None,
+                from,
+                now,
+                ..
+            } if now != from && control && self.state.copies_drawing() => {
+                self.drop_drawing_copy(id, now, cx);
+            }
+            Drag::Drawing {
+                handle: None,
+                from,
+                now,
+                ..
+            } if now != from && self.state.selected_drawings().len() > 1 => {
+                self.update(cx, |s| {
+                    s.move_drawings(now.x - from.x, now.y - from.y);
+                });
+            }
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
+            drag @ (Drag::NewShape { .. } | Drag::Turn { .. } | Drag::Grip { .. }) => {
+                self.drop_shape(drag, cx);
+            }
             Drag::Note {
                 cell, from, now, ..
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
+            Drag::Slicer(run) => self.drop_slicer_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
-            Drag::Drawing { .. } => cx.notify(),
+            Drag::Drawing { .. } => self.released_drawing(cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -1644,11 +1711,15 @@ impl Workbook {
                     | Drag::Move { .. }
                     | Drag::TableResize { .. }
                     | Drag::PageBreak { .. }
+                    | Drag::NewShape { .. }
+                    | Drag::Turn { .. }
+                    | Drag::Grip { .. }
                     | Drag::Margin { .. }
             ) {
                 cx.notify();
             }
             self.drag = Drag::None;
+            self.shape_tools.let_go();
             let on_edge =
                 self.on_selection_edge(event.position) || self.drawing_at(event.position).is_some();
             if on_edge != self.on_move_edge {
@@ -1673,7 +1744,9 @@ impl Workbook {
         if self.drag_control(event.position, cx) {
             return;
         }
-        if self.drag_drawing(event.position, event.modifiers.shift, cx)
+        if self.drag_shape(event.position, event.modifiers.shift, cx)
+            || self.drag_drawing(event.position, event.modifiers.shift, cx)
+            || self.drag_slicer(event.position, cx)
             || self.drag_note(event.position, cx)
         {
             return;
@@ -2823,6 +2896,7 @@ impl Workbook {
                     .children(checkbox_layer)
                     .children(sparkline_layer)
                     .children(drawing_layer)
+                    .children(self.new_shape_layer())
                     .children(break_lines)
                     .children(preview_layer)
                     .children(page_overlay)
@@ -3518,6 +3592,7 @@ impl Render for Workbook {
         // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
         let root = self.root_el(window, cx);
         let root = Self::group_refusals(root, cx);
+        let root = Self::shape_keys(root, cx);
         let root = Self::grid_handlers(root, cx);
         let root = Self::early_handlers(root, cx);
         let root = Self::command_handlers(root, cx);
@@ -3648,9 +3723,10 @@ impl Workbook {
             .when(self.state.format_painter().is_some(), |d| {
                 d.cursor(CursorStyle::Crosshair)
             })
-            .when(matches!(self.drag, Drag::Fill { .. }), |d| {
-                d.cursor(CursorStyle::Crosshair)
-            })
+            .when(
+                matches!(self.drag, Drag::Fill { .. }) || self.shape_tools.draws.is_some(),
+                |d| d.cursor(CursorStyle::Crosshair),
+            )
             .when(matches!(self.drag, Drag::TableResize { .. }), |d| {
                 d.cursor(CursorStyle::ResizeUpLeftDownRight)
             })
@@ -3743,6 +3819,7 @@ impl Workbook {
 
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
+        let root = Self::shape_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
@@ -4004,6 +4081,7 @@ impl Workbook {
         let root = self.office_clipboard_actions(root, cx);
         let root = self.performance_actions(root, cx);
         let root = self.navigation_actions(root, cx);
+        let root = self.selection_pane_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.table_styles_actions(root, cx);
@@ -4103,6 +4181,9 @@ impl Workbook {
         });
         entering(over, "motion: themes", DIALOG, || {
             dialog::scope(|| self.render_themes(window, cx))
+        });
+        entering(over, "motion: shape_tools", DIALOG, || {
+            dialog::scope(|| self.render_shape_tools(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))

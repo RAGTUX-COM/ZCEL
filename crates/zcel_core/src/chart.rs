@@ -597,6 +597,33 @@ impl Chart {
         changed.then_some(chart)
     }
 
+    /// Puts what `values` gives in place of each part of the chart that
+    /// reads cells; it is asked with whether the part is text, whatever
+    /// the cells hold. The chart then reads no cells.
+    pub(crate) fn write_values_in(&mut self, values: &dyn Fn(&Source, bool) -> Source) {
+        let write = |source: &mut Option<Source>, text: bool| {
+            if let Some(source) = source.as_mut().filter(|s| s.formula.is_some()) {
+                *source = values(source, text);
+            }
+        };
+        write(&mut self.title, true);
+        for axis in [
+            &mut self.category_axis,
+            &mut self.value_axis,
+            &mut self.secondary_value_axis,
+            &mut self.secondary_category_axis,
+        ] {
+            write(&mut axis.title, true);
+        }
+        for series in self.plots.iter_mut().flat_map(|p| &mut p.series) {
+            write(&mut series.name, true);
+            write(&mut series.categories, false);
+            write(&mut series.values, false);
+            write(&mut series.sizes, false);
+        }
+        self.other_formulas.clear();
+    }
+
     /// The chart's formulas that have a place in the file, by slot.
     pub fn formulas(&self) -> Vec<(u32, &str)> {
         let series = self.plots.iter().flat_map(|p| &p.series).flat_map(|s| {

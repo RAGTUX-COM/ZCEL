@@ -51,6 +51,11 @@ pub(super) struct TableLookCache {
 const MAX_BANDS: usize = 100_000;
 
 impl TablesUndo {
+    /// Whether the tables and the sheet's filter are as these still.
+    pub(super) fn is_now(&self, book: &Book) -> bool {
+        self.tables == book.tables() && self.filter == book.filter_snapshot(self.sheet)
+    }
+
     /// Whether the tables now differ from these only in their filters, as
     /// filtering a table changes them.
     pub(super) fn only_filters_differ(&self, book: &Book) -> bool {
@@ -70,10 +75,15 @@ impl TablesUndo {
 
 impl GridState {
     pub(super) fn tables_undo(&self) -> TablesUndo {
+        self.tables_undo_of(self.sheet)
+    }
+
+    /// The tables, with the filter and hidden rows of `sheet`.
+    pub(super) fn tables_undo_of(&self, sheet: SheetId) -> TablesUndo {
         TablesUndo {
             tables: self.book.tables().to_vec(),
-            sheet: self.sheet,
-            filter: self.book.filter_snapshot(self.sheet),
+            sheet,
+            filter: self.book.filter_snapshot(sheet),
         }
     }
 

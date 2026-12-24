@@ -5,6 +5,7 @@
 //! and moving the references of a cut along with its cells.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{
@@ -14,8 +15,7 @@ use zcel_core::paint::{CopiedFormats, PaintConditional, PaintOptions, painted_ra
 use zcel_core::print::absolute_range;
 use zcel_core::{
     Anchor, CellError, CellInput, CellRange, CellRef, CellValue, ColWidth, Hyperlink, KeptFormula,
-    MAX_COLS, MAX_ROWS, MergeError, Note, Picture, SheetId, SparklineGroup, ValidationRule,
-    delimited,
+    MAX_COLS, MAX_ROWS, MergeError, Note, SheetId, SparklineGroup, ValidationRule, delimited,
 };
 
 use super::drawings::DrawingStep;
@@ -23,7 +23,7 @@ use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
-use super::{Change, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
+use super::{Change, CopiedDrawing, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
 
 /// What Excel says of a paste onto several areas that are not each a
 /// whole number of copies.
@@ -87,7 +87,8 @@ pub struct Clip {
 /// One of several things pasted together ([`GridState::paste_items`]).
 pub enum PasteItem {
     Cells(Box<Clip>),
-    Picture(Picture),
+    /// A copied drawing, and whether it was copied in this book.
+    Drawing(Arc<CopiedDrawing>, bool),
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -809,8 +810,9 @@ impl GridState {
                         }
                         row = s.selection().end.row + 1;
                     }
-                    PasteItem::Picture(picture) => {
-                        if !s.insert_picture(picture, None) {
+                    PasteItem::Drawing(copied, here) => {
+                        s.select_drawing(None);
+                        if !s.paste_drawing(&copied, here) {
                             return false;
                         }
                         let to = s.selected_drawing().and_then(|d| match d.anchor {

@@ -4606,8 +4606,36 @@ within a pixel at 100%, in light and dark.
   function library and Arrange All, which Excel also leaves enabled
   during an entry; a Create Sparklines dialog for Sparklines with one
   cell selected (zcel says what to select in the status bar).
-- **M** Folding: groups collapse in Excel's order as the window narrows,
-  and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
+  In part 2026-12-24 (branch `f1/ribbon-folding`): Excel's ribbon was
+  walked again by UI Automation on all 14 tabs and set beside the
+  mapping table: the one control Excel has gained is Auto Refresh in
+  PivotTable Analyze's Data group (added, disabled), with which
+  PivotChart's KeyTip became J T, C 2 (in the Tools group, which
+  zcel leaves out). Twelve rows of
+  the table still said missing or disabled for commands that had landed
+  (Recommended Charts, Watch Window, Normal, Page Break Preview,
+  PivotTable Name, PivotField Name, Show Details, Expand Field, Collapse
+  Field, Group Field, +/- Buttons, Field Headers) and say what they run;
+  the content test now holds the table's "runs" column to the code as
+  well as its names, kinds and KeyTips, and a second test derives the
+  counts written over the table (351 controls: 236 run a command, 90
+  are missing, of which 33 are shown disabled and 57 left out with
+  their groups, 25 out of scope, with what `main` had on the day). No command exists on `main` for any
+  control still missing, so none was there to show or enable. KeyTips
+  of everything since R7 are held unique within a tab by
+  `keytips_within_a_tab_do_not_clash`. Left: a look, control by
+  control, at which of Excel's split buttons and galleries zcel draws
+  as plain buttons (the table's kinds agree with Excel's control types
+  as UI Automation names them, but what each draws was not gone
+  through); the contextual tabs appearing and disappearing checked in a
+  window against Excel for each kind of selection; and the tabs whose
+  work was open elsewhere on the day and were left alone: Shape Format
+  and the Shapes gallery, Header & Footer, Slicer, the chart tabs, the
+  Office Clipboard and Spelling. Seen and not corrected: SmartArt and
+  Screenshot, which are missing commands, draw without an icon in
+  Insert's Illustrations.
+- **M** ~~Folding: groups collapse in Excel's order as the window narrows,
+  and the ribbon collapses to its tabs (Ctrl+F1).~~ Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
   has none to measure (its Ribbon Display Options offer Full-screen
   mode, Show tabs only and Always show Ribbon; `docs/design.md`, 3.4),
@@ -4630,9 +4658,45 @@ within a pixel at 100%, in light and dark.
   scrolls under an arrow at each end that has more, and the keyboard
   brings the part it is on into view
   (`a_band_too_narrow_for_its_folded_groups_scrolls_under_two_arrows`).
-  Left: the arrows beside Excel's (theirs were not measured);
-  Full-screen mode looked at on a real window; Excel's three dots at
-  the top in that mode (a thin line stands for them).
+  Done 2026-12-24 (branch `f1/ribbon-folding`). Excel was measured
+  again on all 14 tabs, from the screen's width (2,187 px at 175%) down
+  to 200 px, with `tools/excel_ribbon/rows.ps1`; `steps.py` and the new
+  `tables.py` reduce the sweep to `ribbon/steps.rs`,
+  `ribbon/fold/measured.rs` and the tables of `docs/design-ribbon.md`,
+  "Folding, as measured". Excel's ribbon had not changed where the two
+  sweeps overlap, but for a new Auto Refresh in PivotTable Analyze's
+  Data group (shown disabled). What the wider and narrower sweep and
+  the groups added since the first one brought: Home's Cell Styles
+  gallery shows five and four columns in a wide window; Data's Outline
+  has Excel's three forms; Formulas' Function Library has Excel's
+  separator and keeps AutoSum large with the last two lists on two
+  rows; a tab with measured steps does nothing past them, so the groups
+  Excel never folds (Home's Styles, Page Layout's Page Setup, Formulas'
+  Calculation, Insert's Charts and the others each table names) stay
+  open and the band scrolls, where zcel folded them before; the arrow
+  that scrolls is Excel's box, 24 px wide with a line round it, as high
+  as the band (measured: `docs/design-ribbon.md`); the band keeps 28 px
+  for Ribbon Display Options, as Excel's does, which with the margins is
+  the 49 px of the window Excel has beside its groups when it shows no
+  Copilot card (measured in an Excel started with no workbook; the card
+  and its gap take 67 px more, and zcel has no such card). Insert's Controls, Page
+  Layout's Themes, the Function Library, Data's Forecast and Outline,
+  View's Workbook Views, PivotTable Analyze's PivotTable and Actions and
+  Chart Design's Location are now held to Excel's widths with the 46
+  groups before them: 55 groups within 6 px (Sparkline's Style within
+  16), each of 159 steps within 30 px of the window width where Excel
+  took it (`ribbon/fold/tests.rs`, without a window). Looked at in a
+  debug build at 175% beside Excel's captures: Home, Insert, Formulas
+  and View at 1,900, 1,500, 1,200, 900 and 600 px in light (the other
+  tabs were captured and not yet looked at), Home also at 700 and
+  500 px and in Full-screen mode. Left: Excel's three dots at the top in
+  Full-screen mode (a thin line stands for them; seeing Excel's means
+  changing the user's Ribbon Display Options, which a probe may not);
+  the squeeze of a group's spare padding just before Excel's band
+  scrolls; Excel's "Column left" arrow, assumed the mirror of the right
+  one; and that at the same window width zcel folds later than this
+  machine's Excel by the 67 px of the Copilot card and by the width of
+  the groups it leaves out (Add-ins, Filters, Symbols and so on).
 - **M** ~~Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.~~ Done 2026-12-14: the rules
   are Excel's, tried in Excel with the mouse and through COM
@@ -4858,6 +4922,27 @@ colour, radius or font size of its own.
   same dialog in Excel); the Recommended Charts tab and the subtypes
   zcel does not draw; Go To Special; print preview (`preview.rs`), whose
   controls are its own; and the grouping and unhide dialogs.
+  In part 2026-12-24 (branch `f1/ribbon-folding`): 35 dialogs were set
+  beside Excel's as Active Accessibility gives them, control by control
+  (`docs/design-dialogs.md` has the method, the table and what could
+  not be read; `tools/excel_dialogs/` the probe). Their words, order
+  and access keys were Excel's already, with these faults, corrected:
+  Alt+B in Move or Copy pressed OK and Alt+S in New Formatting Rule did
+  nothing (a label made after the list it names), and Go To, Add Watch
+  and Options closed on a click outside them. The walk
+  `every_dialog_draws_one_default_button_and_enter_presses_it` has 64
+  dialogs for 37, names every fault it finds in one run, and holds the
+  two keys. Seven were looked at in a debug build at 175% in light and
+  dark (Format Cells, Advanced Filter, Remove Duplicates, Insert
+  Function, Zoom, Custom Views, Protect Sheet). Left: the rest looked
+  at in a window; Insert Function's search box, which cuts the end of
+  its prompt; the dialogs Excel would not open without keys
+  (`docs/design-dialogs.md` lists them); every page of the tabbed
+  dialogs and every step of the wizards; sizes and places compared (the
+  probe writes Excel's down, nothing reads them yet); the dialogs whose
+  work was open elsewhere on the day (encrypted files' password,
+  drawings, slicers, header and footer, Office Clipboard, spelling,
+  Insert Chart, which still closes on a click outside it).
 - **M** ~~Task panes docked at the right for what Excel shows in one
   (Format Chart Area, PivotTable Fields, Comments).~~ Done 2026-12-14:
   `workbook/task_pane.rs` is the dock (the grid and the sheet-tab bar
@@ -6832,22 +6917,64 @@ dashed outline.
   round trips in `cell_formats.rs`. Left: a whole column is filled with
   FALSE only as far as the sheet is used.
 - **M** Picture formatting: crop (with aspect ratios and to a shape),
-  rotate and flip, alt text for every object, Reset, Compress, border
-  and the common effects. Done when Excel reads back zcel's crop,
-  rotation and alt text as set.
-- **M** Copying charts, shapes and pictures: copied, cut and pasted
+  rotate and flip, Reset, Compress, border and the common effects. Done
+  when Excel reads back zcel's crop and rotation as set. (Alt text for
+  charts, pictures and shapes, and the Size boxes, came with shapes on
+  2026-12-24.)
+- **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
-  objects match zcel's parts.
-- **L** Making and editing shapes and text boxes: the Shapes gallery,
+  objects match zcel's parts.~~ Done 2026-12-24: a copy takes along what
+  its element names in the file (`zcel_core`'s `Carried`; read and written
+  by `zcel_io/src/package/drawings/copies.rs`): a chart's part with its
+  style and colours, a shape's images, a picture's link. It lands where
+  Excel puts it, 12 points from the one selected or at the active cell,
+  and takes the next number of its name unless the name was given
+  (`state/copy_drawings.rs`); a chart on another sheet goes on reading the
+  sheet it came from, as Excel's does. Ctrl+D and Ctrl+drag duplicate, and
+  the clipboard is given a PNG (`workbook/copy_drawings.rs`, whose
+  `SharedDrawing` holds what was copied last). Tab goes round the
+  drawings. `zcel_io/tests/copied_drawings.rs` copies every drawing of
+  four fixtures beside itself, to another sheet and to another book, and
+  Excel opens the eight files (`write_files_for_excel`) without repair,
+  with every object, its kind and its series. Decided: in another book a
+  chart holds its values, where Excel links it to the first book. Left:
+  form controls, slicers and timelines, and Excel's own drawings off the
+  clipboard, which come as images.
+- **L** ~~Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
   and adjustments, text typed in a shape, the Shape Format tab (styles,
   fill, outline, effects, WordArt styles, size), text boxes. Needs shapes
-  drawn. Done when shapes made in zcel open in Excel as the same shapes.
-- **M** Arranging objects: the Selection Pane (names, order, visibility),
+  drawn. Done when shapes made in zcel open in Excel as the same shapes.~~
+  Done 2026-12-24: the gallery's 157 shapes are
+  `zcel_core/src/shape/gallery.rs`; a new shape is the element Excel
+  writes, and a change edits the element the file had, so what zcel does
+  not know of a shape stays (`zcel_io/src/package/drawings/edits.rs`,
+  `retype.rs`). The state is `state/shapes.rs`, the gallery, the handles
+  and the palettes `workbook/shape_tools.rs`, typing
+  `workbook/shape_text.rs`, the tab `ribbon/content/shape.rs`, folding as
+  measured on Excel. `zcel_io/tests/made_shapes.rs` saves every shape of
+  the gallery and the changes; Excel opened both files without repair and
+  listed every shape with its name, kind and size
+  (`write_files_for_excel`). Decided: typing is one step to undo, and the
+  Font group changes all the text of a shape. Left: effects, WordArt
+  styles, gradient and picture fills, the Format Shape pane, Edit Points,
+  freehand lines, connectors that stay joined, and looks for some letters
+  of a text only (`docs/limitations.md`).
+- **M** ~~Arranging objects: the Selection Pane (names, order, visibility),
   Align and Distribute, Group and Ungroup, Rotate and Flip, one-step
   Bring Forward and Send Backward. Done when each gives the anchors and
-  order Excel gives.
+  order Excel gives.~~ Done 2026-12-24: several drawings are selected at
+  once (`GridState::selected_drawings`; `selected_drawing` is still the
+  one commands on a single drawing are for), and the Arrange group of
+  Page Layout and of each object's tab acts on them (`state/shapes.rs`).
+  A group goes where its front member was and is anchored as Excel anchors
+  one, which was measured. The pane is `workbook/selection_pane.rs`, in
+  the dock. Tests: `state::shapes`, `workbook::shape_tools`,
+  `workbook::selection_pane`, and grouping, names and visibility in
+  `made_shapes.rs`. Left: Regroup, the Snap commands, charts and controls
+  in groups, pictures turned and flipped (with picture formatting), and
+  copying several at once.
 - **L** EMF and WMF pictures drawn, which also gives embedded objects
   their preview: a metafile renderer covering what Office writes. Done
   when the metafiles of a corpus draw within a few pixels of Excel's
@@ -7001,11 +7128,29 @@ and every chart element Excel can add can be added.
 Exit: the PivotTable Analyze and Design tabs run in full but for what
 "Not planned" leaves out, and slicers and timelines filter.
 
-- **L** Slicers for tables and PivotTables: drawn as Excel draws them,
+- **L** ~~Slicers for tables and PivotTables: drawn as Excel draws them,
   clicking and Ctrl+clicking items to filter, the clear button, items
   with no data, styles, the Slicer tab, Report Connections, read from
   and written to the slicer parts kept now. Done when Excel's slicers
-  show and filter the same rows, and slicers made in zcel work in Excel.
+  show and filter the same rows, and slicers made in zcel work in
+  Excel.~~ Done 2026-12-24 (`zcel_core/src/book/slicers.rs` and
+  `slicer_look.rs`, `zcel_io/src/package/slicers.rs`,
+  `state/slicers.rs`, `workbook/slicers.rs`, `workbook/slicer_dialogs.rs`):
+  a slicer is a drawing, and what it filters is a cache of the book,
+  undone with it. Five files Excel made
+  (`tools/oracle/windows/make-slicers.ps1`) are read with the items,
+  the marks and the order Excel reports, and the files zcel writes of
+  them, changed and new, were opened in Excel, which reported the same
+  (`-Read`); `zcel_io/tests/slicers.rs` holds the reading and writing,
+  the tests of `state/slicers.rs` what each click and key does.
+  Decisions: PivotTables made in zcel can share a slicer when they are
+  of the same data and have no groups or calculations, and are then
+  saved with one cache; a slicer clicked while its table has no filter
+  buttons turns them on. Left: the workbook's own slicer styles, which
+  are kept and drawn as the first built-in one; New Slicer Style; the
+  Format Slicer pane (position, layout, locking); slicers of a data
+  model, kept and not drawn; copying a slicer, by itself or with its
+  sheet.
 - **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are

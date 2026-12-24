@@ -11,6 +11,7 @@ use zcel_core::{
     PivotStyleInfo, PivotSubtotals, PivotTable, SheetId, ShowAs,
 };
 
+use super::drawings::DrawingStep;
 use super::{Change, GridState};
 
 /// What Value Field Settings sets a value field to.
@@ -1236,9 +1237,26 @@ impl GridState {
             .active_pivot()
             .ok_or("Select a cell in a PivotTable first")?;
         let snapshot = self.book.pivot_snapshot();
+        let (drawings, steps) = (DrawingStep::capture(self), self.undo.len());
+        let refusals = self.refusal_count();
         self.book.remove_pivot_table(index);
-        self.record_pivots(snapshot, Vec::new(), self.undo.len(), Vec::new());
+        self.record_pivots(snapshot, Vec::new(), steps, Vec::new());
+        if self.refusal_count() == refusals {
+            // What its slicers keep showing goes back with it.
+            self.record_drawings_since(drawings, steps);
+        } else {
+            drawings.restore(&mut self.book);
+        }
         Ok(())
+    }
+
+    /// The step that puts the pivot tables back as in `before`, if they
+    /// have changed.
+    pub(super) fn pivot_step_from(&self, before: PivotSnapshot) -> Option<PivotStep> {
+        (self.book.pivot_snapshot() != before).then(|| PivotStep {
+            tables: before,
+            widths: Vec::new(),
+        })
     }
 
     /// Makes a change to pivot tables (from `before`, with the cells to

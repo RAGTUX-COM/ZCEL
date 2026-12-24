@@ -14,7 +14,10 @@ use zip::ZipArchive;
 
 use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
-use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
+use zcel_core::{
+    Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingKind, Follows,
+    LoadedDrawing, Marker, Picture, SlicerSource,
+};
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
 use super::chart_sheets::CHART_SHEET_ORDER;
@@ -26,6 +29,11 @@ use super::{
 use crate::Error;
 use crate::archive::Archive;
 use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
+
+pub(crate) mod copies;
+pub mod edits;
+mod retype;
+mod tree;
 
 const DRAWING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
@@ -39,6 +47,7 @@ const CHART_EX_TYPE: &str = "application/vnd.ms-office.chartex+xml";
 /// A chart's colours part (`cs:colorStyle`): its Change Colors palette.
 const COLORS_REL: &str = "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle";
 const COLORS_TYPE: &str = "application/vnd.ms-office.chartcolorstyle+xml";
+const SLICER_NS: &str = "http://schemas.microsoft.com/office/drawing/2010/slicer";
 const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -442,15 +451,19 @@ pub(crate) fn apply(
             _ => None,
         };
         let copies = |drawing: &Drawing| {
-            copy_of.as_ref().is_some_and(|from| {
-                drawing.source.as_ref().is_some_and(|(xml, _)| {
-                    relationship_ids(xml)
-                        .iter()
-                        .all(|id| from.rels.by_id(id).is_some())
+            drawing.carried.is_none()
+                && copy_of.as_ref().is_some_and(|from| {
+                    drawing.source.as_ref().is_some_and(|(xml, _)| {
+                        relationship_ids(xml)
+                            .iter()
+                            .all(|id| from.rels.by_id(id).is_some())
+                    })
                 })
-            })
         };
-        if original.is_none() && !book.drawings(sheet).any(|d| is_whole(d) || copies(d)) {
+        let written = |d: &Drawing| {
+            (is_whole(d) && can_be_written(book, d)) || copies(d) || d.carried.is_some()
+        };
+        if original.is_none() && !book.drawings(sheet).any(written) {
             continue;
         }
         let part = existing.clone().unwrap_or_else(|| {
@@ -480,7 +493,8 @@ pub(crate) fn apply(
         // A chart whose ranges moved has them written into its part,
         // whether or not the chart itself moved.
         if merged && original.is_some() {
-            for drawing in book.drawings(sheet) {
+            // What a copy names is not in this part until it is written.
+            for drawing in book.drawings(sheet).filter(|d| d.carried.is_none()) {
                 let (DrawingKind::Chart(chart), Some((xml, _))) = (&drawing.kind, &drawing.source)
                 else {
                     continue;
@@ -588,6 +602,7 @@ pub(crate) fn apply(
         let keeps = |drawing: &Drawing| {
             drawing.source.as_ref().is_some_and(|(xml, _)| {
                 merged
+                    && drawing.carried.is_none()
                     && of_its_sort(drawing, xml)
                     && (original.is_some() || copies(drawing))
                     && relationship_ids(xml).iter().all(|id| bound.contains(id))
@@ -601,11 +616,11 @@ pub(crate) fn apply(
             .flat_map(|(xml, _)| relationship_ids(xml))
             .collect();
         let mut anchors: Vec<Child> = Vec::new();
-        for drawing in book.drawings(sheet) {
+        for drawing in book.drawings(sheet).filter(|d| can_be_written(book, d)) {
             if let Some((xml, was)) = &drawing.source
                 && keeps(drawing)
             {
-                let mut new = described(xml, drawing);
+                let mut new = described(&with_props(xml, drawing), drawing);
                 if *was != drawing.anchor {
                     new = moved(&new, &drawing.anchor);
                 }
@@ -621,6 +636,57 @@ pub(crate) fn apply(
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
                     xml: new,
+                });
+                if let (DrawingKind::Slicer(slicer), Some(kept)) =
+                    (&drawing.kind, anchors.last_mut())
+                {
+                    kept.xml = super::slicers::renamed(&kept.xml, &slicer.name);
+                }
+                continue;
+            }
+            if let DrawingKind::Slicer(slicer) = &drawing.kind {
+                let of_table = book
+                    .slicer_cache(&slicer.cache)
+                    .is_some_and(|c| c.source != SlicerSource::Pivot);
+                anchors.push(Child {
+                    name: "xdr:twoCellAnchor".to_owned(),
+                    xml: slicer_xml(drawing, &slicer.name, of_table, next_shape_id),
+                });
+                next_shape_id += 1;
+                continue;
+            }
+            // A copy goes in with what it carries.
+            if let (Some((xml, was)), Some(carried)) = (&drawing.source, &drawing.carried)
+                && copies::of_its_sort(drawing, carried)
+            {
+                let mut new = match *was == drawing.anchor {
+                    true => xml.to_string(),
+                    false => moved(xml, &drawing.anchor),
+                };
+                if let DrawingKind::Shape(object) = &drawing.kind {
+                    new = with_links(&new, object);
+                    if !object.is_linked() {
+                        new = copies::without_links(&new);
+                    }
+                }
+                let new = described(&with_props(&new, drawing), drawing);
+                let new = copies::renumbered(&new, &mut next_shape_id);
+                let mut carrier = copies::Carrier {
+                    zip: &mut zip,
+                    out: Out {
+                        replaced: &mut replaced,
+                        added: &mut added,
+                        taken: &mut taken,
+                        types: &mut types,
+                    },
+                    media: &mut media,
+                    part: &part,
+                    rels: &mut part_rels,
+                    claimed: &mut claimed,
+                };
+                anchors.push(Child {
+                    name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
+                    xml: carrier.bind(&new, drawing, carried, (book, sheet), &names),
                 });
                 continue;
             }
@@ -838,16 +904,8 @@ pub(crate) fn apply(
                 doc
             }
             None => Doc {
-                prolog: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-                    .to_owned(),
-                root: Tag {
-                    name: "xdr:wsDr".to_owned(),
-                    attrs: vec![
-                        ("xmlns:xdr".to_owned(), XDR_NS.to_owned()),
-                        ("xmlns:a".to_owned(), A_NS.to_owned()),
-                    ],
-                },
                 children: anchors,
+                ..Doc::empty_drawing()
             },
         };
         // A chart part no anchor names goes: the part an earlier save wrote
@@ -1188,17 +1246,41 @@ fn without_caches(xml: &str) -> String {
     out
 }
 
+impl Doc {
+    /// A drawing part with nothing in it yet.
+    fn empty_drawing() -> Self {
+        Self {
+            prolog: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n".to_owned(),
+            root: Tag {
+                name: "xdr:wsDr".to_owned(),
+                attrs: vec![
+                    ("xmlns:xdr".to_owned(), XDR_NS.to_owned()),
+                    ("xmlns:a".to_owned(), A_NS.to_owned()),
+                ],
+            },
+            children: Vec::new(),
+        }
+    }
+}
+
 /// Whether the book holds all of a drawing, so that it can be written
-/// without the file it came from: a picture or a chart.
+/// without the file it came from: a picture, a chart or a slicer.
 fn is_whole(drawing: &Drawing) -> bool {
     matches!(
         drawing.kind,
-        DrawingKind::Picture(_) | DrawingKind::Chart(_)
+        DrawingKind::Picture(_) | DrawingKind::Chart(_) | DrawingKind::Slicer(_)
     )
 }
 
-/// Files `xml` as the new content of `name`: replacing the entry the
-/// package has, or as a new one.
+/// Whether a drawing has all it shows in the book: a slicer whose
+/// PivotTables are gone may not.
+fn can_be_written(book: &Book, drawing: &Drawing) -> bool {
+    match &drawing.kind {
+        DrawingKind::Slicer(slicer) => super::slicers::is_writable(book, slicer),
+        _ => true,
+    }
+}
+
 /// Where a save puts the parts it changes and adds.
 struct Out<'a> {
     replaced: &'a mut HashMap<String, Vec<u8>>,
@@ -1392,6 +1474,8 @@ fn write_palette(
     out.put(&rels_name, rels.to_xml().into_bytes(), rels_xml.is_some());
 }
 
+/// Files `xml` as the new content of `name`: replacing the entry the
+/// package has, or as a new one.
 fn put(
     replaced: &mut HashMap<String, Vec<u8>>,
     added: &mut Vec<(String, Vec<u8>)>,
@@ -1445,7 +1529,8 @@ pub(super) fn marker_xml(prefix: &str, m: Marker) -> String {
 /// in it (a wrapped anchor has them in its choice and in its fallback),
 /// and the extent or position an anchor without corners has.
 fn moved(xml: &str, anchor: &Anchor) -> String {
-    let mut out = xml.to_owned();
+    let mut out = of_kind(xml, anchor);
+    let xml = &out.clone()[..];
     // The prefix the element's names carry, e.g. `xdr:`.
     let prefixes: Vec<String> = {
         let mut found = Vec::new();
@@ -1528,6 +1613,56 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
         }
     }
     out
+}
+
+/// An anchor element made one of the kind `anchor` is, with its corners or
+/// its place and size, when it was one of another kind. What it holds, and
+/// a wrapper around it, stay as written.
+fn of_kind(xml: &str, anchor: &Anchor) -> String {
+    let Some((mut tag, inner)) = split_element(xml) else {
+        return xml.to_owned();
+    };
+    let kind = match anchor {
+        Anchor::TwoCell { .. } => "twoCellAnchor",
+        Anchor::OneCell { .. } => "oneCellAnchor",
+        Anchor::Absolute { .. } => "absoluteAnchor",
+    };
+    match local(&tag.name) {
+        "AlternateContent" | "Choice" | "Fallback" => {
+            let parts = children(xml).into_iter();
+            let inner: String = parts.map(|c| of_kind(&c.xml, anchor)).collect();
+            return tag.to_xml(&inner);
+        }
+        "twoCellAnchor" | "oneCellAnchor" | "absoluteAnchor" if local(&tag.name) != kind => {}
+        _ => return xml.to_owned(),
+    }
+    debug_assert!(!inner.is_empty());
+    let prefix = tag.name.rsplit_once(':').map_or("", |(p, _)| p);
+    let prefix = if prefix.is_empty() {
+        String::new()
+    } else {
+        format!("{prefix}:")
+    };
+    tag.name = format!("{prefix}{kind}");
+    tag.remove("editAs");
+    let corner = |name: &str, m: Marker| {
+        let inner = marker_xml(&prefix, m);
+        format!("<{prefix}{name}>{inner}</{prefix}{name}>")
+    };
+    let size = |(cx, cy): (i64, i64)| format!(r#"<{prefix}ext cx="{cx}" cy="{cy}"/>"#);
+    let mut out = match *anchor {
+        Anchor::TwoCell { from, to, .. } => corner("from", from) + &corner("to", to),
+        Anchor::OneCell { from, size: s } => corner("from", from) + &size(s),
+        Anchor::Absolute { pos, size: s } => {
+            format!(r#"<{prefix}pos x="{}" y="{}"/>"#, pos.0, pos.1) + &size(s)
+        }
+    };
+    for part in children(xml) {
+        if !matches!(local(&part.name), "from" | "to" | "ext" | "pos") {
+            out.push_str(&part.xml);
+        }
+    }
+    tag.to_xml(&out)
 }
 
 /// `xml` with its anchor saying what it does when the cells under it move.
@@ -1790,7 +1925,53 @@ fn names(drawing: &Drawing) -> String {
         .as_deref()
         .map(|d| format!(r#" descr="{}""#, escape(d)))
         .unwrap_or_default();
-    format!(r#"name="{}"{description}"#, escape(&drawing.name))
+    let hidden = if drawing.hidden { r#" hidden="1""# } else { "" };
+    format!(r#"name="{}"{description}{hidden}"#, escape(&drawing.name))
+}
+
+/// `xml` with its object's name, alternative text and visibility as
+/// `drawing` has them: the outermost object, in the choice and in the
+/// fallback of a wrapped anchor.
+fn with_props(xml: &str, drawing: &Drawing) -> String {
+    let mut own: Option<Tag> = None;
+    copies::each_tag(xml, "cNvPr", |tag| {
+        own.get_or_insert_with(|| tag.clone());
+        Some(tag)
+    });
+    let Some(own) = own else {
+        return xml.to_owned();
+    };
+    let hides = |tag: &Tag| matches!(tag.get("hidden").as_deref(), Some("1" | "true"));
+    // A control's text is in the sheet, not here (`controls.rs`).
+    let is_control = matches!(drawing.kind, DrawingKind::Control(_));
+    let described = |tag: &Tag| tag.get("descr").filter(|d| !d.is_empty());
+    // The stand-in for a form control is hidden while the control shows.
+    let stand_in = xml.contains("compatExt");
+    if own.get("name").unwrap_or_default() == drawing.name
+        && (is_control || described(&own) == drawing.description)
+        && (stand_in || hides(&own) == drawing.hidden)
+    {
+        return xml.to_owned();
+    }
+    let id = own.get("id").unwrap_or_default();
+    copies::each_tag(xml, "cNvPr", |mut tag| {
+        if tag.get("id").unwrap_or_default() != id {
+            return Some(tag);
+        }
+        tag.set("name", escape(&drawing.name));
+        match &drawing.description {
+            _ if is_control => {}
+            Some(d) => tag.set("descr", escape(d)),
+            None => tag.remove("descr"),
+        }
+        if !stand_in {
+            match drawing.hidden {
+                true => tag.set("hidden", "1"),
+                false => tag.remove("hidden"),
+            }
+        }
+        Some(tag)
+    })
 }
 
 /// The anchor element of a chart made in zcel: a frame showing the
@@ -1829,6 +2010,31 @@ fn frame_ex_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
         r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
+        cx = size.0,
+        cy = size.1,
+    )
+}
+
+/// The anchor element of a slicer made in zcel: for readers that do not
+/// know slicers, a box that says so.
+fn slicer_xml(drawing: &Drawing, slicer: &str, of_table: bool, shape_id: u32) -> String {
+    let (open, corners, close, size) = anchor_parts(drawing);
+    // Slicers on tables came after those on PivotTables.
+    let (prefix, needs) = match of_table {
+        true => (
+            "sle15",
+            "http://schemas.microsoft.com/office/drawing/2012/slicer",
+        ),
+        false => (
+            "a14",
+            "http://schemas.microsoft.com/office/drawing/2010/main",
+        ),
+    };
+    format!(
+        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="{needs}" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{SLICER_NS}"><sle:slicer xmlns:sle="{SLICER_NS}" name="{slicer}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show slicers.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
+        names = names(drawing),
+        end = properties_end(drawing),
+        slicer = escape(slicer),
         cx = size.0,
         cy = size.1,
     )
@@ -1944,6 +2150,37 @@ mod tests {
         assert!(xml.contains(r#"descr="a &amp; b""#));
         assert!(xml.contains(r#"<a:off x="609600" y="381000"/>"#));
         assert!(xml.contains(r#"r:embed="rId1""#));
+    }
+
+    #[test]
+    fn an_anchor_is_made_one_of_another_kind() {
+        let size = (457200, 914400);
+        let one = Anchor::OneCell {
+            from: Marker::new(3, 9525, 4, 0),
+            size,
+        };
+        let absolute = Anchor::Absolute { pos: (5, 6), size };
+        let two = Anchor::TwoCell {
+            from: Marker::new(3, 9525, 4, 0),
+            to: Marker::new(5, 0, 8, 19050),
+            follows: Follows::Stay,
+            size: Some(size),
+        };
+        let wrapped = format!(
+            r#"<mc:AlternateContent xmlns:mc="m"><mc:Choice Requires="a14">{ANCHOR}</mc:Choice><mc:Fallback/></mc:AlternateContent>"#
+        );
+        for xml in [ANCHOR, &wrapped] {
+            let mut xml = xml.to_owned();
+            for to in [one, absolute, two, one, two, absolute, one] {
+                xml = moved(&xml, &to);
+                let read = read_anchor(&child(&xml), &mut |_| None, &mut |_| None);
+                assert_eq!((read.0.as_str(), read.2), ("Picture 1", to), "{xml}");
+                assert_eq!(xml.matches("editAs").count(), usize::from(to == two));
+                assert!(xml.contains("<xdr:clientData/>"));
+                assert!(xml.contains(r#"<a:off x="609600" y="381000"/>"#));
+            }
+            assert_eq!(xml.contains("<mc:Fallback/>"), xml.contains("mc:Choice"));
+        }
     }
 
     #[test]

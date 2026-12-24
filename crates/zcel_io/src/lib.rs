@@ -375,6 +375,24 @@ pub fn save_from(
     save_over(book, sheet, path, options, || Some(source.to_vec()))
 }
 
+/// A copy of `drawing`, on `sheet` of `book`, to be pasted on any sheet of
+/// any book: it holds the parts its element names in `package`, the file
+/// the book was read from. Without the file a picture or a chart is what
+/// the book holds of it, and a shape that needs more has no copy.
+pub fn copied_drawing(
+    book: &Book,
+    sheet: SheetId,
+    drawing: &zcel_core::Drawing,
+    package: Option<&[u8]>,
+) -> Option<zcel_core::Drawing> {
+    package::drawings::copies::copied(book, sheet, drawing, package)
+}
+
+/// Making shapes and changing them, whatever the file says of them.
+pub mod shapes {
+    pub use crate::package::drawings::edits::*;
+}
+
 /// Writes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn save_over(
@@ -443,6 +461,7 @@ fn save_over(
             let (package, shapes) = package::controls::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::pivots::apply(package, book)?;
+            let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
             let package = package::properties::apply(package, book, &package::properties::now())?;
             match &options.password {
@@ -1252,6 +1271,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
             }
         }
         None => report.unreadable("drawings"),
+    }
+    if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
+        report.unreadable("slicers");
     }
 
     match layout::read_layout(&archive, &mut found) {

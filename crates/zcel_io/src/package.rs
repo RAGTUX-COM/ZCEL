@@ -47,6 +47,7 @@ mod pivot_formats;
 pub(crate) mod pivots;
 pub(crate) mod properties;
 pub(crate) mod shapes;
+pub(crate) mod slicers;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
 mod vml;

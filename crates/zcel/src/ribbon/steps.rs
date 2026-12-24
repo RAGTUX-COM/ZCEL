@@ -9,11 +9,13 @@ use super::model::{FOLDED, Step};
 pub static HOME: &[Step] = &[
     Step(&[("home.styles", 1)]),
     Step(&[("home.styles", 2)]),
+    Step(&[("home.styles", 3)]),
+    Step(&[("home.styles", 4)]),
     Step(&[("home.clipboard", 1)]),
     Step(&[("home.editing", 1)]),
     Step(&[("home.cells", 1)]),
     Step(&[("home.alignment", 1)]),
-    Step(&[("home.styles", 3)]),
+    Step(&[("home.styles", 5)]),
     Step(&[("home.number", 1)]),
     Step(&[("home.editing", 2)]),
     Step(&[("home.alignment", 2)]),
@@ -62,10 +64,11 @@ pub static FORMULAS: &[Step] = &[
 ];
 
 pub static DATA: &[Step] = &[
+    Step(&[("data.outline", 1)]),
     Step(&[("data.get_transform_data", 1)]),
     Step(&[("data.data_tools", 1)]),
     Step(&[("data.data_types", 1)]),
-    Step(&[("data.outline", 1)]),
+    Step(&[("data.outline", 2)]),
     Step(&[("data.data_tools", 2)]),
     Step(&[("data.outline", FOLDED)]),
     Step(&[("data.get_transform_data", 2)]),
@@ -170,20 +173,41 @@ pub static PICTURE_FORMAT: &[Step] = &[
     Step(&[("picture_format.picture_styles", 1)]),
     Step(&[("picture_format.picture_styles", 2)]),
     Step(&[("picture_format.picture_styles", 3)]),
+    Step(&[("picture_format.picture_styles", 4)]),
+    Step(&[("picture_format.picture_styles", 5)]),
+    Step(&[("picture_format.picture_styles", 6)]),
+    Step(&[("picture_format.picture_styles", 7)]),
     Step(&[("picture_format.arrange", 1)]),
     Step(&[("picture_format.adjust", 1)]),
     Step(&[("picture_format.size", 1)]),
     Step(&[("picture_format.arrange", 2)]),
     Step(&[("picture_format.adjust", 2)]),
-    Step(&[("picture_format.picture_styles", 4)]),
-    Step(&[("picture_format.picture_styles", 5)]),
-    Step(&[("picture_format.picture_styles", 6)]),
-    Step(&[("picture_format.picture_styles", 7)]),
     Step(&[("picture_format.picture_styles", 8)]),
+    Step(&[("picture_format.picture_styles", 9)]),
+    Step(&[("picture_format.picture_styles", 10)]),
+    Step(&[("picture_format.picture_styles", 11)]),
+    Step(&[("picture_format.picture_styles", 12)]),
     Step(&[("picture_format.arrange", FOLDED)]),
     Step(&[("picture_format.size", FOLDED)]),
     Step(&[("picture_format.adjust", FOLDED)]),
     Step(&[("picture_format.picture_styles", FOLDED)]),
+];
+
+pub static SHAPE_FORMAT: &[Step] = &[
+    Step(&[("shape_format.arrange", 1)]),
+    Step(&[("shape_format.size", 1)]),
+    Step(&[("shape_format.shape_styles", 1)]),
+    Step(&[("shape_format.wordart_styles", 1)]),
+    Step(&[("shape_format.insert_shapes", 1)]),
+    Step(&[("shape_format.arrange", 2)]),
+    Step(&[("shape_format.wordart_styles", 2)]),
+    Step(&[("shape_format.size", FOLDED)]),
+    Step(&[("shape_format.insert_shapes", 2)]),
+    Step(&[("shape_format.shape_styles", 2)]),
+    Step(&[("shape_format.arrange", FOLDED)]),
+    Step(&[("shape_format.wordart_styles", FOLDED)]),
+    Step(&[("shape_format.insert_shapes", FOLDED)]),
+    Step(&[("shape_format.shape_styles", FOLDED)]),
 ];
 
 pub static HEADER_FOOTER: &[Step] = &[
@@ -192,6 +216,21 @@ pub static HEADER_FOOTER: &[Step] = &[
     Step(&[("header_footer.navigation", FOLDED)]),
     Step(&[("header_footer.header_footer", FOLDED)]),
     Step(&[("header_footer.elements", FOLDED)]),
+];
+
+/// Read off Excel's Slicer tab narrowed by hand, not by the sweep.
+pub static SLICER: &[Step] = &[
+    Step(&[("slicer.arrange", 1)]),
+    Step(&[("slicer.slicer_styles", 1)]),
+    Step(&[("slicer.slicer_styles", 2)]),
+    Step(&[("slicer.slicer_styles", 3)]),
+    Step(&[("slicer.slicer_styles", 4)]),
+    Step(&[("slicer.slicer_styles", 5)]),
+    Step(&[("slicer.slicer_styles", 6)]),
+    Step(&[("slicer.arrange", FOLDED)]),
+    Step(&[("slicer.buttons", FOLDED)]),
+    Step(&[("slicer.slicer", FOLDED)]),
+    Step(&[("slicer.size", FOLDED)]),
 ];
 
 pub static SPARKLINE: &[Step] = &[

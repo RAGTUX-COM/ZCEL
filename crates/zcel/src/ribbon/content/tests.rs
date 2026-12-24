@@ -45,14 +45,21 @@ fn full_facts() -> Facts {
             Context::PivotTable,
             Context::Chart,
             Context::Picture,
+            Context::Shape,
+            Context::Slicer,
             Context::Sparkline,
             Context::HeaderFooter,
         ],
         header_footer: Some(Default::default()),
         drawing: true,
+        can_group: true,
         pivot_value: true,
         pivot_collapses: true,
         table: Some(Default::default()),
+        slicer: Some(crate::ribbon::facts::SlicerFacts {
+            of_pivot: true,
+            ..Default::default()
+        }),
         sparkline: Some(crate::ribbon::facts::SparklineFacts {
             kind: zcel_core::SparklineKind::Line,
             high: false,
@@ -200,7 +207,21 @@ fn keytips_within_a_tab_do_not_clash() {
 }
 
 /// The items that are on or off by whether sheets are grouped.
-const GROUP_ITEMS: [&str; 2] = ["Across Worksheets\u{2026}", "Justify"];
+/// Then those that need several objects selected.
+const OFF_ITEMS: [&str; 12] = [
+    "Across Worksheets\u{2026}",
+    "Justify",
+    "Align Left",
+    "Align Center",
+    "Align Right",
+    "Align Top",
+    "Align Middle",
+    "Align Bottom",
+    "Distribute Horizontally",
+    "Distribute Vertically",
+    "Group",
+    "Ungroup",
+];
 
 /// Checks that `items` are zcel's commands, submenus included.
 fn check_items(items: &[MenuItem], of: &str) {
@@ -216,7 +237,7 @@ fn check_items(items: &[MenuItem], of: &str) {
                 // An item zcel lacks runs nothing; one that is off for
                 // now (Across Worksheets without a group, Justify in
                 // one) keeps its command.
-                if *disabled && !GROUP_ITEMS.contains(&name.as_ref()) {
+                if *disabled && !OFF_ITEMS.contains(&name.as_ref()) {
                     assert_eq!(action.name(), gpui::NoAction.name(), "{of}: {name}");
                 } else {
                     assert!(action.name().starts_with("zcel::"), "{of}: {name}");
@@ -456,21 +477,37 @@ fn the_steps_of_a_tab_walk_each_group_through_its_templates_in_order() {
     }
 }
 
-/// A control of the mapping table: its group, name, kind and KeyTip.
+/// A control of the mapping table: its group, name, kind and KeyTip,
+/// and whether zcel runs it ("yes") or shows it disabled.
 #[derive(Debug, PartialEq)]
 struct Row {
     group: String,
     label: String,
     kind: &'static str,
     keytip: String,
+    runs: bool,
+}
+
+/// The mapping table of `docs/design-ribbon.md`, and what stands before
+/// its first tab.
+fn mapping_table() -> (&'static str, &'static str) {
+    let doc = include_str!("../../../../../docs/design-ribbon.md");
+    let table = doc.split_once("\n## The mapping table").unwrap().1;
+    let table = table.split_once("\n## ").unwrap().0;
+    let intro = table.split_once("\n### ").unwrap().0;
+    (table, intro)
+}
+
+/// The cells of a row of the mapping table, when `line` is one.
+fn mapping_cells(line: &str) -> Option<Vec<&str>> {
+    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    (cells.len() == 11 && cells[1].parse::<u32>().is_ok()).then_some(cells)
 }
 
 /// The rows of `docs/design-ribbon.md`'s mapping table that zcel shows
 /// (marked "yes" or "disabled"), by tab id, in order.
 fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
-    let doc = include_str!("../../../../../docs/design-ribbon.md");
-    let table = doc.split_once("\n## The mapping table").unwrap().1;
-    let table = table.split_once("\n## ").unwrap().0;
+    let (table, _) = mapping_table();
     let ids = [
         ("Home", "home"),
         ("Insert", "insert"),
@@ -485,6 +522,8 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Chart Design (contextual)", "chart_design"),
         ("Chart Format (contextual)", "chart_format"),
         ("Picture Format (contextual)", "picture_format"),
+        ("Shape Format (contextual)", "shape_format"),
+        ("Slicer (contextual)", "slicer"),
         ("Sparkline (contextual)", "sparkline"),
         ("Header & Footer (contextual)", "header_footer"),
     ];
@@ -500,10 +539,9 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
                 .1;
             continue;
         }
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        if cells.len() != 11 || cells[1].parse::<u32>().is_err() {
+        let Some(cells) = mapping_cells(line) else {
             continue;
-        }
+        };
         if !cells[2].is_empty() {
             group = cells[2].to_owned();
         }
@@ -530,15 +568,63 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
             label: cells[3].to_owned(),
             kind,
             keytip,
+            runs: cells[8] == "yes",
         });
     }
     rows
+}
+
+/// The sentence of counts over the mapping table is what the table and
+/// the content give: a row marked "yes" is a control that runs, one
+/// marked "disabled" a control zcel lacks (the test below holds each row
+/// to the content), and one left out is missing or out of scope by its
+/// zcel column. So a command that lands, and has its row changed, cannot
+/// leave the counts behind.
+#[test]
+fn the_counts_over_the_mapping_table_are_derived_from_it() {
+    let (table, intro) = mapping_table();
+    let (mut runs, mut disabled, mut left_out, mut out_of_scope) = (0, 0, 0, 0);
+    for cells in table.lines().filter_map(mapping_cells) {
+        let (zcel, shown) = (cells[7], cells[8]);
+        match shown {
+            "yes" => {
+                assert!(!zcel.starts_with("missing"), "{cells:?}");
+                runs += 1;
+            }
+            "disabled" => {
+                assert!(zcel.starts_with("missing"), "{cells:?}");
+                disabled += 1;
+            }
+            _ if zcel.starts_with("out of scope") => out_of_scope += 1,
+            _ => {
+                assert!(zcel.starts_with("missing"), "{cells:?}");
+                left_out += 1;
+            }
+        }
+    }
+    // The content agrees with the first two.
+    let lacking_now = controls().filter(|(_, c)| lacking(c)).count();
+    assert_eq!(controls().count(), runs + disabled);
+    assert_eq!(lacking_now, disabled);
+    let total = runs + disabled + left_out + out_of_scope;
+    let sentence = format!(
+        "Counts over the {total} controls: {runs} run a zcel command, {} are missing \
+         ({disabled} shown disabled, {left_out} left out with their groups), and \
+         {out_of_scope} are out of scope.",
+        disabled + left_out
+    );
+    let flat = intro.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains(&sentence),
+        "the document should say: {sentence}"
+    );
 }
 
 #[test]
 fn the_content_is_the_mapping_table_in_order() {
     let mapping = mapping();
     assert_eq!(mapping.len(), TABS.len());
+    let mut off = Vec::new();
     for tab in TABS {
         let mut ours = Vec::new();
         for group in tab.groups {
@@ -547,6 +633,7 @@ fn the_content_is_the_mapping_table_in_order() {
                 label: c.label.to_owned(),
                 kind,
                 keytip: c.keytip.to_owned(),
+                runs: !lacking(c),
             };
             for c in group.controls {
                 let kind = match c.kind {
@@ -569,10 +656,13 @@ fn the_content_is_the_mapping_table_in_order() {
         }
         let theirs = &mapping[tab.id];
         for (ours, theirs) in ours.iter().zip(theirs) {
-            assert_eq!(ours, theirs, "in {}", tab.id);
+            if ours != theirs {
+                off.push(format!("in {}: {ours:?}\n  the table: {theirs:?}", tab.id));
+            }
         }
         assert_eq!(ours.len(), theirs.len(), "in {}", tab.id);
     }
+    assert!(off.is_empty(), "{}", off.join("\n"));
 }
 
 #[test]

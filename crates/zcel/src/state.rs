@@ -92,6 +92,7 @@ mod merges;
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
+mod copy_drawings;
 mod drawings;
 pub mod metrics;
 mod notes;
@@ -103,12 +104,14 @@ mod properties;
 mod protection;
 mod rich;
 mod shift;
+mod slicers;
 mod sparklines;
 mod table_styles;
 mod tables;
 mod theme;
+pub use copy_drawings::CopiedDrawing;
 use drawings::DrawingStep;
-pub use drawings::{Handle, Rect};
+pub use drawings::{CHART_SIZE, Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub(crate) use notes::account_name;
@@ -116,6 +119,10 @@ pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
+};
+pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
+pub use slicers::{
+    SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,
 };
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
@@ -136,6 +143,7 @@ mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
 pub mod page_layout;
+mod shapes;
 mod shortcuts;
 mod stats;
 mod tracing;
@@ -608,6 +616,14 @@ pub struct GridState {
     active: CellRef,
     /// The drawing that is selected, on the sheet on screen.
     drawing: Option<zcel_core::DrawingId>,
+    /// The drawings selected besides one, and which one: they count only
+    /// while that is the drawing selected.
+    also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The shape last typed in, with how many steps there were to undo
+    /// and the revision that made: typing on goes into the same step.
+    typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
+    /// What this window remembers of the slicers it shows.
+    slicing: slicers::SlicerSession,
     /// The fixed corner of the selection.
     anchor: CellRef,
     /// The far corner of the selection, moved by shift-navigation.
@@ -749,6 +765,9 @@ impl GridState {
             active: start.active,
             anchor: start.anchor,
             drawing: None,
+            also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            typing_step: None,
+            slicing: slicers::SlicerSession::default(),
             extent: start.extent,
             editor: None,
             tab_origin: None,
@@ -1212,6 +1231,7 @@ impl GridState {
         self.editor = None;
         self.error = None;
         self.book.remove_sheet(gone)?;
+        self.book.settle_slicers();
         self.leave_sheet(gone, next);
         self.forget_sheet_history(gone);
         Ok(())
@@ -1271,6 +1291,7 @@ impl GridState {
         if let Some(step) = self.moving_data_tables.take() {
             change.data_tables.get_or_insert(step);
         }
+        self.settle_slicers(&mut change);
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
         let refusal = self
@@ -2776,6 +2797,9 @@ impl GridState {
     pub fn tab(&mut self, forward: bool) {
         if !self.commit() {
             self.refused(Resume::Tab(forward));
+            return;
+        }
+        if self.next_drawing(forward) {
             return;
         }
         if self.select_limit().is_some() {

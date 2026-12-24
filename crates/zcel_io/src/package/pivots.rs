@@ -185,7 +185,7 @@ pub(super) fn parsed(xml: &str) -> Option<Node> {
 
 /// The text a cache gives a value it lists or records (`<s v="North"/>`,
 /// `<n v="5"/>`, `<m/>`), as zcel names items.
-fn cache_value_text(node: &Node) -> String {
+pub(super) fn cache_value_text(node: &Node) -> String {
     match (node.name.as_str(), node.attr("v")) {
         ("m", _) | (_, None) => "(blank)".to_owned(),
         // A date as the serial its records' cells hold.
@@ -619,9 +619,11 @@ fn page_item(pivot: &PivotTable, index: usize) -> Option<&str> {
 }
 
 /// Whether field `index` is on one of the table's axes: the rows, the
-/// columns or the filters.
+/// columns or the filters; or a slicer filters by it, for which the file
+/// lists its items the same way.
 fn on_an_axis(pivot: &PivotTable, index: usize) -> bool {
-    pivot.rows.contains(&index)
+    pivot.fields[index].sliced
+        || pivot.rows.contains(&index)
         || pivot.cols.contains(&index)
         || pivot.filters.iter().any(|(f, _)| *f == index)
 }
@@ -812,7 +814,9 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         // A field that groups another's values, or whose values another
         // groups, or with calculated items, lists its items off the axes
         // too, as Excel writes it.
+        // So does one a slicer filters by.
         let grouping = pivot.fields[index].group.is_some()
+            || pivot.fields[index].sliced
             || !pivot.fields[index].calculated_items.is_empty()
             || pivot
                 .fields
@@ -1123,7 +1127,7 @@ fn with_refresh_asked(xml: &str, asked: bool) -> String {
 }
 
 /// A cache definition with the extension `ext` before its others.
-fn with_ext(xml: &str, ext: &str) -> String {
+pub(super) fn with_ext(xml: &str, ext: &str) -> String {
     match xml.contains("<extLst>") {
         true => xml.replacen("<extLst>", &format!("<extLst>{ext}"), 1),
         false => xml.replace(
@@ -2801,7 +2805,7 @@ fn moved_table(xml: &str, pivot: &PivotTable) -> Option<String> {
 
 /// The extension of a cache definition that numbers it for the slicers
 /// and timelines of its tables, if it has one.
-fn slicers_id(cache: &Doc) -> Option<String> {
+pub(super) fn slicers_id(cache: &Doc) -> Option<String> {
     let list = cache.child("extLst")?;
     let exts = children(&list.xml).into_iter().map(|c| c.xml);
     exts.into_iter().find(|x| x.contains("pivotCacheId"))
@@ -2986,6 +2990,48 @@ fn records_listed(
     Some((records_part, listed))
 }
 
+/// Which table's cache each table made in zcel is written with: its own,
+/// or that of an earlier one when a slicer filters both, for which Excel
+/// has them read one cache. Tables that share one are given the same
+/// values listed for each field.
+fn share_new_caches(pivots: &mut [PivotTable]) -> Vec<usize> {
+    let mut cache_of: Vec<usize> = (0..pivots.len()).collect();
+    for index in 1..pivots.len() {
+        let table = &pivots[index];
+        if table.part.is_some() || table.cache_part.is_some() {
+            continue;
+        }
+        let with = (0..index).find(|i| {
+            pivots[*i].can_share_cache(table)
+                && pivots[*i].slicers.iter().any(|s| table.slicers.contains(s))
+        });
+        if let Some(with) = with {
+            cache_of[index] = cache_of[with];
+        }
+    }
+    for first in 0..pivots.len() {
+        let of = |i: &usize| cache_of[*i] == first;
+        let tables: Vec<usize> = (0..pivots.len()).filter(of).collect();
+        if tables.len() < 2 {
+            continue;
+        }
+        for field in 0..pivots[first].fields.len() {
+            let mut list: Vec<String> = Vec::new();
+            for &table in &tables {
+                for value in cache_list(&pivots[table], field, true) {
+                    if !list.contains(&value) {
+                        list.push(value);
+                    }
+                }
+            }
+            for &table in &tables {
+                pivots[table].fields[field].cache_items.clone_from(&list);
+            }
+        }
+    }
+    cache_of
+}
+
 /// `package` with the book's pivot tables as zcel left them. A book whose
 /// pivot tables are all as the file has them, and that has lost none, is
 /// returned as it is.
@@ -2999,11 +3045,20 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     // has for it, which need not be the one the file had.
     let styles = text(&mut zip, STYLES);
     let mut formats = styles.as_deref().map(NumFmts::parse).unwrap_or_default();
-    let pivots: Vec<PivotTable> = book
+    let mut pivots: Vec<PivotTable> = book
         .pivot_tables()
         .iter()
-        .map(|p| with_whole_groups(with_format_ids(p, &mut formats)))
+        .map(|p| {
+            let mut pivot = with_format_ids(p, &mut formats);
+            for field in p.sliced_fields(book.slicer_caches()) {
+                pivot.fields[field].sliced = true;
+            }
+            with_whole_groups(pivot)
+        })
         .collect();
+    let cache_of = share_new_caches(&mut pivots);
+    // The caches written for tables made in zcel, by the first table of each.
+    let mut new_caches: HashMap<usize, (u32, String)> = HashMap::new();
     let formats_moved = |p: &PivotTable| {
         book.pivot_tables()
             .iter()
@@ -3312,20 +3367,30 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                 None => {
                     // A table made in zcel: a cache and a definition of
                     // its own, bound to the workbook and the sheet.
-                    let cache_part = fresh(&mut taken, "xl/pivotCache/pivotCacheDefinition");
                     let part = fresh(&mut taken, "xl/pivotTables/pivotTable");
-                    let cache_id = caches.iter().map(|c| c.0).max().unwrap_or(0) + 1;
-                    let rid = workbook_rels.fresh_id();
-                    workbook_rels.add(
-                        &rid,
-                        CACHE_REL,
-                        cache_part.strip_prefix("xl/").unwrap_or(&cache_part),
-                    );
-                    caches.push((cache_id, rid, cache_part.clone()));
-                    types.add_override(&cache_part, CACHE_TYPE);
                     types.add_override(&part, TABLE_TYPE);
-                    let dates = grouped_dates(book, index, pivot);
-                    added.push((cache_part.clone(), cache_xml(pivot, &dates).into_bytes()));
+                    let (cache_id, cache_part) = match new_caches.get(&cache_of[index]) {
+                        Some(cache) => cache.clone(),
+                        None => {
+                            let cache_part =
+                                fresh(&mut taken, "xl/pivotCache/pivotCacheDefinition");
+                            let cache_id = caches.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+                            let rid = workbook_rels.fresh_id();
+                            workbook_rels.add(
+                                &rid,
+                                CACHE_REL,
+                                cache_part.strip_prefix("xl/").unwrap_or(&cache_part),
+                            );
+                            caches.push((cache_id, rid, cache_part.clone()));
+                            types.add_override(&cache_part, CACHE_TYPE);
+                            let dates = grouped_dates(book, index, pivot);
+                            let xml = cache_xml(pivot, &dates);
+                            added.push((cache_part.clone(), xml.into_bytes()));
+                            let cache = (cache_id, cache_part);
+                            new_caches.insert(cache_of[index], cache.clone());
+                            cache
+                        }
+                    };
                     let table = table_xml(pivot, cache_id, true);
                     let table = sorted_table(book, &table, pivot, true);
                     added.push((part.clone(), table.into_bytes()));
@@ -3358,9 +3423,12 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         .filter(|p| p.part.as_ref().is_some_and(|part| !removed.contains(part)))
         .filter_map(|p| p.cache_part.clone())
         .collect();
+    let parts: Vec<&str> = caches_before.iter().map(|c| c.2.as_str()).collect();
+    let sliced = super::slicers::wanted_pivot_caches(&mut zip, book, &parts);
     caches.retain(|(id, rid, part)| {
         let was_in_file = caches_before.iter().any(|c| c.0 == *id);
-        if !was_in_file || still_read.contains(part) || in_file.is_empty() {
+        if !was_in_file || sliced.contains(part) || still_read.contains(part) || in_file.is_empty()
+        {
             return true;
         }
         // Only drop a cache when the tables that read it were all ours
