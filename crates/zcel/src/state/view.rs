@@ -32,6 +32,10 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        // Excel greys the two views of pages there, and leaves Normal.
+        if mode != SheetViewMode::Normal && self.view_mode() != mode && self.refuse_final() {
+            return;
+        }
         let mut changed = false;
         for sheet in self.sheets_set_together() {
             if self.book.view_mode(sheet) == mode || self.book.is_chart_sheet(sheet) {
@@ -77,7 +81,7 @@ impl GridState {
     /// sheet shown now does, as Excel does; so do the headings and the
     /// formulas.
     pub fn toggle_gridlines(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_gridlines();
@@ -94,7 +98,7 @@ impl GridState {
     }
 
     pub fn toggle_show_formulas(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_formulas();
@@ -121,7 +125,7 @@ impl GridState {
     }
 
     pub fn toggle_headings(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_headings();
@@ -137,7 +141,7 @@ impl GridState {
     }
 
     pub fn toggle_zeros(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_zeros();
@@ -169,6 +173,28 @@ mod tests {
         s.toggle_gridlines();
         s.toggle_gridlines();
         assert!(s.show_gridlines());
+    }
+
+    #[test]
+    fn a_final_workbook_keeps_how_its_sheets_are_shown() {
+        let mut s = GridState::new(Book::new());
+        s.set_final(true);
+        let revision = s.revision();
+        let commands: [fn(&mut GridState); 7] = [
+            |s| s.toggle_gridlines(),
+            |s| s.toggle_headings(),
+            |s| s.toggle_show_formulas(),
+            |s| s.toggle_zeros(),
+            |s| s.toggle_right_to_left(),
+            |s| s.set_view_mode(SheetViewMode::PageLayout),
+            |s| s.set_view_mode(SheetViewMode::PageBreakPreview),
+        ];
+        for command in commands {
+            command(&mut s);
+            assert!(s.take_refusal().is_some());
+        }
+        assert_eq!(s.revision(), revision);
+        assert_eq!(s.view_mode(), SheetViewMode::Normal);
     }
 
     /// Read from Excel 365 with two of three sheets grouped: View >

@@ -600,6 +600,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In a workbook marked as final, gridlines, headings, formulas shown, a
+  sheet's direction and the two views of pages stay as they are, and on a
+  protected sheet the theme, Define Name, Create from Selection and
+  PivotTable are disabled, as in Excel.
 - With calculation set to Manual, formulas entered together (a paste, or
   an undo of deleted cells) are each computed after those of them they
   read; some showed 0.

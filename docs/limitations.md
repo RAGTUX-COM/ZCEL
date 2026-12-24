@@ -44,7 +44,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   there; zcel makes the whole array first and calls it circular. On a
   circle Excel leaves the value a cell had, where zcel shows 0.
 - **Mark as Final.** The bar that says a workbook is marked as final is
-  under the formula bar and not under the ribbon.
+  under the formula bar and not under the ribbon. Most commands stay
+  enabled in the ribbon and are answered with a notice, where Excel
+  greys them.
 - **Check Accessibility.** Excel's pane also lists missing hyperlink text
   and programmatic access; nothing tried made Excel report either, so
   zcel leaves them out. Its wording is zcel's own. A workbook of more
@@ -747,7 +749,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   be selected. The fill handle on a protected sheet is still checked
   only when released, since which cells it fills is not known before.
   Format Cells can still change the Locked flag where formatting is
-  allowed. Protecting clears the undo history, as in Excel.
+  allowed. Protecting clears the undo history, as in Excel. Most of what
+  a protected sheet refuses (fonts, fills, alignment, number formats,
+  sorting and filtering, validation, outlines, tracing) is enabled in
+  the ribbon and answered with a notice, where Excel greys it.
 - **Tables.** A formula typed over one cell of a calculated column
   changes that cell alone; Excel gives the whole column the new formula.
   Where a table is to move down for its header row and a
