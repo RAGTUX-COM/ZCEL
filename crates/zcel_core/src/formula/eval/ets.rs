@@ -100,6 +100,9 @@ const SEASONAL: [Parameters; 39] = [
 /// The longest season Excel takes: the hours of a leap year.
 const LONGEST_SEASON: f64 = 8784.;
 
+/// The most whole steps after the last point a forecast is for.
+const FARTHEST: f64 = i32::MAX as f64;
+
 /// The most points a season is looked for in; the search takes time with
 /// the square of them.
 const MOST_DETECTED: usize = 10_000;
@@ -405,11 +408,13 @@ struct Axis {
 /// The value most of `diffs` have, if more than half do; the first of
 /// them, of nearly equal ones.
 fn majority(diffs: &[f64]) -> Option<f64> {
+    // In order, those nearly equal to one are next to each other.
+    let mut sorted = diffs.to_vec();
+    sorted.sort_by(f64::total_cmp);
     diffs.iter().copied().find(|d| {
-        let same = diffs
-            .iter()
-            .filter(|e| (*e - d).abs() <= d.abs() * 1e-6)
-            .count();
+        let near = d.abs() * 1e-6;
+        let below = sorted.partition_point(|e| d - e > near);
+        let same = sorted[below..].partition_point(|e| e - d <= near);
         2 * same > diffs.len()
     })
 }
@@ -1099,7 +1104,10 @@ impl Eval<'_> {
                 let h = axis.steps_to(target)?;
                 // A forecast goes back to less than a step before the
                 // first date.
-                if h <= -(series.values.len() as f64) || (interval && h <= 0.) {
+                if h <= -(series.values.len() as f64)
+                    || (interval && h <= 0.)
+                    || h.trunc() > FARTHEST
+                {
                     return Err(CellError::Num);
                 }
                 let fit = Fit::new(&series.values, series.season);
