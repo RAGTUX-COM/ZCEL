@@ -46,7 +46,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
-pub use pdf::{FontBook, export_job, export_pdf, layout_job, layout_pages, write_pdf};
+pub use pdf::{FontBook, LineTables, export_job, export_pdf, layout_job, layout_pages, write_pdf};
 
 use archive::Archive;
 use calamine::{Data, Reader};
@@ -414,7 +414,7 @@ fn save_over(
                 .zip(&file_ids)
                 .map(|(&s, id)| merged && id.is_some() && !book.notes_changed(s))
                 .collect();
-            let (generated, marks) = write_xlsx(book, &keep_notes, merged)?;
+            let (generated, marks) = write_xlsx(book, &keep_notes)?;
             let package = match &original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
@@ -1568,11 +1568,7 @@ fn natural_row_points(size: zcel_core::FontSize) -> f32 {
 /// into the file a book came from merges this into that file.
 /// `keep_notes[i]` says the i-th sheet keeps the comment parts of the file
 /// saved into, so its notes and threads are not written.
-fn write_xlsx(
-    book: &Book,
-    keep_notes: &[bool],
-    themed: bool,
-) -> Result<(Vec<u8>, styles::Marks), Error> {
+fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Marks), Error> {
     let mut workbook = Workbook::new();
     // The book's default font is the format of cells with no style, and
     // what every other format's text is in unless it says otherwise.
@@ -1833,7 +1829,7 @@ fn write_xlsx(
         workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
-    let bytes = rich::with_rich_strings(&bytes, &riches, themed)?;
+    let bytes = rich::with_rich_strings(&bytes, &riches)?;
     // The writer has no hidden flag or comment for names.
     let details: Vec<package::NameDetails> = book
         .names()
