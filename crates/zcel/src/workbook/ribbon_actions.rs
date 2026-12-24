@@ -5,6 +5,7 @@
 
 use gpui::{Menu, MenuItem};
 
+pub use super::{ClearNotes, FormatAccounting, FormatComma};
 use super::{
     FormatCurrency, FormatDate, FormatGeneral, FormatNumber, FormatPercent, FormatScientific,
     FormatTime,
@@ -57,7 +58,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
-pub use super::series_dialog::{FillLeft, FillSeries, FillUp};
+pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp};
 pub use super::sizes::{ColumnWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;
@@ -69,8 +70,9 @@ pub use super::special_dialog::{GoToSpecial, SelectSpecial};
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::status::ZoomActual;
 pub use super::styling::{
-    AlignCenter, AlignLeft, AlignRight, ClearFormatting, DecreaseFontSize, FillYellow,
-    FontColorRed, IncreaseFontSize, ToggleBold, ToggleItalic, ToggleUnderline, ToggleWrap,
+    AlignBottom, AlignCenter, AlignLeft, AlignMiddle, AlignRight, AlignTop, ClearFormatting,
+    DecreaseFontSize, DecreaseIndent, FillYellow, FontColorRed, IncreaseFontSize, IncreaseIndent,
+    ToggleBold, ToggleDoubleUnderline, ToggleItalic, ToggleLocked, ToggleUnderline, ToggleWrap,
 };
 pub use super::subtotal::SubtotalDialog;
 pub use super::tables::{

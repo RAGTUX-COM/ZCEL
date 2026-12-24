@@ -597,6 +597,7 @@ actions!(
         Cancel,
         EditCell,
         AddToSelection,
+        ExtendSelection,
         Backspace,
         Delete,
         PageUp,
@@ -641,6 +642,9 @@ actions!(
         FormatNumber,
         FormatCurrency,
         FormatPercent,
+        FormatComma,
+        FormatAccounting,
+        ClearNotes,
         FormatScientific,
         FormatDate,
         FormatTime,
@@ -857,6 +861,12 @@ impl Focusable for Workbook {
         self.focus.clone()
     }
 }
+
+/// The number formats Excel's Comma Style and Accounting Number Format
+/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
+/// the dollar an English Excel has).
+const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
+const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
 
 impl Workbook {
     pub fn new(
@@ -2428,15 +2438,24 @@ impl Workbook {
         // border, and so has the active cell; the cells a Ctrl+drag is
         // taking out are outlined as it goes.
         let several = self.state.several_areas();
-        let area_look = (colors::grid_selection(), panes::Outline::Area);
+        // Excel's line round an area is the gridline there with the
+        // selection's fill over it (`#AFAFAF` on a white sheet); the
+        // active cell's is the selection's green.
+        let area_look = (
+            colors::selected_over(colors::grid_line()),
+            panes::Outline::Area,
+        );
+        let active_look = (colors::grid_selection(), panes::Outline::Area);
         let areas: Vec<_> = if several && frame.is_some() {
             let active = self.state.active();
             let active = self
                 .state
                 .merge_at(active)
                 .unwrap_or(CellRange::single(active));
-            let all = self.state.areas().into_iter().chain([active]);
-            all.map(|area| (Some(area), area_look)).collect()
+            let all = self.state.areas().into_iter();
+            all.map(|area| (Some(area), area_look))
+                .chain([(Some(active), active_look)])
+                .collect()
         } else {
             Vec::new()
         };
@@ -3401,6 +3420,11 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
+            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
+            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            ClearNotes => |s| {
+                let _ = s.clear_notes();
+            },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
             FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
@@ -3430,6 +3454,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &AddToSelection, _, cx| {
                 this.update(cx, GridState::toggle_adding);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendSelection, _, cx| {
+                this.update(cx, GridState::toggle_extending);
             }))
             .on_action(cx.listener(|this, _: &NewLine, window, cx| {
                 this.edit_active(GridState::insert_newline, window, cx);
@@ -3850,6 +3877,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("escape", Cancel, ctx),
         KeyBinding::new("f2", EditCell, ctx),
         KeyBinding::new("shift-f8", AddToSelection, ctx),
+        KeyBinding::new("f8", ExtendSelection, ctx),
         KeyBinding::new("backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new("pageup", PageUp, ctx),

@@ -136,14 +136,18 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     vcx.dispatch_action(crate::workbook::ribbon_actions::ToggleBold);
     assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
     assert_eq!(find(Role::Button, "Increase Decimal").toggled, None);
-    // A toggle zcel lacks still reads as one, off.
+    // The vertical alignments read the cell's: a new cell's is Bottom.
     assert_eq!(
         find(Role::Button, "Top Align").toggled,
         Some(Toggled::False)
     );
+    assert_eq!(
+        find(Role::Button, "Bottom Align").toggled,
+        Some(Toggled::True)
+    );
 
     // A command zcel lacks is there, disabled, and says why.
-    let lacking = find(Role::Button, "Top Align");
+    let lacking = find(Role::Button, "Orientation");
     assert!(lacking.disabled);
     assert_eq!(lacking.description.as_deref(), Some(MISSING));
     // The Format Painter is a toggle that runs.
