@@ -445,6 +445,9 @@ ordinary code changes meet the optimised build before a tag.
   leaves the element as the file had it, so a pattern or gradient fill
   that zcel keeps for the file is still saved. Format in New Formatting
   Rule and Edit Formatting Rule keeps a format's borders the same way.
+- A `~` in a criterion, in what a lookup or SEARCH looks for and in Find is
+  read as Excel reads it: a criterion without `*` or `?` takes it as it is
+  (`a~b` finds "a~b"), and one at the end of a pattern is left out.
 - Typing over a number that came with a format (`12%`, `$5`, a date)
   keeps the format, as in Excel, also after the cell was cleared, unless
   the new entry brings one of another kind. It used to go back to General.

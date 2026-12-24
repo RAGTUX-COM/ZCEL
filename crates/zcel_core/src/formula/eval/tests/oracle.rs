@@ -322,6 +322,26 @@ fn exponential_smoothing_agrees_with_excel() {
     assert!(n >= 1200, "{n} cases");
 }
 
+/// The step of a long timeline is looked for in time that grows with its
+/// length, not the square of it: this took a minute when it did.
+#[test]
+fn exponential_smoothing_is_done_soon_with_a_long_uneven_timeline() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let mut date = 0.;
+    let cells = (0..60_000).flat_map(|row| {
+        date += 1. + f64::from(row % 97) / 100.;
+        let point = [date.to_string(), (row % 7).to_string()];
+        (0..)
+            .zip(point)
+            .map(move |(col, v)| (s, CellRef::new(row, col), v))
+    });
+    book.apply(&cells.collect::<Vec<_>>());
+    let formula = "=FORECAST.ETS(100000,B1:B60000,A1:A60000,7)";
+    book.set_input(s, at("Z1"), formula).unwrap();
+    assert_eq!(shown(&book, s), ["e:#N/A"]);
+}
+
 /// Where zcel does not know what Excel does, a season to be found or a
 /// timeline without a constant step, it gives `#N/A`: never a number
 /// other than Excel's.
@@ -394,7 +414,7 @@ fn seasons_are_excels_where_it_answers() {
 #[test]
 fn database_functions_agree_with_excel() {
     let n = run(include_str!("oracle/database.txt"), Close::USUAL, &[]);
-    assert!(n >= 630, "{n} cases");
+    assert!(n >= 670, "{n} cases");
 }
 
 /// A computed criterion reads cells the function is not given: they are

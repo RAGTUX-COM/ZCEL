@@ -89,7 +89,7 @@ fn held(book: &Book, sheet: SheetId, at: CellRef) -> String {
 }
 
 fn show(book: &mut Book, sheet: SheetId, index: usize) -> crate::BatchUndo {
-    let edits = book.show_scenario_edits(sheet, index);
+    let edits = book.show_scenario_edits(sheet, index).unwrap();
     book.apply_batch(sheet, edits).unwrap()
 }
 
@@ -100,6 +100,8 @@ fn names_differ_by_more_than_case_and_cells_are_1_to_32() {
     all.put(None, one("Best")).unwrap();
     assert_eq!(all.put(None, one("BEST")), Err(ScenarioError::NameTaken));
     assert_eq!(all.put(None, one(" ")), Err(ScenarioError::NoName));
+    let spaced = all.check_name(None, " best ");
+    assert_eq!(spaced, Err(ScenarioError::NameTaken));
     all.put(Some(0), one("best")).unwrap();
     let none = scenario("None", &[], "");
     assert_eq!(all.put(None, none), Err(ScenarioError::NoCells));
@@ -156,6 +158,82 @@ fn shown_cells_are_excels() {
         }
     }
     assert_eq!(ours, excel("show"));
+}
+
+/// Cells that cannot be typed into keep what they hold, and a scenario
+/// of no other cells is refused, as Excel does with both.
+#[test]
+fn showing_leaves_cells_that_cannot_be_typed_into() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    for (cell, input) in [
+        ("A1", "1"),
+        ("D1", "=SEQUENCE(3)"),
+        ("F1", "h"),
+        ("F2", "1"),
+    ] {
+        book.set_input(s, at(cell), input).unwrap();
+    }
+    book.merge(s, cells("A1:B1")).unwrap();
+    let (table, _) = book.plan_table(s, cells("F1:F2"), true).unwrap();
+    book.add_table(table).unwrap();
+    let set = |book: &mut Book, cells: &[(&str, &str)]| {
+        let mut all = Scenarios::default();
+        all.put(None, scenario("S", cells, "")).unwrap();
+        book.set_scenarios(s, Some(all));
+    };
+    let refused = |book: &Book| match book.show_scenario_edits(s, 0) {
+        Err(ScenarioError::NotShown(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    for merged in ["A1", "B1"] {
+        set(&mut book, &[(merged, "5")]);
+        assert_eq!(refused(&book), "We can't do that to a merged cell.");
+    }
+    for array in [&[("D2", "5")][..], &[("D1", "4"), ("D2", "5")]] {
+        set(&mut book, array);
+        assert_eq!(refused(&book), "You can't change part of an array.");
+    }
+    set(&mut book, &[("F1", "new")]);
+    assert!(refused(&book).contains("header or total row"));
+
+    let some = [
+        ("H1", "5"),
+        ("B1", "6"),
+        ("D2", "7"),
+        ("F1", "8"),
+        ("F2", "9"),
+    ];
+    set(&mut book, &some);
+    show(&mut book, s, 0);
+    let held = ["H1", "A1", "B1", "D1", "D2", "F1", "F2"];
+    let held = held.map(|c| book.display(s, at(c)).unwrap_or_default());
+    assert_eq!(held, ["5", "1", "", "1", "2", "h", "9"]);
+    // The report says what the scenario gives them all the same.
+    let report = book.scenario_summary(s, &[cells("D3:D3")]).unwrap();
+    let column = ["E6", "E7", "E8", "E9", "E10", "E12"];
+    let column = column.map(|c| book.display(report, at(c)).unwrap_or_default());
+    assert_eq!(column, ["5", "6", "7", "8", "9", "3"]);
+
+    // An array's first cell alone takes a value.
+    set(&mut book, &[("D1", "4")]);
+    show(&mut book, s, 0);
+    assert_eq!(book.display(s, at("D1")).as_deref(), Some("4"));
+}
+
+#[test]
+fn a_report_has_the_first_251_scenarios() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let list = (1..=260).map(|n| scenario(&format!("S{n}"), &[("A1", "1")], ""));
+    let all = Scenarios {
+        list: list.collect(),
+        ..Scenarios::default()
+    };
+    book.set_scenarios(s, Some(all));
+    let report = book.scenario_summary(s, &[]).unwrap();
+    assert_eq!(book.input(report, at("IU3")).as_deref(), Some("S251"));
+    assert_eq!(book.input(report, at("IV3")), None);
 }
 
 #[test]
