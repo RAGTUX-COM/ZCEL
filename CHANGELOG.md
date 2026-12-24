@@ -70,6 +70,22 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Themes. Page Layout has Themes, Colors and Fonts, each a list of
+  Excel's built-in ones by name: the 11 themes installed with Excel, its
+  24 colour sets and its 26 font pairs. Choosing one recolours
+  everything in the workbook that uses a theme colour (cells, cell and
+  table styles, conditional formats, sparklines, sheet tabs) and changes
+  the theme's fonts, as one undo step, and is saved in the file's theme
+  as Excel saves it. A file's own theme is read, so its colours and
+  fonts are what Colors and Fonts change.
+- New Formatting Rule, Excel's dialog for conditional formats: a list
+  of the six rule types over the description of the one chosen, where
+  a colour scale, a data bar with its Negative Value and Axis Settings,
+  an icon set, and the rules on a cell's value, text, date, blanks,
+  errors, rank, average, duplicates or a formula are made and given a
+  format. New Rule and More Rules of the Conditional Formatting menu
+  open it, and so do New Rule and Edit Rule of the Rules Manager, whose
+  Duplicate Rule now works. Its colour lists end in More Colors.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
   chart title, a data table, gridlines, the legend, drop lines, high-low
   lines and up/down bars are shown, hidden and drawn from it, and written
@@ -187,6 +203,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Conditional formats: the menu's "New Rule with Formula" is New Rule,
+  which opens the New Formatting Rule dialog, and a scale, a bar or an
+  icon set is edited in that dialog (Edit Rule of the Rules Manager)
+  and no longer in the bar under the ribbon, which now only makes the
+  quick highlight rules.
 - Two windows on one workbook each have their own gridlines, headings,
   zeros, Show Formulas and frozen panes. New Window opens at A1 and 100%,
   a step below the window it came from, and the titles are numbered

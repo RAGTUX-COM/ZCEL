@@ -26,6 +26,7 @@ mod table_presets;
 mod table_styles;
 mod tables;
 mod text_to_columns;
+mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
@@ -166,6 +167,7 @@ pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, Ta
 pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
+pub use theme::ThemeSnapshot;
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
@@ -722,6 +724,8 @@ pub struct Book {
     /// The accent colours of the file's theme, which new charts colour
     /// their series with.
     chart_accents: [u32; 6],
+    /// The theme (see `theme.rs`).
+    theme: crate::theme::Theme,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -776,6 +780,7 @@ impl Book {
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
+            theme: crate::theme::Theme::office_2013(),
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),

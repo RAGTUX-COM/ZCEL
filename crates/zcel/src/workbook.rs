@@ -298,6 +298,7 @@ mod advanced_filter;
 mod arrange;
 mod autosum;
 mod backstage;
+mod book_themes;
 mod border_lines;
 mod breaks;
 mod calc;
@@ -1016,7 +1017,7 @@ impl Workbook {
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.options.dialog.is_some()
-            || self.conditional.managing()
+            || self.conditional.is_modal()
             || self.links.is_modal()
     }
 
@@ -3665,6 +3666,7 @@ impl Workbook {
         let root = Self::on_error_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
+        let root = self.theme_actions(root, cx);
         let root = self.status_actions(root, cx);
         let root = self.search_actions(root, cx);
         let root = self.shell_actions(root, cx);
@@ -3756,6 +3758,10 @@ impl Workbook {
         // Before Format Cells, which its Number Format opens over it.
         entering(over, "motion: pivot_dialogs", DIALOG, || {
             dialog::scope(|| self.render_pivot_dialogs(window, cx))
+        });
+        // Under Format Cells, which its Format opens.
+        entering(over, "motion: rule_dialog", DIALOG, || {
+            dialog::scope(|| self.render_rule_dialog(window, cx))
         });
         // Under Format Cells, which the Style dialog opens.
         entering(over, "motion: cell_styles", DIALOG, || {
