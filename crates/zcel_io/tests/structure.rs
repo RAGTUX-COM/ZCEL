@@ -894,6 +894,26 @@ fn scenarios_survive_a_load_and_save() {
     assert!(!xml.contains("scenario"));
 }
 
+/// Excel saves no scenario whose cells were all deleted.
+#[test]
+fn scenarios_without_cells_are_not_saved() {
+    use zcel_core::{Axis, LineEdit};
+    let (mut book, _) = scenario_book();
+    let sheet = book.first_sheet();
+    let mut all = book.scenarios(sheet).unwrap().clone();
+    all.list.reverse();
+    book.set_scenarios(sheet, Some(all));
+    book.edit_lines(sheet, LineEdit::delete(Axis::Rows, 0, 1))
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let made = dir.path().join("made.xlsx");
+    zcel_io::save(&book, sheet, &made).unwrap();
+    let xml = zip_part(&made, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(xml.contains(r#"<scenarios current="0" sqref"#), "{xml}");
+    assert_eq!(xml.matches("<scenario ").count(), 1);
+    assert!(!xml.contains(r#"count="0""#));
+}
+
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
     let out = dir.join("zcel");

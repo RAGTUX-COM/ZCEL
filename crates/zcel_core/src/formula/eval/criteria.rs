@@ -36,7 +36,7 @@ impl Op {
 enum Target {
     Number(f64),
     /// Lower-cased; `=` and `<>` treat it as a wildcard pattern, compiled
-    /// once when it has wildcards (or escapes) in it.
+    /// once when it has wildcards in it.
     Text(FoldedText, Option<Box<[Glob]>>),
     Bool(bool),
     Error(CellError),
@@ -129,11 +129,27 @@ impl Criterion {
                     Target::Text(..) | Target::Empty { strict: false }
                         if !t.starts_with(['<', '>', '=']) =>
                     {
-                        Self::parse(&format!("{t}*"))
+                        Self::beginning(t)
                     }
                     _ => test,
                 }
             }
+        }
+    }
+
+    /// Text that begins with `text`, which is a pattern if it has a `*` or
+    /// a `?`.
+    fn beginning(text: &str) -> Self {
+        let pattern = format!("{text}*");
+        if text.contains(['*', '?']) {
+            return Self::parse(&pattern);
+        }
+        let folded = FoldedText::new(text);
+        let literal = folded.as_str().chars().map(Glob::Char);
+        let glob = literal.chain([Glob::Any]).collect();
+        Self {
+            op: Op::Eq,
+            target: Target::Text(FoldedText::new(&pattern), Some(glob)),
         }
     }
 
@@ -178,9 +194,11 @@ impl Criterion {
                 Some(CellValue::Error(e)) => Target::Error(e),
                 _ => {
                     let pattern = FoldedText::new(rest);
-                    // Without wildcards or escapes a pattern matches just
-                    // the text equal to it.
-                    let glob = has_wildcards(pattern.as_str())
+                    // Without wildcards a pattern matches just the text
+                    // equal to it, and a `~` in it is one.
+                    let glob = pattern
+                        .as_str()
+                        .contains(['*', '?'])
                         .then(|| glob(pattern.as_str()).into_boxed_slice());
                     Target::Text(pattern, glob)
                 }
@@ -328,8 +346,12 @@ pub(super) fn glob(pattern: &str) -> Vec<Glob> {
         out.push(match c {
             '*' => Glob::Any,
             '?' => Glob::One,
-            // `~` makes the next character literal, so `~*` is a star.
-            '~' => Glob::Char(chars.next().unwrap_or('~')),
+            // `~` makes the next character literal, so `~*` is a star. One
+            // at the end is left out.
+            '~' => match chars.next() {
+                Some(c) => Glob::Char(c),
+                None => break,
+            },
             c => Glob::Char(c),
         });
     }
@@ -477,6 +499,8 @@ mod tests {
             ("a*b*c", "aXbYbZ", false),
             ("~*", "*", true),
             ("~*", "a", false),
+            ("a~", "a", true),
+            ("*~", "axb", true),
             ("", "", true),
             ("*", "", true),
             ("?", "", false),
@@ -569,6 +593,10 @@ mod tests {
         assert!(!check("=", t("")));
         assert!(check("<>", n(0.)));
         assert!(!check("<>", None));
+        // A `~` is one unless the criterion has wildcards.
+        assert!(check("a~b", t("a~b")) && !check("a~b", t("ab")));
+        assert!(check("<>a~b", t("ab")) && check("~", t("~")));
+        assert!(check("a~~*b", t("a~xb")) && !check("a~~b", t("a~b")));
         assert!(Criterion::equal_number(3.).matches(n(3.).as_ref()));
         assert!(!Criterion::equal_number(0.).matches(None));
     }
