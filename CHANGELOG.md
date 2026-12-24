@@ -459,6 +459,8 @@ ordinary code changes meet the optimised build before a tag.
   refused.
 - Screen readers are told of the charts, pictures and shapes on a sheet:
   their names, what they are, and which one is selected.
+- Quick Layout and Switch Row/Column are greyed for waterfalls, funnels
+  and the other kinds of 2016. The first listed layouts that did nothing.
 
 ## [0.2.0] - 2026-12-15
 
