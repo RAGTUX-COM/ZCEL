@@ -555,10 +555,13 @@ pub(crate) fn apply(
             {
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
-                    xml: if *was == drawing.anchor {
-                        xml.to_string()
-                    } else {
-                        moved(xml, &drawing.anchor)
+                    xml: {
+                        let xml = described(xml, drawing);
+                        if *was == drawing.anchor {
+                            xml
+                        } else {
+                            moved(&xml, &drawing.anchor)
+                        }
                     },
                 });
                 continue;
@@ -1402,6 +1405,85 @@ fn anchor_parts(drawing: &Drawing) -> (String, String, &'static str, (i64, i64))
     }
 }
 
+/// What an object marked as decorative has in its `cNvPr`.
+const DECORATIVE: &str = r#"<a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext>"#;
+const DECORATIVE_URI: &str = "{C183D7F6-B498-43B3-948B-1728B52AA6E4}";
+
+/// An anchor element as written, its object with the alternative text the
+/// drawing has now, or marked as decorative. Everything else its
+/// properties hold (a hyperlink, other extensions) stays; unchanged text
+/// leaves the element as it was.
+fn described(xml: &str, drawing: &Drawing) -> String {
+    let unchanged = || xml.to_owned();
+    let Some(at) = xml.find("cNvPr ") else {
+        return unchanged();
+    };
+    let start = xml[..at].rfind('<').unwrap_or(at);
+    let Some(end) = xml[start..].find('>').map(|e| start + e + 1) else {
+        return unchanged();
+    };
+    let Some(mut tag) = Tag::parse(&xml[start..end]) else {
+        return unchanged();
+    };
+    let was = tag.get("descr").filter(|d| !d.is_empty());
+    if was == drawing.description && zcel_core::marked_decorative(xml) == drawing.decorative {
+        return unchanged();
+    }
+    match &drawing.description {
+        Some(text) => tag.set("descr", escape(text)),
+        None => tag.remove("descr"),
+    }
+    let close = format!("</{}>", tag.name);
+    let (inner, rest) = if xml[start..end].ends_with("/>") {
+        ("", end)
+    } else {
+        let Some(stop) = xml[end..].find(&close).map(|e| end + e) else {
+            return unchanged();
+        };
+        (&xml[end..stop], stop + close.len())
+    };
+    let inner = marked(inner, drawing.decorative);
+    format!("{}{}{}", &xml[..start], tag.to_xml(&inner), &xml[rest..])
+}
+
+/// The inside of a `cNvPr` with the mark of a decorative object put in,
+/// or taken out.
+fn marked(inner: &str, decorative: bool) -> String {
+    let mut out = inner.to_owned();
+    // The extension there is, whole.
+    if let Some(uri) = out.find(DECORATIVE_URI) {
+        let start = out[..uri].rfind('<').unwrap_or(uri);
+        if let Some(end) = out[uri..].find(":ext>").map(|e| uri + e + ":ext>".len()) {
+            out.replace_range(start..end, "");
+        }
+    }
+    if decorative {
+        let list = format!(r#"<a:extLst xmlns:a="{A_NS}">{DECORATIVE}</a:extLst>"#);
+        match out.rfind(":extLst>").and_then(|e| out[..e].rfind("</")) {
+            // The prefix is the drawing namespace's, declared above.
+            Some(at) if out[at..].starts_with("</a:") => out.insert_str(at, DECORATIVE),
+            _ => out.push_str(&list),
+        }
+        return out;
+    }
+    // A list left empty goes.
+    for empty in [
+        "<a:extLst></a:extLst>".to_owned(),
+        format!(r#"<a:extLst xmlns:a="{A_NS}"></a:extLst>"#),
+    ] {
+        out = out.replace(&empty, "");
+    }
+    out
+}
+
+/// How a new object's `cNvPr` ends after its attributes.
+fn properties_end(drawing: &Drawing) -> String {
+    match drawing.decorative {
+        true => format!(">{}</xdr:cNvPr>", marked("", true)),
+        false => "/>".to_owned(),
+    }
+}
+
 /// The name and alternative text attributes of a new object's `cNvPr`.
 fn names(drawing: &Drawing) -> String {
     let description = drawing
@@ -1425,8 +1507,9 @@ fn frame_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
         _ => "<xdr:cNvGraphicFramePr/>",
     };
     format!(
-        r#"{open}{corners}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}/>{locks}</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{chart_ns}"><c:chart xmlns:c="{chart_ns}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>{close}"#,
+        r#"{open}{corners}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}{locks}</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{chart_ns}"><c:chart xmlns:c="{chart_ns}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>{close}"#,
         names = names(drawing),
+        end = properties_end(drawing),
     )
 }
 
@@ -1444,8 +1527,9 @@ fn frame_ex_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
         false => ("cx1", "2015/9/8"),
     };
     format!(
-        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
+        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
         names = names(drawing),
+        end = properties_end(drawing),
         cx = size.0,
         cy = size.1,
     )
@@ -1455,8 +1539,9 @@ fn frame_ex_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
 fn picture_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
     let (open, corners, close, size) = anchor_parts(drawing);
     format!(
-        r#"{open}{corners}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{shape_id}" {names}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="{R_NS}" r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/>{close}"#,
+        r#"{open}{corners}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="{R_NS}" r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/>{close}"#,
         names = names(drawing),
+        end = properties_end(drawing),
         cx = size.0,
         cy = size.1,
     )
@@ -1560,6 +1645,57 @@ mod tests {
         assert!(xml.contains(r#"descr="a &amp; b""#));
         assert!(xml.contains(r#"<a:off x="609600" y="381000"/>"#));
         assert!(xml.contains(r#"r:embed="rId1""#));
+    }
+
+    #[test]
+    fn alternative_text_changes_alone_in_a_kept_element() {
+        let link = r#"<a:hlinkClick xmlns:r="r" r:id="rId9"/>"#;
+        let own = ANCHOR.replace(
+            r#"descr="a &amp; b"/>"#,
+            &format!(r#"descr="a &amp; b" title="t">{link}</xdr:cNvPr>"#),
+        );
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let anchor = Anchor::Absolute {
+            pos: (0, 0),
+            size: (1, 1),
+        };
+        let mut load = |xml: &str| {
+            let (name, description, ..) = read_anchor(&child(xml), &mut |_| None, &mut |_| None);
+            let kind = DrawingKind::Other("pic".into());
+            book.load_drawings(
+                sheet,
+                vec![LoadedDrawing {
+                    name,
+                    description,
+                    anchor,
+                    kind,
+                    xml: xml.into(),
+                }],
+            );
+            book.drawings(sheet).next().unwrap().clone()
+        };
+        for xml in [ANCHOR, own.as_str()] {
+            let mut drawing = load(xml);
+            assert_eq!(described(xml, &drawing), xml);
+            drawing.description = Some("x < \"y\"".into());
+            let changed = described(xml, &drawing);
+            let mut again = load(&changed);
+            assert_eq!(again.description.as_deref(), Some("x < \"y\""));
+            assert_eq!(changed.contains(link), xml.contains(link));
+            assert_eq!(changed.contains(r#"title="t""#), xml.contains(link));
+            // Marked as decorative, and back.
+            (again.description, again.decorative) = (None, true);
+            let marked = described(&changed, &again);
+            assert!(!marked.contains("descr=") && marked.contains(DECORATIVE_URI));
+            let mut decorative = load(&marked);
+            assert!(decorative.decorative && decorative.description.is_none());
+            assert_eq!(described(&marked, &decorative), marked);
+            decorative.decorative = false;
+            let plain = described(&marked, &decorative);
+            assert!(!plain.contains("extLst") && !plain.contains("decorative"));
+            assert_eq!(plain.contains(link), xml.contains(link));
+        }
     }
 
     #[test]

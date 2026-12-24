@@ -280,6 +280,8 @@ pub struct Drawing {
     pub name: String,
     /// Alternative text.
     pub description: Option<String>,
+    /// Marked as decorative: there is nothing in it to describe.
+    pub decorative: bool,
     pub anchor: Anchor,
     pub kind: DrawingKind,
     /// The anchor element this was read from, as the file wrote it, and
@@ -287,6 +289,23 @@ pub struct Drawing {
     /// element back as it was, moved if the anchor changed, so what zcel
     /// does not model in it is kept.
     pub source: Option<(Arc<str>, Anchor)>,
+}
+
+/// Whether an anchor element says of its object, in the first properties
+/// in it, that it is decorative.
+pub fn marked_decorative(xml: &str) -> bool {
+    let own = xml.find("cNvPr ").map_or("", |at| {
+        let rest = &xml[at..];
+        let tag = rest.find('>').unwrap_or(rest.len());
+        if rest[..tag].ends_with('/') {
+            return "";
+        }
+        &rest[..rest.find("cNvPr>").unwrap_or(rest.len())]
+    });
+    own.find(":decorative ").is_some_and(|at| {
+        let tag = own[at..].split('>').next().unwrap_or_default();
+        tag.contains("val=\"1\"") || tag.contains("val=\"true\"")
+    })
 }
 
 /// A drawing as a file has it: what [`Book::load_drawings`] takes.
@@ -359,6 +378,7 @@ impl Book {
                     id: DrawingId(next),
                     name,
                     description,
+                    decorative: marked_decorative(&xml),
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
@@ -397,12 +417,32 @@ impl Book {
             id,
             name: format!("{word} {number}"),
             description,
+            decorative: false,
             anchor,
             kind,
             source: None,
         });
         self.next_drawing += 1;
         Some(id)
+    }
+
+    /// Sets a drawing's alternative text, or marks it as decorative,
+    /// which has none. Says whether that changed it.
+    pub fn set_alt_text(
+        &mut self,
+        sheet: SheetId,
+        id: DrawingId,
+        text: Option<String>,
+        decorative: bool,
+    ) -> bool {
+        let text = text.filter(|t| !t.is_empty() && !decorative);
+        match self.drawing_mut(sheet, id) {
+            Some(d) if d.description != text || d.decorative != decorative => {
+                (d.description, d.decorative) = (text, decorative);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Moves or resizes a drawing. Says whether it was there.
