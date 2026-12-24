@@ -25,12 +25,23 @@ const LIST_H: f32 = 98.;
 /// How far a group's controls are set in from its heading.
 const INSET: f32 = 10.;
 
+/// What the data asked for in Create PivotTable is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Makes {
+    Table,
+    /// Create PivotChart: a table with a chart of it.
+    Chart,
+    /// Choose Data Source: what Recommended PivotTables offers for it.
+    Offers,
+}
+
 /// Create PivotTable: what to summarise, and where the table goes.
 pub(super) struct CreateDialog {
     /// Table/Range, and Location.
     pub(super) texts: [TextBuffer; 2],
     pub(super) current: usize,
     new_sheet: bool,
+    makes: Makes,
     pub(super) error: Option<String>,
 }
 
@@ -87,11 +98,20 @@ fn selected(text: impl Into<String>) -> TextBuffer {
 impl Workbook {
     // ---- Create PivotTable -----------------------------------------------
 
-    /// Opens Create PivotTable on the data at the active cell. Away from
-    /// any data Table/Range is empty and the table goes to the active
+    /// Opens Create PivotTable, or its like for what else `makes` is, on
+    /// the data at the active cell. Away from any data Table/Range is empty and the table goes to the active
     /// cell, as Excel proposes.
-    pub(super) fn open_create_pivot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() || !self.state.commit() {
+    pub(super) fn open_create_pivot(
+        &mut self,
+        makes: Makes,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut refused = false;
+        if !self.is_modal() {
+            self.apply(cx, |s| refused = s.refuse_new_pivot());
+        }
+        if refused || self.is_modal() || !self.state.commit() {
             cx.notify();
             return;
         }
@@ -107,6 +127,7 @@ impl Workbook {
                 texts: [selected(source), selected(place)],
                 current: 0,
                 new_sheet,
+                makes,
                 error: None,
             }),
             ..FieldDialogs::default()
@@ -121,9 +142,23 @@ impl Workbook {
         };
         let source = d.texts[0].text().to_owned();
         let place = (!d.new_sheet).then(|| d.texts[1].text().to_owned());
+        let makes = d.makes;
+        if makes == Makes::Offers {
+            if let Err(e) = self.open_recommended(source, window, cx) {
+                self.edit_create(cx, |_| ());
+                if let Some(d) = &mut self.pivots.fields.create {
+                    d.error = Some(e);
+                }
+            }
+            return;
+        }
         let mut result = Ok(());
         self.apply(cx, |s| {
-            result = s.create_pivot_table(&source, place.as_deref());
+            result = if makes == Makes::Chart {
+                s.create_pivot_chart(&source, place.as_deref())
+            } else {
+                s.create_pivot_table(&source, place.as_deref())
+            };
         });
         match result {
             Ok(()) => {
@@ -152,6 +187,26 @@ impl Workbook {
         let d = self.pivots.fields.create.as_ref()?;
         let source_label = dialog::label("&Table/Range:");
         let source = self.pivot_text("Table/Range", &d.texts[0], 0, window, cx);
+        if d.makes == Makes::Offers {
+            let line = row()
+                .child(labelled(source_label, 77.))
+                .child(source.flex_1());
+            let frame = PivotPanel {
+                title: "Choose Data Source".into(),
+                width: CREATE_W,
+                error: d.error.clone(),
+                ok: Self::apply_create,
+            };
+            let buttons = dialog::buttons([
+                dialog::default_button("OK", cx, Self::apply_create),
+                dialog::button("Cancel", cx, Self::close_field_dialogs),
+            ]);
+            let body = column()
+                .gap_2()
+                .child(heading("Select a table or range"))
+                .child(inset().child(line));
+            return Some(self.pivot_panel(frame, body, buttons, window, cx));
+        }
         let mut new = dialog::choice("&New Worksheet", d.new_sheet, cx, |this, _, cx| {
             this.edit_create(cx, |d| {
                 d.new_sheet = true;
@@ -185,7 +240,11 @@ impl Workbook {
             .gap_2()
             .child(heading("Select a table or range"))
             .child(inset().child(line(source_label, 77., source)))
-            .child(heading("Choose where you want the PivotTable to be placed"))
+            .child(heading(if d.makes == Makes::Chart {
+                "Choose where you want the PivotChart to be placed"
+            } else {
+                "Choose where you want the PivotTable to be placed"
+            }))
             .child(
                 inset()
                     .child(new)
@@ -200,7 +259,12 @@ impl Workbook {
                 false,
             )));
         let frame = PivotPanel {
-            title: "PivotTable from table or range".into(),
+            title: if d.makes == Makes::Chart {
+                "Create PivotChart"
+            } else {
+                "PivotTable from table or range"
+            }
+            .into(),
             width: CREATE_W,
             error: d.error.clone(),
             ok: Self::apply_create,

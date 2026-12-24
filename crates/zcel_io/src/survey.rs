@@ -15,13 +15,14 @@ use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `drawn_charts`
 /// is how many charts were read into the book and can be drawn, and
-/// `read_pivots` and `drawn_controls` how many pivot tables and form
-/// controls were read into it. `previewed` has the shapes on each sheet
-/// whose objects show the picture they left.
+/// `read_pivots`, `read_links` and `drawn_controls` how many pivot tables,
+/// links to workbooks and form controls were read into it. `previewed`
+/// has the shapes on each sheet whose objects show the picture they left.
 pub(crate) fn survey(
     archive: &Archive,
     drawn_charts: usize,
     read_pivots: usize,
+    read_links: usize,
     drawn_controls: usize,
     previewed: &HashMap<String, HashSet<u32>>,
     report: &mut LoadReport,
@@ -56,7 +57,8 @@ pub(crate) fn survey(
     );
     report.unsupported(
         Unsupported::ExternalLinks,
-        count(&["spreadsheetml.externalLink+xml"]),
+        // What is left are links to programs (DDE, OLE).
+        count(&["spreadsheetml.externalLink+xml"]).saturating_sub(read_links),
     );
 
     // Print settings are the book's; pictures in headers are not.

@@ -165,10 +165,13 @@ pub(super) fn render(table: &Table, dxfs: &mut Vec<String>) -> String {
         };
         out.push_str(&format!(
             r#"<tableColumn id="{id}" name="{}""#,
-            escape(&c.name)
+            super::pivots::escape(&c.name)
         ));
         if let Some(label) = &c.totals_label {
-            out.push_str(&format!(r#" totalsRowLabel="{}""#, escape(label)));
+            out.push_str(&format!(
+                r#" totalsRowLabel="{}""#,
+                super::pivots::escape(label)
+            ));
         }
         if let Some(function) = &c.totals_function {
             out.push_str(&format!(r#" totalsRowFunction="{}""#, escape(function)));

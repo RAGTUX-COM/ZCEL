@@ -453,8 +453,12 @@ impl GridState {
         if !self.commit() {
             return Err("Finish the entry first");
         }
-        self.one_area_to_chart()?;
         let choice = choice.into();
+        // In a PivotTable every chart is of the whole of it.
+        if let Some(index) = self.active_pivot() {
+            return self.insert_pivot_chart(index, choice);
+        }
+        self.one_area_to_chart()?;
         let chart = self.chart_of_scope(choice).ok_or_else(|| {
             match self.chart_of_scope(ChartType::Column) {
                 Some(columns) => match choice {
@@ -475,6 +479,9 @@ impl GridState {
     pub fn insert_combo_chart(&mut self, forms: &[SeriesForm]) -> Result<(), &'static str> {
         if !self.commit() {
             return Err("Finish the entry first");
+        }
+        if let Some(index) = self.active_pivot() {
+            return self.insert_pivot_combo(index, forms);
         }
         self.one_area_to_chart()?;
         let mut chart = self

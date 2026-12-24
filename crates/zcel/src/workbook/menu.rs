@@ -814,6 +814,12 @@ impl Workbook {
         }
     }
 
+    /// Whether the menu that is open is the one opened from `owner`.
+    pub(super) fn menu_of(&self, owner: &str) -> bool {
+        let open = self.menu.open.as_ref();
+        open.is_some_and(|m| m.owner == Some(owner))
+    }
+
     /// The keyboard opened the menu that is open (a KeyTip of the
     /// ribbon did): its first item that can run is highlighted and its access letters
     /// are underlined, as after Alt.
@@ -1859,15 +1865,47 @@ mod tests {
                 assert_eq!(got.len(), named, "{name}: no letter twice");
             }
             for item in items {
-                if let OwnedMenuItem::Submenu(sub) = item {
+                // Open Recent has whatever files other tests opened.
+                if let OwnedMenuItem::Submenu(sub) = item
+                    && sub.name != "Open Recent"
+                {
                     check(&sub.name, &sub.items);
                 }
             }
         }
-        let menus = super::owned_menus(super::super::menus());
+        // Not the files the tests beside this one open and save.
+        let menus = super::owned_menus(super::super::menus_with(&[]));
         let titles: Vec<OwnedMenuItem> =
             menus.iter().cloned().map(OwnedMenuItem::Submenu).collect();
         check("the bar", &titles);
+    }
+
+    #[test]
+    fn recent_files_of_one_name_share_a_letter_that_goes_from_one_to_the_next() {
+        let files = ["a", "b", "c"].map(|dir| std::path::Path::new(dir).join("x.x"));
+        let menu = super::owned_menus(vec![Menu {
+            disabled: false,
+            name: "Recent".into(),
+            items: vec![super::super::recent::menu(&files)],
+        }]);
+        let Some(OwnedMenuItem::Submenu(recent)) = menu[0].items.first() else {
+            panic!("no Open Recent");
+        };
+        let bar = vec![recent.clone()];
+        let mut menus = Menus::default();
+        let first = letters(&recent.items)[0].1;
+        menus.alt_letter(
+            super::letter_at(&recent.name, 0).unwrap(),
+            &bar,
+            &mut enabled,
+        );
+        for want in [1, 2, 0] {
+            assert!(matches!(
+                press(&mut menus, &bar, NavKey::Char(first)),
+                Outcome::Handled
+            ));
+            assert_eq!(menus.open.as_ref().unwrap().selected, Some(want));
+        }
     }
 
     #[test]

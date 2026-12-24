@@ -30,6 +30,7 @@ pub struct Objects {
     pub tables: usize,
     pub pivots: usize,
     pub charts: usize,
+    pub pivot_charts: usize,
     pub pictures: usize,
     pub shapes: usize,
     pub slicers: usize,
@@ -43,6 +44,7 @@ impl Objects {
             Context::Table => self.tables,
             Context::PivotTable => self.pivots,
             Context::Chart => self.charts,
+            Context::PivotChart => self.pivot_charts,
             Context::Picture => self.pictures,
             Context::Shape => self.shapes,
             Context::Slicer => self.slicers,
@@ -54,9 +56,10 @@ impl Objects {
     }
 }
 
-const CONTEXTS: [Context; 8] = [
+const CONTEXTS: [Context; 9] = [
     Context::Table,
     Context::PivotTable,
+    Context::PivotChart,
     Context::Chart,
     Context::Picture,
     Context::Shape,
@@ -161,6 +164,7 @@ mod tests {
         tables: 0,
         pivots: 0,
         charts: 0,
+        pivot_charts: 0,
         pictures: 0,
         shapes: 0,
         slicers: 0,

@@ -323,6 +323,23 @@ impl Chart {
                 _ => false,
             };
         }
+        // A chart in three dimensions has labels, but only a pie places
+        // for them, and none of what stands between or beside points.
+        let taken = match element {
+            ChartElement::DataLabels(Some(LabelChoice::At(_))) => self
+                .plots
+                .iter()
+                .all(|p| matches!(p.kind, PlotKind::Pie { .. })),
+            ChartElement::ErrorBars(_)
+            | ChartElement::Trendline(_)
+            | ChartElement::DataTable(_)
+            | ChartElement::Lines(_)
+            | ChartElement::UpDownBars(_) => false,
+            _ => true,
+        };
+        if self.view.is_some() && !taken {
+            return false;
+        }
         // A radar's and a surface's axes are not edited here.
         let square = self.has_axes()
             && !self

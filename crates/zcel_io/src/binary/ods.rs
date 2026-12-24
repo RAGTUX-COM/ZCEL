@@ -1,0 +1,2147 @@
+//! OpenDocument spreadsheets, .ods: a zip package whose `content.xml` has
+//! every sheet, cell by cell, `styles.xml` the named styles and the pages
+//! for printing, `settings.xml` the views and `meta.xml` the document's
+//! properties.
+//!
+//! A sheet in one is whole, down to its last row and column, so nearly all
+//! of it is said to be there so many times over. Those runs are kept as
+//! runs for as long as they can be.
+
+mod chart;
+mod drawings;
+mod formula;
+mod looks;
+mod numbers;
+mod page;
+mod rules;
+mod text;
+mod xml;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write;
+use std::io::{BufRead, Cursor, Read};
+use std::rc::Rc;
+
+use zcel_core::formula::{quote_sheet_name, shift_references_wrapping};
+use zcel_core::{MAX_COLS, MAX_ROWS};
+
+use super::formula::number;
+use super::model::{
+    CellFormula, Color, DECLARATION, MAIN, RowLook, SheetXml, Value, attr, flag, range_text,
+    text_value, write_cell,
+};
+use super::{Converted, zip_parts};
+use crate::Error;
+use crate::archive::Archive;
+use drawings::{Drawings, Frame, Note};
+use formula::Foreign;
+use looks::{Format, Looks, inches};
+use page::Pages;
+use rules::{Conditional, Rect, Regions};
+use xml::{Item, Node, Pull, Tag};
+
+const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+const XML: &str = "application/vnd.openxmlformats-officedocument.";
+
+/// The most XML written for cells and rows that are in a file only as so
+/// many times the one before. A few bytes can ask for every cell there is,
+/// seventeen thousand million of them; this is about three million.
+const MAX_REPEATED: usize = 128 << 20;
+
+/// More sheets than this would each be a part of a package past the limit
+/// of those.
+const MAX_SHEETS: usize = 20_000;
+
+/// What of the file could not be read, each thing once.
+#[derive(Debug, Default)]
+struct Lost(Vec<&'static str>);
+
+impl Lost {
+    fn add(&mut self, what: &'static str) {
+        if !self.0.contains(&what) {
+            self.0.push(what);
+        }
+    }
+}
+
+/// Whether the package is an OpenDocument one: it says so, or it holds
+/// what they hold and is none of Excel's.
+fn is_document(bytes: &[u8]) -> bool {
+    let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+        return false;
+    };
+    let mut kind = [0; 64];
+    let said = zip.by_name("mimetype").is_ok_and(|entry| {
+        let mut said = Vec::new();
+        entry
+            .take(kind.len() as u64)
+            .read_to_end(&mut said)
+            .is_ok_and(|n| {
+                kind[..n].copy_from_slice(&said);
+                kind.starts_with(b"application/vnd.oasis.opendocument.")
+            })
+    });
+    said || (zip.by_name("content.xml").is_ok() && zip.by_name(crate::package::WORKBOOK).is_err())
+}
+
+/// The package that says what the .ods file `bytes` does; `None` when
+/// they are not one.
+pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
+    if !is_document(bytes) {
+        return Ok(None);
+    }
+    let archive = Archive::from_bytes(bytes.to_vec())?;
+    if archive
+        .stream("META-INF/manifest.xml", encrypted)
+        .unwrap_or(false)
+    {
+        return Err(Error::UnsupportedEncryption(
+            "it is an OpenDocument file with a password".into(),
+        ));
+    }
+    let mut reader = Converter {
+        settings: Settings::read(&archive),
+        ..Converter::default()
+    };
+    archive.stream("styles.xml", |r| reader.styles(Pull::new(r)));
+    if archive
+        .stream("content.xml", |r| reader.content(Pull::new(r)))
+        .is_none()
+    {
+        return Err(Error::Corrupt("it holds no workbook".into()));
+    }
+    archive.check()?;
+    if !reader.found {
+        return Err(Error::Corrupt("it holds no workbook".into()));
+    }
+    let names = archive.names();
+    if names
+        .iter()
+        .any(|n| n.starts_with("Basic/") || n.starts_with("Scripts/"))
+    {
+        reader.lost.add("macros");
+    }
+    let made = reader.finish(&archive)?;
+    archive.check()?;
+    Ok(Some(made))
+}
+
+/// Whether the manifest says that some part is encrypted.
+fn encrypted(r: &mut dyn BufRead) -> bool {
+    let mut pull = Pull::new(r);
+    loop {
+        match pull.next() {
+            Item::Open(tag) if tag.name == "manifest:encryption-data" => return true,
+            Item::Over => return false,
+            _ => {}
+        }
+    }
+}
+
+/// The part of the settings that says how each sheet is looked at.
+#[derive(Debug, Default)]
+struct Settings {
+    active: Option<String>,
+    sheets: HashMap<String, HashMap<String, String>>,
+}
+
+impl Settings {
+    fn read(archive: &Archive) -> Self {
+        let mut out = Self::default();
+        let Some(whole) = archive.stream("settings.xml", |r| Pull::new(r).all()) else {
+            return out;
+        };
+        let views = whole
+            .child("office:document-settings")
+            .and_then(|d| d.child("office:settings"))
+            .and_then(|s| {
+                s.all("config:config-item-set")
+                    .find(|s| s.get("config:name") == Some("ooo:view-settings"))
+            })
+            .and_then(|s| s.child("config:config-item-map-indexed"))
+            .and_then(|m| m.child("config:config-item-map-entry"));
+        let Some(view) = views else { return out };
+        let items = |node: &Node| -> HashMap<String, String> {
+            node.all("config:config-item")
+                .filter_map(|i| Some((i.get("config:name")?.to_owned(), i.text())))
+                .collect()
+        };
+        out.active = items(view).remove("ActiveTable");
+        if let Some(tables) = view.child("config:config-item-map-named") {
+            for entry in tables.all("config:config-item-map-entry") {
+                if let Some(name) = entry.get("config:name") {
+                    out.sheets.insert(name.to_owned(), items(entry));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// So many columns next to each other that are alike.
+#[derive(Debug, Clone)]
+struct Columns {
+    first: u32,
+    last: u32,
+    /// Its width in characters, when the file says it.
+    width: Option<f64>,
+    /// The style of its cells that have none.
+    format: Rc<Format>,
+    hidden: bool,
+    level: u8,
+    collapsed: bool,
+}
+
+/// So many rows under each other that are alike. Rows with cells in them
+/// are one each.
+#[derive(Debug, Clone)]
+struct Rows {
+    first: u32,
+    count: u32,
+    look: RowLook,
+    /// Where its cells are in the sheet's.
+    cells: std::ops::Range<usize>,
+    /// It is only the one before once more.
+    repeated: bool,
+}
+
+/// Cells next to each other that hold the same.
+struct Run {
+    first: u32,
+    last: u32,
+    format: Rc<Format>,
+    /// The style is only the one its column gives it.
+    of_column: bool,
+    value: Value,
+    formula: Option<CellFormula>,
+}
+
+/// What a row's style says of it.
+#[derive(Debug, Clone, Copy, Default)]
+struct RowStyle {
+    height: Option<u16>,
+    custom: bool,
+    page_break: bool,
+}
+
+/// Rows or columns that are together in an outline or repeat when printed.
+enum Group {
+    Outline { hidden: bool },
+    Header { from: u32, rows: bool },
+    Plain,
+}
+
+/// A sheet, as far as it is read.
+#[derive(Default)]
+struct Sheet {
+    /// Its name in the file and in the book.
+    name: String,
+    shown: String,
+    hidden: bool,
+    style: Option<String>,
+    xml: SheetXml,
+    columns: Vec<Columns>,
+    next_column: u32,
+    rows: Vec<Rows>,
+    next_row: u32,
+    cells: String,
+    conditional: Regions,
+    validations: Regions,
+    /// LibreOffice's own list, which has more than the styles say.
+    listed: Option<Node>,
+    notes: Vec<Note>,
+    frames: Vec<Frame>,
+    links: String,
+    relations: String,
+    link_count: usize,
+    /// The merged cells that go on below, by their first column: the last
+    /// column, the last row and the style.
+    merges: BTreeMap<u32, (u32, u32, Rc<Format>)>,
+    level: u8,
+    /// How many of the groups around are closed.
+    closed: u32,
+    /// A closed group ended: what comes next has its button.
+    collapse_next: bool,
+    title_rows: Option<(u32, u32)>,
+    title_columns: Option<(u32, u32)>,
+    print: Option<String>,
+    filtered: bool,
+    has_filter: bool,
+}
+
+/// A name of the book or of a sheet.
+struct Name {
+    name: String,
+    sheet: Option<usize>,
+    formula: String,
+    hidden: bool,
+}
+
+#[derive(Default)]
+struct Converter {
+    settings: Settings,
+    looks: Looks,
+    pages: Pages,
+    lost: Lost,
+    /// There is a spreadsheet in the file, whatever is in it.
+    found: bool,
+    /// The styles are all known.
+    started: bool,
+    sheets: Vec<Sheet>,
+    shown: HashSet<String>,
+    names: Vec<Name>,
+    strings: Vec<Rc<str>>,
+    string_places: HashMap<Rc<str>, u32>,
+    row_styles: HashMap<String, RowStyle>,
+    validations: HashMap<String, Node>,
+    databases: Vec<Node>,
+    /// Days are counted from 1904.
+    from_1904: bool,
+    calculation: String,
+    protection: bool,
+    repeated: usize,
+    tables: Vec<String>,
+}
+
+impl Converter {
+    fn styles<R: BufRead>(&mut self, mut pull: Pull<R>) {
+        loop {
+            match pull.next() {
+                Item::Open(tag) => match tag.name.as_str() {
+                    "office:document-styles" => {}
+                    "office:font-face-decls" => {
+                        let node = pull.node(tag);
+                        self.looks.add_faces(&node);
+                    }
+                    "office:styles" => {
+                        let node = pull.node(tag);
+                        self.looks.add(node, false);
+                    }
+                    "office:automatic-styles" | "office:master-styles" => {
+                        let node = pull.node(tag);
+                        self.pages.add(node);
+                    }
+                    _ => pull.skip(),
+                },
+                Item::Over => break,
+                Item::Close | Item::Text(_) => {}
+            }
+        }
+        if pull.damaged {
+            self.lost.add("some styles");
+        }
+    }
+
+    fn content<R: BufRead>(&mut self, mut pull: Pull<R>) {
+        loop {
+            pull.refill();
+            match pull.next() {
+                Item::Open(tag) => match tag.name.as_str() {
+                    "office:document-content" | "office:body" => {}
+                    "office:spreadsheet" => {
+                        self.found = true;
+                        self.start();
+                        self.protection = tag.is("table:structure-protected", "true");
+                        if tag.get("table:protection-key").is_some() {
+                            self.lost.add("the password of the protection");
+                        }
+                    }
+                    "office:font-face-decls" => {
+                        let node = pull.node(tag);
+                        self.looks.add_faces(&node);
+                    }
+                    "office:automatic-styles" if !self.started => {
+                        let node = pull.node(tag);
+                        self.looks.add(node, true);
+                    }
+                    "office:scripts" => {
+                        if pull.node(tag).nodes().any(|n| n.is("office:script")) {
+                            self.lost.add("macros");
+                        }
+                    }
+                    "table:table" if self.found => self.table(&mut pull, &tag),
+                    "table:calculation-settings" => {
+                        let node = pull.node(tag);
+                        self.calculation(&node);
+                    }
+                    "table:content-validations" => {
+                        let node = pull.node(tag);
+                        for child in node.children {
+                            if let xml::Child::Node(node) = child
+                                && let Some(name) = node.get("table:name").map(str::to_owned)
+                            {
+                                self.validations.insert(name, node);
+                            }
+                        }
+                    }
+                    "table:named-expressions" => {
+                        let node = pull.node(tag);
+                        self.named(&node, None);
+                    }
+                    "table:database-ranges" => {
+                        let node = pull.node(tag);
+                        self.databases
+                            .extend(node.children.into_iter().filter_map(|c| match c {
+                                xml::Child::Node(n) if n.is("table:database-range") => Some(n),
+                                _ => None,
+                            }));
+                    }
+                    "table:data-pilot-tables" => {
+                        if pull.node(tag).nodes().next().is_some() {
+                            self.lost
+                                .add("PivotTables, whose cells are plain values now,");
+                        }
+                    }
+                    "table:tracked-changes" => {
+                        if pull
+                            .node(tag)
+                            .nodes()
+                            .any(|n| n.tag.name.starts_with("table:"))
+                        {
+                            self.lost.add("tracked changes");
+                        }
+                    }
+                    "table:dde-links" => {
+                        self.lost.add("links to other files");
+                        pull.skip();
+                    }
+                    _ => pull.skip(),
+                },
+                Item::Over => break,
+                Item::Close | Item::Text(_) => {}
+            }
+        }
+        if pull.damaged {
+            self.lost.add("the end of the damaged file");
+        }
+        self.start();
+    }
+
+    fn start(&mut self) {
+        if !self.started {
+            self.started = true;
+            self.looks.start();
+        }
+    }
+
+    fn calculation(&mut self, node: &Node) {
+        if let Some(date) = node
+            .child("table:null-date")
+            .and_then(|d| d.get("table:date-value"))
+        {
+            self.from_1904 = date.starts_with("1904-01-01");
+        }
+        if let Some(iteration) = node.child("table:iteration") {
+            self.calculation += &flag("iterate", iteration.get("table:status") == Some("enable"));
+            if let Some(steps) = iteration
+                .get("table:steps")
+                .and_then(|s| s.parse::<u32>().ok())
+            {
+                self.calculation += &attr("iterateCount", steps.clamp(1, 32_767));
+            }
+            if let Some(change) = iteration
+                .get("table:maximum-difference")
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|c| c.is_finite() && *c >= 0.)
+            {
+                self.calculation += &attr("iterateDelta", number(change));
+            }
+        }
+        if node.get("table:precision-as-shown") == Some("true") {
+            self.calculation += &attr("fullPrecision", 0);
+        }
+    }
+
+    // Sheets.
+
+    fn table<R: BufRead>(&mut self, pull: &mut Pull<R>, tag: &Tag) {
+        let name = tag.get("table:name").unwrap_or_default();
+        // The cells of another file, kept for formulas that name them.
+        if name.starts_with("'file:") || name.contains("'#$") {
+            self.lost.add("links to other files");
+            pull.skip();
+            return;
+        }
+        if self.sheets.len() >= MAX_SHEETS {
+            self.lost.add("some sheets");
+            pull.skip();
+            return;
+        }
+        let mut shown = formula::sheet_name(name);
+        if shown.is_empty() {
+            shown = format!("Sheet{}", self.sheets.len() + 1);
+        }
+        let mut n = 2;
+        while !self.shown.insert(shown.to_lowercase()) {
+            let end = format!("_{n}");
+            let kept: String = formula::sheet_name(name).chars().take(20).collect();
+            shown = kept + &end;
+            n += 1;
+        }
+        let style = tag.get("table:style-name").map(str::to_owned);
+        let display = self.looks.property(
+            "table",
+            style.as_deref(),
+            "style:table-properties",
+            "table:display",
+        );
+        let mut sheet = Sheet {
+            name: name.to_owned(),
+            shown,
+            hidden: display == Some("false") || tag.is("table:display", "false"),
+            style,
+            print: tag
+                .get("table:print-ranges")
+                .filter(|_| tag.get("table:print") != Some("false"))
+                .map(str::to_owned),
+            ..Sheet::default()
+        };
+        if tag.is("table:protected", "true") {
+            sheet.xml.protection =
+                r#"<sheetProtection sheet="1" objects="1" scenarios="1"/>"#.into();
+            if tag.get("table:protection-key").is_some() {
+                self.lost.add("the password of the protection");
+            }
+        }
+        let place = self.sheets.len();
+        let mut groups: Vec<Group> = Vec::new();
+        loop {
+            pull.refill();
+            match pull.next() {
+                Item::Open(tag) => match tag.name.as_str() {
+                    "table:table-column-group" | "table:table-row-group" => {
+                        let hidden = tag.is("table:display", "false");
+                        sheet.level = sheet.level.saturating_add(1);
+                        sheet.closed += u32::from(hidden);
+                        groups.push(Group::Outline { hidden });
+                    }
+                    "table:table-header-columns" => groups.push(Group::Header {
+                        from: sheet.next_column,
+                        rows: false,
+                    }),
+                    "table:table-header-rows" => groups.push(Group::Header {
+                        from: sheet.next_row,
+                        rows: true,
+                    }),
+                    "table:table-columns" | "table:table-rows" => groups.push(Group::Plain),
+                    "table:table-column" => {
+                        self.column(&mut sheet, &tag);
+                        pull.skip();
+                    }
+                    "table:table-row" => self.row(&mut sheet, pull, &tag),
+                    "table:shapes" => {
+                        for node in pull.node(tag).nodes() {
+                            let frame = Frame::read(node, None, &mut self.lost);
+                            sheet.frames.extend(frame);
+                        }
+                    }
+                    "table:named-expressions" => {
+                        let node = pull.node(tag);
+                        self.named(&node, Some(place));
+                    }
+                    "calcext:conditional-formats" => sheet.listed = Some(pull.node(tag)),
+                    "loext:table-protection" | "table:table-protection" => {
+                        if !sheet.xml.protection.is_empty() {
+                            allow(&mut sheet.xml.protection, &tag);
+                        }
+                        pull.skip();
+                    }
+                    "office:forms" => {
+                        if pull.node(tag).nodes().any(|f| f.nodes().next().is_some()) {
+                            self.lost.add("form controls");
+                        }
+                    }
+                    "calcext:sparkline-groups" => {
+                        self.lost.add("sparklines");
+                        pull.skip();
+                    }
+                    "table:scenario" => {
+                        self.lost.add("scenarios");
+                        pull.skip();
+                    }
+                    "table:table-source" | "office:dde-source" => {
+                        self.lost.add("links to other files");
+                        pull.skip();
+                    }
+                    _ => pull.skip(),
+                },
+                Item::Close => match groups.pop() {
+                    Some(Group::Outline { hidden }) => {
+                        sheet.level -= 1;
+                        sheet.closed -= u32::from(hidden);
+                        sheet.collapse_next = hidden;
+                    }
+                    Some(Group::Header { from, rows }) => {
+                        let (next, titles) = if rows {
+                            (sheet.next_row, &mut sheet.title_rows)
+                        } else {
+                            (sheet.next_column, &mut sheet.title_columns)
+                        };
+                        if next > from {
+                            // Excel repeats one block of them.
+                            let first = titles.map_or(from, |(first, _)| first);
+                            *titles = Some((first, next - 1));
+                        }
+                    }
+                    Some(Group::Plain) => {}
+                    None => break,
+                },
+                Item::Text(_) => {}
+                Item::Over => break,
+            }
+        }
+        self.sheets.push(sheet);
+    }
+
+    fn column(&mut self, sheet: &mut Sheet, tag: &Tag) {
+        let first = sheet.next_column;
+        let count = tag
+            .count("table:number-columns-repeated")
+            .min(MAX_COLS.saturating_sub(first));
+        if count == 0 {
+            return;
+        }
+        sheet.next_column = first + count;
+        let style = tag.get("table:style-name");
+        let get = |name| {
+            self.looks
+                .property("table-column", style, "style:table-column-properties", name)
+        };
+        // Excel's characters are seven pixels wide, and it keeps widths in
+        // parts of 256 of one.
+        let width = get("style:column-width")
+            .and_then(inches)
+            .map(|w| ((w * 96. / 7. * 256.).floor() / 256.).clamp(0., 255.));
+        if get("fo:break-before") == Some("page")
+            && first > 0
+            && sheet.xml.column_breaks.len() < 1026
+        {
+            sheet.xml.column_breaks.push(format!(
+                r#"<brk id="{first}" max="{}" man="1"/>"#,
+                MAX_ROWS - 1
+            ));
+        }
+        let format = self.looks.format(
+            tag.get("table:default-cell-style-name")
+                .unwrap_or("Default"),
+        );
+        sheet.columns.push(Columns {
+            first,
+            last: first + count - 1,
+            width,
+            format,
+            hidden: hidden(tag) || sheet.closed > 0,
+            level: sheet.level.min(7),
+            collapsed: std::mem::take(&mut sheet.collapse_next),
+        });
+    }
+
+    fn row_style(&mut self, name: Option<&str>) -> RowStyle {
+        let Some(name) = name else {
+            return RowStyle::default();
+        };
+        if let Some(known) = self.row_styles.get(name) {
+            return *known;
+        }
+        let get = |property| {
+            self.looks.property(
+                "table-row",
+                Some(name),
+                "style:table-row-properties",
+                property,
+            )
+        };
+        let style = RowStyle {
+            height: get("style:row-height")
+                .and_then(looks::twentieths)
+                // Excel's highest row.
+                .map(|h| h.min(8190)),
+            custom: get("style:use-optimal-row-height") == Some("false"),
+            page_break: get("fo:break-before") == Some("page"),
+        };
+        self.row_styles.insert(name.to_owned(), style);
+        style
+    }
+
+    /// Room for `size` more bytes of what a file only repeats.
+    fn room(&mut self, size: usize) -> bool {
+        self.repeated += size;
+        if self.repeated > MAX_REPEATED {
+            self.lost.add("some of the cells that repeat others");
+            return false;
+        }
+        true
+    }
+
+    fn row<R: BufRead>(&mut self, sheet: &mut Sheet, pull: &mut Pull<R>, tag: &Tag) {
+        let first = sheet.next_row;
+        let asked = tag.count("table:number-rows-repeated");
+        let count = asked.min(MAX_ROWS - first);
+        let default = tag.get("table:default-cell-style-name").map(str::to_owned);
+        let mut runs: Vec<Run> = Vec::new();
+        let mut next = 0;
+        loop {
+            pull.refill();
+            match pull.next() {
+                Item::Open(tag) => match tag.name.as_str() {
+                    "table:table-cell" | "table:covered-table-cell" => {
+                        let node = pull.node(tag);
+                        if count > 0 {
+                            self.cell(sheet, &node, (first, count), &mut next, &default, &mut runs);
+                        } else if asked > 0 && !node.children.is_empty() {
+                            self.lost.add("cells past the last row or column");
+                        }
+                    }
+                    _ => pull.skip(),
+                },
+                Item::Text(_) => {}
+                Item::Close | Item::Over => break,
+            }
+        }
+        if count == 0 {
+            return;
+        }
+        if asked > count && runs.iter().any(|r| r.value != Value::None) {
+            self.lost.add("cells past the last row or column");
+        }
+        sheet.next_row = first + count;
+        let own = self.row_style(tag.get("table:style-name"));
+        if own.page_break && first > 0 && sheet.xml.row_breaks.len() < 1026 {
+            sheet.xml.row_breaks.push(format!(
+                r#"<brk id="{first}" max="{}" man="1"/>"#,
+                MAX_COLS - 1
+            ));
+        }
+        sheet.filtered |= tag.is("table:visibility", "filter");
+
+        // A row whose end looks like nothing its columns ask for has that
+        // look itself.
+        let last_column = sheet
+            .columns
+            .last()
+            .filter(|c| c.last == MAX_COLS - 1)
+            .map_or(0, |c| c.format.xf);
+        let style = match runs.last() {
+            Some(run) if run.last == MAX_COLS - 1 => {
+                (run.value == Value::None && !run.of_column && run.format.xf != last_column)
+                    .then_some(run.format.xf)
+            }
+            _ => default
+                .as_deref()
+                .map(|name| self.looks.format(name).xf)
+                .filter(|xf| *xf != last_column),
+        };
+        let look = RowLook {
+            row: first,
+            style,
+            height: own.height.unwrap_or(300),
+            custom_height: own.custom,
+            hidden: hidden(tag) || sheet.closed > 0,
+            level: sheet.level.min(7),
+            collapsed: std::mem::take(&mut sheet.collapse_next),
+        };
+        let mut pieces: Vec<(u32, u32, &Run)> = Vec::new();
+        for run in &runs {
+            if run.value != Value::None || run.formula.is_some() {
+                pieces.push((run.first, run.last, run));
+                continue;
+            }
+            // Empty cells are written where they look like neither their
+            // row nor their column.
+            if let Some(style) = style {
+                if style != run.format.xf {
+                    pieces.push((run.first, run.last, run));
+                }
+                continue;
+            }
+            if run.of_column {
+                continue;
+            }
+            let from = sheet.columns.partition_point(|c| c.last < run.first);
+            let mut at = run.first;
+            for column in &sheet.columns[from..] {
+                if column.first > run.last {
+                    break;
+                }
+                let end = column.last.min(run.last);
+                if column.format.xf != run.format.xf {
+                    pieces.push((at, end, run));
+                }
+                at = end + 1;
+            }
+            // Columns the file does not name look like nothing.
+            if at <= run.last && run.format.xf != 0 {
+                pieces.push((at, run.last, run));
+            }
+        }
+        if pieces.is_empty() {
+            sheet.rows.push(Rows {
+                first,
+                count,
+                look,
+                cells: 0..0,
+                repeated: false,
+            });
+            return;
+        }
+        for row in first..first + count {
+            let start = sheet.cells.len();
+            let mut full = false;
+            'cells: for (from, to, run) in &pieces {
+                for col in *from..=*to {
+                    let before = sheet.cells.len();
+                    // What belongs to many cells belongs to the first.
+                    let formula = run.formula.as_ref().filter(|f| {
+                        matches!(f, CellFormula::Plain(_)) || (row == first && col == run.first)
+                    });
+                    write_cell(
+                        &mut sheet.cells,
+                        (row, col),
+                        run.format.xf,
+                        &run.value,
+                        formula,
+                        false,
+                    );
+                    if (row > first || col > *from) && !self.room(sheet.cells.len() - before) {
+                        sheet.cells.truncate(before);
+                        full = true;
+                        break 'cells;
+                    }
+                }
+            }
+            sheet.rows.push(Rows {
+                first: row,
+                count: 1,
+                look: RowLook { row, ..look },
+                cells: start..sheet.cells.len(),
+                repeated: row > first,
+            });
+            if full {
+                break;
+            }
+        }
+    }
+
+    fn cell(
+        &mut self,
+        sheet: &mut Sheet,
+        node: &Node,
+        (row, rows): (u32, u32),
+        next: &mut u32,
+        row_default: &Option<String>,
+        runs: &mut Vec<Run>,
+    ) {
+        let first = *next;
+        let asked = node.tag.count("table:number-columns-repeated");
+        let count = asked.min(MAX_COLS - first);
+        if asked > count && !node.children.is_empty() {
+            self.lost.add("cells past the last row or column");
+        }
+        if count == 0 {
+            return;
+        }
+        *next = first + count;
+        let last = first + count - 1;
+        let covered = node.is("table:covered-table-cell");
+        let own = node
+            .get("table:style-name")
+            .or(row_default.as_deref())
+            .map(|name| self.looks.format(name));
+        // A merged cell's look is the look of all of it.
+        let own = own.or_else(|| {
+            let (_, (end, bottom, format)) = sheet.merges.range(..=first).next_back()?;
+            (covered && *end >= first && *bottom >= row).then(|| format.clone())
+        });
+        let validation = node.get("table:content-validation-name");
+        if let Some(name) = validation
+            && self.room(64)
+        {
+            sheet
+                .validations
+                .add(name, [row, row + rows - 1, first, last]);
+        }
+        // Where the style is the columns', each of them may have another.
+        let mut parts: Vec<(u32, u32, Rc<Format>, bool)> = Vec::new();
+        match own {
+            Some(format) => parts.push((first, last, format, false)),
+            None => {
+                let from = sheet.columns.partition_point(|c| c.last < first);
+                let mut at = first;
+                for column in &sheet.columns[from..] {
+                    if at > last {
+                        break;
+                    }
+                    let end = column.last.min(last);
+                    if let Some((_, before, format, _)) = parts.last_mut()
+                        && format.xf == column.format.xf
+                        && format.name == column.format.name
+                    {
+                        *before = end;
+                    } else {
+                        parts.push((at, end, column.format.clone(), true));
+                    }
+                    at = end + 1;
+                }
+                if at <= last {
+                    parts.push((at, last, self.looks.format("Default"), true));
+                }
+                if parts.len() > 1 && !self.room(parts.len() * 32) {
+                    parts.truncate(1);
+                }
+            }
+        }
+        for (from, to, format, _) in &parts {
+            if format.conditional && self.room(64) {
+                sheet
+                    .conditional
+                    .add(&format.name, [row, row + rows - 1, *from, *to]);
+            }
+        }
+        self.merge(sheet, node, (row, first), &parts[0].2);
+        let format = parts[0].2.clone();
+        let (value, formula) = self.held(sheet, node, (row, first, last), &format);
+        for child in node.nodes() {
+            match child.tag.name.as_str() {
+                "office:annotation" => self.note(sheet, child, (row, first)),
+                name if name.starts_with("draw:") => {
+                    let frame = Frame::read(child, Some((row, first)), &mut self.lost);
+                    sheet.frames.extend(frame);
+                }
+                "table:shapes" => self.lost.add("shapes and text boxes"),
+                _ => {}
+            }
+        }
+        for (from, to, format, of_column) in parts {
+            runs.push(Run {
+                first: from,
+                last: to,
+                format,
+                of_column,
+                value: value.clone(),
+                formula: formula.clone(),
+            });
+        }
+    }
+
+    fn merge(
+        &mut self,
+        sheet: &mut Sheet,
+        node: &Node,
+        (row, col): (u32, u32),
+        format: &Rc<Format>,
+    ) {
+        let spanned = |name| node.tag.count(name).max(1);
+        let right = col
+            .saturating_add(spanned("table:number-columns-spanned") - 1)
+            .min(MAX_COLS - 1);
+        let bottom = row
+            .saturating_add(spanned("table:number-rows-spanned") - 1)
+            .min(MAX_ROWS - 1);
+        if (right, bottom) == (col, row) {
+            return;
+        }
+        // Those that ended above are in nobody's way.
+        while let Some((&at, &(end, last, _))) = sheet.merges.range(..=right).next_back() {
+            if last < row {
+                sheet.merges.remove(&at);
+            } else if end >= col {
+                // Two merged cells cannot share one.
+                return;
+            } else {
+                break;
+            }
+        }
+        sheet.merges.insert(col, (right, bottom, format.clone()));
+        sheet.xml.merges.push(format!(
+            r#"<mergeCell ref="{}"/>"#,
+            range_text(row, bottom, col, right)
+        ));
+    }
+
+    /// What a cell holds.
+    fn held(
+        &mut self,
+        sheet: &mut Sheet,
+        node: &Node,
+        (row, first, last): (u32, u32, u32),
+        format: &Format,
+    ) -> (Value, Option<CellFormula>) {
+        let mut words = text::paragraphs(node);
+        if words.cut {
+            self.lost.add("the end of some long texts");
+        }
+        if words.more_links {
+            self.lost.add("all but the first link of some cells");
+        }
+        if let Some(link) = words.link.take() {
+            self.link(sheet, &link, &words.text, range_text(row, row, first, last));
+        }
+        let formula = node.get("table:formula").and_then(|text| {
+            let text = match formula::translate(text) {
+                Ok(text) if !text.is_empty() && text.len() <= 8192 * 4 => text,
+                Err(Foreign::OtherFile) => {
+                    self.lost.add("links to other files");
+                    return None;
+                }
+                Err(Foreign::WhatIf) => {
+                    self.lost
+                        .add("what-if tables, whose cells are plain values now,");
+                    return None;
+                }
+                _ => {
+                    self.lost.add("some formulas");
+                    return None;
+                }
+            };
+            let text = crate::arrays::future_prefixes(&text);
+            if node.get("table:number-matrix-columns-spanned").is_none()
+                && node.get("table:number-matrix-rows-spanned").is_none()
+            {
+                return Some(CellFormula::Plain(text));
+            }
+            let end = |at: u32, name, most: u32| {
+                at.saturating_add(node.tag.count(name).max(1) - 1)
+                    .min(most - 1)
+            };
+            Some(CellFormula::Array(
+                text,
+                range_text(
+                    row,
+                    end(row, "table:number-matrix-rows-spanned", MAX_ROWS),
+                    first,
+                    end(first, "table:number-matrix-columns-spanned", MAX_COLS),
+                ),
+            ))
+        });
+        let float = |name: &str| {
+            node.get(name)
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .map(Value::Number)
+        };
+        let error = |text: &str| Value::Error(error(text));
+        let value = if node.get("calcext:value-type") == Some("error") {
+            // Of a formula: LibreOffice says it is text to all others.
+            Some(error(&words.text))
+        } else {
+            match node.get("office:value-type").unwrap_or_default() {
+                "float" | "percentage" | "currency" => float("office:value"),
+                "date" => node
+                    .get("office:date-value")
+                    .and_then(|d| day(d, self.from_1904))
+                    .map(Value::Number),
+                "time" => node
+                    .get("office:time-value")
+                    .and_then(duration)
+                    .map(Value::Number),
+                "boolean" => node
+                    .get("office:boolean-value")
+                    .map(|b| Value::Bool(b == "true")),
+                "error" => Some(error(
+                    node.get("office:string-value").unwrap_or(&words.text),
+                )),
+                "string" => None,
+                // An empty cell, whatever it shows.
+                _ => Some(Value::None),
+            }
+        };
+        let value = match value {
+            Some(value) => value,
+            None => {
+                let said = node.get("office:string-value").filter(|_| words.is_empty());
+                if let Some(said) = said {
+                    let mut plain = text::Words::default();
+                    plain.verbatim(said);
+                    words = plain;
+                }
+                if formula.is_some() {
+                    Value::Text(words.text)
+                } else if words.is_empty() {
+                    Value::None
+                } else {
+                    let font = format.font;
+                    let styled = words.runs.iter().any(|(_, styles)| !styles.is_empty());
+                    let rich = words.rich(|styles| self.looks.text_font(font, styles));
+                    let rich = super::model::Rich {
+                        runs: if styled { rich.runs } else { Vec::new() },
+                        ..rich
+                    };
+                    Value::Shared(self.string(rich.xml(self.looks.fonts())))
+                }
+            }
+        };
+        (value, formula)
+    }
+
+    fn string(&mut self, xml: String) -> u32 {
+        if let Some(place) = self.string_places.get(xml.as_str()) {
+            return *place;
+        }
+        let place = self.strings.len() as u32;
+        let xml: Rc<str> = xml.into();
+        self.strings.push(xml.clone());
+        self.string_places.insert(xml, place);
+        place
+    }
+
+    fn link(&mut self, sheet: &mut Sheet, href: &str, text: &str, cells: String) {
+        let mut out = format!(r#"<hyperlink ref="{cells}""#);
+        if let Some(place) = href.strip_prefix('#') {
+            // A place in the file, or a name.
+            let place = match formula::reference(place) {
+                Ok(place) if place.contains('!') && !place.contains("#REF!") => place,
+                _ => place.to_owned(),
+            };
+            let _ = write!(out, r#" location="{}""#, text_value(&place));
+        } else {
+            sheet.link_count += 1;
+            let n = sheet.link_count;
+            // Paths count from inside the file, as if it were a folder.
+            let target = href.strip_prefix("../").unwrap_or(href);
+            let _ = write!(
+                sheet.relations,
+                r#"<Relationship Id="link{n}" Type="{OFFICE}hyperlink" Target="{}" TargetMode="External"/>"#,
+                text_value(target)
+            );
+            let _ = write!(out, r#" r:id="link{n}""#);
+        }
+        if !text.is_empty() && !text.contains('\n') {
+            let _ = write!(out, r#" display="{}""#, text_value(text));
+        }
+        sheet.links += &out;
+        sheet.links += "/>";
+    }
+
+    fn note(&mut self, sheet: &mut Sheet, node: &Node, (row, col): (u32, u32)) {
+        let words = text::paragraphs(node);
+        let text = words.rich(|styles| self.looks.text_font(0, styles));
+        let length = |name: &str, usual: f64| {
+            node.get(name)
+                .and_then(inches)
+                .filter(|l| *l > 0.)
+                .unwrap_or(usual)
+                .min(50.)
+        };
+        sheet.notes.push(Note {
+            row,
+            col,
+            author: node.child("dc:creator").map(Node::text).unwrap_or_default(),
+            text,
+            shown: node.get("office:display") == Some("true"),
+            // As large as Excel makes one.
+            width: length("svg:width", 1.5),
+            height: length("svg:height", 0.82),
+        });
+    }
+
+    /// The names of the book, or of the sheet at `sheet`.
+    fn named(&mut self, list: &Node, sheet: Option<usize>) {
+        for node in list.nodes() {
+            let Some(name) = node.get("table:name") else {
+                continue;
+            };
+            let text = if node.is("table:named-range") {
+                node.get("table:cell-range-address").map(formula::reference)
+            } else if node.is("table:named-expression") {
+                node.get("table:expression").map(formula::translate)
+            } else {
+                continue;
+            };
+            let text = match text {
+                Some(Ok(text)) if !text.is_empty() => text,
+                Some(Err(Foreign::OtherFile)) => {
+                    self.lost.add("links to other files");
+                    continue;
+                }
+                _ => {
+                    self.lost.add("some names");
+                    continue;
+                }
+            };
+            // In Excel a name's own references count from the first cell.
+            let base = node
+                .get("table:base-cell-address")
+                .and_then(rules::cells)
+                .filter(|[row, _, col, _]| (*row, *col) != (0, 0));
+            let text = match base {
+                Some([row, _, col, _]) => {
+                    shift_references_wrapping(&text, -i64::from(row), -i64::from(col))
+                }
+                None => text,
+            };
+            self.names.push(Name {
+                name: name.to_owned(),
+                sheet,
+                formula: crate::arrays::future_prefixes(&text),
+                hidden: node.get("table:hidden") == Some("true"),
+            });
+        }
+    }
+
+    // What the whole of the file is needed for.
+
+    fn filters(&mut self) {
+        let names: HashSet<String> = self.names.iter().map(|n| n.name.to_lowercase()).collect();
+        for node in std::mem::take(&mut self.databases) {
+            let address = node.get("table:target-range-address").unwrap_or_default();
+            let place =
+                sheet_of(address).and_then(|name| self.sheets.iter().position(|s| s.name == name));
+            let (Some(place), Some(rect)) = (place, rules::cells(address)) else {
+                self.lost.add("some filters");
+                continue;
+            };
+            let name = node
+                .get("table:name")
+                .filter(|n| !n.is_empty() && !n.starts_with("__Anonymous"));
+            let buttons = node.get("table:display-filter-buttons") == Some("true");
+            let conditions = node.child("table:filter");
+            if let Some(name) = name.filter(|n| !names.contains(&n.to_lowercase())) {
+                if buttons && self.table_part(place, name, rect, &node) {
+                    continue;
+                }
+                // Formulas may use it as they use a name.
+                let sheet = &self.sheets[place];
+                self.names.push(Name {
+                    name: name.to_owned(),
+                    sheet: None,
+                    formula: cells_of(&sheet.shown, rect),
+                    hidden: false,
+                });
+            }
+            if !buttons {
+                continue;
+            }
+            let sheet = &mut self.sheets[place];
+            if sheet.has_filter {
+                self.lost.add("some filters");
+                continue;
+            }
+            sheet.has_filter = true;
+            let [r1, r2, c1, c2] = rect;
+            let (xml, lost) = rules::filter(&range_text(r1, r2, c1, c2), conditions);
+            sheet.xml.filter = xml;
+            if lost {
+                self.lost.add("some filters");
+            }
+            self.names.push(Name {
+                name: "_xlnm._FilterDatabase".into(),
+                sheet: Some(place),
+                formula: cells_of(&sheet.shown, rect),
+                hidden: true,
+            });
+        }
+    }
+
+    /// Makes the range a table, when what is in its first row can name its
+    /// columns.
+    fn table_part(&mut self, place: usize, name: &str, rect: Rect, node: &Node) -> bool {
+        let [r1, mut r2, c1, c2] = rect;
+        let plain = name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+            && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && name.parse::<zcel_core::CellRef>().is_err();
+        if !plain || r2 <= r1 || node.get("table:contains-header") == Some("false") {
+            return false;
+        }
+        let Some(heads) = self.heads(place, r1, c1, c2) else {
+            return false;
+        };
+        let footer = node.get("calcext:contains-footer") == Some("true") && r2 > r1 + 1;
+        let whole = range_text(r1, r2, c1, c2);
+        if footer {
+            r2 -= 1;
+        }
+        let (filter, lost) = rules::filter(&range_text(r1, r2, c1, c2), node.child("table:filter"));
+        if lost {
+            self.lost.add("some filters");
+        }
+        let n = self.tables.len() + 1;
+        let mut columns = String::new();
+        for (i, head) in heads.iter().enumerate() {
+            let _ = write!(
+                columns,
+                r#"<tableColumn id="{}" name="{}"/>"#,
+                i + 1,
+                text_value(head).replace('\n', "_x000a_")
+            );
+        }
+        let totals = if footer {
+            r#" totalsRowCount="1""#
+        } else {
+            r#" totalsRowShown="0""#
+        };
+        self.tables.push(format!(
+            r#"{DECLARATION}<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="{n}" name="{name}" displayName="{name}" ref="{whole}"{totals}>{filter}<tableColumns count="{}">{columns}</tableColumns><tableStyleInfo showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>"#,
+            heads.len()
+        ));
+        let sheet = &mut self.sheets[place];
+        sheet
+            .xml
+            .tables
+            .push(format!(r#"<tablePart r:id="table{n}"/>"#));
+        let _ = write!(
+            sheet.relations,
+            r#"<Relationship Id="table{n}" Type="{OFFICE}table" Target="../tables/table{n}.xml"/>"#
+        );
+        true
+    }
+
+    /// The texts of cells next to each other, when each is text and no two
+    /// are the same.
+    fn heads(&self, place: usize, row: u32, c1: u32, c2: u32) -> Option<Vec<String>> {
+        let sheet = &self.sheets[place];
+        let at = sheet.rows.binary_search_by(|r| r.first.cmp(&row)).ok()?;
+        let cells = &sheet.cells[sheet.rows[at].cells.clone()];
+        let whole = Pull::new(cells.as_bytes()).all();
+        let mut texts: HashMap<&str, String> = HashMap::new();
+        for cell in whole.all("c").filter(|c| c.get("t") == Some("s")) {
+            let string = cell.child("v")?.text().trim().parse::<usize>().ok()?;
+            let xml = self.strings.get(string)?;
+            texts.insert(cell.get("r")?, Pull::new(xml.as_bytes()).all().text());
+        }
+        let mut seen = HashSet::new();
+        (c1..=c2)
+            .map(|col| {
+                let text = texts.remove(range_text(row, row, col, col).as_str())?;
+                seen.insert(text.to_lowercase()).then_some(text)
+            })
+            .collect()
+    }
+
+    fn views(&self, sheet: &Sheet, active: bool) -> String {
+        let mut out = String::from("<sheetView");
+        let none = HashMap::new();
+        let settings = self.settings.sheets.get(&sheet.name).unwrap_or(&none);
+        let get = |name: &str| settings.get(name).map(|v| v.trim());
+        let count = |name: &str, most: u32| -> u32 {
+            get(name)
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(0)
+                .min(most - 1)
+        };
+        for (name, setting) in [
+            ("showGridLines", "ShowGrid"),
+            ("showRowColHeaders", "HasColumnRowHeaders"),
+            ("showZeros", "ShowZeroValues"),
+        ] {
+            if get(setting) == Some("false") {
+                out += &attr(name, 0);
+            }
+        }
+        let direction = self.looks.property(
+            "table",
+            sheet.style.as_deref(),
+            "style:table-properties",
+            "style:writing-mode",
+        );
+        out += &flag("rightToLeft", matches!(direction, Some("rl-tb" | "rl")));
+        out += &flag("tabSelected", active);
+        if let Some(zoom) = get("ZoomValue").and_then(|z| z.parse::<u32>().ok())
+            && zoom != 100
+            && zoom != 0
+        {
+            out += &attr("zoomScale", zoom.clamp(10, 400));
+        }
+        out += r#" workbookViewId="0">"#;
+        let frozen = |mode: &str, place: &str, most: u32| {
+            if get(mode) == Some("2") {
+                count(place, most)
+            } else {
+                0
+            }
+        };
+        let x = frozen("HorizontalSplitMode", "HorizontalSplitPosition", MAX_COLS);
+        let y = frozen("VerticalSplitMode", "VerticalSplitPosition", MAX_ROWS);
+        let mut pane = "";
+        if (x, y) != (0, 0) {
+            pane = match (x, y) {
+                (_, 0) => "topRight",
+                (0, _) => "bottomLeft",
+                _ => "bottomRight",
+            };
+            let left = count("PositionRight", MAX_COLS).max(x);
+            let top = count("PositionBottom", MAX_ROWS).max(y);
+            out += "<pane";
+            if x > 0 {
+                out += &attr("xSplit", x);
+            }
+            if y > 0 {
+                out += &attr("ySplit", y);
+            }
+            out += &attr("topLeftCell", range_text(top, top, left, left));
+            out += &attr("activePane", pane);
+            out += r#" state="frozen"/>"#;
+        }
+        let row = count("CursorPositionY", MAX_ROWS);
+        let col = count("CursorPositionX", MAX_COLS);
+        if (row, col) != (0, 0) {
+            let cell = range_text(row, row, col, col);
+            out += "<selection";
+            if !pane.is_empty() {
+                out += &attr("pane", pane);
+            }
+            out += &attr("activeCell", &cell);
+            out += &attr("sqref", &cell);
+            out += "/>";
+        }
+        out + "</sheetView>"
+    }
+
+    /// The rows and columns as the worksheet has them.
+    fn grid(&mut self, sheet: &mut Sheet) {
+        // The width and height most have is every one's that says nothing.
+        let mut widths: HashMap<u64, u64> = HashMap::new();
+        for c in &sheet.columns {
+            if let Some(width) = c.width {
+                *widths.entry(width.to_bits()).or_default() += u64::from(c.last - c.first + 1);
+            }
+        }
+        let width = widths
+            .into_iter()
+            .max_by_key(|(width, count)| (*count, *width))
+            .map(|(width, _)| f64::from_bits(width));
+        let mut heights: HashMap<(u16, bool), u64> = HashMap::new();
+        for r in &sheet.rows {
+            *heights
+                .entry((r.look.height, r.look.custom_height))
+                .or_default() += u64::from(r.count);
+        }
+        let (height, custom) = heights
+            .into_iter()
+            .max_by_key(|(height, count)| (*count, *height))
+            .map_or((300, false), |(height, _)| height);
+        let level = |list: &mut dyn Iterator<Item = u8>| list.max().unwrap_or(0);
+        let row_level = level(&mut sheet.rows.iter().map(|r| r.look.level));
+        let column_level = level(&mut sheet.columns.iter().map(|c| c.level));
+        let mut format = String::from("<sheetFormatPr");
+        if let Some(width) = width {
+            format += &attr("defaultColWidth", number(width));
+        }
+        format += &attr("defaultRowHeight", f64::from(height) / 20.);
+        format += &flag("customHeight", custom);
+        if row_level > 0 {
+            format += &attr("outlineLevelRow", row_level);
+        }
+        if column_level > 0 {
+            format += &attr("outlineLevelCol", column_level);
+        }
+        sheet.xml.format = format + "/>";
+
+        let mut columns: Vec<Columns> = Vec::new();
+        for c in &sheet.columns {
+            match columns.last_mut() {
+                Some(last)
+                    if (last.width, last.format.xf, last.hidden, last.level)
+                        == (c.width, c.format.xf, c.hidden, c.level)
+                        && !last.collapsed
+                        && !c.collapsed =>
+                {
+                    last.last = c.last;
+                }
+                _ => columns.push(c.clone()),
+            }
+        }
+        for c in columns {
+            let own_width = c.width.filter(|w| Some(*w) != width);
+            if own_width.is_none() && c.format.xf == 0 && !c.hidden && c.level == 0 && !c.collapsed
+            {
+                continue;
+            }
+            let mut out = format!(r#"<col min="{}" max="{}""#, c.first + 1, c.last + 1);
+            out += &attr("width", number(c.width.or(width).unwrap_or(9.140625)));
+            if c.format.xf != 0 {
+                out += &attr("style", c.format.xf);
+            }
+            out += &flag("hidden", c.hidden);
+            out += &flag("customWidth", own_width.is_some());
+            if c.level > 0 {
+                out += &attr("outlineLevel", c.level);
+            }
+            out += &flag("collapsed", c.collapsed);
+            sheet.xml.columns += &(out + "/>");
+        }
+
+        let mut rows = String::with_capacity(sheet.cells.len() + sheet.rows.len() * 32);
+        'rows: for r in &sheet.rows {
+            let look = r.look;
+            let plain = look.style.is_none()
+                && (look.height, look.custom_height) == (height, custom)
+                && !look.hidden
+                && look.level == 0
+                && !look.collapsed;
+            if plain && r.cells.is_empty() {
+                continue;
+            }
+            for row in r.first..r.first + r.count {
+                let own = RowLook {
+                    row,
+                    collapsed: look.collapsed && row == r.first,
+                    ..look
+                };
+                let before = rows.len();
+                rows += &own.open(height);
+                rows += &sheet.cells[r.cells.clone()];
+                rows += "</row>";
+                if (row > r.first || r.repeated) && !self.room(rows.len() - before - r.cells.len())
+                {
+                    // The rows after are left out, but for those that are
+                    // in the file themselves.
+                    if row > r.first {
+                        continue 'rows;
+                    }
+                }
+            }
+        }
+        sheet.xml.rows = rows;
+        sheet.cells = String::new();
+    }
+
+    fn rules(&mut self, sheet: &mut Sheet) {
+        let mut conditional = Conditional::default();
+        let styled = sheet.conditional.take();
+        match sheet.listed.take() {
+            Some(list) => conditional.listed(&mut self.looks, &list),
+            None => conditional.styles(&mut self.looks, styled),
+        }
+        sheet.xml.extensions += &conditional.extension();
+        sheet.xml.conditional = conditional.xml;
+        if conditional.lost {
+            self.lost.add("some conditional formats");
+        }
+        for (name, rects) in sheet.validations.take() {
+            let made = self
+                .validations
+                .get(&name)
+                .and_then(|node| rules::validation(node, &rects));
+            match made {
+                Some(v) => sheet.xml.validations.push(v.xml()),
+                None => self.lost.add("some data validation"),
+            }
+        }
+    }
+
+    fn printing(&mut self, place: usize) {
+        let sheet = &mut self.sheets[place];
+        let style = sheet.style.as_deref();
+        let mut properties = String::new();
+        let color = ["table:tab-color", "tableooo:tab-color"]
+            .iter()
+            .find_map(|name| {
+                self.looks
+                    .property("table", style, "style:table-properties", name)
+            })
+            .and_then(looks::rgb);
+        if let Some(color) = color {
+            properties += &Color::Rgb(color).xml("tabColor");
+        }
+        if let Some(master) = self.looks.master_page(style) {
+            let printing = self.pages.printing(master);
+            if printing.fit {
+                properties += r#"<pageSetUpPr fitToPage="1"/>"#;
+            }
+            sheet.xml.print_options = printing.options;
+            sheet.xml.margins = printing.margins;
+            sheet.xml.page = printing.page;
+            sheet.xml.header_footer = printing.header_footer;
+        }
+        let filtered = flag("filterMode", sheet.filtered && sheet.has_filter);
+        if !properties.is_empty() || !filtered.is_empty() {
+            sheet.xml.properties = format!("<sheetPr{filtered}>{properties}</sheetPr>");
+        }
+
+        // What is printed and repeated: as the sheet says it, or else the
+        // names Excel says it with.
+        let mut builtin = |name: &str| {
+            let at = self.names.iter().position(|n| {
+                n.sheet == Some(place)
+                    && n.name
+                        .strip_prefix("Excel_BuiltIn_")
+                        .unwrap_or(&n.name)
+                        .eq_ignore_ascii_case(name)
+            })?;
+            Some(self.names.remove(at).formula)
+        };
+        let area = builtin("Print_Area");
+        let titles = builtin("Print_Titles");
+        let area = match sheet.print.as_deref().map(rules::ranges) {
+            Some(ranges) if !ranges.is_empty() => Some(
+                ranges
+                    .iter()
+                    .map(|r| cells_of(&sheet.shown, *r))
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            _ => area,
+        };
+        let quoted = quote_sheet_name(&sheet.shown);
+        let columns = sheet.title_columns.map(|(a, b)| {
+            let (a, b) = (zcel_core::column_name(a), zcel_core::column_name(b));
+            format!("{quoted}!${a}:${b}")
+        });
+        let rows = sheet
+            .title_rows
+            .map(|(a, b)| format!("{quoted}!${}:${}", a + 1, b + 1));
+        let titles = match (columns, rows) {
+            (None, None) => titles,
+            (columns, rows) => Some(
+                columns
+                    .into_iter()
+                    .chain(rows)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+        };
+        for (name, formula) in [("_xlnm.Print_Area", area), ("_xlnm.Print_Titles", titles)] {
+            if let Some(formula) = formula {
+                self.names.push(Name {
+                    name: name.into(),
+                    sheet: Some(place),
+                    formula,
+                    hidden: false,
+                });
+            }
+        }
+    }
+
+    fn finish(mut self, archive: &Archive) -> Result<Converted, Error> {
+        if self.sheets.is_empty() {
+            return Err(Error::NoWorksheet);
+        }
+        self.filters();
+        for place in 0..self.sheets.len() {
+            self.printing(place);
+        }
+        let mut parts: Vec<(String, String, Vec<u8>)> = Vec::new();
+        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut part = |name: String, kind: &str, data: String| {
+            parts.push((name, format!("{XML}{kind}+xml"), data.into_bytes()));
+        };
+        let mut related = String::new();
+        let mut list = String::new();
+        let mut drawings = Drawings::default();
+        let mut notes = 0;
+        // Excel opens no book without a sheet to look at.
+        let first_shown = self.sheets.iter().position(|s| !s.hidden);
+        if first_shown.is_none() {
+            self.sheets[0].hidden = false;
+        }
+        let active = self
+            .settings
+            .active
+            .as_ref()
+            .and_then(|a| self.sheets.iter().position(|s| s.name == *a && !s.hidden))
+            .or(first_shown)
+            .unwrap_or(0);
+        for (i, mut sheet) in std::mem::take(&mut self.sheets).into_iter().enumerate() {
+            let n = i + 1;
+            let state = if sheet.hidden {
+                r#" state="hidden""#
+            } else {
+                ""
+            };
+            let _ = write!(
+                list,
+                r#"<sheet name="{}" sheetId="{n}"{state} r:id="rId{n}"/>"#,
+                text_value(&sheet.shown)
+            );
+            let _ = write!(
+                related,
+                r#"<Relationship Id="rId{n}" Type="{OFFICE}worksheet" Target="worksheets/sheet{n}.xml"/>"#
+            );
+            sheet.xml.views = self.views(&sheet, i == active);
+            self.grid(&mut sheet);
+            self.rules(&mut sheet);
+            sheet.xml.links = std::mem::take(&mut sheet.links);
+            let mut links = std::mem::take(&mut sheet.relations);
+            let column = |col: u32| {
+                let at = sheet.columns.partition_point(|c| c.last < col);
+                match sheet.columns.get(at) {
+                    Some(c) if c.hidden => 0.,
+                    Some(c) => (c.width.unwrap_or(9.) * 7.).round(),
+                    None => 64.,
+                }
+            };
+            let row = |row: u32| {
+                let at = sheet.rows.partition_point(|r| r.first + r.count <= row);
+                match sheet.rows.get(at) {
+                    Some(r) if r.look.hidden => 0.,
+                    Some(r) => (f64::from(r.look.height) / 15.).round(),
+                    None => 20.,
+                }
+            };
+            let boxes = drawings::notes(&mut sheet.notes, self.looks.fonts(), &column, &row);
+            if let Some((comments, boxes)) = boxes {
+                notes += 1;
+                part(
+                    format!("xl/comments{notes}.xml"),
+                    "spreadsheetml.comments",
+                    comments,
+                );
+                files.push((
+                    format!("xl/drawings/vmlDrawing{notes}.vml"),
+                    boxes.into_bytes(),
+                ));
+                let _ = write!(
+                    links,
+                    r#"<Relationship Id="notes" Type="{OFFICE}comments" Target="../comments{notes}.xml"/><Relationship Id="boxes" Type="{OFFICE}vmlDrawing" Target="../drawings/vmlDrawing{notes}.vml"/>"#
+                );
+                sheet.xml.legacy_drawing = r#"<legacyDrawing r:id="boxes"/>"#.into();
+            }
+            if let Some(d) = drawings.sheet(archive, &sheet.frames, &mut self.lost) {
+                let _ = write!(
+                    links,
+                    r#"<Relationship Id="drawing" Type="{OFFICE}drawing" Target="../drawings/drawing{d}.xml"/>"#
+                );
+                sheet.xml.drawing = r#"<drawing r:id="drawing"/>"#.into();
+            }
+            if !links.is_empty() {
+                files.push((
+                    format!("xl/worksheets/_rels/sheet{n}.xml.rels"),
+                    relationships(&links).into_bytes(),
+                ));
+            }
+            part(
+                format!("xl/worksheets/sheet{n}.xml"),
+                "spreadsheetml.worksheet",
+                sheet.xml.xml(),
+            );
+        }
+        for (i, table) in std::mem::take(&mut self.tables).into_iter().enumerate() {
+            part(
+                format!("xl/tables/table{}.xml", i + 1),
+                "spreadsheetml.table",
+                table,
+            );
+        }
+        for (name, kind, data) in std::mem::take(&mut drawings.parts) {
+            part(name, kind, data);
+        }
+        files.append(&mut drawings.files);
+        part(
+            "xl/workbook.xml".into(),
+            "spreadsheetml.sheet.main",
+            self.workbook(&list, active),
+        );
+        let mut strings = format!("{DECLARATION}<sst {MAIN}>");
+        for text in &self.strings {
+            let _ = write!(strings, "<si>{text}</si>");
+        }
+        part(
+            "xl/sharedStrings.xml".into(),
+            "spreadsheetml.sharedStrings",
+            strings + "</sst>",
+        );
+        part(
+            "xl/styles.xml".into(),
+            "spreadsheetml.styles",
+            self.looks.finish(),
+        );
+        if self.looks.full {
+            self.lost.add("some cell styles");
+        }
+        part(
+            "xl/theme/theme1.xml".into(),
+            "theme",
+            crate::package::OFFICE_2013_THEME.into(),
+        );
+        for (kind, target) in [
+            ("styles", "styles.xml"),
+            ("sharedStrings", "sharedStrings.xml"),
+            ("theme", "theme/theme1.xml"),
+        ] {
+            let _ = write!(
+                related,
+                r#"<Relationship Id="{kind}" Type="{OFFICE}{kind}" Target="{target}"/>"#
+            );
+        }
+
+        let mut top = format!(
+            r#"<Relationship Id="rId1" Type="{OFFICE}officeDocument" Target="xl/workbook.xml"/>"#
+        );
+        for (name, relation, kind, data) in properties(archive) {
+            let _ = write!(
+                top,
+                r#"<Relationship Id="{}" Type="{relation}" Target="{name}"/>"#,
+                &name[9..name.len() - 4]
+            );
+            parts.push((name.into(), kind.into(), data.into_bytes()));
+        }
+        let mut types = format!(
+            r#"{DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="{XML}vmlDrawing"/>"#
+        );
+        let mut kinds: Vec<&str> = drawings.kinds.iter().copied().collect();
+        kinds.sort_unstable();
+        for end in kinds {
+            let _ = write!(
+                types,
+                r#"<Default Extension="{end}" ContentType="{}"/>"#,
+                drawings::picture_type(end)
+            );
+        }
+        for (name, kind, _) in &parts {
+            let _ = write!(
+                types,
+                r#"<Override PartName="/{name}" ContentType="{kind}"/>"#
+            );
+        }
+        types += "</Types>";
+        let head = [
+            ("[Content_Types].xml".to_owned(), types.into_bytes()),
+            ("_rels/.rels".to_owned(), relationships(&top).into_bytes()),
+            (
+                "xl/_rels/workbook.xml.rels".to_owned(),
+                relationships(&related).into_bytes(),
+            ),
+        ];
+        let rest = parts
+            .into_iter()
+            .map(|(name, _, data)| (name, data))
+            .chain(files);
+        Ok(Converted {
+            bytes: zip_parts(head.into_iter().chain(rest))?,
+            lost: self.lost.0,
+            controls: 0,
+        })
+    }
+
+    fn workbook(&self, sheets: &str, active: usize) -> String {
+        let mut defined = String::new();
+        for name in &self.names {
+            // What is left of Excel's own names is no name of the user's.
+            if name.name.starts_with("Excel_BuiltIn_")
+                || (name.name.starts_with("_xlnm")
+                    && !matches!(
+                        name.name.as_str(),
+                        "_xlnm.Print_Area" | "_xlnm.Print_Titles" | "_xlnm._FilterDatabase"
+                    ))
+            {
+                continue;
+            }
+            let mut out = format!(r#"<definedName name="{}""#, text_value(&name.name));
+            if let Some(sheet) = name.sheet {
+                out += &attr("localSheetId", sheet);
+            }
+            out += &flag("hidden", name.hidden);
+            let _ = write!(defined, "{out}>{}</definedName>", text_value(&name.formula));
+        }
+        if !defined.is_empty() {
+            defined = format!("<definedNames>{defined}</definedNames>");
+        }
+        let protection = if self.protection {
+            r#"<workbookProtection lockStructure="1"/>"#
+        } else {
+            ""
+        };
+        let view = if active == 0 {
+            String::new()
+        } else {
+            attr("activeTab", active)
+        };
+        format!(
+            "{DECLARATION}<workbook {MAIN}><workbookPr{}/>{protection}<bookViews><workbookView{view}/></bookViews><sheets>{sheets}</sheets>{defined}<calcPr{}/></workbook>",
+            flag("date1904", self.from_1904),
+            self.calculation
+        )
+    }
+}
+
+/// Whether the row or column is hidden, by hand or by a filter.
+fn hidden(tag: &Tag) -> bool {
+    matches!(
+        tag.get("table:visibility"),
+        Some("collapse" | "filter" | "hidden")
+    )
+}
+
+/// What a protected sheet lets be done, added to its element. A file that
+/// says nothing means what is usual.
+fn allow(protection: &mut String, tag: &Tag) {
+    let allowed = |name: &str| {
+        ["table", "loext"]
+            .iter()
+            .any(|space| tag.is(&format!("{space}:{name}"), "true"))
+    };
+    if !tag.attrs.iter().any(|(_, value)| value == "true") {
+        return;
+    }
+    let mut more = String::new();
+    for (name, from, usual) in [
+        ("selectLockedCells", "select-protected-cells", true),
+        ("selectUnlockedCells", "select-unprotected-cells", true),
+        ("insertColumns", "insert-columns", false),
+        ("insertRows", "insert-rows", false),
+        ("deleteColumns", "delete-columns", false),
+        ("deleteRows", "delete-rows", false),
+        ("autoFilter", "use-autofilter", false),
+        ("pivotTables", "use-pivot", false),
+    ] {
+        // Excel writes what is not allowed.
+        if allowed(from) != usual {
+            more += &attr(name, u8::from(usual));
+        }
+    }
+    protection.truncate(protection.len() - 2);
+    *protection += &more;
+    *protection += "/>";
+}
+
+/// The sheet an address names first.
+fn sheet_of(address: &str) -> Option<String> {
+    let text = address.strip_prefix('$').unwrap_or(address);
+    if let Some(quoted) = text.strip_prefix('\'') {
+        let mut out = String::new();
+        let mut chars = quoted.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\'' && chars.next_if_eq(&'\'').is_none() {
+                return Some(out);
+            }
+            out.push(c);
+        }
+        return None;
+    }
+    let first = text.split(':').next()?;
+    first.rsplit_once('.').map(|(name, _)| name.to_owned())
+}
+
+/// Cells of a sheet as a name has them.
+fn cells_of(sheet: &str, [r1, r2, c1, c2]: Rect) -> String {
+    let cell = |row: u32, col: u32| format!("${}${}", zcel_core::column_name(col), row + 1);
+    let mut out = format!("{}!{}", quote_sheet_name(sheet), cell(r1, c1));
+    if (r1, c1) != (r2, c2) {
+        out.push(':');
+        out += &cell(r2, c2);
+    }
+    out
+}
+
+/// The error a cell shows: Excel's own names, or LibreOffice's numbers.
+fn error(text: &str) -> &'static str {
+    let text = text.trim();
+    for known in [
+        "#NULL!",
+        "#DIV/0!",
+        "#VALUE!",
+        "#REF!",
+        "#NAME?",
+        "#NUM!",
+        "#N/A",
+        "#GETTING_DATA",
+        "#SPILL!",
+        "#CALC!",
+        "#BLOCKED!",
+        "#FIELD!",
+        "#CONNECT!",
+        "#UNKNOWN!",
+        "#BUSY!",
+    ] {
+        if text.eq_ignore_ascii_case(known) {
+            return known;
+        }
+    }
+    match text.strip_prefix("Err:").and_then(|n| n.parse().ok()) {
+        Some(503_u32) => "#NUM!",
+        Some(504 | 524) => "#REF!",
+        Some(508..=511 | 525) => "#NAME?",
+        Some(521) => "#NULL!",
+        Some(532) => "#DIV/0!",
+        Some(32_767) => "#N/A",
+        _ => "#VALUE!",
+    }
+}
+
+/// `PT1H30M5.5S`, a part of a day.
+fn duration(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(rest) => (-1., rest),
+        None => (1., text),
+    };
+    let mut rest = text.strip_prefix('P')?;
+    let mut total = 0.;
+    let mut time = false;
+    while !rest.is_empty() {
+        if let Some(more) = rest.strip_prefix('T') {
+            time = true;
+            rest = more;
+            continue;
+        }
+        let end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','))?;
+        let count = rest[..end].replace(',', ".").parse::<f64>().ok()?;
+        let unit = rest[end..].chars().next()?;
+        total += match (unit, time) {
+            ('D', false) => count,
+            ('H', true) => count / 24.,
+            ('M', true) => count / 1440.,
+            ('S', true) => count / 86_400.,
+            _ => return None,
+        };
+        rest = &rest[end + unit.len_utf8()..];
+    }
+    let value = sign * total;
+    value.is_finite().then_some(value)
+}
+
+/// `2024-02-29` or `2024-02-29T12:00:00` as Excel counts days; `None` for
+/// one before it starts to.
+fn day(text: &str, from_1904: bool) -> Option<f64> {
+    let (date, time) = match text.trim().split_once('T') {
+        Some((date, time)) => (date, Some(time)),
+        None => (text.trim(), None),
+    };
+    let mut numbers = date.splitn(3, '-').map(|n| n.parse::<i64>().ok());
+    let (year, month, day) = (numbers.next()??, numbers.next()??, numbers.next()??);
+    if !(1900..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Days since 1970, by Howard Hinnant's way of counting years from
+    // March.
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let of_era = y.rem_euclid(400);
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
+    let serial = if from_1904 {
+        days + 24_107
+    } else {
+        let serial = days + 25_569;
+        // Excel has a 29 February 1900, so the days before it are one less.
+        if serial < 61 { serial - 1 } else { serial }
+    };
+    if serial < 0 {
+        return None;
+    }
+    let mut part = 0.;
+    if let Some(time) = time {
+        let time = time.trim_end_matches('Z');
+        for (text, unit) in time.splitn(3, ':').zip([24., 1440., 86_400.]) {
+            let value = text
+                .parse::<f64>()
+                .ok()
+                .filter(|v| (0. ..61.).contains(v))?;
+            part += value / unit;
+        }
+    }
+    Some(serial as f64 + part)
+}
+
+/// The document's properties as the parts of an .xlsx package: each one's
+/// name, relationship, content type and XML.
+fn properties(archive: &Archive) -> Vec<(&'static str, &'static str, &'static str, String)> {
+    let mut out = Vec::new();
+    let Some(whole) = archive.stream("meta.xml", |r| Pull::new(r).all()) else {
+        return out;
+    };
+    let Some(meta) = whole
+        .child("office:document-meta")
+        .and_then(|d| d.child("office:meta"))
+    else {
+        return out;
+    };
+    let text = |name: &str| {
+        meta.child(name)
+            .map(|n| n.text().trim().to_owned())
+            .filter(|t| !t.is_empty())
+    };
+    let time = |name: &str| text(name).and_then(|t| moment(&t));
+    let keywords: Vec<String> = meta.all("meta:keyword").map(Node::text).collect();
+    let mut core = String::new();
+    for (tag, value) in [
+        ("dc:title", text("dc:title")),
+        ("dc:subject", text("dc:subject")),
+        ("dc:creator", text("meta:initial-creator")),
+        (
+            "cp:keywords",
+            (!keywords.is_empty()).then(|| keywords.join(", ")),
+        ),
+        ("dc:description", text("dc:description")),
+        ("cp:lastModifiedBy", text("dc:creator")),
+        ("cp:lastPrinted", time("meta:print-date")),
+    ] {
+        if let Some(value) = value {
+            let _ = write!(core, "<{tag}>{}</{tag}>", text_value(&value));
+        }
+    }
+    for (tag, value) in [
+        ("dcterms:created", time("meta:creation-date")),
+        ("dcterms:modified", time("dc:date")),
+    ] {
+        if let Some(value) = value {
+            let _ = write!(core, r#"<{tag} xsi:type="dcterms:W3CDTF">{value}</{tag}>"#);
+        }
+    }
+    if !core.is_empty() {
+        out.push((
+            "docProps/core.xml",
+            "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+            "application/vnd.openxmlformats-package.core-properties+xml",
+            format!(
+                r#"{DECLARATION}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">{core}</cp:coreProperties>"#
+            ),
+        ));
+    }
+    let mut custom = String::new();
+    let mut id = 2;
+    let mut seen = HashSet::new();
+    for node in meta.all("meta:user-defined") {
+        // Excel's number, which LibreOffice takes for one of the user's.
+        let Some(name) = node.get("meta:name").filter(|n| *n != "AppVersion") else {
+            continue;
+        };
+        let value = node.text();
+        if value.is_empty() || !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let value = match node.get("meta:value-type") {
+            Some("float") => value
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(|v| format!("<vt:r8>{}</vt:r8>", number(v))),
+            Some("boolean") => Some(format!("<vt:bool>{}</vt:bool>", value == "true")),
+            Some("date") => moment(&value).map(|t| format!("<vt:filetime>{t}</vt:filetime>")),
+            _ => None,
+        }
+        .unwrap_or_else(|| format!("<vt:lpwstr>{}</vt:lpwstr>", text_value(&value)));
+        let _ = write!(
+            custom,
+            r#"<property fmtid="{{D5CDD505-2E9C-101B-9397-08002B2CF9AE}}" pid="{id}" name="{}">{value}</property>"#,
+            text_value(name)
+        );
+        id += 1;
+    }
+    if !custom.is_empty() {
+        out.push((
+            "docProps/custom.xml",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties",
+            "application/vnd.openxmlformats-officedocument.custom-properties+xml",
+            format!(
+                r#"{DECLARATION}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">{custom}</Properties>"#
+            ),
+        ));
+    }
+    out
+}
+
+/// A time as an .xlsx file has it, without parts of a second; `None` for
+/// what is none.
+fn moment(text: &str) -> Option<String> {
+    let mut time: String = text.trim().chars().take(19).collect();
+    if time.len() == 10 {
+        time += "T00:00:00";
+    }
+    let good = time.len() == 19
+        && time.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            10 => b == b'T',
+            13 | 16 => b == b':',
+            _ => b.is_ascii_digit(),
+        });
+    good.then(|| time + "Z")
+}
+
+fn relationships(list: &str) -> String {
+    format!(
+        r#"{DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{list}</Relationships>"#
+    )
+}

@@ -5954,13 +5954,29 @@ found") come back from zcel's save with nothing dropped, and
   `binary/xls.rs` too would end that and calamine's part in `.xls`: the
   records are nearly the same, with text of one byte a character in the
   file's code page, no shared strings, and narrower references.
-- **L** `.ods`. Still read through calamine, as cells, formulas, merges
-  and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
-  Found 2026-12-24: a file of a kilobyte whose one cell is repeated over
-  32 million takes minutes to open (in a debug build), and one with a value in A1 and
-  another in XFD1048576 is refused as of an unknown format, since
-  calamine keeps every cell between them. A reader of zcel's own is to
-  keep repeats as runs and bound what they come to.
+- **L** ~~`.ods`.~~ Done 2026-12-24: `binary/ods.rs` and `binary/ods/`
+  turn an OpenDocument spreadsheet into the `.xlsx` package that says the
+  same, as the readers of the two formats above do: values, formulas and
+  names out of OpenFormula, array formulas, merges, widths, heights and
+  hidden rows, columns and sheets, styles and number formats, conditional
+  formats, validation, filters and database ranges, notes, links,
+  protection, views, page settings, properties, pictures and charts.
+  Tests: `twins.rs` finds four workbooks Excel saved as `.ods` alike to
+  what Excel makes of them when it opens them again; `ods.rs` reads
+  LibreOffice's files of the same four, files made for one thing each and
+  files made to do harm. Decided: where a file is LibreOffice's and Excel
+  does less with it than Excel could, zcel does more (names of several
+  areas, titles to print, functions Excel knows by another name, frozen
+  panes and the active sheet from `settings.xml`). Excel calls a file that
+  goes past its grid damaged; zcel clips it and says so. What is only
+  repeated is kept as runs and written out up to about three million cells
+  (`MAX_REPEATED`), where Excel fills all 32 million of a test file in
+  six seconds; past that zcel says that cells were left out. Left: links
+  to other files (the values stay), shapes, text boxes and form controls,
+  PivotTables, tracked changes, what-if tables
+  (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
+  protection, files with a password to open; saving as `.ods` is an item
+  of 0.4-K.
 
 ### 0.4-C. Everyday editing
 
@@ -7151,8 +7167,8 @@ and every chart element Excel can add can be added.
   (`Plot::lines`). The styles come from `chart-kinds.xlsx` as for the
   kinds above, and the same tests compare the parts with Excel's; Excel
   365 opens `chart-forms` and `chart-forms-changed` without repair and
-  reports each kind as made. Left: the 3-D surfaces, which a file's are
-  drawn as their contour, with the 3-D charts.
+  reports each kind as made. The 3-D surfaces followed with the 3-D
+  charts below.
 - **M** ~~Treemap and sunburst, after the `chartex` reader. Done when the
   rectangles and rings lie where Excel's do.~~ Done 2026-12-24 with the
   item above: a selection's leading columns of words are the levels, and
@@ -7189,9 +7205,32 @@ and every chart element Excel can add can be added.
   release build, as at most 14,000 marks where there were up to 300,000;
   a box and whisker chart of as many names has 80,000. Left: charts
   already there take a new theme only when the file is opened again.
-- **L** 3-D charts drawn: column, bar, line, pie, area and surface with
+- **L** ~~3-D charts drawn: column, bar, line, pie, area and surface with
   rotation, perspective and depth. Done when they draw within a few
-  pixels of Excel's pictures.
+  pixels of Excel's pictures.~~ Done 2026-12-24: fourteen kinds, all
+  but 3-D bubbles, are drawn, made from Insert > Charts and Insert Chart, and
+  turned in Edit Chart. The box they stand in, its projection, the light
+  and how many steps an axis has were worked out from over two hundred
+  charts Excel exported, and are written down in `chart/solid.rs`; its
+  tests hold the corners of the walls to within 2.5 pixels of where Excel
+  has them in fifteen charts without axes (half are within 1.2), the height of the box
+  for eighteen sizes of data, the shades of the faces and what is drawn
+  over what. Compared with Excel's pictures of a hundred and fifty charts
+  at different angles, perspectives, depths and sizes, 1.75 times as
+  large, the share of pixels clearly of another colour, with none like
+  them within two, is: pies up to 0.2%, and 2.5% at the widest
+  perspective; areas up to 0.5%; cylinders, cones and pyramids up to
+  0.3%; surfaces up to 1.2%; columns and bars seen in perspective up to
+  1.8%; lines, and columns and bars with right angle axes, up to 2.8%.
+  The comparison was made by hand and is not a test. How a
+  chart is turned, its walls, the depth of its gaps and the shape of its
+  columns are read and written as Excel writes them: a new chart's part
+  is Excel's (`a_new_chart_in_three_dimensions_is_written_as_excels`), a
+  setting changed is written in its place (`tests/chart_3d.rs`). Left:
+  3-D bubbles; the Chart Styles galleries, Quick Layouts and data tables
+  of these kinds; walls, slices pulled out and the axis of the series set
+  in zcel; what shines on cones and surfaces, a wall's thickness; turning
+  a chart by dragging it.
 - **S** ~~A series' ranges picked on any sheet and as whole rows or
   columns. Done when the formulas written are Excel's.~~ Done 2026-12-23:
   while Edit Chart waits for a range, a tab shows its sheet and a header
@@ -7226,8 +7265,28 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   buttons turns them on. Left: the workbook's own slicer styles, which
   are kept and drawn as the first built-in one; New Slicer Style; the
   Format Slicer pane (position, layout, locking); slicers of a data
-  model, kept and not drawn; copying a slicer, by itself or with its
-  sheet.
+  model, kept and not drawn; copying a slicer with its sheet.
+  Reviewed with timelines, by another engineer, the same day. What was
+  asked of Excel (COM, and keys posted to its own window) and changed:
+  slicers are copied, cut, pasted and duplicated, a copy being one more
+  slicer of the same cache named "Region 1", names shared with timelines
+  and with the slicers of a data model kept in the file; the name in the
+  Selection pane is the slicer's own, and one taken is refused; Tab goes
+  into a slicer, to its buttons, its first item and the next drawing, and
+  Home, End and the page keys work there, while Enter, which went in, does
+  nothing; Escape goes to the cells; a sheet from right to left mirrors
+  it; deleting its sheet takes away the filter of a field in no area; a
+  PivotTable no longer keeps the name of a cache that is gone; caches are
+  named as Excel names them, for any header; look-ups no longer grow with
+  the square of the items; and the first slicer or timeline of a
+  PivotTable made in Excel numbers its cache in the extension Excel has
+  there already, where a second one made a file Excel did not open. Excel
+  opened every file `zcel_io/tests/slicers_kept_whole.rs` writes, and the
+  374 fixtures with a table or PivotTable, each saved with a slicer of
+  every one. Left: a new slicer whose
+  PivotTables are all deleted before the first save is not saved, where
+  Excel saves it; printing a sheet from right to left mirrors nothing;
+  slicers grouped with other drawings are kept and not drawn.
 - **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are
@@ -7257,9 +7316,30 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   Options in the one dialog. Left: sorting by custom lists, filtering
   grouped dates by date, Excel's Filter and Sort submenus in the cell
   menu, and dragging items by hand.
-- **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
+- **M** ~~PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
-  show and round-trip, and one made in zcel is a PivotChart in Excel.
+  show and round-trip, and one made in zcel is a PivotChart in Excel.~~
+  Done 2026-12-24 (`zcel_core/src/book/pivot_charts.rs`,
+  `chart/pivot.rs`, `zcel_io/src/package/chart_parts/pivot.rs`,
+  `state/pivot_charts.rs`, `workbook/pivot_charts.rs`): the charts of
+  three workbooks Excel made (`tools/oracle/windows/make-pivot-charts.ps1`)
+  are the same bytes after a refresh in zcel, and a table filtered and
+  rearranged there gives the series Excel gave it
+  (`zcel_io/tests/pivot_charts.rs`). Files with charts made and followed in
+  zcel opened in Excel without repair, their charts PivotCharts with the
+  right series. Insert > PivotChart, PivotChart on PivotTable Analyze,
+  F11 and the chart commands in a table make one; on a list, Create
+  PivotChart makes the table and the chart as one step. Field buttons, +
+  and - run the table's own menus, and the PivotChart Analyze tab has what
+  zcel can run. Decisions: a PivotChart draws from what its table worked
+  out, never from the cells; the looks of its series stay with the items
+  as the table's chart formats, those out of use kept as Excel keeps them.
+  Left: writing the look of a single point coloured in zcel; combinations
+  whose series a filter hides (not measured); copying a table with its
+  chart; Field Settings, Calculated Item and Filter Connections on the
+  tab, whose order of folding was not measured; reaching the field buttons
+  from the keyboard (a screen reader and the mouse do; the keys open the
+  table's own); Excel's name "Design" for Chart Design.
 - **M** PivotTable styles and options: ~~the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
   table's name~~, and the PivotTable Options dialog. Done when each
@@ -7354,21 +7434,50 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   `zcel_io/tests/timelines.rs` holds it. The layout and the colours were
   measured in Excel's window. Opening a file with a frame zcel keeps and
   does not draw (a slicer of a data model, a diagram) says so again.
-  Decisions: Enter goes into a timeline, Left and Right choose the period
-  beside, Shift grows the run, Alt+C clears and Tab goes round, since
-  Excel's own keys could not be read; the grips at the ends of the run
-  show under the pointer. Copied, cut, pasted and duplicated within its
+  The keys were read later the same day from an Excel that was posted
+  them: Tab goes to Clear Filter, the time level, the periods and the next
+  drawing; on a period the arrows, Home, End, Page Up and Page Down only
+  move and Enter or Space chooses it; elsewhere the arrows move the
+  timeline; Escape goes to the cells. On a sheet from right to left
+  everything in it is mirrored, and the Left key goes on. Decisions: Shift
+  with an arrow grows the run and Enter on the time level opens its menu,
+  zcel's own (no modifier reached that Excel, and Enter showed nothing
+  there); slicers follow a timeline at once, where Excel dims their items
+  at the next refresh, since a filter already in force is what they show;
+  the grips at the ends of the run show under the pointer. Excel makes no
+  timeline of dates after 9997 and opens no file with bounds past 9998, so
+  such dates take the timeline away at a refresh and the bounds are cut
+  off in the file. Copied, cut, pasted and duplicated within its
   workbook as in Excel, which was asked over COM: a copy is one more
   timeline of the same cache with the next number in its name, and one
   cut and pasted is connected and chosen in as before
-  (`state/copy_drawings.rs`, `Book::paste_timeline`). Excel makes
+  (`state/copy_drawings.rs`, `Book::paste_timeline`, and
+  `Book::paste_slicer`). Excel makes
   timelines for PivotTables only. Left: the workbook's own timeline
   styles, drawn as the first built-in one; copying a timeline with its
   sheet, which waits for PivotTables that are copied so, and as itself
   into another workbook; saving where it is scrolled to; timelines of a
   data model.
-- **M** Recommended PivotTables. Done when the first recommendation for
-  a set of sources is Excel's.
+- **M** ~~Recommended PivotTables. Done when the first recommendation for
+  a set of sources is Excel's.~~ Done 2026-12-24
+  (`zcel_core/src/book/pivot_recommend.rs`, `state/pivot_recommend.rs`,
+  `workbook/pivot_recommend.rs`): of 360 lists put to Excel, whose dialog
+  was read over UI Automation as it has no API
+  (`tools/oracle/windows/measure-recommended-pivots.ps1`), the first
+  recommendation is Excel's for 348. Of those 333 went to make the rule
+  (321 right, 22 of them repeats or nearly) and 27, ordinary lists of
+  sales, staff, marks and the like, were kept out: 25 were right at the
+  first try, and 27 after two corrections those brought. The whole list in
+  its order is Excel's for only 213 (9 of the 27). A test holds these
+  counts. The 12 whose first differs are 11 made-up lists of 20 and 50
+  rows and one with a date and a name. Origin: the scores and the order
+  of steps began from a published Microsoft patent, US 8,793,567 B2,
+  which Google Patents lists as expired for fees; that is not a legal
+  finding, and the project's owner should decide whether it matters
+  before a release. Decisions: the previews wear the table style new
+  tables get; over 20,000 rows only the table looked at is worked out.
+  Left: Excel's second row field ("(+)"), the order after the first where
+  sums, counts and averages mix, lists of over 1,000 rows.
 - **M** ~~Refresh on open, and refreshing the classic layout. Done when
   Excel's classic tables refresh to Excel's cells.~~ Done 2026-12-23: 29
   classic tables and 8 with the row "Values" shown or not
@@ -7718,11 +7827,26 @@ under "Not planned" with its reason.
   of `workbook/spelling.rs`. Left: captions of form controls, several
   custom dictionaries, and what Excel does with a word typed over the
   wrong one that is itself unknown, which was not measured.
-- **L** Workbook links: the Workbook Links pane (update from the source
+- **L** ~~Workbook links: the Workbook Links pane (update from the source
   file, change source, open source, break link), the prompt to update on
   opening, and references typed to another open book, which zcel cannot
   make now (`docs/limitations.md`). Done when updating from Excel's
-  linked pair gives Excel's values and links made in zcel work in Excel.
+  linked pair gives Excel's values and links made in zcel work in Excel.~~
+  Done 2026-12-24: a cell holds the whole path of the workbook it reads
+  and a file numbers them (`zcel_core/src/book/external.rs`,
+  `zcel_io/src/package/links.rs`); the window shows an open workbook by
+  its file name and reads the sources (`zcel/src/state/book_links.rs`,
+  `workbook/workbook_links.rs`). `crates/zcel_io/tests/links.rs` updates,
+  changes and breaks the links of a pair Excel made
+  (`make-links.ps1`) and compares every cell with what Excel made of it;
+  `check-links.ps1` has Excel open and update what zcel wrote.
+  Decided: Break Links and Change Source are one undo step each, so
+  zcel does not ask before breaking, where Excel does because it cannot
+  undo it; a file that says to update always waits for a press in a bar,
+  since its author wrote that; the path of a link is looked up only once
+  the person asks. Left: cells pointed at in another window while
+  typing, links to a workbook not saved yet, links that follow a source
+  saved under another name, and `SUMIF` and its like on an open source.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
   Excel writes them.~~ Done 2026-12-23: the commands are in

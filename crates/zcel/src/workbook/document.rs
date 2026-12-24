@@ -748,6 +748,7 @@ impl Workbook {
                             recent::remember(&path, cx);
                         }
                         wb.watch_file(window, cx);
+                        wb.links_on_open(window, cx);
                         wb.sync_siblings(cx);
                     }
                     Err(e @ (zcel_io::Error::Encrypted | zcel_io::Error::WrongPassword)) => {

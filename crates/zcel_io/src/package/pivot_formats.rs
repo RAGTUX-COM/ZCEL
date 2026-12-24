@@ -122,7 +122,17 @@ pub(super) fn read(
                     };
                     PivotFormatKind::Conditional(priority)
                 }
-                _ => PivotFormatKind::Chart,
+                _ => {
+                    let number = |key| node.attr(key).and_then(|v| v.parse().ok());
+                    let (Some(chart), Some(format)) = (number("chart"), number("format")) else {
+                        continue;
+                    };
+                    PivotFormatKind::Chart {
+                        chart,
+                        format,
+                        series: flag(node, "series", false),
+                    }
+                }
             };
             out.push(PivotFormat {
                 kind,
@@ -160,7 +170,7 @@ fn kind_list(kind: &PivotFormatKind) -> &'static str {
     match kind {
         PivotFormatKind::Cells(_) => "formats",
         PivotFormatKind::Conditional(_) => "conditionalFormats",
-        PivotFormatKind::Chart => "chartFormats",
+        PivotFormatKind::Chart { .. } => "chartFormats",
     }
 }
 
@@ -250,16 +260,27 @@ pub(super) fn lists(
 ) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     for (list, element) in LISTS {
-        let Some(their_list) = theirs.child(list) else {
-            continue;
-        };
-        let their_elements: Vec<Child> = children(&their_list.xml)
+        let their_list = theirs.child(list);
+        let their_elements: Vec<Child> = their_list
+            .map(|l| children(&l.xml))
+            .unwrap_or_default()
             .into_iter()
             .filter(|c| local(&c.name) == element)
             .collect();
         let mut written = Vec::new();
-        for format in pivot.formats.iter().filter(|f| kind_list(&f.kind) == list) {
+        let mut formats: Vec<&PivotFormat> = pivot
+            .formats
+            .iter()
+            .filter(|f| kind_list(&f.kind) == list)
+            .collect();
+        // Those of each chart together, by their numbers.
+        formats.sort_by_key(|f| match f.kind {
+            PivotFormatKind::Chart { chart, format, .. } => (chart, format),
+            _ => (0, 0),
+        });
+        for format in formats {
             let Some(theirs) = format.place.and_then(|p| their_elements.get(p)) else {
+                written.extend(chart_format_xml(format, items));
                 continue;
             };
             if let Some(xml) = format_xml(&theirs.xml, format, pivot, items, priorities) {
@@ -269,7 +290,8 @@ pub(super) fn lists(
         if written.is_empty() {
             continue;
         }
-        let (mut tag, _) = split_element(&their_list.xml).unwrap_or((
+        let theirs = their_list.and_then(|l| split_element(&l.xml));
+        let (mut tag, _) = theirs.unwrap_or((
             Tag {
                 name: list.to_owned(),
                 attrs: Vec::new(),
@@ -280,6 +302,53 @@ pub(super) fn lists(
         out.push((list, tag.to_xml(&written.concat())));
     }
     out
+}
+
+/// The `chartFormat` of a series zcel first gave a chart, as Excel writes
+/// one; `None` for a format of another kind, and for one naming an item
+/// its field does not list.
+fn chart_format_xml(format: &PivotFormat, items: &dyn Fn(usize) -> Vec<String>) -> Option<String> {
+    let PivotFormatKind::Chart {
+        chart,
+        format: number,
+        series,
+    } = format.kind
+    else {
+        return None;
+    };
+    let references = &format.areas.first()?.references;
+    let mut inner = String::new();
+    for reference in references {
+        let (field, xs) = match reference.dim {
+            PivotDim::Values => (VALUES.to_owned(), reference.items.clone()),
+            PivotDim::Field(f) => {
+                let list = items(f);
+                let place = |i: &String| Some(list.iter().position(|l| l == i)?.to_string());
+                let xs = reference.items.iter().map(place).collect::<Option<_>>()?;
+                (f.to_string(), xs)
+            }
+        };
+        let list: String = xs.iter().map(|x| format!(r#"<x v="{x}"/>"#)).collect();
+        inner += &format!(
+            r#"<reference field="{field}" count="{}" selected="0">{list}</reference>"#,
+            xs.len()
+        );
+    }
+    let series = if series { r#" series="1""# } else { "" };
+    Some(format!(
+        r#"<chartFormat chart="{chart}" format="{number}"{series}><pivotArea type="data" outline="0" fieldPosition="0"><references count="{}">{inner}</references></pivotArea></chartFormat>"#,
+        references.len()
+    ))
+}
+
+/// The number a table gives its next chart (`chartFormat`): one more than
+/// any it has, `None` with no chart.
+pub(super) fn next_chart(pivot: &PivotTable) -> Option<u32> {
+    let numbers = pivot.formats.iter().filter_map(|f| match f.kind {
+        PivotFormatKind::Chart { chart, .. } => Some(chart + 1),
+        _ => None,
+    });
+    numbers.max()
 }
 
 /// One format element (`xml`, as the file had it) saying what `format`

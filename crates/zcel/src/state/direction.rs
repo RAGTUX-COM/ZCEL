@@ -142,7 +142,7 @@ impl GridState {
     /// The way along the sheet of an arrow key that points `dir` on
     /// screen. The caret of an entry edited in place goes through its
     /// text, whatever the sheet's direction.
-    fn turned(&self, dir: Direction) -> Direction {
+    pub fn turned(&self, dir: Direction) -> Direction {
         let in_text = self
             .editor
             .as_ref()

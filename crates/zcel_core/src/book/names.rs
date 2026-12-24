@@ -24,7 +24,7 @@ pub struct DefinedName {
     scope: Option<SheetId>,
     /// The definition as written, without its `=`.
     formula: String,
-    expr: Expr,
+    pub(super) expr: Expr,
     /// The definition is kept as text only (it refers to another workbook,
     /// or zcel cannot read it); the name stands for `#REF!`.
     opaque: bool,

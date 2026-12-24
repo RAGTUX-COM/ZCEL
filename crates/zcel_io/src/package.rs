@@ -42,6 +42,7 @@ pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
 pub(crate) mod controls;
 pub(crate) mod drawings;
+pub(crate) mod links;
 mod objects;
 mod pivot_filters;
 mod pivot_formats;

@@ -39,13 +39,14 @@ mod value;
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, BoxCorner, CellInput, ColWidth, ColumnFilter, Condition, Criteria,
-    CustomView, DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalSheet,
-    FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSplit,
-    LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note,
-    NoteBox, NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetCustomView, SheetError,
-    SheetFormats, SheetView, SheetViewMode, SheetVisibility, SortError, SortKey, SortState,
-    SortUndo, StyleEdit, Table, TableColumn, TableError, TableStyleInfo, ValidationRule,
-    ValidationSnapshot, ViewsSnapshot, compare_values,
+    CustomView, DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalBookName,
+    ExternalSheet, ExternalTarget, FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink,
+    KeptFormula, LineSplit, LinesUndo, LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate, LinkUse,
+    Links, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note, NoteBox, NoteSnapshot,
+    RemovedSheet, Reply, RowHeight, SheetCustomView, SheetError, SheetFormats, SheetView,
+    SheetViewMode, SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit, Table,
+    TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, ViewsSnapshot,
+    compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
@@ -56,7 +57,7 @@ pub use book::{
 };
 pub use book::{
     DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
-    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
+    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource, SlicerTies,
 };
 pub use book::{
     DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
@@ -94,8 +95,8 @@ pub use book::{
     PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
     PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotPart,
     PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, ShowAs,
-    pivot_cell_look, under_pivot_look,
+    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, RecommendedPivot,
+    ShowAs, pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,

@@ -4,6 +4,7 @@ mod arguments;
 mod catalog;
 mod editing;
 mod eval;
+mod external;
 mod functions;
 mod legacy;
 mod locale;
@@ -22,6 +23,9 @@ pub use editing::{
 
 pub use arguments::{ArgumentKind, CallText, call_text, call_to_edit};
 pub use catalog::{Category, FunctionInfo, function_info, functions};
+pub use external::{
+    ExternalPlace, ExternalRead, book_file_name, external_reads, map_external_books, map_externals,
+};
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
 pub use shared::{SharedTree, may_be_copy};
@@ -36,12 +40,11 @@ pub(crate) use eval::{
 };
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
-    formula_error, has_relative_references, implicit_from_file, implicit_to_file,
-    map_external_books, move_references, move_references_onto, move_series_references,
-    optional_params_from_file, params_to_file, parse, parse_spanned, parse_with, quote_sheet_name,
-    relative_offsets, rename_sheet_references, shift_cells_references, shift_references,
-    shift_references_checked, shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
-    transpose_references,
+    formula_error, has_relative_references, implicit_from_file, implicit_to_file, move_references,
+    move_references_onto, move_series_references, optional_params_from_file, params_to_file, parse,
+    parse_spanned, parse_with, quote_sheet_name, relative_offsets, rename_sheet_references,
+    shift_cells_references, shift_references, shift_references_checked, shift_references_wrapping,
+    spill_refs_from_file, spill_refs_to_file, transpose_references,
 };
 pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
 pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
@@ -140,17 +143,27 @@ pub enum Expr {
     /// Cells of another workbook, `[1]Sheet1!A1` or `'[Budget.xlsx]Sheet1'!A1`,
     /// read from the values the file cached for them.
     External(Box<ExternalRef>),
+    /// A defined name of another workbook, `'C:\Money\Budget.xlsx'!Rate`.
+    ExternalName(Box<ExternalName>),
     /// A structured reference into a table, `Sales[Q1]`, `Sales[[#Totals],[Q1]]`
     /// or `[@Q1]`, resolved against the book's tables when evaluated.
     Structured(Box<StructuredRef>),
 }
 
-/// Cells of another workbook: which book, which of its sheets, which cells.
+/// Cells of another workbook: which book (its path, or its number in a
+/// file), which of its sheets, which cells.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExternalRef {
     pub book: String,
     pub sheet: String,
     pub range: CellRange,
+}
+
+/// A defined name of another workbook.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalName {
+    pub book: String,
+    pub name: String,
 }
 
 /// The name of a called function. A formula's tree is kept for as long
@@ -404,7 +417,8 @@ impl Expr {
                 callee.for_each_name(f);
                 args.iter().for_each(|a| a.for_each_name(f));
             }
-            Self::External { .. }
+            Self::External(_)
+            | Self::ExternalName(_)
             | Self::Structured(_)
             | Self::Optional(_)
             | Self::Number(_)
@@ -502,7 +516,8 @@ impl Expr {
             }
             // Structured references resolve through the book's tables;
             // see `Expr::for_each_structured`.
-            Self::External { .. }
+            Self::External(_)
+            | Self::ExternalName(_)
             | Self::Structured(_)
             | Self::Number(_)
             | Self::Text(_)

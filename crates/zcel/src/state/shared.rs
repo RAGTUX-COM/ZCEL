@@ -84,7 +84,7 @@ impl History {
     }
 
     pub(super) fn clear(&mut self) {
-        self.steps.clear();
+        self.trim(0);
     }
 
     /// The steps from `at` on, taken off.
@@ -106,6 +106,8 @@ pub struct Document {
     revision: u64,
     clip: Option<Clip>,
     custom_lists: Vec<Vec<String>>,
+    /// Which links to other workbooks may be read.
+    links: super::book_links::LinkReads,
 }
 
 impl GridState {
@@ -129,6 +131,7 @@ impl GridState {
             revision: self.revision,
             clip: self.clip.clone(),
             custom_lists: self.custom_lists.clone(),
+            links: self.link_reads.shared(),
         }
     }
 
@@ -151,6 +154,7 @@ impl GridState {
         self.revision = doc.revision;
         self.clip = doc.clip;
         self.custom_lists = doc.custom_lists;
+        self.link_reads.adopt(doc.links);
         self.views
             .retain(|sheet, _| self.book.contains_sheet(*sheet));
         self.fitted

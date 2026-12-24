@@ -24,7 +24,7 @@ use super::drawings::{BringToFront, DeleteDrawing, SendToBack};
 use super::slicers::{ReportConnections, pressable};
 use super::tokens::TokenStyle;
 use super::{Drag, Workbook, controls};
-use crate::state::{Rect, TimelineFocus, TimelinePart, TimelineView};
+use crate::state::{Rect, TimelineFocus, TimelinePart, TimelineStep, TimelineView, mirrored};
 
 actions!(
     zcel,
@@ -58,6 +58,8 @@ const BUTTON_MARK: u32 = 0x77_77_77;
 /// Clear Filter's mark with something to clear and with nothing.
 const CLEARS: u32 = 0xC4_2B_1C;
 const OFF: u32 = 0xA6_A6_A6;
+/// What the menu of the time levels is opened from.
+const LEVEL_MENU: &str = "Time Level";
 /// The dotted line round what the keyboard is on.
 const FOCUS: u32 = 0x44_44_44;
 /// A grip at an end of the chosen days.
@@ -124,6 +126,15 @@ fn placed<E: Styled>(el: E, at: &SlicerBox, zoom: f32) -> E {
         .top(px((at.y - 1.) * zoom))
         .w(px(at.w * zoom))
         .h(px(at.h * zoom))
+}
+
+/// Where `at` is in a timeline `width` wide: mirrored on a sheet that runs
+/// from right to left, as Excel draws it, its first dates at the right.
+fn across(rtl: bool, width: f32, at: &SlicerBox) -> SlicerBox {
+    SlicerBox {
+        x: mirrored(rtl, width, at.x, at.w),
+        ..*at
+    }
 }
 
 /// The whole name of the period from day `from`, as a screen reader says
@@ -263,6 +274,7 @@ impl Workbook {
         let zoom = self.state.zoom();
         let size = (rect.w / zoom, rect.h / zoom);
         let (view, layout) = self.timeline_laid_out(id, Some(size))?;
+        let rtl = self.state.right_to_left();
         let look = self.timeline_colors(&view.timeline);
         let family = super::styling::shown_name(&self.state.book.theme().fonts.minor);
         // Where the timeline is in the window, for the listeners below.
@@ -286,22 +298,25 @@ impl Workbook {
             .absolute()
             .size_full()
         };
-        let header = self.timeline_header(id, &view, &layout, &look, zoom, cx);
+        let header = self.timeline_header(id, &view, &layout, &look, size.0, zoom, cx);
         let label = layout.label.map(|at| {
             Access::new(Role::Label, view.shown.label.clone())
-                .apply(placed(div().id("label"), &at, zoom))
+                .apply(placed(div().id("label"), &across(rtl, size.0, &at), zoom))
                 .flex()
                 .items_center()
                 .text_size(px(LABEL_TEXT * zoom))
                 .text_color(rgb(look.label))
+                .when(rtl, |d| d.text_right())
                 .child(div().w_full().truncate().child(view.shown.label.clone()))
         });
-        let level = self.timeline_level(id, &view, &layout, &look, &corner, zoom, cx);
-        let periods = self.timeline_periods(id, &view, &layout, &look, &corner, zoom, cx);
-        let bar = Self::timeline_bar(id, &view, &layout, &look, zoom, cx);
+        let level = self.timeline_level(id, &view, &layout, &look, &corner, size.0, zoom, cx);
+        let periods = self.timeline_periods(id, &view, &layout, &look, &corner, size.0, zoom, cx);
+        let bar = Self::timeline_bar(id, &view, &layout, &look, (rtl, size.0), zoom, cx);
         let shown = view.shown.clone();
         let (first, day) = (layout.first, layout.day * zoom);
         let last = layout.last_first;
+        // Later dates are to the left on a sheet from right to left.
+        let way = if rtl { -1. } else { 1. };
         // The frame round it is the group a screen reader hears it as.
         Some(
             div()
@@ -317,8 +332,8 @@ impl Workbook {
                     d.on_scroll(cx.listener(move |this, e: &gpui::ScrollEvent, _, cx| {
                         cx.stop_propagation();
                         let by = match e.delta {
-                            ScrollDelta::Lines(l) => -(l.x + l.y) * 20.,
-                            ScrollDelta::Pixels(p) => -f32::from(p.x + p.y),
+                            ScrollDelta::Lines(l) => -(way * l.x + l.y) * 20.,
+                            ScrollDelta::Pixels(p) => -(way * f32::from(p.x) + f32::from(p.y)),
                         };
                         let days = f64::from(by / day);
                         let days = if days < 0. { days.floor() } else { days.ceil() };
@@ -338,17 +353,22 @@ impl Workbook {
     }
 
     /// The caption with Clear Filter beside it, and the line under them.
+    #[allow(clippy::too_many_arguments)]
     fn timeline_header(
         &self,
         id: DrawingId,
         view: &TimelineView,
         layout: &TimelineLayout,
         look: &TimelineLook,
+        width: f32,
         zoom: f32,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let (caption, clear) = layout.header?;
-        let caption_el = placed(div(), &caption, zoom)
+        let rtl = self.state.right_to_left();
+        let clear = across(rtl, width, &clear);
+        let caption_el = placed(div(), &across(rtl, width, &caption), zoom)
+            .when(rtl, |d| d.text_right())
             .flex()
             .items_center()
             .font_weight(gpui::FontWeight::BOLD)
@@ -410,22 +430,29 @@ impl Workbook {
         layout: &TimelineLayout,
         look: &TimelineLook,
         corner: &Rc<Cell<Point<Pixels>>>,
+        width: f32,
         zoom: f32,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let at = layout.level?;
+        let rtl = self.state.right_to_left();
         let focused = view.focus == Some(TimelineFocus::Level);
+        let selected = self.state.selected_timeline().map(|(at, _)| at);
+        let open_now = selected == Some(id) && self.menu_of(LEVEL_MENU);
         let el = Access::new(Role::ComboBox, "Time Level")
             .value(view.timeline.level.name())
             .popup(HasPopup::Menu)
-            .expanded(false)
+            .expanded(open_now)
             .current(focused)
-            .apply(placed(div().id("level"), &at, zoom))
+            .apply(placed(div().id("level"), &across(rtl, width, &at), zoom))
             .flex()
             .items_center()
             .justify_end()
             .gap(px(7. * zoom))
-            .pr(px(4. * zoom))
+            .map(|d| match rtl {
+                true => d.flex_row_reverse().justify_start().pl(px(4. * zoom)),
+                false => d.pr(px(4. * zoom)),
+            })
             .text_size(px(SMALL_TEXT * zoom))
             .text_color(rgb(look.level))
             .cursor_pointer()
@@ -434,12 +461,15 @@ impl Workbook {
             .when(focused, |d| d.child(focus_line()));
         let under = corner.clone();
         let open = move |this: &mut Self, cx: &mut Context<Self>| {
+            if open_now {
+                return this.close_menu(cx);
+            }
             this.open_timeline_levels(id, under.get(), cx);
         };
         let by_reader = open.clone();
         let el = on_expand(
             el,
-            false,
+            open_now,
             cx,
             Rc::new(move |this, _, cx| by_reader(this, cx)),
         );
@@ -470,16 +500,16 @@ impl Workbook {
         let Some((view, layout)) = self.timeline_laid_out(id, None) else {
             return;
         };
-        let Some(at) = layout.level else {
+        let (Some(at), Some((width, _))) = (layout.level, self.state.slicer_size(id)) else {
             return;
         };
         let zoom = self.state.zoom();
         self.update(cx, |s| s.select_drawing(Some(id)));
         let under = point(
-            corner.x + px(at.x * zoom),
+            corner.x + px(mirrored(self.state.right_to_left(), width, at.x, at.w) * zoom),
             corner.y + px((at.y + at.h) * zoom),
         );
-        self.open_menu(Self::level_menu(&view.timeline), under, cx);
+        self.open_menu_from(LEVEL_MENU, Self::level_menu(&view.timeline), under, cx);
     }
 
     /// The labels and the blocks of the periods in view, cut off at its
@@ -492,15 +522,19 @@ impl Workbook {
         layout: &TimelineLayout,
         look: &TimelineLook,
         corner: &Rc<Cell<Point<Pixels>>>,
+        width: f32,
         zoom: f32,
         cx: &mut Context<Self>,
     ) -> [Div; 2] {
         let area = layout.view;
-        let left = |x: f32| px((x - area.x) * zoom);
+        let rtl = self.state.right_to_left();
+        let left = move |x: f32, w: f32| px(mirrored(rtl, area.w, x - area.x, w) * zoom);
         let label = |x: f32, middle: f32, text: String| {
+            // It starts at `x`, which mirrored is its right.
+            let at = px((x - area.x) * zoom);
             div()
                 .absolute()
-                .left(left(x))
+                .map(|d| if rtl { d.right(at) } else { d.left(at) })
                 .top(px((middle - layout.upper_y) * zoom))
                 .h(px(16. * zoom))
                 .flex()
@@ -514,7 +548,7 @@ impl Workbook {
         let lower = lower.map(|b| label(b.label_x, layout.lower_y, b.label.clone()));
         let labels = div()
             .absolute()
-            .left(px((area.x - 1.) * zoom))
+            .left(px((mirrored(rtl, width, area.x, area.w) - 1.) * zoom))
             .top(px((layout.upper_y - 9.) * zoom))
             .w(px(area.w * zoom))
             .h(px((layout.lower_y - layout.upper_y + 16.) * zoom))
@@ -533,14 +567,19 @@ impl Workbook {
             TimelineChoice::Other => false,
         };
         let held = matches!(self.drag, Drag::Timeline(run) if run.id == id);
+        let on = match view.focus {
+            Some(TimelineFocus::Period(day)) => Some(day as f64),
+            _ => None,
+        };
         let blocks = layout.blocks.iter().map(|b| {
             let name = period_name(level, b.from);
             let days = (b.from, b.to - 1.);
             let el = Access::new(Role::Button, name)
                 .toggled(is_chosen(b.from, b.to))
+                .current(on == Some(b.from))
                 .apply(div().id(("period", b.from as usize)))
                 .absolute()
-                .left(left(b.place.x))
+                .left(left(b.place.x, b.place.w))
                 .top_0()
                 .w(px(b.place.w * zoom))
                 .h_full()
@@ -562,7 +601,7 @@ impl Workbook {
         let part = |b: &SlicerBox| {
             div()
                 .absolute()
-                .left(left(b.x))
+                .left(left(b.x, b.w))
                 .top_0()
                 .w(px(b.w * zoom))
                 .h_full()
@@ -572,13 +611,16 @@ impl Workbook {
         let gaps = gaps.map(|b| part(b).bg(rgb(look.chosen_gap)));
         // The keyboard's, and while the pointer is held, that of what
         // letting go chooses.
-        let focused = view.focus == Some(TimelineFocus::Periods);
-        let around = (held || focused).then(|| {
-            let ends = layout.chosen.first().zip(layout.chosen.last());
+        let focused = layout.blocks.iter().find(|b| on == Some(b.from));
+        let around = (held || focused.is_some()).then(|| {
+            let ends = match focused {
+                Some(b) if !held => Some((&b.place, &b.place)),
+                _ => layout.chosen.first().zip(layout.chosen.last()),
+            };
             let (from, to) = ends.map_or((area.x, area.x + area.w), |(a, b)| (a.x, b.x + b.w));
             div()
                 .absolute()
-                .left(left(from))
+                .left(left(from, to - from))
                 .top_0()
                 .w(px((to - from) * zoom))
                 .h_full()
@@ -590,7 +632,7 @@ impl Workbook {
             div()
                 .id(("end", usize::from(last)))
                 .absolute()
-                .left(px((x - area.x - GRIP.0 / 2.) * zoom))
+                .left(left(x - GRIP.0 / 2., GRIP.0))
                 .top(px((area.h - GRIP.1) / 2. * zoom))
                 .w(px(GRIP.0 * zoom))
                 .h(px(GRIP.1 * zoom))
@@ -606,8 +648,11 @@ impl Workbook {
         let chosen_name = shown.label.clone();
         let bar = Access::new(Role::Group, "Periods")
             .value(chosen_name)
-            .current(focused)
-            .apply(placed(div().id("periods"), &area, zoom))
+            .apply(placed(
+                div().id("periods"),
+                &across(rtl, width, &area),
+                zoom,
+            ))
             .cursor_pointer()
             .children(blocks)
             .children(chosen)
@@ -628,6 +673,7 @@ impl Workbook {
                     this.state.select_drawing(Some(id));
                     let corner = corner.get();
                     let x = f32::from(event.position.x - corner.x) / zoom;
+                    let x = mirrored(rtl, width, x, 0.);
                     let y = f32::from(event.position.y - corner.y) / zoom;
                     let run = match (laid.spot_at(&shown, x, y), shown.choice) {
                         (Some(TimelineSpot::End { last }), TimelineChoice::Days(a, b)) => {
@@ -668,20 +714,25 @@ impl Workbook {
         view: &TimelineView,
         layout: &TimelineLayout,
         look: &TimelineLook,
+        (rtl, width): (bool, f32),
         zoom: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let level = view.timeline.level;
         let moves = layout.last_first > view.shown.bounds.0;
         let button = |forward: bool, cx: &mut Context<Self>| {
-            let (at, name, arrow) = match forward {
-                true => (&layout.forward, "Scroll Right", Arrow::Forward),
-                false => (&layout.back, "Scroll Left", Arrow::Back),
+            let at = match forward {
+                true => across(rtl, width, &layout.forward),
+                false => across(rtl, width, &layout.back),
+            };
+            let (name, arrow) = match forward != rtl {
+                true => ("Scroll Right", Arrow::Forward),
+                false => ("Scroll Left", Arrow::Back),
             };
             let to = layout.stepped(&view.shown, level, forward);
             let el = Access::new(Role::Button, name)
                 .disabled(to == layout.first)
-                .apply(placed(div().id(name), at, zoom))
+                .apply(placed(div().id(name), &at, zoom))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -703,7 +754,7 @@ impl Workbook {
         let inside = |b: &SlicerBox| {
             div()
                 .absolute()
-                .left(px((b.x - bar.track.x) * zoom))
+                .left(px(mirrored(rtl, bar.track.w, b.x - bar.track.x, b.w) * zoom))
                 .top(px((b.y - bar.track.y) * zoom))
                 .w(px(b.w * zoom))
                 .h(px(b.h * zoom))
@@ -733,7 +784,9 @@ impl Workbook {
         // Where the bar starts in the window, for a press beside the thumb.
         let left: Rc<Cell<Pixels>> = Rc::default();
         let seen = left.clone();
-        let thumb_x = bar.thumb.map_or(0., |t| (t.x - bar.track.x) * zoom);
+        let thumb_x = bar.thumb.map_or(0., |t| {
+            mirrored(rtl, bar.track.w, t.x - bar.track.x, t.w) * zoom
+        });
         let (back, forward) = (
             layout.paged(&view.shown, false),
             layout.paged(&view.shown, true),
@@ -741,7 +794,11 @@ impl Workbook {
         out.push(
             Access::new(Role::ScrollBar, "Dates")
                 .value(period_name(level, level.start(first)))
-                .apply(placed(div().id("bar"), &bar.track, zoom))
+                .apply(placed(
+                    div().id("bar"),
+                    &across(rtl, width, &bar.track),
+                    zoom,
+                ))
                 .children(bar.band.map(|b| inside(&b).bg(rgb(look.band))))
                 .when(moves, |d| {
                     d.on_mouse_down(
@@ -752,7 +809,7 @@ impl Workbook {
                                 return;
                             }
                             let before = f32::from(event.position.x - left.get()) < thumb_x;
-                            let to = if before { back } else { forward };
+                            let to = if before != rtl { back } else { forward };
                             this.state.scroll_timeline(id, to);
                             cx.notify();
                         }),
@@ -783,6 +840,8 @@ impl Workbook {
                     return true;
                 };
                 let x = f32::from(position.x - run.corner.x) / zoom;
+                let width = self.state.slicer_size(run.id).map_or(0., |s| s.0);
+                let x = mirrored(self.state.right_to_left(), width, x, 0.);
                 let (from, to) = layout.period_near(&view.shown, view.timeline.level, x);
                 let now = (run.held.0.min(from), run.held.1.max(to));
                 // Past an edge the days there come into view.
@@ -801,6 +860,7 @@ impl Workbook {
             Drag::TimelineScroll(s) => {
                 if let Some((view, layout)) = self.timeline_laid_out(s.id, None) {
                     let by = (f32::from(position.x) - s.grab) / zoom;
+                    let by = if self.state.right_to_left() { -by } else { by };
                     let to = layout.first_after_pull(&view.shown, s.first, by);
                     self.state.scroll_timeline(s.id, to);
                     cx.notify();
@@ -817,9 +877,11 @@ impl Workbook {
     }
 
     /// A key while a timeline is selected and the grid has the keyboard:
-    /// Alt+C clears its filter, Enter goes into it, and there the arrows,
-    /// Tab, Enter, Space and Escape are its own. Says whether the timeline
-    /// took it.
+    /// Alt+C clears its filter and Tab goes into it, to its parts in turn
+    /// and on to the next drawing. On a period the arrows, Home, End and the
+    /// page keys move and Enter and Space choose; elsewhere the arrows move
+    /// the timeline. All as in Excel, but for Shift with an arrow. Says
+    /// whether the timeline took it.
     pub(super) fn timeline_keystroke(
         &mut self,
         keystroke: &Keystroke,
@@ -842,26 +904,52 @@ impl Workbook {
             self.refusable(cx, |s| s.choose_in_timeline(id, None));
             return true;
         }
+        if key == "tab" && !control {
+            let first = self.timeline_laid_out(id, None).map(|(_, l)| l.first);
+            let mut stays = false;
+            self.update(cx, |s| stays = s.timeline_tab(m.shift, first.unwrap_or(0.)));
+            self.show_timeline_focus(id);
+            return stays;
+        }
         let Some((_, focus)) = self.state.timeline_focus() else {
-            if key != "enter" || control || m.shift {
-                return false;
+            // Enter does nothing to a timeline that is only selected.
+            return key == "enter" && !control && !m.shift;
+        };
+        let step = match key {
+            "left" | "right" if (key == "right") == self.state.right_to_left() => {
+                Some(TimelineStep::Back)
             }
-            self.update(cx, |s| s.focus_timeline(id, TimelineFocus::Periods));
-            return true;
+            "left" | "right" => Some(TimelineStep::On),
+            "home" => Some(TimelineStep::First),
+            "end" => Some(TimelineStep::Last),
+            "pageup" => Some(TimelineStep::PageBack),
+            "pagedown" => Some(TimelineStep::PageOn),
+            _ => None,
         };
         match (key, focus) {
-            ("left" | "right", TimelineFocus::Periods) if !control => {
-                if let Some((_, layout)) = self.timeline_laid_out(id, None) {
-                    let days = f64::from(layout.view.w / layout.day);
-                    let view = (layout.first, layout.first + days.floor() - 1.);
-                    let forward = key == "right";
-                    self.refusable(cx, |s| s.step_in_timeline(forward, m.shift, view));
-                    self.show_timeline_choice(id);
+            ("left" | "right", TimelineFocus::Period(_)) if m.shift && !control => {
+                let on = step == Some(TimelineStep::On);
+                self.refusable(cx, |s| s.extend_in_timeline(on));
+            }
+            (_, TimelineFocus::Period(_)) if step.is_some() && !control => {
+                let page = self
+                    .timeline_laid_out(id, None)
+                    .map_or(1, |(view, layout)| {
+                        let fit = f64::from(layout.view.w / layout.day);
+                        let mut periods = 0;
+                        let mut at = layout.first;
+                        // Whole ones, and one at the least.
+                        while view.timeline.level.next(at) <= layout.first + fit {
+                            at = view.timeline.level.next(at);
+                            periods += 1;
+                        }
+                        periods.max(1)
+                    });
+                if let Some(step) = step {
+                    self.update(cx, |s| s.move_in_timeline(step, page));
                 }
             }
-            // The keyboard stays in the timeline rather than move it.
-            ("left" | "right" | "up" | "down", _) if !control => {}
-            ("tab", _) if !control => self.update(cx, |s| s.timeline_tab(m.shift)),
+            ("up" | "down", TimelineFocus::Period(_)) if !control => {}
             ("enter" | "space", TimelineFocus::Clear) => {
                 self.refusable(cx, |s| s.choose_in_timeline(id, None));
             }
@@ -869,11 +957,32 @@ impl Workbook {
                 let corner = self.drawings.timeline_at.get();
                 self.open_timeline_levels(id, corner, cx);
             }
-            ("enter" | "space", TimelineFocus::Periods) => {}
-            ("escape", _) => self.update(cx, |s| s.leave_timeline()),
+            ("enter" | "space", TimelineFocus::Period(_)) => {
+                self.refusable(cx, |s| s.choose_period_in_focus());
+            }
+            // Escape leaves the timeline for the cells.
+            ("escape", _) => {
+                self.update(cx, |s| s.leave_timeline());
+                return false;
+            }
             _ => return false,
         }
+        self.show_timeline_focus(id);
         true
+    }
+
+    /// Scrolls timeline `id` so that the period the keyboard is on is in
+    /// view.
+    fn show_timeline_focus(&mut self, id: DrawingId) {
+        if let Some((view, layout)) = self.timeline_laid_out(id, None)
+            && let Some(TimelineFocus::Period(day)) = view.focus
+        {
+            let (from, to) = view.period(day as f64);
+            let first = layout.first_to_show(&view.shown, from, to);
+            if first != layout.first {
+                self.state.scroll_timeline(id, first);
+            }
+        }
     }
 
     /// Timeline style `name` as a small timeline: its header line, periods
@@ -1013,7 +1122,9 @@ mod tests {
             let (_, layout) = wb.timeline_laid_out(id, None).unwrap();
             let b = layout.blocks[at].place;
             let corner = wb.drawings.timeline_at.get();
-            point(corner.x + px(b.x + b.w / 2.), corner.y + px(b.y + b.h / 2.))
+            let width = wb.state.slicer_size(id).unwrap().0;
+            let x = mirrored(wb.state.right_to_left(), width, b.x, b.w);
+            point(corner.x + px(x + b.w / 2.), corner.y + px(b.y + b.h / 2.))
         })
     }
 
@@ -1050,23 +1161,56 @@ mod tests {
     }
 
     #[gpui::test]
+    fn on_a_sheet_from_right_to_left_a_timeline_is_mirrored(cx: &mut TestAppContext) {
+        let (wb, vcx, id) = window(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| s.toggle_right_to_left());
+            wb.state.select_drawing(Some(id));
+            wb.state.scroll_timeline(id, 0.);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let (feb, apr) = (middle(&wb, vcx, id, 1), middle(&wb, vcx, id, 3));
+        assert!(feb.x > apr.x, "the first dates are at the right");
+        vcx.simulate_mouse_down(feb, MouseButton::Left, Modifiers::none());
+        vcx.simulate_mouse_move(apr, Some(MouseButton::Left), Modifiers::none());
+        vcx.simulate_mouse_up(apr, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(said(&wb, vcx, id), "Feb - Apr 2024");
+        vcx.simulate_keystrokes("tab tab tab left enter");
+        vcx.run_until_parked();
+        assert_eq!(said(&wb, vcx, id), "Feb 2024");
+    }
+
+    #[gpui::test]
     fn the_keys_and_the_level_menu_work_without_the_pointer(cx: &mut TestAppContext) {
         let (wb, vcx, id) = window(cx);
-        vcx.simulate_keystrokes("enter");
-        wb.read_with(vcx, |wb, _| {
-            let focus = wb.state.timeline_focus();
-            assert_eq!(focus, Some((id, TimelineFocus::Periods)));
-        });
+        vcx.simulate_keystrokes("enter tab tab tab");
+        vcx.run_until_parked();
+        let current = || {
+            let all = seen::last_frame();
+            let current = all.iter().find(|a| a.role == Role::Button && a.current);
+            current.map(|a| a.label.to_string())
+        };
+        assert_eq!(current().as_deref(), Some("Jan 2024"));
         vcx.simulate_keystrokes("right");
+        vcx.run_until_parked();
+        assert_eq!(current().as_deref(), Some("Feb 2024"));
+        assert_eq!(said(&wb, vcx, id), "All Periods", "the arrows only move");
+        vcx.simulate_keystrokes("left enter");
         vcx.run_until_parked();
         assert_eq!(said(&wb, vcx, id), "Jan 2024");
         vcx.simulate_keystrokes("shift-right shift-right");
         vcx.run_until_parked();
         assert_eq!(said(&wb, vcx, id), "Q1 2024");
+        vcx.simulate_keystrokes("end space");
+        vcx.run_until_parked();
+        assert_eq!(said(&wb, vcx, id), "Dec 2025");
+        assert_eq!(current().as_deref(), Some("Dec 2025"), "it is scrolled to");
         vcx.simulate_keystrokes("alt-c");
         vcx.run_until_parked();
         assert_eq!(said(&wb, vcx, id), "All Periods");
-        vcx.simulate_keystrokes("tab tab enter");
+        vcx.simulate_keystrokes("shift-tab enter");
         vcx.run_until_parked();
         vcx.simulate_keystrokes("up enter");
         vcx.run_until_parked();
@@ -1077,7 +1221,12 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(wb.read_with(vcx, |wb, _| level(wb)), TimelineLevel::Years);
-        vcx.simulate_keystrokes("escape delete");
+        vcx.simulate_keystrokes("escape");
+        wb.update(vcx, |wb, _| {
+            assert!(wb.state.selected_drawing().is_none());
+            wb.state.select_drawing(Some(id));
+        });
+        vcx.simulate_keystrokes("delete");
         assert_eq!(
             wb.read_with(vcx, |wb, _| wb.state.book.timelines().count()),
             0

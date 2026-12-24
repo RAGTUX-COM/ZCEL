@@ -750,8 +750,8 @@ bar; Alt there stays Option.
   test folds each tab with every group Excel has, those zcel leaves out
   or holds in part given the widths measured for them, so that zcel's
   thresholds and Excel's can be compared.
-- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, S P
-  runs nothing (Recommended PivotTables is missing) and stays; Z L opens the
+- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, M 1
+  runs nothing (SmartArt is missing) and stays; Z L opens the
   Clipboard popup when folded; Escape walks back; a disabled control's
   key is ignored. Like `menu.rs`'s tests.
 - `ribbon_view.rs` (headless window, `TestAppContext`, as
@@ -1312,12 +1312,10 @@ its icon.
 | --- | --- | --- | --- |
 | Home | Styles | Conditional Formatting | compose: table + data_bar_horizontal |
 | Insert | Tables | PivotTable | compose: table + arrow_rotate_clockwise |
-| Insert | Tables | Recommended PivotTables | compose: table + lightbulb |
 | Insert | Illustrations | SmartArt... | draw our own |
 | Insert | Illustrations | Screenshot | compose: window + camera |
 | Insert | Charts | Recommended Charts | compose: data_bar_vertical + lightbulb |
 | Insert | Charts | Insert Combo Chart | compose: data_bar_vertical + data_line |
-| Insert | Charts | PivotChart | compose: data_bar_vertical + arrow_rotate_clockwise |
 | Insert | Sparklines | Line | draw our own |
 | Insert | Sparklines | Column | draw our own |
 | Insert | Sparklines | Win/Loss | draw our own |
@@ -1378,8 +1376,6 @@ its icon.
 | PivotTable Analyze | Filter | Filter Connections... | text only |
 | PivotTable Analyze | Data | Change Data Source... | compose: database + arrow_swap |
 | PivotTable Analyze | Calculations | Relationships | draw our own |
-| PivotTable Analyze | Tools | PivotChart | compose (Insert's PivotChart) |
-| PivotTable Analyze | Tools | Recommended PivotTables | compose (Insert's) |
 | PivotTable Analyze | Show | +/- Buttons | compose: add_square + subtract_square |
 | PivotTable Analyze | Show | Field Headers | draw our own |
 | PivotTable Design | Layout | Subtotals | draw our own |
@@ -1462,8 +1458,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 424 controls: 323 run a zcel command, 76 are missing
-(19 shown disabled, 57 left out with their groups), and 25 are out of
+Counts over the 444 controls: 341 run a zcel command, 75 are missing
+(17 shown disabled, 58 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1542,7 +1538,7 @@ KeyTip N.
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Tables | PivotTable | split | large | N, V | `pivots::InsertPivotTable`; menu: From Table/Range (`InsertPivotTable`); external and Data Model sources missing | yes | compose: table + arrow_rotate_clockwise |
-| 2 |  | Recommended PivotTables | button | large | N, S P | missing | disabled | compose: table + lightbulb |
+| 2 |  | Recommended PivotTables | button | large | N, S P | `RecommendedPivotTables` | yes | `table_lightning` 32/16 |
 | 3 |  | Table | button | large | N, T | `tables::InsertTable` | yes | `table` 32/16 |
 | 4 |  | Forms | dropdown | large | N, F R | out of scope (Microsoft Forms) | left out | n/a |
 | 5 | Illustrations | Pictures | dropdown | large | N, P | menu: This Device (`drawings::InsertPicture`); Stock Images, Online Pictures out of scope | yes | `image` 32/16 |
@@ -1559,10 +1555,10 @@ KeyTip N.
 | 16 |  | Insert Hierarchy Chart | dropdown | small | N, H I | menu: Treemap, Sunburst (`insert_chart::InsertChart`), More Hierarchy Charts | yes | `data_treemap` 20→16 |
 | 17 |  | Insert Statistic Chart | dropdown | small | N, S A | menu: Histogram, Pareto, Box and Whisker (`insert_chart::InsertChart`), More Statistical Charts | yes | `data_histogram` 16 |
 | 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: the scatter subtypes (`insert_chart::InsertChart`), Bubble, More Scatter Charts | yes | `data_scatter` 20→16 |
-| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: Waterfall, Funnel, the stock charts, contours and radars (`insert_chart::InsertChart`), More Stock Charts; the 3-D surfaces missing | yes | `data_waterfall` 20→16 |
+| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: Waterfall, Funnel, the stock charts, 3-D surfaces, contours and radars (`insert_chart::InsertChart`), More Stock Charts | yes | `data_waterfall` 20→16 |
 | 20 |  | Insert Combo Chart | dropdown | small | N, S D | menu: Excel's three combinations (`insert_chart::InsertChart`), Create Custom Combo Chart | yes | compose: data_bar_vertical + data_line |
 | 21 |  | Maps | dropdown | large | N, M 2 | out of scope (Bing geocoding) | left out | n/a |
-| 22 |  | PivotChart | split | large | N, S Z | missing | disabled | compose: data_bar_vertical + arrow_rotate_clockwise |
+| 22 |  | PivotChart | split | large | N, S Z | `pivot_charts::InsertPivotChart`; menu: PivotChart; PivotChart & PivotTable (on the Data Model) missing | yes | `data_histogram` 32/16 |
 | 23 |  | Recommended Charts | launcher | small | N, K | `charts::EditChart` is not it; missing (the All Charts page of Insert Chart) | yes | `launcher` (ours, 16) |
 | 24 | Sparklines | Line | button | large | N, S L | `drawings::LineSparklines` | yes | draw our own |
 | 25 |  | Column | button | large | N, S O | `drawings::ColumnSparklines` | yes | draw our own |
@@ -1665,7 +1661,7 @@ KeyTip A.
 | 8 | Queries & Connections | Refresh All | split | large | A, R | `pivots::RefreshAllPivots`; menu: Refresh All, Refresh (`pivots::RefreshPivot`) | yes | `arrow_sync` 24→32/16 |
 | 9 |  | Queries & Connections | toggle | small | A, O | missing | disabled | `panel_right` 16, filled |
 | 10 |  | Properties | button | small | A, P 1 | missing | disabled |  |
-| 11 |  | Workbook Links | button | small | A, K | missing | disabled | `link_multiple` 16 |
+| 11 |  | Workbook Links | toggle | small | A, K | `workbook_links::WorkbookLinks` | yes | `link_multiple` 16 |
 | 12 | Data Types | Data Types | gallery | inline | A, D 1 | out of scope (online data types) | left out | none (gallery of previews) |
 | 13 | Sort & Filter | Sort A to Z | button | small | A, S A | `SortAscending` | yes | `text_sort_ascending` 16 |
 | 14 |  | Sort Z to A | button | small | A, S D | `SortDescending` | yes | `text_sort_descending` 16 |
@@ -1806,8 +1802,8 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | 20 | Calculations | Fields, Items, & Sets | dropdown | large | J T, J | menu: Calculated Field (`pivot_dialogs::PivotCalculatedField`), Calculated Item (`PivotCalculatedItem`) | yes | `calculator` 24→32/16 |
 | 21 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
 | 22 |  | Relationships | button | large | J T, A | missing | disabled | draw our own |
-| 23 | Tools | PivotChart | button | large | J T, C 2 | missing | left out | compose (Insert's PivotChart) |
-| 24 |  | Recommended PivotTables | button | large | J T, S P | missing | left out | compose (Insert's) |
+| 23 | Tools | PivotChart | button | large | J T, C 2 | `pivot_charts::InsertPivotChart` | yes | `data_histogram` 32/16 |
+| 24 |  | Recommended PivotTables | button | large | J T, S P | `RecommendedPivotTables` | yes | `table_lightning` 32/16 |
 | 25 | Show | Field List | toggle (on) | large | J T, L | `pivots::PivotFields`; toggled while the field list is open | yes | `panel_right` 32/16, filled |
 | 26 |  | +/- Buttons | toggle (on) | large | J T, B | `pivot_manage::TogglePivotButtons` | yes | compose: add_square + subtract_square |
 | 27 |  | Field Headers | toggle (on) | large | J T, H | `pivot_manage::TogglePivotHeaders` | yes | draw our own |
@@ -1827,6 +1823,35 @@ KeyTip J Y. Shown while the selection is a cell of a PivotTable.
 | 7 |  | Banded Rows | checkbox | small | J Y, R | `pivot_styles::TogglePivotBandedRows` | yes | none (check box) |
 | 8 |  | Banded Columns | checkbox | small | J Y, U | `pivot_styles::TogglePivotBandedColumns` | yes | none (check box) |
 | 9 | PivotTable Styles | Quick Styles | gallery | inline | J Y, S | `pivot_styles::PivotStyles` (the gallery in the ribbon and in a dialog) | yes | none (gallery of previews) |
+
+### PivotChart Analyze (contextual)
+
+KeyTip J T. Shown before Chart Design and Format while the selection is a
+PivotChart. Read from Excel on 2026-12-24 over UI Automation with a chart
+of a PivotTable selected; the order its groups fold in was not measured.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | PivotChart | Chart Name | textbox | small | J T, C | `selection_pane::ToggleSelectionPane` (the name is changed in the Selection pane) | yes | none (field) |
+| 2 |  | Options | button | small | J T, T | `pivots::PivotOptions` | yes | `settings` 16 |
+| 3 | Active Field | PivotField Name | textbox | small | J T, M | missing (Excel has it off with the chart selected) | left out | none (field) |
+| 4 |  | Field Settings | button | small | J T, G | missing (the same) | left out |  |
+| 5 |  | Drill Down | button | large | J T, S W | out of scope (the Data Model) | left out | n/a |
+| 6 |  | Drill Up | split | large | J T, S U | out of scope (the Data Model) | left out | n/a |
+| 7 |  | Expand Field | button | small | J T, X | `pivot_charts::ExpandChartAxis` | yes | `add_square` 16 |
+| 8 |  | Collapse Field | button | small | J T, P | `pivot_charts::CollapseChartAxis` | yes | `subtract_square` 16 |
+| 9 | Filter | Insert Slicer... | button | large | J T, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
+| 10 |  | Insert Timeline... | button | large | J T, S T | `timelines::InsertTimeline` | yes | `calendar_clock` 32/16 |
+| 11 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
+| 12 | Data | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
+| 13 |  | Change Data Source... | split | large | J T, I | `pivot_manage::ChangePivotSource` | yes | `database_arrow_right` |
+| 14 | Actions | Clear | dropdown | large | J T, E | menu: Clear All (`pivot_manage::ClearPivot`), Clear Filters (`ClearPivotFilters`) | yes | `eraser` 24→32/20→16 |
+| 15 |  | Move Chart... | button | large | J T, V | `chart_design::MoveChart` | yes | `arrow_move` 24→32/20→16 |
+| 16 | Calculations | Fields, Items, & Sets | dropdown | large | J T, J | menu: Calculated Field (`pivot_dialogs::PivotCalculatedField`); Calculated Item missing | yes | `calculator` 24→32/16 |
+| 17 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
+| 18 |  | Relationships | button | large | J T, A | missing | disabled | `flowchart` |
+| 19 | Show/Hide | Field List | toggle (on) | large | J T, L | `pivots::PivotFields`; toggled while the field list is open | yes | `panel_right` 32/16, filled |
+| 20 |  | Field Buttons | split | large | J T, D | `pivot_charts::ToggleAllFieldButtons`; menu: `ToggleFieldButtons` of each set, and Hide All | yes | `filter` 32/16 |
 
 ### Chart Design (contextual)
 

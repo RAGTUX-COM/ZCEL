@@ -43,6 +43,7 @@ fn full_facts() -> Facts {
         contexts: vec![
             Context::Table,
             Context::PivotTable,
+            Context::PivotChart,
             Context::Chart,
             Context::Picture,
             Context::Shape,
@@ -53,9 +54,11 @@ fn full_facts() -> Facts {
         ],
         header_footer: Some(Default::default()),
         drawing: true,
+        has_book_links: true,
         can_group: true,
         pivot_value: true,
         pivot_collapses: true,
+        chart_levels: true,
         table: Some(Default::default()),
         slicer: Some(crate::ribbon::facts::SlicerFacts {
             of_pivot: true,
@@ -521,6 +524,7 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Table Design (contextual)", "table_design"),
         ("PivotTable Analyze (contextual)", "pivot_analyze"),
         ("PivotTable Design (contextual)", "pivot_design"),
+        ("PivotChart Analyze (contextual)", "pivot_chart_analyze"),
         ("Chart Design (contextual)", "chart_design"),
         ("Chart Format (contextual)", "chart_format"),
         ("Picture Format (contextual)", "picture_format"),

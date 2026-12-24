@@ -234,6 +234,43 @@ impl Eval<'_> {
         });
         Ok(Array::new(range.rows(), cols, data))
     }
+
+    /// The cached values of cells of another workbook's `sheet`.
+    pub(super) fn external_array(
+        &self,
+        sheet: &crate::ExternalSheet,
+        range: CellRange,
+    ) -> Result<Array> {
+        if u64::from(range.rows()) * u64::from(range.cols()) > MAX_CELLS {
+            return Err(CellError::Num);
+        }
+        let (rows, cols) = (range.rows(), range.cols());
+        let mut data = vec![Value::Blank; (rows * cols) as usize];
+        let mut put = |at: CellRef, v: &CellValue| {
+            let i = (at.row - range.start.row) * cols + (at.col - range.start.col);
+            data[i as usize] = Value::from(Some(v));
+        };
+        // Whichever there is less of: the cells asked for or those known.
+        if data_len(rows, cols) <= sheet.cells.len() {
+            for row in range.start.row..=range.end.row {
+                for col in range.start.col..=range.end.col {
+                    let at = CellRef::new(row, col);
+                    if let Some(v) = sheet.cells.get(&at) {
+                        put(at, v);
+                    }
+                }
+            }
+        } else {
+            for (at, v) in sheet.cells.iter().filter(|(at, _)| range.contains(**at)) {
+                put(*at, v);
+            }
+        }
+        Ok(Array::new(rows, cols, data))
+    }
+}
+
+fn data_len(rows: u32, cols: u32) -> usize {
+    rows as usize * cols as usize
 }
 
 /// A computed array as cells show it: blanks as 0.

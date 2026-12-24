@@ -349,6 +349,8 @@ pub struct Look {
     pub down: Surface,
     /// Leader lines, from a slice to its label.
     pub leader: Stroke,
+    /// The floor, the side wall and the back wall of a 3-D chart.
+    pub walls: [Surface; 3],
     pub series: Vec<SeriesLook>,
 }
 
@@ -390,6 +392,7 @@ impl Default for Look {
                 ..Surface::solid(TEXT)
             },
             leader: Stroke::new(0xA6A6A6, 1.),
+            walls: [Surface::NONE; 3],
             series: Vec::new(),
         }
     }
@@ -451,7 +454,7 @@ impl Chart {
     pub(super) fn body(&self, plot: &Plot, series: &Series) -> Surface {
         let color = self.drawn_color(plot, series);
         let look = self.series_look(plot, series);
-        if !plot.kind.is_lined() {
+        if !self.is_lined(plot) {
             return match look {
                 Some(look) => look.body.clone(),
                 // Seen through a little, as Excel fills bubbles.
@@ -542,7 +545,7 @@ impl Chart {
 type Points = [(f32, f32)];
 
 /// The box round `points`: left, top, right, bottom.
-fn bounds(points: &Points) -> (f32, f32, f32, f32) {
+pub(super) fn bounds(points: &Points) -> (f32, f32, f32, f32) {
     points.iter().fold(
         (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
         |(l, t, r, b), &(x, y)| (l.min(x), t.min(y), r.max(x), b.max(y)),

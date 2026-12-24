@@ -558,13 +558,20 @@ pub(super) fn cache_date(text: &str) -> Option<f64> {
     let (date, time) = text.split_once('T').unwrap_or((text, "00:00:00"));
     let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    if !(0..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&day) {
+        return None;
+    }
     let mut t = time.split(':').map(|p| p.parse::<f64>().ok());
     let (h, min, s) = (
         t.next().flatten().unwrap_or(0.),
         t.next().flatten().unwrap_or(0.),
         t.next().flatten().unwrap_or(0.),
     );
-    Some(zcel_core::format::date_serial(y, m, day) + (h * 3600. + min * 60. + s) / 86_400.)
+    let days = zcel_core::format::date_serial(y, m, day);
+    // Files count these days without the 29th of February 1900 there never
+    // was: their December 31, 1899 is Excel's January 1, 1900.
+    let days = if days < 60. { days + 1. } else { days };
+    Some(days + (h * 3600. + min * 60. + s) / 86_400.)
 }
 
 /// How field `index` of a cache groups values (its `fieldGroup`), when it
@@ -1222,13 +1229,26 @@ fn calculated_items_xml(pivot: &PivotTable, fresh: bool) -> Option<String> {
 
 /// A cache's date from a serial, as Excel writes one.
 pub(super) fn cache_date_text(serial: f64) -> String {
-    match zcel_core::format::serial_to_datetime(serial) {
-        Some(d) => format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-            d.year, d.month, d.day, d.hour, d.minute, d.second
-        ),
-        None => "1900-01-01T00:00:00".to_owned(),
-    }
+    // The day after the last there is, which ends a run of days, is the last.
+    let serial = if serial >= 2_958_466. {
+        2_958_465.
+    } else {
+        serial
+    };
+    let Some(d) = zcel_core::format::serial_to_datetime(serial) else {
+        return "1899-12-30T00:00:00".to_owned();
+    };
+    // The first days as the calendar has them (see `cache_date`).
+    let (year, month, day) = match (serial + 0.5 / 86_400.).floor() as u32 {
+        n @ 0..=1 => (1899, 12, 30 + n),
+        n @ 2..=32 => (1900, 1, n - 1),
+        n @ 33..=60 => (1900, 2, n - 32),
+        _ => (d.year, d.month, d.day),
+    };
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
+        d.hour, d.minute, d.second
+    )
 }
 
 /// The field grouping field `index`'s items (the `par` of its
@@ -2622,7 +2642,13 @@ fn with_format_lists(
     if lists.is_empty() {
         return None;
     }
-    let doc = Doc::parse(ours)?;
+    let mut doc = Doc::parse(ours)?;
+    // What its next chart is to be known as.
+    if let Some(next) = pivot_formats::next_chart(pivot) {
+        let had = doc.root.get("chartFormat").and_then(|n| n.parse().ok());
+        let next = next.max(had.unwrap_or(0));
+        doc.root.set("chartFormat", next.to_string());
+    }
     let replace: std::collections::BTreeMap<&str, Vec<String>> = lists
         .into_iter()
         .map(|(name, xml)| (name, vec![xml]))
@@ -3011,16 +3037,26 @@ fn share_new_caches(pivots: &mut [PivotTable]) -> Vec<usize> {
         if table.part.is_some() || table.cache_part.is_some() {
             continue;
         }
-        let with = (0..index).find(|i| {
-            pivots[*i].can_share_cache(table)
-                && (pivots[*i].slicers.iter().any(|s| table.slicers.contains(s))
-                    || pivots[*i]
-                        .timelines
-                        .iter()
-                        .any(|t| table.timelines.contains(t)))
-        });
-        if let Some(with) = with {
-            cache_of[index] = cache_of[with];
+        // Every one it shares with, and those they share with: a third
+        // table's slicers can bring two together.
+        let with: Vec<usize> = (0..index)
+            .filter(|i| {
+                pivots[*i].can_share_cache(table)
+                    && (pivots[*i].slicers.iter().any(|s| table.slicers.contains(s))
+                        || pivots[*i]
+                            .timelines
+                            .iter()
+                            .any(|t| table.timelines.contains(t)))
+            })
+            .map(|i| cache_of[i])
+            .collect();
+        if let Some(&first) = with.iter().min() {
+            cache_of[index] = first;
+            for of in &mut cache_of[..index] {
+                if with.contains(of) {
+                    *of = first;
+                }
+            }
         }
     }
     for first in 0..pivots.len() {
@@ -3031,9 +3067,10 @@ fn share_new_caches(pivots: &mut [PivotTable]) -> Vec<usize> {
         }
         for field in 0..pivots[first].fields.len() {
             let mut list: Vec<String> = Vec::new();
+            let mut met: HashSet<String> = HashSet::new();
             for &table in &tables {
                 for value in cache_list(&pivots[table], field, true) {
-                    if !list.contains(&value) {
+                    if met.insert(value.clone()) {
                         list.push(value);
                     }
                 }
@@ -3411,6 +3448,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         }
                     };
                     let table = table_xml(pivot, cache_id, true);
+                    let none = r#"<pivotTableDefinition/>"#;
+                    let table =
+                        with_format_lists(&table, none, pivot, written, true).unwrap_or(table);
                     let table = sorted_table(book, &table, pivot, true);
                     added.push((part.clone(), table.into_bytes()));
                     let file = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
