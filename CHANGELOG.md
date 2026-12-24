@@ -71,6 +71,19 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Page Layout > Themes, Colors and Fonts are galleries: each theme as a
+  picture in its colours and heading font, each colour set as a row of
+  its swatches, each pair of fonts in the fonts themselves, with the
+  workbook's own marked. Customize Colors and Customize Fonts make
+  colours and fonts of the workbook's own (Create New Theme Colors,
+  Create New Theme Fonts), kept in its theme, listed under Custom and
+  undone in one step.
+- The Font box of the Home tab and the Font page of Format Cells list
+  the theme's two fonts first ("Calibri Light (Headings)", "Calibri
+  (Body)"): a cell given one follows the theme when its fonts change.
+- Characters of a cell with a font of their own follow a new theme when
+  they are in a theme font or a theme colour, and a workbook saved as a
+  new file keeps which of them are.
 - Number formats of other languages show what Excel shows. `[DBNum1]`,
   `[DBNum2]` and `[DBNum3]` with a Japanese, Chinese or Korean language
   tag write numbers in East Asian numerals: General spells them out with
@@ -351,6 +364,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Rows nobody sized are as tall as Excel makes them in the workbook's
+  font, for every font whose file is installed: Arial, Trebuchet MS,
+  Verdana, Gill Sans MT, Franklin Gothic Book, Century Gothic, Segoe UI
+  and others were a pixel to four short at some sizes. Rows a file
+  gives a height keep it.
 - A few month names follow Excel where zcel's own tables differed:
   `[$-407]mmm` of a day in March is `Mrz`, and `[$-419]mmmm` is `Март`.
   `e-m-d` is a year, a month and a day, not an exponent.
@@ -403,6 +421,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- TEXT shows text inside the format's text section, as Excel does:
+  `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
+  text is none. A number under a format that is a text section alone
+  comes back as the number, without what the section adds.
 - Format on an element of a table style, closed with OK, no longer
   loses the lines on the element's edges, and with nothing changed
   leaves the element as the file had it, so a pattern or gradient fill
