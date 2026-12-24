@@ -134,8 +134,9 @@ pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::marked_decorative;
 pub use drawings::{
-    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
-    LoadedDrawing, Marker, Picture, PictureFormat,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
+    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows, LoadedDrawing, Marker, Picture,
+    PictureFormat,
 };
 pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};

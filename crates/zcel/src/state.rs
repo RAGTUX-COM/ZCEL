@@ -91,6 +91,7 @@ mod merges;
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
+mod copy_drawings;
 mod drawings;
 pub mod metrics;
 mod notes;
@@ -107,8 +108,9 @@ mod sparklines;
 mod table_styles;
 mod tables;
 mod theme;
+pub use copy_drawings::CopiedDrawing;
 use drawings::DrawingStep;
-pub use drawings::{Handle, Rect};
+pub use drawings::{CHART_SIZE, Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub(crate) use notes::account_name;
@@ -117,6 +119,7 @@ use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
 };
+pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
 pub use slicers::{
     SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,
 };
@@ -139,6 +142,7 @@ mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
 pub mod page_layout;
+mod shapes;
 mod shortcuts;
 mod stats;
 mod tracing;
@@ -611,6 +615,12 @@ pub struct GridState {
     active: CellRef,
     /// The drawing that is selected, on the sheet on screen.
     drawing: Option<zcel_core::DrawingId>,
+    /// The drawings selected besides one, and which one: they count only
+    /// while that is the drawing selected.
+    also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The shape last typed in, with how many steps there were to undo
+    /// and the revision that made: typing on goes into the same step.
+    typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
     /// What this window remembers of the slicers it shows.
     slicing: slicers::SlicerSession,
     /// The fixed corner of the selection.
@@ -758,6 +768,8 @@ impl GridState {
             active: start.active,
             anchor: start.anchor,
             drawing: None,
+            also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            typing_step: None,
             slicing: slicers::SlicerSession::default(),
             extent: start.extent,
             editor: None,
@@ -2790,6 +2802,9 @@ impl GridState {
     pub fn tab(&mut self, forward: bool) {
         if !self.commit() {
             self.refused(Resume::Tab(forward));
+            return;
+        }
+        if self.next_drawing(forward) {
             return;
         }
         if self.select_limit().is_some() {

@@ -1,6 +1,8 @@
 //! Styling the selection: font, emphasis, colours, alignment and borders,
 //! each one undoable step.
 
+use zcel_core::shape::color::ShapeColor;
+use zcel_core::shape::text::{TextAlign, TextAnchor};
 use zcel_core::{
     Book, Border, Borders, CellRange, CellRef, CellStyle, Color, ConditionalRule, Diagonal,
     FontFamily, FontSize, HAlign, NumberFormat, SheetId, Side, StylePatch,
@@ -15,7 +17,9 @@ const FONT_SIZES: [f32; 16] = [
     8., 9., 10., 11., 12., 14., 16., 18., 20., 22., 24., 26., 28., 36., 48., 72.,
 ];
 
-use super::{Change, GridState};
+use zcel_io::shapes::{LetterEdit, ShapeEdit};
+
+use super::{Change, GridState, LetterStyle};
 
 /// A sheet's number format and style layers, merged cells and conditional
 /// formats, restored together by undo.
@@ -462,6 +466,15 @@ impl GridState {
             });
             return;
         }
+        let letters = match attr {
+            FontToggle::Bold => Some(LetterStyle::Bold),
+            FontToggle::Italic => Some(LetterStyle::Italic),
+            FontToggle::Underline => Some(LetterStyle::Underline),
+            FontToggle::Strikethrough => None,
+        };
+        if letters.is_some_and(|l| self.style_letters(l)) {
+            return;
+        }
         let style = self.own_style(self.active);
         let mut patch = StylePatch::default();
         match attr {
@@ -485,6 +498,14 @@ impl GridState {
     /// Aligns the selection, or returns it to General alignment when the
     /// active cell is already aligned that way.
     pub fn align(&mut self, align: HAlign) {
+        let across = match align {
+            HAlign::Center => TextAlign::Center,
+            HAlign::Right => TextAlign::Right,
+            _ => TextAlign::Left,
+        };
+        if self.restyle_shapes(ShapeEdit::Align(across)) {
+            return;
+        }
         let current = self.own_style(self.active).h_align;
         let align = if current == align {
             HAlign::General
@@ -501,6 +522,14 @@ impl GridState {
     /// Pressed while the active cell is so aligned, Top and Middle put
     /// them back at the bottom, as Excel's buttons do.
     pub fn align_vertical(&mut self, align: zcel_core::VAlign) {
+        let down = match align {
+            zcel_core::VAlign::Top => TextAnchor::Top,
+            zcel_core::VAlign::Center => TextAnchor::Middle,
+            _ => TextAnchor::Bottom,
+        };
+        if self.restyle_shapes(ShapeEdit::Anchor(down)) {
+            return;
+        }
         let align = if self.own_style(self.active).v_align == align {
             zcel_core::VAlign::Bottom
         } else {
@@ -646,6 +675,10 @@ impl GridState {
         if self.restyle_entry(|f| f.family = Some(family.unwrap_or(default))) {
             return;
         }
+        let name = family.unwrap_or(default).name().to_owned();
+        if self.restyle_shapes(ShapeEdit::Letters(LetterEdit::Family(name))) {
+            return;
+        }
         self.set_style(StylePatch {
             font_family: Some(family),
             ..StylePatch::default()
@@ -659,6 +692,10 @@ impl GridState {
         if self.restyle_entry(|f| f.size = Some(size.unwrap_or(default))) {
             return;
         }
+        let points = f64::from(size.unwrap_or(default).points());
+        if self.restyle_shapes(ShapeEdit::Letters(LetterEdit::Size(points))) {
+            return;
+        }
         self.set_style(StylePatch {
             font_size: Some(size),
             ..StylePatch::default()
@@ -670,6 +707,9 @@ impl GridState {
     pub fn active_font_points(&self) -> f32 {
         if let Some(size) = self.entry_font().and_then(|f| f.size) {
             return size.points();
+        }
+        if let Some(look) = self.shape_look() {
+            return look.size as f32;
         }
         self.book
             .default_font()
@@ -699,6 +739,10 @@ impl GridState {
         if self.restyle_entry(|f| f.color = color) {
             return;
         }
+        let shown = color.map(|c| ShapeColor::rgb(c.to_rgb()));
+        if self.restyle_shapes(ShapeEdit::Letters(LetterEdit::Color(shown))) {
+            return;
+        }
         self.set_style(StylePatch {
             font_color: Some(color),
             ..StylePatch::default()
@@ -707,6 +751,10 @@ impl GridState {
 
     /// Sets (or with `None`, removes) the selection's fill.
     pub fn set_fill(&mut self, color: Option<Color>) {
+        let shown = color.map(|c| ShapeColor::rgb(c.to_rgb()));
+        if self.restyle_shapes(ShapeEdit::Fill(shown)) {
+            return;
+        }
         self.set_style(StylePatch {
             fill: Some(color),
             ..StylePatch::default()

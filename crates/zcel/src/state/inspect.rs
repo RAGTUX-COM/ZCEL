@@ -256,7 +256,7 @@ impl GridState {
             let hidden: Vec<_> = self
                 .book
                 .drawings(sheet)
-                .filter(|d| d.is_hidden())
+                .filter(|d| d.hidden)
                 .map(|d| d.id)
                 .collect();
             for id in hidden {

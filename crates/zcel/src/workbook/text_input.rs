@@ -95,6 +95,10 @@ pub(super) enum TextTarget {
     PivotSearch,
     /// The search box of the Navigation pane.
     Navigation,
+    /// The text of the shape typed in (`shape_text.rs`).
+    Shape,
+    /// The name typed in a row of the Selection pane.
+    ObjectName,
     /// The section of a header or footer typed in place in Page Layout
     /// view.
     HeaderFooter,
@@ -229,11 +233,13 @@ impl Workbook {
             // The panes that share a focus: the one shown has the text.
             match self.task_panes.dock.shown() {
                 Some(PaneId::AltText | PaneId::Accessibility) => TextTarget::AltText,
+                Some(PaneId::Selection) => TextTarget::ObjectName,
                 _ => TextTarget::CommentReply,
             },
             TextTarget::ThemeSet,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
+            TextTarget::Shape,
             TextTarget::HeaderFooter,
         ]
         .into_iter()
@@ -278,6 +284,8 @@ impl Workbook {
             TextTarget::ThemeSet => &self.themes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
+            TextTarget::Shape => &self.shape_tools.text_focus,
+            TextTarget::ObjectName => &self.task_panes.focus,
             TextTarget::HeaderFooter => &self.page_layout.focus,
         }
     }
@@ -330,6 +338,8 @@ impl Workbook {
             TextTarget::AltText => self.alt_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
             TextTarget::Navigation => Some(&self.task_panes.nav.search),
+            TextTarget::Shape => self.shape_tools.typing.as_ref().map(|t| &t.text),
+            TextTarget::ObjectName => self.task_panes.objects.naming.as_ref().map(|(_, n)| n),
             TextTarget::HeaderFooter => self.page_layout.buffer_ref(),
         }
     }
@@ -493,6 +503,12 @@ impl Workbook {
                 }
             }
             TextTarget::Navigation => f(&mut self.task_panes.nav.search),
+            TextTarget::Shape => self.edit_shape_text(cx, f),
+            TextTarget::ObjectName => {
+                if let Some((_, b)) = &mut self.task_panes.objects.naming {
+                    f(b);
+                }
+            }
             TextTarget::HeaderFooter => {
                 if let Some(b) = self.page_layout.buffer() {
                     f(b);
@@ -518,6 +534,13 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         if target == TextTarget::Cell && self.state.editor().is_none() {
+            // Typed with a shape selected, it is the shape's.
+            if let Some(id) = self.state.selected_drawing().map(|d| d.id)
+                && self.state.takes_text(id)
+            {
+                self.type_in_shape(id, Some(text), window, cx);
+                return;
+            }
             if text == " " && self.state.checkbox(self.state.active()).is_some() {
                 self.update(cx, |s| {
                     s.toggle_checkboxes();
@@ -955,7 +978,7 @@ impl Workbook {
             };
             // Fields hold one line; a note keeps its line breaks.
             let text = match target {
-                TextTarget::Note | TextTarget::HeaderFooter => {
+                TextTarget::Note | TextTarget::Shape | TextTarget::HeaderFooter => {
                     text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
                 }
                 TextTarget::Form if this.forms.lines_active() => {

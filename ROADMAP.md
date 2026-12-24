@@ -6870,22 +6870,64 @@ dashed outline.
   round trips in `cell_formats.rs`. Left: a whole column is filled with
   FALSE only as far as the sheet is used.
 - **M** Picture formatting: crop (with aspect ratios and to a shape),
-  rotate and flip, alt text for every object, Reset, Compress, border
-  and the common effects. Done when Excel reads back zcel's crop,
-  rotation and alt text as set.
-- **M** Copying charts, shapes and pictures: copied, cut and pasted
+  rotate and flip, Reset, Compress, border and the common effects. Done
+  when Excel reads back zcel's crop and rotation as set. (Alt text for
+  charts, pictures and shapes, and the Size boxes, came with shapes on
+  2026-12-24.)
+- **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
-  objects match zcel's parts.
-- **L** Making and editing shapes and text boxes: the Shapes gallery,
+  objects match zcel's parts.~~ Done 2026-12-24: a copy takes along what
+  its element names in the file (`zcel_core`'s `Carried`; read and written
+  by `zcel_io/src/package/drawings/copies.rs`): a chart's part with its
+  style and colours, a shape's images, a picture's link. It lands where
+  Excel puts it, 12 points from the one selected or at the active cell,
+  and takes the next number of its name unless the name was given
+  (`state/copy_drawings.rs`); a chart on another sheet goes on reading the
+  sheet it came from, as Excel's does. Ctrl+D and Ctrl+drag duplicate, and
+  the clipboard is given a PNG (`workbook/copy_drawings.rs`, whose
+  `SharedDrawing` holds what was copied last). Tab goes round the
+  drawings. `zcel_io/tests/copied_drawings.rs` copies every drawing of
+  four fixtures beside itself, to another sheet and to another book, and
+  Excel opens the eight files (`write_files_for_excel`) without repair,
+  with every object, its kind and its series. Decided: in another book a
+  chart holds its values, where Excel links it to the first book. Left:
+  form controls, slicers and timelines, and Excel's own drawings off the
+  clipboard, which come as images.
+- **L** ~~Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
   and adjustments, text typed in a shape, the Shape Format tab (styles,
   fill, outline, effects, WordArt styles, size), text boxes. Needs shapes
-  drawn. Done when shapes made in zcel open in Excel as the same shapes.
-- **M** Arranging objects: the Selection Pane (names, order, visibility),
+  drawn. Done when shapes made in zcel open in Excel as the same shapes.~~
+  Done 2026-12-24: the gallery's 157 shapes are
+  `zcel_core/src/shape/gallery.rs`; a new shape is the element Excel
+  writes, and a change edits the element the file had, so what zcel does
+  not know of a shape stays (`zcel_io/src/package/drawings/edits.rs`,
+  `retype.rs`). The state is `state/shapes.rs`, the gallery, the handles
+  and the palettes `workbook/shape_tools.rs`, typing
+  `workbook/shape_text.rs`, the tab `ribbon/content/shape.rs`, folding as
+  measured on Excel. `zcel_io/tests/made_shapes.rs` saves every shape of
+  the gallery and the changes; Excel opened both files without repair and
+  listed every shape with its name, kind and size
+  (`write_files_for_excel`). Decided: typing is one step to undo, and the
+  Font group changes all the text of a shape. Left: effects, WordArt
+  styles, gradient and picture fills, the Format Shape pane, Edit Points,
+  freehand lines, connectors that stay joined, and looks for some letters
+  of a text only (`docs/limitations.md`).
+- **M** ~~Arranging objects: the Selection Pane (names, order, visibility),
   Align and Distribute, Group and Ungroup, Rotate and Flip, one-step
   Bring Forward and Send Backward. Done when each gives the anchors and
-  order Excel gives.
+  order Excel gives.~~ Done 2026-12-24: several drawings are selected at
+  once (`GridState::selected_drawings`; `selected_drawing` is still the
+  one commands on a single drawing are for), and the Arrange group of
+  Page Layout and of each object's tab acts on them (`state/shapes.rs`).
+  A group goes where its front member was and is anchored as Excel anchors
+  one, which was measured. The pane is `workbook/selection_pane.rs`, in
+  the dock. Tests: `state::shapes`, `workbook::shape_tools`,
+  `workbook::selection_pane`, and grouping, names and visibility in
+  `made_shapes.rs`. Left: Regroup, the Snap commands, charts and controls
+  in groups, pictures turned and flipped (with picture formatting), and
+  copying several at once.
 - **L** EMF and WMF pictures drawn, which also gives embedded objects
   their preview: a metafile renderer covering what Office writes. Done
   when the metafiles of a corpus draw within a few pixels of Excel's

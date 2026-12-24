@@ -1286,13 +1286,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
-- **Shapes** are drawn as they are in the file, and can be moved, sized,
-  reordered and deleted, not made, turned or retyped. Shadows, glows,
-  reflections, bevels and soft edges are not drawn; WordArt bent along a
+- **Shapes** are made from the gallery, typed in and changed: colour,
+  line, theme style, form, size and turn. The Font and Alignment
+  groups change the whole text of a shape, not the letters selected.
+  There are no
+  gradient, picture or texture fills to choose, no effects, no WordArt
+  styles, no Format Shape pane, no Edit Points and no scribble or curve
+  drawn by hand. A connector is not joined to the shapes at its ends. Shadows,
+  glows, reflections, bevels and soft edges are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
   charts, SmartArt and form controls inside a group are not drawn. A
-  picture fill that is an SVG, EMF or WMF is left empty. A selected shape
-  that is turned has its handles on the box around it, not turned with it.
+  picture fill that is an SVG, EMF or WMF is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
@@ -1302,9 +1306,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   button's macro does not run, as no macro does. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show as a
   dashed outline.
-- **Pictures.** No cropping, rotation or effects. EMF and WMF pictures show as a dashed outline. Linked (not
-  embedded) pictures are reported but not shown. Charts and shapes cannot
-  be copied, and a pasted picture comes in at its natural size.
+- **Arranging objects.** Charts and form controls cannot be put in a
+  group, a group's members are not selected or changed inside it, and
+  there is no Regroup. Pictures are not turned or flipped. Align has no
+  Snap to Grid or Snap to Shape. The Selection pane does not hide form
+  controls. Several objects selected are moved, sized, aligned, ordered,
+  formatted, grouped and deleted together, but only the last one selected
+  is copied.
+- **Pictures.** No cropping, rotation or effects.
+  EMF and WMF pictures show as a dashed outline. Linked (not
+  embedded) pictures are reported but not shown. A picture pasted from
+  another application comes in at its natural size.
+- **Copying drawings.** Charts, shapes and pictures are copied within and
+  between workbooks open in the same zcel; form controls, slicers and
+  timelines are not copied. Another application is given an image, not a
+  drawing it can edit, and what Excel puts on the clipboard comes into
+  zcel as an image too. A chart pasted in another workbook holds the
+  values it showed, where Excel links it to the first workbook, and is
+  written afresh (dropping formatting zcel does not model); a shape linked
+  to a cell keeps the cell's text there and is linked to nothing. Paste
+  Special offers nothing for a drawing.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,
   Group and Ungroup, Edit Data for a group and for one sparkline, and
   both Clears. zcel selects one range at a time, so sparklines Excel

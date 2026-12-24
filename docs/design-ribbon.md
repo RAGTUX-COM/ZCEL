@@ -1462,8 +1462,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 384 controls: 267 run a zcel command, 92 are missing
-(38 shown disabled, 54 left out with their groups), and 25 are out of
+Counts over the 407 controls: 304 run a zcel command, 78 are missing
+(21 shown disabled, 57 left out with their groups), and 25 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1546,7 +1546,7 @@ KeyTip N.
 | 3 |  | Table | button | large | N, T | `tables::InsertTable` | yes | `table` 32/16 |
 | 4 |  | Forms | dropdown | large | N, F R | out of scope (Microsoft Forms) | left out | n/a |
 | 5 | Illustrations | Pictures | dropdown | large | N, P | menu: This Device (`drawings::InsertPicture`); Stock Images, Online Pictures out of scope | yes | `image` 32/16 |
-| 6 |  | Shapes | dropdown | large | N, S H | missing | disabled | `shapes` 32/16 |
+| 6 |  | Shapes | dropdown | large | N, S H | `shape_tools::ShapesGallery`, a gallery over the window | yes | `shapes` 32/16 |
 | 7 |  | Icons | button | large | N, N S | out of scope (online library) | left out | n/a |
 | 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
 | 9 |  | SmartArt... | button | small | N, M 1 | missing | disabled | draw our own |
@@ -1571,7 +1571,7 @@ KeyTip N.
 | 28 |  | Timeline | button | large | N, S T | missing | disabled | `calendar_clock` 32/16 |
 | 29 | Links | Link | split | large | N, I 2 | `links::InsertHyperlink`; menu: recent items missing, Insert Link (`InsertHyperlink`) | yes | `link` 32/16 |
 | 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
-| 31 | Text | Text Box | toggle | large | N, X | missing | disabled | `textbox` 32/16, filled |
+| 31 | Text | Text Box | toggle | large | N, X | `shape_tools::DrawTextBox`; toggled until the box is drawn | yes | `textbox` 32/16, filled |
 | 32 |  | Header & Footer... | button | large | N, H 1 | `page_layout::InsertHeaderFooter`: Page Layout view, with the header of the active cell's page open to type in, as in Excel | yes | `document_header_footer` 32/16 |
 | 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
 | 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
@@ -1606,12 +1606,12 @@ KeyTip P.
 | 19 |  | Headings View | checkbox (on) | small | P, Y, V H | `ToggleHeadings` | yes | none (check box) |
 | 20 |  | Headings Print | checkbox | small | P, Y, P H | `commands::TogglePrintHeadings` | yes | none (check box) |
 | 21 |  | Sheet Options | launcher | small | P, S O | `PageSetupOn { page: Sheet }` | yes | `launcher` (ours, 16) |
-| 22 | Arrange | Bring Forward | split | large | P, A F | menu: Bring to Front (`drawings::BringToFront`); Bring Forward (main half) missing | yes | `arrow_up` 32/16 |
-| 23 |  | Send Backward | split | large | P, A E | menu: Send to Back (`drawings::SendToBack`); Send Backward (main half) missing | yes | `arrow_down` 32/16 |
-| 24 |  | Selection Pane... | toggle | large | P, A P | missing | disabled | `panel_right` 32/16, filled |
-| 25 |  | Align | dropdown | large | P, A A | missing | disabled | `align_left` 32/16 |
-| 26 |  | Group | dropdown | large | P, A G | missing | disabled | `group` 24→32/20→16 |
-| 27 |  | Rotate | dropdown | large | P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 22 | Arrange | Bring Forward | split | large | P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 23 |  | Send Backward | split | large | P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 24 |  | Selection Pane... | toggle | large | P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 25 |  | Align | dropdown | large | P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 26 |  | Group | dropdown | large | P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 27 |  | Rotate | dropdown | large | P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
 
 ### Formulas
 
@@ -1864,14 +1864,14 @@ KeyTip J A. Shown while the selection is a chart.
 | 14 |  | Text Effects | dropdown | small | J A, T X | missing | left out | `text_effects` 20→16 |
 | 15 |  | Format Text Effects... | launcher | small | J A, G | missing | left out | `launcher` (ours, 16) |
 | 16 | Accessibility | Alt Text | toggle | large | J A, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
-| 17 | Arrange | Bring Forward | split | large | J A, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
-| 18 |  | Send Backward | split | large | J A, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
-| 19 |  | Selection Pane... | toggle | large | J A, A P | missing | disabled | `panel_right` 32/16, filled |
-| 20 |  | Align | dropdown | large | J A, A A | missing | disabled | `align_left` 32/16 |
-| 21 |  | Group | dropdown | large | J A, A G | missing | disabled | `group` 24→32/20→16 |
-| 22 |  | Rotate | dropdown | large | J A, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
-| 23 | Size | Shape Height | spin | small | J A, H | missing | left out | none (field) |
-| 24 |  | Shape Width | spin | small | J A, W | missing | left out | none (field) |
+| 17 | Arrange | Bring Forward | split | large | J A, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 18 |  | Send Backward | split | large | J A, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 19 |  | Selection Pane... | toggle | large | J A, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 20 |  | Align | dropdown | large | J A, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 21 |  | Group | dropdown | large | J A, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 22 |  | Rotate | dropdown | large | J A, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 23 | Size | Shape Height | spin | small | J A, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 24 |  | Shape Width | spin | small | J A, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 25 |  | Size and Properties... | launcher | small | J A, S Z | missing | left out | `launcher` (ours, 16) |
 
 ### Picture Format (contextual)
@@ -1895,16 +1895,47 @@ KeyTip J P. Shown while the selection is a picture.
 | 13 |  | Picture Layout | dropdown | small | J P, C | missing | left out | draw our own |
 | 14 |  | Picture... | launcher | small | J P, O | missing | left out | `launcher` (ours, 16) |
 | 15 | Accessibility | Alt Text | toggle | large | J P, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
-| 16 | Arrange | Bring Forward | split | large | J P, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
-| 17 |  | Send Backward | split | large | J P, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
-| 18 |  | Selection Pane... | toggle | large | J P, A P | missing | disabled | `panel_right` 32/16, filled |
-| 19 |  | Align | dropdown | large | J P, A A | missing | disabled | `align_left` 32/16 |
-| 20 |  | Group | dropdown | large | J P, A G | missing | disabled | `group` 24→32/20→16 |
-| 21 |  | Rotate | dropdown | large | J P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 16 | Arrange | Bring Forward | split | large | J P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 17 |  | Send Backward | split | large | J P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 18 |  | Selection Pane... | toggle | large | J P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 19 |  | Align | dropdown | large | J P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 20 |  | Group | dropdown | large | J P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 21 |  | Rotate | dropdown | large | J P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
 | 22 | Size | Crop | split | large | J P, V | missing | left out | `crop` 32/16 |
-| 23 |  | Shape Height | spin | small | J P, H | missing | left out | none (field) |
-| 24 |  | Shape Width | spin | small | J P, W | missing | left out | none (field) |
+| 23 |  | Shape Height | spin | small | J P, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 24 |  | Shape Width | spin | small | J P, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 25 |  | Size and Properties... | launcher | small | J P, S Z | missing | left out | `launcher` (ours, 16) |
+
+### Shape Format (contextual)
+
+KeyTip J D. Shown while the selection is a shape, a text box, a line or a
+group.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Insert Shapes | Shapes | gallery | inline | J D, S H | `shape_tools::ShapesGallery` | yes | `shapes` 32/16 |
+| 2 |  | Edit Shape | dropdown | small | J D, E | menu: Change Shape (`shape_tools::ChangeShapeGallery`); Edit Points, Reroute Connectors missing | yes | `image_edit` 16 |
+| 3 |  | Text Box | button | small | J D, X | `shape_tools::DrawTextBox` | yes | `textbox` 16 |
+| 4 | Shape Styles | Quick Styles | gallery | inline | J D, S S | `shape_tools::ShapeStylesGallery`, the 42 looks of the theme; Presets and Other Theme Fills missing | yes | none (gallery of previews) |
+| 5 |  | Shape Fill | split | small | J D, S F | `shape_tools::ApplyShapeFill` with the last colour; its arrow opens `ShapeFillGallery`; Picture, Gradient, Texture missing | yes | `color_fill` 16; accent: `color_fill_accent` |
+| 6 |  | Shape Outline | split | small | J D, S O | `shape_tools::ApplyShapeOutline` with the last colour; menu: Outline Colors (`ShapeOutlineGallery`), Weight, Dashes, Arrows (`SetShapeLine`) | yes | `color_line` 16; accent: `color_line_accent` |
+| 7 |  | Shape Effects | dropdown | small | J D, S E | missing | disabled | none |
+| 8 |  | Format Object... | launcher | small | J D, O | missing | left out | `launcher` (ours, 16) |
+| 9 | WordArt Styles | Quick Styles | gallery | inline | J D, Q | missing | left out | none (gallery of previews) |
+| 10 |  | Text Fill | split | small | J D, T I | missing | left out | `text_color` 16; accent: `text_color_accent` |
+| 11 |  | Text Outline | split | small | J D, T O | missing | left out | draw our own |
+| 12 |  | Text Effects | dropdown | small | J D, T X | missing | left out | `text_effects` 20→16 |
+| 13 |  | Format Text Effects... | launcher | small | J D, G | missing | left out | `launcher` (ours, 16) |
+| 14 | Accessibility | Alt Text | toggle | large | J D, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
+| 15 | Arrange | Bring Forward | split | large | J D, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 16 |  | Send Backward | split | large | J D, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 17 |  | Selection Pane... | toggle | large | J D, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 18 |  | Align | dropdown | large | J D, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 19 |  | Group | dropdown | large | J D, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 20 |  | Rotate | dropdown | large | J D, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 21 | Size | Shape Height | spin | small | J D, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 22 |  | Shape Width | spin | small | J D, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 23 |  | Size and Properties... | launcher | small | J D, S Z | missing | left out | `launcher` (ours, 16) |
 
 ### Slicer (contextual)
 
@@ -1917,12 +1948,12 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 2 |  | Slicer Settings... | button | small | J O, E | `slicers::SlicerSettingsDialog` | yes | `slicer` (ours, 16) |
 | 3 |  | Report Connections... | button | large | J O, I | `slicers::ReportConnections` | yes | `table_settings` 28→32/16 |
 | 4 | Slicer Styles | Quick Styles | gallery | inline | J O, Q | `slicers::SlicerStyles` | yes | none (gallery of previews) |
-| 5 | Arrange | Bring Forward | split | large | J O, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
-| 6 |  | Send Backward | split | large | J O, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
-| 7 |  | Selection Pane... | toggle | large | J O, A P | missing | disabled | `panel_right` 32/16, filled |
-| 8 |  | Align | dropdown | large | J O, A A | missing | disabled | `align_left` 32/16 |
-| 9 |  | Group | dropdown | large | J O, A G | missing | disabled | `group` 24→32/20→16 |
-| 10 |  | Rotate | dropdown | large | J O, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 5 | Arrange | Bring Forward | split | large | J O, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 6 |  | Send Backward | split | large | J O, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 7 |  | Selection Pane... | toggle | large | J O, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 8 |  | Align | dropdown | large | J O, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 9 |  | Group | dropdown | large | J O, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 10 |  | Rotate | dropdown | large | J O, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
 | 11 | Buttons | Columns | spin | small | J O, C | typed in or stepped | yes | none (field) |
 | 12 |  | Height | spin | small | J O, G | typed in or stepped | yes | none (field) |
 | 13 |  | Width | spin | small | J O, D | typed in or stepped; widens the slicer | yes | none (field) |

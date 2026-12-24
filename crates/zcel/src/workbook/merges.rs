@@ -111,7 +111,10 @@ impl Workbook {
             this.update(cx, |s| s.unmerge_cells());
         }))
         .on_action(cx.listener(|this, _: &FillDown, _, cx| {
-            this.refusable(cx, |s| s.try_fill_down());
+            // With a drawing selected Ctrl+D duplicates it.
+            if !this.duplicate_selected_drawing(cx) {
+                this.refusable(cx, |s| s.try_fill_down());
+            }
         }))
         .on_action(cx.listener(|this, _: &FillRight, _, cx| {
             this.refusable(cx, |s| s.try_fill_right());
