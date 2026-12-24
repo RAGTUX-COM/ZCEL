@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use zcel_core::{CellRef, Frozen};
+use zcel_core::{CellRef, Frozen, SheetId};
 
 use super::{GridState, MIN_COL_WIDTH, MIN_ROW_H, SizeStep};
 
@@ -23,7 +23,40 @@ impl fmt::Display for FreezeError {
 
 impl std::error::Error for FreezeError {}
 
+/// The panes frozen before a step and after it. They are a window's own,
+/// so a step undone in another window than froze them changes nothing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrozenStep {
+    to: Frozen,
+    from: Frozen,
+    /// It was reversed where it changed nothing.
+    idle: bool,
+}
+
+/// `origin` scrolled along with frozen panes that went from `before` to
+/// `after`, so that the same cells stay beside them.
+pub(super) fn scrolled_with(origin: CellRef, before: Frozen, after: Frozen) -> CellRef {
+    CellRef::new(
+        (origin.row + after.rows).saturating_sub(before.rows),
+        (origin.col + after.cols).saturating_sub(before.cols),
+    )
+}
+
 impl GridState {
+    /// Reverses a freeze of `sheet` and returns the step that reverses
+    /// that.
+    pub(super) fn revert_frozen(&mut self, sheet: SheetId, step: FrozenStep) -> FrozenStep {
+        let ours = !step.idle && self.book.frozen(sheet) == step.from;
+        if ours {
+            self.book.set_frozen(sheet, step.to);
+        }
+        FrozenStep {
+            to: step.from,
+            from: step.to,
+            idle: !ours && !step.idle,
+        }
+    }
+
     /// The rows and columns of the current sheet that do not scroll.
     pub fn frozen(&self) -> Frozen {
         self.book.frozen(self.sheet)
@@ -70,11 +103,7 @@ impl GridState {
     /// Scrolls along with a split that inserting or deleting lines moved
     /// from `before`, so the same cells stay beside it.
     pub(super) fn follow_split(&mut self, before: Frozen) {
-        let after = self.frozen();
-        let origin = CellRef::new(
-            (self.origin.row + after.rows).saturating_sub(before.rows),
-            (self.origin.col + after.cols).saturating_sub(before.cols),
-        );
+        let origin = scrolled_with(self.origin, before, self.frozen());
         self.origin = self.clamp_origin(origin);
     }
 
@@ -126,7 +155,11 @@ impl GridState {
         self.revision += 1;
         self.origin = self.clamp_origin(frozen.split());
         self.scroll_into_view(self.active);
-        self.record_size(SizeStep::Frozen(before));
+        self.record_size(SizeStep::Frozen(FrozenStep {
+            to: before,
+            from: frozen,
+            idle: false,
+        }));
         Ok(())
     }
 }

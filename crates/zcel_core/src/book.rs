@@ -624,8 +624,7 @@ pub struct LinesUndo {
     edits: Vec<LineEdit>,
     /// Cells the edit deleted or rewrote, as and where they were before.
     before: Vec<(Addr, Cell)>,
-    /// The sheet's formats, styles, column widths and frozen panes before the
-    /// edit.
+    /// The sheet's formats, styles and column widths before the edit.
     layout: Layout,
     /// Defined names before the edit moved their references.
     names: Vec<DefinedName>,
@@ -640,6 +639,9 @@ pub struct LinesUndo {
     sparklines: SparklineSnapshot,
     /// Pivot tables before the edit moved them.
     pivots: PivotSnapshot,
+    /// Its place among the edits of lines the book was told of (see
+    /// `views.rs`), by which each window has its frozen panes back.
+    made: usize,
 }
 
 impl LinesUndo {
@@ -652,8 +654,8 @@ impl LinesUndo {
     }
 }
 
-/// A sheet's formats, styles, column widths, hidden lines, filter, frozen
-/// panes and merged cells, kept to undo moving them.
+/// A sheet's formats, styles, column widths, hidden lines, filter and
+/// merged cells, kept to undo moving them.
 #[derive(Debug, Clone)]
 struct Layout {
     formats: Indexed<(CellRange, NumberFormat)>,
@@ -668,7 +670,6 @@ struct Layout {
     hidden_cols: BTreeSet<u32>,
     outline: outline::Outline,
     filter: Option<AutoFilter>,
-    frozen: Frozen,
     merges: Indexed<CellRange>,
     links: Indexed<(CellRange, Hyperlink)>,
     notes: BTreeMap<CellRef, Note>,
@@ -710,6 +711,9 @@ pub struct Book {
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
     active_sheet: Option<SheetId>,
+    /// The edits of lines made and undone, and what this window's frozen
+    /// panes were before them (see `views.rs`).
+    line_moves: views::LineMoves,
     /// The custom views, the newest first (see `custom_views.rs`).
     custom_views: Vec<CustomView>,
     /// Tables, in the order they were added (see `tables.rs`).
@@ -785,6 +789,7 @@ impl Book {
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,
             active_sheet: None,
+            line_moves: views::LineMoves::default(),
             custom_views: Vec::new(),
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
@@ -2209,7 +2214,6 @@ impl Book {
             hidden_cols: grid.hidden_cols.clone(),
             outline: grid.outline.clone(),
             filter: grid.filter.clone(),
-            frozen: grid.frozen,
             merges: grid.merges.clone(),
             links: grid.links.clone(),
             notes: grid.notes.clone(),
@@ -2238,6 +2242,7 @@ impl Book {
             self.edit_lines_in_sparklines(sheet, edit);
             self.edit_lines_in_pivots(sheet, edit);
         }
+        let made = self.lines_made(sheet, &edits);
         let (before, mut touched) = self.shift_lines(sheet, &edits);
         touched.extend(self.name_table_headers(sheet, headers));
         touched.extend(self.data_tables_without_input(sheet));
@@ -2260,6 +2265,7 @@ impl Book {
             drawings,
             sparklines,
             pivots,
+            made,
         })
     }
 
@@ -2283,11 +2289,13 @@ impl Book {
             drawings,
             sparklines,
             pivots,
+            made,
         } = undo;
         self.names = names;
         self.tables = tables;
         self.restore_validations(validations);
         let back: Vec<LineEdit> = edits.iter().rev().map(|e| e.inverse()).collect();
+        self.lines_undone(sheet, &back, made);
         let (_, mut touched) = self.shift_lines(sheet, &back);
         // A data table that comes back different, its input cell there
         // again, is computed again.
@@ -2305,7 +2313,6 @@ impl Book {
             grid.hidden_cols = layout.hidden_cols;
             grid.outline = layout.outline;
             grid.filter = layout.filter;
-            grid.frozen = layout.frozen;
             grid.merges = layout.merges;
             grid.links = layout.links;
             grid.notes = layout.notes;
@@ -2445,7 +2452,6 @@ impl Book {
                 scenarios::shift_lines(grid, edit);
                 advanced_filter::shift_lines(grid, edit);
                 filter::shift_lines(grid, edit);
-                grid.frozen = grid.frozen.after(edit);
                 merges::shift_lines(grid, edit);
                 links::shift_lines(grid, edit);
                 notes::shift_lines(grid, edit);

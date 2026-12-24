@@ -45,6 +45,8 @@ pub(super) struct Access {
     pub access_key: Option<SharedString>,
     /// Its place among its siblings and how many there are, from 1.
     pub place: Option<(usize, usize)>,
+    /// How deep in a tree it is, from 1.
+    pub level: Option<usize>,
     /// Whether it is the current part of the container that has the
     /// keyboard, so a screen reader is told it has the focus.
     pub current: bool,
@@ -66,6 +68,7 @@ impl Access {
             shortcut: None,
             access_key: None,
             place: None,
+            level: None,
             current: false,
         }
     }
@@ -125,6 +128,11 @@ impl Access {
         self
     }
 
+    pub fn level(mut self, level: usize) -> Self {
+        self.level = Some(level);
+        self
+    }
+
     pub fn current(mut self, current: bool) -> Self {
         self.current = current;
         self
@@ -169,6 +177,9 @@ impl Access {
         if let Some((index, count)) = self.place {
             node.set_position_in_set(index);
             node.set_size_of_set(count);
+        }
+        if let Some(level) = self.level {
+            node.set_level(level);
         }
     }
 
