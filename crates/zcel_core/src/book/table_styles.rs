@@ -221,6 +221,24 @@ pub struct TableStyleDef {
     pub for_tables: bool,
     /// Whether the style is offered for PivotTables (a file's `pivot`).
     pub for_pivots: bool,
+    /// What the file said of the style that the model does not hold.
+    pub kept: TableStyleKept,
+}
+
+/// What a file said of a table style beyond what the model holds, kept
+/// so that a save gives it back: an element's format may have a pattern
+/// or gradient fill, a number format or anything else a differential
+/// format can, and stays as the file had it until that element's format
+/// is changed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableStyleKept {
+    /// The attributes of the style the model has no place for (Excel's
+    /// `xr9:uid`): name and value as written, and the namespace the
+    /// name's prefix stood for.
+    pub attributes: Vec<(String, String, String)>,
+    /// For an element, the format the model read from the file and the
+    /// file's text of it.
+    pub formats: Vec<(TableElement, TableFormat, Arc<str>)>,
 }
 
 impl Default for TableStyleDef {
@@ -232,11 +250,33 @@ impl Default for TableStyleDef {
             elements: Vec::new(),
             for_tables: true,
             for_pivots: true,
+            kept: TableStyleKept::default(),
         }
     }
 }
 
 impl TableStyleDef {
+    /// The file's text of `element`'s format, while the format is the
+    /// one read from it: what a save writes in place of the model's.
+    pub fn kept_format(&self, element: TableElement) -> Option<&str> {
+        let (_, now) = self.element(element)?;
+        let kept = self.kept.formats.iter().find(|(e, _, _)| *e == element)?;
+        (kept.1 == now).then_some(&*kept.2)
+    }
+
+    /// A copy of the style called `name`: its elements as they are, the
+    /// file's text of them too, and nothing that marked the style itself
+    /// (Excel's identifier of it).
+    #[must_use]
+    pub fn copy_named(&self, name: String) -> Self {
+        let mut copy = Self {
+            name,
+            ..self.clone()
+        };
+        copy.kept.attributes.clear();
+        copy
+    }
+
     /// The format and stripe size of `element`, if the style has it.
     pub fn element(&self, element: TableElement) -> Option<(u32, TableFormat)> {
         let found = self.elements.iter().find(|(e, _, _)| *e == element);
@@ -372,6 +412,7 @@ fn resolve_preset(preset: &Preset, theme: &[u32], pivot: bool) -> TableStyleDef 
         elements,
         for_tables: !pivot,
         for_pivots: pivot,
+        kept: TableStyleKept::default(),
     }
 }
 

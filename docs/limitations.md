@@ -551,9 +551,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Where a table is to move down for its header row and a
   merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a
-  solid fill: a pattern or gradient fill and a border set to none over
-  another element's are not kept from a file, and the lines between an
-  element's cells can be read and kept, not set in the dialog. The New
+  solid fill. What else a file's element has (a pattern or gradient
+  fill, a border set to none over another element's) is saved as the
+  file had it, to the letter, until that element's format is changed
+  in zcel, which then writes only what it models; it is not drawn. The
+  lines between an element's cells can be read and kept, not set in
+  the dialog. The New
   Table Style dialog's words and the messages for a name refused are
   from memory, not read from Excel. PivotTable styles of the workbook
   are kept, written and can be the default, but there is no New

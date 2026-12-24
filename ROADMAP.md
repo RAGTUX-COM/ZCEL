@@ -6828,12 +6828,26 @@ Themes galleries apply what Excel's do.
   file and from one whose styles zcel renamed, added and deleted, with
   no repair (`the_workbooks_own_table_styles_are_read_and_written_as_excel_writes_them`
   and `table_styles_made_in_zcel_are_written_and_deleted_ones_are_gone`
-  in `zcel_io/tests/excel_oracle.rs`). Left: the PivotTable gallery's
+  in `zcel_io/tests/excel_oracle.rs`). An element's format is saved as
+  the file's own text of it (`TableStyleKept`, `kept_format`) until that
+  element is changed, and a style's other attributes (Excel's
+  `xr9:uid`) with it, so nothing an earlier save carried is dropped:
+  `table-style-formats.xlsx`
+  (`tools/oracle/windows/make-table-style-formats.ps1`: pattern fills by
+  value and by theme, a gradient, a struck-through font in a tinted
+  theme colour, six kinds of line with both inner ones, stripes two to
+  four wide, for a table and for a PivotTable) saved into the file and
+  as a new one has each `tableStyle` and `dxf` to the letter, and Excel
+  reports every property of it as from its own file, with no repair
+  (`a_table_styles_formats_are_saved_as_the_file_had_them`); a stripe
+  with a size and an empty format opens in Excel too. An element takes
+  no number format in Excel's object model. Left: the PivotTable gallery's
   New PivotTable Style and menu (the model and the file are ready:
   `Book::pivot_style_names`, `new_table_style_name(true)`,
   `set_default_table_style(name, true)`), and a new PivotTable taking
   `Book::default_pivot_style`; the dialog's words and refusals, which
-  are from memory; pattern and gradient fills of an element; setting
+  are from memory; pattern and gradient fills of an element, which are
+  kept and neither drawn nor made; setting
   the lines between an element's cells; the ribbon's strip of styles
   shows the built-in ones and has no menu, which the gallery under it
   (Table Design > Table Styles, with a cell of a table selected) has.

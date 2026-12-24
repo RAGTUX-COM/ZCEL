@@ -11,7 +11,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use zcel_core::{
     CellRange, CellRef, CellValue, ExternalBook, ExternalSheet, SheetId, Table, TableColumn,
-    TableElement, TableLooks, TableStyleDef, TableStyleInfo,
+    TableElement, TableLooks, TableStyleDef, TableStyleInfo, TableStyleKept,
 };
 
 use crate::Error;
@@ -203,6 +203,24 @@ pub(crate) fn read_table_looks(archive: &Archive) -> TableLooks {
     let theme = archive.read_entry("xl/theme/theme1.xml");
     let palette = crate::styles::Palette::new(&styles, theme.as_deref());
     let formats = crate::styles::dxf_formats(&styles, &palette);
+    // The formats and the root's namespaces as written, to keep what the
+    // model has no place for.
+    let doc = crate::package::Doc::parse(&styles);
+    let written: Vec<String> = doc
+        .as_ref()
+        .and_then(|d| d.child("dxfs"))
+        .map(|d| {
+            let formats = crate::package::children(&d.xml);
+            formats.into_iter().map(|c| c.xml).collect()
+        })
+        .unwrap_or_default();
+    let namespace = |name: &str| -> String {
+        let prefix = name.split_once(':').map_or("", |(p, _)| p);
+        let declared = format!("xmlns:{prefix}");
+        let attrs = doc.as_ref().map(|d| d.root.attrs.as_slice());
+        let found = attrs.and_then(|a| a.iter().find(|(k, _)| *k == declared));
+        found.map(|(_, uri)| uri.clone()).unwrap_or_default()
+    };
     let mut custom: Vec<TableStyleDef> = Vec::new();
     let mut defaults: (Option<String>, Option<String>) = (None, None);
     let mut reader = Reader::from_str(&styles);
@@ -220,25 +238,37 @@ pub(crate) fn read_table_looks(archive: &Archive) -> TableLooks {
                     let a = attributes(&e);
                     // Offered for both unless the file says not.
                     let offered = |key: &str| a.get(key).is_none_or(|v| v != "0");
+                    let mut kept = TableStyleKept::default();
+                    for attribute in e.attributes().flatten() {
+                        let name = attribute.key.as_ref().to_owned();
+                        if ["name", "table", "pivot", "count"].contains(&name.as_str()) {
+                            continue;
+                        }
+                        let value = attribute.value.to_string();
+                        let uri = namespace(&name);
+                        kept.attributes.push((name, value, uri));
+                    }
                     custom.push(TableStyleDef {
                         name: a.get("name").cloned().unwrap_or_default(),
                         elements: Vec::new(),
                         for_tables: offered("table"),
                         for_pivots: offered("pivot"),
+                        kept,
                     });
                 }
                 "tableStyleElement" => {
                     let a = attributes(&e);
                     let kind = a.get("type").and_then(|t| TableElement::from_name(t));
                     let size = a.get("size").and_then(|v| v.parse().ok()).unwrap_or(1);
-                    let format = a
-                        .get("dxfId")
-                        .and_then(|d| d.parse::<usize>().ok())
-                        .and_then(|d| formats.get(d))
-                        .copied()
-                        .unwrap_or_default();
+                    let id = a.get("dxfId").and_then(|d| d.parse::<usize>().ok());
+                    let format = id.and_then(|d| formats.get(d)).copied();
+                    let format = format.unwrap_or_default();
                     if let (Some(kind), Some(style)) = (kind, custom.last_mut()) {
                         style.elements.push((kind, size, format));
+                        if let Some(text) = id.and_then(|d| written.get(d)) {
+                            let text = std::sync::Arc::from(text.as_str());
+                            style.kept.formats.push((kind, format, text));
+                        }
                     }
                 }
                 _ => {}
@@ -264,6 +294,35 @@ pub(crate) fn read_table_looks(archive: &Archive) -> TableLooks {
     }
 }
 
+/// A root element's start tag, for the namespaces it declares.
+struct Namespaces(crate::package::Tag);
+
+impl Namespaces {
+    /// Whether an attribute called `name`, whose prefix stood for `uri`
+    /// where it was read, means the same here: one with no prefix does,
+    /// and a prefix the root does not know is declared on it, as
+    /// something a reader may ignore where the root lists those.
+    fn speaks(&mut self, name: &str, uri: &str) -> bool {
+        let Some((prefix, _)) = name.split_once(':') else {
+            return true;
+        };
+        if uri.is_empty() {
+            return false;
+        }
+        let declared = format!("xmlns:{prefix}");
+        let attrs = &mut self.0.attrs;
+        if let Some((_, is)) = attrs.iter().find(|(k, _)| *k == declared) {
+            return is == uri;
+        }
+        attrs.push((declared, uri.to_owned()));
+        if let Some((_, ignored)) = attrs.iter_mut().find(|(k, _)| k == "mc:Ignorable") {
+            ignored.push(' ');
+            ignored.push_str(prefix);
+        }
+        true
+    }
+}
+
 /// The finished `package` with the book's own table and PivotTable
 /// styles and its default styles in the stylesheet, as Excel writes
 /// them: the styles in the order of their names, each one's elements in
@@ -284,6 +343,7 @@ pub(crate) fn with_table_styles(package: &[u8], book: &zcel_core::Book) -> Resul
         return Ok(package.to_vec());
     };
     let looks = book.table_looks();
+    let mut root = Namespaces(doc.root.clone());
     let mut dxfs: Vec<String> = doc
         .child("dxfs")
         .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
@@ -301,7 +361,11 @@ pub(crate) fn with_table_styles(package: &[u8], book: &zcel_core::Book) -> Resul
         let elements = style.in_order();
         // The formats go in from the last element to the first.
         let first = dxfs.len();
-        dxfs.extend(elements.iter().rev().map(|e| crate::styles::dxf_xml(&e.2)));
+        // An element's format as the file had it, while it is that one.
+        dxfs.extend(elements.iter().rev().map(|e| match style.kept_format(e.0) {
+            Some(written) => written.to_owned(),
+            None => crate::styles::dxf_xml(&e.2),
+        }));
         out.push_str(&format!(r#"<tableStyle name="{}""#, escape(&style.name)));
         for (key, offered) in [("pivot", style.for_pivots), ("table", style.for_tables)] {
             if !offered {
@@ -309,6 +373,11 @@ pub(crate) fn with_table_styles(package: &[u8], book: &zcel_core::Book) -> Resul
             }
         }
         out.push_str(&format!(r#" count="{}""#, elements.len()));
+        for (name, value, uri) in &style.kept.attributes {
+            if root.speaks(name, uri) {
+                out.push_str(&format!(r#" {name}="{value}""#));
+            }
+        }
         out.push_str(if elements.is_empty() { "/>" } else { ">" });
         for (i, (kind, size, _)) in elements.iter().enumerate() {
             out.push_str(&format!(r#"<tableStyleElement type="{}""#, kind.name()));
@@ -335,7 +404,7 @@ pub(crate) fn with_table_styles(package: &[u8], book: &zcel_core::Book) -> Resul
     replace.insert("dxfs", vec![dxfs]);
     replace.insert("tableStyles", vec![out]);
     let body = merge_children(&doc.children, &replace, STYLES_ORDER);
-    let finished = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+    let finished = format!("{}{}", doc.prolog, root.0.to_xml(&body.concat()));
     if finished == styles {
         return Ok(package.to_vec());
     }

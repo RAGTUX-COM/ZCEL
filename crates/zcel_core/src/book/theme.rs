@@ -107,6 +107,13 @@ impl Book {
                 change.border(&mut format.vertical);
                 change.border(&mut format.horizontal);
             }
+            // What was read moves with it: the file's text names the
+            // theme, and is still the element's format.
+            for (_, format, _) in &mut style.kept.formats {
+                change.patch(&mut format.patch);
+                change.border(&mut format.vertical);
+                change.border(&mut format.horizontal);
+            }
         }
         self.chart_accents = accents(&theme.colors);
         self.default_font.family = change.family(self.default_font.family);

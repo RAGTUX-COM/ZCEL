@@ -272,6 +272,7 @@ mod tests {
             elements: vec![(TableElement::WholeTable, 1, format)],
             for_tables: true,
             for_pivots: false,
+            ..TableStyleDef::default()
         }
     }
 

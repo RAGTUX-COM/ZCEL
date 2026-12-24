@@ -172,7 +172,8 @@ pub use table_edit::{
 pub use table_style_edit::{TableStyleError, TableStylesSnapshot};
 pub use table_styles::{
     DEFAULT_PIVOT_STYLE, DEFAULT_TABLE_STYLE, OFFICE_THEME, TableElement, TableFormat, TableLooks,
-    TableStyleDef, builtin_pivot_styles, builtin_table_styles, table_cell_look, under_table_look,
+    TableStyleDef, TableStyleKept, builtin_pivot_styles, builtin_table_styles, table_cell_look,
+    under_table_look,
 };
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
 pub use text_to_columns::{

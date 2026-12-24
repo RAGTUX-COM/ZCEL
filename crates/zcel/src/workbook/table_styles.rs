@@ -173,10 +173,7 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &DuplicateTableStyle, window, cx| {
             let name = this.table_styles.target.clone().unwrap_or_default();
             if let Some(style) = this.state.book.table_style(&name) {
-                let copy = TableStyleDef {
-                    name: this.state.book.table_style_copy_name(&style.name),
-                    ..(*style).clone()
-                };
+                let copy = style.copy_named(this.state.book.table_style_copy_name(&style.name));
                 let dialog = TableStyleDialog::new(copy, None, false);
                 this.open_table_style_dialog(dialog, window, cx);
             }
