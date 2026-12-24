@@ -99,6 +99,7 @@ mod notes;
 mod pivot_charts;
 mod pivot_drill;
 pub mod pivot_fields;
+mod pivot_recommend;
 mod pivot_sort;
 mod pivots;
 mod properties;
@@ -117,6 +118,7 @@ pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub(crate) use notes::account_name;
 pub use notes::{complete_mention, mention_query};
+pub use pivot_recommend::PivotPreview;
 use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,

@@ -425,6 +425,7 @@ mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_manage;
+mod pivot_recommend;
 mod pivot_settings;
 mod pivot_sort;
 mod pivot_styles;

@@ -85,8 +85,8 @@ pub use book::{
     PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
     PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotPart,
     PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, ShowAs,
-    pivot_cell_look, under_pivot_look,
+    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, RecommendedPivot,
+    ShowAs, pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,

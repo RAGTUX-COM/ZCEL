@@ -159,6 +159,7 @@ pwsh tools/oracle/windows/make-pivot-formats.ps1        # Excel formats pivot ta
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
 pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc]  # pivot filters on several items, Show Values As, groups, calculated fields
 pwsh tools/oracle/windows/make-pivot-drill.ps1 [-Like name]  # pivot items collapsed, buttons and headers hidden, and the records of Show Details
+pwsh tools/oracle/windows/measure-recommended-pivots.ps1 [-Like h-*]  # what Insert > Recommended PivotTables offers for the lists of zcel_core's recommended-pivots.txt
 pwsh tools/oracle/windows/make-pivot-charts.ps1  # PivotCharts of nine tables, the tables then changed, pivot-charts*.xlsx
 pwsh tools/oracle/windows/make-pivot-filters.ps1 [-Like name]  # pivot fields sorted (AutoSort) and filtered (PivotFilters.Add2)
 pwsh tools/oracle/windows/make-pivot-subtotals.ps1 [-Like name]  # subtotals by functions, new items in a manual filter, page breaks

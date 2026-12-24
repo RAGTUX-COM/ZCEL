@@ -7312,8 +7312,26 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   accepts what zcel writes for the names, times and days).
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
   After slicers. Done as for slicers.
-- **M** Recommended PivotTables. Done when the first recommendation for
-  a set of sources is Excel's.
+- **M** ~~Recommended PivotTables. Done when the first recommendation for
+  a set of sources is Excel's.~~ Done 2026-12-24
+  (`zcel_core/src/book/pivot_recommend.rs`, `state/pivot_recommend.rs`,
+  `workbook/pivot_recommend.rs`): of 360 lists put to Excel, whose dialog
+  was read over UI Automation as it has no API
+  (`tools/oracle/windows/measure-recommended-pivots.ps1`), the first
+  recommendation is Excel's for 348. Of those 333 went to make the rule
+  (321 right, 22 of them repeats or nearly) and 27, ordinary lists of
+  sales, staff, marks and the like, were kept out: 25 were right at the
+  first try, and 27 after two corrections those brought. The whole list in
+  its order is Excel's for only 213 (9 of the 27). A test holds these
+  counts. The 12 whose first differs are 11 made-up lists of 20 and 50
+  rows and one with a date and a name. Origin: the scores and the order
+  of steps began from a published Microsoft patent, US 8,793,567 B2,
+  which Google Patents lists as expired for fees; that is not a legal
+  finding, and the project's owner should decide whether it matters
+  before a release. Decisions: the previews wear the table style new
+  tables get; over 20,000 rows only the table looked at is worked out.
+  Left: Excel's second row field ("(+)"), the order after the first where
+  sums, counts and averages mix, lists of over 1,000 rows.
 - **M** ~~Refresh on open, and refreshing the classic layout. Done when
   Excel's classic tables refresh to Excel's cells.~~ Done 2026-12-23: 29
   classic tables and 8 with the row "Values" shown or not

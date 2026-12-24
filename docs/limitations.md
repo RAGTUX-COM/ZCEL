@@ -1431,6 +1431,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays put. A slicer that filters no PivotTable any more keeps its items
   while the workbook is open, and is saved only if the file already had
   it. The lengths on the Slicer tab are in inches on every system.
+- Recommended PivotTables offers what Excel does first for 348 of 360
+  lists asked of both, mostly made-up ones; the whole list of tables is
+  Excel's, in its order, for 213. zcel never puts a second field on the
+  rows, as Excel does for some lists (a "(+)" in the table's name there).
+  Lists of more than 1,000 rows were not compared. In a PivotTable it
+  goes by the table's own data, which was not checked against Excel.
 - PivotCharts draw the whole of their PivotTable without its totals, as
   Excel's do. Scatter, bubble, stock and the 2016 charts are refused, as
   in Excel. A colour given to a series stays with its item when the table

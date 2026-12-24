@@ -14,6 +14,7 @@ use zcel_core::{
 use super::dialog_field::{self, column, heading, labelled, row};
 use super::pivot_filter::FilterDialog;
 use super::pivot_manage::ManageDialog;
+use super::pivot_recommend::RecommendDialog;
 use super::pivot_settings::{CreateDialog, OptionsDialog, SettingsDialog, function_name};
 use super::pivot_sort::HeadingDialog;
 use super::pivot_styles::StylesGallery;
@@ -191,6 +192,7 @@ pub(super) struct FieldDialogs {
     pub(super) group: Option<GroupDialog>,
     pub(super) calc: Option<CalcDialog>,
     pub(super) create: Option<CreateDialog>,
+    pub(super) recommend: Option<RecommendDialog>,
     pub(super) settings: Option<SettingsDialog>,
     pub(super) options: Option<OptionsDialog>,
     pub(super) filter: Option<FilterDialog>,
@@ -201,11 +203,11 @@ pub(super) struct FieldDialogs {
 
 impl FieldDialogs {
     pub(super) fn is_open(&self) -> bool {
-        self.create.is_some() || self.table().is_some()
+        self.create.is_some() || self.recommend.is_some() || self.table().is_some()
     }
 
     /// The table the open dialog is on, by index and name; none for
-    /// Create PivotTable.
+    /// Create PivotTable and Recommended PivotTables.
     fn table(&self) -> Option<(usize, &str)> {
         let value = self.value.as_ref().map(|d| (d.index, &d.name));
         value
@@ -960,6 +962,8 @@ impl Workbook {
         let d = &self.pivots.fields;
         if d.create.is_some() {
             self.create_panel(window, cx)
+        } else if d.recommend.is_some() {
+            self.recommend_panel(window, cx)
         } else if d.settings.is_some() {
             self.settings_panel(window, cx)
         } else if d.options.is_some() {

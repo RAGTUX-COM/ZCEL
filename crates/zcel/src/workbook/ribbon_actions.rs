@@ -83,6 +83,7 @@ pub use super::pivot_manage::{
     ChangePivotSource, MovePivot, clear_items as pivot_clear_items,
     select_items as pivot_select_items,
 };
+pub use super::pivot_recommend::RecommendedPivotTables;
 pub use super::pivot_styles::{
     PivotStyles, TogglePivotBandedColumns, TogglePivotBandedRows, TogglePivotColumnHeaders,
     TogglePivotRowHeaders,

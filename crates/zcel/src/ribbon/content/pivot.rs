@@ -377,9 +377,9 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "Recommended PivotTables",
                     "SP",
                     fluent("table_lightning"),
-                    Run::Missing,
+                    act!(ra::RecommendedPivotTables),
                 )
-                .missing(),
+                .says("Choose among PivotTables that suit the data."),
             ],
             launcher: None,
             templates: &[Template(&[

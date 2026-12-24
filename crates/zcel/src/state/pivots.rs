@@ -339,7 +339,7 @@ impl GridState {
     }
 
     /// `range` as a dialog writes it: `Sheet1!$A$1:$E$8`.
-    fn written_range(&self, sheet: SheetId, range: CellRange) -> String {
+    pub(super) fn written_range(&self, sheet: SheetId, range: CellRange) -> String {
         format!(
             "{}!{}",
             zcel_core::formula::quote_sheet_name(self.book.sheet_name(sheet)),
@@ -373,7 +373,7 @@ impl GridState {
     }
 
     /// [`Self::create_pivot_table`], the new table laid out by `arrange`.
-    fn make_pivot_table(
+    pub(super) fn make_pivot_table(
         &mut self,
         source: &str,
         place: Option<&str>,
@@ -1078,7 +1078,7 @@ impl GridState {
     }
 
     /// The source `text` names.
-    fn source_named(&self, text: &str) -> PivotSource {
+    pub(super) fn source_named(&self, text: &str) -> PivotSource {
         match self.range_named(text) {
             Some((sheet, range)) => PivotSource {
                 sheet: Some(self.book.sheet_name(sheet).to_owned()),

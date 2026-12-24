@@ -14,6 +14,7 @@ use zcel_core::{CellRef, DrawingId};
 
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::document::Notice;
+use super::pivot_settings::Makes;
 use super::{Workbook, controls};
 use crate::state::Rect;
 
@@ -69,7 +70,7 @@ impl Workbook {
             if this.state.pivot_in_hand().is_some() {
                 this.open_insert_chart(None, window, cx);
             } else {
-                this.open_create_pivot(true, window, cx);
+                this.open_create_pivot(Makes::Chart, window, cx);
             }
         }))
         .on_action(cx.listener(|this, action: &ToggleFieldButtons, _, cx| {

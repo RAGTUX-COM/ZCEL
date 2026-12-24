@@ -750,8 +750,8 @@ bar; Alt there stays Option.
   test folds each tab with every group Excel has, those zcel leaves out
   or holds in part given the widths measured for them, so that zcel's
   thresholds and Excel's can be compared.
-- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, S P
-  runs nothing (Recommended PivotTables is missing) and stays; Z L opens the
+- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, M 1
+  runs nothing (SmartArt is missing) and stays; Z L opens the
   Clipboard popup when folded; Escape walks back; a disabled control's
   key is ignored. Like `menu.rs`'s tests.
 - `ribbon_view.rs` (headless window, `TestAppContext`, as
@@ -1312,7 +1312,6 @@ its icon.
 | --- | --- | --- | --- |
 | Home | Styles | Conditional Formatting | compose: table + data_bar_horizontal |
 | Insert | Tables | PivotTable | compose: table + arrow_rotate_clockwise |
-| Insert | Tables | Recommended PivotTables | compose: table + lightbulb |
 | Insert | Illustrations | SmartArt... | draw our own |
 | Insert | Illustrations | Screenshot | compose: window + camera |
 | Insert | Charts | Recommended Charts | compose: data_bar_vertical + lightbulb |
@@ -1377,7 +1376,6 @@ its icon.
 | PivotTable Analyze | Filter | Filter Connections... | text only |
 | PivotTable Analyze | Data | Change Data Source... | compose: database + arrow_swap |
 | PivotTable Analyze | Calculations | Relationships | draw our own |
-| PivotTable Analyze | Tools | Recommended PivotTables | compose (Insert's) |
 | PivotTable Analyze | Show | +/- Buttons | compose: add_square + subtract_square |
 | PivotTable Analyze | Show | Field Headers | draw our own |
 | PivotTable Design | Layout | Subtotals | draw our own |
@@ -1460,8 +1458,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 428 controls: 319 run a zcel command, 81 are missing
-(23 shown disabled, 58 left out with their groups), and 28 are out of
+Counts over the 428 controls: 321 run a zcel command, 79 are missing
+(21 shown disabled, 58 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1540,7 +1538,7 @@ KeyTip N.
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Tables | PivotTable | split | large | N, V | `pivots::InsertPivotTable`; menu: From Table/Range (`InsertPivotTable`); external and Data Model sources missing | yes | compose: table + arrow_rotate_clockwise |
-| 2 |  | Recommended PivotTables | button | large | N, S P | missing | disabled | compose: table + lightbulb |
+| 2 |  | Recommended PivotTables | button | large | N, S P | `RecommendedPivotTables` | yes | `table_lightning` 32/16 |
 | 3 |  | Table | button | large | N, T | `tables::InsertTable` | yes | `table` 32/16 |
 | 4 |  | Forms | dropdown | large | N, F R | out of scope (Microsoft Forms) | left out | n/a |
 | 5 | Illustrations | Pictures | dropdown | large | N, P | menu: This Device (`drawings::InsertPicture`); Stock Images, Online Pictures out of scope | yes | `image` 32/16 |
@@ -1805,7 +1803,7 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | 21 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
 | 22 |  | Relationships | button | large | J T, A | missing | disabled | draw our own |
 | 23 | Tools | PivotChart | button | large | J T, C 2 | `pivot_charts::InsertPivotChart` | yes | `data_histogram` 32/16 |
-| 24 |  | Recommended PivotTables | button | large | J T, S P | missing | disabled | `table_lightning` 32/16 |
+| 24 |  | Recommended PivotTables | button | large | J T, S P | `RecommendedPivotTables` | yes | `table_lightning` 32/16 |
 | 25 | Show | Field List | toggle (on) | large | J T, L | `pivots::PivotFields`; toggled while the field list is open | yes | `panel_right` 32/16, filled |
 | 26 |  | +/- Buttons | toggle (on) | large | J T, B | `pivot_manage::TogglePivotButtons` | yes | compose: add_square + subtract_square |
 | 27 |  | Field Headers | toggle (on) | large | J T, H | `pivot_manage::TogglePivotHeaders` | yes | draw our own |
