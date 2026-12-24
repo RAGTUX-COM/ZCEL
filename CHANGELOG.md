@@ -82,6 +82,14 @@ ordinary code changes meet the optimised build before a tag.
   hyperlink base, company and manager, saved as Excel saves them. A save
   records its date and who made it, and brings the file's list of sheets
   and names up to date.
+- Mark as Final in File > Info. A final workbook opens to be read, says so
+  in a bar above the sheet, and can be changed after Edit Anyway. Files
+  Excel marked as final now open this way too.
+- Inspect Document in File > Info finds what a reader would not see
+  (comments, names of people, hidden rows, columns and sheets, custom XML
+  data and more) and removes what can be removed.
+- Check Compatibility in File > Info lists what Excel 97 to 2019 would
+  lose of the workbook, and goes to the first cell of each.
 - Review > Workbook Statistics counts the cells, tables, formulas,
   charts and other things on the sheet and in the workbook, as Excel
   counts them.

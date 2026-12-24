@@ -2121,6 +2121,16 @@ mod tests {
                 ))],
             ),
             (
+                "Document Inspector",
+                vec![Act(Box::new(crate::workbook::inspect::InspectDocument))],
+            ),
+            (
+                "Compatibility Checker",
+                vec![Act(Box::new(
+                    crate::workbook::compatibility::CheckCompatibility,
+                ))],
+            ),
+            (
                 "Column Width",
                 vec![Act(Box::new(sizes::ColumnWidthDialog))],
             ),

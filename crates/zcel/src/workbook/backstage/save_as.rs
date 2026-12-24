@@ -504,7 +504,6 @@ impl Workbook {
             );
         let name = self.save_name_field(window, cx);
         let kind = {
-            let offered = offered.clone();
             widgets::combo(
                 "Save as type",
                 &labels,

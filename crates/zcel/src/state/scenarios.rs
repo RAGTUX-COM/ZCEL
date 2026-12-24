@@ -262,6 +262,25 @@ impl GridState {
     }
 }
 
+impl GridState {
+    /// Takes the names and comments out of the sheet's scenarios.
+    pub(super) fn unsign_scenarios(&mut self) -> Result<(), String> {
+        let mut scenarios = self.scenarios();
+        if scenarios
+            .list
+            .iter()
+            .all(|s| s.user.is_empty() && s.comment.is_empty())
+        {
+            return Ok(());
+        }
+        for scenario in &mut scenarios.list {
+            scenario.user.clear();
+            scenario.comment.clear();
+        }
+        self.scenario_batch(all_of(scenarios))
+    }
+}
+
 fn all_of(scenarios: Scenarios) -> Vec<SheetEdit> {
     vec![SheetEdit::Scenarios(Some(Box::new(scenarios)))]
 }

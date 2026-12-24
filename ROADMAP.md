@@ -6933,8 +6933,16 @@ under "Not planned" with its reason.
   edited for every object. After F2's panes.
 - **M** Check Performance: the cells formatted past the used range found
   and cleared, as Excel's pane does.
-- **M** Mark as Final, Inspect Document and Check Compatibility, in the
-  backstage. After F2.
+- **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
+  backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
+  and taken off in `zcel/src/state/final_mark.rs`, with a bar above the
+  sheet (`workbook/final_mark.rs`). `zcel_core/src/book/inspect.rs` finds
+  what a reader does not see and `state/inspect.rs` removes what Excel
+  removes; `zcel_core/src/book/compatibility.rs` lists what earlier
+  versions lose, with the versions and counts Excel's checker gave of a
+  workbook with one of each feature. Held by the tests of those modules
+  and `what_the_inspector_removes_is_not_saved`. What differs is in
+  `docs/limitations.md`.
 - **L** The Analysis ToolPak: Descriptive Statistics, Histogram,
   Regression, the ANOVAs, the t, F and z tests, Correlation, Covariance,
   Exponential Smoothing, Moving Average, Rank and Percentile, Sampling,

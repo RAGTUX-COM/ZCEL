@@ -9,6 +9,7 @@ mod chart_design;
 mod chart_sheets;
 pub use chart_design::ChartPlace;
 mod fill;
+mod final_mark;
 mod format_painter;
 mod functions;
 mod justify;
@@ -74,6 +75,7 @@ pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
 mod hidden;
+mod inspect;
 mod links;
 pub use edit_ranges::{EditRange, NewPassword, PROTECTED as EDIT_RANGES_PROTECTED, RangeAccess};
 mod sizes;
@@ -1193,7 +1195,8 @@ impl GridState {
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
         let refusal = self
-            .protection_refusal(&change)
+            .final_refusal(&change)
+            .or_else(|| self.protection_refusal(&change))
             .or_else(|| self.chart_sheet_refusal(&change));
         if let Some(reason) = refusal {
             // A locked cell an editable range's password would open: the
@@ -3149,6 +3152,12 @@ impl GridState {
             return;
         }
         self.entered.clear();
+        // What was done before the mark waits for the mark to come off.
+        let refusal = self.undo.last().and_then(|c| self.final_refusal(c));
+        if let Some(reason) = refusal {
+            self.refuse(reason);
+            return;
+        }
         if let Some(change) = self.undo.pop() {
             let change = self.revert(change);
             self.settle_arrows(&change);

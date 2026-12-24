@@ -23,6 +23,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not read, and there are no online templates. A workbook made from a
   macro-enabled template and brought back by recovery has lost the
   macros, since recovery copies are `.xlsx`.
+- **Mark as Final.** A workbook marked as final can be recalculated (F9)
+  and saved, where Excel disables both. The bar that says so is under the
+  formula bar and not under the ribbon.
+- **Inspect Document.** Excel Surveys are not looked for. People stay on
+  threaded comments after personal information is removed; removing the
+  comments takes them out. More than 2,000 separate groups of hidden rows
+  or columns are not removed at once. Excel offers to save the workbook
+  before it inspects; zcel does not, and most of its removals can be
+  undone.
+- **Check Compatibility.** The checker lists what a sheet uses of the
+  features Excel's checker was seen to list, in zcel's own words. It does
+  not run on saving, since zcel does not save the older format, and it
+  does not see cell formats, newer PivotTable settings or fonts that the
+  older format lacks.
 - **Document properties.** Info edits Excel's properties, not custom
   ones (Advanced Properties), which are kept. Unlike in Excel, an edit is
   an undo step, and authors are one text, split by semicolons, rather
@@ -670,9 +684,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   own, Documents, Desktop and those of the recent files) rather than
   the files of the folder, and anywhere else is reached through
   Browse. Info shows the protection of the sheet and the workbook and
-  the properties, not Excel's Check for Issues or Version History. The
-  arrows move over the navigation and
-  Enter shows a page, where Excel shows it as the ring arrives. The
+  the properties, and Check for Issues as two buttons, not Excel's
+  Version History. The arrows move over the navigation and Enter shows a page, where Excel shows it as the ring arrives. The
   view starts under the title bar, which keeps its search box. In a
   small window the Save As form does not scroll
   sideways and the navigation does not scroll, so part of them can be

@@ -53,6 +53,7 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
+pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{

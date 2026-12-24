@@ -44,6 +44,7 @@ mod cell_style_presets;
 mod cell_styles;
 mod cells;
 mod chart_sheets;
+mod compatibility;
 mod conditional;
 mod consolidate;
 mod contents;
@@ -65,6 +66,7 @@ mod filter;
 mod goal_seek;
 mod hidden;
 mod insert_cells;
+mod inspect;
 mod kept;
 mod links;
 mod load;
@@ -111,6 +113,7 @@ pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
 pub use chart_sheets::CHART_SHEET_SIZE;
+pub use compatibility::{CompatFeature, CompatIssue, ExcelVersion};
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
@@ -132,6 +135,7 @@ pub use filter::{
 };
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
+pub use inspect::{InspectItem, NO_ONE, PackageParts};
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
