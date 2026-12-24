@@ -257,8 +257,10 @@ impl Workbook {
             f32::from(position.x) - dx - self.grid_left() - header_w,
             f32::from(position.y) - dy - self.grid_top() - header_h,
         );
-        let to = self.state.break_target(grip, cell, pointer);
-        if self.drag != (Drag::PageBreak { grip, to }) {
+        // At the edge of the cells the sheet scrolls on under the line.
+        let origin = self.state.origin();
+        let to = self.state.drag_break(grip, cell, pointer);
+        if self.drag != (Drag::PageBreak { grip, to }) || self.state.origin() != origin {
             self.drag = Drag::PageBreak { grip, to };
             cx.notify();
         }

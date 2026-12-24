@@ -6453,9 +6453,11 @@ right to left, zeros and headings) shows as the file has it.
   dragging in a sheet fitted to pages do was not watched in Excel (zcel
   sets the print area, and turns a fit into the percentage it came to
   before moving the break); the view a custom view keeps
-  (`customSheetView view`); the sheet does not scroll while a line is
-  dragged to its edge; with frozen panes a page's number stands where
-  the page would without them.
+  (`customSheetView view`); a line dragged to the edge of the cells
+  scrolls the sheet a line at each move of the pointer, as dragging a
+  selection does here, and not on while the pointer rests there; with
+  frozen panes a page's number stands in the middle of what is not
+  scrolled under them, which was not compared with Excel.
 - **L** Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done

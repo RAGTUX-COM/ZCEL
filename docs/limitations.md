@@ -715,9 +715,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   has in Page Layout view is shown in the normal view and saved in
   Page Layout view again. In Page Break Preview the automatic breaks
   are where zcel's pagination puts them, which can be a column or a
-  row from where Excel puts them for a given printer; the sheet does
-  not scroll while a break is dragged to the edge of the window; with
-  frozen panes a page's number is placed as if nothing were frozen; and
+  row from where Excel puts them for a given printer; a break dragged
+  to the edge of the window scrolls the sheet only as the pointer
+  moves, not while it rests there; and
   a custom view does not keep which view a sheet was in. A book has one record of each sheet's zoom,
   headings, gridlines and zeros: of two windows on it, the headings,
   gridlines and zeros follow each other, where Excel keeps them apart,

@@ -9,7 +9,7 @@
 //! dashed line; the page's number stands in the middle of its cells.
 
 use zcel_core::print::{BreakPreview, Edge, break_preview, move_area_edge, move_break};
-use zcel_core::{Axis, CellRef};
+use zcel_core::{Axis, CellRef, MAX_COLS, MAX_ROWS};
 
 use super::GridState;
 
@@ -169,9 +169,36 @@ impl GridState {
         out
     }
 
+    /// Where lines `lo..=hi` of `axis`, a page's, lie in the cell area:
+    /// all of them, on screen or not, when no line of the axis is
+    /// frozen; with frozen lines, what of them is not scrolled under
+    /// those, the frozen ones first. `None` when all are scrolled under.
+    fn page_extent(&self, axis: Axis, lo: u32, hi: u32) -> Option<(f32, f32)> {
+        let (frozen, origin, frozen_px, _) = self.axis_view(axis);
+        if frozen == 0 {
+            let from = self.axis_span(axis, origin, lo);
+            return Some((from, from + self.axis_span(axis, lo, hi + 1)));
+        }
+        let first = origin.max(frozen);
+        let kept = (lo < frozen).then(|| {
+            let to = self.axis_span(axis, 0, (hi + 1).min(frozen));
+            (self.axis_span(axis, 0, lo), to)
+        });
+        let scrolling = (hi >= first).then(|| {
+            let from = frozen_px + self.axis_span(axis, first, lo.max(first));
+            (from, frozen_px + self.axis_span(axis, first, hi + 1))
+        });
+        match (kept, scrolling) {
+            (Some((from, _)), Some((_, to))) => Some((from, to)),
+            (part, None) | (None, part) => part,
+        }
+    }
+
     /// The numbers of the pages of `preview` that have cells among the
     /// rows `rows` and columns `cols` on screen, each with the middle of
-    /// its cells.
+    /// its cells: of those not scrolled under frozen rows and columns,
+    /// when there are such. The number keeps the size the whole page
+    /// gives it.
     pub fn page_labels(
         &self,
         preview: &BreakPreview,
@@ -189,18 +216,19 @@ impl GridState {
                 let r = p.range;
                 within(rows, r.start.row, r.end.row) && within(cols, r.start.col, r.end.col)
             })
-            .map(|p| {
+            .filter_map(|p| {
                 let r = p.range;
                 let size = (
                     self.col_span(r.start.col, r.end.col + 1),
                     self.row_span(r.start.row, r.end.row + 1),
                 );
-                let (left, top) = (self.col_offset(r.start.col), self.row_offset(r.start.row));
-                PageLabel {
+                let across = self.page_extent(Axis::Cols, r.start.col, r.end.col)?;
+                let down = self.page_extent(Axis::Rows, r.start.row, r.end.row)?;
+                Some(PageLabel {
                     number: p.number,
-                    center: (left + size.0 / 2., top + size.1 / 2.),
+                    center: ((across.0 + across.1) / 2., (down.0 + down.1) / 2.),
                     size,
-                }
+                })
             })
             .collect()
     }
@@ -224,6 +252,27 @@ impl GridState {
         } else {
             line
         }
+    }
+
+    /// Follows the pointer with the line a drag of `grip` has hold of:
+    /// the line it would be let go before, as `break_target` has it,
+    /// with the sheet scrolled so that the lines on both sides of that
+    /// edge are in view. A line dragged to the edge of the window so
+    /// scrolls the sheet on, a line at each move of the pointer.
+    pub fn drag_break(&mut self, grip: BreakGrip, cell: CellRef, pointer: (f32, f32)) -> u32 {
+        let to = self.break_target(grip, cell, pointer);
+        let axis = grip.axis();
+        let last = match axis {
+            Axis::Rows => MAX_ROWS - 1,
+            Axis::Cols => MAX_COLS - 1,
+        };
+        for line in [to.saturating_sub(1), to.min(last)] {
+            match axis {
+                Axis::Rows => self.reveal(Some(line), None),
+                Axis::Cols => self.reveal(None, Some(line)),
+            }
+        }
+        to
     }
 
     /// Where the line a drag of a grip along `axis` would leave before
@@ -353,6 +402,87 @@ mod tests {
         // columns in view.
         assert!(labels.iter().all(|l| l.center.1 == 14.5 * h));
         assert!(labels.len() < preview.pages.len());
+    }
+
+    #[test]
+    fn with_frozen_rows_a_page_number_stands_in_what_shows_of_its_page() {
+        let mut s = state();
+        let h = s.default_row_height();
+        let label = |s: &GridState, number: usize| {
+            let preview = s.break_preview();
+            // The frozen rows, then those that scroll, as the window
+            // draws them.
+            let mut rows: Vec<u32> = (0..s.frozen().rows).collect();
+            rows.extend(s.rows_on_screen(400.));
+            let cols = s.cols_on_screen(640.);
+            let labels = s.page_labels(&preview, &rows, &cols);
+            labels.into_iter().find(|l| l.number == number)
+        };
+        // Scrolled with nothing frozen, the number goes with the middle
+        // of its page, off the top of the view.
+        s.scroll_to(Axis::Rows, 20);
+        assert_eq!(label(&s, 1).unwrap().center.1, (14.5 - 20.) * h);
+        // With two rows frozen the first page is those two and rows 21
+        // to 29 under them: the number is in the middle of the eleven,
+        // as large as the whole page makes it.
+        s.scroll_to(Axis::Rows, 0);
+        s.book.set_frozen(s.sheet(), Frozen::new(2, 0));
+        assert_eq!(label(&s, 1).unwrap().center.1, 14.5 * h);
+        s.scroll_to(Axis::Rows, 20);
+        let first = label(&s, 1).unwrap();
+        assert_eq!(first.center.1, 5.5 * h);
+        assert_eq!(first.size.1, 29. * h);
+        // The second page starts under the frozen rows, and what of it is
+        // scrolled under them does not count.
+        let second = s.break_preview().pages[1].range;
+        assert_eq!(second.start.row, 29);
+        s.scroll_to(Axis::Rows, 40);
+        let shown = (second.end.row + 1 - 40) as f32;
+        assert_eq!(label(&s, 2).unwrap().center.1, (2. + shown / 2.) * h);
+        // The first page now shows only its frozen rows.
+        assert_eq!(label(&s, 1).unwrap().center.1, h);
+    }
+
+    #[test]
+    fn a_line_dragged_to_the_edge_of_the_view_scrolls_the_sheet() {
+        let mut s = state();
+        let (w, h) = (s.default_col_width(), s.default_row_height());
+        let manual = BreakGrip::Break {
+            axis: Axis::Rows,
+            area: 0,
+            at: 29,
+        };
+        // In the middle of the view nothing scrolls.
+        let cell = CellRef::new(5, 1);
+        assert_eq!(s.drag_break(manual, cell, (10., 5. * h + 2.)), 5);
+        assert_eq!(s.origin(), CellRef::new(0, 0));
+        // Over the last row that shows, in its lower half: the row after
+        // it comes into view, and only the rows scroll.
+        let rows = s.rows_on_screen(400.);
+        let last = *rows.last().unwrap();
+        let cell = CellRef::new(last, 1);
+        let pointer = (w + 2., s.row_bottom(last).min(400.) - 1.);
+        assert_eq!(s.drag_break(manual, cell, pointer), last + 1);
+        let origin = s.origin();
+        assert!(origin.row > 0 && origin.col == 0, "{origin:?}");
+        assert!(s.row_bottom(last + 1) <= 400.);
+        // Back at the top, in the upper half of the first row shown: the
+        // row before it comes back, one for each move of the pointer.
+        let cell = CellRef::new(origin.row, 1);
+        assert_eq!(s.drag_break(manual, cell, (w + 2., 1.)), origin.row);
+        assert_eq!(s.origin().row, origin.row - 1);
+        // A line down the sheet scrolls the columns the same way.
+        let right = BreakGrip::Edge {
+            area: 0,
+            edge: Edge::Right,
+        };
+        let cols = s.cols_on_screen(640.);
+        let last = *cols.last().unwrap();
+        let cell = CellRef::new(origin.row, last);
+        let rows = s.origin().row;
+        s.drag_break(right, cell, (s.col_right(last).min(640.) - 1., 2.));
+        assert!(s.origin().col > 0);
+        assert_eq!(s.origin().row, rows);
     }
 
     #[test]
