@@ -118,6 +118,19 @@ ordinary code changes meet the optimised build before a tag.
   FORECAST.ETS.STAT: exponential smoothing with a trend and a season, with
   Excel's numbers. Where zcel is not sure of the season Excel would find
   by itself they give `#N/A`; giving the season's length gets the forecast.
+  It is sure for more than half of the series like real ones tried.
+  In a file Excel saved such a cell keeps the forecast Excel worked out,
+  shown and saved again, and `A1#` reads the cells of a spilled one. The
+  four functions have their names in the other formula languages.
+- Data > Forecast Sheet makes a new sheet with a table of a series and its
+  forecast, the bounds of a confidence interval and a line or column
+  chart, by Excel's formulas. Its dialog asks for the end and start, the
+  confidence level, the seasonality, the ranges, how missing and repeated
+  dates count, and whether to add the statistics.
+- Flash Fill (Ctrl+E, Data > Flash Fill and Home > Fill) fills a column
+  from an example or two typed in it: parts of the cells beside it,
+  joined, reordered or in another case. Where the examples could mean
+  more than one thing it fills nothing and says so.
 - Clicking a PivotTable's value while typing a formula writes
   GETPIVOTDATA, as Excel writes it, which finds the value wherever a
   refresh puts it, rather than a reference; so do the arrow keys. Generate
@@ -372,6 +385,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Typing over a number that came with a format (`12%`, `$5`, a date)
+  keeps the format, as in Excel, also after the cell was cleared, unless
+  the new entry brings one of another kind. It used to go back to General.
+- Undoing the deletion of a sheet, or redoing one that was added, brings
+  its tables back too; only their cells came back before.
+- Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
+  and the database functions, refuse an array or a number typed there, as
+  Excel does. Files that have such a formula still open.
 - A screen reader can open a gallery of the ribbon in full: the button
   that does it refused UI Automation's Expand.
 - A PivotTable's style is drawn as Excel draws it on the grand total row,

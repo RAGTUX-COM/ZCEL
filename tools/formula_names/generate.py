@@ -111,6 +111,31 @@ OVERRIDES = {
     },
 }
 
+# FORECAST.ETS and its companions, which have one article for all of
+# them (https://support.microsoft.com/<lang>/office/
+# forecasting-functions-reference-897a2fe9-6595-4680-a0b0-93e0308d5f6e),
+# so microsoft.py finds none: the names its headings gave on 2026-12-23,
+# for the function itself and after it for CONFINT, SEASONALITY and STAT.
+# LibreOffice's functions of these names are others. Czech has the
+# English names.
+FORECAST_ETS = {
+    "de": "PROGNOSE.ETS KONFINT SAISONALITÄT STAT",
+    "fr": "PREVISION.ETS CONFINT CARACTERESAISONNIER STAT",
+    "es": "PRONOSTICO.ETS CONFINT ESTACIONALIDAD ESTADISTICA",
+    "it": "PREVISIONE.ETS INTCONF STAGIONALITÀ STAT",
+    "nl": "VOORSPELLEN.ETS CONFINT SEASONALITY STAT",
+    "pt": "PREVISÃO.ETS CONFINT SAZONALIDADE ESTATÍSTICA",
+    "pt-BR": "PREVISÃO.ETS CONFINT SAZONALIDADE STAT",
+    "sv": "PROGNOS.ETS KONFINT SÄSONGSBEROENDE STAT",
+    "da": "PROGNOSE.ETS CONFINT SÆSONUDSVING STAT",
+    "nb": "PROGNOSE.ETS CONFINT SESONGAVHENGIGHET STAT",
+    "fi": "ENNUSTE.ETS CONFINT KAUSIVAIHTELU STAT",
+    "pl": "REGLINX.ETS CONFINT SEZONOWOŚĆ STATYSTYKA",
+    "ru": "ПРЕДСКАЗ.ETS ДОВИНТЕРВАЛ СЕЗОННОСТЬ СТАТ",
+    "hu": "ELŐREJELZÉS.ESIM KONFINT SZEZONALITÁS STAT",
+    "tr": "TAHMİN.ETS GVNARAL MEVSİMSELLİK İSTAT",
+}
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CATALOG = os.path.join(HERE, "..", "..", "crates", "zcel_core", "src", "formula", "catalog.rs")
 
@@ -330,6 +355,11 @@ def main():
                     why = "Microsoft's heading keeps the English name"
                 rows.append((lang, name, libre.get(name, ""), local, local, why))
             po[name] = local
+        if lang in FORECAST_ETS:
+            base, *parts = FORECAST_ETS[lang].split()
+            po["FORECAST.ETS"] = base
+            for end, part in zip(["CONFINT", "SEASONALITY", "STAT"], parts):
+                po[f"FORECAST.ETS.{end}"] = f"{base}.{part}"
         for name, local in OVERRIDES.get(lang, {}).items():
             if po.get(name) != local:
                 rows.append((lang, name, libre.get(name, ""), microsoft.get(name, ""), local, "Excel's name, by hand"))

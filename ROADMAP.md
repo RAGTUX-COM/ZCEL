@@ -5397,7 +5397,10 @@ need has its API in `zcel_core`, tested without a window.
   `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
   formulas). Left, and `#N/A` until then because a forecast that differs
   from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
-  answers and the test that zcel never gives another:
+  answers and the test that zcel never gives another. A file's value for
+  a formula that meets either is kept, shown and saved
+  (`Book::keep_declined`, `book/kept.rs`; `zcel_io/tests/forecast_ets.rs`
+  over a book Excel made):
   - **The season Excel finds**, where it is not clear. It works like
     the published AUTOPERIOD: the residual of the least-squares line,
     its ends faded over a tenth of the length by a cosine, gives a
@@ -5405,11 +5408,26 @@ need has its API in `zcel_core`, tested without a window.
     p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
     from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
     fitted there rise and fall against the trend of the lags around and
-    the peak is above 0.45. When none is kept, the strongest frequency
-    counts if it is more than 2-3/n times the second. Not known: which of
-    several hints is kept, which lags the trend is taken over, and a
-    second way back for periods of six or more. A rule with these guesses
-    agreed on nine series in ten.
+    the peak is above 0.45. Worked out later on 2026-12-23, only from
+    what Excel answers: the lags around are the three before the window
+    and the last of it with the two next to it, from lag 2 on; the lines
+    may rise and fall over twice the window instead; hints are taken
+    strongest first and only some five different periods are looked at; a
+    hint of two or three is never kept this way. When none is kept, the
+    strongest frequency counts if it is more than 2-3/n times the second,
+    or if its period is six or more and it is above the mean of all by
+    more than 2.5 standard deviations. Of 12,000 new series (sales by
+    month and quarter, counts by day, working day and hour, noise, random
+    walks and mixtures) this answers 58%, where the first rule answered
+    20%; five answers (0.07%) were not Excel's, four of them in mixtures
+    and very short series, and the margins were drawn in again after.
+    `ets-seasons.txt` holds a sample. Not known: why a hint of two or
+    three before one of four or more at times leaves no season; which of
+    a season and its multiple is kept when both are hills; what is done
+    with hints of four and five whose first window is too narrow for two
+    lines. Quarterly data suffer most: a third answered. Tried and not
+    better: the highest likeness among the hills, the longest or the
+    shortest season, the strongest hint alone, three times the window.
   - **Timelines without a constant step.** Excel takes the commonest
     step, or the shortest when none is that of more than half, and puts
     dates on it; how was not worked out.
@@ -6025,7 +6043,7 @@ Names groups runs; none is shown disabled.
   the grid's context menu still lists the refused commands as
   available (they answer with the notice); the notice's words are
   zcel's, Excel shows none; a few of Excel's names did not answer
-  (the Notes menu, Allow Edit Ranges, Flash Fill, Gridlines and
+  (the Notes menu, Allow Edit Ranges, Gridlines and
   Headings Print) and those controls are left on; chart types other
   than column, line and pie are off by likeness, not read; merged
   cells, the Series dialog, the fill handle, Paste Special's
@@ -6335,13 +6353,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   edits inside one are refused in `state/data_tables.rs`. Excel opens
   tables of one row, one column and both as its own, with the same
   values, also after a full calculation.
-- **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
+- **L** ~~Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
   filling the column and offering to undo. The engine lives in
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
-  same, and where zcel cannot it fills nothing rather than guessing.
+  same, and where zcel cannot it fills nothing rather than guessing.~~
+  Done 2026-12-23 but for filling as a column is typed: the engine is
+  `zcel_core/src/flash_fill.rs`, the command `state/flash_fill.rs`. Of 327
+  columns filled by `Range.FlashFill` (`flash_fill/excel.txt`, made by
+  `tools/oracle/windows/flash-fill.ps1`) 294 come out the same and 24 are
+  left alone. Nine are filled as the example meant where Excel's own fill
+  goes wrong; the tests name them. 69 of the columns were written after
+  the engine's costs were settled: 65 the same, two left, two of the nine.
 - **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
@@ -6373,11 +6398,17 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   read from Excel. The rows and column put in for links take the look of
   those before them, and an error is a label of its own each time it is
   met. Left: sources in other workbooks (Browse is disabled).
-- **M** Forecast Sheet: the dialog (end, confidence interval,
+- **M** ~~Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
   chart with bounds. Needs FORECAST.ETS. Done when the sheet zcel makes
-  for a series has Excel's formulas.
+  for a series has Excel's formulas.~~ Done 2026-12-23:
+  `Book::add_forecast_sheet` makes the sheet, and its cells, formats and
+  tables are those of 20 sheets `Workbook.CreateForecastSheet` made
+  (`book/forecast_sheet/excel.txt`); the values are Excel's where the
+  season is known, and Excel opens a sheet zcel made and works out the
+  same values. Left: error bars on the column chart, which the chart
+  writer cannot add yet, and the dialog's preview.
 
 ### 0.4-E. Views and windows
 
