@@ -70,7 +70,10 @@ pub(crate) fn survey(
     for name in part_names("xl/drawings/") {
         shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
     }
-    report.unsupported(Unsupported::Shapes, shapes);
+    // Beside each chart of a newer kind is a shape for programs that do
+    // not know it.
+    let stand_ins = count(&["ms-office.chartex+xml"]);
+    report.unsupported(Unsupported::Shapes, shapes.saturating_sub(stand_ins));
 
     // Print settings are the book's; pictures in headers are not.
     let mut printing: Vec<String> = Vec::new();

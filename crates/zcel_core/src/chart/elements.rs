@@ -237,7 +237,7 @@ impl ChartElement {
 }
 
 /// What Excel names a title that says nothing yet.
-const CHART_TITLE: &str = "Chart Title";
+pub(super) const CHART_TITLE: &str = "Chart Title";
 pub(super) const AXIS_TITLE: &str = "Axis Title";
 
 /// The style Excel makes lines with markers in, whose new up/down bars
@@ -247,6 +247,21 @@ const MARKED_LINES: (u32, f32) = (332, 2.19);
 impl Chart {
     /// Whether the chart's kind can have the element.
     pub fn takes_element(&self, element: ChartElement) -> bool {
+        if let Some(kind) = super::extended::of(self) {
+            return match element {
+                ChartElement::Title(_)
+                | ChartElement::Legend(_)
+                | ChartElement::DataLabels(None | Some(LabelChoice::Shown)) => true,
+                ChartElement::Axis(AxisPart::Value)
+                | ChartElement::AxisTitle(AxisPart::Value)
+                | ChartElement::Gridlines(AxisPart::Value)
+                | ChartElement::MinorGridlines(AxisPart::Value)
+                | ChartElement::Gridlines(AxisPart::Category) => kind.has_value_axis(),
+                ChartElement::Axis(AxisPart::Category)
+                | ChartElement::AxisTitle(AxisPart::Category) => kind.has_category_axis(),
+                _ => false,
+            };
+        }
         // A radar's and a surface's axes are not edited here.
         let square = self.has_axes()
             && !self
@@ -403,7 +418,8 @@ impl Chart {
                 self.auto_title_deleted = false;
                 self.title_overlay = place == TitlePlace::Overlay;
                 // The only series' name is the title by itself.
-                if self.title.is_none() && self.all_series().count() != 1 {
+                let extended = super::extended::of(self).is_some();
+                if self.title.is_none() && (extended || self.all_series().count() != 1) {
                     self.title = Some(Source::text(CHART_TITLE));
                 }
             }
@@ -414,6 +430,9 @@ impl Chart {
                     if matches!(plot.kind, PlotKind::Surface { .. } | PlotKind::Other(_)) {
                         continue;
                     }
+                    // A treemap's rectangles are named.
+                    let named =
+                        matches!(&plot.kind, PlotKind::Extended(kind) if kind.is_hierarchy());
                     for s in &mut plot.series {
                         let labels = choice.map(|choice| DataLabels {
                             position: match choice {
@@ -426,7 +445,8 @@ impl Chart {
                             },
                             // What they say stays when they move.
                             ..s.labels().cloned().unwrap_or(DataLabels {
-                                value: true,
+                                value: !named,
+                                category: named,
                                 ..DataLabels::default()
                             })
                         });

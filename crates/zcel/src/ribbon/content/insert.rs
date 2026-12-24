@@ -185,17 +185,27 @@ pub const INSERT: Tab = Tab {
                     "Insert Hierarchy Chart",
                     "HI",
                     fluent("data_treemap"),
-                    no_menu,
+                    |_| {
+                        chart_menu(
+                            &[ChartType::Treemap, ChartType::Sunburst],
+                            "More Hierarchy Charts...",
+                        )
+                    },
                 )
-                .missing(),
+                .says("Chart parts of a whole within parts, as rectangles or rings."),
                 dropdown(
                     "insert.charts.statistic",
                     "Insert Statistic Chart",
                     "SA",
                     fluent("data_histogram"),
-                    no_menu,
+                    |_| {
+                        chart_menu(
+                            &[ChartType::Histogram, ChartType::BoxWhisker],
+                            "More Statistical Charts...",
+                        )
+                    },
                 )
-                .missing(),
+                .says("Chart how the numbers of the selection are spread."),
                 dropdown(
                     "insert.charts.scatter",
                     "Insert Scatter (X, Y) or Bubble Chart",
@@ -219,11 +229,9 @@ pub const INSERT: Tab = Tab {
                     "I1",
                     fluent("data_waterfall"),
                     |_| {
-                        let mut items = vec![
-                            ra::missing_item("Waterfall"),
-                            ra::missing_item("Funnel"),
-                            MenuItem::separator(),
-                        ];
+                        let mut items: Vec<MenuItem> =
+                            ra::form_items([ChartForm::Waterfall, ChartForm::Funnel]);
+                        items.push(MenuItem::separator());
                         items.extend(ra::form_items(ChartForm::of_type(ChartType::Stock)));
                         items.push(MenuItem::separator());
                         items.push(ra::missing_item("3-D Surface"));
@@ -238,7 +246,7 @@ pub const INSERT: Tab = Tab {
                         items
                     },
                 )
-                .says("Chart prices, heights over a grid, or values around a middle."),
+                .says("Chart gains and losses, stages, prices, heights over a grid, or values around a middle."),
                 dropdown(
                     "insert.charts.combo",
                     "Insert Combo Chart",
