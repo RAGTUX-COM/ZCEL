@@ -336,6 +336,7 @@ mod compatibility;
 mod conditional;
 mod consolidate;
 mod controls;
+mod copy_drawings;
 mod create_names;
 mod custom_lists;
 mod custom_views;
@@ -1486,6 +1487,17 @@ impl Workbook {
             }
             Drag::PageBreak { grip, to } => self.drop_break(grip, to, cx),
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
+            // Ctrl held at the end of a move leaves the drawing where it
+            // was and drops a copy, as in Excel.
+            Drag::Drawing {
+                id,
+                handle: None,
+                from,
+                now,
+                ..
+            } if now != from && control && self.state.copies_drawing() => {
+                self.drop_drawing_copy(id, now, cx);
+            }
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
             Drag::Note {
                 cell, from, now, ..

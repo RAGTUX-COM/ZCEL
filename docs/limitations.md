@@ -1218,8 +1218,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   dashed outline.
 - **Pictures.** No cropping, rotation, effects or alternative-text editing.
   EMF and WMF pictures show as a dashed outline. Linked (not
-  embedded) pictures are reported but not shown. Charts and shapes cannot
-  be copied, and a pasted picture comes in at its natural size.
+  embedded) pictures are reported but not shown. A picture pasted from
+  another application comes in at its natural size.
+- **Copying drawings.** Charts, shapes and pictures are copied within and
+  between workbooks open in the same zcel; form controls, slicers and
+  timelines are not copied. Another application is given an image, not a
+  drawing it can edit, and what Excel puts on the clipboard comes into
+  zcel as an image too. A chart pasted in another workbook holds the
+  values it showed, where Excel links it to the first workbook, and is
+  written afresh (dropping formatting zcel does not model); a shape linked
+  to a cell keeps the cell's text there and is linked to nothing. Paste
+  Special offers nothing for a drawing.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,
   Group and Ungroup, Edit Data for a group and for one sparkline, and
   both Clears. zcel selects one range at a time, so sparklines Excel

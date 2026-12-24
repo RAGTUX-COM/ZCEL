@@ -90,7 +90,7 @@ const MAX_INSERTED: f32 = 640.;
 
 /// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
 /// inches.
-pub(super) const CHART_SIZE: (f32, f32) = (480., 288.);
+pub const CHART_SIZE: (f32, f32) = (480., 288.);
 /// What Insert Chart says of several areas it cannot chart: ones that
 /// do not close up into a block, or whose series would read cells that
 /// are apart (`docs/limitations.md`).
@@ -117,6 +117,26 @@ impl GridState {
             return;
         }
         self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+    }
+
+    /// Selects the drawing in front of the selected one (or behind it), as
+    /// Tab does, going round at the ends. Says whether one was selected.
+    pub(super) fn next_drawing(&mut self, forward: bool) -> bool {
+        if self.on_chart_sheet() {
+            return false;
+        }
+        let Some(now) = self.selected_drawing().map(|d| d.id) else {
+            return false;
+        };
+        let ids: Vec<DrawingId> = self
+            .drawings()
+            .filter(|d| d.id == now || !d.is_hidden())
+            .map(|d| d.id)
+            .collect();
+        let at = ids.iter().position(|id| *id == now).unwrap_or(0);
+        let step = if forward { 1 } else { ids.len() - 1 };
+        self.drawing = Some(ids[(at + step) % ids.len()]);
+        true
     }
 
     fn emu_to_pixels(&self, emu: i64) -> f32 {
@@ -528,7 +548,7 @@ impl GridState {
 
     /// Makes a change to drawings (from `before`) an undoable step. Does
     /// nothing if they did not change.
-    fn record_drawings(&mut self, before: DrawingStep) {
+    pub(super) fn record_drawings(&mut self, before: DrawingStep) {
         if self.book.drawing_snapshot() == before.0 {
             return;
         }

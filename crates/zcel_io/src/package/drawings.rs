@@ -27,6 +27,8 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
+pub(crate) mod copies;
+
 const DRAWING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
 const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
@@ -434,15 +436,17 @@ pub(crate) fn apply(
             _ => None,
         };
         let copies = |drawing: &Drawing| {
-            copy_of.as_ref().is_some_and(|from| {
-                drawing.source.as_ref().is_some_and(|(xml, _)| {
-                    relationship_ids(xml)
-                        .iter()
-                        .all(|id| from.rels.by_id(id).is_some())
+            drawing.carried.is_none()
+                && copy_of.as_ref().is_some_and(|from| {
+                    drawing.source.as_ref().is_some_and(|(xml, _)| {
+                        relationship_ids(xml)
+                            .iter()
+                            .all(|id| from.rels.by_id(id).is_some())
+                    })
                 })
-            })
         };
-        if original.is_none() && !book.drawings(sheet).any(|d| is_whole(d) || copies(d)) {
+        let written = |d: &Drawing| is_whole(d) || copies(d) || d.carried.is_some();
+        if original.is_none() && !book.drawings(sheet).any(written) {
             continue;
         }
         let part = existing.clone().unwrap_or_else(|| {
@@ -577,6 +581,7 @@ pub(crate) fn apply(
         let keeps = |drawing: &Drawing| {
             drawing.source.as_ref().is_some_and(|(xml, _)| {
                 merged
+                    && drawing.carried.is_none()
                     && of_its_sort(drawing, xml)
                     && (original.is_some() || copies(drawing))
                     && relationship_ids(xml).iter().all(|id| bound.contains(id))
@@ -611,6 +616,41 @@ pub(crate) fn apply(
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
                     xml: new,
+                });
+                continue;
+            }
+            // A copy goes in with what it carries.
+            if let (Some((xml, was)), Some(carried)) = (&drawing.source, &drawing.carried)
+                && copies::of_its_sort(drawing, carried)
+            {
+                let mut new = match *was == drawing.anchor {
+                    true => xml.to_string(),
+                    false => moved(xml, &drawing.anchor),
+                };
+                if let DrawingKind::Shape(object) = &drawing.kind {
+                    new = with_links(&new, object);
+                    if !object.is_linked() {
+                        new = copies::without_links(&new);
+                    }
+                }
+                let new = copies::named(&new, &drawing.name);
+                let new = copies::renumbered(&new, &mut next_shape_id);
+                let mut carrier = copies::Carrier {
+                    zip: &mut zip,
+                    out: Out {
+                        replaced: &mut replaced,
+                        added: &mut added,
+                        taken: &mut taken,
+                        types: &mut types,
+                    },
+                    media: &mut media,
+                    part: &part,
+                    rels: &mut part_rels,
+                    claimed: &mut claimed,
+                };
+                anchors.push(Child {
+                    name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
+                    xml: carrier.bind(&new, drawing, carried, (book, sheet), &names),
                 });
                 continue;
             }
@@ -761,16 +801,8 @@ pub(crate) fn apply(
                 doc
             }
             None => Doc {
-                prolog: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-                    .to_owned(),
-                root: Tag {
-                    name: "xdr:wsDr".to_owned(),
-                    attrs: vec![
-                        ("xmlns:xdr".to_owned(), XDR_NS.to_owned()),
-                        ("xmlns:a".to_owned(), A_NS.to_owned()),
-                    ],
-                },
                 children: anchors,
+                ..Doc::empty_drawing()
             },
         };
         // A chart part no anchor names goes: the part an earlier save wrote
@@ -1080,6 +1112,23 @@ fn without_caches(xml: &str) -> String {
     out
 }
 
+impl Doc {
+    /// A drawing part with nothing in it yet.
+    fn empty_drawing() -> Self {
+        Self {
+            prolog: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n".to_owned(),
+            root: Tag {
+                name: "xdr:wsDr".to_owned(),
+                attrs: vec![
+                    ("xmlns:xdr".to_owned(), XDR_NS.to_owned()),
+                    ("xmlns:a".to_owned(), A_NS.to_owned()),
+                ],
+            },
+            children: Vec::new(),
+        }
+    }
+}
+
 /// Whether the book holds all of a drawing, so that it can be written
 /// without the file it came from: a picture or a chart.
 fn is_whole(drawing: &Drawing) -> bool {
@@ -1089,8 +1138,6 @@ fn is_whole(drawing: &Drawing) -> bool {
     )
 }
 
-/// Files `xml` as the new content of `name`: replacing the entry the
-/// package has, or as a new one.
 /// Where a save puts the parts it changes and adds.
 struct Out<'a> {
     replaced: &'a mut HashMap<String, Vec<u8>>,
@@ -1241,6 +1288,8 @@ fn write_palette(
     );
 }
 
+/// Files `xml` as the new content of `name`: replacing the entry the
+/// package has, or as a new one.
 fn put(
     replaced: &mut HashMap<String, Vec<u8>>,
     added: &mut Vec<(String, Vec<u8>)>,

@@ -79,8 +79,9 @@ pub use book::{
     pivot_cell_look, under_pivot_look,
 };
 pub use book::{
-    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
-    LoadedDrawing, Marker, Picture, PictureFormat,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
+    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows, LoadedDrawing, Marker, Picture,
+    PictureFormat,
 };
 pub use book::{
     AxisBound, EmptyAs, SPARKLINE_STYLES, Sparkline, SparklineColors, SparklineGroup,

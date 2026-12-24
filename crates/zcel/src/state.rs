@@ -87,6 +87,7 @@ mod merges;
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
+mod copy_drawings;
 mod drawings;
 pub mod metrics;
 mod notes;
@@ -102,8 +103,9 @@ mod sparklines;
 mod table_styles;
 mod tables;
 mod theme;
+pub use copy_drawings::CopiedDrawing;
 use drawings::DrawingStep;
-pub use drawings::{Handle, Rect};
+pub use drawings::{CHART_SIZE, Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub(crate) use notes::account_name;
@@ -2746,6 +2748,9 @@ impl GridState {
     pub fn tab(&mut self, forward: bool) {
         if !self.commit() {
             self.refused(Resume::Tab(forward));
+            return;
+        }
+        if self.next_drawing(forward) {
             return;
         }
         if self.select_limit().is_some() {

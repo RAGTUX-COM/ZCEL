@@ -73,6 +73,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Charts, shapes and pictures are copied, cut and pasted, on their sheet,
+  on another and in another workbook, with all that their file says of
+  them; Ctrl+D and dragging with Ctrl held duplicate one. Each is one step
+  to undo, and other applications are given an image of it.
+- Tab and Shift+Tab go round the drawings of a sheet once one is selected,
+  and screen readers are told the name and the alternative text of charts
+  and pictures.
 - Shapes, text boxes, connectors and groups are drawn, on the sheet, in
   Print Preview, on paper and in PDFs: all of Excel's preset shapes and
   freeforms, with their solid, gradient, pattern and picture fills,

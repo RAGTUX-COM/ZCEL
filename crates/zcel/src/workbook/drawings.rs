@@ -301,12 +301,12 @@ impl Workbook {
             let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
             let (left, top) = (if still_x { 0. } else { fw }, if still_y { 0. } else { fh });
             let id = drawing.id;
-            let (hidden, drawn) = match &drawing.kind {
-                DrawingKind::Shape(object) => (object.hidden, object.is_drawn()),
-                DrawingKind::Control(_) => (false, true),
-                _ => (false, false),
+            let drawn = match &drawing.kind {
+                DrawingKind::Shape(object) => object.is_drawn(),
+                DrawingKind::Control(_) => true,
+                _ => false,
             };
-            if hidden {
+            if drawing.is_hidden() {
                 continue;
             }
             if drawn {
@@ -349,7 +349,9 @@ impl Workbook {
                 DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
-            let mut frame = div()
+            let frame = div().id(("drawing", u64::from(id.0)));
+            let mut frame = drawing_access(&drawing, selected == Some(id))
+                .apply(frame)
                 .absolute()
                 .left(px(rect.x - left))
                 .top(px(rect.y - top))
@@ -432,12 +434,7 @@ impl Workbook {
         let frame = if self.state.is_control(id) {
             self.control_access(drawing, frame, cx)
         } else {
-            let access = Access::new(Role::GraphicsObject, drawing.name.clone()).selected(selected);
-            match &drawing.description {
-                Some(description) => access.description(description.clone()),
-                None => access,
-            }
-            .apply(frame)
+            drawing_access(drawing, selected).apply(frame)
         };
         let frame = frame
             .absolute()
@@ -474,10 +471,19 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let copies = self.state.copies_drawing().then(|| {
+            [
+                MenuItem::action("Cut", super::Cut),
+                MenuItem::action("Copy", super::Copy),
+                MenuItem::action("Paste", super::Paste),
+                MenuItem::separator(),
+            ]
+        });
         self.open_menu(
             edit.into_iter()
                 .chain(format)
                 .flatten()
+                .chain(copies.into_iter().flatten())
                 .chain([
                     MenuItem::action("Bring to Front", BringToFront),
                     MenuItem::action("Send to Back", SendToBack),
@@ -698,6 +704,23 @@ fn clipped((left, top, right, bottom): (f32, f32, f32, f32)) -> Div {
         .w(px((right - left).max(0.)))
         .h(px((bottom - top).max(0.)))
         .overflow_hidden()
+}
+
+/// What a screen reader is told of a drawing: its name and its alternative
+/// text, and that the keyboard is on it while it is selected.
+fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
+    let role = match &drawing.kind {
+        DrawingKind::Picture(_) => Role::Image,
+        DrawingKind::Chart(_) => Role::Figure,
+        _ => Role::GraphicsObject,
+    };
+    let access = Access::new(role, drawing.name.clone())
+        .selected(selected)
+        .current(selected);
+    match &drawing.description {
+        Some(description) => access.description(description.clone()),
+        None => access,
+    }
 }
 
 /// The outline of the selected drawing, `rect` large, and the handles on it.

@@ -286,6 +286,39 @@ impl Object {
         out.rewrite_links(rewrite).then_some(out)
     }
 
+    /// Whether any shape in it shows the text of a cell.
+    pub fn is_linked(&self) -> bool {
+        let mut linked = false;
+        self.visit(&mut |o| {
+            linked |= matches!(&o.kind, ObjectKind::Shape(shape) if shape.link.is_some());
+        });
+        linked
+    }
+
+    /// The object with no shape in it linked to a cell, each showing what
+    /// `text` gives for its link; `None` when none is.
+    pub fn unlinked(&self, text: &dyn Fn(&str) -> String) -> Option<Self> {
+        fn unlink(object: &mut Object, text: &dyn Fn(&str) -> String) -> bool {
+            match &mut object.kind {
+                ObjectKind::Shape(shape) => shape.link.take().is_some_and(|link| {
+                    let body = shape.text.clone().unwrap_or_default();
+                    shape.text = Some(body.with_text(&text(&link)));
+                    true
+                }),
+                ObjectKind::Group { members, .. } => {
+                    let mut any = false;
+                    for member in members {
+                        any |= unlink(member, text);
+                    }
+                    any
+                }
+                ObjectKind::Unknown(_) => false,
+            }
+        }
+        let mut out = self.clone();
+        unlink(&mut out, text).then_some(out)
+    }
+
     fn rewrite_links(&mut self, rewrite: &dyn Fn(&str) -> String) -> bool {
         match &mut self.kind {
             ObjectKind::Shape(shape) => shape.link.as_mut().is_some_and(|link| {

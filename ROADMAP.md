@@ -6690,10 +6690,26 @@ dashed outline.
   rotate and flip, alt text for every object, Reset, Compress, border
   and the common effects. Done when Excel reads back zcel's crop,
   rotation and alt text as set.
-- **M** Copying charts, shapes and pictures: copied, cut and pasted
+- **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
-  objects match zcel's parts.
+  objects match zcel's parts.~~ Done 2026-12-24: a copy takes along what
+  its element names in the file (`zcel_core`'s `Carried`; read and written
+  by `zcel_io/src/package/drawings/copies.rs`): a chart's part with its
+  style and colours, a shape's images, a picture's link. It lands where
+  Excel puts it, 12 points from the one selected or at the active cell,
+  and takes the next number of its name unless the name was given
+  (`state/copy_drawings.rs`); a chart on another sheet goes on reading the
+  sheet it came from, as Excel's does. Ctrl+D and Ctrl+drag duplicate, and
+  the clipboard is given a PNG (`workbook/copy_drawings.rs`, whose
+  `SharedDrawing` holds what was copied last). Tab goes round the
+  drawings. `zcel_io/tests/copied_drawings.rs` copies every drawing of
+  four fixtures beside itself, to another sheet and to another book, and
+  Excel opens the eight files (`write_files_for_excel`) without repair,
+  with every object, its kind and its series. Decided: in another book a
+  chart holds its values, where Excel links it to the first book. Left:
+  form controls, slicers and timelines, and Excel's own drawings off the
+  clipboard, which come as images.
 - **L** Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
   and adjustments, text typed in a shape, the Shape Format tab (styles,
