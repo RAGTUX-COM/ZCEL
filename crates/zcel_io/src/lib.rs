@@ -1596,7 +1596,7 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
         archive::check_declared(&zip)?;
         // An .xlsx file with another extension.
         if zip.by_name(package::WORKBOOK).is_ok() {
-            return read_package(file.get_ref().to_vec());
+            return read_package(file.get_ref().to_vec(), None);
         }
         // Only an .ods file is left for calamine.
         if zip.by_name("content.xml").is_err() {

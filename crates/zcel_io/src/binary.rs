@@ -250,7 +250,7 @@ mod tests {
             };
             let try_it = |bytes: Vec<u8>| {
                 if let Ok(Some(package)) = convert(&bytes) {
-                    let _ = crate::read_package(package.bytes);
+                    let _ = crate::read_package(package.bytes, None);
                 }
             };
             let whole = parts(&read("xlsb"));

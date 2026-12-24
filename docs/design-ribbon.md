@@ -1458,8 +1458,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 444 controls: 339 run a zcel command, 77 are missing
-(18 shown disabled, 59 left out with their groups), and 28 are out of
+Counts over the 444 controls: 341 run a zcel command, 75 are missing
+(17 shown disabled, 58 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
