@@ -21,8 +21,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, GetWindowRect, HWND_TOP, IsIconic, IsWindow, IsZoomed, SW_HIDE, SW_SHOW,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetWindowPlacement, SetWindowPos, ShowWindow,
-    WINDOWPLACEMENT,
+    SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE,
+    SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT,
 };
 
 use super::arrange::Place;
@@ -87,7 +87,7 @@ impl Native {
     }
 
     /// Puts the window at `place`, above the other windows but without
-    /// the keyboard. A maximized one is restored first.
+    /// the keyboard. A maximized or minimized one is restored first.
     pub(super) fn put(self, place: Place) {
         if !self.exists() {
             return;
@@ -101,6 +101,10 @@ impl Native {
             // application is not being updated meanwhile (see the head of
             // the module), so GPUI can answer.
             unsafe {
+                if IsIconic(self.hwnd()) != 0 {
+                    ShowWindow(self.hwnd(), SW_SHOWNOACTIVATE);
+                }
+                // One minimized from there comes back maximized.
                 if IsZoomed(self.hwnd()) != 0 {
                     ShowWindow(self.hwnd(), SW_SHOWNOACTIVATE);
                 }
@@ -132,7 +136,15 @@ impl Native {
         (found != 0).then_some(Lay(lay))
     }
 
-    pub(super) fn lay_back(self, lay: Lay) {
+    /// Puts the window back as it lay. The keyboard stays where it is,
+    /// but that a window maximized again takes it: Windows has no other
+    /// way to maximize one.
+    pub(super) fn lay_back(self, mut lay: Lay) {
+        lay.0.showCmd = match lay.0.showCmd as i32 {
+            SW_SHOWNORMAL => SW_SHOWNOACTIVATE as u32,
+            SW_SHOWMINIMIZED => SW_SHOWMINNOACTIVE as u32,
+            other => other as u32,
+        };
         if self.exists() {
             // SAFETY: reads `lay`, a local that outlives the call and is
             // as `GetWindowPlacement` filled it, `length` included. Its

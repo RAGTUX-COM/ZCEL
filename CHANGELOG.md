@@ -166,8 +166,8 @@ ordinary code changes meet the optimised build before a tag.
   a box to search them. A click or Enter goes to one.
 - On Windows, View > Arrange All tiles, stacks or cascades the open
   windows, Hide and Unhide take one off the screen and bring it back, and
-  View Side by Side puts two one above the other, scrolling together
-  while Synchronous Scrolling is on; Reset Window Position gives them the
+  View Side by Side puts two one above the other, scrolling together,
+  as far apart as they were, while Synchronous Scrolling is on; Reset Window Position gives them the
   same room again. Switch Windows lists the open windows.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.

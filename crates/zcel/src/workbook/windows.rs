@@ -203,6 +203,21 @@ impl Workbook {
         })
     }
 
+    /// Remembers in every window on the book that its file has `notes` now:
+    /// any of them may be the one the next save writes.
+    pub(super) fn remember_saved_notes(
+        &mut self,
+        notes: &zcel_core::NoteSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.book.remember_saved_notes(notes.clone());
+        for other in self.others(cx) {
+            let _ = other.update(cx, |wb, _| {
+                wb.state.book.remember_saved_notes(notes.clone());
+            });
+        }
+    }
+
     /// Takes this window out of its book's windows as it closes. Returns
     /// whether others stay open on the book, so it can close without
     /// asking about unsaved changes, which they still have.
