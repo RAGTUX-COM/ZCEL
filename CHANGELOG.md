@@ -316,6 +316,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A screen reader can open a gallery of the ribbon in full: the button
+  that does it refused UI Automation's Expand.
 - A PivotTable's style is drawn as Excel draws it on the grand total row,
   which takes the stripes too, and on the headings of groups.
 - A calculated field shows nothing on subtotals by a function chosen for

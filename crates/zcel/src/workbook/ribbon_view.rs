@@ -2401,7 +2401,10 @@ impl Workbook {
                 (control.id, 1usize),
                 // Excel names the button that opens a gallery after the
                 // gallery.
-                Access::new(Role::Button, c.name.clone()).popup(HasPopup::Dialog),
+                Access::new(Role::Button, c.name.clone())
+                    .popup(HasPopup::Dialog)
+                    // Without a state UI Automation refuses to expand it.
+                    .expanded(false),
                 look,
                 Some(false),
                 Some(c.tip()),
