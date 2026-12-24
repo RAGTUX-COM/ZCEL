@@ -7779,7 +7779,8 @@ under "Not planned" with its reason.
   the cases measured, held by its tests and by
   `cleared_formatting_is_not_in_the_file`; the pane is
   `workbook/performance_pane.rs`. Clearing is one undo step here, though
-  not in Excel.
+  not in Excel. Since the same day it reads the workbook off the UI
+  thread.
 - Decided 2026-12-24, with those: circular references follow what a
   formula reads as it is worked out (`book/value_reads.rs`, against
   `tools/oracle/windows/circular.ps1`'s answers in
