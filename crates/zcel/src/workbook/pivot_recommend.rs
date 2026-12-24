@@ -90,7 +90,13 @@ fn drawn(preview: &PivotPreview, rows: usize, width: f32, size: f32) -> Div {
 impl Workbook {
     pub(super) fn on_pivot_recommend_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &RecommendedPivotTables, window, cx| {
-            if this.is_modal() || !this.state.commit() {
+            // Excel greys the command on a protected sheet, as it does
+            // PivotTable beside it.
+            let mut refused = false;
+            if !this.is_modal() {
+                this.apply(cx, |s| refused = s.refuse_new_pivot());
+            }
+            if refused || this.is_modal() || !this.state.commit() {
                 cx.notify();
                 return;
             }
