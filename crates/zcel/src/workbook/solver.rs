@@ -34,7 +34,7 @@ const WIDTH: f32 = 480.;
 const LIST_W: f32 = 340.;
 const LIST_H: f32 = 132.;
 const CONSTRAINT_W: f32 = 420.;
-const OPTIONS_W: f32 = 340.;
+const OPTIONS_W: f32 = 400.;
 const OPTION_W: f32 = 100.;
 const SMALL_W: f32 = 320.;
 const RESULTS_W: f32 = 460.;
@@ -999,7 +999,7 @@ impl Workbook {
         let objective = labelled(dialog::label("Se&t Objective:"), 110.);
         let objective = row().child(objective).child(
             self.parameter_field(p, Field::Objective, "Set Objective", window, cx)
-                .w(px(WIDTH - 110. - 48.)),
+                .w(px(WIDTH - 110. - 34.)),
         );
         let valued = matches!(model.goal, SolverGoal::Value(_));
         let goal = |to: SolverGoal| {
@@ -1239,7 +1239,7 @@ impl Workbook {
     #[track_caller]
     fn option_row(&self, o: &Options, n: Number, window: &Window, cx: &mut Context<Self>) -> Div {
         let (label, _) = n.label();
-        let text = labelled(dialog::label(label), OPTIONS_W - OPTION_W - 72.);
+        let text = labelled(dialog::label(label), OPTIONS_W - OPTION_W - 80.);
         let field = self.dialog_field(
             TextTarget::DataTool,
             &n.name(),
@@ -1360,7 +1360,7 @@ impl Workbook {
         };
         panel
             .child(strip)
-            .child(page.flex().flex_col().gap_1())
+            .child(page.p_2().flex().flex_col().gap_1())
             .children(error)
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::confirm_options),

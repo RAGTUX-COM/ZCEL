@@ -260,7 +260,7 @@ impl Book {
         self.put_col_width(made, 0, Some(ColWidth::fitted(1.54)));
         for (col, chars) in widest.into_iter().enumerate().skip(1) {
             if chars > 0 {
-                let chars = (chars as f32 * 0.95 + 1.3).max(4.);
+                let chars = (chars as f32 * 1.1 + 1.6).max(4.);
                 self.put_col_width(made, col as u32, Some(ColWidth::fitted(chars)));
             }
         }
