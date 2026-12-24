@@ -796,7 +796,12 @@ impl Workbook {
         let Some(d) = self.charts.dialog.as_mut() else {
             return;
         };
-        match d.result(&self.state.book, sheet) {
+        let result = d.result(&self.state.book, sheet);
+        let refused = |chart| match self.state.chart_kind_refusal(&chart) {
+            Some(why) => Err(why.to_owned()),
+            None => Ok(chart),
+        };
+        match result.and_then(refused) {
             Ok(chart) => {
                 let id = d.id;
                 self.apply(cx, |s| {

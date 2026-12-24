@@ -278,6 +278,7 @@ impl RibbonUi {
                     .filter_map(|name| match name {
                         "table" => Some(C::Table),
                         "pivot" => Some(C::PivotTable),
+                        "pivot_chart" => Some(C::PivotChart),
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
                         "shape" => Some(C::Shape),
@@ -2010,6 +2011,9 @@ impl Workbook {
 
     pub(super) fn ribbon_opened_drawing(&mut self, cx: &mut Context<Self>) {
         let context = match self.state.selected_drawing().map(|d| &d.kind) {
+            Some(zcel_core::DrawingKind::Chart(_)) if self.state.chart_pivot().is_some() => {
+                crate::ribbon::model::Context::PivotChart
+            }
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
             Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
             Some(zcel_core::DrawingKind::Shape(_)) => crate::ribbon::model::Context::Shape,

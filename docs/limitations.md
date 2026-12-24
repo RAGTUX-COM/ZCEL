@@ -1495,8 +1495,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   values keep their field's order, where Excel leaves them in one that
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
-  wrote (AutoShow) is kept and not followed. There are no
-  pivot charts, and a table is refreshed by command or when its file opens, not
+  wrote (AutoShow) is kept and not followed. A table is refreshed by
+  command or when its file opens, not
   as its data changes. Typing into a
   pivot table is refused.
 - Timelines: those of PivotTables are drawn, filter and are saved; those
@@ -1520,6 +1520,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays put. A slicer that filters no PivotTable any more keeps its items
   while the workbook is open, and is saved only if the file already had
   it. The lengths on the Slicer tab are in inches on every system.
+- Recommended PivotTables offers what Excel does first for 348 of 360
+  lists asked of both, mostly made-up ones; the whole list of tables is
+  Excel's, in its order, for 213. zcel never puts a second field on the
+  rows, as Excel does for some lists (a "(+)" in the table's name there).
+  Lists of more than 1,000 rows were not compared. In a PivotTable it
+  goes by the table's own data, which was not checked against Excel.
+- PivotCharts draw the whole of their PivotTable without its totals, as
+  Excel's do. Scatter, bubble, stock and the 2016 charts are refused, as
+  in Excel. A colour given to a series stays with its item when the table
+  is filtered or rearranged; one given to a single point does so only
+  until the workbook is closed. How a combination chart takes a filter
+  that hides some of its series was not compared with Excel. A chart whose
+  file says nothing of its field buttons shows none. A sheet copied with a
+  PivotTable and its chart has the chart as an ordinary one of the same
+  values, since zcel copies the cells and not the table. The PivotChart
+  Analyze tab has no active field: Expand Field and Collapse Field work on
+  the chart's axis. The tab after it is called Chart Design, where Excel
+  calls it Design. "PivotChart & PivotTable", on the Data Model, is
+  disabled.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
   rearranging and refreshing, and goes with a field or value field taken

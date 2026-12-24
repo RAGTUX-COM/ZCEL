@@ -62,9 +62,9 @@ pub const INSERT: Tab = Tab {
                     "Recommended PivotTables",
                     "SP",
                     fluent("table_lightning"),
-                    Run::Missing,
+                    act!(ra::RecommendedPivotTables),
                 )
-                .missing(),
+                .says("Choose among PivotTables that suit the data."),
                 button(
                     "insert.tables.table",
                     "Table",
@@ -285,10 +285,15 @@ pub const INSERT: Tab = Tab {
                     "PivotChart",
                     "SZ",
                     fluent("data_histogram"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::InsertPivotChart),
+                    |_| {
+                        vec![
+                            MenuItem::action("PivotChart", ra::InsertPivotChart),
+                            ra::missing_item("PivotChart & PivotTable"),
+                        ]
+                    },
                 )
-                .missing(),
+                .says("Chart the PivotTable, or the data around the active cell in a new one."),
             ],
             launcher: Some(
                 launcher(

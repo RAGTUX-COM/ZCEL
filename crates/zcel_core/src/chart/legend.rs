@@ -3,8 +3,8 @@
 
 use super::look::{self, Marker, Stroke, Surface};
 use super::{
-    Align, Chart, ChartData, Grouping, LABEL_SIZE, LegendPos, MARGIN, Mark, Plot, PlotKind, decor,
-    surface,
+    Align, Chart, ChartData, FieldButton, Grouping, LABEL_SIZE, LegendPos, MARGIN, Mark, Plot,
+    PlotKind, decor, pivot, surface,
 };
 
 /// What stands before a name.
@@ -32,6 +32,8 @@ struct Entry {
 
 /// The side of a square key.
 pub(super) const KEY: f32 = 6.4;
+/// How much a line of buttons over a legend below or above takes.
+const UNDER: f32 = 22.8;
 /// How long one that is a line is.
 const LINE_KEY: f32 = 28.6;
 
@@ -115,7 +117,8 @@ fn key(chart: &Chart, plot: &Plot, series: &super::Series) -> Key {
 }
 
 /// Draws the legend in a chart `w` by `h` and takes its room from the
-/// plot's `area` (left, top, right, bottom).
+/// plot's `area` (left, top, right, bottom). Gives back where the buttons
+/// over it go.
 pub(super) fn draw(
     chart: &Chart,
     data: &ChartData,
@@ -123,12 +126,18 @@ pub(super) fn draw(
     area: &mut (f32, f32, f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
-) {
-    let Some(pos) = chart.legend else { return };
+) -> Vec<FieldButton> {
+    let mut placed = Vec::new();
+    let Some(pos) = chart.legend else {
+        return placed;
+    };
     let mut entries = entries(chart, data);
     if entries.is_empty() {
-        return;
+        return placed;
     }
+    // The buttons of a PivotChart's fields stand over the entries.
+    let buttons = data.buttons.as_ref().filter(|b| !b.legend.is_empty());
+    let (wide, high) = buttons.map_or((0., 0.), |b| pivot::legend_room(b, measure));
     let look = chart.look();
     let text = look.legend;
     let ground = look.area.fill.color(0xFFFFFF).unwrap_or(0xFFFFFF);
@@ -177,10 +186,16 @@ pub(super) fn draw(
     let mut places: Vec<(f32, f32)> = Vec::new();
     let frame;
     if side {
-        let widest = widest.min(w * 0.4);
-        let shown = (((area.3 - area.1) / pitch) as usize).clamp(1, entries.len());
+        let widest = widest.max(wide).min(w * 0.4);
+        let shown = (((area.3 - area.1 - high) / pitch) as usize).clamp(1, entries.len());
         let block = shown as f32 * pitch;
-        let middle = (area.1 - MARGIN + h) / 2.;
+        // In the middle of what the buttons at the edges leave.
+        let foot = if data.buttons.is_some() {
+            area.3 + MARGIN
+        } else {
+            h
+        };
+        let middle = (area.1 - MARGIN + foot + high) / 2.;
         let x = if pos == LegendPos::Right {
             area.2 -= widest + 21.;
             area.2 + 21.
@@ -191,6 +206,9 @@ pub(super) fn draw(
         let top = middle - block / 2.;
         places.extend((0..shown).map(|i| (x, top + pitch * (i as f32 + 0.5))));
         frame = (x - 7., top, widest + 14., block);
+        if let Some(buttons) = buttons {
+            pivot::over_legend(buttons, (x, top - high), widest, measure, &mut placed);
+        }
     } else {
         let gap = 10.3;
         let room = w - MARGIN * 2.;
@@ -204,14 +222,23 @@ pub(super) fn draw(
         let most = ((h * 0.4 / pitch) as usize).max(1);
         let lines = entries.len().div_ceil(columns).min(most);
         let block = (lines - 1) as f32 * pitch;
-        let reserved = MARGIN + 15.4 * scale + block;
+        let reserved = MARGIN + 15.4 * scale + block + buttons.map_or(0., |_| UNDER);
         let first = if pos == LegendPos::Top {
             area.1 += reserved;
-            area.1 - reserved + 7.5 * scale
+            area.1 - reserved + 7.5 * scale + buttons.map_or(0., |_| UNDER)
         } else {
+            let foot = if data.buttons.is_some() {
+                area.3 + MARGIN
+            } else {
+                h
+            };
             area.3 -= reserved;
-            h - 20. * scale - block
+            foot - 20. * scale - block
         };
+        if let Some(buttons) = buttons {
+            let top = first - pitch / 2. - UNDER + 2.;
+            pivot::abreast_legend(buttons, (w / 2., top), measure, &mut placed);
+        }
         if lines == 1 {
             let widths = &widths[..entries.len().min(columns)];
             let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
@@ -277,4 +304,5 @@ pub(super) fn draw(
             Align::Start,
         ));
     }
+    placed
 }

@@ -162,6 +162,23 @@ ordinary code changes meet the optimised build before a tag.
   shows it again. Frozen panes are unfrozen on the way in, after
   asking, as in Excel. The view starts at 100%, keeps a zoom of its
   own and is saved in the file.
+- Recommended PivotTables, on Insert and PivotTable Analyze: up to ten
+  PivotTables that suit the data at the active cell, each drawn as it
+  would be. OK puts the one chosen on a new sheet, Blank PivotTable one
+  with no fields yet. The first is nearly always the one Excel offers
+  first.
+- PivotCharts. Insert > PivotChart and PivotChart on PivotTable Analyze
+  chart the PivotTable at the active cell, as any chart command now does
+  there; elsewhere Insert > PivotChart makes a PivotTable and its chart of
+  a list together. The chart follows its table when that is refreshed,
+  filtered, by a slicer or a timeline too, or rearranged, and colours stay with the
+  items they were given to. Its field buttons sort and filter as the
+  table's own do, + and - show and hide the fields of its axis, and Switch
+  Row/Column turns the table. The PivotChart Analyze tab has Options,
+  Insert Slicer, Insert Timeline, Refresh, Change Data Source, Clear, Move
+  Chart, Calculated Field, Field List and Field Buttons. Excel's PivotCharts are read as such
+  and stay PivotCharts when saved, and those made in zcel are PivotCharts
+  in Excel.
 - Timelines. Insert > Timeline and Insert Timeline on PivotTable Analyze
   put a line of dates on the sheet for a field of dates: a click on a
   year, quarter, month or day shows that period alone, a drag a run of

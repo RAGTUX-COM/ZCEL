@@ -11,9 +11,9 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::{
     Context, CursorStyle, Div, MenuItem, MouseButton, MouseDownEvent, PathPromptOptions, Pixels,
-    Point, Window, actions, canvas, div, prelude::*, px,
+    Point, Stateful, Window, actions, canvas, div, prelude::*, px,
 };
-use zcel_core::chart::{Align, Chart, Mark};
+use zcel_core::chart::{Align, Chart, FieldButton, Mark};
 use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
@@ -52,13 +52,17 @@ type LaidOutFor = (u64, u32, u32);
 /// A sparkline's cell with the cell's width and height in pixels at 100%.
 type SparklineKey = (CellRef, u32, u32);
 
+/// A chart as last laid out: what for, its marks, and the buttons of a
+/// PivotChart.
+type LaidOut = (LaidOutFor, Rc<[Mark]>, Rc<[FieldButton]>);
+
 /// The images of the pictures drawn, decoded once each.
 #[derive(Default)]
 pub(super) struct DrawingUi {
     images: Vec<(Arc<Picture>, Arc<gpui::Image>)>,
     /// Each chart on screen laid out, with the revision of the book and
     /// the size (in pixels at 100%) the layout was made for.
-    charts: HashMap<DrawingId, (LaidOutFor, Rc<[Mark]>)>,
+    charts: HashMap<DrawingId, LaidOut>,
     /// The sparklines on screen laid out, by cell and cell size (in
     /// pixels at 100%), for the revision of the book they were made at.
     sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
@@ -376,6 +380,7 @@ impl Workbook {
                 | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
+            let buttons = self.chart_field_buttons(id, rect, self.state.zoom(), cx);
             let is_selected = selected.contains(&id);
             let alone = is_selected && selected.len() == 1;
             let press: super::a11y_shell::Press = Rc::new(move |this, _, cx| {
@@ -414,7 +419,8 @@ impl Workbook {
                         this.drawing_context_menu(id, event.position, cx);
                     }),
                 )
-                .child(content);
+                .child(content)
+                .children(buttons);
             if is_selected {
                 frame = frame.children(handles(id, rect, cx));
             }
@@ -602,7 +608,7 @@ impl Workbook {
             size.1.round() as u32,
         );
         let marks = match self.drawings.charts.get(&id) {
-            Some((cached, marks)) if *cached == key => marks.clone(),
+            Some((cached, marks, _)) if *cached == key => marks.clone(),
             _ => {
                 let data = self.state.book.chart_data(self.state.sheet(), chart);
                 let measure = |text: &str, size: f32, bold: bool| {
@@ -611,11 +617,30 @@ impl Workbook {
                 let size = (key.1 as f32, key.2 as f32);
                 let marks: Rc<[Mark]> =
                     zcel_core::chart::layout(chart, &data, size, &measure).into();
-                self.drawings.charts.insert(id, (key, marks.clone()));
+                let buttons = zcel_core::chart::field_buttons(chart, &data, size, &measure);
+                let laid_out = (key, marks.clone(), buttons.into());
+                self.drawings.charts.insert(id, laid_out);
                 marks
             }
         };
         chart_canvas(marks, zoom).into_any_element()
+    }
+
+    /// The buttons a PivotChart just laid out by [`Self::chart_element`]
+    /// has for its table's fields; none on any other drawing.
+    pub(super) fn chart_field_buttons(
+        &self,
+        id: DrawingId,
+        rect: Rect,
+        zoom: f32,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        match self.drawings.charts.get(&id) {
+            Some((_, _, buttons)) if !buttons.is_empty() => {
+                self.field_button_layer(id, &buttons.clone(), rect, zoom, cx)
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Selects the drawing and starts dragging it, or one of its handles.

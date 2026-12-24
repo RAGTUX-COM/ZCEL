@@ -4,8 +4,8 @@
 
 use gpui::SharedString;
 use zcel_core::chart::{
-    AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
-    PlotKind, PlotLine, TitlePlace, TrendChoice,
+    AxisPart, Chart, ChartElement, DataTable, ErrorChoice, FieldButtons, LabelChoice, LabelPos,
+    LegendPos, PlotKind, PlotLine, TitlePlace, TrendChoice,
 };
 use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Underline, VAlign};
 
@@ -62,6 +62,8 @@ pub struct Facts {
     pub selection_open: bool,
     /// The selected chart, if one is.
     pub chart: Option<ChartFacts>,
+    /// It is a PivotChart with more than one field on its axis.
+    pub chart_levels: bool,
     /// The selected slicer, if one is.
     pub slicer: Option<SlicerFacts>,
     /// The selected timeline, if one is.
@@ -253,6 +255,10 @@ pub struct ChartFacts {
     pub layouts: Vec<SharedString>,
     /// It is of a kind Excel 2016 brought.
     pub newer: bool,
+    /// What it is called.
+    pub name: String,
+    /// The buttons a PivotChart shows.
+    pub field_buttons: Option<FieldButtons>,
 }
 
 impl ChartFacts {
@@ -268,6 +274,7 @@ impl ChartFacts {
                 )
             }),
             secondary: chart.has_secondary_axis(),
+            field_buttons: chart.pivot.as_ref().map(|link| link.buttons),
             newer: chart
                 .plots
                 .iter()
@@ -522,7 +529,12 @@ impl Facts {
         // tabs show, and the table's or PivotTable's do not.
         let mut contexts = Vec::new();
         match drawing {
-            Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
+            Some(DrawingKind::Chart(_)) => {
+                if state.chart_pivot().is_some() {
+                    contexts.push(Context::PivotChart);
+                }
+                contexts.push(Context::Chart);
+            }
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
             Some(DrawingKind::Shape(_)) => contexts.push(Context::Shape),
             Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
@@ -543,9 +555,13 @@ impl Facts {
 
         let (mut charts, mut pictures, mut shapes) = (0, 0, 0);
         let (mut slicers, mut timelines) = (0, 0);
+        let mut pivot_charts = 0;
         for d in state.drawings() {
-            match d.kind {
-                DrawingKind::Chart(_) => charts += 1,
+            match &d.kind {
+                DrawingKind::Chart(chart) => {
+                    charts += 1;
+                    pivot_charts += usize::from(chart.pivot.is_some());
+                }
                 DrawingKind::Picture(_) => pictures += 1,
                 DrawingKind::Shape(_) => shapes += 1,
                 DrawingKind::Slicer(_) => slicers += 1,
@@ -558,6 +574,7 @@ impl Facts {
             tables: state.book.tables().len(),
             pivots: state.book.pivot_tables().len(),
             charts,
+            pivot_charts,
             pictures,
             shapes,
             slicers,
@@ -594,9 +611,17 @@ impl Facts {
             draws_text_box: false,
             selection_open: false,
             chart: match drawing {
-                Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
+                Some(DrawingKind::Chart(chart)) => {
+                    let mut facts = ChartFacts::read(chart);
+                    let name = state.selected_drawing().map(|d| d.name.clone());
+                    facts.name = name.unwrap_or_default();
+                    Some(facts)
+                }
                 _ => None,
             },
+            chart_levels: state
+                .chart_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].rows.len() > 1),
             slicer: SlicerFacts::read(state),
             timeline: TimelineFacts::read(state),
             table,
@@ -1195,6 +1220,24 @@ pub fn pivot_headers(f: &Facts) -> ControlState {
 
 pub fn field_list(f: &Facts) -> ControlState {
     pivot(f).toggled(f.field_list_open)
+}
+
+/// A command on the PivotTable of the selected PivotChart.
+pub fn pivot_chart(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::PivotChart))
+}
+
+pub fn pivot_chart_name(f: &Facts) -> ControlState {
+    let name = f.chart.as_ref().map(|c| c.name.clone());
+    pivot_chart(f).value(name.unwrap_or_default())
+}
+
+pub fn pivot_chart_levels(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot_chart(f).enabled && f.chart_levels)
+}
+
+pub fn pivot_chart_field_list(f: &Facts) -> ControlState {
+    pivot_chart(f).toggled(f.field_list_open)
 }
 
 /// Review > Show Comments: on while the Comments pane is open.

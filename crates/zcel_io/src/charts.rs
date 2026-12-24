@@ -8,8 +8,8 @@ use quick_xml::events::Event;
 
 use zcel_core::chart::{
     AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
-    Grouping, LabelPos, LabelSide, LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail,
-    SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
+    FieldButtons, Grouping, LabelPos, LabelSide, LegendPos, PivotLink, Plot, PlotKind, PlotLines,
+    Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -388,6 +388,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             keys: table.flag("showKeys").unwrap_or(true),
         }),
         painted: Default::default(),
+        pivot: pivot_link(space, &accents),
     };
     // One that says nothing shows the only series' name, or Excel's words
     // where there are several.
@@ -519,6 +520,84 @@ pub(crate) fn literal(text: &str) -> Source {
     }
 }
 
+/// The PivotTable a chart is of (`pivotSource`), the formats its series
+/// have and the buttons it shows.
+fn pivot_link(space: &Node, accents: &[u32; 6]) -> Option<PivotLink> {
+    let from = space.child("pivotSource")?;
+    let exts = || space.child("extLst").into_iter().flat_map(|l| l.all("ext"));
+    let options = exts().find_map(|e| e.child("pivotOptions"));
+    let shows = |name: &str| options.and_then(|o| o.flag(name)).unwrap_or(false);
+    // Without the options, as files before Excel 2010 are, it has none.
+    let buttons = FieldButtons {
+        filters: shows("dropZoneFilter"),
+        axis: shows("dropZoneCategories"),
+        values: shows("dropZoneData"),
+        legend: shows("dropZoneSeries"),
+        shown: shows("dropZonesVisible"),
+        expand: exts()
+            .find_map(|e| e.child("pivotOptions16"))
+            .and_then(|o| o.flag("showExpandCollapseFieldButtons"))
+            .unwrap_or(false),
+    };
+    let formats = space
+        .at(&["chart", "pivotFmts"])
+        .into_iter()
+        .flat_map(|l| l.all("pivotFmt"))
+        .filter_map(|node| {
+            let mut look = series(node, accents, None);
+            // The first accent is what one without a colour of its own is
+            // given.
+            for color in [&mut look.fill, &mut look.line] {
+                *color = color.filter(|c| *c != accents[0]);
+            }
+            Some((node.val("idx")?.parse().ok()?, 0, look))
+        })
+        .collect();
+    // The series all have the table's lines for categories.
+    let categories = space
+        .at(&["chart", "plotArea"])?
+        .children
+        .iter()
+        .filter(|n| n.name.ends_with("Chart"))
+        .find_map(|n| n.child("ser")?.child("cat"));
+    let mut levels = Vec::new();
+    if let Some(cache) = categories.and_then(|c| c.at(&["multiLvlStrRef", "multiLvlStrCache"])) {
+        let count = cache.val("ptCount").and_then(|v| v.parse::<usize>().ok());
+        let count = count.unwrap_or(0).min(1 << 20);
+        for level in cache.all("lvl") {
+            let mut names = vec![String::new(); count];
+            for pt in level.all("pt") {
+                if let Some(i) = pt.attr("idx").and_then(|i| i.parse::<usize>().ok())
+                    && let (Some(name), Some(v)) = (names.get_mut(i), pt.child("v"))
+                {
+                    name.clone_from(&v.text);
+                }
+            }
+            levels.insert(0, names);
+        }
+    } else if let Some(one) = categories.and_then(data) {
+        let text = |d: Option<Datum>| match d {
+            Some(Datum::Text(t)) => t,
+            Some(Datum::Number(n)) => n.to_string(),
+            None => String::new(),
+        };
+        levels.push(one.cached.into_iter().map(text).collect());
+    }
+    Some(PivotLink {
+        source: from.child("name")?.text.clone(),
+        table: None,
+        id: from.val("fmtId").and_then(|v| v.parse().ok()).unwrap_or(0),
+        buttons,
+        formats,
+        shown: Vec::new(),
+        worn: Vec::new(),
+        keys: Vec::new(),
+        points: Vec::new(),
+        point_fills: Vec::new(),
+        levels,
+    })
+}
+
 /// A reference with its cache (`strRef`, `numRef`, `multiLvlStrRef`), or
 /// literal data (`strLit`, `numLit`).
 fn source(node: &Node) -> Source {
@@ -534,6 +613,8 @@ fn source(node: &Node) -> Source {
     if let Some(cache) = cache {
         let count = cache
             .val("ptCount")
+            // Of several levels, given once for all.
+            .or_else(|| node.child("multiLvlStrCache")?.val("ptCount"))
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(0)
             // A file can claim any count; the points say how many matter.

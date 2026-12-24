@@ -229,7 +229,7 @@ impl GridState {
         if self.is_grouped() || self.on_chart_sheet() {
             return Err(NOTHING);
         }
-        let index = self.active_pivot().ok_or(NOTHING)?;
+        let index = self.pivot_in_hand().ok_or(NOTHING)?;
         let of_dates = self.book.timeline_fields(index);
         if of_dates.is_empty() {
             return Err(
@@ -249,7 +249,7 @@ impl GridState {
             return Ok(());
         }
         self.timeline_choices()?;
-        let Some(index) = self.active_pivot() else {
+        let Some(index) = self.pivot_in_hand() else {
             return Ok(());
         };
         if !self.may_drag_drawing() || !self.pivots_open(&[index]) {
@@ -502,6 +502,32 @@ mod tests {
         assert_eq!((total(&s, 0), total(&s, 1)), ("245".into(), "245".into()));
         s.undo();
         assert_eq!((total(&s, 0), total(&s, 1)), ("175".into(), "175".into()));
+    }
+
+    #[test]
+    fn a_pivot_chart_takes_one_and_follows_it() {
+        let (mut s, id) = made();
+        s.select_drawing(None);
+        s.insert_chart(zcel_core::chart::ChartForm::ClusteredColumn)
+            .unwrap();
+        assert_eq!(s.chart_pivot(), Some(0));
+        assert!(s.timeline_choices().is_ok(), "for the chart's table");
+        let made = s.selected_chart().unwrap().0;
+        let shown = |s: &GridState| {
+            let drawing = s.book.drawing(s.sheet(), made).unwrap();
+            let zcel_core::DrawingKind::Chart(chart) = &drawing.kind else {
+                panic!("a chart")
+            };
+            let data = s.book.chart_data(s.sheet(), chart);
+            let values = data.plots.into_iter().flatten().flat_map(|s| s.values);
+            values.flatten().sum::<f64>()
+        };
+        assert_eq!(shown(&s), 445.);
+        s.choose_in_timeline(id, Some((day(2024, 1, 1), day(2024, 1, 31))))
+            .unwrap();
+        assert_eq!(shown(&s), 120.);
+        s.undo();
+        assert_eq!(shown(&s), 445.);
     }
 
     #[test]

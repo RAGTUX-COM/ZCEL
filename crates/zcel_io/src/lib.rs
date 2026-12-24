@@ -1318,6 +1318,7 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
         report.unreadable("slicers");
     }
+    book.bind_pivot_charts();
     if package::timelines::read(&archive, &mut book, &sheet_named).is_none() {
         report.unreadable("timelines");
     }

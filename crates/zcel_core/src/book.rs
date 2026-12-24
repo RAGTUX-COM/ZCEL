@@ -83,6 +83,7 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_charts;
 mod pivot_details;
 mod pivot_filters;
 mod pivot_formats;
@@ -91,6 +92,7 @@ mod pivot_hand;
 mod pivot_items;
 mod pivot_manage;
 mod pivot_place;
+mod pivot_recommend;
 mod pivot_shared;
 mod pivot_styles;
 mod pivots;
@@ -177,6 +179,7 @@ pub use pivot_formats::{
 pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_manage::PivotPart;
+pub use pivot_recommend::RecommendedPivot;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
@@ -1157,7 +1160,10 @@ impl Book {
                 .into_iter()
                 .map(|(addr, kept)| (addr, CellInput::Kept(kept))),
         );
-        let charts = self.delete_sheet_in_charts(&old);
+        // Charts of its pivot tables keep what they draw.
+        let mut charts = self.unlink_pivot_charts(&|p| p.sheet == sheet);
+        let changed = self.delete_sheet_in_charts(&old);
+        charts.splice(0..0, changed);
 
         for addr in &reader_addrs {
             let input = self
@@ -1258,6 +1264,7 @@ impl Book {
         data.visibility = SheetVisibility::Visible;
         // Excel's copy of a sheet is not watched.
         data.grid.watches.clear();
+        drawings::leave_pivots(&mut data.grid, sheet);
         drawings::retarget(&mut data.grid, &base, &data.name);
         sparklines::retarget(&mut data.grid, &base, &data.name);
         let cells: Vec<(CellRef, Cell)> =
@@ -1279,6 +1286,7 @@ impl Book {
             touched.push(addr);
         }
         self.recalculate(&touched);
+        self.renumber_pivot_charts(id);
         Ok(id)
     }
 
@@ -2415,6 +2423,7 @@ impl Book {
             self.edit_lines_in_names(sheet, edit);
             self.edit_lines_in_validations(sheet, edit);
             headers.extend(self.edit_lines_in_tables(sheet, edit));
+            self.unlink_pivot_charts(&|p| p.sheet == sheet && edit.map_range(p.range).is_none());
             self.edit_lines_in_charts(sheet, edit);
             self.edit_lines_in_sparklines(sheet, edit);
             self.edit_lines_in_pivots(sheet, edit);

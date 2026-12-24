@@ -480,7 +480,11 @@ mod tests {
         let region2 = 7;
         assert_eq!(book.pivot_tables()[1].fields[region2].name, "Region2");
         let format = PivotFormat {
-            kind: PivotFormatKind::Chart,
+            kind: PivotFormatKind::Chart {
+                chart: 0,
+                format: 0,
+                series: true,
+            },
             areas: vec![PivotArea {
                 label_only: true,
                 references: vec![PivotReference {
