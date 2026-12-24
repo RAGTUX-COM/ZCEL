@@ -22,6 +22,7 @@ mod layouts;
 mod legend;
 pub mod look;
 pub mod palette;
+pub mod pivot;
 mod radar;
 mod recommend;
 pub mod styles;
@@ -36,6 +37,10 @@ pub use elements::{
 pub use extended::{Bins, BoxOptions, Extended, ParentLabels};
 pub use fit::{Fit, error_extents, fit};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
+pub use pivot::{
+    ButtonKind, ButtonPlace, ButtonSet, ButtonSpec, ButtonsShown, FieldButton, FieldButtons,
+    PivotLink,
+};
 pub use recommend::Recommended;
 
 use crate::formula::{self, Expr};
@@ -581,6 +586,10 @@ pub struct Chart {
     pub data_table: Option<DataTable>,
     /// How its parts are painted, as its file or its style says.
     pub painted: look::Painted,
+    /// The PivotTable it is a PivotChart of. Its series then draw what
+    /// was last read from the table, not the cells of their formulas,
+    /// which take in the table's totals.
+    pub pivot: Option<PivotLink>,
 }
 
 /// A chart's data table: each series' values in a row under the
@@ -716,6 +725,7 @@ impl Default for Chart {
             other_formulas: Vec::new(),
             data_table: None,
             painted: look::Painted::default(),
+            pivot: None,
         }
     }
 }
@@ -728,8 +738,8 @@ pub const OFFICE_ACCENTS: [u32; 6] = [0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x
 pub struct SeriesData {
     pub name: String,
     pub categories: Vec<String>,
-    /// Every level of the categories of an [`Extended`] kind, the
-    /// outermost first; empty for the other kinds.
+    /// Every level of the categories of an [`Extended`] kind or a
+    /// PivotChart, the outermost first; empty for the others.
     pub levels: Vec<Vec<String>>,
     /// The categories as numbers, for scatter plots.
     pub xs: Vec<Option<f64>>,
@@ -760,6 +770,8 @@ pub struct ChartData {
     pub plots: Vec<Vec<SeriesData>>,
     /// The number format of the first value cell, for the value axis.
     pub value_format: Option<NumberFormat>,
+    /// The buttons a PivotChart has for its table's fields.
+    pub buttons: Option<ButtonsShown>,
 }
 
 impl Book {
@@ -932,6 +944,15 @@ impl Book {
 
     /// The data of a chart on `sheet`, read from the cells as they are.
     pub fn chart_data(&self, sheet: SheetId, chart: &Chart) -> ChartData {
+        if let Some(link) = &chart.pivot {
+            // The part of the table it draws, as last worked out.
+            let mut data = self.chart_data(sheet, &chart.reading_nothing());
+            for series in data.plots.iter_mut().flatten() {
+                series.levels.clone_from(&link.levels);
+            }
+            data.buttons = self.field_buttons_of(chart);
+            return data;
+        }
         let text = |source: &Source| -> String {
             self.chart_source(sheet, source, false)
                 .0
@@ -1041,6 +1062,7 @@ impl Book {
             axis_titles: chart.axes().map(axis_title),
             plots,
             value_format,
+            buttons: None,
         }
     }
 }
@@ -1312,11 +1334,60 @@ pub fn layout(
     (w, h): (f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
 ) -> Vec<Mark> {
+    let (mut marks, buttons) = arranged(chart, data, (w, h), measure);
+    pivot::draw(&buttons, measure, &mut marks);
+    marks
+}
+
+/// Where a chart `w` by `h` has the buttons of its table's fields; none
+/// but on a PivotChart.
+pub fn field_buttons(
+    chart: &Chart,
+    data: &ChartData,
+    size: (f32, f32),
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+) -> Vec<FieldButton> {
+    match &data.buttons {
+        Some(_) => arranged(chart, data, size, measure).1,
+        None => Vec::new(),
+    }
+}
+
+/// The marks of a chart but its field buttons, and where those go.
+fn arranged(
+    chart: &Chart,
+    data: &ChartData,
+    (w, h): (f32, f32),
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+) -> (Vec<Mark>, Vec<FieldButton>) {
     let look = chart.look();
     let mut marks = Vec::new();
     look::paint_rect((0., 0., w, h), &look.area, 0xFFFFFF, &mut marks);
     if w < 24. || h < 24. {
-        return marks;
+        return (marks, Vec::new());
+    }
+    let sideways = matches!(
+        chart.plots.first().map(|p| &p.kind),
+        Some(PlotKind::Bar {
+            horizontal: true,
+            ..
+        })
+    );
+    // A small chart has its margins in proportion.
+    let shrink = (w.min(h) / 200.).min(1.);
+    let mut area = (
+        SIDE * shrink,
+        MARGIN * shrink,
+        w - MARGIN * shrink,
+        h - MARGIN * shrink,
+    );
+    let mut buttons = Vec::new();
+    if let Some(shown) = &data.buttons {
+        buttons = pivot::place(shown, (w, h), sideways, &mut area, measure);
+        if shown.empty {
+            pivot::draw_empty(chart, (w, h), &mut marks);
+            return (marks, buttons);
+        }
     }
     let unsupported = chart.plots.iter().find_map(|p| match &p.kind {
         PlotKind::Other(name) => Some(name.clone()),
@@ -1329,20 +1400,12 @@ pub fn layout(
         );
         let y = (h - look.legend.line()) / 2.;
         marks.push(look.legend.mark(w / 2., y, &what, Align::Center));
-        return marks;
+        return (marks, buttons);
     }
     if extended::of(chart).is_some() {
         extended::layout(chart, data, (w, h), measure, &mut marks);
-        return thin::thinned(marks);
+        return (thin::thinned(marks), buttons);
     }
-    // A small chart has its margins in proportion.
-    let shrink = (w.min(h) / 200.).min(1.);
-    let mut area = (
-        SIDE * shrink,
-        MARGIN * shrink,
-        w - MARGIN * shrink,
-        h - MARGIN * shrink,
-    );
 
     // The title: the chart's own, or the only series' name.
     let title = data.title.clone().or_else(|| {
@@ -1360,10 +1423,11 @@ pub fn layout(
             area.1 += room;
         }
     }
-    legend::draw(chart, data, (w, h), &mut area, measure, &mut marks);
+    let mut over = legend::draw(chart, data, (w, h), &mut area, measure, &mut marks);
+    buttons.append(&mut over);
     let (left, top, right, bottom) = area;
     if right - left < 16. || bottom - top < 16. {
-        return marks;
+        return (marks, buttons);
     }
     let draw = match chart.plots[0].kind {
         PlotKind::Pie { .. } => pie,
@@ -1372,7 +1436,7 @@ pub fn layout(
         _ => cartesian,
     };
     draw(chart, data, (left, top, right, bottom), measure, &mut marks);
-    thin::thinned(marks)
+    (thin::thinned(marks), buttons)
 }
 
 /// The title of axis `n` ([`Chart::axes`]) as drawn:
@@ -1943,6 +2007,12 @@ fn cartesian(
             None => axis_scale(lo, hi, &chart.category_axis, 0.05, steps_along(length)),
         }
     };
+    // The outer levels of a PivotChart's categories, a row (or beside bars
+    // a column) of names each, the innermost of them first.
+    let outer: Vec<&Vec<String>> = match data.plots.iter().flatten().next() {
+        Some(s) if table.is_none() => s.levels.iter().rev().skip(1).collect(),
+        _ => Vec::new(),
+    };
     let edges = count > 1
         && table.is_none()
         && chart
@@ -1977,7 +2047,10 @@ fn cartesian(
             true => along_categories(r - l),
             false => across_values(scales_for(b - plot_top)[0]),
         };
-        let room = looks[usize::from(horizontal)].text.size * 1.24;
+        let mut room = looks[usize::from(horizontal)].text.size * 1.24;
+        if !horizontal {
+            room += outer.len() as f32 * LEVEL;
+        }
         match place.room(room, b - plot_top) {
             (below, 0.) => b -= below,
             (_, above) => plot_top += above,
@@ -1989,6 +2062,9 @@ fn cartesian(
         } else {
             looks[n].text.widest(labels, measure) + BESIDE
         };
+        if n == 0 && !side_deleted {
+            room += outer.len() as f32 * LEVEL;
+        }
         if let Some(table) = table {
             let names = table_text.widest(&names, measure);
             room = room.max(names + if table.keys { 20. } else { 8. });
@@ -2311,6 +2387,40 @@ fn cartesian(
                 };
                 marks.push(text.mark(x, y, name, align));
             }
+            let inner = match horizontal {
+                true => text.widest(&categories, measure) + BESIDE,
+                false => 24.,
+            };
+            for (k, names) in outer.iter().enumerate() {
+                let starts: Vec<usize> = (0..count)
+                    .filter(|&i| i == 0 || names.get(i).is_some_and(|n| !n.is_empty()))
+                    .collect();
+                let far = from + (inner + LEVEL * (k + 1) as f32) * outward;
+                let middle_line = far - LEVEL / 2. * outward;
+                for (n, &i) in starts.iter().enumerate() {
+                    let last = starts.get(n + 1).copied().unwrap_or(count) - 1;
+                    let (a, z) = (frame.band_start(i), frame.band_start(last));
+                    let (a, z) = (a.min(z), a.max(z) + band);
+                    for edge in [a, z] {
+                        let ends = match horizontal {
+                            true => [(from, edge), (far, edge)],
+                            false => [(edge, from), (edge, far)],
+                        };
+                        rule(ends, &look::Stroke::new(0xD9D9D9, 1.), marks);
+                    }
+                    let name = names.get(i).map_or("", String::as_str);
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let middle = (a + z) / 2.;
+                    marks.push(match horizontal {
+                        true => text.about(middle_line, middle, name, -90.),
+                        false => {
+                            text.mark(middle, middle_line - text.line() / 2., name, Align::Center)
+                        }
+                    });
+                }
+            }
         }
     }
 
@@ -2319,7 +2429,7 @@ fn cartesian(
     let (said, lines): (Vec<_>, Vec<_>) = marks
         .split_off(axes_from)
         .into_iter()
-        .partition(|m| matches!(m, Mark::Text { .. }));
+        .partition(|m| matches!(m, Mark::Text { .. } | Mark::Turned { .. }));
     marks.extend(lines);
 
     // The series, areas first so that lines and bars lie over them.
@@ -2574,6 +2684,9 @@ fn cartesian(
 
 /// How long tick marks are.
 const TICK: f32 = 5.;
+
+/// How much each outer level of a category axis takes beside the inner.
+const LEVEL: f32 = 22.8;
 
 /// The values between those an axis is labelled at that have minor
 /// gridlines: Excel's automatic minor unit is a fifth of the major.

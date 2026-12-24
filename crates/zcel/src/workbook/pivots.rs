@@ -243,7 +243,7 @@ impl Workbook {
         let root = Self::on_pivot_manage_actions(root, cx);
         let root = Self::on_pivot_style_actions(root, cx);
         root.on_action(cx.listener(|this, _: &InsertPivotTable, window, cx| {
-            this.open_create_pivot(window, cx);
+            this.open_create_pivot(false, window, cx);
         }))
         .on_action(cx.listener(|this, _: &PivotOptions, window, cx| {
             this.open_pivot_options(window, cx);

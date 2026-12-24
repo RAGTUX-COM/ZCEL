@@ -419,6 +419,7 @@ mod outline_bar;
 mod page_layout;
 mod panes;
 mod performance_pane;
+mod pivot_charts;
 mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
@@ -3855,6 +3856,7 @@ impl Workbook {
         let root = Self::shape_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
+        let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::command_actions(root, cx);

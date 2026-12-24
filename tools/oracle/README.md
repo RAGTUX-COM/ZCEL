@@ -159,6 +159,7 @@ pwsh tools/oracle/windows/make-pivot-formats.ps1        # Excel formats pivot ta
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
 pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc]  # pivot filters on several items, Show Values As, groups, calculated fields
 pwsh tools/oracle/windows/make-pivot-drill.ps1 [-Like name]  # pivot items collapsed, buttons and headers hidden, and the records of Show Details
+pwsh tools/oracle/windows/make-pivot-charts.ps1  # PivotCharts of nine tables, the tables then changed, pivot-charts*.xlsx
 pwsh tools/oracle/windows/make-pivot-filters.ps1 [-Like name]  # pivot fields sorted (AutoSort) and filtered (PivotFilters.Add2)
 pwsh tools/oracle/windows/make-pivot-subtotals.ps1 [-Like name]  # subtotals by functions, new items in a manual filter, page breaks
 pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
@@ -284,6 +285,10 @@ there, and **make-pivot-filters** `pivot-sort-*.xlsx` and
 each way its script lists, which `pivot_layouts_match_excel` refreshes
 again in zcel. `field_settings_are_written_as_excel_writes_them` takes the sorts
 and filters off, sets them again and compares what is saved.
+**make-pivot-charts** writes `pivot-charts*.xlsx` there: PivotCharts of
+several kinds, their tables then filtered, rearranged and collapsed.
+`crates/zcel_io/tests/pivot_charts.rs` makes the same changes in zcel and
+compares the charts.
 **make-pivot-subtotals** writes `pivot-subtotal-*.xlsx`,
 `pivot-newitems-*.xlsx` and `pivot-break.xlsx`, what Field Settings does,
 which the same two tests read.

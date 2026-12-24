@@ -1154,6 +1154,7 @@ fn draw_everything(cx: &mut TestAppContext) {
         wb.ribbon.forced = vec![
             C::Table,
             C::PivotTable,
+            C::PivotChart,
             C::Chart,
             C::Picture,
             C::Shape,
@@ -1529,6 +1530,7 @@ fn every_command_of_every_tab_runs_without_a_panic(cx: &mut TestAppContext) {
         wb.ribbon.forced = vec![
             C::Table,
             C::PivotTable,
+            C::PivotChart,
             C::Chart,
             C::Picture,
             C::Shape,

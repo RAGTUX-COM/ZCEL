@@ -1275,6 +1275,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
     if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
         report.unreadable("slicers");
     }
+    book.bind_pivot_charts();
 
     match layout::read_layout(&archive, &mut found) {
         Some(layouts) => {

@@ -32,6 +32,7 @@ pub const FOLDED: u8 = u8::MAX;
 pub enum Context {
     Table,
     PivotTable,
+    PivotChart,
     Chart,
     Picture,
     Shape,

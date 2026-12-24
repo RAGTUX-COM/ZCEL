@@ -69,6 +69,9 @@ pub use super::page_layout::{
     SetHeaderPreset, ToggleHeaderOption, ToggleRuler, ViewPageLayout, header_preset_name,
 };
 pub use super::performance_pane::CheckPerformance;
+pub use super::pivot_charts::{
+    CollapseChartAxis, ExpandChartAxis, InsertPivotChart, ToggleAllFieldButtons, field_buttons_menu,
+};
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
     PivotValueSettings,

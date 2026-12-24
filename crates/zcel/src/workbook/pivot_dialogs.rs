@@ -652,7 +652,7 @@ impl Workbook {
             cx.notify();
             return;
         }
-        let Some(index) = self.state.active_pivot() else {
+        let Some(index) = self.state.pivot_in_hand() else {
             self.field_notice("Select a cell in a PivotTable first", cx);
             return;
         };

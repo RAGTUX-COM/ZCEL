@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Book;
+use super::drawings::{DrawingId, DrawingKind};
 use super::pivot_filters::{PivotLabelFilter, PivotSort, PivotValueFilter, kept_by_value};
 use super::pivot_formats::{FormatUndo, PivotFormat};
 use super::pivot_groups::FieldGroup;
@@ -1702,6 +1703,8 @@ pub struct PivotSnapshot(
     Vec<PivotTable>,
     Vec<(SheetId, Vec<(CellRange, NumberFormat)>)>,
     Vec<FormatUndo>,
+    /// The charts of the tables, on whichever sheet.
+    Vec<(SheetId, DrawingId, DrawingKind)>,
 );
 
 impl PivotSnapshot {
@@ -3171,6 +3174,7 @@ impl Book {
         // The cells were written before the table had its new lines, which
         // GETPIVOTDATA goes by.
         self.recalculate(&[]);
+        self.sync_pivot_charts(index);
         Ok(before)
     }
 
@@ -3213,6 +3217,10 @@ impl Book {
             if before.has_no_fields() && !self.pivots[index].has_no_fields() {
                 self.unframe(before.sheet, before.range);
             }
+            let name = self.pivots[index].name.clone();
+            if name != before.name {
+                self.rename_pivot_in_charts(sheet, &before.name, &name);
+            }
         }
     }
 
@@ -3226,6 +3234,10 @@ impl Book {
     /// cells.
     pub fn remove_pivot_table(&mut self, index: usize) -> Option<PivotTable> {
         self.keep_items_of_slicers(&[index]);
+        if let Some(p) = self.pivots.get(index) {
+            let (sheet, name) = (p.sheet, p.name.clone());
+            self.unlink_pivot_charts(&|p| p.sheet == sheet && p.name == name);
+        }
         let pivot = (index < self.pivots.len()).then(|| self.pivots.remove(index))?;
         if pivot.has_no_fields() {
             self.unframe(pivot.sheet, pivot.range);
@@ -3315,6 +3327,7 @@ impl Book {
             self.pivots.clone(),
             self.pivot_sheet_formats(),
             self.pivot_format_state(),
+            self.pivot_chart_state(),
         )
     }
 
@@ -3368,9 +3381,10 @@ impl Book {
             self.set_format_layers(sheet, layers);
         }
         self.restore_pivot_format_state(snapshot.2);
+        let charts = self.restore_pivot_chart_state(snapshot.3);
         let tables = std::mem::replace(&mut self.pivots, snapshot.0);
         self.recalculate(&[]);
-        PivotSnapshot(tables, formats, state)
+        PivotSnapshot(tables, formats, state, charts)
     }
 }
 
@@ -4391,7 +4405,11 @@ mod tests {
         book.refresh_pivot(index).unwrap();
         assert_eq!(book.pivot_tables()[index].fields[8].name, "Region2");
         let format = PivotFormat {
-            kind: PivotFormatKind::Chart,
+            kind: PivotFormatKind::Chart {
+                chart: 0,
+                format: 0,
+                series: true,
+            },
             areas: vec![PivotArea {
                 field: Some(8),
                 label_only: true,

@@ -582,7 +582,7 @@ impl GridState {
         if self.is_grouped() || self.on_chart_sheet() {
             return Err(NOTHING);
         }
-        if let Some(index) = self.active_pivot() {
+        if let Some(index) = self.pivot_in_hand() {
             let fields = self.book.pivot_tables()[index].fields.iter();
             let fields = fields.filter(|f| f.formula.is_none());
             return Ok(fields.map(|f| f.name.clone()).collect());
@@ -603,7 +603,7 @@ impl GridState {
         if !self.may_drag_drawing() {
             return Ok(());
         }
-        let pivot = self.active_pivot();
+        let pivot = self.pivot_in_hand();
         let table = self.active_table().map(|t| t.name.clone());
         if let Some(index) = pivot {
             let sheet = self.book.pivot_tables()[index].sheet;

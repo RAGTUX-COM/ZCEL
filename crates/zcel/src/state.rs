@@ -96,6 +96,7 @@ mod copy_drawings;
 mod drawings;
 pub mod metrics;
 mod notes;
+mod pivot_charts;
 mod pivot_drill;
 pub mod pivot_fields;
 mod pivot_sort;

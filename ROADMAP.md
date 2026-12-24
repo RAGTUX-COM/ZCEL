@@ -7206,9 +7206,30 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   Options in the one dialog. Left: sorting by custom lists, filtering
   grouped dates by date, Excel's Filter and Sort submenus in the cell
   menu, and dragging items by hand.
-- **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
+- **M** ~~PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
-  show and round-trip, and one made in zcel is a PivotChart in Excel.
+  show and round-trip, and one made in zcel is a PivotChart in Excel.~~
+  Done 2026-12-24 (`zcel_core/src/book/pivot_charts.rs`,
+  `chart/pivot.rs`, `zcel_io/src/package/chart_parts/pivot.rs`,
+  `state/pivot_charts.rs`, `workbook/pivot_charts.rs`): the charts of
+  three workbooks Excel made (`tools/oracle/windows/make-pivot-charts.ps1`)
+  are the same bytes after a refresh in zcel, and a table filtered and
+  rearranged there gives the series Excel gave it
+  (`zcel_io/tests/pivot_charts.rs`). Files with charts made and followed in
+  zcel opened in Excel without repair, their charts PivotCharts with the
+  right series. Insert > PivotChart, PivotChart on PivotTable Analyze,
+  F11 and the chart commands in a table make one; on a list, Create
+  PivotChart makes the table and the chart as one step. Field buttons, +
+  and - run the table's own menus, and the PivotChart Analyze tab has what
+  zcel can run. Decisions: a PivotChart draws from what its table worked
+  out, never from the cells; the looks of its series stay with the items
+  as the table's chart formats, those out of use kept as Excel keeps them.
+  Left: writing the look of a single point coloured in zcel; combinations
+  whose series a filter hides (not measured); copying a table with its
+  chart; Field Settings, Calculated Item and Filter Connections on the
+  tab, whose order of folding was not measured; reaching the field buttons
+  from the keyboard (a screen reader and the mouse do; the keys open the
+  table's own); Excel's name "Design" for Chart Design.
 - **M** PivotTable styles and options: ~~the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
   table's name~~, and the PivotTable Options dialog. Done when each

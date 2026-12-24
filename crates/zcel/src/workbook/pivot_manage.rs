@@ -113,7 +113,7 @@ impl Workbook {
             cx.notify();
             return;
         }
-        let Some(index) = self.state.active_pivot() else {
+        let Some(index) = self.state.pivot_in_hand() else {
             let none = "Select a cell in a PivotTable first".to_owned();
             self.pivot_notice(Err(none), cx);
             return;

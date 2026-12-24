@@ -365,6 +365,7 @@ mod insert;
 mod page_layout;
 mod picture;
 mod pivot;
+mod pivot_chart;
 mod review;
 mod shape;
 mod slicer;
@@ -384,6 +385,7 @@ pub static TABS: &[Tab] = &[
     table::TABLE_DESIGN,
     pivot::PIVOT_ANALYZE,
     pivot::PIVOT_DESIGN,
+    pivot_chart::PIVOT_CHART_ANALYZE,
     chart::CHART_DESIGN,
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,

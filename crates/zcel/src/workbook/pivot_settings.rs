@@ -31,6 +31,8 @@ pub(super) struct CreateDialog {
     pub(super) texts: [TextBuffer; 2],
     pub(super) current: usize,
     new_sheet: bool,
+    /// Create PivotChart: a chart of the table is made with it.
+    chart: bool,
     pub(super) error: Option<String>,
 }
 
@@ -87,10 +89,15 @@ fn selected(text: impl Into<String>) -> TextBuffer {
 impl Workbook {
     // ---- Create PivotTable -----------------------------------------------
 
-    /// Opens Create PivotTable on the data at the active cell. Away from
-    /// any data Table/Range is empty and the table goes to the active
+    /// Opens Create PivotTable, or with `chart` Create PivotChart, on the
+    /// data at the active cell. Away from any data Table/Range is empty and the table goes to the active
     /// cell, as Excel proposes.
-    pub(super) fn open_create_pivot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_create_pivot(
+        &mut self,
+        chart: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_modal() || !self.state.commit() {
             cx.notify();
             return;
@@ -107,6 +114,7 @@ impl Workbook {
                 texts: [selected(source), selected(place)],
                 current: 0,
                 new_sheet,
+                chart,
                 error: None,
             }),
             ..FieldDialogs::default()
@@ -121,9 +129,14 @@ impl Workbook {
         };
         let source = d.texts[0].text().to_owned();
         let place = (!d.new_sheet).then(|| d.texts[1].text().to_owned());
+        let chart = d.chart;
         let mut result = Ok(());
         self.apply(cx, |s| {
-            result = s.create_pivot_table(&source, place.as_deref());
+            result = if chart {
+                s.create_pivot_chart(&source, place.as_deref())
+            } else {
+                s.create_pivot_table(&source, place.as_deref())
+            };
         });
         match result {
             Ok(()) => {
@@ -185,7 +198,11 @@ impl Workbook {
             .gap_2()
             .child(heading("Select a table or range"))
             .child(inset().child(line(source_label, 77., source)))
-            .child(heading("Choose where you want the PivotTable to be placed"))
+            .child(heading(if d.chart {
+                "Choose where you want the PivotChart to be placed"
+            } else {
+                "Choose where you want the PivotTable to be placed"
+            }))
             .child(
                 inset()
                     .child(new)
@@ -200,7 +217,12 @@ impl Workbook {
                 false,
             )));
         let frame = PivotPanel {
-            title: "PivotTable from table or range".into(),
+            title: if d.chart {
+                "Create PivotChart"
+            } else {
+                "PivotTable from table or range"
+            }
+            .into(),
             width: CREATE_W,
             error: d.error.clone(),
             ok: Self::apply_create,

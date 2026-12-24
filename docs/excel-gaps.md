@@ -230,7 +230,7 @@ on Microsoft's list is in zcel.
 | ~~Chart elements and layout~~ Done 2026-12-23 but for the rest of this row | the Format pane; data callouts | Add Chart Element, Quick Layout, the Chart Elements button, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`) | the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
 | Style fills, fonts and label placement | gradients, patterns, pictures, shadows, dark backgrounds, fonts; labels kept apart and leader lines | all but picture fills, fills mixing where they overlap and turned axis labels (`zcel_core/src/chart/look.rs`, `zcel_io/src/chart_look.rs`) | pictures as fills; marks that are seen through; turned axis labels | S | none | none (`docs/limitations.md`) | 0.4-H |
 | Recommended Charts | proposals from the selection's shape, and the All Charts page | Insert Chart | the rules and the page | M | the chart kinds | Insert > Recommended Charts | 0.4-H |
-| PivotCharts | a chart of a PivotTable with field buttons, following it | charts and PivotTables apart | the pivot source, the buttons | M | none | Insert > PivotChart, PivotTable Analyze | 0.4-I |
+| ~~PivotCharts~~ Done 2026-12-24 | a chart of a PivotTable with field buttons, following it | made, drawn, filtered and written (`zcel_core/src/book/pivot_charts.rs`) | none | M | none | Insert > PivotChart, PivotTable Analyze | 0.4-I |
 | ~~Ranges on other sheets and whole lines~~ Done 2026-12-23 | a series' range picked on any sheet, or as whole rows or columns | picked from Edit Chart (`zcel/src/workbook/charts.rs`) | none | S | none | none | 0.4-H |
 
 ## PivotTables and slicers

@@ -539,6 +539,8 @@ impl Book {
     /// Excel does both.
     pub fn paste_drawing(&mut self, sheet: SheetId, mut drawing: Drawing) -> Option<DrawingId> {
         let id = DrawingId(self.next_drawing + 1);
+        self.grid_mut(sheet)?;
+        self.number_pivot_chart(&mut drawing);
         let grid = self.grid_mut(sheet)?;
         let numbered = drawing
             .name
@@ -563,7 +565,7 @@ impl Book {
     pub fn drawing_alone(&self, sheet: SheetId, drawing: &Drawing) -> DrawingKind {
         match &drawing.kind {
             DrawingKind::Chart(chart) => {
-                let mut chart = Chart::clone(chart);
+                let mut chart = chart.without_pivot();
                 chart.write_values_in(&|source, text| {
                     let (items, format) = self.chart_source(sheet, source, false);
                     let whole = |(number, shown): (Option<f64>, String)| match number {
@@ -1029,6 +1031,19 @@ impl Book {
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     for drawing in &mut grid.drawings.items {
         drawing.anchor.shift(edit);
+    }
+}
+
+/// Makes ordinary charts of the PivotCharts of a copied sheet whose
+/// tables were on it, `from`: the copy has the tables' cells alone.
+pub(super) fn leave_pivots(grid: &mut Grid, from: SheetId) {
+    for drawing in &mut grid.drawings.items {
+        if let DrawingKind::Chart(chart) = &drawing.kind
+            && let Some((on, _)) = chart.pivot.as_ref().and_then(|l| l.table.as_ref())
+            && *on == from
+        {
+            drawing.kind = DrawingKind::Chart(Arc::new(chart.without_pivot()));
+        }
     }
 }
 

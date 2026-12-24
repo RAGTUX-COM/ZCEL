@@ -12,6 +12,7 @@ use super::Workbook;
 use super::a11y_shell::Access;
 use super::drawings::placeholder;
 use super::theme::colors;
+use crate::state::Rect;
 
 /// What is left free around the chart, in pixels.
 const ROOM: f32 = 12.;
@@ -40,6 +41,15 @@ impl Workbook {
             }
             _ => placeholder(drawing).into_any_element(),
         });
+        let buttons = drawing.as_ref().map(|drawing| {
+            let at = Rect {
+                x: (room.0 - w * zoom) / 2. - self.state.header_width(),
+                y: (room.1 - h * zoom) / 2. - self.state.header_height(),
+                w: w * zoom,
+                h: h * zoom,
+            };
+            self.chart_field_buttons(drawing.id, at, zoom, cx)
+        });
         let name = self.state.book.sheet_name(sheet).to_owned();
         let title = drawing.as_ref().and_then(|d| match &d.kind {
             DrawingKind::Chart(chart) => Some(chart.title_input()).filter(|t| !t.is_empty()),
@@ -60,6 +70,7 @@ impl Workbook {
             .bg(colors::bg3())
             .child(
                 div()
+                    .relative()
                     .w(px(w * zoom))
                     .h(px(h * zoom))
                     .flex_none()
@@ -98,7 +109,8 @@ impl Workbook {
                             );
                         }),
                     )
-                    .children(content),
+                    .children(content)
+                    .children(buttons.into_iter().flatten()),
             )
             .into_any_element()
     }

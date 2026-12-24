@@ -19,6 +19,8 @@
 //! The elements are written in the order the chart schema (ECMA-376
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
+use std::borrow::Cow;
+
 use zcel_core::chart::{
     AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, Grouping, LabelSide,
     LegendPos, Plot, PlotKind, Series, Source, TickMark,
@@ -30,6 +32,7 @@ use super::{Doc, Tag, children, local, split_element};
 mod details;
 mod edits;
 mod looks;
+mod pivot;
 pub(crate) mod styles;
 
 pub(crate) const CHART_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -65,8 +68,27 @@ struct Data<'a> {
 }
 
 impl Data<'_> {
+    /// `source` as it is read: what a PivotChart's series draw is what they
+    /// last read of the table, not all that is in their cells.
+    fn read<'s>(&self, source: &'s Source) -> Cow<'s, Source> {
+        let own = |s: &Series| {
+            [&s.name, &s.categories, &s.values]
+                .into_iter()
+                .flatten()
+                .any(|s| s == source)
+        };
+        if self.chart.pivot.is_none() || !self.chart.all_series().any(own) {
+            return Cow::Borrowed(source);
+        }
+        Cow::Owned(Source {
+            formula: None,
+            ..source.clone()
+        })
+    }
+
     /// Each point's number, if it is one, and its text.
     fn points(&self, source: &Source, visible_only: bool) -> (Vec<(Option<f64>, String)>, String) {
+        let source = &*self.read(source);
         let (points, format) = self.book.chart_source(self.sheet, source, visible_only);
         let format = format.map_or_else(|| "General".to_owned(), |f| f.code().to_owned());
         (points, format)
@@ -74,6 +96,7 @@ impl Data<'_> {
 
     /// [`Data::points`] as a chart plots them.
     fn values(&self, source: &Source, visible_only: bool) -> (Vec<(Option<f64>, String)>, String) {
+        let source = &*self.read(source);
         let (points, format) = self.book.chart_values(self.sheet, source, visible_only);
         let format = format.map_or_else(|| "General".to_owned(), |f| f.code().to_owned());
         (points, format)
@@ -807,6 +830,12 @@ fn plot_area(
 /// A whole chart part for `chart`, on `sheet` of `book`; `None` if none
 /// of its plots is of a kind zcel can write.
 pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
+    let xml = part_alone(chart, book, sheet)?;
+    Some(pivot::dressed(&xml, chart, book).unwrap_or(xml))
+}
+
+/// [`part`] but for what it says of a PivotChart's table.
+fn part_alone(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let plain = plain_part(chart, book, sheet)?;
     // In its style, as Excel writes a new chart, and then as the chart
     // is where it differs from the style's (its legend, own colours...):
@@ -1314,6 +1343,25 @@ fn title_is(title: Option<&Source>) -> TitleIs {
 /// style, or another kind, is formatted throughout in its style (see
 /// [`styles::restyle`]) once its plots are what it shows.
 pub(crate) fn patched(
+    xml: &str,
+    chart: &Chart,
+    book: &Book,
+    sheet: SheetId,
+    palette: u32,
+    style: Option<u32>,
+) -> Option<String> {
+    let moved = pivot::arranged(xml, chart).filter(|_| chart.pivot.is_some());
+    let (from, now) = match &moved {
+        Some((xml, chart)) => (xml.as_str(), chart),
+        None => (xml, chart),
+    };
+    let new = patched_alone(from, now, book, sheet, palette, style);
+    let new = new.or_else(|| moved.is_some().then(|| from.to_owned()));
+    pivot::dressed(new.as_deref().unwrap_or(xml), chart, book).or(new)
+}
+
+/// [`patched`] but for what it says of a PivotChart's table.
+fn patched_alone(
     xml: &str,
     chart: &Chart,
     book: &Book,

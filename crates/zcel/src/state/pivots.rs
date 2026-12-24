@@ -256,7 +256,7 @@ impl GridState {
     /// other reading its cache, as Excel refreshes them. One of those zcel
     /// does not work out is left as it is.
     pub fn refresh_pivot(&mut self) -> Result<usize, String> {
-        match self.active_pivot() {
+        match self.pivot_in_hand() {
             Some(index) => {
                 self.pivot_cache_open(index)?;
                 let mut which = vec![index];
@@ -927,8 +927,9 @@ impl GridState {
     /// Clears the pivot table at the active cell (Clear All): its fields
     /// come off it, as one undoable step.
     pub fn clear_pivot(&mut self) -> Result<(), String> {
+        let of_chart = self.chart_pivot().is_some();
         let index = self
-            .active_pivot()
+            .pivot_in_hand()
             .ok_or("Select a cell in a PivotTable first")?;
         self.pivot_cache_open(index)?;
         self.change_pivot(index, |book| {
@@ -936,7 +937,7 @@ impl GridState {
             Ok(())
         })?;
         // The active cell may have been on a filter that went.
-        if self.active_pivot() != Some(index) {
+        if !of_chart && self.active_pivot() != Some(index) {
             self.select_alone(self.book.pivot_tables()[index].range.start);
         }
         Ok(())
@@ -946,7 +947,7 @@ impl GridState {
     /// Filters), as one undoable step.
     pub fn clear_pivot_filters(&mut self) -> Result<(), String> {
         let index = self
-            .active_pivot()
+            .pivot_in_hand()
             .ok_or("Select a cell in a PivotTable first")?;
         self.change_pivot(index, |book| {
             book.clear_pivot_filters(index);

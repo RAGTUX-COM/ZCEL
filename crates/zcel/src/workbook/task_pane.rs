@@ -551,7 +551,8 @@ impl Workbook {
         )
         .size(px(HEADER_BUTTON))
         .child(icon("dismiss", tokens::ICON, colors::fg2()));
-        let header = Access::new(Role::TitleBar, pane.title())
+        let title = self.pane_title(pane);
+        let header = Access::new(Role::TitleBar, title)
             .apply(div().id("task-pane-header"))
             .mt(px(HEADER_TOP))
             .h(px(HEADER_H))
@@ -562,11 +563,11 @@ impl Workbook {
             .pl(px(TITLE_X))
             .pr(px(CLOSE_RIGHT))
             .child(
-                Access::new(Role::Heading, pane.title())
+                Access::new(Role::Heading, title)
                     .apply(div().id("task-pane-title"))
                     .truncate()
                     .type_style(tokens::TYPE_PANE_TITLE)
-                    .child(pane.title()),
+                    .child(title),
             )
             .child(close);
         // The rail: a tab for each pane open, the one shown chosen.
@@ -578,7 +579,7 @@ impl Workbook {
                 .enumerate()
                 .map(|(i, other)| {
                     let chosen = other == pane;
-                    let access = Access::new(Role::Tab, other.title())
+                    let access = Access::new(Role::Tab, self.pane_title(other))
                         .selected(chosen)
                         .place(i, count);
                     let color = colors::fg2();
@@ -647,7 +648,7 @@ impl Workbook {
         let surface = dialog::surface(("task-pane", pane.index()), cx)
             .key_context(CONTEXT)
             .track_focus(focus);
-        Access::new(Role::Pane, pane.title())
+        Access::new(Role::Pane, self.pane_title(pane))
             .apply(surface)
             .relative()
             .w(px(pane_w + rail_w))

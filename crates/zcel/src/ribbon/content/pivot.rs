@@ -1,6 +1,6 @@
 //! The PivotTable Analyze and Design tabs, shown while the active cell
-//! is in a PivotTable. Left out of Analyze: Filter
-//! and Tools (zcel has none of their commands) and OLAP Tools.
+//! is in a PivotTable. Left out of Analyze: Filter Connections and OLAP
+//! Tools.
 
 use super::*;
 use crate::state::PivotDesign;
@@ -356,6 +356,36 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                 Template(&[Large("fields_items_sets"), Large("relationships")]),
                 Template(&[Stack(3, &[Lab("fields_items_sets"), Lab("relationships")])]),
             ],
+        },
+        Group {
+            id: "pivot_analyze.tools",
+            label: "Tools",
+            keytip: "ZT",
+            icon: fluent("data_histogram"),
+            controls: &[
+                button(
+                    "pivot_analyze.tools.pivotchart",
+                    "PivotChart",
+                    "C2",
+                    fluent("data_histogram"),
+                    act!(ra::InsertPivotChart),
+                )
+                .with(st::pivot)
+                .says("Put a chart of the PivotTable on the sheet."),
+                button(
+                    "pivot_analyze.tools.recommended_pivottables",
+                    "Recommended PivotTables",
+                    "SP",
+                    fluent("table_lightning"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("pivotchart"),
+                Large("recommended_pivottables"),
+            ])],
         },
         Group {
             id: "pivot_analyze.show",

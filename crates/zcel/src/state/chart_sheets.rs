@@ -73,6 +73,9 @@ impl GridState {
         if !self.commit() {
             return Err("Finish the entry first");
         }
+        if let Some(index) = self.active_pivot() {
+            return self.insert_pivot_chart_sheet(index);
+        }
         self.one_area_to_chart()?;
         let chart = self
             .chart_of_scope(ChartType::Column)

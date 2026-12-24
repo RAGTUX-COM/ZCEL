@@ -137,6 +137,18 @@ ordinary code changes meet the optimised build before a tag.
   shows it again. Frozen panes are unfrozen on the way in, after
   asking, as in Excel. The view starts at 100%, keeps a zoom of its
   own and is saved in the file.
+- PivotCharts. Insert > PivotChart and PivotChart on PivotTable Analyze
+  chart the PivotTable at the active cell, as any chart command now does
+  there; elsewhere Insert > PivotChart makes a PivotTable and its chart of
+  a list together. The chart follows its table when that is refreshed,
+  filtered, by a slicer too, or rearranged, and colours stay with the
+  items they were given to. Its field buttons sort and filter as the
+  table's own do, + and - show and hide the fields of its axis, and Switch
+  Row/Column turns the table. The PivotChart Analyze tab has Options,
+  Insert Slicer, Refresh, Change Data Source, Clear, Move Chart, Calculated
+  Field, Field List and Field Buttons. Excel's PivotCharts are read as such
+  and stay PivotCharts when saved, and those made in zcel are PivotCharts
+  in Excel.
 - Slicers. Insert > Slicer, Insert Slicer on Table Design and on
   PivotTable Analyze put buttons on the sheet that filter a table by a
   column, or PivotTables by a field. A click chooses one item, Ctrl+click

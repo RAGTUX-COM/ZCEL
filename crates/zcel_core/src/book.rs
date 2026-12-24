@@ -82,6 +82,7 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_charts;
 mod pivot_details;
 mod pivot_filters;
 mod pivot_formats;
@@ -1131,7 +1132,10 @@ impl Book {
                 .into_iter()
                 .map(|(addr, kept)| (addr, CellInput::Kept(kept))),
         );
-        let charts = self.delete_sheet_in_charts(&old);
+        // Charts of its pivot tables keep what they draw.
+        let mut charts = self.unlink_pivot_charts(&|p| p.sheet == sheet);
+        let changed = self.delete_sheet_in_charts(&old);
+        charts.splice(0..0, changed);
 
         for addr in &reader_addrs {
             let input = self
@@ -1232,6 +1236,7 @@ impl Book {
         data.visibility = SheetVisibility::Visible;
         // Excel's copy of a sheet is not watched.
         data.grid.watches.clear();
+        drawings::leave_pivots(&mut data.grid, sheet);
         drawings::retarget(&mut data.grid, &base, &data.name);
         sparklines::retarget(&mut data.grid, &base, &data.name);
         let cells: Vec<(CellRef, Cell)> =
@@ -1253,6 +1258,7 @@ impl Book {
             touched.push(addr);
         }
         self.recalculate(&touched);
+        self.renumber_pivot_charts(id);
         Ok(id)
     }
 
@@ -2389,6 +2395,7 @@ impl Book {
             self.edit_lines_in_names(sheet, edit);
             self.edit_lines_in_validations(sheet, edit);
             headers.extend(self.edit_lines_in_tables(sheet, edit));
+            self.unlink_pivot_charts(&|p| p.sheet == sheet && edit.map_range(p.range).is_none());
             self.edit_lines_in_charts(sheet, edit);
             self.edit_lines_in_sparklines(sheet, edit);
             self.edit_lines_in_pivots(sheet, edit);
