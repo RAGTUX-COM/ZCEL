@@ -183,7 +183,7 @@ pub(super) fn renumbered(xml: &str, next: &mut u32) -> String {
 /// `xml` with the start tag of every element called `name`, whatever its
 /// prefix, as `change` has it. An empty element it gives nothing for is
 /// left out.
-pub(super) fn each_tag(
+pub(in crate::package) fn each_tag(
     xml: &str,
     name: &str,
     mut change: impl FnMut(Tag) -> Option<Tag>,
@@ -238,7 +238,7 @@ fn tag_end(xml: &str) -> Option<usize> {
 }
 
 /// Where the parts copies carry are written.
-pub(super) struct Carrier<'a, 'z, 'b> {
+pub(in crate::package) struct Carrier<'a, 'z, 'b> {
     pub zip: &'z mut Zip<'b>,
     pub out: Out<'a>,
     /// Image parts written in this save.
@@ -484,9 +484,12 @@ pub(super) fn with_ids(xml: &str, ids: &HashMap<&str, String>) -> String {
         let Some(end) = value.find('"') else {
             break;
         };
-        let key = before.rsplit([' ', '<']).next().unwrap_or_default();
+        let key = before
+            .rsplit([' ', '<', '\t', '\r', '\n'])
+            .next()
+            .unwrap_or_default();
         out.push_str(&rest[..at + 2]);
-        match ids.get(&value[..end]).filter(|_| key.starts_with("r:")) {
+        match ids.get(&value[..end]).filter(|_| names_relationship(key)) {
             Some(id) => out.push_str(id),
             None => out.push_str(&value[..end]),
         }

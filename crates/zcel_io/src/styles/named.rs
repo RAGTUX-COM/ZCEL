@@ -35,7 +35,7 @@ pub(super) struct BookStyle {
 }
 
 /// The elements of a list of the stylesheet.
-fn list(doc: &Doc, name: &str) -> Vec<String> {
+pub(super) fn list(doc: &Doc, name: &str) -> Vec<String> {
     doc.child(name)
         .map(|c| children(&c.xml).into_iter().map(|k| k.xml).collect())
         .unwrap_or_default()
@@ -45,15 +45,15 @@ fn list(doc: &Doc, name: &str) -> Vec<String> {
 /// and the dollar of its accounting formats escaped, and a built-in id
 /// stands for them bare.
 pub(super) fn plain_code(code: &str) -> String {
-    let code = code.replace("\\(", "(").replace("\\)", ")");
-    code.replace("\"$\"", "$")
+    super::number_codes::shown(code).replace("\"$\"", "$")
 }
 
 /// The codes of a stylesheet's own number formats, by id.
 pub(super) fn format_codes(formats: &[String]) -> HashMap<u32, String> {
     let code = |f: &String| {
         let tag = Tag::parse(f)?;
-        Some((tag.get("numFmtId")?.parse().ok()?, tag.get("formatCode")?))
+        let code = super::number_codes::shown(&tag.get("formatCode")?);
+        Some((tag.get("numFmtId")?.parse().ok()?, code))
     };
     formats.iter().filter_map(code).collect()
 }

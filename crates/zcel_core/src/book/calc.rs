@@ -117,8 +117,13 @@ impl Book {
             if let Some(f) = self.cell(cell).and_then(Cell::formula) {
                 let result = f.evaluate(self, cell.sheet, cell.at);
                 self.calc.record(cell, &result);
-                let shown = self.place(cell, result.value, result.spill);
-                self.set_result(cell, shown);
+                if self.calc.shown.contains(&cell) {
+                    // It shows what it was copied with, and waits.
+                    self.calc.pending.insert(cell);
+                } else {
+                    let shown = self.place(cell, result.value, result.spill);
+                    self.set_result(cell, shown);
+                }
             } else if self.is_data_table_anchor(cell) {
                 // A data table waits like anything else that is not typed.
                 self.calc.pending.insert(cell);
@@ -767,6 +772,9 @@ pub(super) struct Calc {
     /// The data tables, by first result cell, whose results the change
     /// being recalculated wrote over (see [`Book::recalculate_written`]).
     pub tables_written: Vec<Addr>,
+    /// Under manual calculation, the formulas being written that show the
+    /// value they came with until they are calculated.
+    pub shown: HashSet<Addr>,
 }
 
 impl Calc {
@@ -776,6 +784,11 @@ impl Calc {
 
     pub fn is_declined(&self, formula: Addr) -> bool {
         self.declined.contains(&formula)
+    }
+
+    /// Whether `formula` waits for a manual calculation.
+    pub fn is_pending(&self, formula: Addr) -> bool {
+        self.pending.contains(&formula)
     }
 
     /// Empties the list of formulas waiting for a manual calculation.
@@ -879,7 +892,7 @@ impl Calc {
 #[cfg(test)]
 mod tests {
     use super::CalcSettings;
-    use crate::{Book, CellRef, SheetId};
+    use crate::{Book, CellInput, CellRef, SheetId};
 
     thread_local! {
         /// Threads, smallest batch and chunk size for the batches this
@@ -1355,5 +1368,43 @@ mod tests {
         book.set_calc_settings(CalcSettings::default());
         assert_eq!(show(&book, other, "A1"), "100");
         assert!(!book.has_pending_calculation());
+    }
+
+    /// As Excel has it: a copy shows its source's value until calculated.
+    #[test]
+    fn a_copied_formula_shows_its_sources_value_until_calculated() {
+        let (mut book, s) = book(&[("A1", "1"), ("A2", "2"), ("B1", "=A1*10"), ("B2", "=A2")]);
+        book.set_calc_settings(CalcSettings {
+            automatic: false,
+            ..CalcSettings::default()
+        });
+        let shown = |book: &Book, at: CellRef| book.get(s, at).cloned();
+        // B2 is out of date when it is pasted over.
+        book.set_input(s, at("A2"), "3").unwrap();
+        let ten = shown(&book, at("B1"));
+        let copy = book.copied_input("=A2*10".into(), ten.as_ref());
+        let undo = book.apply_inputs(&[(s, at("B2"), "".into()), (s, at("B2"), copy)]);
+        assert_eq!(show(&book, s, "B2"), "10");
+        // Undone and redone, each shows what it did.
+        let redo = book.apply_inputs(&undo);
+        assert_eq!(show(&book, s, "B2"), "2");
+        book.apply_inputs(&redo);
+        assert_eq!(show(&book, s, "B2"), "10");
+        book.calculate_now();
+        assert_eq!(show(&book, s, "B2"), "30");
+        // A copied array does not spill until then either.
+        let copy = book.copied_input("=SEQUENCE(2)".into(), ten.as_ref());
+        book.apply_inputs(&[(s, at("D1"), copy)]);
+        assert_eq!(show(&book, s, "D1"), "10");
+        assert_eq!(shown(&book, at("D2")), None);
+        book.calculate_now();
+        assert_eq!(show(&book, s, "D1"), "1");
+        assert_eq!(show(&book, s, "D2"), "2");
+        // And with automatic calculation it is computed at once.
+        book.set_calc_settings(CalcSettings::default());
+        assert!(matches!(
+            book.copied_input("=A1".into(), ten.as_ref()),
+            CellInput::Typed(_)
+        ));
     }
 }

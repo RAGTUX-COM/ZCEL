@@ -2,10 +2,16 @@
 //! with formatting they have no use for, sheet by sheet, and what clears
 //! it, on one sheet or all of them. Which cells those are is
 //! `zcel_core`'s (`book/excess.rs`); a press on a sheet lists its ranges,
-//! and one on a range goes to it.
+//! and one on a range goes to it. Finding them takes seconds in a large
+//! workbook, so it is done off the UI thread, and the pane shows the last
+//! list until the next is there.
+
+use std::sync::Arc;
 
 use gpui::accesskit::Role;
-use gpui::{Context, Div, ElementId, SharedString, Stateful, Window, actions, div, prelude::*, px};
+use gpui::{
+    Context, Div, ElementId, SharedString, Stateful, Task, Window, actions, div, prelude::*, px,
+};
 use zcel_core::{ExcessCells, SheetId, SheetItemPlace, SheetVisibility};
 
 use super::a11y_shell::Access;
@@ -19,11 +25,16 @@ actions!(zcel, [CheckPerformance]);
 /// The most ranges of a sheet the pane lists one by one.
 const MOST_LISTED: usize = 200;
 
+/// The cells found, by sheet; sheets without any are left out.
+type Found = Vec<(SheetId, Vec<ExcessCells>)>;
+
 #[derive(Default)]
 pub(super) struct PerformanceUi {
-    /// The state's revision the list was made at.
+    /// The state's revision the list was made at; none before the first.
     checked: Option<u64>,
-    found: Vec<(SheetId, Vec<ExcessCells>)>,
+    /// The next list being made.
+    checking: Option<Task<()>>,
+    found: Arc<Found>,
     /// The sheet whose ranges show.
     sheet: Option<SheetId>,
     /// How many cells the last press cleared.
@@ -54,6 +65,16 @@ fn total(found: &[ExcessCells]) -> u64 {
     found.iter().map(ExcessCells::count).sum()
 }
 
+impl PerformanceUi {
+    /// Shows `found`, and all sheets if the one shown is not among them.
+    fn list(&mut self, found: Found) {
+        self.sheet = self
+            .sheet
+            .filter(|s| found.iter().any(|(sheet, _)| sheet == s));
+        self.found = Arc::new(found);
+    }
+}
+
 impl Workbook {
     pub(super) fn performance_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &CheckPerformance, window, cx| {
@@ -62,31 +83,43 @@ impl Workbook {
         }))
     }
 
-    /// Reads the workbook again after a change.
-    fn sync_performance(&mut self) {
+    /// Reads the workbook again after a change. A change while it is being
+    /// read waits for that to end: there is never more than one reading.
+    fn sync_performance(&mut self, cx: &mut Context<Self>) {
         let revision = self.state.revision();
         let ui = &mut self.task_panes.performance;
-        if ui.checked == Some(revision) {
+        if ui.checked == Some(revision) || ui.checking.is_some() {
             return;
         }
-        ui.checked = Some(revision);
-        let book = &self.state.book;
-        ui.found = book
-            .sheet_ids()
-            .into_iter()
-            .map(|sheet| (sheet, book.excess_formatting(sheet)))
-            .filter(|(_, found)| !found.is_empty())
-            .collect();
-        ui.sheet = ui
-            .sheet
-            .filter(|s| ui.found.iter().any(|(sheet, _)| sheet == s));
+        let book = self.state.book.clone();
+        let reading = cx.background_executor().spawn(async move {
+            let sheets = book.sheet_ids().into_iter();
+            sheets
+                .map(|sheet| (sheet, book.excess_formatting(sheet)))
+                .filter(|(_, found)| !found.is_empty())
+                .collect::<Found>()
+        });
+        ui.checking = Some(cx.spawn(async move |this, cx| {
+            let found = reading.await;
+            let _ = this.update(cx, |wb, cx| {
+                let ui = &mut wb.task_panes.performance;
+                ui.checking = None;
+                ui.checked = Some(revision);
+                ui.list(found);
+                cx.notify();
+            });
+        }));
     }
 
     fn clear_excess(&mut self, sheets: &[SheetId], cx: &mut Context<Self>) {
         let mut cleared = 0;
         self.apply(cx, |s| cleared = s.clear_excess(sheets));
         if cleared > 0 {
-            self.task_panes.performance.cleared = Some(cleared);
+            let ui = &mut self.task_panes.performance;
+            ui.cleared = Some(cleared);
+            // Nothing is left on these, which needs no reading to know.
+            let rest = ui.found.iter().filter(|(s, _)| !sheets.contains(s));
+            ui.list(rest.cloned().collect());
         }
     }
 
@@ -95,8 +128,13 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.sync_performance();
+        self.sync_performance(cx);
+        // A sheet deleted since is not listed.
+        let sheets = self.state.book.sheet_ids();
         let found = self.task_panes.performance.found.clone();
+        let found: Vec<&(SheetId, Vec<ExcessCells>)> =
+            found.iter().filter(|(s, _)| sheets.contains(s)).collect();
+        let first_time = self.task_panes.performance.checked.is_none();
         let shown = self.task_panes.performance.sheet;
         let cleared = self.task_panes.performance.cleared;
         let scroll = self.task_panes.scroll.clone();
@@ -118,7 +156,10 @@ impl Workbook {
                 parts.push(text("performance-cleared", said).into_any_element());
             }
             if found.is_empty() {
-                let said = "No cells away from the data have formatting they do not need.";
+                let said = match first_time {
+                    true => "Checking the workbook\u{2026}",
+                    false => "No cells away from the data have formatting they do not need.",
+                };
                 parts.push(text("performance-none", said.to_owned()).into_any_element());
                 return parts;
             }
@@ -270,6 +311,7 @@ mod tests {
     use zcel_core::{Book, CellRef, Color};
 
     use super::*;
+    use crate::state::GridState;
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
 
@@ -302,6 +344,32 @@ mod tests {
             });
         });
         vcx.dispatch_action(CheckPerformance);
+        vcx.run_until_parked();
+        assert!(labels().iter().any(|l| l == "Sheet1, 1 range"));
+        // After a change the list stays until the workbook is read again,
+        // off this thread and once at a time.
+        wb.update(vcx, |wb, cx| {
+            let ranges = |wb: &Workbook| wb.task_panes.performance.found[0].1.len();
+            let fill = |s: &mut GridState, row| {
+                s.select(CellRef::new(row, 3), false);
+                s.set_fill(Some(Color::rgb(0xFF0000)));
+            };
+            wb.apply(cx, |s| fill(s, 79));
+            wb.sync_performance(cx);
+            assert!(wb.task_panes.performance.checking.is_some());
+            assert_eq!(ranges(wb), 1);
+            wb.apply(cx, |s| fill(s, 119));
+            wb.sync_performance(cx);
+            assert_eq!(ranges(wb), 1);
+        });
+        vcx.run_until_parked();
+        assert!(labels().iter().any(|l| l == "Sheet1, 3 ranges"));
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.undo();
+                s.undo();
+            });
+        });
         vcx.run_until_parked();
         assert!(labels().iter().any(|l| l == "Sheet1, 1 range"));
         // Into the sheet's list and back, by the keyboard.

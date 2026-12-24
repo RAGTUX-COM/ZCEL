@@ -44,6 +44,9 @@ pub struct Clip {
     pub(super) cells: Vec<(CellRef, String)>,
     /// The cells' computed values typed back as inputs, for Paste Values.
     pub(super) values: Vec<(CellRef, String)>,
+    /// Under manual calculation, what the copied formulas show, which
+    /// their copies show until they are calculated.
+    pub(super) shown: Vec<(CellRef, CellValue)>,
     /// The styles, number formats, merged cells and conditional formats
     /// of the source; text from elsewhere has none.
     pub(super) formats: Option<CopiedFormats>,
@@ -121,6 +124,7 @@ impl Clip {
             sheet: None,
             source: CellRange::new(CellRef::new(0, 0), end),
             values: cells.clone(),
+            shown: Vec::new(),
             cells,
             formats: None,
             col_widths: Vec::new(),
@@ -200,6 +204,7 @@ impl Clip {
             + self.untyped.iter().map(image).sum::<usize>()
             + strings(&self.cells)
             + strings(&self.values)
+            + self.shown.len() * HELD
             + rare * 512
             + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
     }
@@ -217,6 +222,11 @@ impl Clip {
             source: CellRange::new(origin, flip(self.source.end)),
             cells: flip_all(&self.cells),
             values: flip_all(&self.values),
+            shown: self
+                .shown
+                .iter()
+                .map(|(at, v)| (flip(*at), v.clone()))
+                .collect(),
             formats: self.formats.as_ref().map(CopiedFormats::transposed),
             col_widths: Vec::new(),
             merges: self
@@ -589,6 +599,14 @@ impl GridState {
                 (*at, value)
             })
             .collect();
+        let shown = match book.calc_settings().automatic {
+            true => Vec::new(),
+            false => cells
+                .iter()
+                .filter(|(_, input)| input.starts_with('='))
+                .filter_map(|(at, _)| Some((*at, book.get(sheet, *at)?.clone())))
+                .collect(),
+        };
         let col_widths = (source.start.col..=last_col)
             .map(|col| (col, book.col_width_setting(sheet, col)))
             .collect();
@@ -614,6 +632,7 @@ impl GridState {
             source,
             cells,
             values,
+            shown,
             formats: Some(book.copied_formats(sheet, source)),
             col_widths,
             merges,
@@ -1382,6 +1401,8 @@ impl GridState {
             .iter()
             .map(|(at, s)| (*at, s.as_str()))
             .collect();
+        let shown: HashMap<CellRef, &CellValue> =
+            clip.shown.iter().map(|(at, v)| (*at, v)).collect();
         let mut edits = Vec::new();
         for origin in origins {
             for from_row in clip.source.start.row..=clip.source.end.row {
@@ -1402,7 +1423,7 @@ impl GridState {
                             if !special.skip_blanks
                                 && let Some(input) = self.combined(to, "", special.operation)
                             {
-                                edits.push((sheet, to, CellInput::Typed(input)));
+                                edits.push((sheet, to, self.combined_input(to, input)));
                             }
                             continue;
                         }
@@ -1453,17 +1474,30 @@ impl GridState {
                         _ => (*input).to_owned(),
                     };
                     let input = match special.operation {
-                        Operation::None => input,
+                        Operation::None => {
+                            let value = shown.get(&from).copied();
+                            self.book.copied_input(input, value)
+                        }
                         op => match self.combined(to, &input, op) {
-                            Some(input) => input,
+                            Some(input) => self.combined_input(to, input),
                             None => continue,
                         },
                     };
-                    edits.push((sheet, to, CellInput::Typed(input)));
+                    edits.push((sheet, to, input));
                 }
             }
         }
         edits
+    }
+
+    /// What an operation made of the cell at `at`, to write there. Under
+    /// manual calculation Excel leaves a formula there its value until it
+    /// is calculated, and shows 0 where there was none.
+    fn combined_input(&self, at: CellRef, input: String) -> CellInput {
+        let there = self.book.get(self.sheet, at);
+        let there = there.filter(|_| self.book.is_formula(self.sheet, at));
+        self.book
+            .copied_input(input, Some(there.unwrap_or(&CellValue::Number(0.))))
     }
 
     /// What a pasted input combined by `op` with what the cell holds
@@ -2821,6 +2855,82 @@ mod tests {
                 assert_eq!(s.input(at("G8")).as_deref(), Some("=D4"));
             }
         }
+    }
+
+    /// Measured in Excel: under manual calculation a pasted or filled
+    /// formula shows what its source shows, stale or not, until F9.
+    #[test]
+    fn under_manual_calculation_copies_show_their_sources_values() {
+        let mut s = GridState::new(Book::new());
+        let sheet = s.sheet;
+        for (cell, input) in [
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("A4", "4"),
+            ("B1", "=A1*10"),
+            ("C1", "=A1"),
+            ("H1", "=B1+A1"),
+            ("J1", "=A1+5"),
+            ("K1", "3"),
+        ] {
+            s.book.set_input(sheet, at(cell), input).unwrap();
+        }
+        s.book.set_calc_settings(zcel_core::CalcSettings {
+            automatic: false,
+            ..Default::default()
+        });
+        let show = |s: &GridState, cells: &[&str]| -> Vec<String> {
+            let shown = cells.iter().map(|c| s.display(at(c)).unwrap_or_default());
+            shown.collect()
+        };
+        // Paste.
+        select(&mut s, "B1", "B1");
+        s.copy(false);
+        select(&mut s, "B2", "B3");
+        s.paste(None);
+        assert_eq!(show(&s, &["B2", "B3"]), ["10", "10"]);
+        s.undo();
+        assert_eq!(show(&s, &["B2", "B3"]), ["", ""]);
+        s.redo();
+        assert_eq!(show(&s, &["B2", "B3"]), ["10", "10"]);
+        s.calculate_now();
+        assert_eq!(show(&s, &["B2", "B3"]), ["20", "30"]);
+        // Fill Down, Fill Right and a drag of the handle, whose source
+        // shows a value already out of date.
+        s.book.set_input(sheet, at("A1"), "7").unwrap();
+        select(&mut s, "C1", "C2");
+        s.fill_down();
+        select(&mut s, "C1", "D1");
+        s.fill_right();
+        select(&mut s, "B1", "B1");
+        s.fill_to(CellRange::new(at("B1"), at("B4")));
+        assert_eq!(show(&s, &["C2", "D1", "B2", "B4"]), ["1", "1", "10", "10"]);
+        // An operation leaves a formula there its value, and shows 0 else.
+        select(&mut s, "J1", "J1");
+        s.copy(false);
+        let clip = s.clip().cloned();
+        let add = PasteSpecial {
+            operation: Operation::Add,
+            ..PasteSpecial::default()
+        };
+        for cell in ["K1", "C1"] {
+            select(&mut s, cell, cell);
+            s.try_paste_from(clip.clone(), None, &add).unwrap();
+        }
+        assert_eq!(show(&s, &["K1", "C1"]), ["0", "1"]);
+        // A cut, and what reads it, go on showing what they did.
+        select(&mut s, "B1", "B1");
+        s.copy(true);
+        select(&mut s, "B9", "B9");
+        s.paste(None);
+        assert_eq!(show(&s, &["B9", "H1"]), ["10", "11"]);
+        assert_eq!(s.book.input(sheet, at("H1")).unwrap(), "=B9+A1");
+        s.calculate_now();
+        assert_eq!(
+            show(&s, &["B9", "H1", "C2", "D1", "B4"]),
+            ["70", "77", "2", "70", "40"]
+        );
     }
 
     #[test]

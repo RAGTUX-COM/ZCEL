@@ -400,8 +400,8 @@ impl Book {
                 let items = self.control_items(sheet, control);
                 Some(self.with_scene(sheet, measure, |scene| control.draw(size, &items, scene)))
             }
-            DrawingKind::Embedded(picture) => {
-                let object = Object::of_picture(picture.clone());
+            DrawingKind::Embedded(embedded) => {
+                let object = Object::of_picture(embedded.picture.clone()?);
                 Some(self.shape_marks(sheet, &object, size, measure))
             }
             _ => None,

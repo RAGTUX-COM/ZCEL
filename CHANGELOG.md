@@ -1043,6 +1043,21 @@ ordinary code changes meet the optimised build before a tag.
   their names, what they are, and which one is selected.
 - Quick Layout and Switch Row/Column are greyed for waterfalls, funnels
   and the other kinds of 2016. The first listed layouts that did nothing.
+- An embedded object or an ActiveX control moved, sized or deleted in zcel
+  is so in Excel too: Excel had it back where it was. A deleted one takes
+  the document in it out of the file, and one brought back by undo after a
+  save is written whole again, as are those of a copied sheet. ActiveX
+  controls on a sheet that has form controls as well are no longer lost.
+- The Check Performance pane no longer holds the window up after each
+  change to a large workbook: it reads the workbook in the background and
+  shows its last list until the next is ready. Clearing a hundred thousand
+  cells formatted one by one takes a moment and not most of a minute.
+- Under manual calculation, a formula that is pasted, filled, dragged or
+  moved shows what its source showed until the next calculation, as in
+  Excel. zcel worked it out at once.
+- Number formats are saved as Excel saves them, so cells in Accounting
+  Number Format and dollar amounts are Excel's own Accounting and Currency
+  there. They were custom formats with another dollar sign.
 
 ## [0.2.0] - 2026-12-15
 

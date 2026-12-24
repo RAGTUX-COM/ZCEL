@@ -45,6 +45,7 @@ pub(crate) mod chart_sheets;
 pub(crate) mod controls;
 pub(crate) mod drawings;
 pub(crate) mod links;
+mod objects;
 mod pivot_filters;
 mod pivot_formats;
 pub(crate) mod pivots;
@@ -1769,7 +1770,7 @@ impl Doc {
         self.children.iter().filter(move |c| local(&c.name) == name)
     }
 
-    fn to_xml(&self) -> String {
+    pub(crate) fn to_xml(&self) -> String {
         let inner: String = self.children.iter().map(|c| c.xml.as_str()).collect();
         format!("{}{}", self.prolog, self.root.to_xml(&inner))
     }
