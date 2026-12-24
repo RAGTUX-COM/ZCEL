@@ -959,6 +959,9 @@ impl Workbook {
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
                 state.set_autocorrect(settings::autocorrect());
+                if let Some(name) = settings::user_name() {
+                    crate::state::set_user_name(Some(name));
+                }
                 state.set_error_options(settings::error_checks());
                 state.set_pivot_formulas(settings::pivot_formulas());
                 state

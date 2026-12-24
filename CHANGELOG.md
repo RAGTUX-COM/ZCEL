@@ -26,6 +26,7 @@ and their files can rely on.
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
     `custom-lists` (the lists of the Custom Lists dialog),
+    `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
     AutoCorrect dialog) and
     `recent-functions` (Recently Used's functions) among them;
@@ -550,6 +551,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Options > General has Excel's User name: who new workbooks, notes and
+  comments are by. It was always the name of the Windows account.
 - With iterative calculation on, every calculation takes circular
   references through their iterations again, F9 among them, as in Excel;
   before, only a change to a cell they read did. Iterations end when
