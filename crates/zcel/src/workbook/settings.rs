@@ -38,9 +38,11 @@ use std::sync::{Mutex, OnceLock};
 use gpui::{Action, App, Menu, MenuItem};
 use zcel_core::autocorrect::AutoCorrect;
 use zcel_core::formula::FormulaLocale;
+use zcel_core::spelling::SpellingOptions;
 use zcel_core::{ErrorCheck, ErrorCheckOptions};
 
 use super::recent::config_dir;
+use super::spelling::SpellingChoices;
 use super::theme::Choice;
 use crate::ribbon::display::Mode;
 
@@ -811,6 +813,69 @@ pub fn set_autocorrect(options: &AutoCorrect) {
     }
 }
 
+const SPELLING_OFF: &str = "spelling-off";
+const SPELLING_LANGUAGE: &str = "spelling-language";
+
+fn spelling_flags(o: &mut SpellingOptions) -> [(&'static str, &mut bool); 5] {
+    [
+        ("ignore-uppercase", &mut o.ignore_uppercase),
+        ("ignore-numbers", &mut o.ignore_numbers),
+        ("ignore-addresses", &mut o.ignore_addresses),
+        ("repeated-words", &mut o.flag_repeated),
+        ("custom-suggestions", &mut o.main_only),
+    ]
+}
+
+/// Whether a flag's name in `spelling-off` means it is set: that of the
+/// one Excel has the other way round, "Suggest from main dictionary only".
+fn off_value(name: &str) -> bool {
+    name == "custom-suggestions"
+}
+
+fn spelling_in(settings: Vec<(String, String)>) -> SpellingChoices {
+    let last = |key: &str| settings.iter().rev().find(|(k, _)| k == key);
+    let mut choices = SpellingChoices::default();
+    if let Some((_, off)) = last(SPELLING_OFF) {
+        let off: Vec<&str> = off.split(',').map(str::trim).collect();
+        for (name, flag) in spelling_flags(&mut choices.options) {
+            *flag = off.contains(&name) == off_value(name);
+        }
+    }
+    if let Some((_, language)) = last(SPELLING_LANGUAGE) {
+        choices.language.clone_from(language);
+    }
+    choices
+}
+
+fn spelling_settings(choices: &SpellingChoices) -> [(&'static str, String); 2] {
+    let off: Vec<&str> = spelling_flags(&mut choices.options.clone())
+        .into_iter()
+        .filter(|(name, flag)| **flag == off_value(name))
+        .map(|(name, _)| name)
+        .collect();
+    [
+        (SPELLING_OFF, off.join(", ")),
+        (SPELLING_LANGUAGE, choices.language.clone()),
+    ]
+}
+
+/// How words are checked. Tests have what zcel starts with, whatever the
+/// settings of the machine say.
+pub(super) fn spelling() -> SpellingChoices {
+    if cfg!(test) {
+        return SpellingChoices::default();
+    }
+    spelling_in(read_settings(settings_file()))
+}
+
+pub(super) fn set_spelling(choices: &SpellingChoices) {
+    if cfg!(not(test)) {
+        for (key, value) in spelling_settings(choices) {
+            write_setting(settings_file(), key, &value);
+        }
+    }
+}
+
 /// Keeps the user's custom lists.
 pub fn set_custom_lists(lists: &[Vec<String>]) {
     if cfg!(not(test)) {
@@ -865,6 +930,27 @@ mod tests {
             .map(|(k, v)| format!("{k} = {v}\n"))
             .collect();
         assert_eq!(autocorrect_in(parse_settings(&text)), options, "{text}");
+    }
+
+    #[test]
+    fn spelling_reads_back_as_it_was_kept() {
+        assert_eq!(spelling_in(Vec::new()), SpellingChoices::default());
+        let choices = SpellingChoices {
+            options: SpellingOptions {
+                ignore_numbers: false,
+                flag_repeated: false,
+                main_only: true,
+                ..SpellingOptions::default()
+            },
+            language: "en_GB".into(),
+        };
+        for choices in [choices, SpellingChoices::default()] {
+            let text: String = spelling_settings(&choices)
+                .iter()
+                .map(|(k, v)| format!("{k} = {v}\n"))
+                .collect();
+            assert_eq!(spelling_in(parse_settings(&text)), choices, "{text}");
+        }
     }
 
     #[test]

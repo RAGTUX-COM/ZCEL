@@ -31,7 +31,7 @@ done
 
 here=$(cd "$(dirname "$0")" && pwd)
 id=org.zcel.zcel
-files="bin/zcel share/applications/$id.desktop share/metainfo/$id.metainfo.xml"
+files="bin/zcel share/applications/$id.desktop share/metainfo/$id.metainfo.xml share/licenses/zcel/LICENSE-DICTIONARY"
 for size in 16 24 32 48 64 128 256 512; do
     files="$files share/icons/hicolor/${size}x$size/apps/$id.png"
 done

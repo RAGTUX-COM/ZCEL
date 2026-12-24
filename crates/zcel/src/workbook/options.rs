@@ -17,13 +17,14 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 use zcel_core::formula::FormulaLocale;
+use zcel_core::spelling::SpellingOptions;
 use zcel_core::{CalcSettings, ErrorCheck, ErrorCheckOptions, TextBuffer};
 
 use super::settings::{self, AutoRecover};
 use super::text_input::{Surface, TextTarget};
 use super::theme::Choice;
 use super::tokens::{self, TokenStyle};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, controls, dialog, widgets};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, controls, dialog, dictionaries, widgets};
 use crate::ribbon::display::Mode;
 
 actions!(zcel, [OpenOptions]);
@@ -130,6 +131,8 @@ pub(super) struct OptionsDialog {
     pub(super) formula_bar: bool,
     /// "Extend data range formats and formulas".
     pub(super) extend: bool,
+    /// "When correcting spelling".
+    pub(super) spelling: super::spelling::SpellingChoices,
     /// The field with the caret.
     field: Option<Field>,
     error: Option<String>,
@@ -332,6 +335,7 @@ impl Workbook {
             zeros: self.state.show_zeros(),
             formula_bar: self.formula_bar.shown,
             extend: self.state.autocorrect().extend,
+            spelling: self.spelling.clone(),
             field: None,
             error: None,
             opening: true,
@@ -359,6 +363,7 @@ impl Workbook {
     pub(super) fn close_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.options.dialog = None;
         window.focus(&self.focus, cx);
+        self.resume_spelling(window, cx);
         cx.notify();
     }
 
@@ -429,6 +434,9 @@ impl Workbook {
             options.extend = d.extend;
             self.put_autocorrect(options, cx);
         }
+        if d.spelling != self.spelling {
+            self.put_spelling(d.spelling.clone(), cx);
+        }
         self.page_breaks.shown = d.page_breaks;
         self.show_formula_bar(d.formula_bar, window, cx);
         let calc = CalcSettings {
@@ -458,6 +466,7 @@ impl Workbook {
                 s.toggle_zeros();
             }
         });
+        self.resume_spelling(window, cx);
     }
 
     /// The text of the field `field`, with the caret while it is the
@@ -751,7 +760,41 @@ impl Workbook {
         Self::options_section(rules)
     }
 
-    fn options_proofing(cx: &mut Context<Self>) -> Div {
+    fn options_proofing(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+        let mut check = |label: &'static str, flag: fn(&mut SpellingOptions) -> &mut bool| {
+            let on = *flag(&mut d.spelling.options.clone());
+            Self::options_line(dialog::checkbox(label, on, cx, move |this, _, cx| {
+                this.edit_options(cx, |d| *flag(&mut d.spelling.options) ^= true);
+            }))
+        };
+        let checks = [
+            check("Ignore words in &UPPERCASE", |o| &mut o.ignore_uppercase),
+            check("Ignore words that contain num&bers", |o| {
+                &mut o.ignore_numbers
+            }),
+            check("Ignore Internet and &file addresses", |o| {
+                &mut o.ignore_addresses
+            }),
+            check("Flag &repeated words", |o| &mut o.flag_repeated),
+            check("Suggest from ma&in dictionary only", |o| &mut o.main_only),
+        ];
+        let custom = dialog::button("&Custom Dictionary...", cx, Self::open_custom_dictionary);
+        let languages = dictionaries::languages();
+        let names: Vec<SharedString> = languages.iter().map(|l| l.name.clone()).collect();
+        let language = Self::options_row(
+            "Dic&tionary language:",
+            widgets::combo(
+                "Dictionary language",
+                &names,
+                Some(dictionaries::place_of(&d.spelling.language)),
+                &[],
+                COMBO_W,
+                cx,
+                move |this, i, _, cx| {
+                    this.edit_options(cx, |d| d.spelling.language.clone_from(&languages[i].code));
+                },
+            ),
+        );
         let button = dialog::button("&AutoCorrect Options...", cx, Self::open_autocorrect);
         div()
             .flex()
@@ -765,6 +808,12 @@ impl Workbook {
                     .child("Change how zcel corrects and formats text as you type:")
                     .child(button),
             )]))
+            .child(dialog::section("When correcting spelling"))
+            .child(
+                Self::options_section(checks)
+                    .child(Self::options_line(custom))
+                    .child(language),
+            )
     }
 
     fn options_save(&self, d: &OptionsDialog, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -933,7 +982,7 @@ impl Workbook {
         let body = match d.category {
             Category::General => self.options_general(d, window, cx),
             Category::Formulas => self.options_formulas(d, window, cx),
-            Category::Proofing => Self::options_proofing(cx),
+            Category::Proofing => Self::options_proofing(d, cx),
             Category::Save => self.options_save(d, window, cx),
             Category::Advanced => self.options_advanced(d, cx),
         };
@@ -1031,6 +1080,7 @@ mod tests {
             zeros: true,
             formula_bar: true,
             extend: true,
+            spelling: Default::default(),
             field: None,
             error: None,
             opening: false,

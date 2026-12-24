@@ -194,6 +194,13 @@ names the commit they come from. Some of zcel's own icons in
 `assets/icons/zcel/` are composed from two of them;
 [`assets/icons/zcel/SOURCE`](assets/icons/zcel/SOURCE) lists which.
 
+The English spelling dictionary in `assets/dictionaries/en_US/` is made
+from SCOWL (Spell Checker Oriented Word Lists), Copyright (c) 2000-2026 by
+Kevin Atkinson and others, under the permissive licences in
+[`assets/dictionaries/en_US/LICENSE`](assets/dictionaries/en_US/LICENSE);
+[`assets/dictionaries/en_US/SOURCE`](assets/dictionaries/en_US/SOURCE)
+says where it comes from. `zcel.txt` beside it is zcel's own.
+
 The outlines of the preset shapes in `crates/zcel_core/src/shape/presets.txt`
 are the definitions of ECMA-376 Part 1, 5th edition, Copyright Ecma
 International, used to implement the standard as its copyright licence, set

@@ -1,0 +1,245 @@
+# Made by tools/oracle/windows/spelling.ps1 with Excel 365 for Windows.
+Quarterly sales report	
+Quaterly sales report	Quaterly
+Regional manager's notes	
+The shipment was recieved on Tuesday	recieved
+Please send the invoice to the acounting department	acounting
+Total revenue for the the year	twice:the
+Custmer name	
+Customer address	
+Purchase order number	
+Invoice date and amount due	
+Outstanding balence	balence
+Balance carried forward	
+Profit and loss statement	
+Depreciation of equipment	
+Office supplies and stationery	
+Office suplies and stationary	suplies
+Travel expences	expences
+Employee benefits	
+Emploee ID	Emploee
+Hours worked per week	
+Overtime is paid at a higher rate	
+Overtime is payed at a highter rate	payed | highter
+Budget vs. actual	
+Forecast for next quarter	
+Forcast for next quarter	Forcast
+The meeting is on Wensday	Wensday
+The meeting is on Wednesday	
+Our February figures were better than January's	
+Our Febuary figures were better than January's	Febuary
+Interest rate (annual)	
+Intrest rate (annual)	Intrest
+Net present value	
+Gross margin percentage	
+Gross margin percentige	percentige
+We should definately review this	definately
+It doesn't include shipping	
+It doesnt include shipping	doesnt
+Approved by the committee	
+Approved by the comittee	comittee
+Warehouse inventory	
+Wharehouse inventry	Wharehouse | inventry
+Unit price, quantity, discount	
+Unit prise, quantaty, discuont	prise | quantaty | discuont
+HELO and NASA are in capitals	
+Item A12b3 and SKU99x	
+See www.exampel.com/pagee for details	
+Contact salse@exampel.com	
+C:\Reprots\Januery	
+Seperate the columns before sorting	Seperate
+Maintenance schedule	
+Maintainance schedule	Maintainance
+Temperature in degrees Celsius	
+Temprature in degrees Celsius	Temprature
+Mary and John went to Chicago	
+Paris, London and Tokyo	
+paris, london and tokyo	paris | london | tokyo
+A well-known co-worker	
+A well-knwon co-worker	knwon
+Year-to-date performence	performence
+the the cat	twice:the
+well-known	
+well-knwon	knwon
+self-xqzt	xqzt
+xqzt-self	xqzt
+xqzt's	xqzt's
+word,word	word,word
+word.word	word.word
+word_word	word_word
+$helo	helo
+#helo	
+@helo	
+and/or	
+km/h	
+w/o	
+R&D	
+r&d	r&d
+i	i
+b	
+x-ray	
+Mr. Smith	
+e.g. this	
+U.S.	
+u.s.	u.s.
+o'clock	
+John's	
+dogs'	
+don’t	
+café	
+naïve	
+étre	étre
+colour	colour
+CamelCaseWord	CamelCaseWord
+GrandTotal	GrandTotal
+1st	
+FY24	
+5kg	
+COVID-19	
+\\helo\xqzt	
+c:\helo\xqzt	
+HELO's	
+HELOs	
+the. The	
+the, the	
+the-the	
+The the	twice:the
+THE the	twice:the
+THE THE	twice:THE
+5 5	
+abc1 abc1	twice:abc1
+had had	
+bye bye	twice:bye
+xqrep xqrep	xqrep | xqrep
+the the the	twice:the
+the  the	twice:the
+the "the"	
+helo.	helo
+helo,	helo
+helo;	helo
+helo:	helo
+helo!	helo
+helo?	helo
+"helo"	helo
+'helo'	helo
+“helo”	helo
+‘helo’	helo
+(helo)	helo
+[helo]	helo
+{helo}	helo
+<helo>	helo
+helo)	helo
+helo.)	helo
+helo...	helo
+helo…x	helo
+helo*	helo
+*helo	helo
+helo+helq	helo+helq
+helo=helq	helo | helq
+helo;helq	helo;helq
+helo:helq	helo:helq
+helo!helq	helo!helq
+helo?helq	helo?helq
+helo(helq)	helo | helq
+helo[helq]	helo | helq
+helo"helq"	helo"helq
+helo|helq	helo|helq
+helo~helq	helo~helq
+helo^helq	helo^helq
+helo%helq	helo%helq
+helo#helq	helo#helq
+helo$helq	helo$helq
+helo*helq	helo | helq
+helo<helq	helo | helq
+helo\helq	helo | helq
+helo'helq	helo'helq
+helo’helq	helo’helq
+helo•helq	helo•helq
+helo·helq	helo·helq
+helo&helq	helo&helq
+helo,helq	helo,helq
+helo.helq	helo.helq
+helo_helq	helo_helq
+helo@helq	
+%helo	helo
+&helo	helo
+_helo	helo
+helo_	helo
+.helo	helo
+~helo	helo
+helo%	helo
+€helo	helo
+£helo	helo
+©helo	helo
+helo®	helo
+helo™	helo
+helo²	
+1helo	
+1.helo	
+1)helo	helo
+helo-1	
+1-helo	
+helo/1	helo
+12/helo	helo
+helo's'	helo's
+helos'	helos'
+http:helo	
+www.xq helo	helo
+xq.com	
+helo.com/xqpath	xqpath
+//helo/xq	helo | xq
+c:helo	
+helo.doc	
+helo.xyz	helo.xyz
+helo.docx	
+helo.x	helo.x
+a.b.c	a.b.c
+xq.yz.zq	xq.yz.zq
+helo..helq	helo | helq
+helo--helq	helo | helq
+helo - helq	helo | helq
+xq/yz/zq	xq | yz | zq
+/helo	helo
+/helo/helq	helo | helq
+helo/	helo
+iiiii	iiiii
+b2b	
+xqb B2B	xqb
+xqαβ	xq
+helo日本	helo
+été	été
+schön	schön
+xx-xx	
+Xq-HELO	Xq
+HELo	HELo
+Helo	
+hEllo	hEllo
+HEllo	HEllo
+wellKnown	wellKnown
+that that	
+is is	twice:is
+very very	twice:very
+no no	twice:no
+New York York	twice:York
+ha ha	twice:ha
+paso paso	twice:paso
+a a	twice:a
+I I	twice:I
+E.g. helo	helo
+e.g	e.g
+A.M. a.m	a.m
+Helo-Helq	Helq
+https://helo.zz	
+ftp://helo	
+mailto:helo	
+file:helo	
+helo://	
+xq@	xq
+@xq	
+#xq	
+xq#1	
+helo\n	helo
+\helo	helo
+C:\ helo	helo
+helo.zip helo.txt helo.csv helo.pdf helo.exe helo.com helo.net helo.org helo.io helo.us helo.uk helo.html helo.jpg helo.abc	helo.abc
+qzword.helo hello.the the.hello	qzword.helo | hello.the | the.hello

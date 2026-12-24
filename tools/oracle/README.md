@@ -174,6 +174,7 @@ pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show
 pwsh tools/oracle/windows/circular-runs.ps1               # the same for runs of entries over two sheets, with iterative calculation too
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
+powershell -File tools/oracle/windows/spelling.ps1       # what the Spelling dialog stops at in the texts of spelling-cases.txt (visible, a few minutes)
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
 

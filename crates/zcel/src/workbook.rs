@@ -378,6 +378,7 @@ mod data_tools;
 mod dialog;
 mod dialog_field;
 mod dialog_keys;
+mod dictionaries;
 mod direction;
 mod document;
 mod drawings;
@@ -461,6 +462,7 @@ mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
 mod special_dialog;
+mod spelling;
 mod split;
 mod statistics;
 mod status;
@@ -931,6 +933,9 @@ pub struct Workbook {
     traced_from: Option<CellRef>,
     /// The user's custom lists (`custom_lists.rs`).
     user_lists: Vec<Vec<String>>,
+    /// How words are checked, and the check that waits for Options.
+    spelling: spelling::SpellingChoices,
+    waiting_spelling: Option<Box<spelling::SpellingDialog>>,
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
     focus_cell: focus_cell::FocusCell,
@@ -1008,6 +1013,8 @@ impl Workbook {
                 state
             },
             user_lists: settings::custom_lists(),
+            spelling: settings::spelling(),
+            waiting_spelling: None,
             focus: cx.focus_handle(),
             drag: Drag::None,
             asking_drop: None,
@@ -4132,6 +4139,7 @@ impl Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.statistics_actions(root, cx);
+        let root = self.spelling_actions(root, cx);
         let root = self.final_actions(root, cx);
         let root = self.inspect_actions(root, cx);
         let root = self.compatibility_actions(root, cx);
@@ -4488,6 +4496,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f11", charts::InsertChartSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
+    bindings.push(KeyBinding::new("f7", spelling::CheckSpelling, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
     bindings.extend(sheet_group::key_bindings(ctx));
@@ -4597,6 +4606,8 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Find Next", FindNext),
                 MenuItem::action("Find Previous", FindPrevious),
                 MenuItem::action("Go To…", GoTo),
+                MenuItem::separator(),
+                MenuItem::action("Spelling…", spelling::CheckSpelling),
             ])
             .chain(links::menu_items())
             .chain(notes::menu_items())

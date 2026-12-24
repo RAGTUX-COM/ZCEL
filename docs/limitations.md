@@ -1231,6 +1231,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a selection with the mouse, and closes with the menu once a tool is
   used. Accounting Number Format and Comma Style are shown on it
   disabled.
+- Spelling stops at the words Excel stops at but for what the two
+  dictionaries differ in: zcel's (SCOWL's, with some words of
+  spreadsheets and business) knows fewer names of people and places and
+  fewer brands, and takes some abbreviations without their full stop
+  (`etc`, `mgr`) that Excel stops at. Each change is a step to undo of
+  its own, where Excel makes all of a run one step; changes to a header
+  or footer are no step, as nothing of the page's setup is, and only the
+  dialog's Undo Last takes them back. Undo Last also takes back every
+  Ignore and Add, Excel's only some. A word typed over the wrong one is
+  put in without being looked up. The cells of a PivotTable are passed
+  over, and so are the captions of form controls, which Excel checks.
+  The spelling of another language needs a Hunspell dictionary in UTF-8
+  or Latin-1 where the system, LibreOffice or the `dictionaries` folder
+  beside zcel's settings has it; the dictionaries of Windows and of
+  Office are not read. There is one custom dictionary, and Excel's
+  choices for French, Spanish and other languages are not there.
 - Dialogs other than Format Cells have the new frame, buttons and marks
   but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
 

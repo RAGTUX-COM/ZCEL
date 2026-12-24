@@ -18,7 +18,8 @@ crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
 
 - **`zcel_core`** depends on no UI or file crate (only small crates such as
-  `chrono`, `regex` and the hash crates used for protection passwords). It
+  `chrono`, `regex`, `spellbook` for the spelling checker and the hash
+  crates used for protection passwords). It
   owns the `Book` (`crates/zcel_core/src/book.rs` and `book/*`), the formula
   language (`formula/*`), cell values (`value.rs`), number formats
   (`format.rs`), styles (`style.rs`), conditional formats, validation,
