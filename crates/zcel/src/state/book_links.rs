@@ -256,16 +256,7 @@ impl GridState {
             return;
         }
         let was = self.book.links();
-        // Together, so that a formula that reads two of them shows what
-        // it showed.
-        let mut edits = LinkEdits::default();
-        for index in links {
-            for edit in self.book.break_link(*index).cells {
-                if !edits.cells.iter().any(|e| (e.0, e.1) == (edit.0, edit.1)) {
-                    edits.cells.push(edit);
-                }
-            }
-        }
+        let edits = self.book.break_links(links);
         self.link_step(was, edits, |_| ());
     }
 
