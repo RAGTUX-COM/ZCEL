@@ -1378,7 +1378,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   glows, reflections, bevels and soft edges are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
   charts, SmartArt and form controls inside a group are not drawn. A
-  picture fill that is an SVG, EMF or WMF is left empty.
+  picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
@@ -1386,8 +1386,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Protection, or a label's and a button's font and alignment; its Alt Text
   is the pane of that name. A
   button's macro does not run, as no macro does. The wheel over a list
-  scrolls the sheet. ActiveX controls are kept in the file and show as a
-  dashed outline.
+  scrolls the sheet. ActiveX controls are kept in the file and show the
+  picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
   there is no Regroup. Pictures are not turned or flipped. Align has no
@@ -1396,9 +1396,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   formatted, grouped and deleted together, but only the last one selected
   is copied.
 - **Pictures.** No cropping, rotation or effects.
-  EMF and WMF pictures show as a dashed outline. Linked (not
+  Linked (not
   embedded) pictures are reported but not shown. A picture pasted from
   another application comes in at its natural size.
+- **EMF and WMF pictures** are played by zcel itself, not by Windows, and
+  come out within a few pixels of Excel's drawing. Of a file with records
+  of both kinds, GDI's and GDI+'s, the GDI+ ones are played as Excel does,
+  unless they ask for a hatch, texture or path gradient brush, a curve
+  through points, a line cap of their own, a picture effect or text drawn
+  as a string; then the GDI ones are. A file with GDI+ records only draws
+  a hatch or path gradient as one colour and such curves as straight
+  lines, and leaves out line caps and effects. Printed ones are images of
+  300 dots to the inch, so their text cannot be searched. Text in a font
+  the computer does not have is set in another. Flood fills and colour
+  profiles are not played. What cannot be read shows as a dashed frame.
+- **Embedded objects** (Insert > Object) show the picture their program
+  left and are kept in the file, but cannot be opened, made or copied.
 - **Copying drawings.** Charts, shapes and pictures are copied within and
   between workbooks open in the same zcel, and timelines within their
   workbook; form controls and slicers are not copied. Another application is given an image, not a

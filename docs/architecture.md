@@ -159,6 +159,20 @@ task (`workbook/shapes.rs`). `shape::mark::hit` says whether a press lands
 on what is drawn. A shape is never written from this model: a save patches
 the anchor, extent and cell link into the XML the file had.
 
+An EMF or WMF picture is a list of drawing calls, not an image.
+`crates/zcel_io/src/metafile.rs` plays it straight into pixels at the size
+it is shown: `emf.rs`, `wmf.rs` and `plus.rs` read the three kinds of
+records, `player.rs` keeps the state GDI would and makes outlines of its
+shapes, and `canvas.rs` paints them, tiny-skia covering the edges. It goes
+to pixels and not to marks because GDI's raster operations mix with what is
+already drawn. In the book such a picture is one mark, a box filled with the
+picture, so that the shapes' path above draws, caches and prints it; an
+embedded object (`DrawingKind::Embedded`) is the same mark with the picture
+its program left. No Windows API is asked, so the picture is the same on
+every system. A metafile comes from anybody: each length in it is checked
+against the bytes there, bitmaps have a largest size, and a page is given up
+after so many pixels painted, showing what was drawn by then.
+
 A form control (`crates/zcel_core/src/control.rs`) draws marks in the same
 way. What is chosen in one is what its linked cell says, so it is asked of
 `Book::control`, not of the drawing; `Book::work_control` is what a press

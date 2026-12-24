@@ -1604,6 +1604,7 @@ fn a_copied_sheet_takes_its_charts_shapes_and_pictures_along() {
                     DrawingKind::Slicer(_) => "slicer".to_owned(),
                     DrawingKind::Timeline(_) => "timeline".to_owned(),
                     DrawingKind::Control(control) => control.kind.name().to_owned(),
+                    DrawingKind::Embedded(_) => "object".to_owned(),
                     DrawingKind::Other(name) => name.to_string(),
                 })
                 .collect::<Vec<_>>()

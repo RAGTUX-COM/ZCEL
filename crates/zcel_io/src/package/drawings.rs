@@ -86,12 +86,8 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
         let part_rels = archive
             .read_entry(&rels_part(&part))
             .and_then(|x| Rels::parse(&x));
-        let mut image = |rid: &str| -> Option<Arc<Picture>> {
-            let rel = part_rels.as_ref()?.by_id(rid)?;
-            if rel.external {
-                return None;
-            }
-            let name = rel.part(dir_of(&part));
+        let previews = super::controls::previews(archive, &sheet.part, &sheet_rels);
+        let mut image_in = |name: String| -> Option<Arc<Picture>> {
             images
                 .entry(name.clone())
                 .or_insert_with(|| {
@@ -102,6 +98,18 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
                     Picture::from_bytes(bytes, name.rsplit('.').next()).map(Arc::new)
                 })
                 .clone()
+        };
+        // What stands for each object of another program's.
+        let previews: HashMap<u32, Arc<Picture>> = previews
+            .into_iter()
+            .filter_map(|(shape, part)| Some((shape, image_in(part)?)))
+            .collect();
+        let mut image = |rid: &str| -> Option<Arc<Picture>> {
+            let rel = part_rels.as_ref()?.by_id(rid)?;
+            if rel.external {
+                return None;
+            }
+            image_in(rel.part(dir_of(&part)))
         };
         let mut chart = |rid: &str| -> Option<Arc<Chart>> {
             let rel = part_rels.as_ref()?.by_id(rid)?;
@@ -164,6 +172,12 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
                         .unwrap_or_default();
                     description = alt;
                     kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
+                } else if let DrawingKind::Other(what) = &kind
+                    && &**what == "control"
+                    && let Some(picture) =
+                        super::controls::stands_for(&child.xml).and_then(|n| previews.get(&n))
+                {
+                    kind = DrawingKind::Embedded(picture.clone());
                 }
                 LoadedDrawing {
                     name,

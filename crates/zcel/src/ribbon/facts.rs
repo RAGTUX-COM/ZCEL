@@ -523,7 +523,7 @@ impl Facts {
             Some(DrawingKind::Shape(_)) => contexts.push(Context::Shape),
             Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
             Some(DrawingKind::Timeline(_)) => contexts.push(Context::Timeline),
-            Some(DrawingKind::Control(_) | DrawingKind::Other(_)) => {}
+            Some(DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -546,7 +546,7 @@ impl Facts {
                 DrawingKind::Shape(_) => shapes += 1,
                 DrawingKind::Slicer(_) => slicers += 1,
                 DrawingKind::Timeline(_) => timelines += 1,
-                DrawingKind::Control(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {

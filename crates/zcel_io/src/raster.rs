@@ -153,6 +153,36 @@ pub(crate) fn path(segments: &[Segment]) -> Option<Path> {
     out.finish()
 }
 
+/// A path of tiny-skia's as ours.
+pub(crate) fn segments(path: &tiny_skia::Path) -> Vec<Segment> {
+    use tiny_skia::PathSegment;
+    let at = |p: tiny_skia::Point| (f64::from(p.x), f64::from(p.y));
+    let mut now = (0., 0.);
+    path.segments()
+        .map(|segment| match segment {
+            PathSegment::MoveTo(p) => {
+                now = at(p);
+                Segment::Move(now)
+            }
+            PathSegment::LineTo(p) => {
+                now = at(p);
+                Segment::Line(now)
+            }
+            PathSegment::QuadTo(c, p) => {
+                let (from, c, to) = (now, at(c), at(p));
+                let toward = |p: Point| (p.0 + (c.0 - p.0) * 2. / 3., p.1 + (c.1 - p.1) * 2. / 3.);
+                now = to;
+                Segment::Cubic(toward(from), toward(to), to)
+            }
+            PathSegment::CubicTo(a, b, p) => {
+                now = at(p);
+                Segment::Cubic(at(a), at(b), now)
+            }
+            PathSegment::Close => Segment::Close,
+        })
+        .collect()
+}
+
 /// The outline of the line a stroke draws along `segments`.
 pub(crate) fn outline(
     segments: &[Segment],
@@ -162,11 +192,23 @@ pub(crate) fn outline(
     join: Join,
     scale: f64,
 ) -> Option<Path> {
+    outline_from(segments, width, (dash, 0.), cap, join, scale)
+}
+
+/// The same with the dashes started so far into their pattern.
+pub(crate) fn outline_from(
+    segments: &[Segment],
+    width: f64,
+    (dash, start): (&[f64], f64),
+    cap: Cap,
+    join: Join,
+    scale: f64,
+) -> Option<Path> {
     let mut path = path(segments)?;
     if !dash.is_empty() {
         // A dash of no length still has its round ends.
         let lengths = dash.iter().map(|d| d.max(0.01) as f32).collect();
-        if let Some(dash) = StrokeDash::new(lengths, 0.) {
+        if let Some(dash) = StrokeDash::new(lengths, start as f32) {
             path = path.dash(&dash, scale as f32)?;
         }
     }
@@ -251,6 +293,17 @@ impl Canvas<'_> {
         let Some(back) = self.to_image.inverse() else {
             return;
         };
+        if let Paint::Picture {
+            picture,
+            to_image,
+            tiled: false,
+            alpha,
+        } = paint
+            && picture.format.is_metafile()
+        {
+            self.metafile(picture, *to_image, *alpha, &mask);
+            return;
+        }
         let samples = match paint {
             Paint::Picture { picture, .. } => match self.picture(picture) {
                 Some(index) => Some(index),
@@ -290,6 +343,48 @@ impl Canvas<'_> {
         }
     }
 
+    /// A metafile, drawn at the size it shows in and cut to `mask`. One
+    /// that cannot be drawn leaves a thin frame where it would be.
+    fn metafile(&mut self, picture: &Picture, to_picture: Affine, alpha: f32, mask: &Mask) {
+        let (width, height) = (self.pixels.width(), self.pixels.height());
+        let Some(place) = to_picture.inverse().map(|p| p.then(self.to_image)) else {
+            return;
+        };
+        let dot = dot(self.scale);
+        let Some(drawn) =
+            crate::metafile::draw(&picture.bytes, place, (width, height), dot, self.fonts)
+        else {
+            let square = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)].map(|p| place.apply(p));
+            let mut frame: Vec<Segment> = square.map(Segment::Line).to_vec();
+            frame[0] = Segment::Move(square[0]);
+            frame.push(Segment::Close);
+            if let Some(line) = outline(&frame, 1., &[4., 3.], Cap::Flat, Join::Miter, 1.) {
+                let paint = solid(Rgba::solid(0x80_8080));
+                self.pixels.fill_path(
+                    &line,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+            return;
+        };
+        let pixels = self.pixels.data_mut().as_chunks_mut::<4>().0;
+        for ((pixel, [r, g, b, a]), &cover) in pixels.iter_mut().zip(drawn).zip(mask.data()) {
+            if a == 0 || cover == 0 {
+                continue;
+            }
+            let whole = f32::from(a);
+            let part = |v: u8| f32::from(v) / whole;
+            over(
+                pixel,
+                [part(r), part(g), part(b), whole / 255. * alpha],
+                cover,
+            );
+        }
+    }
+
     /// The place of a picture's samples in the list, decoding it if it is
     /// new.
     fn picture(&mut self, picture: &Arc<Picture>) -> Option<usize> {
@@ -300,7 +395,8 @@ impl Canvas<'_> {
         {
             Some(index) => index,
             None => {
-                self.pictures.push((picture.clone(), decode(picture)));
+                self.pictures
+                    .push((picture.clone(), decode(picture, self.fonts)));
                 self.pictures.len() - 1
             }
         };
@@ -444,8 +540,31 @@ fn over(pixel: &mut [u8], color: [f32; 4], cover: u8) {
     pixel[..3].iter_mut().for_each(|p| *p = (*p).min(most));
 }
 
-/// A picture's samples; an SVG or a metafile has none.
-fn decode(picture: &Picture) -> Option<Samples> {
+/// How many pixels a metafile's hatches and thinnest lines are made of, in
+/// an image of so many pixels to a 96th of an inch: one on any screen, as
+/// in Excel, and more on paper, where one would hardly be seen.
+fn dot(scale: f64) -> f64 {
+    (scale / 1.5).round().max(1.)
+}
+
+/// A picture's samples, those of a metafile at its own size; an SVG has
+/// none.
+fn decode(picture: &Picture, fonts: &FontBook) -> Option<Samples> {
+    if picture.format.is_metafile() {
+        let (width, height) = picture.pixel_size().unwrap_or((256, 256));
+        let (width, height) = (width.min(2048), height.min(2048));
+        let place = Affine::scale(f64::from(width), f64::from(height));
+        let drawn = crate::metafile::draw(&picture.bytes, place, (width, height), 1., fonts)?;
+        let straight = |[r, g, b, a]: [u8; 4]| {
+            let part = |v: u8| (u32::from(v) * 255 / u32::from(a.max(1))).min(255) as u8;
+            [part(r), part(g), part(b), a]
+        };
+        return Some(Samples {
+            width,
+            height,
+            rgba: drawn.into_iter().flat_map(straight).collect(),
+        });
+    }
     let image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
     let (width, height) = image.dimensions();
     (width > 0 && height > 0).then(|| Samples {

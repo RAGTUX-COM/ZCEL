@@ -9,9 +9,10 @@ use super::{Addr, Book, Cell, CellInput, Content, DrawingSnapshot};
 use crate::control::{Checked, Control, ControlKind, Picks};
 use crate::formula::{self, Expr};
 use crate::print::Measure;
-use crate::shape::mark::Mark;
+use crate::shape::mark::{Affine, Mark, Paint, Segment};
 use crate::{
-    Anchor, CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, SheetId,
+    Anchor, CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, Picture,
+    SheetId,
 };
 
 /// The most items a list offers.
@@ -393,8 +394,30 @@ impl Book {
                 let items = self.control_items(sheet, control);
                 Some(self.with_scene(sheet, measure, |scene| control.draw(size, &items, scene)))
             }
-            _ => None,
+            kind => kind
+                .drawn_picture()
+                .map(|picture| vec![picture_mark(picture, size)]),
         }
+    }
+}
+
+/// A picture over all of a box.
+fn picture_mark(picture: &Arc<Picture>, (w, h): (f64, f64)) -> Mark {
+    let (w, h) = (w.max(0.1), h.max(0.1));
+    Mark::Fill {
+        path: vec![
+            Segment::Move((0., 0.)),
+            Segment::Line((w, 0.)),
+            Segment::Line((w, h)),
+            Segment::Line((0., h)),
+            Segment::Close,
+        ],
+        paint: Paint::Picture {
+            picture: Arc::clone(picture),
+            to_image: Affine::scale(1. / w, 1. / h),
+            tiled: false,
+            alpha: 1.,
+        },
     }
 }
 

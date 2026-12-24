@@ -177,6 +177,7 @@ impl Book {
             DrawingKind::Shape(_)
             | DrawingKind::Control(_)
             | DrawingKind::Slicer(_)
+            | DrawingKind::Embedded(_)
             | DrawingKind::Timeline(_)
             | DrawingKind::Other(_) => SheetItemKind::Shape,
         };

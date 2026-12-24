@@ -7197,6 +7197,7 @@ dependencies = [
  "cbc",
  "cfb",
  "divan",
+ "encoding_rs",
  "flate2",
  "fontdb",
  "getrandom 0.2.17",

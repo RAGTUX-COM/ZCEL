@@ -62,8 +62,11 @@ impl GridState {
             && self.selected_drawing().is_some_and(|d| match &d.kind {
                 // The part of a form control with what it is linked to is
                 // the sheet's, not the drawing's (docs/limitations.md).
-                // So is what a slicer filters.
-                DrawingKind::Control(_) | DrawingKind::Slicer(_) => false,
+                // So is what a slicer filters, and the object behind the
+                // picture of an embedded one.
+                DrawingKind::Control(_) | DrawingKind::Slicer(_) | DrawingKind::Embedded(_) => {
+                    false
+                }
                 // One zcel cannot read is named by a part of its own.
                 DrawingKind::Other(_) => d
                     .source
