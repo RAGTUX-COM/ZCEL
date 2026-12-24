@@ -647,6 +647,10 @@ pub struct GridState {
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
     revision: u64,
+    /// A theme the workbook is shown in and does not have, and how many
+    /// there have been.
+    theme_preview: Option<Box<theme::ThemePreview>>,
+    theme_previews: u64,
     /// Bumped by each step of dragging a row or column to a new size,
     /// which changes where things sit but not what the cells hold, so
     /// only what depends on sizes is worked out again while dragging.
@@ -784,6 +788,8 @@ impl GridState {
             clip: None,
             painter: None,
             revision: 0,
+            theme_preview: None,
+            theme_previews: 0,
             resizes: 0,
             origin: start.origin,
             viewport_height: DEFAULT_ROW_H,

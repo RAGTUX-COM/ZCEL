@@ -22,7 +22,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     fluent("paint_brush"),
                     ra::themes_menu,
                 )
-                .says("Give the workbook another theme: its colors and its fonts."),
+                .says("Give the workbook another theme: its colors, its fonts and its effects."),
                 dropdown(
                     "page_layout.themes.colors",
                     "Colors",
@@ -44,9 +44,9 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Effects",
                     "TE",
                     fluent("shapes"),
-                    no_menu,
+                    ra::effects_menu,
                 )
-                .missing(),
+                .says("Change the fills and lines that shapes in a theme style have."),
             ],
             launcher: None,
             templates: &[

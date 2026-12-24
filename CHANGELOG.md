@@ -75,6 +75,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Page Layout > Effects gives the workbook one of Excel's sets of effects:
+  the fills and lines of shapes in a theme style. A theme chosen from the
+  Themes gallery now brings its effects too, with its fonts for other
+  scripts and the rest of what Excel writes for it.
+- Browse for Themes takes the theme of an Office theme file (`.thmx`) or
+  of another workbook, document or presentation, its pictures included,
+  and Save Current Theme writes the workbook's as a `.thmx` file. Themes,
+  colours and fonts a person made are kept beside zcel's settings and
+  listed under Custom in every workbook, with Apply, Edit and Delete on
+  their menu.
+- Pointing at a theme, colours, fonts or effects in their gallery shows
+  the sheet in them, until the pointer leaves or one is chosen.
 - Spelling (Review > Spelling, F7) checks the text of cells, notes, text
   boxes and shapes, the titles of charts and their axes, and the header
   and footer, in Excel's dialog and Excel's order. Ignore Once, Ignore
@@ -194,8 +206,7 @@ ordinary code changes meet the optimised build before a tag.
   its swatches, each pair of fonts in the fonts themselves, with the
   workbook's own marked. Customize Colors and Customize Fonts make
   colours and fonts of the workbook's own (Create New Theme Colors,
-  Create New Theme Fonts), kept in its theme, listed under Custom and
-  undone in one step.
+  Create New Theme Fonts), kept in its theme and undone in one step.
 - The Font box of the Home tab and the Font page of Format Cells list
   the theme's two fonts first ("Calibri Light (Headings)", "Calibri
   (Body)"): a cell given one follows the theme when its fonts change.
