@@ -112,19 +112,29 @@ pub(super) enum Unequal<'a> {
 }
 
 impl Criterion {
-    /// The test a cell of an advanced filter's criteria puts on the column
-    /// its heading names; `None` for an error, which nothing passes. Bare
-    /// text passes text that begins with it, unless it reads as a number.
-    pub fn of_cell(cell: &CellValue) -> Option<Self> {
-        Some(match cell {
+    /// The test a cell of a list's criteria puts on the column its heading
+    /// names. Bare text passes text that begins with it, unless it reads as
+    /// a number, a truth value or an error.
+    pub fn of_cell(cell: &CellValue) -> Self {
+        match cell {
             CellValue::Number(n) => Self::equal_number(*n),
             CellValue::Bool(b) => Self::equal_bool(*b),
-            CellValue::Error(_) => return None,
-            CellValue::Text(t) if t.starts_with(['<', '>', '=']) || text_as_number(t).is_some() => {
-                Self::parse(t)
+            CellValue::Error(e) => Self {
+                op: Op::Eq,
+                target: Target::Error(*e),
+            },
+            CellValue::Text(t) => {
+                let test = Self::parse(t);
+                match test.target {
+                    Target::Text(..) | Target::Empty { strict: false }
+                        if !t.starts_with(['<', '>', '=']) =>
+                    {
+                        Self::parse(&format!("{t}*"))
+                    }
+                    _ => test,
+                }
             }
-            CellValue::Text(t) => Self::parse(&format!("{t}*")),
-        })
+        }
     }
 
     pub fn equal_number(n: f64) -> Self {

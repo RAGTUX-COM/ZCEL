@@ -1,0 +1,112 @@
+# Excel 16.0 build 20625; written by tools/oracle/windows/make-scenarios.ps1
+show	Best	B1	12	General
+show	Best	B2	8	General
+show	Best	B3	0.05	0.00%
+show	Worst	B1	8	General
+show	Worst	B2	3	General
+show	Worst	B3	0.1	0.00%
+show	Text	B1	10	General
+show	Text	B2	"abc"	General
+show	Text	B3	0.1	0.00%
+show	Dates	B1	10	General
+show	Dates	B2	45293	m/d/yyyy
+show	Dates	B3	0.12	0.00%
+show	Kinds	B1		General
+show	Kinds	B2	TRUE	General
+show	Kinds	B3	#N/A	0.00%
+show	Typed	B1	5.5	$#,##0.00_);[Red]($#,##0.00)
+show	Typed	B2	1000	0.00E+00
+show	Typed	B3	0.1	0.00%
+cell	B2	"Scenario Summary"	General	800080	
+cell	C2		General	800080	
+cell	D2		General	800080	
+cell	E2		General	800080	
+cell	F2		General	800080	
+cell	G2		General	800080	
+cell	H2		General	800080	
+cell	I2		General	800080	
+cell	J2		General	800080	
+cell	B3		General	800080	thin
+cell	C3		General	800080	thin
+cell	D3	"Current Values:"	General	800080	thin
+cell	E3	"Best"	General	800080	thin
+cell	F3	"Worst"	General	800080	thin
+cell	G3	"Text"	General	800080	thin
+cell	H3	"Dates"	General	800080	thin
+cell	I3	"Kinds"	General	800080	thin
+cell	J3	"Typed"	General	800080	thin
+cell	B4		General	C0C0C0	thin
+cell	C4		General	C0C0C0	thin
+cell	D4		General		thin
+cell	E4	"best case"	General		thin
+cell	F4	"worst case"	General		thin
+cell	G4	"line1"	General		thin
+cell	H4	"x"	General		thin
+cell	I4	"y"	General		thin
+cell	J4	"z"	General		thin
+cell	B5	"Changing Cells:"	General	C0C0C0	thin
+cell	C5		General	C0C0C0	thin
+cell	D5		General		thin
+cell	E5		General		thin
+cell	F5		General		thin
+cell	G5		General		thin
+cell	H5		General		thin
+cell	I5		General		thin
+cell	J5		General		thin
+cell	B6		General	C0C0C0	
+cell	C6	"Price"	General	C0C0C0	
+cell	D6	10	General		
+cell	E6	12	General	C0C0C0	
+cell	F6	8	General	C0C0C0	
+cell	G6	10	General		
+cell	H6	10	General		
+cell	I6		General	C0C0C0	
+cell	J6	5.5	General	C0C0C0	
+cell	B7		General	C0C0C0	
+cell	C7	"loc"	General	C0C0C0	
+cell	D7	5	General		
+cell	E7	8	General	C0C0C0	
+cell	F7	3	General	C0C0C0	
+cell	G7	"abc"	General	C0C0C0	
+cell	H7	45293	General	C0C0C0	
+cell	I7	TRUE	General	C0C0C0	
+cell	J7	1000	General	C0C0C0	
+cell	B8		General	C0C0C0	thin
+cell	C8	"$B$3"	General	C0C0C0	thin
+cell	D8	0.1	0.00%		thin
+cell	E8	0.05	0.00%	C0C0C0	thin
+cell	F8	0.1	0.00%		thin
+cell	G8	0.1	0.00%		thin
+cell	H8	0.12	0.00%	C0C0C0	thin
+cell	I8	#N/A	0.00%	C0C0C0	thin
+cell	J8	0.1	0.00%		thin
+cell	B9	"Result Cells:"	General	C0C0C0	thin
+cell	C9		General	C0C0C0	thin
+cell	D9		General		thin
+cell	E9		General		thin
+cell	F9		General		thin
+cell	G9		General		thin
+cell	H9		General		thin
+cell	I9		General		thin
+cell	J9		General		thin
+cell	B10		General	C0C0C0	
+cell	C10	"Total"	General	C0C0C0	
+cell	D10	55	#,##0.00		
+cell	E10	100.8	#,##0.00		
+cell	F10	26.4	#,##0.00		
+cell	G10	#VALUE!	#,##0.00		
+cell	H10	507281.6	#,##0.00		
+cell	I10	#N/A	#,##0.00		
+cell	J10	6050	#,##0.00		
+cell	B11		General	C0C0C0	medium
+cell	C11	"$B$6"	General	C0C0C0	medium
+cell	D11	27.5	General		medium
+cell	E11	50.4	General		medium
+cell	F11	13.2	General		medium
+cell	G11	#VALUE!	General		medium
+cell	H11	253640.8	General		medium
+cell	I11	#N/A	General		medium
+cell	J11	3025	General		medium
+cell	B12	"Notes:  Current Values column represents values of changing cells at"	General		
+cell	B13	"time Scenario Summary Report was created.  Changing cells for each"	General		
+cell	B14	"scenario are highlighted in gray."	General		

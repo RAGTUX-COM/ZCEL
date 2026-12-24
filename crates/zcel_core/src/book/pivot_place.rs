@@ -4,11 +4,95 @@
 
 use super::Book;
 use super::pivot_groups::{DateUnit, FieldKind};
-use super::pivots::{Aggregate, item_order, item_text};
+use super::pivots::{Aggregate, PivotDim, PivotLine, PivotTable, item_order, item_text};
 use crate::format::serial_to_datetime;
-use crate::{CellRef, CellValue};
+use crate::{CellRef, CellValue, SheetId};
 
 impl Book {
+    /// The rows of `sheet` its pivot tables start a printed page at: after
+    /// each item of a field down the side that asks for one ("Insert page
+    /// break after each item"), so above the line that follows its group.
+    pub fn pivot_page_breaks(&self, sheet: SheetId) -> Vec<u32> {
+        let mut out = Vec::new();
+        for pivot in self.pivots.iter().filter(|p| p.sheet == sheet) {
+            let asked: Vec<usize> = pivot
+                .row_dims()
+                .iter()
+                .enumerate()
+                .filter(|(_, dim)| match dim {
+                    PivotDim::Field(f) => pivot.fields.get(*f).is_some_and(|f| f.page_break),
+                    _ => false,
+                })
+                .map(|(level, _)| level)
+                .collect();
+            if asked.is_empty() {
+                continue;
+            }
+            let first = pivot.range.start.row + pivot.header_rows;
+            let starts = self.pivot_item_starts(pivot);
+            for level in asked {
+                // Whether the item met last has lines under it. As Excel
+                // does it, the first that has none (collapsed, or of the
+                // innermost field) ends the breaks of its field.
+                let mut open: Option<bool> = None;
+                for (at, top, deepest) in &starts {
+                    if *top <= level {
+                        match open {
+                            Some(true) => out.push(first + at),
+                            Some(false) => break,
+                            None => {}
+                        }
+                        open = (*deepest >= level).then_some(*deepest > level);
+                    } else {
+                        open = open.map(|_| true);
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The lines of `pivot` items have, each with the outermost and the
+    /// innermost level an item starts at on it.
+    fn pivot_item_starts(&self, pivot: &PivotTable) -> Vec<(u32, usize, usize)> {
+        let dims = pivot.row_dims();
+        let start = pivot.range.start;
+        let own_line = |dim: PivotDim| match dim {
+            PivotDim::Field(f) => pivot.fields.get(f).is_some_and(|f| f.outline),
+            PivotDim::Values => pivot.outline_data,
+        };
+        let mut last = vec![String::new(); dims.len()];
+        let mut out = Vec::new();
+        for (at, line) in (0..).zip(&pivot.lines) {
+            let PivotLine::Item { level } = line else {
+                continue;
+            };
+            let level = usize::from(*level);
+            let row = start.row + pivot.header_rows + at;
+            // An outer item in the tabular form starts beside its first
+            // inner one; its label may be repeated down the group.
+            let mut top = level;
+            for outer in (0..level).filter(|l| !own_line(dims[*l])) {
+                let label = pivot
+                    .label_place(outer)
+                    .and_then(|(col, _)| {
+                        self.display(pivot.sheet, CellRef::new(row, start.col + col))
+                    })
+                    .unwrap_or_default();
+                if !label.is_empty() && label != last[outer] {
+                    top = top.min(outer);
+                    last[outer] = label;
+                    last[outer + 1..].fill(String::new());
+                }
+            }
+            last[level + 1..].fill(String::new());
+            out.push((at, top, level));
+        }
+        out
+    }
+
     /// The cell of field `field` in each record of pivot table `index`'s
     /// source, `None` where it is empty. A row with nothing in it at all
     /// is not a record.

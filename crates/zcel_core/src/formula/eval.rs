@@ -23,12 +23,14 @@ mod dbcs;
 mod distributions;
 mod dynamic;
 mod engineering;
+mod ets;
 mod financial;
 mod fold;
 mod groupby;
 mod index;
 mod info;
 mod lambda;
+mod list_criteria;
 mod math;
 mod matrix;
 mod pivot;
@@ -42,8 +44,9 @@ mod thai;
 mod xml;
 mod xpath;
 
-pub(crate) use criteria::{Criterion, wildcard_span};
+pub(crate) use criteria::wildcard_span;
 pub use index::LookupCache;
+pub(crate) use list_criteria::{ListCriteria, list_headings};
 pub use pivot::{
     PivotBody, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
@@ -808,6 +811,10 @@ impl Eval<'_> {
                         Arg::Value(_) => return Arg::Value(Value::Error(CellError::Value)),
                     }
                 }
+                // Areas of several sheets are no reference to Excel.
+                if areas.windows(2).any(|w| w[0].0 != w[1].0) {
+                    return Arg::Value(Value::Error(CellError::Value));
+                }
                 Arg::Union(areas)
             }
             Expr::Intersect(l, r) => self.intersect(self.arg(l), self.arg(r)),
@@ -1319,6 +1326,10 @@ impl Eval<'_> {
             "CORREL" | "PEARSON" | "RSQ" | "COVARIANCE.S" | "COVARIANCE.P" | "COVAR" | "SLOPE"
             | "INTERCEPT" | "STEYX" | "FORECAST" | "FORECAST.LINEAR" | "TREND" | "GROWTH"
             | "LINEST" | "LOGEST" => return self.regression(name, args),
+            "FORECAST.ETS"
+            | "FORECAST.ETS.CONFINT"
+            | "FORECAST.ETS.SEASONALITY"
+            | "FORECAST.ETS.STAT" => return self.ets(name, args),
             "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" | "SERIESSUM" => return self.sums(name, args),
             "COUNTBLANK" => return self.count_blank(&args[0]),
             "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "ADDRESS" | "ISFORMULA" => {
@@ -1907,6 +1918,8 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "ROUNDBAHTUP" => true,
         "ASC" | "DBCS" | "LENB" | "LEFTB" | "RIGHTB" | "MIDB" | "REPLACEB" | "FINDB"
         | "SEARCHB" => true,
+        "FORECAST.ETS" | "FORECAST.ETS.CONFINT" => !matches!(i, 1 | 2),
+        "FORECAST.ETS.SEASONALITY" | "FORECAST.ETS.STAT" => i > 1,
         "FORECAST" | "FORECAST.LINEAR" | "REGEXTEST" | "REGEXREPLACE" => i == 0,
         "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS" | "NORM.INV"
         | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST" | "T.DIST.2T"

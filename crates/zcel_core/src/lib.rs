@@ -59,9 +59,11 @@ pub use book::{
 };
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
-    GroupBy, Grouping, PivotArea, PivotAreaKind, PivotAxis, PivotDim, PivotError, PivotField,
-    PivotFormat, PivotFormatKind, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotReference,
-    PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
+    GroupBy, Grouping, PIVOT_ANY, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
+    PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
+    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput,
+    PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
+    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, ShowAs,
     pivot_cell_look, under_pivot_look,
 };
 pub use book::{
@@ -84,6 +86,7 @@ pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPl
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{LabelSides, name_from_label};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
 pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use book::{SpecialCells, SpecialValues};

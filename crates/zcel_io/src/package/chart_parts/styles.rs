@@ -653,7 +653,7 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
             decls,
             whole,
         );
-        let lines = ["dropLines", "hiLowLines", "upDownBars"];
+        let lines = ["dropLines", "hiLowLines", "upDownBars", "serLines"];
         super::looks::dress(&mut parts, &lines, decls);
         let their_series: Vec<Vec<Child>> = their_plot
             .iter()
@@ -734,7 +734,7 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
             decls,
             whole,
         );
-        super::looks::dress(&mut parts, &["majorGridlines"], decls);
+        super::looks::dress(&mut parts, &["majorGridlines", "minorGridlines"], decls);
         axis.xml = rebuilt(&axis.xml, &parts)?;
     }
     super::looks::dress(&mut area, &["dTable"], decls);

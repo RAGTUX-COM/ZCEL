@@ -355,9 +355,11 @@ mod outline;
 mod outline_bar;
 mod panes;
 mod pivot_dialogs;
+mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_settings;
+mod pivot_sort;
 mod pivots;
 mod plain;
 mod preview;
@@ -369,6 +371,7 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
+mod scenarios;
 mod series_dialog;
 mod settings;
 mod sheet_look;
@@ -882,6 +885,7 @@ impl Workbook {
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
                 state.set_error_options(settings::error_checks());
+                state.set_pivot_formulas(settings::pivot_formulas());
                 state
             },
             user_lists: settings::custom_lists(),
@@ -1229,7 +1233,7 @@ impl Workbook {
             return;
         }
         self.update(cx, |s| s.click(cell, extend));
-        if event.click_count >= 2 && !extend && !was_editing {
+        if event.click_count >= 2 && !extend && !was_editing && !self.double_click_pivot(cx) {
             self.edit_active(GridState::begin_edit, window, cx);
         }
         if !extend && event.click_count < 2 {
@@ -1404,6 +1408,8 @@ impl Workbook {
             }
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
+            // Pressed and let go: what a drag hides beside it comes back.
+            Drag::Drawing { .. } => cx.notify(),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -1420,8 +1426,14 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.focus, cx);
         let extend = event.modifiers.shift;
+        // Edit Chart is waiting for a range: the press picks the line.
+        if self.charts.picking() {
+            self.chart_pick_line(line, extend, window, cx);
+            self.drag = Drag::Lines;
+            return;
+        }
+        window.focus(&self.focus, cx);
         // Ctrl+click adds the line to the selection as another area.
         let add = event.modifiers.control && !extend;
         self.update(cx, |s| match line {
@@ -1433,8 +1445,18 @@ impl Workbook {
         self.drag = Drag::Lines;
     }
 
-    fn header_mouse_move(&mut self, line: Line, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    fn header_mouse_move(
+        &mut self,
+        line: Line,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.drag != Drag::Lines || event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        if self.charts.picking() {
+            self.chart_pick_line(line, true, window, cx);
             return;
         }
         self.update(cx, |s| match line {
@@ -1841,9 +1863,9 @@ impl Workbook {
                     this.header_context_menu(line, event, window, cx)
                 }),
             )
-            .on_mouse_move(
-                cx.listener(move |this, event, _, cx| this.header_mouse_move(line, event, cx)),
-            );
+            .on_mouse_move(cx.listener(move |this, event, window, cx| {
+                this.header_mouse_move(line, event, window, cx);
+            }));
         // The handle on an edge is half in each header: the half over
         // this header's far edge, and over its near edge the half that
         // resizes the line drawn before it. Each is this header's child,
@@ -2404,7 +2426,9 @@ impl Workbook {
                     .children(spills)
                     .children(self.border_lines(row, &cols))
                     .children(self.filter_buttons(row, &cols, cx))
-                    .children(self.pivot_filter_buttons(row, &cols, cx)),
+                    .children(self.pivot_filter_buttons(row, &cols, cx))
+                    .children(self.pivot_heading_buttons(row, &cols, cx))
+                    .children(self.pivot_drill_buttons(row, &cols, cx)),
             );
         }
 
@@ -3444,6 +3468,7 @@ impl Workbook {
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
+        let root = Self::on_pivot_drill_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
         Self::on_pivot_pane_actions(root, cx)
     }
