@@ -150,6 +150,10 @@ struct Pair {
     windows: [WindowId; 2],
     /// Synchronous Scrolling.
     scrolls: bool,
+    /// How many rows and columns further down and right the second was
+    /// scrolled than the first when that was switched on: they stay so
+    /// far apart, as in Excel.
+    apart: (i64, i64),
     /// How they lay before, to put them back.
     #[cfg(windows)]
     before: Vec<(Native, Lay)>,
@@ -329,7 +333,7 @@ fn show_native(cx: &mut App, handle: WindowHandle<Workbook>, shown: bool) {
     if let Ok(Some(window)) = handle.update(cx, |_, window, _| native(window)) {
         cx.spawn(async move |cx| {
             window.show(shown);
-            if shown {
+            if shown && !window.activate() {
                 let _ = handle.update(cx, |_, window, _| window.activate_window());
             }
         })
@@ -337,6 +341,23 @@ fn show_native(cx: &mut App, handle: WindowHandle<Workbook>, shown: bool) {
     }
     #[cfg(not(windows))]
     let _ = (cx, handle, shown);
+}
+
+/// Gives the keyboard to `handle`. GPUI's own way presses Alt for Windows
+/// to allow it, which shows the ribbon's KeyTips, so it is only the
+/// second choice.
+fn activate(cx: &mut App, handle: WindowHandle<Workbook>) {
+    #[cfg(windows)]
+    if let Ok(Some(window)) = handle.update(cx, |_, window, _| native(window)) {
+        cx.spawn(async move |cx| {
+            if !window.activate() {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            }
+        })
+        .detach();
+        return;
+    }
+    let _ = handle.update(cx, |_, window, _| window.activate_window());
 }
 
 /// Brings a window forward, showing it if it was hidden.
@@ -348,7 +369,7 @@ pub(super) fn bring_forward(handle: WindowHandle<Workbook>, cx: &mut App) {
         show_native(cx, handle, true);
         redraw_all(cx);
     } else {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        activate(cx, handle);
     }
 }
 
@@ -375,6 +396,8 @@ fn hide(cx: &mut App, handle: WindowHandle<Workbook>) {
     show_native(cx, handle, false);
     match next {
         Some(next) => bring_forward(next, cx),
+        // One minimized stays so, as in Excel.
+        None if workbooks(cx).iter().any(|w| !is_hidden(*w, cx)) => {}
         None => document::open_window(cx, zcel_core::Book::new(), None, None),
     }
     redraw_all(cx);
@@ -393,10 +416,11 @@ fn start_pair(cx: &mut App, front: WindowHandle<Workbook>, other: WindowHandle<W
     cx.default_global::<Desk>().pair = Some(Pair {
         windows: pair.map(|w| w.window_id()),
         scrolls: true,
+        apart: (0, 0),
         #[cfg(windows)]
         before,
     });
-    forget_scrolls(cx, &pair);
+    start_scrolls(cx, pair);
     put_all(cx, &pair, Arrangement::Horizontal);
     redraw_all(cx);
 }
@@ -418,11 +442,23 @@ fn end_pair(cx: &mut App) {
     redraw_all(cx);
 }
 
-/// Where each of `windows` is scrolled to now is where it starts from:
-/// only what is scrolled from here on is scrolled in the other.
-fn forget_scrolls(cx: &mut App, windows: &[WindowHandle<Workbook>]) {
-    for handle in windows {
-        let _ = handle.update(cx, |wb, _, _| wb.scroll_seen = Some(wb.scroll_now()));
+/// Where each of the pair is scrolled to now is where it starts from:
+/// only what is scrolled from here on is scrolled in the other, by as
+/// much.
+fn start_scrolls(cx: &mut App, windows: [WindowHandle<Workbook>; 2]) {
+    let [first, second] = windows.map(|handle| {
+        let seen = handle.update(cx, |wb, _, _| {
+            let now = wb.scroll_now();
+            wb.scroll_seen = Some(now);
+            now.0
+        });
+        seen.unwrap_or(CellRef::new(0, 0))
+    });
+    if let Some(pair) = &mut cx.default_global::<Desk>().pair {
+        pair.apart = (
+            i64::from(second.row) - i64::from(first.row),
+            i64::from(second.col) - i64::from(first.col),
+        );
     }
 }
 
@@ -485,8 +521,8 @@ impl Workbook {
             }
         }))
         .on_action(cx.listener(|this, _: &HideWindow, window, cx| {
-            if CAN_PLACE && !this.is_modal() {
-                this.state.commit();
+            // What is being typed is entered, or kept to be corrected.
+            if CAN_PLACE && !this.is_modal() && this.commit_entry(cx) {
                 this.with_window(window, cx, hide);
             }
         }))
@@ -501,9 +537,11 @@ impl Workbook {
                 if let Some(pair) = &mut cx.default_global::<Desk>().pair {
                     pair.scrolls = !pair.scrolls;
                     let ids = pair.windows;
-                    let mut both = workbooks(cx);
-                    both.retain(|w| ids.contains(&w.window_id()));
-                    forget_scrolls(cx, &both);
+                    let all = workbooks(cx);
+                    let found = |id| all.iter().find(|w| w.window_id() == id).copied();
+                    if let [Some(first), Some(second)] = ids.map(found) {
+                        start_scrolls(cx, [first, second]);
+                    }
                     redraw_all(cx);
                 }
             });
@@ -534,6 +572,15 @@ impl Workbook {
                 }
             });
         }))
+    }
+
+    /// Enters what is being typed, for the other windows on the book too:
+    /// a window that is hidden is not drawn again to hand it over.
+    /// Returns whether that could be.
+    fn commit_entry(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut entered = true;
+        self.apply(cx, |s| entered = s.commit());
+        entered
     }
 
     /// Runs `f` with this window once it is no longer being updated, so
@@ -741,11 +788,13 @@ impl Workbook {
             desk.recent.insert(0, here);
         }
         let paired = desk.has_pair(here);
-        let other = desk
-            .pair
-            .as_ref()
-            .filter(|p| paired && p.scrolls)
-            .and_then(|p| p.windows.into_iter().find(|w| *w != here));
+        let other = desk.pair.as_ref().filter(|p| paired && p.scrolls).map(|p| {
+            let (rows, cols) = p.apart;
+            match p.windows {
+                [first, second] if first == here => (second, (rows, cols)),
+                [first, _] => (first, (-rows, -cols)),
+            }
+        });
         let hidden = !desk.hidden.is_empty();
         let mine = format!("{}{}", self.display_name(), self.window_number());
         let said = desk.titles.iter_mut().find(|(w, _)| *w == here);
@@ -780,18 +829,26 @@ impl Workbook {
         };
         let now = self.scroll_now();
         let seen = self.scroll_seen.replace(now);
-        let Some(other) = other.filter(|_| seen.is_some_and(|s| s != now)) else {
+        let Some((other, (rows, cols))) = other.filter(|_| seen.is_some_and(|s| s != now)) else {
             return;
         };
+        // As far as the sheet goes; coming back they are as far apart
+        // again.
+        let (origin, zoom) = now;
+        let line = |at: u32, by: i64| (i64::from(at) + by).max(0) as u32;
+        let to = (
+            CellRef::new(line(origin.row, rows), line(origin.col, cols)),
+            zoom,
+        );
         cx.defer(move |cx| {
             let found = workbooks(cx).into_iter().find(|w| w.window_id() == other);
             if let Some(handle) = found {
-                let _ = handle.update(cx, |wb, _, cx| wb.scroll_as(now, cx));
+                let _ = handle.update(cx, |wb, _, cx| wb.scroll_as(to, cx));
             }
         });
     }
 
-    /// Scrolls and zooms as the window beside this one was.
+    /// Scrolls and zooms along with the window beside this one.
     fn scroll_as(&mut self, (origin, zoom): (CellRef, f32), cx: &mut Context<Self>) {
         self.state.set_zoom(zoom);
         self.state.scroll_to(Axis::Rows, origin.row);
