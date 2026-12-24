@@ -130,7 +130,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 impl Workbook {
     pub(super) fn on_drawing_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &InsertPicture, window, cx| {
-            this.insert_picture(window, cx);
+            this.choose_pictures(false, window, cx);
         }))
         .on_action(cx.listener(|this, _: &BringToFront, _, cx| {
             this.update(cx, |s| s.reorder_drawing(true));
@@ -783,14 +783,20 @@ impl Workbook {
     }
 
     /// Asks for image files and puts each on the sheet at the active cell.
-    fn insert_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_pictures(
+        &mut self,
+        in_cell: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_modal() {
             return;
         }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: true,
+            // A cell holds one picture.
+            multiple: !in_cell,
             prompt: Some("Insert".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -799,15 +805,20 @@ impl Workbook {
             };
             let _ = this.update(cx, |wb, cx| {
                 for path in paths {
-                    wb.insert_picture_file(path, cx);
+                    wb.insert_picture_file(path, in_cell, cx);
                 }
             });
         })
         .detach();
     }
 
-    /// Puts the image in `path` on the sheet at the active cell.
-    pub(super) fn insert_picture_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Puts the image in `path` in the active cell, or on the sheet there.
+    pub(super) fn insert_picture_file(
+        &mut self,
+        path: PathBuf,
+        in_cell: bool,
+        cx: &mut Context<Self>,
+    ) {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -815,7 +826,10 @@ impl Workbook {
         match read_picture(&path) {
             Ok(picture) => {
                 self.update(cx, |s: &mut GridState| {
-                    s.insert_picture(picture, None);
+                    match in_cell {
+                        true => s.insert_picture_in_cell(picture, None),
+                        false => s.insert_picture(picture, None),
+                    };
                 });
             }
             Err(e) => {

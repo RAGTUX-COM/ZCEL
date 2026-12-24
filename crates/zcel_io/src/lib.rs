@@ -461,6 +461,7 @@ fn save_over(
             let package = package::chart_sheets::apply(package, book)?;
             let (package, shapes) = package::controls::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
+            let package = package::cell_pictures::apply(package, book)?;
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
@@ -1048,6 +1049,8 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
     let strings = cells::read_shared_strings(&archive, &format!("{dir}sharedStrings.xml"));
     // The newer errors are saved as `#VALUE!` with metadata saying which.
     let errors = metadata::errors_by_vm(&archive);
+    // So are pictures in cells.
+    let pictures = metadata::pictures_by_vm(&archive);
     let mut later: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut formulas: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut kept_count = 0;
@@ -1078,11 +1081,20 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 }
                 (value, _) => value.as_ref(),
             };
+            let picture = match value {
+                Some(cells::Value::Error(CellError::Value)) => {
+                    cell.error_metadata.and_then(|vm| pictures.get(&vm))
+                }
+                _ => None,
+            };
             let stored = value.map(|v| cells::stored(v, &strings));
             if let Some(text) = &cell.formula {
                 let src = formula_source(text, &book_name);
                 if !src.is_empty() {
                     let cached = || {
+                        if let Some(picture) = picture {
+                            return CellValue::Picture(picture.clone());
+                        }
                         stored
                             .as_ref()
                             .and_then(|s| CellValue::parse_input(s.input()))
@@ -1121,6 +1133,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
             }
             match stored {
                 _ if anchor.is_some() => {}
+                _ if picture.is_some() => {
+                    book.load_picture(sheet, at, picture.expect("checked"));
+                }
                 Some(_) if rich.is_some() => {
                     book.load_rich(sheet, at, rich.expect("checked"));
                 }
@@ -1889,6 +1904,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                     // Error constants are rare; keep them readable as text.
                     Some(CellValue::Error(e)) => {
                         worksheet.write_string_with_format(row, col, e.to_string(), &format)?;
+                    }
+                    value @ Some(CellValue::Picture(_)) => {
+                        arrays::write_value(worksheet, at, value, &format)?;
                     }
                     None => {}
                 },

@@ -1,6 +1,6 @@
 # Opens a workbook zcel wrote pictures in and says what Excel reads of each
 # whose name begins with "made": how it is turned and flipped, its crop in
-# points and as shares of its image, and its effects.
+# points, and its effects. Then the cells that hold pictures.
 #
 #   ZCEL_ORACLE_DIR=<dir> cargo test -p zcel_io --test pictures -- --ignored write_files_for_excel
 #   pwsh tools/oracle/windows/check-pictures.ps1 <dir>\made-pictures.xlsx
@@ -21,6 +21,11 @@ try {
                 $p.Name, $p.Type, $p.AutoShapeType, $p.Rotation, $p.HorizontalFlip, $w, $h,
                 (($share | ForEach-Object { '{0:n1}' -f $_ }) -join ' '), $f.Brightness, $f.Contrast, $f.ColorType,
                 $p.Shadow.Visible, $p.Reflection.Type, $p.SoftEdge.Radius, $p.Line.Visible
+        }
+    }
+    foreach ($s in $wb.Worksheets) {
+        foreach ($c in $s.UsedRange.Cells) {
+            if ($c.HasRichDataType) { '{0}!{1}: a picture in the cell, "{2}"' -f $s.Name, $c.Address($false, $false), $c.Formula }
         }
     }
     $wb.Close($false)

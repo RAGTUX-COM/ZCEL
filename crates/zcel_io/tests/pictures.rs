@@ -11,7 +11,10 @@ use zcel_core::shape::Shape;
 use zcel_core::shape::color::ShapeColor;
 use zcel_core::shape::effect::Tone;
 use zcel_core::shape::geometry::Geometry;
-use zcel_core::{Anchor, Book, Drawing, DrawingKind, Marker, Picture, SheetId};
+use zcel_core::{
+    Anchor, Book, CellError, CellInput, CellPicture, CellValue, Drawing, DrawingKind, Marker,
+    Picture, SheetId,
+};
 use zcel_io::shapes::{
     EffectKind, Recolor, ShapeEdit, edited, look_called, picture_styles, with_image,
 };
@@ -375,6 +378,132 @@ fn an_untouched_picture_stays_as_excel_wrote_it() {
     }
 }
 
+/// The cells of the first sheet of a file: reference, attributes, formula
+/// and value as written.
+fn raw_cells(xml: &str) -> Vec<(String, String, Option<String>, String)> {
+    let between = |s: &str, from: &str, to: &str| {
+        let start = s.find(from)? + from.len();
+        Some(s[start..start + s[start..].find(to)?].to_owned())
+    };
+    xml.split("<c r=\"")
+        .skip(1)
+        .map(|cell| {
+            let cell = cell.split("</c>").next().unwrap();
+            let (at, rest) = cell.split_once('"').unwrap();
+            let tag = rest.split('>').next().unwrap().to_owned();
+            let formula = rest
+                .find("<f")
+                .and_then(|i| between(&rest[i..], ">", "</f>"));
+            let value = between(rest, "<v>", "</v>").unwrap_or_default();
+            (at.to_owned(), tag, formula, value)
+        })
+        .collect()
+}
+
+#[test]
+fn formulas_make_of_a_picture_in_a_cell_what_excel_does() {
+    let (book, bytes) = load("pictures-in-cells.xlsx");
+    let sheet = book.first_sheet();
+    let photo = book.cell_picture(sheet, "A1".parse().unwrap()).unwrap();
+    assert_eq!(photo.alt, "A photo");
+    assert_eq!(
+        photo.image.pixel_size().map(|(w, h)| w * 2 == h * 3),
+        Some(true)
+    );
+    let xml = part(&bytes, "xl/worksheets/sheet1.xml").unwrap();
+    let mut formulas = 0;
+    for (at, tag, formula, value) in raw_cells(&xml) {
+        let cell = at.parse().unwrap();
+        let what = formula.unwrap_or_else(|| at.clone());
+        formulas += usize::from(what != at);
+        let got = book.get(sheet, cell).unwrap();
+        if tag.contains("vm=") {
+            assert!(matches!(got, CellValue::Picture(_)), "{what}: {got:?}");
+            continue;
+        }
+        let same = match got {
+            CellValue::Number(n) => value.parse() == Ok(*n),
+            CellValue::Bool(b) => value == if *b { "1" } else { "0" },
+            CellValue::Text(t) => tag.contains("t=\"s\"") || *t == value,
+            CellValue::Error(e) => {
+                e.to_string() == value || value == "#VALUE!" && *e == CellError::Calc
+            }
+            CellValue::Picture(_) => false,
+        };
+        assert!(same, "{what}: {got:?}, in Excel {value}");
+    }
+    assert_eq!(formulas, 38);
+}
+
+#[test]
+fn pictures_in_cells_are_saved_as_excel_saves_them() {
+    let (mut book, source) = load("pictures-in-cells.xlsx");
+    let sheet = book.first_sheet();
+    let was = book.cell_pictures(sheet);
+    let (same, bytes) = again(&book, Some(&source));
+    assert_eq!(same.cell_pictures(same.first_sheet()), was);
+    assert_eq!(images(&bytes), 2, "the images the file had");
+    let name = "xl/richData/rdrichvaluestructure.xml";
+    assert_eq!(part(&bytes, name), part(&source, name));
+    let name = "xl/richData/rdRichValueTypes.xml";
+    assert_eq!(part(&bytes, name), part(&source, name));
+    let name = "xl/richData/rdrichvalue.xml";
+    assert_eq!(part(&bytes, name), part(&source, name));
+
+    // One more picture, one gone, in an old file and in a new one.
+    let new = Arc::new(CellPicture {
+        image: Arc::new(Picture::from_bytes(tiny_png(), None).unwrap()),
+        alt: "One & \"two\" <b>".into(),
+    });
+    let at = |cell: &str| cell.parse().unwrap();
+    let undo = book.apply_inputs(&[
+        (sheet, at("B7"), CellInput::Picture(new.clone())),
+        (sheet, at("A2"), CellInput::Typed(String::new())),
+        (sheet, at("B8"), CellInput::Typed("=B7".into())),
+    ]);
+    for from in [Some(&source[..]), None] {
+        let (back, bytes) = again(&book, from);
+        let sheet = back.first_sheet();
+        assert_eq!(back.cell_picture(sheet, at("B7")), Some(&new));
+        assert_eq!(back.cell_picture(sheet, at("B8")), Some(&new));
+        assert_eq!(back.get(sheet, at("A2")), None);
+        assert_eq!(images(&bytes), 2, "the ramp went with its cell");
+        assert_eq!(
+            names(&bytes)
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            names(&bytes).len()
+        );
+    }
+    book.apply_inputs(&undo);
+    assert_eq!(book.cell_pictures(sheet), was);
+
+    // With the last of them goes all that held them.
+    let gone: Vec<_> = was
+        .iter()
+        .map(|(cell, ..)| (sheet, *cell, CellInput::Typed(String::new())))
+        .collect();
+    book.apply_inputs(&gone);
+    let (_, bytes) = again(&book, Some(&source));
+    assert_eq!(images(&bytes), 0);
+    assert!(!names(&bytes).iter().any(|n| n.contains("richData")));
+    let types = part(&bytes, "[Content_Types].xml").unwrap();
+    assert!(!types.contains("richvalue"), "{types}");
+}
+
+/// An image of one pixel.
+fn tiny_png() -> Vec<u8> {
+    zcel_io::raster::Raster {
+        width: 1,
+        height: 1,
+        rect: [0.; 4],
+        rgba: vec![200, 0, 0, 255],
+    }
+    .png()
+    .unwrap()
+}
+
 /// Pictures cropped, turned and given looks, for Excel to read back
 /// (`tools/oracle/windows/check-pictures.ps1`).
 #[test]
@@ -421,6 +550,20 @@ fn write_files_for_excel() {
         new.name = format!("made {name}");
         book.paste_drawing(sheet, new);
     }
+    let cells = book.add_sheet(Some("In cells"), None).unwrap();
+    let image = plain.kind.image().unwrap().clone();
+    let picture = CellInput::Picture(Arc::new(CellPicture {
+        image,
+        alt: "Made & put".into(),
+    }));
+    let at = |cell: &str| cell.parse().unwrap();
+    book.apply_inputs(&[
+        (cells, at("A1"), picture.clone()),
+        (cells, at("A2"), picture),
+        (cells, at("B1"), CellInput::Typed("=A1".into())),
+        (cells, at("C1"), CellInput::Typed("=A1:A2".into())),
+        (cells, at("D1"), CellInput::Typed("=A1=A2".into())),
+    ]);
     let to = out.join("made-pictures.xlsx");
     zcel_io::save_as(&book, sheet, &to, Some(&source)).unwrap();
 }

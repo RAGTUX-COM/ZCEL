@@ -38,7 +38,8 @@ mod tree;
 
 const DRAWING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
-const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+pub(super) const IMAGE_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 /// The image an effect of Excel's was made from, in JPEG XR.
 const HD_PHOTO_REL: &str = "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
 const CHART_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
@@ -1255,7 +1256,7 @@ impl Sources<'_> {
 }
 
 /// The target a relationship from a part in `dir` gives `part`.
-fn relative(dir: &str, part: &str) -> String {
+pub(super) fn relative(dir: &str, part: &str) -> String {
     let from: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
     let to: Vec<&str> = part.split('/').filter(|s| !s.is_empty()).collect();
     let common = from

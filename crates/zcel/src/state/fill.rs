@@ -546,8 +546,8 @@ impl GridState {
             .into_iter()
             .map(|(at, _)| (sheet, at, String::new()))
             .collect();
-        // Copies of cells holding rich text, which keep their runs, and of
-        // kept formulas, which stay kept.
+        // Copies of cells holding rich text, which keep their runs, of
+        // those holding pictures, and of kept formulas, which stay kept.
         let mut rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> = Vec::new();
         // Runs of one format along a lane, as (first, last, lane, format).
         let mut runs: Vec<(u32, u32, u32, NumberFormat)> = Vec::new();
@@ -602,12 +602,8 @@ impl GridState {
                                 format!("={}", shift_references(src, rows, cols))
                             }
                             None => {
-                                if let Some(runs) = book.rich_text(sheet, from) {
-                                    rich.push((
-                                        sheet,
-                                        to,
-                                        zcel_core::CellInput::Rich(runs.clone()),
-                                    ));
+                                if let Some(whole) = book.untyped_input(sheet, from) {
+                                    rich.push((sheet, to, whole));
                                 }
                                 input.into_owned()
                             }

@@ -280,7 +280,7 @@ impl Workbook {
                 };
                 let align = match (style.h_align, value) {
                     (HAlign::Left | HAlign::Justify | HAlign::Fill, _)
-                    | (HAlign::General, CellValue::Text(_)) => Side::Left,
+                    | (HAlign::General, CellValue::Text(_) | CellValue::Picture(_)) => Side::Left,
                     (HAlign::Center | HAlign::Distributed | HAlign::CenterAcross, _)
                     | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => Side::Center,
                     (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => Side::Right,

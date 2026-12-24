@@ -13,7 +13,7 @@ use crate::{
     Axis, CellRange, CellRef, CellValue, DateSystem, Direction, LineEdit, LineRuns, LinesError,
     LinesMap, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
 };
-use crate::{CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
+use crate::{CellPicture, CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
 mod precision;
 mod protection;
@@ -41,6 +41,7 @@ mod arguments;
 mod auto_outline;
 mod batch;
 mod calc;
+mod cell_pictures;
 mod cell_style_presets;
 mod cell_styles;
 mod cells;
@@ -59,6 +60,7 @@ mod deps;
 mod error_check;
 mod error_fix;
 mod evaluate;
+pub use cell_pictures::picture_place;
 use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
@@ -350,6 +352,8 @@ pub enum CellInput {
     },
     /// Text in formatting runs.
     Rich(crate::RichText),
+    /// A picture in the cell.
+    Picture(Arc<CellPicture>),
     /// A number that its text would not give back: one with more digits
     /// than typing keeps, or with a format the text does not imply (what
     /// Goal Seek leaves in a cell typed as `5%`).
@@ -453,6 +457,7 @@ impl Cell {
                 }
             }
             Content::Rich(r) => CellInput::Rich(r.text.clone()),
+            Content::Value(CellValue::Picture(p)) => CellInput::Picture(p.clone()),
             Content::Value(CellValue::Number(n)) if !self.text_gives_back(*n) => {
                 CellInput::Number {
                     value: *n,
@@ -1744,6 +1749,7 @@ impl Book {
                 let (input, content) = rich_content(rich);
                 self.write(addr, &input, Some((content, None)));
             }
+            CellInput::Picture(picture) => self.store_picture(addr, picture),
             CellInput::Number { value, format } => {
                 self.store_number(addr, *value, format.clone());
             }

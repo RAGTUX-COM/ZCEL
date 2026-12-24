@@ -73,6 +73,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Pictures in cells. Place in Cell on the Picture Format tab puts a picture
+  in the cell under its corner, Insert > Pictures puts one from a file
+  there, and Place Picture over Cells in the cell's menu takes it out
+  again; each is one undo step. A picture in a cell is a value: it shows as
+  large as its cell lets it, prints, is copied, filled, sorted and found by
+  its alternative text, and a formula that reads the cell shows it too
+  (`=A1`, IF, INDEX, XLOOKUP, SORT and others), as in Excel. Those of Excel
+  files are shown and saved as Excel saves them; before, such a cell showed
+  `#VALUE!`.
 - Pictures are cropped, turned and given looks, on the Picture Format tab.
   Crop shows the whole image with black handles to pull; its menu crops to
   a shape, to eleven proportions, and with Fill and Fit to the picture's

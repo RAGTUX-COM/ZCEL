@@ -7,11 +7,15 @@ use std::sync::Arc;
 
 use zcel_core::shape::mark::Affine;
 use zcel_core::shape::{Object, Place};
-use zcel_core::{Drawing, DrawingId, Picture};
+use zcel_core::{
+    Anchor, CellInput, CellPicture, CellRef, Drawing, DrawingId, DrawingKind, Follows, Marker,
+    Picture,
+};
 use zcel_io::shapes::{self, ShapeEdit};
+use zcel_io::{FontBook, raster};
 
 use super::GridState;
-use super::drawings::{Handle, Rect};
+use super::drawings::{DrawingStep, Handle, Rect};
 
 /// What Compress Pictures does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -340,6 +344,161 @@ impl GridState {
         })
     }
 
+    /// Puts the selected pictures in the cells their top left corners are
+    /// over, in place of what those hold, and selects the last. A cell
+    /// shows an image and no more, so what was done to a picture becomes
+    /// part of its image, as in Excel.
+    pub fn place_in_cells(&mut self) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let mut edits = Vec::new();
+        let mut placed = Vec::new();
+        for id in self.selected_drawings() {
+            let Some((drawing, object, own)) = self.picture_box(id) else {
+                continue;
+            };
+            let image = match drawing.kind.plain_picture() {
+                Some(image) => Some(Arc::clone(image)),
+                None => self.image_of_look(drawing, object, own),
+            };
+            let Some(image) = image else {
+                continue;
+            };
+            let Anchor::TwoCell { from, .. } = self.moving_with_cells(own) else {
+                continue;
+            };
+            let corner = CellRef::new(from.row, from.col);
+            let picture = CellPicture {
+                image,
+                alt: drawing.description.clone().unwrap_or_default(),
+            };
+            edits.push((self.sheet(), corner, CellInput::Picture(Arc::new(picture))));
+            placed.push(id);
+        }
+        let Some((_, last, _)) = edits.last().cloned() else {
+            return false;
+        };
+        let before = DrawingStep::capture(self);
+        let (undo_len, refusals) = (self.undo_len(), self.refusal_count());
+        self.apply_inputs_with(edits, None);
+        if self.refusal_count() != refusals {
+            return false;
+        }
+        for id in placed {
+            self.book.remove_drawing(self.sheet(), id);
+        }
+        self.select_drawing(None);
+        self.record_drawings_since(before, undo_len);
+        self.select(last, false);
+        true
+    }
+
+    /// The picture `drawing` as an image with all that was done to it, as
+    /// sharp as its own.
+    fn image_of_look(&self, drawing: &Drawing, object: &Object, own: Rect) -> Option<Arc<Picture>> {
+        let size = (
+            f64::from(own.w / self.zoom()),
+            f64::from(own.h / self.zoom()),
+        );
+        let fill = object.picture()?;
+        let shown = 1. - fill.crop[0] - fill.crop[2];
+        let across = fill.picture.pixel_size().map_or(0., |(w, _)| f64::from(w)) * shown;
+        let scale = (across / size.0.max(1.)).clamp(1., 4.);
+        let fonts = FontBook::system();
+        let marks = self
+            .book
+            .drawing_marks(self.sheet(), drawing, size, fonts)?;
+        let png = raster::draw(&marks, scale, None, fonts)?.png()?;
+        Picture::from_bytes(png, None).map(Arc::new)
+    }
+
+    /// The anchor of a picture at `rect` that moves with its cell and keeps
+    /// its size, as Excel gives new ones.
+    fn moving_with_cells(&self, rect: Rect) -> Anchor {
+        let like = Anchor::TwoCell {
+            from: Marker::default(),
+            to: Marker::default(),
+            follows: Follows::Move,
+            size: Some((0, 0)),
+        };
+        self.anchor_at(&like, rect)
+    }
+
+    /// Puts a picture in the active cell.
+    pub fn insert_picture_in_cell(&mut self, image: Picture, alt: Option<String>) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let picture = CellPicture {
+            image: Arc::new(image),
+            alt: alt.unwrap_or_default(),
+        };
+        let edit = CellInput::Picture(Arc::new(picture));
+        let refusals = self.refusal_count();
+        self.apply_inputs_with(vec![(self.sheet(), self.active(), edit)], None);
+        self.refusal_count() == refusals
+    }
+
+    /// Whether a selected cell holds a picture that can be taken out of it.
+    pub fn holds_pictures(&self) -> bool {
+        self.held_pictures().next().is_some()
+    }
+
+    /// The pictures the selected cells hold, those formulas give left out.
+    fn held_pictures(&self) -> impl Iterator<Item = (CellRef, Arc<CellPicture>)> + '_ {
+        let held = |at: CellRef| match self.book.untyped_input(self.sheet(), at)? {
+            CellInput::Picture(picture) => Some((at, picture)),
+            _ => None,
+        };
+        self.areas().into_iter().flat_map(move |area| {
+            let filled = self.book.inputs_in(self.sheet(), area);
+            filled.into_iter().filter_map(move |(at, _)| held(at))
+        })
+    }
+
+    /// Takes the pictures out of the selected cells and puts them over the
+    /// sheet in their own sizes: the first at the corner of the selection,
+    /// each other a step further, as Excel puts them.
+    pub fn place_over_cells(&mut self) -> bool {
+        const STEP: f32 = 15.75;
+        if !self.commit() {
+            return false;
+        }
+        let pictures: Vec<_> = self.held_pictures().collect();
+        if pictures.is_empty() {
+            return false;
+        }
+        let corner = self.selection().start;
+        let sheet = self.sheet();
+        let emptied = pictures
+            .iter()
+            .map(|(at, _)| (sheet, *at, CellInput::Typed(String::new())))
+            .collect();
+        let before = DrawingStep::capture(self);
+        let (undo_len, refusals) = (self.undo_len(), self.refusal_count());
+        self.apply_inputs_with(emptied, None);
+        if self.refusal_count() != refusals {
+            return false;
+        }
+        for (i, (_, picture)) in pictures.into_iter().enumerate() {
+            let (w, h) = natural_size(&picture.image).unwrap_or((200., 200.));
+            let (step, zoom) = (STEP * i as f32, self.zoom());
+            let rect = Rect {
+                x: self.col_span(0, corner.col) + step * zoom,
+                y: self.row_span(0, corner.row) + step * zoom,
+                w: w * zoom,
+                h: h * zoom,
+            };
+            let anchor = self.moving_with_cells(rect);
+            let alt = Some(picture.alt.clone()).filter(|alt| !alt.is_empty());
+            let kind = DrawingKind::picture(Arc::clone(&picture.image));
+            self.book.add_drawing(sheet, anchor, kind, alt);
+        }
+        self.record_drawings_since(before, undo_len);
+        true
+    }
+
     /// Makes the images of pictures smaller. Gives the bytes saved, or
     /// `None` when there was nothing to save.
     pub fn compress_pictures(&mut self, package: Option<&[u8]>, how: Compression) -> Option<usize> {
@@ -414,7 +573,7 @@ fn natural_size(picture: &Picture) -> Option<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::{Book, SheetId};
+    use zcel_core::{Book, CellValue, LineEdit, SheetId};
 
     use super::*;
 
@@ -609,5 +768,71 @@ mod tests {
             "{tones:?}"
         );
         assert!(!state.clear_color_at(id, (0., 0.)));
+    }
+
+    #[test]
+    fn a_picture_goes_in_its_cell_and_back_over_it() {
+        let (mut state, id) = state();
+        let sheet = state.sheet();
+        let b5: CellRef = "B5".parse().unwrap();
+        assert!(state.edit_shapes(&[ShapeEdit::Crop([0.5, 0., 0., 0.])]));
+        state.set_alt_text(id, Some("Mine".into()), false);
+        let steps = state.undo_len();
+        assert!(state.place_in_cells());
+        assert_eq!(state.undo_len(), steps + 1);
+        assert_eq!(state.active(), b5, "the cell its corner is over");
+        assert_eq!(state.book.drawings(sheet).count(), 0);
+        let held = state.book.cell_picture(sheet, b5).unwrap().clone();
+        assert_eq!(held.alt, "Mine");
+        let (w, h) = held.image.pixel_size().unwrap();
+        // As it looks, cropped and stretched over its box, with the dots
+        // around it that its edges fade into.
+        assert_eq!((w, h), (62, 42));
+        assert_eq!(state.input(b5).as_deref(), Some("Mine"));
+        // Editing it and leaving it as it is leaves the picture.
+        state.begin_edit();
+        assert!(state.commit());
+        assert_eq!(state.book.cell_picture(sheet, b5), Some(&held));
+
+        // Copied, filled and sorted it is a picture still.
+        state.copy(false);
+        state.select("D5".parse().unwrap(), false);
+        state.paste(None);
+        let shown =
+            |s: &GridState, cell: &str| s.book.cell_picture(sheet, cell.parse().unwrap()).cloned();
+        assert_eq!(shown(&state, "D5").as_ref(), Some(&held));
+        state.undo();
+        assert_eq!(shown(&state, "D5"), None);
+        state.book.apply(&[
+            (sheet, "B4".parse().unwrap(), "z".into()),
+            (sheet, "B6".parse().unwrap(), "3".into()),
+            (sheet, "C5".parse().unwrap(), "=B5".into()),
+        ]);
+        assert_eq!(shown(&state, "C5").as_ref(), Some(&held));
+        let edit = LineEdit::insert(zcel_core::Axis::Rows, 1, 2);
+        state.book.edit_lines(sheet, edit).unwrap();
+        assert_eq!(shown(&state, "B7").as_ref(), Some(&held));
+        assert_eq!(shown(&state, "C7").as_ref(), Some(&held));
+
+        state.select("B7".parse().unwrap(), false);
+        assert!(state.holds_pictures());
+        let steps = state.undo_len();
+        assert!(state.place_over_cells());
+        assert_eq!(state.undo_len(), steps + 1);
+        assert_eq!(state.book.get(sheet, "B7".parse().unwrap()), None);
+        let over = state.book.drawings(sheet).next().unwrap().clone();
+        assert_eq!(over.description.as_deref(), Some("Mine"));
+        assert_eq!(over.kind.image(), Some(&held.image));
+        state.undo();
+        assert_eq!(shown(&state, "B7").as_ref(), Some(&held));
+        assert_eq!(state.book.drawings(sheet).count(), 0);
+        // What a formula shows is not the cell's to give.
+        state.select("C7".parse().unwrap(), false);
+        assert!(!state.holds_pictures());
+        assert!(!state.place_over_cells());
+        assert_ne!(
+            state.book.get(sheet, "B4".parse().unwrap()),
+            Some(&CellValue::Number(3.))
+        );
     }
 }

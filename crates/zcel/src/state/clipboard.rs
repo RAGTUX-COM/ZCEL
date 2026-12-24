@@ -63,8 +63,12 @@ pub struct Clip {
     pub(super) text: String,
     /// The validation rules of the copied cells, which pasting brings.
     pub(super) validations: Vec<ValidationRule>,
-    /// The runs of copied cells holding rich text, which pasting brings.
-    pub(super) rich: Vec<(CellRef, zcel_core::RichText)>,
+    /// The runs of copied cells holding rich text and the pictures of
+    /// those holding one, which pasting brings.
+    pub(super) untyped: Vec<(CellRef, CellInput)>,
+    /// The pictures the copied cells show, formulas' results among them,
+    /// which pasting values brings.
+    pub(super) pictures: Vec<(CellRef, CellInput)>,
     /// The copied cells holding formulas kept from a file, which paste as
     /// kept formulas (see [`KeptFormula::copied`]).
     pub(super) kept: Vec<(CellRef, KeptFormula)>,
@@ -127,7 +131,8 @@ impl Clip {
             follow: true,
             text: text.to_owned(),
             validations: Vec::new(),
-            rich: Vec::new(),
+            untyped: Vec::new(),
+            pictures: Vec::new(),
             kept: Vec::new(),
             notes: Vec::new(),
             sparklines: Vec::new(),
@@ -215,10 +220,15 @@ impl Clip {
                 .map(|v| v.clone().transposed(origin))
                 .collect(),
             turned: !self.turned,
-            rich: self
-                .rich
+            untyped: self
+                .untyped
                 .iter()
                 .map(|(at, r)| (flip(*at), r.clone()))
+                .collect(),
+            pictures: self
+                .pictures
+                .iter()
+                .map(|(at, p)| (flip(*at), p.clone()))
                 .collect(),
             kept: self
                 .kept
@@ -415,6 +425,7 @@ fn value_as_input(value: &CellValue) -> String {
         CellValue::Number(n) => zcel_core::fill::number_input(*n),
         CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
         CellValue::Error(e) => e.to_string(),
+        CellValue::Picture(p) => p.label().to_owned(),
         CellValue::Text(t) => {
             // Text that would read as something else keeps its quote.
             match CellValue::parse_input(t) {
@@ -568,9 +579,16 @@ impl GridState {
             .map(|col| (col, book.col_width_setting(sheet, col)))
             .collect();
         let merges = self.merges_inside(source);
-        let rich = cells
+        let untyped = cells
             .iter()
-            .filter_map(|(at, _)| Some((*at, book.rich_text(sheet, *at)?.clone())))
+            .filter_map(|(at, _)| Some((*at, book.untyped_input(sheet, *at)?)))
+            .collect();
+        let pictures = cells
+            .iter()
+            .filter_map(|(at, _)| {
+                let picture = book.cell_picture(sheet, *at)?;
+                Some((*at, CellInput::Picture(picture.clone())))
+            })
             .collect();
         let kept = cells
             .iter()
@@ -591,7 +609,8 @@ impl GridState {
             follow: true,
             text: text.clone(),
             validations: book.validations_in(sheet, source),
-            rich,
+            untyped,
+            pictures,
             kept,
             notes: book.notes_in(sheet, source),
             sparklines: book.sparkline_groups_in(sheet, source),
@@ -1027,27 +1046,29 @@ impl GridState {
             edits.extend(self.pasted_inputs(&clip, &origins, dest, special));
         }
         // Rich text keeps its runs, unless only values are pasted or the
-        // paste computes with them.
-        let rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> = if special.what.inputs()
-            && !special.what.values()
-            && special.operation == Operation::None
-        {
-            origins
-                .iter()
-                .flat_map(|origin| {
-                    clip.rich.iter().filter_map(move |(from, text)| {
-                        let row = origin.row + (from.row - clip.source.start.row);
-                        let col = origin.col + (from.col - clip.source.start.col);
-                        (row < MAX_ROWS && col < MAX_COLS).then(|| {
-                            let to = CellRef::new(row, col);
-                            (sheet, to, zcel_core::CellInput::Rich(text.clone()))
+        // paste computes with them. A picture is a value.
+        let rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> =
+            if special.what.inputs() && special.operation == Operation::None {
+                let untyped = match special.what.values() {
+                    true => &clip.pictures,
+                    false => &clip.untyped,
+                };
+                origins
+                    .iter()
+                    .flat_map(|origin| {
+                        untyped.iter().filter_map(move |(from, input)| {
+                            let row = origin.row + (from.row - clip.source.start.row);
+                            let col = origin.col + (from.col - clip.source.start.col);
+                            (row < MAX_ROWS && col < MAX_COLS).then(|| {
+                                let to = CellRef::new(row, col);
+                                (sheet, to, input.clone())
+                            })
                         })
                     })
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+                    .collect()
+            } else {
+                Vec::new()
+            };
 
         let (before, undo_len) = (ValidationStep::capture(self), self.undo.len());
         let paints = clip.formats.as_ref().zip(special.what.paints(clip.cut));

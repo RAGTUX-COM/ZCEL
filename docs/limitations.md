@@ -1351,6 +1351,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   controls. Several objects selected are moved, sized, aligned, ordered,
   formatted, grouped and deleted together, but only the last one selected
   is copied.
+- **Pictures in cells.** The IMAGE function is not computed: zcel fetches
+  nothing, a formula with it is kept, and its cell shows what the file says
+  it last gave. The picture is told by its alternative text, or "Picture",
+  in the formula bar; Excel's preview over the cell, Create Reference and
+  the command that edits the text in place are not there. What was done to
+  a picture becomes part of its image when it goes in a cell, as in Excel,
+  so taking it out again gives the image as it looked. A picture saved to a
+  delimited file is an empty field.
 - **Pictures.** Remove Background, Artistic Effects, Picture Layout, the
   Preset, Bevel and 3-D Rotation effects, Sketched borders and the Format
   Picture pane are not there, nor are sharpen and soften, saturation and

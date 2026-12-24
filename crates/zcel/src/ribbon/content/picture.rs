@@ -22,9 +22,10 @@ pub const PICTURE_FORMAT: Tab = Tab {
                     "Place in Cell",
                     "P",
                     zcel("picture_in_cell"),
-                    Run::Missing,
+                    act!(ra::PlaceInCell),
                 )
-                .missing(),
+                .with(st::picture)
+                .says("Put the picture in the cell under its top left corner."),
                 toggle(
                     "picture_format.adjust.remove_background",
                     "Remove Background",

@@ -3,22 +3,24 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::hash::{Hash as _, Hasher as _};
 
 use super::array::{Area, Array};
 use super::math::random;
 use super::{Arg, Eval, Result, Value, compare};
-use crate::CellError;
+use crate::{CellError, CellPicture};
 
-/// Ascending order for sorting: numbers, text (ignoring case), FALSE,
-/// TRUE, errors, and blanks last.
+/// Ascending order for sorting: numbers, text (ignoring case), pictures,
+/// FALSE, TRUE, errors, and blanks last.
 fn sort_order(a: &Value, b: &Value) -> Ordering {
     fn rank(v: &Value) -> u8 {
         match v {
             Value::Number(_) => 0,
             Value::Text(_) => 1,
-            Value::Bool(_) => 2,
-            Value::Error(_) => 3,
-            Value::Blank | Value::Array(_) | Value::Lambda(_) => 4,
+            Value::Picture(_) => 2,
+            Value::Bool(_) => 3,
+            Value::Error(_) => 4,
+            Value::Blank | Value::Array(_) | Value::Lambda(_) => 5,
         }
     }
     match (a, b) {
@@ -26,6 +28,13 @@ fn sort_order(a: &Value, b: &Value) -> Ordering {
         _ if rank(a) != rank(b) => rank(a).cmp(&rank(b)),
         _ => compare(a, b),
     }
+}
+
+/// A number equal pictures share, and others in all likelihood do not.
+pub(super) fn picture_hash(picture: &CellPicture) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    (&picture.image.bytes, &picture.alt).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// A key that equal values (text ignoring case) share, for UNIQUE.
@@ -38,6 +47,7 @@ pub(super) fn unique_key(values: &[Value]) -> String {
             Value::Text(s) => key += &format!("t{}:{}", s.len(), s.to_lowercase()),
             Value::Bool(b) => key += if *b { "T" } else { "F" },
             Value::Error(e) => key += e.as_str(),
+            Value::Picture(p) => key += &format!("p{:x}", picture_hash(p)),
             Value::Array(_) | Value::Lambda(_) => key.push('?'),
         }
         key.push('\u{1}');
@@ -52,7 +62,9 @@ pub(super) fn keeps(v: &Value) -> Result<bool> {
         Value::Number(n) => Ok(*n != 0.),
         Value::Bool(b) => Ok(*b),
         Value::Error(e) => Err(*e),
-        Value::Text(_) | Value::Array(_) | Value::Lambda(_) => Err(CellError::Value),
+        Value::Text(_) | Value::Picture(_) | Value::Array(_) | Value::Lambda(_) => {
+            Err(CellError::Value)
+        }
     }
 }
 

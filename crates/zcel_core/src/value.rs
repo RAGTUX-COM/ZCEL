@@ -1,8 +1,9 @@
 use std::fmt;
+use std::sync::Arc;
 
-use crate::NumberFormat;
 use crate::entry::EntryLocale;
 use crate::format::DateSystem;
+use crate::{NumberFormat, Picture};
 
 /// A spreadsheet error value, shown in the cell in place of a result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -99,6 +100,29 @@ pub enum CellValue {
     Text(String),
     Bool(bool),
     Error(CellError),
+    /// A picture in the cell. It counts as filled and as nothing else: it
+    /// is no error, though a file says `#VALUE!` for it, and it has no
+    /// number and no text to work with.
+    Picture(Arc<CellPicture>),
+}
+
+/// A picture placed in a cell, which shows it as large as fits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellPicture {
+    pub image: Arc<Picture>,
+    /// What describes it to somebody who does not see it.
+    pub alt: String,
+}
+
+impl CellPicture {
+    /// What stands for it in the formula bar, in lists and in sorting, as
+    /// in Excel: its alternative text, or "Picture" without one.
+    pub fn label(&self) -> &str {
+        match self.alt.as_str() {
+            "" => "Picture",
+            alt => alt,
+        }
+    }
 }
 
 impl CellValue {
@@ -208,6 +232,8 @@ impl fmt::Display for CellValue {
             Self::Bool(true) => f.write_str("TRUE"),
             Self::Bool(false) => f.write_str("FALSE"),
             Self::Error(e) => e.fmt(f),
+            // What Excel gives for the text of such a cell.
+            Self::Picture(_) => Ok(()),
         }
     }
 }

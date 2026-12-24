@@ -355,6 +355,7 @@ mod border_lines;
 mod break_preview;
 mod breaks;
 mod calc;
+mod cell_pictures;
 mod cell_styles;
 mod chart_design;
 mod chart_sheets;
@@ -2773,6 +2774,7 @@ impl Workbook {
         }
 
         let checkbox_layer = self.checkbox_layer(&rows, &cols);
+        let picture_layer = self.cell_picture_layer(&rows, &cols);
         let sparkline_layer = self.sparkline_layer((grid_w, grid_h));
         let drawing_layer = self.drawing_layer((grid_w, grid_h), window, cx);
         // Dashed outlines float above the cells, clipped to the cell area.
@@ -2950,6 +2952,7 @@ impl Workbook {
                     .overflow_hidden()
                     .when(active, |d| d.child(self.text_layer(Surface::Grid, cx)))
                     .children(checkbox_layer)
+                    .children(picture_layer)
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(self.new_shape_layer())
@@ -3527,6 +3530,7 @@ impl Workbook {
         items.extend(notes::context_items(
             self.state.note_at(self.state.active()),
         ));
+        items.extend(cell_pictures::context_items(&self.state));
         items.extend(tables::context_items(&self.state));
         items.extend(pivots::context_items(&self.state));
         items.extend(break_preview::context_items(&self.state));
@@ -4116,6 +4120,7 @@ impl Workbook {
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);
+        let root = Self::on_cell_picture_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);

@@ -98,6 +98,7 @@ sheet tabs, and the key bindings (`key_bindings()`, documented in
 | `pivots.rs`, `pivot_dialogs.rs` | InsertPivotTable, RefreshPivot, RefreshAllPivots, PivotFields, PivotFieldSettings, RemovePivot, DesignPivot (data: layout, subtotals, grand totals, blank rows, repeated labels), PivotValueSettings, PivotGroup, PivotUngroup, PivotCalculatedField, PivotCalculatedItem |
 | `charts.rs` | EditChart, InsertChartSheet |
 | `insert_chart.rs` | InsertChartDialog, InsertChartOn, InsertChart |
+| `cell_pictures.rs` | InsertPictureInCell, PlaceInCell, PlaceOverCells |
 | `drawings.rs` | InsertPicture, BringToFront, SendToBack, DeleteDrawing, LineSparklines, ColumnSparklines, WinLossSparklines, ClearSparklines |
 | `sparkline_edit.rs`, `sparkline_dialog.rs` | GroupSparklines, UngroupSparklines, ClearSparklineGroups, EditSparklineData, EditSingleSparklineData, SparklineStyles, SparklineOptions |
 | `validation.rs` | ValidateData, ClearValidation, CircleInvalidData, ClearValidationCircles, ShowListChoices |
@@ -1462,8 +1463,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 408 controls: 315 run a zcel command, 68 are missing
-(25 shown disabled, 43 left out with their groups), and 25 are out of
+Counts over the 408 controls: 316 run a zcel command, 67 are missing
+(24 shown disabled, 43 left out with their groups), and 25 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1545,7 +1546,7 @@ KeyTip N.
 | 2 |  | Recommended PivotTables | button | large | N, S P | missing | disabled | compose: table + lightbulb |
 | 3 |  | Table | button | large | N, T | `tables::InsertTable` | yes | `table` 32/16 |
 | 4 |  | Forms | dropdown | large | N, F R | out of scope (Microsoft Forms) | left out | n/a |
-| 5 | Illustrations | Pictures | dropdown | large | N, P | menu: This Device (`drawings::InsertPicture`); Stock Images, Online Pictures out of scope | yes | `image` 32/16 |
+| 5 | Illustrations | Pictures | dropdown | large | N, P | menu: Place in Cell > This Device (`cell_pictures::InsertPictureInCell`), Place over Cells > This Device (`drawings::InsertPicture`); Stock Images, Online Pictures out of scope | yes | `image` 32/16 |
 | 6 |  | Shapes | dropdown | large | N, S H | `shape_tools::ShapesGallery`, a gallery over the window | yes | `shapes` 32/16 |
 | 7 |  | Icons | button | large | N, N S | out of scope (online library) | left out | n/a |
 | 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
@@ -1881,7 +1882,7 @@ KeyTip J P. Shown while the selection is a picture.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Adjust | Place in Cell | button | large | J P, P | missing | disabled | compose: image + table_cell_center |
+| 1 | Adjust | Place in Cell | button | large | J P, P | `cell_pictures::PlaceInCell` | yes | compose: image + table_cell_center |
 | 2 |  | Remove Background | toggle | large | J P, E 1 | missing | disabled | `image_edit` 24→32/16, filled |
 | 3 |  | Corrections | dropdown | large | J P, R | `picture_tools::PictureCorrections` (a gallery of brightness and contrast); sharpen and soften missing | yes | compose: image + brightness_high |
 | 4 |  | Color | dropdown | large | J P, I | `picture_tools::PictureColors` (a gallery of recolours, Set Transparent Color); saturation and tone missing | yes | `color` 32/16 |

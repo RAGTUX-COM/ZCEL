@@ -124,6 +124,7 @@ impl Key {
             Some(CellValue::Text(t)) => Self::Text(t.to_lowercase()),
             Some(CellValue::Bool(b)) => Self::Bool(*b),
             Some(CellValue::Error(e)) => Self::Error(e.to_string()),
+            Some(CellValue::Picture(p)) => Self::Text(p.label().to_lowercase()),
         }
     }
 }

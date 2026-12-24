@@ -6992,9 +6992,16 @@ dashed outline.
   their preview: a metafile renderer covering what Office writes. Done
   when the metafiles of a corpus draw within a few pixels of Excel's
   rendering.
-- **M** Pictures in cells: Place in Cell and Place over Cells, pictures
+- ~~**M** Pictures in cells: Place in Cell and Place over Cells, pictures
   held as rich values (`metadata.xml`, `richData`) drawn in their cells
-  and printed. Done when Excel's in-cell pictures round-trip and show.
+  and printed. Done when Excel's in-cell pictures round-trip and show.~~
+  Done 2026-12-24: a picture is a value of its cell (`CellValue::Picture`),
+  so formulas pass it on; 38 formulas reading one give what Excel gives.
+  `package/cell_pictures.rs` writes the parts from the cells and
+  `metadata.rs` reads them; `workbook/cell_pictures.rs` draws them and has
+  the commands. Tests: `zcel_io/tests/pictures.rs`, `state::pictures` and
+  `workbook::cell_pictures`. Left: the IMAGE function (it needs the
+  network), Create Reference, and the preview Excel shows over a cell.
 - **S** Linked pictures shown, and the sheet background: drawn tiled
   behind the cells (not printed, as in Excel), set and deleted from Page
   Layout. Done when Excel's background round-trips and shows.

@@ -829,7 +829,7 @@ impl Book {
             CellValue::Number(n) => Some(*n),
             CellValue::Bool(b) => Some(f64::from(u8::from(*b))),
             CellValue::Error(crate::CellError::NA) => None,
-            CellValue::Text(_) | CellValue::Error(_) => Some(0.),
+            CellValue::Text(_) | CellValue::Error(_) | CellValue::Picture(_) => Some(0.),
         })
     }
 

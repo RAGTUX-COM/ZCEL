@@ -103,7 +103,7 @@ impl Book {
     fn linked_number(&self, sheet: SheetId, link: &str) -> Option<f64> {
         let (s, range) = self.control_target(sheet, link)?;
         match self.get(s, range.start) {
-            None | Some(CellValue::Error(_)) => Some(0.),
+            None | Some(CellValue::Error(_) | CellValue::Picture(_)) => Some(0.),
             Some(CellValue::Number(n)) => Some(n.trunc()),
             Some(CellValue::Bool(b)) => Some(f64::from(u8::from(*b))),
             Some(CellValue::Text(text)) => match CellValue::parse_input(text) {
