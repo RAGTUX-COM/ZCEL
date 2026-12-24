@@ -13,6 +13,9 @@
 #   slicers-apart.xlsx     the same with a slicer connected to no table
 #   slicers-timeline.xlsx  the same with a timeline, February to June 2024
 #                          chosen
+#   slicers-timelines.xlsx two timelines of one cache, on both PivotTables,
+#                          one set another way, and the dates before March
+#                          2024 filtered
 #
 # and read back, for files of zcel's or its own, what each slicer shows:
 #
@@ -48,6 +51,16 @@ function Show($wb) {
         if ($c.SlicerCacheType -ne 2) {
             $items = foreach ($i in @($c.SlicerItems)) { "$(if ($i.Selected) { '+' } else { '-' })$($i.Name)$(if (-not $i.HasData) { '~' })" }
             "    $($items -join ' ')"
+        }
+        if ($c.SlicerCacheType -eq 2) {
+            $state = $c.TimelineState
+            $days = try { "$(([datetime]$state.StartDate).ToString('yyyy-MM-dd')) to $(([datetime]$state.EndDate).ToString('yyyy-MM-dd'))" } catch { 'none' }
+            "    filter $($state.FilterType), one run $($state.SingleRangeFilterState), days $days"
+            foreach ($s in @($c.Slicers)) {
+                $view = $s.TimelineViewState
+                "    $($s.Name) '$($s.Caption)' on $($s.Parent.Name) at $([int]$s.Left),$([int]$s.Top) $([int]$s.Width)x$([int]$s.Height), level $($view.Level), header $($view.ShowHeader), label $($view.ShowSelectionLabel), levels $($view.ShowTimeLevel), bar $($view.ShowHorizontalScrollbar), $($s.Style.Name)"
+            }
+            continue
         }
         foreach ($s in @($c.Slicers)) {
             "    $($s.Name) '$($s.Caption)' on $($s.Parent.Name) at $([int]$s.Left),$([int]$s.Top) $([int]$s.Width)x$([int]$s.Height), $($s.NumberOfColumns) columns, buttons $([math]::Round($s.RowHeight, 1)), $($s.Style.Name), header $($s.DisplayHeader), locked $($s.DisableMoveResizeUI)"
@@ -159,9 +172,25 @@ try {
     $wb.RemovePersonalInformation = $true
     $dates = $wb.SlicerCaches.Add2($wb.Worksheets.Item('Pivot').PivotTables('One'), 'When', 'Dates', 2)
     [void]$dates.Slicers.Add($wb.Worksheets.Item('Pivot'), $None, 'When', 'When', 210, 450, 300, 140)
-    $dates.TimelineState.SetFilterDateRange('2/1/2024', '6/30/2024')
+    [void]$dates.TimelineState.SetFilterDateRange('2/1/2024', '6/30/2024')
+    # Slicers follow a timeline at the next refresh only.
+    [void]$wb.Worksheets.Item('Pivot').PivotTables('One').RefreshTable()
     $wb.SaveAs("$Out\slicers-timeline.xlsx", 51)
-    'slicers-timeline.xlsx'
+    'slicers-timeline.xlsx'; Show $wb
+
+    $ps = $wb.Worksheets.Item('Pivot')
+    $dates.PivotTables.AddPivotTable($ps.PivotTables('Two'))
+    [void]$dates.TimelineState.SetFilterDateRange('1/1/2024', '12/31/2024')
+    $other = $dates.Slicers.Add($ps, $None, 'When too', 'Sold', 360, 450, 320, 130)
+    $other.TimelineViewState.Level = 1
+    $other.TimelineViewState.ShowSelectionLabel = $false
+    $other.TimelineViewState.ShowHorizontalScrollbar = $false
+    $other.Style = 'TimeSlicerStyleDark2'
+    $dates.ClearDateFilter()
+    [void]$ps.PivotTables('One').PivotFields('When').PivotFilters.Add2(31, $None, '3/1/2024')
+    [void]$ps.PivotTables('One').RefreshTable()
+    $wb.SaveAs("$Out\slicers-timelines.xlsx", 51)
+    'slicers-timelines.xlsx'; Show $wb
     Busy { $wb.Close($false) }
 } finally {
     Stop-OwnExcel $x

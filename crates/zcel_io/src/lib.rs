@@ -467,6 +467,7 @@ fn save_over(
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
+            let package = package::timelines::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
             let package = package::properties::apply(package, book, &package::properties::now())?;
             match &options.password {
@@ -1295,6 +1296,20 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
     if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
         report.unreadable("slicers");
     }
+    if package::timelines::read(&archive, &mut book, &sheet_named).is_none() {
+        report.unreadable("timelines");
+    }
+    // Slicers and timelines zcel cannot read (of a data model) are frames
+    // still; those of charts are counted among the charts.
+    let frames = (book.sheet_ids().into_iter())
+        .flat_map(|sheet| book.drawings(sheet))
+        .filter(|d| {
+            let chart = |xml: &str| xml.contains("/chart\"") || xml.contains("/chartex\"");
+            matches!(&d.kind, zcel_core::DrawingKind::Other(kind) if &**kind == "graphicFrame")
+                && !d.source.as_ref().is_some_and(|(xml, _)| chart(xml))
+        })
+        .count();
+    report.unsupported(Unsupported::Objects, frames);
 
     match layout::read_layout(&archive, &mut found) {
         Some(layouts) => {

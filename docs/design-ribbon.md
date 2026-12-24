@@ -1462,8 +1462,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 408 controls: 305 run a zcel command, 78 are missing
-(21 shown disabled, 57 left out with their groups), and 25 are out of
+Counts over the 424 controls: 322 run a zcel command, 77 are missing
+(19 shown disabled, 58 left out with their groups), and 25 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1568,7 +1568,7 @@ KeyTip N.
 | 25 |  | Column | button | large | N, S O | `drawings::ColumnSparklines` | yes | draw our own |
 | 26 |  | Win/Loss | button | large | N, S W | `drawings::WinLossSparklines` | yes | draw our own |
 | 27 | Filters | Slicer... | button | large | N, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
-| 28 |  | Timeline | button | large | N, S T | missing | disabled | `calendar_clock` 32/16 |
+| 28 |  | Timeline | button | large | N, S T | `timelines::InsertTimeline` | yes | `calendar_clock` 32/16 |
 | 29 | Links | Link | split | large | N, I 2 | `links::InsertHyperlink`; menu: recent items missing, Insert Link (`InsertHyperlink`) | yes | `link` 32/16 |
 | 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
 | 31 | Text | Text Box | toggle | large | N, X | `shape_tools::DrawTextBox`; toggled until the box is drawn | yes | `textbox` 32/16, filled |
@@ -1795,7 +1795,7 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | 9 |  | Ungroup... | button | small | J T, U | `pivot_dialogs::PivotUngroup` | yes | `group_dismiss` 20→16 |
 | 10 |  | Group Field | button | small | J T, R | `pivot_dialogs::PivotGroupField` | yes | `group_list` 20→16 |
 | 11 | Filter | Insert Slicer... | button | large | J T, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
-| 12 |  | Insert Timeline... | button | large | J T, S T | missing | disabled | `calendar_clock` 32/16 |
+| 12 |  | Insert Timeline... | button | large | J T, S T | `timelines::InsertTimeline` | yes | `calendar_clock` 32/16 |
 | 13 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
 | 14 | Data | Auto Refresh | toggle | large | J T, C 1 | missing (Excel added it between 14 and 24 December 2026; zcel refreshes when asked, or on opening) | disabled | `arrow_sync` 24→32 |
 | 15 |  | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
@@ -1961,6 +1961,30 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 14 | Size | Shape Height | spin | small | J O, H | typed in or stepped | yes | none (field) |
 | 15 |  | Shape Width | spin | small | J O, W | typed in or stepped | yes | none (field) |
 | 16 |  | Size and Properties... | launcher | small | J O, S Z | missing | left out | `launcher` (ours, 16) |
+
+### Timeline (contextual)
+
+KeyTip J L. Shown while the selection is a timeline. Read with UI
+Automation from Excel's tab, narrowed 20 points at a time.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Timeline | Timeline Caption | textbox | small | J L, T | the selected timeline's caption, typed in | yes | none (field) |
+| 2 |  | Report Connections... | button | large | J L, I | `slicers::ReportConnections` | yes | `table_settings` 28→32/16 |
+| 3 | Timeline Styles | Quick Styles | gallery | inline | J L, Q | `timelines::TimelineStyles` | yes | none (gallery of previews) |
+| 4 | Arrange | Bring Forward | split | large | J L, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 5 |  | Send Backward | split | large | J L, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 6 |  | Selection Pane... | toggle | large | J L, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 7 |  | Align | dropdown | large | J L, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 8 |  | Group | dropdown | large | J L, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 9 |  | Rotate | dropdown | large | J L, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 10 | Size | Shape Height | spin | small | J L, H | typed in or stepped | yes | none (field) |
+| 11 |  | Shape Width | spin | small | J L, W | typed in or stepped | yes | none (field) |
+| 12 |  | Size and Properties... | launcher | small | J L, S Z | missing | left out | `launcher` (ours, 16) |
+| 13 | Show | Header | checkbox | small | J L, S H | `timelines::ToggleTimelineHeader` | yes | none (check box) |
+| 14 |  | Selection Label | checkbox | small | J L, S S | `timelines::ToggleTimelineLabel` | yes | none (check box) |
+| 15 |  | Scrollbar | checkbox | small | J L, S B | `timelines::ToggleTimelineScrollbar` | yes | none (check box) |
+| 16 |  | Time Level | checkbox | small | J L, S L | `timelines::ToggleTimelineLevel` | yes | none (check box) |
 
 ### Sparkline (contextual)
 

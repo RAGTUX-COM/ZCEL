@@ -364,7 +364,10 @@ impl Book {
         }
         for drawing in self.drawings(sheet) {
             let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
-            if matches!(drawing.kind, DrawingKind::Slicer(_)) {
+            if matches!(
+                drawing.kind,
+                DrawingKind::Slicer(_) | DrawingKind::Timeline(_)
+            ) {
                 counts.add(F::Slicers, None);
             }
             if !matches!(drawing.kind, DrawingKind::Other(_)) {
