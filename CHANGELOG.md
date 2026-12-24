@@ -78,8 +78,9 @@ ordinary code changes meet the optimised build before a tag.
   the same data as they were.
 - PivotTable Design has PivotTable Styles, a gallery of Excel's 84
   built-in styles and the workbook's own, with New PivotTable Style and a
-  style's menu as for tables, and Row Headers, Column Headers, Banded Rows and
-  Banded Columns.
+  style's menu as for tables, and Row Headers, Column Headers, Banded
+  Rows and Banded Columns. A new PivotTable takes the workbook's default
+  style.
 - PivotTables in Excel's classic layout are refreshed and rearranged, and
   the row "Values" over several value fields stays through a refresh.
   PivotTable Options chooses both, the expand buttons, the field captions,

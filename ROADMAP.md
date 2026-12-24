@@ -6638,8 +6638,7 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   no order that follows a rule); More Sort Options has Excel's More
   Options in the one dialog. Left: sorting by custom lists, filtering
   grouped dates by date, Excel's Filter and Sort submenus in the cell
-  menu, dragging items by hand, and the PivotTable option that allows
-  several filters on a field (followed and kept, not settable).
+  menu, and dragging items by hand.
 - **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.
@@ -6651,8 +6650,8 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   styles in the Design tab's gallery and a dialog, and the four options,
   each one undo step that does not refresh the table; the workbook's own
   styles, New PivotTable Style and a style's menu share 0.4-J's dialog
-  (`workbook/table_styles.rs`). 8,880 cells of 148
-  looks have Excel's fill, font colour, weight and rules
+  (`workbook/table_styles.rs`). 8,880 cells of 148 looks have Excel's
+  fill, font colour, weight and rules
   (`tools/oracle/windows/make-pivot-styles.ps1`): stripes run through the
   grand total, and a group's heading is set apart only with Row Headers
   on. The Options dialog is there (2026-12-14) with the name and the
@@ -6698,7 +6697,9 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   for cell and written as Excel writes them. Page breaks go where Excel's
   went in 18 tables: under each item's group but the last, none for the
   innermost field, for one across the top, or from the first collapsed
-  item on (that last rule is read from four tables). Decisions: the PivotTable
+  item on (that last rule is read from four tables). A calculated field
+  is empty on subtotals by a function chosen, as in three tables of
+  Excel's (`pivot-calc-subtotals-*.xlsx`). Decisions: the PivotTable
   Name and Active Field boxes show the names and open the dialog a name is
   changed in, as Table Name does; Group Field is enabled on every field
   and says so where the field has no dates or numbers (Excel disables
@@ -6906,8 +6907,8 @@ Themes galleries apply what Excel's do.
   with a size and an empty format opens in Excel too. An element takes
   no number format in Excel's object model. The PivotTable gallery has New
   PivotTable Style and the menu too, and a new PivotTable takes
-  `Book::default_pivot_style` (0.4-I, 2026-12-23). Left: the dialog's words and refusals, which
-  are from memory; pattern and gradient fills of an element, which are
+  `Book::default_pivot_style` (0.4-I, 2026-12-23). Left:
+  the dialog's words and refusals, which are from memory; pattern and gradient fills of an element, which are
   kept and neither drawn nor made; setting
   the lines between an element's cells; the ribbon's strip of styles
   shows the built-in ones and has no menu, which the gallery under it
