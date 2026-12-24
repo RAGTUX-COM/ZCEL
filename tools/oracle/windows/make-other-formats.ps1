@@ -1,7 +1,8 @@
 # Has Excel for Windows make the workbooks of
 # crates/zcel_io/tests/fixtures/twins (or $Out), each saved as .xlsx and
 # the same book as .xlsb, .xls and .ods, so that a test can load the one
-# and the other and compare the books:
+# and the other and compare the books. An .xls file holds less than the
+# others, so Excel opens it again and saves NAME.xls.xlsx, what it holds:
 #   looks     fonts, fills, borders, alignment, number formats, styles,
 #             widths, heights, hidden and grouped lines, merges, panes,
 #             rich text, two more sheets of which one is hidden
@@ -276,8 +277,18 @@ try {
             $w.RemovePersonalInformation = $true
             # An .ods file cannot hold passwords.
             if ($f[1] -eq 60 -and $name -eq 'rules') { $w.Unprotect('zcel-test-1'); $w.Sheets('More').Unprotect('zcel-test-1') }
+            # Excel encrypts an .xls file whose structure is protected, and
+            # so hides from scrub.py what is in it.
+            if ($f[1] -eq 56 -and $name -eq 'rules') { $w.Unprotect('zcel-test-1') }
             $w.SaveAs($path, $f[1])
             $w.Close($false)
+            if ($f[1] -eq 56) {
+                $w = $x.Workbooks.Open($path)
+                $w.RemovePersonalInformation = $true
+                if (Test-Path "$path.xlsx") { Remove-Item "$path.xlsx" -Confirm:$false }
+                $w.SaveAs("$path.xlsx", 51)
+                $w.Close($false)
+            }
         }
         $name
     }

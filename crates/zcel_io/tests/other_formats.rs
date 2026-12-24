@@ -38,19 +38,19 @@ fn xls_and_xlsb_files_read_like_the_xlsx_they_were_saved_from() {
         let s = book.first_sheet();
         assert_eq!(book.sheet_name(s), reference.sheet_name(sheet), "{name}");
         for (cell, input) in reference.inputs_in(sheet, used) {
-            // calamine renders an .xls file's formulas its own way (an
-            // unknown function comes out as `User(NAME)`), so formulas are
-            // only checked to be formulas; their values are compared.
             let found = book.input(s, cell);
-            if input.starts_with('=') {
-                // Excel itself drops formulas the old formats cannot hold, and
-                // the binary reader skips some cells; only formulas that came
-                // through are compared.
-                if !found.is_some_and(|f| f.starts_with('=')) {
-                    continue;
-                }
-            } else {
-                assert_eq!(found, Some(input), "{name} {cell}");
+            // Excel itself drops formulas the old formats cannot hold; only
+            // those that came through are compared.
+            if input.starts_with('=') && !found.as_ref().is_some_and(|f| f.starts_with('=')) {
+                continue;
+            }
+            assert_eq!(found, Some(input), "{name} {cell}");
+            // An .xls file does not say that an array spills, so Excel reads
+            // SEQUENCE there as an array of the one cell, with its first
+            // value.
+            if name == "values.xls" && cell == at("C21") {
+                assert_eq!(book.get(s, cell), Some(&CellValue::Number(1.0)));
+                continue;
             }
             assert_eq!(
                 book.get(s, cell),
@@ -63,9 +63,6 @@ fn xls_and_xlsb_files_read_like_the_xlsx_they_were_saved_from() {
         // SEQUENCE and FILTER are newer than both formats, which name them
         // as .xlsx does; Excel saved `#VALUE!` for them.
         for cell in ["C21", "C22"] {
-            if name == "values.xls" {
-                continue;
-            }
             assert_eq!(
                 book.is_formula(s, at(cell)),
                 reference.is_formula(sheet, at(cell)),

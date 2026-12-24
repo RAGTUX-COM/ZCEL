@@ -81,6 +81,13 @@ ordinary code changes meet the optimised build before a tag.
   protection, print settings, sparklines, charts, pictures and macros.
   Saving one as `.xlsx` keeps them. PivotTables and connections are still
   left out, which the message on opening says.
+- `.xls` workbooks (Excel 97 to 2003) are read with their formats and
+  styles, widths and heights, notes, hyperlinks, conditional formats,
+  validation, filters, protection, names, print settings and document
+  properties, where only their cells, formulas, names and merges were.
+  Those with a password to open, or a protected structure, open too.
+  Charts, pictures, shapes, tables, PivotTables and macros are still left
+  out, which the message on opening says.
 - PivotTable Analyze has Clear (all, or the filters), Select (labels,
   values or the whole table) and Move PivotTable, to other cells or to a
   new sheet, and Change Data Source, which finds the fields again by

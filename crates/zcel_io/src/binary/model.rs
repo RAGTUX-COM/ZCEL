@@ -68,7 +68,7 @@ impl Color {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct Font {
     /// In twentieths of a point.
     pub size: u16,
@@ -509,9 +509,11 @@ pub(super) fn write_cell(
     }
     let (kind, text) = match value {
         Value::None => ("", String::new()),
-        // Excel has no numbers smaller than these, and none that are not
-        // numbers.
-        Value::Number(n) if !n.is_normal() => ("", "0".into()),
+        // Excel has no numbers that are not numbers, and none smaller than
+        // this, which fifteen digits make too small.
+        Value::Number(n) if !n.is_finite() || n.abs() < 2.225_073_858_507_25e-308 => {
+            ("", "0".into())
+        }
         Value::Number(n) => ("", number(*n)),
         Value::Bool(b) => ("b", u8::from(*b).to_string()),
         Value::Error(e) => ("e", (*e).to_owned()),

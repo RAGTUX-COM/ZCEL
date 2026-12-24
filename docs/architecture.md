@@ -90,8 +90,13 @@ does not model and what was not understood, so the user is told once.
   `binary/formula.rs` writes formula tokens as text. The other parts
   (drawings, charts, media, themes, macros) are copied, so a save as
   .xlsx keeps them: `open_source` converts the file again to save into.
-- **xls, ods** are read through `calamine::open_workbook_auto`
-  (`read_other`). All three are read-only.
+- **xls** goes the same way: `binary/xls.rs` reads the records of the
+  `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
+  readers, and writes the rest as XML itself. `encryption/legacy.rs`
+  decrypts the stream first where it is encrypted.
+- **ods**, and .xls files older than Excel 97, are read through
+  `calamine::open_workbook_auto` (`read_other`). All of these are
+  read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

@@ -4681,6 +4681,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rc4"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f1256e23efe6097f27aa82d6ca6889361c001586ae0f6917cbad072f05eb275"
+dependencies = [
+ "cipher",
+]
+
+[[package]]
 name = "read-fonts"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7182,7 +7191,9 @@ dependencies = [
  "getrandom 0.2.17",
  "hmac",
  "image",
+ "md-5",
  "quick-xml 0.42.0",
+ "rc4",
  "rust_xlsxwriter",
  "sha1",
  "sha2",

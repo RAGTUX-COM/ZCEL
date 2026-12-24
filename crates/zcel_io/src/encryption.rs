@@ -30,6 +30,8 @@ use zeroize::Zeroizing;
 
 use crate::Error;
 
+mod legacy;
+
 /// Most characters a password may have (UTF-16 units, as Excel counts).
 pub const MAX_PASSWORD: usize = 255;
 
@@ -122,7 +124,11 @@ pub(crate) fn open(bytes: Vec<u8>, password: Option<&Password>) -> Result<Opened
             return Ok(plain(bytes));
         };
         if !file.is_stream(PACKAGE) {
-            return Ok(plain(bytes));
+            drop(file);
+            return Ok(match legacy::open(&bytes, password)? {
+                Some(opened) => opened,
+                None => plain(bytes),
+            });
         }
         if !file.is_stream(INFO) {
             // Rights management keeps its licence elsewhere.

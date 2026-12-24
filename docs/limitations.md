@@ -32,12 +32,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
-- **Data-loss risk: converting `.xls` or `.ods` to `.xlsx`.** These
-  formats are read as cells, formulas, merges, defined names and sheet
-  visibility only. Formatting, column widths, charts, pictures, comments
-  and everything else in the original file are not read, so the `.xlsx`
-  you save does not contain them. Formulas an `.xls` file cannot say in
-  zcel's words keep only their values.
+- **Data-loss risk: converting `.ods` to `.xlsx`.** This format is read
+  as cells, formulas, merges, defined names and sheet visibility only.
+  Formatting, column widths, charts, pictures, comments and everything
+  else in the original file are not read, so the `.xlsx` you save does not
+  contain them. The same goes for an `.xls` file older than Excel 97.
+- **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
+  read like the `.xlsx` Excel saves of it, except for these, which the
+  `.xlsx` you save does not contain: charts and chart sheets, pictures,
+  shapes and controls, tables and PivotTables (their cells stay, as plain
+  values and formats), macros, connections and queries, custom views and
+  phonetic guides. The message shown on opening names those the file has,
+  except connections and phonetic guides. Text properties of the document
+  are read when they are in Unicode, in the Western European code page or
+  in plain ASCII, and the hyperlink base and the mark as final are not
+  read. A formula zcel cannot decode keeps its value.
 - **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
   read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
@@ -190,8 +199,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2007) with the password, and writes what Excel 365 writes today: AES
   256 with SHA-512 spun 100,000 times, with new salts at each save. It
   does not open a book encrypted for a certificate or under rights
-  management, one with a cipher mode or hash Excel does not write, or an
-  `.xls` file with a password to open. A changed or damaged file is
+  management, or one with a cipher mode or hash Excel does not write. An
+  `.xls` file with a password to open (RC4, as Excel 97 and later write)
+  opens too, though not one only obscured as before Excel 97; that format
+  has no check that shows damage. The `.xlsx` you save of it is encrypted
+  with the same password. A changed or damaged file is
   refused. So is an Agile file without the integrity check that would
   show it, which Excel opens. Standard encryption has no such check, so
   damage to one of those files shows only if the package inside is

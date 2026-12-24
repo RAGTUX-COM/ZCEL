@@ -11,6 +11,8 @@ mod formula;
 mod functions;
 mod model;
 mod reader;
+mod summary;
+mod xls;
 mod xlsb;
 
 use std::io::Write;
@@ -27,7 +29,10 @@ pub(crate) struct Converted {
 /// The package that says what the binary workbook `bytes` does; `None`
 /// when they are not one.
 pub(crate) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
-    xlsb::convert(bytes)
+    match xls::convert(bytes)? {
+        Some(converted) => Ok(Some(converted)),
+        None => xlsb::convert(bytes),
+    }
 }
 
 /// Metadata whose first entry marks a cell's formula as one that spills.
@@ -67,18 +72,22 @@ mod tests {
             .collect()
     }
 
-    /// Bytes changed and cut anywhere give another workbook, or an error,
-    /// and never a panic.
-    #[test]
-    fn damaged_binary_parts_are_read_as_far_as_they_go() {
-        // Numbers that look random and are the same each time.
+    /// Numbers that look random and are the same each time.
+    fn randoms() -> impl FnMut(usize) -> usize {
         let mut seed = 0x2545_F491_4F6C_DD1D_u64;
-        let mut random = |below: usize| {
+        move |below| {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
             (seed % below.max(1) as u64) as usize
-        };
+        }
+    }
+
+    /// Bytes changed and cut anywhere give another workbook, or an error,
+    /// and never a panic.
+    #[test]
+    fn damaged_binary_parts_are_read_as_far_as_they_go() {
+        let mut random = randoms();
         for name in ["looks", "rules", "formulas"] {
             let path = format!(
                 "{}/tests/fixtures/twins/{name}.xlsb",
@@ -101,6 +110,42 @@ mod tests {
                 }
                 let bytes = zip_parts(parts.into_iter()).unwrap();
                 if let Ok(Some(package)) = convert(&bytes) {
+                    let _ = crate::read_package(package.bytes);
+                }
+            }
+        }
+    }
+
+    /// The same for the one stream of an .xls workbook.
+    #[test]
+    fn damaged_xls_records_are_read_as_far_as_they_go() {
+        let mut random = randoms();
+        for name in ["looks", "rules", "formulas", "objects"] {
+            let path = format!(
+                "{}/tests/fixtures/twins/{name}.xls",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let whole = std::fs::read(path).unwrap();
+            let open = || cfb::CompoundFile::open(std::io::Cursor::new(whole.clone())).unwrap();
+            let mut stream = Vec::new();
+            let mut file = open();
+            let mut workbook = file.open_stream("/Workbook").unwrap();
+            workbook.read_to_end(&mut stream).unwrap();
+            for round in 0..300 {
+                let mut stream = stream.clone();
+                for _ in 0..=random(12) {
+                    let at = 24 + random(stream.len() - 24);
+                    stream[at] = [0, 0xFF, 0x80, random(256) as u8][random(4)];
+                }
+                if round % 5 == 0 {
+                    stream.truncate(24 + random(stream.len() - 24));
+                }
+                let mut file = open();
+                let mut workbook = file.create_stream("/Workbook").unwrap();
+                workbook.write_all(&stream).unwrap();
+                drop(workbook);
+                file.flush().unwrap();
+                if let Ok(Some(package)) = convert(&file.into_inner().into_inner()) {
                     let _ = crate::read_package(package.bytes);
                 }
             }

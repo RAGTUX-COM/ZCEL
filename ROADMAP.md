@@ -1082,7 +1082,8 @@ it is writing the package and a third merging it into the file already
 there, and the writer makes up to seven passes over what it generated.
 Also left for later: inserting a row re-parses the formulas it
 rewrites, formulas have a tree each rather than one per filled column,
-and .xls and .ods still go through calamine's dense grid.
+and .xls and .ods still go through calamine's dense grid (.xls no longer
+does, see 0.4-B).
 
 - **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
@@ -5812,7 +5813,8 @@ found") come back from zcel's save with nothing dropped, and
   `zcel_io/tests/encryption.rs`; the same script with `-Check` had Excel
   365 open zcel's files with those passwords and refuse a wrong one;
   `encryption/tests.rs` in both crates. Left: certificates, rights
-  management, `.xls` passwords, the password to modify.
+  management, the password to modify; an `.xls` file with a password
+  opens (see the `.xls` item) but none is written.
 - Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
   formatting, widths and heights, merges, notes, hyperlinks,
   conditional formats, validation, names and print settings first;
@@ -5831,9 +5833,26 @@ found") come back from zcel's save with nothing dropped, and
   Left: PivotTables and slicers, connections, custom views, a remembered
   sort, checkboxes in cells, phonetic guides, the accounts of protected
   ranges.
-- **L** `.xls` (BIFF8 in a compound file; shares the compound-file reader
-  with the item above).
-- **L** `.ods`.
+- **L** ~~`.xls` (BIFF8 in a compound file; shares the compound-file reader
+  with the item above).~~ Done 2026-12-24 but for drawings and tables:
+  `binary/xls.rs` turns the records into the same `.xlsx` package,
+  through the readers of `.xlsb` where the two formats say a thing alike,
+  with the newer records Excel puts beside the old ones (theme colours,
+  colour scales, icon sets, filters by colour, notes on styles).
+  `encryption/legacy.rs` opens files with a password (RC4, by the `rc4`
+  and `md-5` crates) and those Excel encrypts itself because their
+  structure is protected; `binary/summary.rs` reads the document
+  properties. Tests: `zcel_io/tests/twins.rs` compares four workbooks
+  with the `.xlsx` Excel saved after it opened the `.xls`, since the older
+  format holds less than the book it was saved from; the corpus' 92
+  resaves were alike too, but for what is left. Unit tests cover the
+  ciphers, the properties and damaged files. Left: charts, pictures,
+  shapes and controls, tables (their cells stay), PivotTables, macros,
+  connections, custom views and phonetic guides, all but the last two of
+  which the message on opening names when the file has them; files older
+  than Excel 97, which calamine still reads as cells and formulas.
+- **L** `.ods`. Still read through calamine, as cells, formulas, merges
+  and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
 
 ### 0.4-C. Everyday editing
 

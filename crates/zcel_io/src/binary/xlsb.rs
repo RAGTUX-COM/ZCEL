@@ -1374,49 +1374,8 @@ impl Converter {
                     151 => view.pane = pane(&mut r)?,
                     152 => view.selections += &selection(&mut r)?,
                     138 => sheet.views += &view.xml(),
-                    485 => {
-                        let wide = r.u32()?;
-                        let characters = r.u16()?;
-                        let height = r.u16()?;
-                        let flags = r.u16()?;
-                        let (rows, columns) = (r.u8()?, r.u8()?);
-                        let mut out = String::from("<sheetFormatPr");
-                        if characters != 8 {
-                            out += &attr("baseColWidth", characters);
-                        }
-                        if wide != u32::MAX {
-                            out += &attr("defaultColWidth", f64::from(wide) / 256.);
-                        }
-                        out += &attr("defaultRowHeight", f64::from(height) / 20.);
-                        out += &flag("customHeight", flags & 1 != 0);
-                        out += &flag("zeroHeight", flags & 2 != 0);
-                        if rows != 0 {
-                            out += &attr("outlineLevelRow", rows);
-                        }
-                        if columns != 0 {
-                            out += &attr("outlineLevelCol", columns);
-                        }
-                        sheet.format = out + "/>";
-                    }
-                    60 => {
-                        let (first, last) = (r.u32()?, r.u32()?);
-                        let (width, style, flags) = (r.u32()?, r.u32()?, r.u16()?);
-                        let mut out = String::from("<col");
-                        out += &attr("min", first.saturating_add(1));
-                        out += &attr("max", last.saturating_add(1));
-                        out += &attr("width", f64::from(width) / 256.);
-                        if style != 0 {
-                            out += &attr("style", style);
-                        }
-                        out += &flag("hidden", flags & 1 != 0);
-                        out += &flag("customWidth", flags & 2 != 0);
-                        out += &flag("bestFit", flags & 4 != 0);
-                        if flags >> 8 & 7 != 0 {
-                            out += &attr("outlineLevel", flags >> 8 & 7);
-                        }
-                        out += &flag("collapsed", flags & 0x1000 != 0);
-                        sheet.columns += &(out + "/>");
-                    }
+                    485 => sheet.format = sheet_format(&mut r)?,
+                    60 => sheet.columns += &column(&mut r)?,
                     535 if sheet.protection.is_empty() => {
                         let password = r.u16()?;
                         if let Some(mut out) = sheet_protection(&mut r)? {
@@ -1534,9 +1493,57 @@ impl Converter {
     }
 }
 
+/// `<sheetFormatPr>`, the sizes of rows and columns with none of their
+/// own.
+pub(super) fn sheet_format(r: &mut Bytes) -> Option<String> {
+    let wide = r.u32()?;
+    let characters = r.u16()?;
+    let height = r.u16()?;
+    let flags = r.u16()?;
+    let (rows, columns) = (r.u8()?, r.u8()?);
+    let mut out = String::from("<sheetFormatPr");
+    if characters != 8 {
+        out += &attr("baseColWidth", characters);
+    }
+    if wide != u32::MAX {
+        out += &attr("defaultColWidth", f64::from(wide) / 256.);
+    }
+    out += &attr("defaultRowHeight", f64::from(height) / 20.);
+    out += &flag("customHeight", flags & 1 != 0);
+    out += &flag("zeroHeight", flags & 2 != 0);
+    if rows != 0 {
+        out += &attr("outlineLevelRow", rows);
+    }
+    if columns != 0 {
+        out += &attr("outlineLevelCol", columns);
+    }
+    Some(out + "/>")
+}
+
+/// `<col>`, a run of columns' width and look.
+pub(super) fn column(r: &mut Bytes) -> Option<String> {
+    let (first, last) = (r.u32()?, r.u32()?);
+    let (width, style, flags) = (r.u32()?, r.u32()?, r.u16()?);
+    let mut out = String::from("<col");
+    out += &attr("min", first.saturating_add(1));
+    out += &attr("max", last.saturating_add(1));
+    out += &attr("width", f64::from(width) / 256.);
+    if style != 0 {
+        out += &attr("style", style);
+    }
+    out += &flag("hidden", flags & 1 != 0);
+    out += &flag("customWidth", flags & 2 != 0);
+    out += &flag("bestFit", flags & 4 != 0);
+    if flags >> 8 & 7 != 0 {
+        out += &attr("outlineLevel", flags >> 8 & 7);
+    }
+    out += &flag("collapsed", flags & 0x1000 != 0);
+    Some(out + "/>")
+}
+
 /// The names of the checks a cell can be spared, in the order of their
 /// bits.
-const IGNORED: [&str; 9] = [
+pub(super) const IGNORED: [&str; 9] = [
     "evalError",
     "emptyCellReference",
     "numberStoredAsText",
@@ -1550,7 +1557,7 @@ const IGNORED: [&str; 9] = [
 
 /// The records a worksheet and a chart sheet both have after what they
 /// show: the page and the drawings.
-fn sheet_end(sheet: &mut SheetXml, kind: u16, r: &mut Bytes) -> Option<()> {
+pub(super) fn sheet_end(sheet: &mut SheetXml, kind: u16, r: &mut Bytes) -> Option<()> {
     let related = |r: &mut Bytes, tag: &str| {
         let id = r.wide()?;
         Some(format!(r#"<{tag} r:id="{}"/>"#, escape(&id)))
@@ -1689,7 +1696,7 @@ fn read_range(r: &mut Bytes) -> Option<Range> {
     Some([r.u32()?, r.u32()?, r.u32()?, r.u32()?])
 }
 
-fn range_of([r1, r2, c1, c2]: Range) -> String {
+pub(super) fn range_of([r1, r2, c1, c2]: Range) -> String {
     range_text(r1, r2, c1, c2)
 }
 
@@ -2162,7 +2169,7 @@ impl TableColumn {
 }
 
 /// The attributes of a what-if data table's formula.
-fn data_table(mut r: Bytes) -> Option<String> {
+pub(super) fn data_table(mut r: Bytes) -> Option<String> {
     let range = read_range(&mut r)?;
     let (row1, col1, row2, col2) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
     let flags = r.u8()?;
@@ -2178,7 +2185,7 @@ fn data_table(mut r: Bytes) -> Option<String> {
     Some(out)
 }
 
-fn book_protection(flags: u16) -> String {
+pub(super) fn book_protection(flags: u16) -> String {
     flag("lockStructure", flags & 1 != 0)
         + &flag("lockWindows", flags & 2 != 0)
         + &flag("lockRevision", flags & 4 != 0)
@@ -2218,7 +2225,7 @@ fn hash_attributes(r: &mut Bytes, prefix: &str, spin: u32) -> Option<String> {
 
 /// What a protected sheet allows, `Some(None)` when it is not protected.
 #[allow(clippy::option_option)]
-fn sheet_protection(r: &mut Bytes) -> Option<Option<String>> {
+pub(super) fn sheet_protection(r: &mut Bytes) -> Option<Option<String>> {
     let locked = r.u32()? != 0;
     let mut out = attr("sheet", 1);
     for (name, usual) in [
@@ -2246,7 +2253,7 @@ fn sheet_protection(r: &mut Bytes) -> Option<Option<String>> {
     Some(locked.then_some(out))
 }
 
-fn sheet_properties(r: &mut Bytes) -> Option<String> {
+pub(super) fn sheet_properties(r: &mut Bytes) -> Option<String> {
     let low = r.u16()?;
     let high = r.u8()?;
     let bit = |n: u16| low >> n & 1 != 0;
@@ -2285,14 +2292,14 @@ fn sheet_properties(r: &mut Bytes) -> Option<String> {
 }
 
 #[derive(Default)]
-struct View {
+pub(super) struct View {
     attributes: String,
-    pane: String,
-    selections: String,
+    pub pane: String,
+    pub selections: String,
 }
 
 impl View {
-    fn read(r: &mut Bytes) -> Option<Self> {
+    pub(super) fn read(r: &mut Bytes) -> Option<Self> {
         let flags = r.u16()?;
         let kind = r.u32()?;
         let (top, left) = (r.u32()?, r.u32()?);
@@ -2351,7 +2358,7 @@ impl View {
         })
     }
 
-    fn xml(&self) -> String {
+    pub(super) fn xml(&self) -> String {
         format!(
             "<sheetView{}>{}{}</sheetView>",
             self.attributes, self.pane, self.selections
@@ -2361,7 +2368,7 @@ impl View {
 
 const PANES: [&str; 4] = ["bottomRight", "topRight", "bottomLeft", "topLeft"];
 
-fn pane(r: &mut Bytes) -> Option<String> {
+pub(super) fn pane(r: &mut Bytes) -> Option<String> {
     let (x, y) = (r.f64()?, r.f64()?);
     let (top, left) = (r.u32()?, r.u32()?);
     let active = r.u32()? as usize;
@@ -2384,7 +2391,7 @@ fn pane(r: &mut Bytes) -> Option<String> {
     Some(out + "/>")
 }
 
-fn selection(r: &mut Bytes) -> Option<String> {
+pub(super) fn selection(r: &mut Bytes) -> Option<String> {
     let pane = r.u32()? as usize;
     let (row, col) = (r.u32()?, r.u32()?);
     let active = r.u32()?;

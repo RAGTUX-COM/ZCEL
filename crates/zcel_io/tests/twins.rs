@@ -56,6 +56,13 @@ fn parts_of(path: &Path) -> Vec<(String, String)> {
                 r#" xmlns:xr9="http://schemas.microsoft.com/office/spreadsheetml/2016/revision9""#,
                 "",
             );
+            // How far letters go below the line, which Excel measures.
+            for space in [
+                r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac" mc:Ignorable="x14ac""#,
+                r#" x14ac:dyDescent="0.25""#,
+            ] {
+                xml = xml.replace(space, "");
+            }
             // Excel places a note's box anew for each file, a pixel off.
             while let Some(start) = xml.find("<x:Anchor>") {
                 let end = xml[start..].find("</x:Anchor>").unwrap() + 11;
@@ -88,9 +95,38 @@ fn difference(a: &str, b: &str) -> Option<String> {
 
 /// Every part in which the book of `name` differs from the .xlsx one's.
 fn differences(name: &str) -> Vec<String> {
-    let stem = name.split('.').next().unwrap();
-    let ours = parts(&load(&format!("{stem}.xlsx")));
-    let theirs = parts(&load(name));
+    // An older format holds less, so Excel read it again and saved the
+    // twin from that.
+    let own = format!("{name}.xlsx");
+    let mut ours = parts(&load(&if twin(&own).exists() {
+        own
+    } else {
+        format!("{}.xlsx", name.split('.').next().unwrap())
+    }));
+    let mut theirs = parts(&load(name));
+    if ["formulas.xls", "objects.xls"].contains(&name) && std::env::var_os("ZCEL_TWINS").is_none() {
+        without_objects(&mut ours);
+        without_objects(&mut theirs);
+    }
+    if name == "looks.xls" {
+        // Two rows as high as their text, which Excel measured again as it
+        // made the twin.
+        for (_, xml) in &mut theirs {
+            for height in ["29.25", "58.5"] {
+                *xml = xml.replace(&format!(r#" ht="{height}" customHeight="1""#), "");
+            }
+        }
+    }
+    if let Some(dir) = std::env::var_os("ZCEL_TWINS_OUT") {
+        for (side, parts) in [("a", &ours), ("b", &theirs)] {
+            let dir = Path::new(&dir).join(name).join(side);
+            std::fs::create_dir_all(&dir).unwrap();
+            for (part, xml) in parts {
+                let xml = xml.replace('>', ">\n");
+                std::fs::write(dir.join(part.replace('/', "_")), xml).unwrap();
+            }
+        }
+    }
     let names =
         |parts: &[(String, String)]| -> Vec<String> { parts.iter().map(|p| p.0.clone()).collect() };
     let mut out = Vec::new();
@@ -105,6 +141,31 @@ fn differences(name: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Without tables, charts and pictures, which zcel says it does not read
+/// from an .xls file, and the parts that name them.
+fn without_objects(parts: &mut Vec<(String, String)>) {
+    let cut = |xml: &mut String, from: &str, to: &str| {
+        while let Some(start) = xml.find(from) {
+            let end = xml[start..].find(to).unwrap() + to.len();
+            xml.replace_range(start..start + end, "");
+        }
+    };
+    parts.retain(|(name, _)| {
+        !["xl/tables/", "xl/charts/", "xl/drawings/", "xl/media/"]
+            .iter()
+            .any(|folder| name.starts_with(folder))
+            && !name.starts_with("xl/worksheets/_rels/")
+    });
+    for (_, xml) in parts {
+        cut(xml, "<tableParts", "</tableParts>");
+        cut(xml, "<drawing ", "/>");
+        for folder in ["tables", "charts", "drawings"] {
+            cut(xml, &format!(r#"<Override PartName="/xl/{folder}/"#), "/>");
+        }
+        cut(xml, r#"<Default Extension="png""#, "/>");
+    }
 }
 
 fn assert_twin(name: &str) {
@@ -143,6 +204,37 @@ fn an_xlsb_workbooks_chart_and_picture_are_its_xlsx_twins() {
     assert_twin("objects.xlsb");
 }
 
+#[test]
+fn an_xls_workbooks_looks_are_what_excel_reads_of_it() {
+    assert_twin("looks.xls");
+}
+
+#[test]
+fn an_xls_workbooks_rules_and_page_are_what_excel_reads_of_it() {
+    assert_twin("rules.xls");
+    assert_authors("rules.xls");
+}
+
+#[test]
+fn an_xls_workbooks_formulas_are_what_excel_reads_of_it() {
+    assert_twin("formulas.xls");
+}
+
+/// What zcel does not read from an .xls file, it says.
+#[test]
+fn an_xls_workbooks_tables_charts_and_pictures_are_reported() {
+    assert_twin("objects.xls");
+    let warnings = |name: &str| {
+        let loaded = zcel_io::load(&twin(name)).unwrap();
+        format!("{:?}", loaded.report.warnings())
+    };
+    let objects = warnings("objects.xls");
+    assert!(objects.contains("charts"), "{objects}");
+    assert!(objects.contains("pictures"), "{objects}");
+    let formulas = warnings("formulas.xls");
+    assert!(formulas.contains("tables"), "{formulas}");
+}
+
 /// Saving the binary workbook as .xlsx keeps what zcel does not model, as
 /// saving the .xlsx one does.
 #[test]
@@ -168,7 +260,8 @@ fn an_xlsb_workbook_saved_as_xlsx_keeps_its_drawings() {
     assert!(!theirs.iter().any(|(name, _)| name.ends_with(".bin")));
 }
 
-/// Prints how each workbook in `ZCEL_TWINS` differs from its .xlsx twin.
+/// Prints how each workbook in `ZCEL_TWINS` differs from its .xlsx twin,
+/// and writes what was compared into `ZCEL_TWINS_OUT`.
 #[test]
 #[ignore = "for looking at more files by hand"]
 fn every_twin_in_the_folder() {
