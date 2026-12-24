@@ -12,6 +12,10 @@ use super::{
 use crate::state::PivotDesign;
 
 pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
+pub use super::arrange::{
+    ArrangeAll, HideWindow, ResetWindowPosition, SynchronousScrolling, UnhideWindow,
+    ViewSideBySide, WindowFacts, switch_menu,
+};
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
@@ -39,6 +43,7 @@ pub use super::insert_chart::{
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::{DefineName, NameManager};
+pub use super::navigation::ToggleNavigation;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
 pub use super::options::OpenOptions;
 pub use super::outline::{
@@ -191,10 +196,6 @@ pub fn print_area_menu() -> Vec<MenuItem> {
 
 pub fn page_breaks_menu() -> Vec<MenuItem> {
     submenu(super::print::menu_items(), "Page Breaks")
-}
-
-pub fn window_menu() -> Vec<MenuItem> {
-    super::windows::window_menu().items
 }
 
 /// The Tab Color submenu of a sheet tab's menu.

@@ -518,17 +518,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   data rows, by Delete Cells is refused, and structured references to
   table columns deleted that way are not rewritten to `#REF!`. An editable
   range all of whose cells are deleted is dropped.
+- **Navigation pane.** A row has no menu (Excel's renames, deletes and
+  hides), and a name whose range a formula works out, as with `OFFSET`,
+  is not listed. A sheet lists its first 300 things and says how many
+  more there are; the search finds those too. A hidden sheet is listed
+  but has to be unhidden before it can be gone to.
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
-  after an outside change replaces the book in both.
+  after an outside change replaces the book in both. Rows inserted or
+  deleted in one window do not move the frozen rows of the other, and
+  undoing them in the other gives it the panes the first had frozen.
+  Excel saves the view of every window and which are hidden; zcel saves
+  the first window's, and opens one window for a file with several.
+- **Window commands.** Arrange All, Hide, Unhide and View Side by Side
+  work on Windows only: GPUI, the toolkit zcel is drawn with, has no way
+  to move or hide a window, and zcel asks the system itself only there.
+  Hiding the last window opens an empty workbook, where Excel leaves a
+  window without one.
 - **Title bar.** zcel draws its own. On Windows the snap layouts over
   Maximize rest on the hit test Windows asks, which is answered, though
   the flyout itself was not watched appearing. The window's top edge
   resizes it within a few pixels of the top, across the caption buttons
   too, but its top corners only at the window's very corner pixel (GPUI's
   hit test); the side edges, outside the window, take their corners as
-  Windows does. A window opened with New Window opens where the first
-  one is, not cascaded below it. While a dialog or a question is open
+  Windows does. While a dialog or a question is open
   the title bar does not drag the window or act on its buttons, as
   Excel's does not, and a screen reader's press on them, on the ribbon
   or on the status bar waits too. The macOS and Linux title bars were written from
@@ -629,7 +642,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   While a cell is edited zcel leaves
   Cut, Copy, Paste, the font commands, Clear, Find & Select, Format and
   Switch Windows enabled, as Excel does; Excel also leaves AutoSum, the
-  function library and Arrange All, which zcel lacks, and Clear All in
+  function library and Arrange All, and Clear All in
   Clear's menu, which zcel disables since it does nothing during an
   entry. Borders' command half applies the border last chosen from its
   menu, and is disabled until one is; Excel's applies Bottom Border,

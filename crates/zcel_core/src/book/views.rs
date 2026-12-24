@@ -4,7 +4,7 @@
 //! save to write back; none of it is content, so none of it is undoable.
 
 use super::Book;
-use crate::{CellRange, CellRef, Color, SheetId};
+use crate::{CellRange, CellRef, Color, Frozen, SheetId};
 
 /// Where a sheet was left: its active cell, selection and the cell at the
 /// top left of the scrolling area.
@@ -26,7 +26,70 @@ impl Default for SheetView {
     }
 }
 
+/// The settings of a sheet that belong to the window looking at it: two
+/// windows on one book each have their own, and a file has them by
+/// window (`sheetView`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Look {
+    gridlines_hidden: bool,
+    headings_hidden: bool,
+    zeros_hidden: bool,
+    show_formulas: bool,
+    frozen: Frozen,
+    zoom: Option<u16>,
+    split: Option<crate::PaneSplit>,
+}
+
 impl Book {
+    fn look(&self, sheet: SheetId) -> Option<Look> {
+        self.grid(sheet).map(|g| Look {
+            gridlines_hidden: g.gridlines_hidden,
+            headings_hidden: g.headings_hidden,
+            zeros_hidden: g.zeros_hidden,
+            show_formulas: g.show_formulas,
+            frozen: g.frozen,
+            zoom: g.zoom,
+            split: g.split,
+        })
+    }
+
+    /// Gives `sheet` another look. A sheet that has it already stays
+    /// shared with the copies of the book.
+    fn set_look(&mut self, sheet: SheetId, look: Look) {
+        if self.look(sheet).is_none_or(|now| now == look) {
+            return;
+        }
+        if let Some(g) = self.grid_mut(sheet) {
+            g.gridlines_hidden = look.gridlines_hidden;
+            g.headings_hidden = look.headings_hidden;
+            g.zeros_hidden = look.zeros_hidden;
+            g.show_formulas = look.show_formulas;
+            g.frozen = look.frozen;
+            g.zoom = look.zoom;
+            g.split = look.split;
+        }
+    }
+
+    /// Shows each sheet as `window` does, another copy of this book:
+    /// its gridlines, headings, zeros, formulas, frozen panes, zoom and
+    /// split. A sheet `window` has not got keeps its own.
+    pub fn look_as(&mut self, window: &Book) {
+        for sheet in self.sheet_ids() {
+            if let Some(look) = window.look(sheet) {
+                self.set_look(sheet, look);
+            }
+        }
+    }
+
+    /// Shows every sheet as a new one is, which is how Excel's New Window
+    /// starts: with gridlines, headings and zeros, nothing frozen or
+    /// split, at 100%.
+    pub fn look_plain(&mut self) {
+        for sheet in self.sheet_ids() {
+            self.set_look(sheet, Look::default());
+        }
+    }
+
     /// The colour of the sheet's tab, if it has one.
     pub fn tab_color(&self, sheet: SheetId) -> Option<Color> {
         self.data(sheet).and_then(|s| s.tab_color)
@@ -73,6 +136,31 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_window_keeps_how_it_shows_a_sheet() {
+        let mut one = Book::new();
+        let first = one.first_sheet();
+        one.set_show_gridlines(first, false);
+        one.set_frozen(first, Frozen::new(2, 1));
+        one.set_sheet_zoom(first, Some(70));
+        let mut two = one.clone();
+        two.look_plain();
+        assert!(two.show_gridlines(first));
+        assert_eq!(two.frozen(first), Frozen::NONE);
+        assert_eq!(two.sheet_zoom(first), None);
+        two.set_show_headings(first, false);
+        // The first window adds a sheet, and hands its book over.
+        let added = one.add_sheet(None, None).unwrap();
+        one.set_show_zeros(added, false);
+        let mut handed = one.clone();
+        handed.look_as(&two);
+        assert!(handed.show_gridlines(first));
+        assert!(!handed.show_headings(first));
+        assert_eq!(handed.frozen(first), Frozen::NONE);
+        assert!(!handed.show_zeros(added));
+        assert!(!one.show_gridlines(first));
+    }
 
     #[test]
     fn views_and_tab_colours_belong_to_their_sheets() {

@@ -179,9 +179,9 @@ on Microsoft's list is in zcel.
 | ~~Zeros, headings, formula bar and ruler shown or not~~ Done 2026-12-23 but for the ruler, which waits for Page Layout | Show zeros per sheet, Headings, Formula Bar, Ruler | `showZeros` and `showRowColHeaders` kept, not honoured | honouring and toggling them | S | none | View > Show, Page Layout > Sheet Options | 0.4-E |
 | ~~Custom Views~~ Done 2026-12-23 | named sets of hidden rows and columns, filters, print settings and window; refused in a book with a table | `customSheetViews` and the `Z_..._.wvu` names kept | the dialog, showing a view, the writer | M | none | View > Custom Views | 0.4-E |
 | Right-to-left sheets | column A at the right, the grid, keys and selection mirrored | `rightToLeft` kept; drawn left to right | the mirrored grid, print and PDF too | L | none | Page Layout > Sheet Right-to-Left (Arabic and Hebrew editing languages) | 0.4-E |
-| Window commands | Arrange All, Hide and Unhide a window, View Side by Side, Synchronous Scrolling, Reset Window Position | several windows on a book, `zcel/src/workbook/windows.rs` | the commands per platform | M | none | View > Window | 0.4-E |
+| ~~Window commands~~ Done 2026-12-23 on Windows | Arrange All, Hide and Unhide a window, View Side by Side, Synchronous Scrolling, Reset Window Position | several windows on a book, `zcel/src/workbook/windows.rs` | the commands per platform | M | none | View > Window | 0.4-E |
 | ~~Zoom dialog, Zoom to Selection, 10%~~ Done 2026-12-23 | a dialog of sizes, zoom fitting the selection, 10% to 400% | zoom from 25% to 400%, `zcel/src/state/view.rs` | the dialog, the fit, the lower bound | S | none | View > Zoom | 0.4-E |
-| Navigation pane | a pane listing sheets and their objects to go to | the name box | the pane | M | task panes (F2) | View > Show | 0.4-E |
+| ~~Navigation pane~~ Done 2026-12-23 | a pane listing sheets and their objects to go to | the name box | the pane | M | task panes (F2) | View > Show | 0.4-E |
 | ~~Focus Cell~~ Done 2026-12-23 | shades the active cell's row and column | none | the drawing and its colour choice | S | none | View > Show | 0.4-E |
 
 ## Formula auditing

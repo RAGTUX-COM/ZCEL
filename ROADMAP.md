@@ -6230,13 +6230,36 @@ right to left, zeros and headings) shows as the file has it.
   adding and deleting are each a step to undo. Of a protected sheet the
   hidden rows, columns and filter stay, and of a protected workbook the
   sheets it shows, and zcel says so; that was not compared with Excel.
-- **M** Window commands: Arrange All (tiled, horizontal, vertical,
+- **M** ~~Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
   windowing. Done when each arranges zcel's windows as Excel does its
-  own.
-- **M** Navigation pane: a task pane listing sheets with their tables,
-  charts, pictures and names, going to each. After F2's panes.
+  own.~~ Done 2026-12-23 on Windows: `workbook/arrange.rs` has the
+  commands and where the windows go (`windows_go_where_excel_puts_them`
+  has the places Excel 365 gave its own, for one to five windows), and
+  `workbook/window_place.rs` moves and hides them. Switch Windows lists
+  the windows. Two windows on one book now each have their own
+  gridlines, headings, zeros, formulas and frozen panes
+  (`Book::look_as`), and New Window starts at A1 and 100% with none of
+  the first one's, a step below it, as Excel's does. Decided: hiding the
+  last window opens an empty workbook, since zcel has no window without
+  one; a file has the view of the first window. Left: macOS and Linux,
+  where GPUI cannot move or hide a window and the commands are disabled;
+  a file with the views of several windows, or a hidden one.
+- **M** ~~Navigation pane: a task pane listing sheets with their tables,
+  charts, pictures and names, going to each. After F2's panes.~~ Done
+  2026-12-23: `Book::sheet_contents` (`book/contents.rs`) decides what a
+  sheet lists and in what order, held to the lists Excel 365 showed for
+  three books; `state/navigation.rs` has the rows, the search and going
+  to a thing, `workbook/navigation.rs` the pane. As in Excel a sheet
+  also lists the blocks of cells that are in no table or name. Decided:
+  a sheet draws at most 300 things and says how many more there are,
+  which the search finds, so that a sheet of thousands of blocks does
+  not slow the window. Left: Excel's menu on a row (Rename, Delete,
+  Hide), names whose range a formula works out (`OFFSET`), which Excel
+  lists. What a click, the menu and the search do in Excel's pane could
+  not be tried: it is a web page that takes no input from another
+  program.
 - **S** ~~Focus Cell: the active cell's row and column shaded in a chosen
   colour, as Excel draws it (measured).~~ Done 2026-12-23:
   `workbook/focus_cell.rs`. The colour lies at 22% over the cells and
