@@ -201,6 +201,12 @@ Kevin Atkinson and others, under the permissive licences in
 [`assets/dictionaries/en_US/SOURCE`](assets/dictionaries/en_US/SOURCE)
 says where it comes from. `zcel.txt` beside it is zcel's own.
 
+The names of characters and of the blocks they are in, in
+`assets/unicode/`, are from the Unicode Character Database, Copyright (c)
+1991-2026 Unicode, Inc., under the Unicode License V3 in
+[`assets/unicode/LICENSE`](assets/unicode/LICENSE);
+[`assets/unicode/SOURCE`](assets/unicode/SOURCE) says which files.
+
 The outlines of the preset shapes in `crates/zcel_core/src/shape/presets.txt`
 are the definitions of ECMA-376 Part 1, 5th edition, Copyright Ecma
 International, used to implement the standard as its copyright licence, set

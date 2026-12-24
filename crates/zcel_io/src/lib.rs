@@ -393,6 +393,8 @@ pub fn copied_drawing(
     package::drawings::copies::copied(book, sheet, drawing, package)
 }
 
+pub mod characters;
+
 /// Excel's built-in themes whole, and the files themes are kept in.
 pub mod themes {
     pub use crate::package::themes::{
