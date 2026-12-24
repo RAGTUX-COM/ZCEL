@@ -1,6 +1,7 @@
 //! Conditional formatting in the grid: the Format menu's Conditional
 //! Formatting commands, the bar under the formula bar that asks for a
-//! rule's value and format, the panel listing a sheet's rules, and the data
+//! highlighting rule's value and format, the New Formatting Rule dialog
+//! (`rule_dialog.rs`), the panel listing a sheet's rules, and the data
 //! bars and icons cells draw.
 
 use std::borrow::Cow;
@@ -17,8 +18,9 @@ use zcel_core::{
 };
 
 mod graded;
+mod rule_dialog;
 
-use graded::{Graded, VALUES};
+use rule_dialog::{RuleDialog, RuleType, Style};
 
 use super::a11y_shell::Press;
 use super::controls::{self, Glyph};
@@ -46,7 +48,14 @@ actions!(
         HighlightBottomPercent,
         HighlightAboveAverage,
         HighlightBelowAverage,
-        NewFormulaRule,
+        /// Opens the New Formatting Rule dialog; the More Rules of each
+        /// list open it on that list's kind of rule.
+        NewRule,
+        MoreHighlightRules,
+        MoreTopBottomRules,
+        MoreDataBarRules,
+        MoreColorScaleRules,
+        MoreIconSetRules,
         ScaleGreenYellowRed,
         ScaleRedYellowGreen,
         ScaleGreenWhiteRed,
@@ -137,7 +146,6 @@ fn preset(index: usize) -> StylePatch {
 enum Pending {
     Compare(Comparison),
     Text(TextMatch),
-    Formula,
     Top { bottom: bool, percent: bool },
     Average { below: bool },
     Duplicates { unique: bool },
@@ -152,7 +160,6 @@ impl Pending {
             Self::Compare(Comparison::Between) => "Format cells between",
             Self::Compare(_) => "Format cells equal to",
             Self::Text(_) => "Format cells containing",
-            Self::Formula => "Format cells where this is true",
             Self::Top {
                 bottom: false,
                 percent: false,
@@ -174,79 +181,11 @@ impl Pending {
         }
     }
 
-    /// The bar's view of an existing rule: what kind it is, the texts of
-    /// its values and its period, or `None` for rules the bar cannot
-    /// edit (scales, bars, icon sets, blanks and errors). Formulas are
-    /// shown in `locale`.
-    fn of(rule: &Rule, locale: FormulaLocale) -> Option<(Self, String, String, usize)> {
-        let typed = |formula: &str| -> String {
-            // A quoted string reads back as the text; anything else as a
-            // formula, unless it is a plain number or boolean.
-            if let Some(inner) = formula.strip_prefix('"').and_then(|f| f.strip_suffix('"')) {
-                return inner.replace("\"\"", "\"");
-            }
-            match CellValue::parse_input(formula) {
-                Some(CellValue::Number(_) | CellValue::Bool(_)) => formula.to_owned(),
-                _ => format!("={}", locale.localize(formula)),
-            }
-        };
-        Some(match rule {
-            Rule::CellIs { op, value, second } => (
-                Self::Compare(*op),
-                typed(value),
-                second.as_deref().map(typed).unwrap_or_default(),
-                0,
-            ),
-            Rule::Text { op, text } => (Self::Text(*op), text.clone(), String::new(), 0),
-            Rule::Expression(f) => (
-                Self::Formula,
-                format!("={}", locale.localize(f)),
-                String::new(),
-                0,
-            ),
-            Rule::Top {
-                bottom,
-                percent,
-                rank,
-            } => (
-                Self::Top {
-                    bottom: *bottom,
-                    percent: *percent,
-                },
-                rank.to_string(),
-                String::new(),
-                0,
-            ),
-            Rule::Average { below, .. } => (
-                Self::Average { below: *below },
-                String::new(),
-                String::new(),
-                0,
-            ),
-            Rule::Duplicates { unique } => (
-                Self::Duplicates { unique: *unique },
-                String::new(),
-                String::new(),
-                0,
-            ),
-            Rule::TimePeriod(period) => (
-                Self::Dates,
-                String::new(),
-                String::new(),
-                TimePeriod::ALL
-                    .iter()
-                    .position(|(p, _)| p == period)
-                    .unwrap_or(0),
-            ),
-            _ => return None,
-        })
-    }
-
     /// How many values the bar asks for.
     fn fields(self) -> usize {
         match self {
             Self::Compare(op) if op.is_range() => 2,
-            Self::Compare(_) | Self::Text(_) | Self::Formula | Self::Top { .. } => 1,
+            Self::Compare(_) | Self::Text(_) | Self::Top { .. } => 1,
             Self::Average { .. } | Self::Duplicates { .. } | Self::Dates => 0,
         }
     }
@@ -254,7 +193,6 @@ impl Pending {
     /// What the value field starts with.
     fn initial(self) -> &'static str {
         match self {
-            Self::Formula => "=",
             Self::Top { .. } => "10",
             _ => "",
         }
@@ -282,13 +220,6 @@ impl Pending {
                 op,
                 text: first.to_owned(),
             },
-            Self::Formula => {
-                let f = first.strip_prefix('=').unwrap_or(first).trim();
-                if f.is_empty() {
-                    return Err("Type a formula that is true for the cells to format".into());
-                }
-                Rule::Expression(locale.delocalize(f).into_owned())
-            }
             Self::Top { bottom, percent } => Rule::Top {
                 bottom,
                 percent,
@@ -326,9 +257,10 @@ fn comparand(typed: &str, locale: FormulaLocale) -> Result<String, String> {
     })
 }
 
-/// Whether the bar can edit `rule`.
-fn editable(rule: &Rule, locale: FormulaLocale) -> bool {
-    Pending::of(rule, locale).is_some() || Graded::of(rule).is_some()
+/// Whether the Edit Formatting Rule dialog can show `rule`: every kind
+/// but those a file held that zcel does not know.
+fn editable(rule: &Rule) -> bool {
+    !matches!(rule, Rule::Foreign { .. } | Rule::ForeignX14(_))
 }
 
 /// `rule` with its formulas as `locale` writes them, for the rules list.
@@ -352,11 +284,9 @@ fn localized(rule: &Rule, locale: FormulaLocale) -> Cow<'_, Rule> {
 pub(super) enum Field {
     First,
     Second,
-    /// A threshold value of a scale, bar or icon set (see `graded`).
-    Value(usize),
 }
 
-/// The rule bar and the rules panel.
+/// The rule bar, the New Formatting Rule dialog and the rules panel.
 pub(super) struct ConditionalUi {
     pending: Option<Pending>,
     first: TextBuffer,
@@ -374,19 +304,25 @@ pub(super) struct ConditionalUi {
     /// The rule selected in it.
     selected: Option<usize>,
     panel_focus: FocusHandle,
-    /// The rule being edited in the bar, by index, rather than a new one.
-    editing: Option<usize>,
-    /// A scale, bar or icon set in the bar, in place of `pending`.
-    graded: Option<Graded>,
-    /// Its threshold values as typed.
-    values: [TextBuffer; VALUES],
-    value_focus: [FocusHandle; VALUES],
+    /// The New (or Edit) Formatting Rule dialog, open.
+    dialog: Option<RuleDialog>,
+    pub(super) dialog_focus: FocusHandle,
 }
 
 impl ConditionalUi {
-    /// Whether the rules manager is open over the grid.
-    pub(super) fn managing(&self) -> bool {
-        self.panel
+    /// Whether the rules manager or the New Formatting Rule dialog is
+    /// open over the grid.
+    pub(super) fn is_modal(&self) -> bool {
+        self.panel || self.dialog.is_some()
+    }
+
+    /// The text of the dialog's current field.
+    pub(super) fn dialog_buffer(&mut self) -> Option<&mut TextBuffer> {
+        self.dialog.as_mut()?.buffer()
+    }
+
+    pub(super) fn dialog_buffer_ref(&self) -> Option<&TextBuffer> {
+        self.dialog.as_ref()?.buffer_ref()
     }
 
     pub(super) fn new(cx: &App) -> Self {
@@ -403,10 +339,8 @@ impl ConditionalUi {
             panel: false,
             selected: None,
             panel_focus: cx.focus_handle(),
-            editing: None,
-            graded: None,
-            values: Default::default(),
-            value_focus: std::array::from_fn(|_| cx.focus_handle()),
+            dialog: None,
+            dialog_focus: cx.focus_handle(),
         }
     }
 
@@ -420,18 +354,13 @@ impl ConditionalUi {
 
     /// Height the rule bar takes from the grid.
     pub(super) fn height(&self) -> f32 {
-        match (&self.graded, self.pending) {
-            (Some(g), _) => ROW_H * g.rows() as f32,
-            (None, Some(_)) => ROW_H,
-            (None, None) => 0.,
-        }
+        if self.pending.is_some() { ROW_H } else { 0. }
     }
 
     pub(super) fn buffer(&mut self, field: Field) -> &mut TextBuffer {
         match field {
             Field::First => &mut self.first,
             Field::Second => &mut self.second,
-            Field::Value(i) => &mut self.values[i.min(VALUES - 1)],
         }
     }
 
@@ -439,7 +368,6 @@ impl ConditionalUi {
         match field {
             Field::First => &self.first,
             Field::Second => &self.second,
-            Field::Value(i) => &self.values[i.min(VALUES - 1)],
         }
     }
 
@@ -447,7 +375,6 @@ impl ConditionalUi {
         match field {
             Field::First => &self.first_focus,
             Field::Second => &self.second_focus,
-            Field::Value(i) => &self.value_focus[i.min(VALUES - 1)],
         }
     }
 }
@@ -495,6 +422,8 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                         MenuItem::action("A Date Occurring…", HighlightDateOccurring),
                         MenuItem::action("Duplicate Values…", HighlightDuplicates),
                         MenuItem::action("Unique Values…", HighlightUnique),
+                        MenuItem::separator(),
+                        MenuItem::action("More Rules…", MoreHighlightRules),
                     ],
                 }),
                 MenuItem::submenu(Menu {
@@ -507,6 +436,8 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                         MenuItem::action("Bottom Percent…", HighlightBottomPercent),
                         MenuItem::action("Above Average…", HighlightAboveAverage),
                         MenuItem::action("Below Average…", HighlightBelowAverage),
+                        MenuItem::separator(),
+                        MenuItem::action("More Rules…", MoreTopBottomRules),
                     ],
                 }),
                 MenuItem::submenu(Menu {
@@ -520,6 +451,8 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                         MenuItem::action("Blue - White - Red", ScaleBlueWhiteRed),
                         MenuItem::action("White - Red", ScaleWhiteRed),
                         MenuItem::action("White - Green", ScaleWhiteGreen),
+                        MenuItem::separator(),
+                        MenuItem::action("More Rules…", MoreColorScaleRules),
                     ],
                 }),
                 MenuItem::submenu(Menu {
@@ -530,6 +463,8 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                         MenuItem::action("Green", BarsGreen),
                         MenuItem::action("Red", BarsRed),
                         MenuItem::action("Orange", BarsOrange),
+                        MenuItem::separator(),
+                        MenuItem::action("More Rules…", MoreDataBarRules),
                     ],
                 }),
                 MenuItem::submenu(Menu {
@@ -542,10 +477,12 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                         MenuItem::action("3 Flags", IconsFlags),
                         MenuItem::action("4 Ratings", IconsRatings),
                         MenuItem::action("5 Quarters", IconsQuarters),
+                        MenuItem::separator(),
+                        MenuItem::action("More Rules…", MoreIconSetRules),
                     ],
                 }),
                 MenuItem::separator(),
-                MenuItem::action("New Rule with Formula…", NewFormulaRule),
+                MenuItem::action("New Rule…", NewRule),
                 MenuItem::action("Manage Rules…", ManageRules),
                 MenuItem::separator(),
                 MenuItem::action("Clear Rules from Selected Cells", ClearRulesInSelection),
@@ -659,7 +596,6 @@ impl Workbook {
             HighlightBottomPercent => Pending::Top { bottom: true, percent: true },
             HighlightAboveAverage => Pending::Average { below: false },
             HighlightBelowAverage => Pending::Average { below: true },
-            NewFormulaRule => Pending::Formula,
         });
         let root = apply!(root, {
             ScaleGreenYellowRed => scale(&[0xF8696B, 0xFFEB84, 0x63BE7B]),
@@ -685,13 +621,31 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &ClearRulesOnSheet, _, cx| this.clear_rules(true, cx)))
         .on_action(cx.listener(|this, _: &ManageRules, window, cx| {
-            if this.state.commit() {
+            if !this.is_modal() && this.state.commit() {
                 this.conditional.panel = true;
                 this.conditional.selected =
                     (!this.state.conditional_rules().is_empty()).then_some(0);
                 window.focus(&this.conditional.panel_focus, cx);
             }
             cx.notify();
+        }))
+        .on_action(cx.listener(|this, _: &NewRule, window, cx| {
+            this.new_rule_dialog(RuleType::Values, Style::TwoColor, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &MoreHighlightRules, window, cx| {
+            this.new_rule_dialog(RuleType::Contain, Style::TwoColor, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &MoreTopBottomRules, window, cx| {
+            this.new_rule_dialog(RuleType::Ranked, Style::TwoColor, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &MoreDataBarRules, window, cx| {
+            this.new_rule_dialog(RuleType::Values, Style::DataBar, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &MoreColorScaleRules, window, cx| {
+            this.new_rule_dialog(RuleType::Values, Style::TwoColor, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &MoreIconSetRules, window, cx| {
+            this.new_rule_dialog(RuleType::Values, Style::IconSets, window, cx);
         }))
     }
 
@@ -722,57 +676,12 @@ impl Workbook {
         }
         let ui = &mut self.conditional;
         ui.pending = Some(pending);
-        ui.graded = None;
-        ui.editing = None;
         ui.first = TextBuffer::new(pending.initial());
         ui.second = TextBuffer::default();
         ui.stop_if_true = false;
         if ui.preset == PRESETS.len() && ui.custom_format.is_none() {
             ui.preset = 0;
         }
-        if pending.fields() > 0 {
-            window.focus(&ui.first_focus, cx);
-        } else {
-            window.focus(&self.focus, cx);
-        }
-        cx.notify();
-    }
-
-    /// Opens the bar on the rule at `index`, with its values and format,
-    /// so Save changes it in place.
-    fn edit_rule(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.state.commit() {
-            cx.notify();
-            return;
-        }
-        let Some(rule) = self.state.conditional_rules().get(index).cloned() else {
-            return;
-        };
-        let locale = self.state.formula_locale();
-        let Some((pending, first, second, period)) = Pending::of(&rule.rule, locale) else {
-            match Graded::of(&rule.rule) {
-                Some(graded) => self.open_graded(graded, Some(index), window, cx),
-                None => {
-                    self.notice = Some(Notice::info("zcel cannot edit this kind of rule"));
-                    cx.notify();
-                }
-            }
-            return;
-        };
-        let ui = &mut self.conditional;
-        ui.pending = Some(pending);
-        ui.graded = None;
-        ui.editing = Some(index);
-        ui.first = TextBuffer::new(first);
-        ui.second = TextBuffer::new(second);
-        ui.period = period;
-        ui.stop_if_true = rule.stop_if_true;
-        // The rule's own format is the custom one unless it is a preset.
-        ui.preset = (0..PRESETS.len())
-            .find(|i| preset(*i) == rule.format)
-            .unwrap_or(PRESETS.len());
-        ui.custom_format = Some(rule.format);
-        ui.panel = false;
         if pending.fields() > 0 {
             window.focus(&ui.first_focus, cx);
         } else {
@@ -788,13 +697,18 @@ impl Workbook {
         self.open_format_for_rule(&initial, window, cx);
     }
 
-    /// The format the Format Cells dialog built for the rule.
+    /// The format the Format Cells dialog built for the rule: the New
+    /// Formatting Rule dialog's when that is open, or else the bar's.
     pub(super) fn take_conditional_format(
         &mut self,
         format: StylePatch,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.conditional.dialog.is_some() {
+            self.rule_format_done(Some(format), window, cx);
+            return;
+        }
         let ui = &mut self.conditional;
         ui.custom_format = Some(format);
         ui.preset = PRESETS.len();
@@ -808,18 +722,12 @@ impl Workbook {
 
     fn close_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.conditional.pending = None;
-        self.conditional.graded = None;
-        self.conditional.editing = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
     /// Adds the rule the bar describes to the selection.
     fn apply_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.conditional.graded.is_some() {
-            self.apply_graded(window, cx);
-            return;
-        }
         let ui = &self.conditional;
         let Some(pending) = ui.pending else {
             return;
@@ -834,14 +742,9 @@ impl Workbook {
                 return;
             }
         };
-        let (format, stop, editing) = (ui.format(), ui.stop_if_true, ui.editing);
+        let (format, stop) = (ui.format(), ui.stop_if_true);
         let mut result = Ok(());
-        self.update(cx, |s| {
-            result = match editing {
-                Some(index) => s.replace_conditional_rule(index, rule, format, stop),
-                None => s.add_conditional_rule(rule, format, stop),
-            };
-        });
+        self.update(cx, |s| result = s.add_conditional_rule(rule, format, stop));
         match result {
             Ok(()) => self.close_rule_bar(window, cx),
             Err(e) => {
@@ -858,9 +761,6 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        if self.conditional.graded.is_some() {
-            return self.render_graded_bar(window, cx);
-        }
         let pending = self.conditional.pending?;
         let mut row = div()
             .h(px(ROW_H))
@@ -945,15 +845,7 @@ impl Workbook {
                 )
                 .child(self.bar_button("Format\u{2026}", cx, Self::choose_rule_format))
                 .child(div().flex_1())
-                .child(self.bar_button(
-                    if self.conditional.editing.is_some() {
-                        "Save"
-                    } else {
-                        "Add Rule"
-                    },
-                    cx,
-                    Self::apply_rule_bar,
-                ))
+                .child(self.bar_button("Add Rule", cx, Self::apply_rule_bar))
                 .child(self.bar_button("\u{d7}", cx, Self::close_rule_bar)),
         )
     }
@@ -1036,10 +928,9 @@ impl Workbook {
             );
         let el = super::dialog::field(
             el,
-            &match field {
-                Field::First => "Value".to_owned(),
-                Field::Second => "Second value".to_owned(),
-                Field::Value(i) => format!("Value {}", i + 1),
+            match field {
+                Field::First => "Value",
+                Field::Second => "Second value",
             },
             buffer.text(),
             false,
@@ -1052,22 +943,6 @@ impl Workbook {
     }
 
     fn switch_rule_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(g) = &self.conditional.graded {
-            // The next field that takes a value, round to the first.
-            let fields = g.typed_fields();
-            let at = fields
-                .iter()
-                .position(|f| self.conditional.value_focus[*f].is_focused(window));
-            let next = match at {
-                Some(i) => fields.get((i + 1) % fields.len()),
-                None => fields.first(),
-            };
-            if let Some(next) = next {
-                window.focus(&self.conditional.value_focus[*next], cx);
-                cx.notify();
-            }
-            return;
-        }
         if self.conditional.pending.is_some_and(|p| p.fields() > 1) {
             let to = if self.conditional.first_focus.is_focused(window) {
                 Field::Second
@@ -1129,14 +1004,16 @@ impl Workbook {
     }
 
     /// Excel's Conditional Formatting Rules Manager: the sheet's rules in
-    /// the order they apply, with the buttons that edit, delete and move
-    /// the selected one over the list, and OK, Close and Apply under it.
+    /// the order they apply, with the buttons that make, edit, copy,
+    /// delete and move a rule over the list, and OK, Close and Apply
+    /// under it. It is not drawn while the New Formatting Rule dialog is
+    /// open over it, and comes back when that closes.
     pub(super) fn render_rules_panel(
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        if !self.conditional.panel {
+        if !self.conditional.panel || self.conditional.dialog.is_some() {
             return None;
         }
         let rules = self.state.conditional_rules();
@@ -1207,8 +1084,7 @@ impl Workbook {
                             cx.stop_propagation();
                             this.conditional.selected = Some(i);
                             if event.click_count >= 2 {
-                                this.close_rules_manager(window, cx);
-                                this.edit_rule(i, window, cx);
+                                this.edit_rule_dialog(i, window, cx);
                             }
                             cx.notify();
                         }),
@@ -1216,14 +1092,13 @@ impl Workbook {
             );
         }
         let list = list.child(header).children(rows);
-        let chosen = selected.map(|i| (i, editable(&rules[i].rule, locale)));
-        // zcel makes a new rule from the Conditional Formatting menu,
-        // and does not duplicate one.
-        let new = dialog::disabled_button("&New Rule\u{2026}");
+        let chosen = selected.map(|i| (i, editable(&rules[i].rule)));
+        let new = dialog::button("&New Rule\u{2026}", cx, |this, window, cx| {
+            this.new_rule_dialog(RuleType::Values, Style::TwoColor, window, cx);
+        });
         let edit = match chosen {
             Some((i, true)) => dialog::button("&Edit Rule\u{2026}", cx, move |this, window, cx| {
-                this.close_rules_manager(window, cx);
-                this.edit_rule(i, window, cx);
+                this.edit_rule_dialog(i, window, cx);
             }),
             _ => dialog::disabled_button("&Edit Rule\u{2026}"),
         };
@@ -1235,7 +1110,13 @@ impl Workbook {
             }),
             None => dialog::disabled_button("&Delete Rule"),
         };
-        let duplicate = dialog::disabled_button("Dupli&cate Rule");
+        // The copy goes in over the rule copied, and is the one selected.
+        let duplicate = match chosen {
+            Some((i, _)) => dialog::button("Dupli&cate Rule", cx, move |this, _, cx| {
+                this.apply(cx, |s| s.duplicate_conditional_rule(i));
+            }),
+            None => dialog::disabled_button("Dupli&cate Rule"),
+        };
         let mover = |up: bool| -> Option<Press> {
             let (i, _) = chosen?;
             let can = if up { i > 0 } else { i + 1 < count };
@@ -1332,11 +1213,6 @@ mod tests {
             }
         );
         assert!(between.rule("1", "", today, EN).is_err());
-        assert_eq!(
-            Pending::Formula.rule("=$B2>100", "", today, EN).unwrap(),
-            Rule::Expression("$B2>100".into())
-        );
-        assert!(Pending::Formula.rule("=", "", today, EN).is_err());
         let top = Pending::Top {
             bottom: true,
             percent: true,
@@ -1356,7 +1232,7 @@ mod tests {
                 .unwrap(),
             Rule::TimePeriod(TimePeriod::LastWeek)
         );
-        for p in [between, Pending::Formula, top, Pending::Dates] {
+        for p in [between, top, Pending::Dates] {
             assert!(!p.label().is_empty());
         }
     }
@@ -1364,17 +1240,8 @@ mod tests {
     #[test]
     fn rules_are_shown_and_typed_in_the_formula_language() {
         let de = FormulaLocale::DeDe;
-        let today = TimePeriod::Today;
-        assert_eq!(
-            Pending::Formula
-                .rule("=UND($B2>1,5;ISTZAHL(C1))", "", today, de)
-                .unwrap(),
-            Rule::Expression("AND($B2>1.5,ISNUMBER(C1))".into())
-        );
         assert_eq!(comparand("=SUMME(A1;2,5)", de).unwrap(), "SUM(A1,2.5)");
         let rule = Rule::Expression("IF(A1>0.5,TRUE,FALSE)".into());
-        let (_, first, ..) = Pending::of(&rule, de).unwrap();
-        assert_eq!(first, "=WENN(A1>0,5;WAHR;FALSCH)");
         assert_eq!(
             localized(&rule, de).to_string(),
             "Formula: =WENN(A1>0,5;WAHR;FALSCH)"
@@ -1384,8 +1251,6 @@ mod tests {
             value: "MAX(1.5,A1)".into(),
             second: Some("\"a,b\"".into()),
         };
-        let (_, first, second, _) = Pending::of(&cell_is, de).unwrap();
-        assert_eq!((first.as_str(), second.as_str()), ("=MAX(1,5;A1)", "a,b"));
         assert!(matches!(
             localized(&cell_is, FormulaLocale::EnUs),
             Cow::Borrowed(_)
@@ -1450,8 +1315,11 @@ mod tests {
         );
         of(Role::ListBox, "Rules");
         assert!(of(Role::ComboBox, "Show formatting rules for").disabled);
-        for name in ["New Rule\u{2026}", "Duplicate Rule", "Apply", "Move Up"] {
+        for name in ["Apply", "Move Up"] {
             assert!(of(Role::Button, name).disabled, "{name}");
+        }
+        for name in ["New Rule\u{2026}", "Edit Rule\u{2026}", "Duplicate Rule"] {
+            assert!(!of(Role::Button, name).disabled, "{name}");
         }
         assert_eq!(
             of(Role::Button, "Delete Rule").shortcut.as_deref(),
@@ -1488,6 +1356,6 @@ mod tests {
         );
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
-        assert!(!wb.read_with(vcx, |wb, _| wb.conditional.managing()));
+        assert!(!wb.read_with(vcx, |wb, _| wb.conditional.is_modal()));
     }
 }
