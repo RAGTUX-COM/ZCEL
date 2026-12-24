@@ -1383,7 +1383,7 @@ impl Book {
 
     /// Checks formula text (without its `=`) against this book's sheets.
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
-        let expr = formula::parse_with(src, &|name| self.worksheet_by_name(name))?;
+        let expr = self.parse_entry(src)?;
         self.check_tables(&expr)?;
         formula::check_references(&expr)
     }
@@ -1685,7 +1685,7 @@ impl Book {
     ) -> Result<Option<(Content, Option<NumberFormat>)>, FormulaError> {
         Ok(match input.strip_prefix('=') {
             Some(src) => {
-                let expr = formula::parse_with(src, &|name| self.worksheet_by_name(name))?;
+                let expr = self.parse_entry(src)?;
                 self.check_tables(&expr)?;
                 let formula = Formula {
                     deps: Vec::new(), // resolved in `write`, which knows the sheet
