@@ -82,6 +82,7 @@ mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
 mod pivot_items;
+mod pivot_manage;
 mod pivot_place;
 mod pivot_shared;
 mod pivot_styles;
@@ -151,6 +152,7 @@ pub use pivot_formats::{
 };
 pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
+pub use pivot_manage::PivotPart;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,

@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use zcel_core::{
     Aggregate, BaseItem, CellRange, CellRef, CellStyle, ColWidth, FieldLayout, Grouping, PivotDim,
-    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotSnapshot, PivotSource, PivotSubtotals,
-    PivotTable, SheetId, ShowAs,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotPart, PivotSnapshot, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, SheetId, ShowAs,
 };
 
 use super::{Change, GridState};
@@ -91,6 +91,26 @@ impl PivotDesign {
     }
 }
 
+/// The PivotTable Style Options of Excel's Design tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PivotStyleOption {
+    RowHeaders,
+    ColumnHeaders,
+    BandedRows,
+    BandedColumns,
+}
+
+impl PivotStyleOption {
+    fn of(self, style: &mut PivotStyleInfo) -> &mut bool {
+        match self {
+            Self::RowHeaders => &mut style.row_headers,
+            Self::ColumnHeaders => &mut style.col_headers,
+            Self::BandedRows => &mut style.row_stripes,
+            Self::BandedColumns => &mut style.col_stripes,
+        }
+    }
+}
+
 /// The room Excel leaves in a column for the button beside a field's
 /// heading, in pixels at 100 %.
 pub(super) const HEADING_BUTTON: f32 = 18.;
@@ -122,6 +142,53 @@ impl PivotStep {
             tables: book.restore_pivots(self.tables),
             widths,
         }
+    }
+}
+
+/// What PivotTable Options sets of a table besides its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PivotChoices {
+    pub row_totals: bool,
+    pub col_totals: bool,
+    pub autofit: bool,
+    /// Several filters on one field at once.
+    pub several_filters: bool,
+    pub buttons: bool,
+    pub headers: bool,
+    pub classic: bool,
+    pub values_row: bool,
+    pub refresh_on_open: bool,
+}
+
+impl PivotChoices {
+    pub fn of(pivot: &PivotTable) -> Self {
+        Self {
+            row_totals: pivot.row_grand_totals,
+            col_totals: pivot.col_grand_totals,
+            autofit: pivot.autofit,
+            several_filters: pivot.several_filters,
+            buttons: pivot.show_buttons,
+            headers: pivot.show_headers,
+            classic: pivot.classic,
+            values_row: pivot.values_row,
+            refresh_on_open: pivot.refresh_on_open,
+        }
+    }
+
+    fn put_on(self, p: &mut PivotTable) {
+        p.row_grand_totals = self.row_totals;
+        p.col_grand_totals = self.col_totals;
+        p.autofit = self.autofit;
+        p.several_filters = self.several_filters;
+        p.show_buttons = self.buttons;
+        p.show_headers = self.headers;
+        p.values_row = self.values_row;
+        p.refresh_on_open = self.refresh_on_open;
+        // The classic layout, as it is chosen, has a column for each field.
+        if self.classic && !p.classic && p.layout() == Some(PivotLayout::Compact) {
+            p.set_layout(PivotLayout::Tabular);
+        }
+        p.classic = self.classic;
     }
 }
 
@@ -179,12 +246,41 @@ impl GridState {
         Ok(count)
     }
 
-    /// Refreshes the pivot table at the active cell.
+    /// Refreshes the pivot table at the active cell, and with it every
+    /// other reading its cache, as Excel refreshes them. One of those zcel
+    /// does not work out is left as it is.
     pub fn refresh_pivot(&mut self) -> Result<usize, String> {
         match self.active_pivot() {
-            Some(index) => self.refresh_pivots(vec![index]),
+            Some(index) => {
+                let mut which = vec![index];
+                which.extend(self.book.pivots_sharing_cache(index));
+                which.retain(|i| *i == index || self.book.pivot_tables()[*i].unsupported.is_none());
+                self.refresh_pivots(which)
+            }
             None => Err("Select a cell in a PivotTable to refresh it".to_owned()),
         }
+    }
+
+    /// Refreshes the pivot tables set to be when their file opens, right
+    /// after it is read: no step to undo and nothing to save, as in Excel.
+    /// Returns what kept a table from it, naming the table.
+    pub fn refresh_pivots_on_open(&mut self) -> Vec<String> {
+        let mut kept = Vec::new();
+        for index in 0..self.book.pivot_tables().len() {
+            let pivot = &self.book.pivot_tables()[index];
+            // One zcel cannot work out stays as the file shows it.
+            if !pivot.refresh_on_open || pivot.unsupported.is_some() {
+                continue;
+            }
+            let name = pivot.name.clone();
+            match self.book.refresh_pivot(index) {
+                Ok(_) => self.pivots_to_fit.push(index),
+                Err(e) => kept.push(format!(
+                    "\u{201c}{name}\u{201d} was not refreshed on opening: {e}"
+                )),
+            }
+        }
+        kept
     }
 
     /// Refreshes every pivot table in the book.
@@ -251,44 +347,16 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
-        const BAD: &str = "Data source reference is not valid.";
-        let range = self.range_named(source);
-        let source = match range {
-            Some((sheet, range)) => PivotSource {
-                sheet: Some(self.book.sheet_name(sheet).to_owned()),
-                range: Some(range),
-                name: None,
-            },
-            None => PivotSource {
-                sheet: None,
-                range: None,
-                name: Some(source.trim().trim_start_matches('=').to_owned()),
-            },
-        };
-        let (data_sheet, data) = self
+        let source = self.source_named(source);
+        let fields: Vec<PivotField> = self
             .book
-            .pivot_source_cells(&source, self.sheet)
-            .ok_or(BAD)?;
-        if data.rows() < 2 {
-            return Err("This command requires at least two rows of source data.".to_owned());
-        }
-        let fields: Vec<PivotField> = (data.start.col..=data.end.col)
-            .map(|col| PivotField {
-                name: self
-                    .book
-                    .display(data_sheet, CellRef::new(data.start.row, col))
-                    .unwrap_or_default(),
-                subtotal: true,
+            .pivot_source_fields(&source, self.sheet)?
+            .into_iter()
+            .map(|name| PivotField {
+                name,
                 ..PivotField::default()
             })
             .collect();
-        if fields.iter().any(|f| f.name.trim().is_empty()) {
-            return Err(
-                "The PivotTable field name is not valid. To create a PivotTable report, you must \
-                 use data that is organized as a list with labeled columns."
-                    .to_owned(),
-            );
-        }
         let place = match place {
             Some(text) => {
                 let (sheet, range) = self
@@ -320,6 +388,7 @@ impl GridState {
             }
         };
         let mut pivot = PivotTable::new(self.book.fresh_pivot_name(), sheet, at);
+        pivot.style.name = Some(self.book.default_pivot_style().to_owned());
         pivot.source = source;
         pivot.fields = fields;
         arrange(&mut pivot);
@@ -767,14 +836,13 @@ impl GridState {
         })
     }
 
-    /// PivotTable Options: the table's name, its grand totals and whether
-    /// its columns are fitted, in one step.
+    /// PivotTable Options: the table's name and what `options` says, in
+    /// one step.
     pub fn set_pivot_options(
         &mut self,
         index: usize,
         name: &str,
-        (rows, cols): (bool, bool),
-        autofit: bool,
+        options: PivotChoices,
     ) -> Result<(), String> {
         let name = name.trim().to_owned();
         if name.is_empty() {
@@ -796,11 +864,190 @@ impl GridState {
                     .to_owned(),
             );
         }
-        self.arrange_pivot(index, |p| {
-            p.name = name;
-            (p.row_grand_totals, p.col_grand_totals) = (rows, cols);
-            p.autofit = autofit;
+        let pivot = &self.book.pivot_tables()[index];
+        if pivot.name == name && PivotChoices::of(pivot) == options {
+            return Ok(());
+        }
+        self.change_pivot(index, |book| {
+            // When its cache is refreshed is every table's reading it.
+            for other in book.pivots_sharing_cache(index) {
+                if book.pivot_tables()[other].refresh_on_open != options.refresh_on_open {
+                    book.arrange_pivot(other, |p| p.refresh_on_open = options.refresh_on_open);
+                }
+            }
+            book.arrange_pivot(index, |p| {
+                p.name = name;
+                options.put_on(p);
+            });
+            Ok(())
         })
+    }
+
+    /// Clears the pivot table at the active cell (Clear All): its fields
+    /// come off it, as one undoable step.
+    pub fn clear_pivot(&mut self) -> Result<(), String> {
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        self.change_pivot(index, |book| {
+            book.clear_pivot(index);
+            Ok(())
+        })?;
+        // The active cell may have been on a filter that went.
+        if self.active_pivot() != Some(index) {
+            self.select_alone(self.book.pivot_tables()[index].range.start);
+        }
+        Ok(())
+    }
+
+    /// Takes the filters of the pivot table at the active cell off (Clear
+    /// Filters), as one undoable step.
+    pub fn clear_pivot_filters(&mut self) -> Result<(), String> {
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        self.change_pivot(index, |book| {
+            book.clear_pivot_filters(index);
+            Ok(())
+        })
+    }
+
+    /// Selects `part` of the pivot table at the active cell.
+    pub fn select_pivot_part(&mut self, part: PivotPart) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        let areas = self.book.pivot_tables()[index].part_areas(part);
+        if let Some(area) = areas.last() {
+            self.select_areas(areas.clone(), area.start);
+        }
+        Ok(())
+    }
+
+    /// Where Move PivotTable proposes the table stays: its first cell.
+    pub fn pivot_location_text(&self, index: usize) -> String {
+        let pivot = &self.book.pivot_tables()[index];
+        self.written_range(pivot.sheet, CellRange::single(pivot.range.start))
+    }
+
+    /// Moves pivot table `index` to the cell `place` names, or with none
+    /// to a new sheet before its own, as one undoable step that leaves it
+    /// selected.
+    pub fn move_pivot(&mut self, index: usize, place: Option<&str>) -> Result<(), String> {
+        const BAD: &str = "Reference isn\u{2019}t valid.";
+        if !self.commit() {
+            return Ok(());
+        }
+        let from = self
+            .book
+            .pivot_tables()
+            .get(index)
+            .ok_or("There is no such PivotTable")?
+            .sheet;
+        let place = match place {
+            Some(text) => {
+                let (sheet, range) = self.range_named(text).ok_or(BAD)?;
+                Some((sheet, range.start))
+            }
+            None => None,
+        };
+        let sheets = [Some(from), place.map(|(sheet, _)| sheet)];
+        if (sheets.iter().flatten()).any(|s| self.book.active_protection(*s).is_some()) {
+            return Err("The sheet is protected.".to_owned());
+        }
+        let (undo_len, shown) = (self.undo.len(), self.sheet);
+        let (sheet, at) = match place {
+            Some(place) => place,
+            None => {
+                self.switch_sheet(from);
+                self.add_sheet();
+                if self.undo.len() == undo_len {
+                    self.switch_sheet(shown);
+                    return Err("A sheet for the PivotTable could not be added".to_owned());
+                }
+                if let Some(at) = self.book.sheet_ids().iter().position(|s| *s == from) {
+                    self.book.move_sheet(self.sheet, at);
+                }
+                (self.sheet, CellRef::new(2, 0))
+            }
+        };
+        let snapshot = self.book.pivot_snapshot_with(sheet);
+        let edits = match self.book.move_pivot(index, sheet, at) {
+            Ok(edits) => edits,
+            Err(e) => {
+                if place.is_none() {
+                    self.undo();
+                }
+                return Err(e.to_string());
+            }
+        };
+        self.switch_sheet(sheet);
+        // Its columns keep their widths, as in Excel.
+        self.record_pivots(snapshot, edits, undo_len, Vec::new());
+        self.select_pivot_whole(index);
+        Ok(())
+    }
+
+    fn select_pivot_whole(&mut self, index: usize) {
+        let areas = self.book.pivot_tables()[index].part_areas(PivotPart::Entire);
+        if let Some(first) = areas.first() {
+            self.select_areas(areas.clone(), first.start);
+        }
+    }
+
+    /// The data pivot table `index` reads, as Change PivotTable Data
+    /// Source writes it.
+    pub fn pivot_data_text(&self, index: usize) -> String {
+        let pivot = &self.book.pivot_tables()[index];
+        if let Some(name) = &pivot.source.name {
+            return name.clone();
+        }
+        match self.book.pivot_source_cells(&pivot.source, pivot.sheet) {
+            Some((sheet, range)) => self.written_range(sheet, range),
+            None => String::new(),
+        }
+    }
+
+    /// Has pivot table `index` read the data `source` names, a range, a
+    /// table or a defined name, as one undoable step.
+    pub fn change_pivot_source(&mut self, index: usize, source: &str) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let source = self.source_named(source);
+        let pivot = self
+            .book
+            .pivot_tables()
+            .get(index)
+            .ok_or("There is no such PivotTable")?;
+        // The same data again is no change, and leaves the cache.
+        let cells = |s: &PivotSource| self.book.pivot_source_cells(s, pivot.sheet);
+        if cells(&source).is_some()
+            && cells(&source) == cells(&pivot.source)
+            && source.name.is_none() == pivot.source.name.is_none()
+        {
+            return Ok(());
+        }
+        self.change_pivot(index, |book| book.change_pivot_source(index, source))
+    }
+
+    /// The source `text` names.
+    fn source_named(&self, text: &str) -> PivotSource {
+        match self.range_named(text) {
+            Some((sheet, range)) => PivotSource {
+                sheet: Some(self.book.sheet_name(sheet).to_owned()),
+                range: Some(range),
+                name: None,
+            },
+            None => PivotSource {
+                sheet: None,
+                range: None,
+                name: Some(text.trim().trim_start_matches('=').to_owned()),
+            },
+        }
     }
 
     /// Lays the pivot table at the active cell out as `design` says and
@@ -887,6 +1134,47 @@ impl GridState {
             }
             f.set_field_layout(layout);
         })
+    }
+
+    /// Whether the pivot table at the active cell has `option` of its
+    /// style on; `None` away from one.
+    pub fn pivot_style_option(&self, option: PivotStyleOption) -> Option<bool> {
+        let index = self.active_pivot()?;
+        let mut style = self.book.pivot_tables()[index].style.clone();
+        Some(*option.of(&mut style))
+    }
+
+    /// Turns an option of the style of the pivot table at the active cell
+    /// on or off, as one undoable step.
+    pub fn toggle_pivot_style_option(&mut self, option: PivotStyleOption) -> Result<(), String> {
+        self.restyle_pivot(|style| *option.of(style) ^= true)
+    }
+
+    /// Gives the pivot table at the active cell the style `name`, or none,
+    /// as one undoable step.
+    pub fn set_pivot_style(&mut self, name: Option<&str>) -> Result<(), String> {
+        self.restyle_pivot(|style| style.name = name.map(str::to_owned))
+    }
+
+    /// Changes how the pivot table at the active cell is styled. Its cells
+    /// are not worked out again, as in Excel.
+    fn restyle_pivot(&mut self, change: impl FnOnce(&mut PivotStyleInfo)) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        if self.book.active_protection(self.sheet).is_some() {
+            return Err("The sheet is protected.".to_owned());
+        }
+        let mut style = self.book.pivot_tables()[index].style.clone();
+        change(&mut style);
+        let snapshot = self.book.pivot_snapshot();
+        if self.book.set_pivot_style(index, style) {
+            self.record_pivots(snapshot, Vec::new(), self.undo.len(), Vec::new());
+        }
+        Ok(())
     }
 
     /// Whether the pivot table at the active cell is laid out as `design`
@@ -1167,6 +1455,180 @@ mod tests {
             state.undo();
         }
         assert_eq!(state.book.sheet_count(), 1);
+    }
+
+    #[test]
+    fn a_table_is_styled_a_step_at_a_time() {
+        use PivotStyleOption::{BandedRows, RowHeaders};
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        state.select(at("Z99"), false);
+        assert_eq!(state.pivot_style_option(BandedRows), None);
+        assert!(state.set_pivot_style(None).is_err());
+        let i = state.book.pivot_tables()[0].clone();
+        state.switch_sheet(i.sheet);
+        state.select(i.range.start, false);
+        let steps = state.undo.len();
+        state.toggle_pivot_style_option(BandedRows).unwrap();
+        state.toggle_pivot_style_option(RowHeaders).unwrap();
+        state.set_pivot_style(Some("PivotStyleDark3")).unwrap();
+        state.set_pivot_style(Some("PivotStyleDark3")).unwrap();
+        assert_eq!(state.undo.len(), steps + 3, "the same style is no step");
+        let style = |s: &GridState| s.book.pivot_tables()[0].style.clone();
+        assert_eq!(style(&state).name.as_deref(), Some("PivotStyleDark3"));
+        assert_eq!(state.pivot_style_option(BandedRows), Some(true));
+        assert_eq!(state.pivot_style_option(RowHeaders), Some(false));
+        for _ in 0..3 {
+            state.undo();
+        }
+        assert_eq!(style(&state), i.style);
+        state.redo();
+        assert_eq!(state.pivot_style_option(BandedRows), Some(true));
+        state.set_pivot_style(None).unwrap();
+        assert_eq!(style(&state).name, None);
+    }
+
+    #[test]
+    fn a_table_set_to_be_is_refreshed_on_opening_and_the_options_are_put_on() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let choices = PivotChoices {
+            classic: true,
+            refresh_on_open: true,
+            ..PivotChoices::of(&state.book.pivot_tables()[0])
+        };
+        let steps = state.undo.len();
+        state.set_pivot_options(0, "PivotTable1", choices).unwrap();
+        state.set_pivot_options(0, "PivotTable1", choices).unwrap();
+        assert_eq!(state.undo.len(), steps + 1, "nothing changed twice");
+        assert_eq!(
+            (shown(&state, "A3"), shown(&state, "B4")),
+            ("Sum of Amount".into(), "Total".into())
+        );
+        assert_eq!(
+            state.book.pivot_tables()[0].layout(),
+            Some(PivotLayout::Tabular)
+        );
+
+        // The data changed since, and the book opened anew.
+        let data = state.book.sheet_by_name("Sheet1").unwrap();
+        state.book.set_input(data, at("B2"), "100").unwrap();
+        let mut opened = GridState::new(state.book.clone());
+        opened.switch_sheet(state.sheet());
+        assert_eq!(shown(&opened, "B7"), "35");
+        assert!(opened.refresh_pivots_on_open().is_empty());
+        assert_eq!(shown(&opened, "B7"), "125");
+        assert_eq!((opened.revision(), opened.undo.len()), (0, 0));
+
+        // One whose place is taken stays as it was, and says so.
+        let mut book = state.book.clone();
+        let sheet = state.sheet();
+        book.set_input(data, at("A5"), "East").unwrap();
+        book.arrange_pivot(0, |p| {
+            p.source.range = Some(CellRange::new(at("A1"), at("C5")));
+        });
+        book.set_input(sheet, at("A8"), "note").unwrap();
+        let mut opened = GridState::new(book);
+        let kept = opened.refresh_pivots_on_open();
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].contains("PivotTable1"), "{kept:?}");
+        opened.switch_sheet(sheet);
+        assert_eq!(shown(&opened, "B7"), "35");
+    }
+
+    #[test]
+    fn a_table_is_moved_cleared_selected_and_given_other_data() {
+        let mut state = state();
+        let data = state.sheet();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let sheet = state.sheet();
+        let first = |s: &GridState| s.book.pivot_tables()[0].range.to_string();
+
+        // To another cell, and back by undo; the table is left selected.
+        assert_eq!(state.pivot_location_text(0), "Sheet2!$A$3");
+        state.move_pivot(0, Some("Sheet2!$C$5")).unwrap();
+        assert_eq!(first(&state), "C5:D8");
+        assert_eq!(state.selection().to_string(), "C5:D8");
+        assert_eq!(
+            (shown(&state, "A3"), shown(&state, "D8")),
+            (String::new(), "35".into())
+        );
+        state.undo();
+        assert_eq!(
+            (first(&state), shown(&state, "B6")),
+            ("A3:B6".into(), "35".into())
+        );
+        assert_eq!(shown(&state, "D8"), "");
+        state.redo();
+        assert_eq!(
+            (first(&state), shown(&state, "D8")),
+            ("C5:D8".into(), "35".into())
+        );
+        state.undo();
+
+        // To a new sheet, which goes with the move undone.
+        let steps = state.undo.len();
+        state.move_pivot(0, None).unwrap();
+        assert_eq!(state.undo.len(), steps + 1);
+        assert_eq!(
+            (state.book.sheet_count(), first(&state)),
+            (3, "A3:B6".into())
+        );
+        assert_ne!(state.sheet(), sheet);
+        assert_eq!(shown(&state, "B6"), "35");
+        state.undo();
+        assert_eq!(
+            (state.book.sheet_count(), state.book.pivot_tables()[0].sheet),
+            (2, sheet)
+        );
+        assert_eq!(state.sheet(), sheet);
+        assert_eq!(shown(&state, "B6"), "35");
+        // Onto the data, or nowhere, it does not go.
+        assert!(state.move_pivot(0, Some("Sheet1!A1")).is_err());
+        assert!(state.move_pivot(0, Some("nowhere")).is_err());
+        assert_eq!(first(&state), "A3:B6");
+
+        // Its parts.
+        state.select(at("A4"), false);
+        for (part, cells) in [(PivotPart::Values, "B4:B6"), (PivotPart::Entire, "A3:B6")] {
+            state.select_pivot_part(part).unwrap();
+            assert_eq!(state.selection().to_string(), cells);
+        }
+        state.select_pivot_part(PivotPart::Labels).unwrap();
+        let areas: Vec<String> = state.areas().iter().map(ToString::to_string).collect();
+        assert_eq!(areas, ["A3:A6", "B3"]);
+
+        // Other data: fewer rows, then a table by its name.
+        assert_eq!(state.pivot_data_text(0), "Sheet1!$A$1:$C$4");
+        let steps = state.undo.len();
+        state.change_pivot_source(0, "Sheet1!$A$1:$C$4").unwrap();
+        assert_eq!(state.undo.len(), steps, "the same data is no step");
+        state.change_pivot_source(0, "Sheet1!$A$1:$C$3").unwrap();
+        assert_eq!(shown(&state, "B6"), "30");
+        assert!(state.change_pivot_source(0, "Sheet1!$A$1:$C$1").is_err());
+        assert!(state.change_pivot_source(0, "none").is_err());
+        assert_eq!(shown(&state, "B6"), "30");
+        state.undo();
+        assert_eq!(shown(&state, "B6"), "35");
+        assert_eq!(state.pivot_data_text(0), "Sheet1!$A$1:$C$4");
+
+        state.select(at("A4"), false);
+        state.clear_pivot().unwrap();
+        assert!(state.book.pivot_tables()[0].has_no_fields());
+        assert_eq!(
+            (first(&state), shown(&state, "A4")),
+            ("A3:C20".into(), String::new())
+        );
+        state.undo();
+        assert_eq!(
+            (first(&state), shown(&state, "B6")),
+            ("A3:B6".into(), "35".into())
+        );
+        state.switch_sheet(data);
+        assert!(state.clear_pivot().is_err());
     }
 
     #[test]
@@ -1827,9 +2289,17 @@ mod tests {
         assert!(state.set_pivot_filter(0, 1, FilterChoice::All).is_err());
 
         // PivotTable Options: the name and the grand totals together.
-        assert!(state.set_pivot_options(0, " ", (true, true), true).is_err());
+        let choices = PivotChoices::of(&state.book.pivot_tables()[0]);
+        assert!(state.set_pivot_options(0, " ", choices).is_err());
         state
-            .set_pivot_options(0, "Takings", (true, false), true)
+            .set_pivot_options(
+                0,
+                "Takings",
+                PivotChoices {
+                    col_totals: false,
+                    ..choices
+                },
+            )
             .unwrap();
         let pivot = &state.book.pivot_tables()[0];
         assert_eq!(pivot.name, "Takings");
@@ -1936,7 +2406,14 @@ mod tests {
         // Autofit column widths on update, off.
         state.set_col_width(labels, 300.);
         state
-            .set_pivot_options(0, "PivotTable1", (true, true), false)
+            .set_pivot_options(
+                0,
+                "PivotTable1",
+                PivotChoices {
+                    autofit: false,
+                    ..PivotChoices::of(&state.book.pivot_tables()[0])
+                },
+            )
             .unwrap();
         assert!(!state.fit_pivots(measure));
         assert_eq!(state.col_width(labels), by_hand);

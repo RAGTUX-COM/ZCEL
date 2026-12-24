@@ -110,6 +110,7 @@ const MISSING: &str = "Not available in zcel yet";
 /// An arrow that scrolls the groups, at an end of the band.
 const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
+const PIVOT_STYLES: &str = "pivot_design.pivottable_styles.quick_styles";
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
 const CELL_STYLES: &str = "home.styles.cell_styles";
 const SPARKLINE_STYLES_BOX: &str = "sparkline.style.sparkline_style";
@@ -2052,6 +2053,31 @@ impl Workbook {
                     })
                     .collect()
             }
+            PIVOT_STYLES => {
+                let Some(current) = self.pivot_style() else {
+                    return Vec::new();
+                };
+                let names = self.state.book.pivot_style_names();
+                let at = current
+                    .as_ref()
+                    .and_then(|c| names.iter().position(|n| n.eq_ignore_ascii_case(c)));
+                row(at, names.len())
+                    .map(|i| {
+                        let name = names[i].clone();
+                        GalleryPreview {
+                            name: name.clone().into(),
+                            selected: at == Some(i),
+                            picture: self.pivot_style_swatch(&name),
+                            pick: Rc::new(move |this, window, cx| {
+                                this.ribbon_ran(cx);
+                                window.focus(&this.focus, cx);
+                                this.refusable(cx, |s| s.set_pivot_style(Some(&name)));
+                            }),
+                            style: None,
+                        }
+                    })
+                    .collect()
+            }
             CELL_STYLES => {
                 let (styles, current) = self.cell_style_list();
                 let at = styles.iter().position(|(_, s)| s.name == current);
@@ -2383,7 +2409,10 @@ impl Workbook {
                 (control.id, 1usize),
                 // Excel names the button that opens a gallery after the
                 // gallery.
-                Access::new(Role::Button, c.name.clone()).popup(HasPopup::Dialog),
+                Access::new(Role::Button, c.name.clone())
+                    .popup(HasPopup::Dialog)
+                    // Without a state UI Automation refuses to expand it.
+                    .expanded(false),
                 look,
                 Some(false),
                 Some(c.tip()),
