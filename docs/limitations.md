@@ -11,11 +11,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Files and formats
 
-- **Editable formats.** zcel opens and saves `.xlsx`, `.xlsm`, `.csv`,
-  `.tsv` and `.txt`. Saving an xlsx or xlsm file writes into the package it
-  was loaded from, so parts zcel does not model (VBA project, charts,
-  pictures, threaded comments, pivot caches, printer settings, document
-  properties and so on) are copied through unchanged.
+- **Editable formats.** zcel opens and saves `.xlsx`, `.xlsm`, `.xltx`,
+  `.xltm`, `.csv`, `.tsv` and `.txt`. Saving one of the Excel formats
+  writes into the package it was loaded from, so parts zcel does not
+  model (VBA project, charts, pictures, threaded comments, pivot caches,
+  printer settings and so on) are copied through unchanged.
+- **Templates.** A template opened from Explorer or the command line
+  starts a new workbook, and one opened with File > Open is the template
+  itself, as in Excel. New lists the templates of the folder Custom
+  Office Templates in Documents; a folder chosen in Excel's options is
+  not read, and there are no online templates. A workbook made from a
+  macro-enabled template and brought back by recovery has lost the
+  macros, since recovery copies are `.xlsx`.
+- **Document properties.** Info edits Excel's properties, not custom
+  ones (Advanced Properties), which are kept. Unlike in Excel, an edit is
+  an undo step, and authors are one text, split by semicolons, rather
+  than a list of people. Comments of several lines are shown on one, and
+  become one line when they are edited.
+- **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
+  Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: converting `.xls`, `.xlsb` or `.ods` to `.xlsx`.** These
@@ -30,8 +44,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   with no format of its own is written with all its fifteen digits, where
   Excel writes the eleven characters its cell shows.
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
-  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
-  refused.
+  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm`
+  or `.xltm` is refused.
 - **Named cell styles.** Home > Cell Styles gives, makes, changes,
   duplicates, deletes and merges styles as Excel does, with these
   differences. The Normal style (the book's default font) cannot be
@@ -134,9 +148,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or filling shows `#N/A` (or the original's value when every reference
   is absolute) until Excel recalculates it on opening the file. Sorting
   moves a kept formula without shifting its references as Excel would.
-- **Notes and comments.** Note boxes stay where the file placed them but
-  cannot be moved or resized in zcel; a new note's box goes where Excel
-  puts one, beside its cell. Other people's comments cannot be edited,
+- **Notes and comments.** A note's box is moved and sized with the
+  pointer while the note is shown, not with the arrow keys, and has no
+  Format Comment. Show All Notes shows every note unless all are shown
+  already, where Excel remembers what it did last. Convert to Comments
+  asks nothing first (it can be undone), gives each comment the note's
+  author and the time of the change, and was not compared with Excel's.
+  Other people's comments cannot be edited,
   as in Excel. Only people already named in the workbook can be
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
@@ -154,8 +172,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   in the file; zcel does not open the other workbook to update them. A
   reference to a workbook the file has no link part for cannot be made in
   zcel.
-- **Other kept content.** `app.xml`'s sheet list and the modified date in
-  `core.xml` are not updated on save. `calcChain.xml` is dropped for Excel
+- **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
@@ -647,14 +664,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tabs are not stops. Split panes are not stops either.
 - **The backstage view.** File has Home, New, Open, Info, Save, Save
   As, Print, Export, Close and Options; Share and Account are not
-  there. New offers the blank workbook only, with no templates. The
+  there. The
   recent list cannot be searched, pinned or filtered, and there are no
   Favorites or shared files. Save As lists folders (the workbook's
   own, Documents, Desktop and those of the recent files) rather than
   the files of the folder, and anywhere else is reached through
   Browse. Info shows the protection of the sheet and the workbook and
-  three properties, not Excel's Check for Issues, Version History or
-  the editable properties. The arrows move over the navigation and
+  the properties, not Excel's Check for Issues or Version History. The
+  arrows move over the navigation and
   Enter shows a page, where Excel shows it as the ring arrives. The
   view starts under the title bar, which keeps its search box. In a
   small window the Save As form does not scroll

@@ -18,6 +18,7 @@ use super::super::a11y_shell::{Access, Press};
 use super::super::chrome::icon;
 use super::super::dialog::{self, Extra};
 use super::super::dialog_keys::Kind;
+use super::super::templates;
 use super::super::text_input::{Surface, TextTarget};
 use super::super::tokens::{self, TokenStyle};
 use super::super::{LINE_H, Workbook, colors, controls, widgets};
@@ -38,6 +39,8 @@ pub(in crate::workbook) enum SaveFormat {
     #[default]
     Xlsx,
     Xlsm,
+    Xltx,
+    Xltm,
     CsvUtf8,
     Csv,
     Tsv,
@@ -45,9 +48,11 @@ pub(in crate::workbook) enum SaveFormat {
 }
 
 impl SaveFormat {
-    pub(super) const ALL: [SaveFormat; 6] = [
+    pub(super) const ALL: [SaveFormat; 8] = [
         Self::Xlsx,
         Self::Xlsm,
+        Self::Xltx,
+        Self::Xltm,
         Self::CsvUtf8,
         Self::Csv,
         Self::Tsv,
@@ -58,6 +63,8 @@ impl SaveFormat {
         match self {
             Self::Xlsx => "Excel Workbook (*.xlsx)",
             Self::Xlsm => "Excel Macro-Enabled Workbook (*.xlsm)",
+            Self::Xltx => "Excel Template (*.xltx)",
+            Self::Xltm => "Excel Macro-Enabled Template (*.xltm)",
             Self::CsvUtf8 => "CSV UTF-8 (Comma delimited) (*.csv)",
             Self::Csv => "CSV (Comma delimited) (*.csv)",
             Self::Tsv => "Text (Tab delimited) (*.tsv)",
@@ -69,10 +76,21 @@ impl SaveFormat {
         match self {
             Self::Xlsx => "xlsx",
             Self::Xlsm => "xlsm",
+            Self::Xltx => "xltx",
+            Self::Xltm => "xltm",
             Self::CsvUtf8 | Self::Csv => "csv",
             Self::Tsv => "tsv",
             Self::Pdf => "pdf",
         }
+    }
+
+    /// Whether a file of the type keeps the macros of the workbook.
+    fn keeps_macros(self) -> bool {
+        matches!(self, Self::Xlsm | Self::Xltm)
+    }
+
+    fn is_template(self) -> bool {
+        matches!(self, Self::Xltx | Self::Xltm)
     }
 
     /// Whether a delimited file starts with a byte order mark; `None`
@@ -94,6 +112,8 @@ impl SaveFormat {
             .is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
         match Format::from_path(path) {
             Ok(Format::Xlsm) => Self::Xlsm,
+            Ok(Format::Xltx) => Self::Xltx,
+            Ok(Format::Xltm) => Self::Xltm,
             Ok(Format::Csv) if tabs => Self::Tsv,
             Ok(Format::Csv) if mark => Self::CsvUtf8,
             Ok(Format::Csv) => Self::Csv,
@@ -102,13 +122,13 @@ impl SaveFormat {
     }
 }
 
-/// The types offered: all of them, the macro-enabled one only for a
+/// The types offered: all of them, the macro-enabled ones only for a
 /// workbook that came from such a file, since zcel carries macros over
 /// and makes none (`zcel_io::save_as`).
 pub(super) fn formats(has_macros: bool) -> Vec<SaveFormat> {
     SaveFormat::ALL
         .into_iter()
-        .filter(|f| has_macros || *f != SaveFormat::Xlsm)
+        .filter(|f| has_macros || !f.keeps_macros())
         .collect()
 }
 
@@ -140,7 +160,11 @@ impl Question {
                 Some(&format!(
                     "{} keeps no macros. To keep them, choose {}. To go on without them, save.",
                     format.label(),
-                    SaveFormat::Xlsm.label()
+                    if format.is_template() {
+                        SaveFormat::Xltm.label()
+                    } else {
+                        SaveFormat::Xlsm.label()
+                    }
                 )),
                 &["Save Without Macros", "Cancel"],
                 cx,
@@ -161,7 +185,7 @@ impl Question {
 /// saved as `format` over another file or not (`replaces`). A PDF is
 /// pages, not the workbook: it leaves nothing behind.
 pub(super) fn questions(has_macros: bool, format: SaveFormat, replaces: bool) -> Vec<Question> {
-    let drops = has_macros && !matches!(format, SaveFormat::Xlsm | SaveFormat::Pdf);
+    let drops = has_macros && !format.keeps_macros() && format != SaveFormat::Pdf;
     [(drops, Question::DropMacros), (replaces, Question::Replace)]
         .into_iter()
         .filter_map(|(asked, q)| asked.then_some(q))
@@ -259,7 +283,39 @@ pub(in crate::workbook) struct Form {
     folder: PathBuf,
     /// The folders listed, read when the page is shown.
     folders: Vec<PathBuf>,
+    /// The folder chosen before a template's type moved to the
+    /// templates' folder.
+    folder_before: Option<PathBuf>,
     pub(in super::super) error: Option<String>,
+}
+
+impl Form {
+    /// The folder the file goes to.
+    #[cfg(test)]
+    pub(super) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Chooses the type. As in Excel, a template goes to the folder of
+    /// templates, and another type back to where the form was.
+    pub(super) fn choose_format(&mut self, format: SaveFormat, templates: Option<PathBuf>) {
+        let (was, is) = (self.format.is_template(), format.is_template());
+        self.format = format;
+        if is
+            && !was
+            && let Some(templates) = templates
+        {
+            if !self.folders.contains(&templates) {
+                self.folders.push(templates.clone());
+            }
+            self.folder_before = Some(std::mem::replace(&mut self.folder, templates));
+        } else if was
+            && !is
+            && let Some(before) = self.folder_before.take()
+        {
+            self.folder = before;
+        }
+    }
 }
 
 impl Workbook {
@@ -279,30 +335,21 @@ impl Workbook {
             .cloned()
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_default();
-        let stem = self.path.as_deref().and_then(Path::file_stem).map_or_else(
-            || "Untitled".to_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        );
-        let mut name = TextBuffer::new(stem);
+        let mut name = TextBuffer::new(self.stem());
         name.select_all();
-        let format = self
-            .path
-            .as_deref()
-            .map_or(SaveFormat::Xlsx, |p| SaveFormat::of(p, self.text_files.bom));
+        let format = match &self.path {
+            Some(path) => SaveFormat::of(path, self.text_files.bom),
+            None if self.has_macros() => SaveFormat::Xlsm,
+            None => SaveFormat::Xlsx,
+        };
         self.backstage.save = Form {
             name,
             format,
             folder,
             folders,
+            folder_before: None,
             error: None,
         };
-    }
-
-    /// Whether the workbook came from a macro-enabled file.
-    fn has_macros(&self) -> bool {
-        self.path
-            .as_deref()
-            .is_some_and(|p| Format::from_path(p).is_ok_and(|f| f == Format::Xlsm))
     }
 
     /// Save on the page, and Enter in its file name: writes the file the
@@ -366,6 +413,13 @@ impl Workbook {
                 Some("The workbook is being read or saved. Save again when that is done.".into());
             cx.notify();
             return;
+        }
+        // Office makes the folder of templates when the first is saved.
+        if format.is_template()
+            && let (Some(folder), Some(templates)) = (path.parent(), templates::folder())
+            && folder == templates
+        {
+            let _ = std::fs::create_dir_all(folder);
         }
         self.close_backstage(window, cx);
         if format == SaveFormat::Pdf {
@@ -470,7 +524,9 @@ impl Workbook {
                 cx,
                 move |this, i, _, cx| {
                     if let Some(format) = offered.get(i).copied() {
-                        this.edit_save_form(cx, |f| f.format = format);
+                        this.edit_save_form(cx, |f| {
+                            f.choose_format(format, templates::folder());
+                        });
                     }
                 },
             )
@@ -486,7 +542,10 @@ impl Workbook {
             let to = folder.clone();
             let press: Press = Rc::new(move |this, _, cx| {
                 let to = to.clone();
-                this.edit_save_form(cx, |f| f.folder = to);
+                this.edit_save_form(cx, |f| {
+                    f.folder = to;
+                    f.folder_before = None;
+                });
             });
             let id = gpui::ElementId::from(("backstage-folder", i));
             let kind = Kind::Cell {

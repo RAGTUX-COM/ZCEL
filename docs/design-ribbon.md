@@ -1143,7 +1143,7 @@ icon of each group, drawn when it is folded into one button, is:
 | Page Layout | Page Setup, Scale to Fit, Sheet Options, Arrange | `document_margins` 24→32, `page_fit` 24→32, `grid` 28→32, `layer` 24→32 |
 | Formulas | Function Library, Defined Names, Formula Auditing, Calculation | `math_formula` 32, `tag_multiple` 24→32, `math_formula` 32, `calculator` 24→32 |
 | Data | Queries & Connections, Sort & Filter, Data Tools, Outline | `arrow_sync` 24→32, `arrow_sort` 28→32, `table_settings` 28→32, `group` 24→32 |
-| Review | Comments, Notes, Protect | `comment_multiple` 32, `note` 28→32, `lock_closed` 32 |
+| Review | Proofing, Comments, Notes, Protect | `data_bar_vertical` 32, `comment_multiple` 32, `note` 28→32, `lock_closed` 32 |
 | View | Workbook Views, Show, Zoom, Window | `table` 32, `eye` 32, `zoom_in` 32, `window_multiple` 24→32 |
 | Table Design | Properties, Tools, Table Style Options, Table Styles | `table_edit` 28→32, `table_settings` 28→32, `checkbox_checked` 24→32, `paint_brush` 32 |
 | PivotTable Analyze | PivotTable, Active Field, Group, Filter, Data, Actions, Calculations, Tools, Show | `pivot_table` 32, `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `arrow_move` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
@@ -1238,7 +1238,6 @@ its icon.
 | Data | Outline | Group... | draw our own |
 | Data | Outline | Ungroup... | draw our own |
 | Data | Outline | Subtotal | draw our own |
-| Review | Proofing | Workbook Statistics | compose: document + data_bar_vertical |
 | Review | Performance | Check Performance | compose: table + top_speed |
 | Review | Protect | Protect Sheet... | compose: document + lock_closed |
 | Review | Protect | Protect Workbook... | compose: book + lock_closed |
@@ -1579,7 +1578,7 @@ KeyTip R.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Proofing | Spelling... | button | large | R, S | missing | left out | `text_grammar_checkmark` 24→32/20→16 |
 | 2 |  | Thesaurus... | button | large | R, E | missing | left out | `book_open` 32/16 |
-| 3 |  | Workbook Statistics | button | large | R, B | missing | left out | compose: document + data_bar_vertical |
+| 3 |  | Workbook Statistics | button | large | R, B | `statistics::WorkbookStatistics` | yes | `data_bar_vertical` 32/16 |
 | 4 | Performance | Check Performance | button | large | R, K | missing | left out | compose: table + top_speed |
 | 5 | Accessibility | Check Accessibility | split | large | R, A | missing | left out | `accessibility_checkmark` 32/20→16 |
 | 6 | Language | Translate | button | large | R, L | out of scope (online translator) | left out | n/a |
@@ -1589,7 +1588,7 @@ KeyTip R.
 | 10 |  | Previous Comment | button | large | R, V | missing | disabled | `comment_arrow_left` 28→32/16 |
 | 11 |  | Next Comment | button | large | R, N | missing | disabled | `comment_arrow_right` 28→32/16 |
 | 12 |  | Show Comments | toggle | large | R, H 1 | missing | disabled | `comment_multiple` 32/16, filled |
-| 13 | Notes | Notes | dropdown | large | R, T | menu: New Note (`notes::EditNote`), Edit Note (`EditNote`), Delete Note (`notes::DeleteNote`); Previous, Next, Show/Hide, Show All, Convert to Comments missing | yes | `note` 28→32/16 |
+| 13 | Notes | Notes | dropdown | large | R, T | menu: New Note (`notes::EditNote`), Edit Note (`EditNote`), Delete Note (`notes::DeleteNote`), Show/Hide Note (`ToggleNote`), Show All Notes (`ShowAllNotes`), Convert to Comments (`ConvertToComments`); Previous, Next missing | yes | `note` 28→32/16 |
 | 14 | Protect | Protect Sheet... | button | large | R, P S | `protection::ProtectSheet`, or `UnprotectSheet` (labelled Unprotect Sheet) on a protected sheet | yes | compose: document + lock_closed |
 | 15 |  | Protect Workbook... | toggle | large | R, P W | `protection::ProtectWorkbook`, or `UnprotectWorkbook`; toggled while the workbook is protected | yes | compose: book + lock_closed |
 | 16 |  | Allow Edit Ranges | button | large | R, U 1 | `edit_ranges::AllowEditRanges` | yes | compose: table + lock_open |
