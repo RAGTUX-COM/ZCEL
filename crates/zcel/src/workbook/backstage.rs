@@ -392,6 +392,10 @@ pub(super) fn command_menu() -> Vec<MenuItem> {
             "Info",
             vec![
                 MenuItem::action("Mark as Final", super::final_mark::MarkAsFinal),
+                MenuItem::action(
+                    "Encrypt with Password\u{2026}",
+                    super::encryption::EncryptWithPassword,
+                ),
                 MenuItem::action("Inspect Document", super::inspect::InspectDocument),
                 MenuItem::action(
                     "Check Compatibility",

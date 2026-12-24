@@ -89,7 +89,7 @@ it comes later in the plan.
 | `[DBNum1]` to `[DBNum4]` number formats | `[DBNum1][$-411]General` | the format dropped; the cell is General | `zcel_core/src/format.rs` | S | 0.4-B |
 | Cell checkboxes | an `xfpb:xfComplement` extension on the cell's `xf` (with the feature property bag part) | the extension dropped: the cells are plain TRUE and FALSE | `zcel_io/src/styles.rs` | S | 0.4-B |
 | An advanced filter | `_xlnm._FilterDatabase` and `sheetPr filterMode="1"` | both dropped (the rows stay hidden, the `Criteria` name stays) | `zcel_io/src/package.rs` (`merge_sheet_pr`), `zcel_io/src/names.rs` | S | 0.4-B |
-| Everything but cells in `.xls`, `.xlsb` and `.ods` | formatting, widths, merges' looks, charts, pictures, notes and the rest | cells, formulas, merges, names and sheet visibility only (calamine); already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
+| Everything but cells in `.ods`; objects in `.xls` | formatting, widths, merges' looks, charts, pictures, notes and the rest | of `.ods`, cells, formulas, merges, names and sheet visibility only (calamine); of `.xls`, all but charts, pictures, shapes, tables, PivotTables and macros; `.xlsb` is read in full but for PivotTables, connections, custom views and cell checkboxes; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
 
 Kept by the same load and save, and so not data loss: slicers, the
 timeline, shapes, the text box, connector and group, SmartArt, the
@@ -274,13 +274,13 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Password to open | opens and saves encrypted workbooks (Agile encryption: AES and SHA-512 in an OLE compound file) | refuses them with a message | the compound file and the cipher (RustCrypto crates, MIT or Apache) | L | none | File > Info > Protect Workbook | 0.4-B |
+| ~~Password to open~~ Done 2026-12-24 | opens and saves encrypted workbooks (Agile encryption: AES and SHA-512 in an OLE compound file) | refuses them with a message | the compound file and the cipher (RustCrypto crates, MIT or Apache) | L | none | File > Info > Protect Workbook | 0.4-B |
 | Workbook links | Edit Links: update from the source file, change source, break, the prompt on opening; references typed to other open books | cached values, `zcel_io/src/names.rs`; references kept as written | reading the other file, the pane, the startup prompt | L | none | Data > Workbook Links | 0.4-K |
 | ~~Templates~~ Done 2026-12-23 | saving `.xltx` and `.xltm`, and a new book from a template file | none | the content types and New from a file | S | none | File > Save As, New | 0.4-K |
 | ~~Document properties~~ Done 2026-12-23 | title, tags, author and the rest edited in File > Info; `app.xml` and the modified date updated on save | kept, not updated (`docs/limitations.md`) | the page fields and the update | S | the backstage (F2) | File > Info | 0.4-K |
-| Saving as `.xlsb` | the binary workbook | read through calamine | a BIFF12 writer | L | none | File > Save As | 0.4-K |
+| Saving as `.xlsb` | the binary workbook | read (`zcel_io/src/binary/xlsb.rs`) | a BIFF12 writer | L | none | File > Save As | 0.4-K |
 | Saving as `.ods` | OpenDocument | read through calamine | an ODF writer | L | none | File > Save As | 0.4-K |
-| Saving as `.xls` | Excel 97-2003 | read through calamine | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
+| Saving as `.xls` | Excel 97-2003 | read (`zcel_io/src/binary/xls.rs`) | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
 | ~~Mark as Final, Inspect Document, Check Compatibility~~ Done 2026-12-24 | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
 
 ## Not planned

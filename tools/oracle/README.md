@@ -145,6 +145,8 @@ pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histogra
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
+pwsh tools/oracle/windows/make-encrypted.ps1            # Excel makes the encrypted workbooks of fixtures/encrypted
+pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, for fixtures/twins
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel
@@ -226,7 +228,12 @@ it writes every function zcel knows and the cases in
 `Formula2Local`, and `ZCEL_FORMULA_LOCAL=de-DE.tsv cargo test -p
 zcel_core --lib matches_a_localised_excel -- --ignored` compares zcel's
 formula language with them. It stops on an English Excel unless given
-`-AllowEnglish`. **make-protection** writes `protection.xlsx` there: editable ranges under
+`-AllowEnglish`. **make-encrypted** writes
+`crates/zcel_io/tests/fixtures/encrypted`, workbooks under dummy
+passwords, and with `-Check` a folder has Excel open the files in it with
+the passwords beside them and with a wrong one (`cargo test -p zcel_io
+write_ -- --ignored` with `ZCEL_ORACLE_DIR` makes zcel's).
+**make-protection** writes `protection.xlsx` there: editable ranges under
 passwords of their own and none, and a sheet on which only unlocked cells
 may be selected. **make-dialogs** writes `dialogs.xlsx` there: sheets
 filtered by cell colour, font colour and icon (conditional formats'

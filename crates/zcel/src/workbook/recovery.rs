@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Context, Window};
 use zcel_core::{Book, SheetId};
+use zcel_io::SaveOptions;
 
 use super::document::Notice;
 use super::templates::{Source, write};
@@ -97,6 +98,8 @@ pub(super) struct AtRisk {
     sheet: SheetId,
     source: Option<Source>,
     copy: PathBuf,
+    /// The copy is encrypted as the workbook is.
+    options: SaveOptions,
 }
 
 /// The unsaved changes of every window, by its recovery id. The book is
@@ -150,6 +153,25 @@ fn meta_of(source: Option<&Source>) -> String {
         .map_or_else(String::new, |p| p.display().to_string())
 }
 
+/// Writes a recovery copy, under the password of a workbook that has one:
+/// what is encrypted is nowhere on the disk as plain cells. When the file
+/// the workbook came from opens with none of its passwords, the copy holds
+/// what the book does and leaves the rest to the file.
+fn write_copy(
+    book: &Book,
+    sheet: SheetId,
+    copy: &Path,
+    source: Option<&Source>,
+    options: SaveOptions,
+) {
+    use zcel_io::Error;
+    if let Err(Error::Encrypted | Error::WrongPassword) =
+        write(book, sheet, copy, source, options.clone())
+    {
+        let _ = zcel_io::save_from(book, sheet, copy, &[], options);
+    }
+}
+
 /// Writes `windows`' unsaved changes to their recovery copies, at once.
 fn write_at_risk<'a>(windows: impl IntoIterator<Item = &'a AtRisk>) {
     for w in windows {
@@ -157,8 +179,8 @@ fn write_at_risk<'a>(windows: impl IntoIterator<Item = &'a AtRisk>) {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(meta_path(&w.copy), meta_of(w.source.as_ref()));
-        let options = zcel_io::SaveOptions::default();
-        let _ = write(&w.book, w.sheet, &w.copy, w.source.as_ref(), options);
+        let options = w.options.clone();
+        write_copy(&w.book, w.sheet, &w.copy, w.source.as_ref(), options);
     }
 }
 
@@ -171,7 +193,7 @@ pub fn restore_all(cx: &mut App) {
 
 impl Workbook {
     /// Where this window's unsaved changes are kept.
-    fn recovery_path(&self) -> Option<PathBuf> {
+    pub(super) fn recovery_path(&self) -> Option<PathBuf> {
         recovery_dir().map(|d| d.join(format!("{:016x}.xlsx", self.recovery_id)))
     }
 
@@ -193,7 +215,7 @@ impl Workbook {
     }
 
     /// Writes the recovery copy if there are changes it does not hold.
-    fn autosave_now(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn autosave_now(&mut self, cx: &mut Context<Self>) {
         if !self.is_dirty() || self.is_busy() || self.autosaved_revision == self.state.revision() {
             return;
         }
@@ -207,14 +229,14 @@ impl Workbook {
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
         let source = self.save_source();
+        let options = self.keys.save_options(false);
         let revision = self.state.revision();
         self.autosaved_revision = revision;
         cx.background_executor()
             .spawn(async move {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(meta_path(&copy), meta_of(source.as_ref()));
-                let options = zcel_io::SaveOptions::default();
-                let _ = write(&book, sheet, &copy, source.as_ref(), options);
+                write_copy(&book, sheet, &copy, source.as_ref(), options);
             })
             .detach();
     }
@@ -262,6 +284,7 @@ impl Workbook {
                 sheet: self.state.sheet(),
                 source: self.save_source(),
                 copy,
+                options: self.keys.save_options(false),
             },
         );
     }
@@ -307,6 +330,7 @@ mod tests {
             sheet,
             source: Some(Source::File(source.clone())),
             copy: copy.clone(),
+            options: SaveOptions::default(),
         };
         write_at_risk([&at_risk]);
         let loaded = zcel_io::load(&copy).unwrap();

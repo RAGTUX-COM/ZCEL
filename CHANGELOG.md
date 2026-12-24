@@ -92,6 +92,23 @@ ordinary code changes meet the optimised build before a tag.
   shows it again. Frozen panes are unfrozen on the way in, after
   asking, as in Excel. The view starts at 100%, keeps a zoom of its
   own and is saved in the file.
+- Workbooks encrypted with a password open once it is typed, and File >
+  Info > Encrypt with Password sets, changes or removes a workbook's
+  password. The files are encrypted as Excel 365 encrypts them, and
+  autosaved copies of such a workbook are encrypted too.
+- `.xlsb` workbooks are read in full, where only their cells, formulas,
+  names and merges were: formats and styles, widths and heights, notes,
+  hyperlinks, tables, conditional formats, validation, filters,
+  protection, print settings, sparklines, charts, pictures and macros.
+  Saving one as `.xlsx` keeps them. PivotTables and connections are still
+  left out, which the message on opening says.
+- `.xls` workbooks (Excel 97 to 2003) are read with their formats and
+  styles, widths and heights, notes, hyperlinks, conditional formats,
+  validation, filters, protection, names, print settings and document
+  properties, where only their cells, formulas, names and merges were.
+  Those with a password to open, or a protected structure, open too.
+  Charts, pictures, shapes, tables, PivotTables and macros are still left
+  out, which the message on opening says.
 - Page Layout > Themes, Colors and Fonts are galleries: each theme as a
   picture in its colours and heading font, each colour set as a row of
   its swatches, each pair of fonts in the fonts themselves, with the

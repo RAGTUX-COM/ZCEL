@@ -65,12 +65,32 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
-- **Data-loss risk: converting `.xls`, `.xlsb` or `.ods` to `.xlsx`.** These
-  formats are read as cells, formulas, merges, defined names and sheet
-  visibility only. Formatting, column widths, charts, pictures, comments
-  and everything else in the original file are not read, so the `.xlsx`
-  you save does not contain them. Formulas a binary file cannot decode keep
-  only their values.
+- **Data-loss risk: converting `.ods` to `.xlsx`.** This format is read
+  as cells, formulas, merges, defined names and sheet visibility only.
+  Formatting, column widths, charts, pictures, comments and everything
+  else in the original file are not read, so the `.xlsx` you save does not
+  contain them. The same goes for an `.xls` file older than Excel 97.
+- **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
+  read like the `.xlsx` Excel saves of it, except for these, which the
+  `.xlsx` you save does not contain: charts and chart sheets, pictures,
+  shapes and controls, tables and PivotTables (their cells stay, as plain
+  values and formats), macros, connections and queries, custom views and
+  phonetic guides. The message shown on opening names those the file has,
+  except connections and phonetic guides. Text properties of the document
+  are read when they are in Unicode, in the Western European code page or
+  in plain ASCII, and the hyperlink base and the mark as final are not
+  read. A formula zcel cannot decode keeps its value.
+- **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
+  read like the `.xlsx` Excel saves of it, with its charts, pictures,
+  shapes and macros, except for these, which the `.xlsx` you save does
+  not contain: PivotTables (their cells stay, as plain values and
+  formats) and slicers, connections and queries, custom views, the sort a
+  table or sheet remembers, checkboxes in cells, phonetic guides, and
+  which Windows accounts may edit a protected range without its password.
+  Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
+  them, and Excel shows them.
+  A formula zcel cannot decode keeps its value, and the message shown on
+  opening says so.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number
@@ -210,8 +230,31 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
-- **Encrypted workbooks** (password to open) are refused with a message.
-  An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Encrypted workbooks** (password to open). zcel opens Agile encryption
+  (what Excel has written since 2010) and Standard encryption (Office
+  2007) with the password, and writes what Excel 365 writes today: AES
+  256 with SHA-512 spun 100,000 times, with new salts at each save. It
+  does not open a book encrypted for a certificate or under rights
+  management, or one with a cipher mode or hash Excel does not write. An
+  `.xls` file with a password to open (RC4, as Excel 97 and later write)
+  opens too, though not one only obscured as before Excel 97; that format
+  has no check that shows damage. The `.xlsx` you save of it is encrypted
+  with the same password. A changed or damaged file is
+  refused. So is an Agile file without the integrity check that would
+  show it, which Excel opens. Standard encryption has no such check, so
+  damage to one of those files shows only if the package inside is
+  broken. Setting or removing the password is not an undo step, as in
+  Excel, and asks for the password twice in one dialog where Excel shows a
+  second. The password to modify and the read-only recommendation of
+  Excel's Save As > General Options are not offered. A CSV or TSV file
+  cannot be encrypted: saving an encrypted workbook as one says so and
+  writes it readable.
+- **Recovery copies of encrypted workbooks** are encrypted with the
+  workbook's password, so nothing of the workbook is on disk unprotected,
+  and recovering one asks for that password. Cancelling the question
+  keeps the copy for the next start. The password itself is held only in
+  memory, while a window has the workbook open.
+- **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
 - **Very large packages** are refused: more than 100,000 zip entries, more
   than 4 GiB uncompressed, or an entry with an extreme compression ratio.
 - **CSV import** asks for the encoding, delimiter, decimal and thousands
