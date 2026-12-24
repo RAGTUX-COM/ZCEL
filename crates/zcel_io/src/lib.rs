@@ -19,6 +19,7 @@ mod consolidate;
 mod custom_views;
 mod data_tables;
 pub mod delimited;
+mod encryption;
 mod ignored_errors;
 mod layout;
 mod merges;
@@ -54,6 +55,7 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
+pub use encryption::{MAX_PASSWORD, Password};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
@@ -79,9 +81,13 @@ pub enum Error {
     /// The file is a zip archive larger than any workbook zcel can hold,
     /// as a zip bomb is.
     PackageTooLarge(PackageLimit),
-    /// The workbook is encrypted with a password to open it: an OLE
-    /// compound file holding an `EncryptedPackage`, not a zip.
+    /// The workbook is encrypted and opens with a password, which was not
+    /// given. From a save, the file saved into is.
     Encrypted,
+    /// The password given is not the workbook's.
+    WrongPassword,
+    /// The workbook is encrypted in a way zcel does not read.
+    UnsupportedEncryption(String),
     /// The file is an Excel 97-2003 workbook under another extension.
     LegacyWorkbook,
     /// The file is neither a zip package nor a compound file: damaged, or
@@ -111,10 +117,18 @@ impl fmt::Display for Error {
                 )
             }
             Self::PackageTooLarge(limit) => write!(f, "{limit}"),
-            Self::Encrypted => f.write_str(
-                "the workbook is encrypted with a password, which zcel can't open yet; remove \
-                 the password in Excel and open it again",
+            Self::Encrypted => f.write_str("the workbook is protected by a password"),
+            // Excel's words.
+            Self::WrongPassword => f.write_str(
+                "The password you supplied is not correct. Verify that the CAPS LOCK key is off \
+                 and be sure to use the correct capitalization.",
             ),
+            Self::UnsupportedEncryption(detail) => {
+                write!(
+                    f,
+                    "the workbook is encrypted in a way zcel can't open: {detail}"
+                )
+            }
             Self::LegacyWorkbook => f.write_str(
                 "the file is an Excel 97-2003 workbook with an .xlsx name; rename it to .xls to \
                  open it",
@@ -224,30 +238,43 @@ fn delimiter_for(path: &Path) -> char {
 pub struct Loaded {
     pub book: Book,
     pub report: LoadReport,
+    /// The file is encrypted: it opened with the password given.
+    pub encrypted: bool,
 }
 
 /// Reads a CSV or xlsx file, chosen by extension. A CSV file becomes a
 /// one-sheet book whose sheet is named after the file. The report says
 /// what the file holds that the book does not, and what was not
 /// understood; it is empty for a file zcel holds in full.
+///
+/// An encrypted workbook fails with [`Error::Encrypted`]; see
+/// [`load_with_password`].
 pub fn load(path: &Path) -> Result<Loaded, Error> {
+    load_with_password(path, None)
+}
+
+/// Like [`load`], opening a workbook that is encrypted with `password`. A
+/// file that is not encrypted opens whatever the password. A wrong one
+/// fails with [`Error::WrongPassword`], and a file whose encrypted
+/// content was damaged or changed with [`Error::Corrupt`].
+pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
     let format = Format::from_path(path)?;
+    let bytes = std::fs::read(path)?;
+    if format == Format::Csv {
+        return load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes));
+    }
     // An encrypted workbook is a compound file whatever its extension.
-    if format != Format::Csv && is_encrypted(path)? {
-        return Err(Error::Encrypted);
-    }
-    match format {
-        Format::Csv => {
-            let bytes = std::fs::read(path)?;
-            load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes))
-        }
-        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm => read_package(path),
+    let opened = encryption::open(bytes, password)?;
+    let mut loaded = match format {
         Format::Xls | Format::Xlsb | Format::Ods => {
-            let mut loaded = read_other(path)?;
+            let mut loaded = read_other(opened.bytes)?;
             loaded.report.read_only(&extension_of(path));
-            Ok(loaded)
+            loaded
         }
-    }
+        _ => read_package(opened.bytes)?,
+    };
+    loaded.encrypted = opened.encrypted;
+    Ok(loaded)
 }
 
 /// Reads a delimited file's `bytes` with the import prompt's `options`
@@ -265,34 +292,8 @@ pub fn load_delimited(
     Ok(Loaded {
         book,
         report: LoadReport::new(),
+        encrypted: false,
     })
-}
-
-/// The signature that starts an OLE compound file, the container of old
-/// .xls workbooks and of encrypted ones.
-const COMPOUND_FILE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
-
-fn is_compound_file(path: &Path) -> Result<bool, Error> {
-    use std::io::Read;
-    let mut head = [0u8; 8];
-    let mut file = std::fs::File::open(path)?;
-    let n = file.read(&mut head)?;
-    Ok(n == 8 && head == COMPOUND_FILE)
-}
-
-/// Whether the file at `path` is an encrypted Office document: a compound
-/// file with an `EncryptedPackage` stream (named in UTF-16 in its
-/// directory).
-fn is_encrypted(path: &Path) -> Result<bool, Error> {
-    if !is_compound_file(path)? {
-        return Ok(false);
-    }
-    let bytes = std::fs::read(path)?;
-    let name: Vec<u8> = "EncryptedPackage"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    Ok(bytes.windows(name.len()).any(|w| w == name.as_slice()))
 }
 
 /// Writes a CSV or xlsx file, chosen by extension. CSV holds one sheet, so
@@ -321,16 +322,23 @@ pub fn save_as(
     save_with(book, sheet, path, source, SaveOptions::default())
 }
 
-/// How delimited text is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// How a file is written, beyond what the book says.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SaveOptions {
     /// Start a delimited file with a UTF-8 byte order mark, as Excel's
     /// "CSV UTF-8" type does (its plain "CSV" writes the system code
     /// page instead; zcel always writes UTF-8). Other formats ignore it.
     pub utf8_bom: bool,
+    /// Encrypt the workbook under this password, which then opens it.
+    /// Delimited text cannot be encrypted and ignores it.
+    pub password: Option<Password>,
+    /// What opens the file the book came from, when that is encrypted;
+    /// `password` is tried too. A source that neither opens fails the
+    /// save, which would lose what the book does not model.
+    pub source_password: Option<Password>,
 }
 
-/// Like [`save_as`], writing delimited text as `options` say.
+/// Like [`save_as`], writing the file as `options` say.
 pub fn save_with(
     book: &Book,
     sheet: SheetId,
@@ -395,6 +403,8 @@ fn save_over(
                 .any(Option::is_some)
                 .then(source)
                 .flatten()
+                .map(|bytes| open_source(bytes, &options))
+                .transpose()?
                 .filter(|bytes| package::is_package(bytes));
             let merged = original.is_some();
             // A sheet from the file whose notes and threads did not change
@@ -427,10 +437,32 @@ fn save_over(
             let package = package::drawings::apply(package, book, original.as_deref())?;
             let package = package::pivots::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
-            package::properties::apply(package, book, &package::properties::now())?
+            let package = package::properties::apply(package, book, &package::properties::now())?;
+            match &options.password {
+                Some(password) => encryption::encrypt(&package, password)?,
+                None => package,
+            }
         }
     };
     replace_file(path, &bytes)
+}
+
+/// The package a save goes into, opened with the passwords in `options`
+/// when it is encrypted.
+fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Error> {
+    if !bytes.starts_with(&encryption::COMPOUND_FILE) {
+        return Ok(bytes);
+    }
+    let first = options.source_password.as_ref();
+    let second = options.password.as_ref().filter(|p| Some(*p) != first);
+    match (first, second) {
+        (Some(_), Some(_)) => match encryption::open(bytes.clone(), first) {
+            Err(Error::WrongPassword) => encryption::open(bytes, second),
+            opened => opened,
+        },
+        _ => encryption::open(bytes, first.or(second)),
+    }
+    .map(|opened| opened.bytes)
 }
 
 /// Writes `bytes` to a temporary file beside `path` and renames it into
@@ -896,12 +928,13 @@ impl Arrays {
 /// pass each, then layout, styles, names, validation, conditional formats,
 /// links, notes and the rest from the other parts. The file is read once
 /// and each part inflated at most once.
-fn read_package(path: &Path) -> Result<Loaded, Error> {
-    let archive = match Archive::open(path) {
+fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
+    let compound = bytes.starts_with(&encryption::COMPOUND_FILE);
+    let archive = match Archive::from_bytes(bytes) {
         Ok(archive) => archive,
         // Not a zip archive: an old workbook, or not a workbook at all.
         Err(Error::Xlsx(e)) => {
-            return Err(if is_compound_file(path)? {
+            return Err(if compound {
                 Error::LegacyWorkbook
             } else {
                 Error::Corrupt(e)
@@ -1307,14 +1340,18 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     survey::survey(&archive, drawn_charts, read_pivots, &mut report);
     archive.check()?;
     report.finish();
-    Ok(Loaded { book, report })
+    Ok(Loaded {
+        book,
+        report,
+        encrypted: false,
+    })
 }
 
 /// The cells of a sheet calamine reads, as typed input, without the grid
 /// spanning them that calamine builds where it can avoid it: a sparse
 /// sheet with cells far apart would need billions of slots.
 fn calamine_values(
-    workbook: &mut calamine::Sheets<std::io::BufReader<std::fs::File>>,
+    workbook: &mut calamine::Sheets<OtherFile>,
     name: &str,
 ) -> Result<Vec<(CellRef, String)>, Error> {
     let mut inputs = Vec::new();
@@ -1347,7 +1384,7 @@ fn calamine_values(
 /// spanning them where that can be avoided; `None` when the reader cannot
 /// decode them (some binary files).
 fn calamine_formulas(
-    workbook: &mut calamine::Sheets<std::io::BufReader<std::fs::File>>,
+    workbook: &mut calamine::Sheets<OtherFile>,
     name: &str,
 ) -> Option<Vec<(CellRef, String)>> {
     let mut out = Vec::new();
@@ -1400,19 +1437,22 @@ fn names_user_function(src: &str) -> bool {
     false
 }
 
+/// The bytes of a file calamine reads, which it clones as it finds out
+/// the format.
+type OtherFile = std::io::Cursor<std::sync::Arc<[u8]>>;
+
 /// Reads a spreadsheet zcel only reads (.xls, .xlsb, .ods) through
 /// calamine, as cells, formulas and names only: the package readers for
 /// layout and the rest do not apply.
-fn read_other(path: &Path) -> Result<Loaded, Error> {
+fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
+    let file = OtherFile::new(bytes.into());
     // .xlsb and .ods files are zip packages too; one past the limits is
     // refused before calamine inflates it.
-    if let Ok(file) = std::fs::File::open(path)
-        && let Ok(zip) = zip::ZipArchive::new(file)
-    {
+    if let Ok(zip) = zip::ZipArchive::new(file.clone()) {
         archive::check_declared(&zip)?;
     }
     let mut report = LoadReport::new();
-    let mut workbook = calamine::open_workbook_auto(path)?;
+    let mut workbook = calamine::open_workbook_auto_from_rs(file)?;
     let names = workbook.sheet_names();
     if names.is_empty() {
         return Err(Error::NoWorksheet);
@@ -1517,7 +1557,11 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
     report.finish();
-    Ok(Loaded { book, report })
+    Ok(Loaded {
+        book,
+        report,
+        encrypted: false,
+    })
 }
 
 /// The height of a row in a default font of `size` when the file does not

@@ -5121,6 +5121,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest",
+]
+
+[[package]]
 name = "sha1_smol"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7141,6 +7152,7 @@ dependencies = [
  "winresource",
  "zcel_core",
  "zcel_io",
+ "zeroize",
 ]
 
 [[package]]
@@ -7159,16 +7171,25 @@ dependencies = [
 name = "zcel_io"
 version = "0.2.0"
 dependencies = [
+ "aes",
+ "base64",
  "calamine",
+ "cbc",
+ "cfb",
  "divan",
  "flate2",
  "fontdb",
+ "getrandom 0.2.17",
+ "hmac",
  "image",
  "quick-xml 0.42.0",
  "rust_xlsxwriter",
+ "sha1",
+ "sha2",
  "tempfile",
  "ttf-parser",
  "zcel_core",
+ "zeroize",
  "zip",
 ]
 

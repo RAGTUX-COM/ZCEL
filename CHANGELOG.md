@@ -71,6 +71,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Workbooks encrypted with a password open once it is typed, and File >
+  Info > Encrypt with Password sets, changes or removes a workbook's
+  password. The files are encrypted as Excel 365 encrypts them, and
+  autosaved copies of such a workbook are encrypted too.
 - PivotTable Analyze has Clear (all, or the filters), Select (labels,
   values or the whole table) and Move PivotTable, to other cells or to a
   new sheet, and Change Data Source, which finds the fields again by

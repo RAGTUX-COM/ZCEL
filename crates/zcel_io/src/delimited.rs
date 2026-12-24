@@ -654,7 +654,10 @@ mod tests {
             (sheet, "B1".parse().unwrap(), "1.5".to_owned()),
         ]);
         let path = dir.path().join("utf8.csv");
-        let bom = crate::SaveOptions { utf8_bom: true };
+        let bom = crate::SaveOptions {
+            utf8_bom: true,
+            ..Default::default()
+        };
         crate::save_with(&book, sheet, &path, None, bom).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(bytes, b"\xEF\xBB\xBFcaf\xC3\xA9,1.5\r\n");

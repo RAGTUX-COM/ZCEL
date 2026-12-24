@@ -5789,13 +5789,30 @@ found") come back from zcel's save with nothing dropped, and
   `[DBNum4]` when it is set through `NumberFormat`, so the fixture has
   no `[DBNum4]`; the fixture holds five formats, not every format of the
   locale lists; the numerals are drawn as Western digits until 0.4-J.
-- **L** Password to open: workbooks encrypted with Agile encryption (an
+- **L** ~~Password to open: workbooks encrypted with Agile encryption (an
   OLE compound file holding the encrypted package, AES with SHA-512)
   open after asking for the password, and Save with a password writes
   them, through RustCrypto's crates (MIT or Apache; the report names the
   dependency). Standard (Office 2007) encryption is read too. Done when
   books Excel encrypted open in zcel, zcel's open in Excel with the same
-  password, and a wrong password is refused with Excel's message.
+  password, and a wrong password is refused with Excel's message.~~ Done
+  2026-12-24: `zcel_io/src/encryption.rs` opens and writes the files
+  (`load_with_password`, `SaveOptions::password`), with the `aes`, `cbc`,
+  `hmac`, `sha1` and `sha2` crates for the ciphers and hashes and `cfb`
+  for the compound file. It checks the HMAC before it unpacks anything,
+  tells a wrong password from a damaged file, and writes the algorithms
+  and spin count Excel 365 does. The app asks for the password when it
+  opens such a file, and File > Info > Encrypt with Password sets,
+  changes or (left empty) removes it (`workbook/encryption.rs`);
+  recovery copies are encrypted under the same password. The password is
+  wiped from memory when the last window lets go of it. Tests: books
+  Excel encrypted with ASCII, Japanese, one-character and 255-character
+  passwords and one of many segments
+  (`tools/oracle/windows/make-encrypted.ps1`) in
+  `zcel_io/tests/encryption.rs`; the same script with `-Check` had Excel
+  365 open zcel's files with those passwords and refuse a wrong one;
+  `encryption/tests.rs` in both crates. Left: certificates, rights
+  management, `.xls` passwords, the password to modify.
 - **XL** Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
   formatting, widths and heights, merges, notes, hyperlinks,
   conditional formats, validation, names and print settings first;

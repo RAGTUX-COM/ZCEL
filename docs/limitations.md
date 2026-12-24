@@ -176,8 +176,28 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
-- **Encrypted workbooks** (password to open) are refused with a message.
-  An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Encrypted workbooks** (password to open). zcel opens Agile encryption
+  (what Excel has written since 2010) and Standard encryption (Office
+  2007) with the password, and writes what Excel 365 writes today: AES
+  256 with SHA-512 spun 100,000 times, with new salts at each save. It
+  does not open a book encrypted for a certificate or under rights
+  management, one with a cipher mode or hash Excel does not write, or an
+  `.xls` file with a password to open. A changed or damaged file is
+  refused. So is an Agile file without the integrity check that would
+  show it, which Excel opens. Standard encryption has no such check, so
+  damage to one of those files shows only if the package inside is
+  broken. Setting or removing the password is not an undo step, as in
+  Excel, and asks for the password twice in one dialog where Excel shows a
+  second. The password to modify and the read-only recommendation of
+  Excel's Save As > General Options are not offered. A CSV or TSV file
+  cannot be encrypted: saving an encrypted workbook as one says so and
+  writes it readable.
+- **Recovery copies of encrypted workbooks** are encrypted with the
+  workbook's password, so nothing of the workbook is on disk unprotected,
+  and recovering one asks for that password. Cancelling the question
+  keeps the copy for the next start. The password itself is held only in
+  memory, while a window has the workbook open.
+- **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
 - **Very large packages** are refused: more than 100,000 zip entries, more
   than 4 GiB uncompressed, or an entry with an extreme compression ratio.
 - **CSV import** asks for the encoding, delimiter, decimal and thousands

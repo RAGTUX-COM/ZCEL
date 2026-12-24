@@ -12,6 +12,7 @@ use super::super::a11y_shell::{Access, Press};
 use super::super::chrome::icon;
 use super::super::dialog::{self, Extra};
 use super::super::dialog_keys::Kind;
+use super::super::encryption::EncryptWithPassword;
 use super::super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
 use super::super::tokens::{self, TokenStyle};
 use super::super::{Workbook, colors};
@@ -486,6 +487,20 @@ impl Workbook {
                 )],
             )
         };
+        let password_block = Self::info_block(
+            "Encrypt with Password",
+            if self.is_encrypted() {
+                "A password is required to open this workbook."
+            } else {
+                "This workbook opens without a password."
+            }
+            .to_owned(),
+            vec![dialog::button(
+                "Encrypt with Password\u{2026}",
+                cx,
+                run(|| Box::new(EncryptWithPassword)),
+            )],
+        );
         let place = match &self.path {
             Some(path) => super::shown_folder(&path.display().to_string()),
             None => "This workbook has not been saved yet.".to_owned(),
@@ -510,7 +525,8 @@ impl Workbook {
                             .flex()
                             .flex_col()
                             .child(sheet_block)
-                            .child(book_block),
+                            .child(book_block)
+                            .child(password_block),
                     )
                     .child(properties),
             )

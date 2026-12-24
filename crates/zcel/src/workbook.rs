@@ -334,6 +334,7 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod encryption;
 mod error_checking;
 mod evaluate;
 mod filter;
@@ -753,6 +754,10 @@ pub struct Workbook {
     /// A recovery copy being read: the file its changes belong to, and
     /// the copy to remove once read.
     restoring: Option<(Option<PathBuf>, PathBuf)>,
+    /// The passwords that open the workbook, and what one is being asked
+    /// for (see `encryption.rs`).
+    keys: encryption::Keys,
+    asked: Option<encryption::Asked>,
     notice: Option<Notice>,
     /// A save-changes prompt is open.
     closing: bool,
@@ -932,6 +937,8 @@ impl Workbook {
             autosaved_revision: 0,
             autosave: None,
             restoring: None,
+            keys: Default::default(),
+            asked: None,
             notice,
             closing: false,
             title: String::new(),

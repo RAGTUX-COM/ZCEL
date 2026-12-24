@@ -388,6 +388,13 @@ pub(super) fn command_menu() -> Vec<MenuItem> {
             ],
         ),
         show(Item::Info),
+        submenu(
+            "Info",
+            vec![MenuItem::action(
+                "Encrypt with Password\u{2026}",
+                super::encryption::EncryptWithPassword,
+            )],
+        ),
         MenuItem::action("Save", Save),
         show(Item::SaveAs),
         submenu("Save As", vec![MenuItem::action("Browse\u{2026}", SaveAs)]),
