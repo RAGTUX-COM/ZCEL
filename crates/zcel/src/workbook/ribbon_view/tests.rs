@@ -147,7 +147,7 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     );
 
     // A command zcel lacks is there, disabled, and says why.
-    let lacking = find(Role::Button, "Orientation");
+    let lacking = find(Role::Button, "Office Clipboard");
     assert!(lacking.disabled);
     assert_eq!(lacking.description.as_deref(), Some(MISSING));
     // The Format Painter is a toggle that runs.
@@ -1384,10 +1384,10 @@ fn alt_with_enter_or_down_keeps_its_own_meaning(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn borders_runs_the_border_last_chosen_and_nothing_before(cx: &mut TestAppContext) {
+fn borders_runs_the_border_last_chosen_and_bottom_border_before(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx, 2400.);
-    // Nothing chosen yet: the command half reads as disabled, as it does
-    // nothing, and its arrow opens.
+    // Nothing chosen yet: the command half rules under the selection,
+    // as Excel's does, and its arrow opens.
     let main = || {
         all(Role::Button)
             .into_iter()
@@ -1395,7 +1395,13 @@ fn borders_runs_the_border_last_chosen_and_nothing_before(cx: &mut TestAppContex
             .expect("the Borders button")
     };
     vcx.run_until_parked();
-    assert!(main().disabled, "nothing to run yet");
+    assert!(!main().disabled);
+    press(&wb, vcx, Item::Control("home.font.borders"), Half::Main);
+    let lines = wb.read_with(vcx, |wb, _| {
+        let borders = wb.state.style_at(wb.state.active()).borders;
+        (borders.bottom.is_some(), borders.top.is_some())
+    });
+    assert_eq!(lines, (true, false), "Bottom Border ran");
     press(&wb, vcx, Item::Control("home.font.borders"), Half::Arrow);
     assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.borders")));
     wb.update_in(vcx, |wb, window, cx| {

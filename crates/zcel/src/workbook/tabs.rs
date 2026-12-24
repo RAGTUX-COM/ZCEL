@@ -14,6 +14,7 @@ use zcel_core::{Color, SheetId, TextBuffer};
 use super::a11y_shell::{Access, Press, on_press};
 use super::chrome::{self, BarButton, icon};
 use super::document::Notice;
+use super::sheet_group::{SelectAllSheets, UngroupSheets};
 use super::text_input::{Surface, TextTarget};
 use super::{
     Cancel, Confirm, DeleteSheet, Drag, InsertSheet, LINE_H, RenameSheet, TabNext, TabPrev,
@@ -234,6 +235,9 @@ impl Workbook {
             MenuItem::separator(),
             MenuItem::action("Hide Sheet", HideSheet),
         ];
+        let select_all = MenuItem::action("Select All Sheets", SelectAllSheets);
+        let ungroup = MenuItem::action("Ungroup Sheets", UngroupSheets);
+        let grouped = self.state.is_grouped();
         let hidden = self.state.hidden_sheets();
         if !hidden.is_empty() {
             items.push(MenuItem::submenu(gpui::Menu {
@@ -244,6 +248,11 @@ impl Workbook {
                     .map(|(sheet, name)| MenuItem::action(name, UnhideSheet { sheet }))
                     .collect(),
             }));
+        }
+        items.push(MenuItem::separator());
+        items.push(select_all);
+        if grouped {
+            items.push(ungroup);
         }
         items
     }
@@ -426,6 +435,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let name = SharedString::from(self.state.book.sheet_name(sheet).to_owned());
+        let grouped = !active && self.state.tab_selected(sheet);
         let el = div().id(("sheet-tab", index));
         let renaming = active && self.renaming.is_some();
         let el = if renaming {
@@ -440,10 +450,12 @@ impl Workbook {
                     return;
                 }
                 window.focus(&this.focus, cx);
-                this.update(cx, |s| s.switch_sheet(sheet));
+                this.update(cx, |s| s.click_sheet(sheet));
             });
+            // The tabs of a group are all selected, the sheet shown
+            // among them.
             let el = Access::new(Role::Tab, name.clone())
-                .selected(active)
+                .selected(active || grouped)
                 .place(index, count)
                 .apply(el);
             on_press(el, cx, switch)
@@ -481,6 +493,20 @@ impl Workbook {
                                 .right_0()
                                 .h(px(TAB_COLOR_H))
                                 .bg(c),
+                        )
+                    })
+                    // A tab grouped with the sheet shown has the sheet's
+                    // colour and the underline, its name left regular.
+                    .when(grouped, |d| {
+                        d.bg(colors::cell_bg()).child(
+                            div()
+                                .absolute()
+                                .left(px(UNDERLINE_INSET))
+                                .right(px(UNDERLINE_INSET))
+                                .bottom(px(UNDERLINE_ABOVE - tokens::STROKE_THICK))
+                                .h(px(tokens::STROKE_THICK))
+                                .radius_small()
+                                .bg(color.unwrap_or_else(|| gpui::rgba(tokens::BRAND_80))),
                         )
                     })
             })
@@ -528,13 +554,14 @@ impl Workbook {
         }
 
         tab.cursor_pointer()
+            .debug_selector(|| format!("sheet-tab-{index}"))
             .child(name)
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     window.focus(&this.focus, cx);
-                    this.update(cx, |s| s.switch_sheet(sheet));
+                    this.update(cx, |s| s.menu_sheet(sheet));
                     let items = this.tab_menu_items();
                     this.open_menu(items, event.position, cx);
                 }),
@@ -554,7 +581,20 @@ impl Workbook {
                         return;
                     }
                     window.focus(&this.focus, cx);
-                    this.update(cx, |s| s.switch_sheet(sheet));
+                    // Ctrl adds the sheet to the group or takes it out,
+                    // and Shift groups the sheets up to it, as in Excel.
+                    let keys = event.modifiers;
+                    if keys.control || keys.platform || keys.shift {
+                        this.update(cx, |s| {
+                            if keys.shift {
+                                s.shift_click_sheet(sheet);
+                            } else {
+                                s.ctrl_click_sheet(sheet);
+                            }
+                        });
+                        return;
+                    }
+                    this.update(cx, |s| s.click_sheet(sheet));
                     if event.click_count >= 2 {
                         this.start_rename(window, cx);
                     } else {
@@ -640,19 +680,28 @@ impl Workbook {
     /// Deletes the current sheet, asking first unless it is empty.
     pub(super) fn delete_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let sheet = self.state.sheet();
-        if self.state.book.sheet_count() == 1 {
+        // The sheets of a group go together, as in Excel.
+        let group = self.state.grouped_sheets();
+        let all = group.len() == self.state.book.visible_sheet_ids().len();
+        if self.state.book.sheet_count() == 1 || all {
             self.notice = Some(Notice::error(zcel_core::SheetError::LastSheet.to_string()));
             cx.notify();
             return;
         }
-        if self.state.book.len(sheet) == 0 {
+        let empty = |s: &SheetId| self.state.book.len(*s) == 0;
+        if empty(&sheet) && group.iter().all(empty) {
             self.remove_current_sheet(cx);
             return;
         }
         let name = self.state.book.sheet_name(sheet).to_owned();
+        let question = if group.is_empty() {
+            format!("Delete the sheet \u{201c}{name}\u{201d}?")
+        } else {
+            format!("Delete the {} sheets selected?", group.len())
+        };
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("Delete the sheet \u{201c}{name}\u{201d}?"),
+            &question,
             Some("Its contents will be deleted, and this cannot be undone."),
             &["Delete", "Cancel"],
             cx,
