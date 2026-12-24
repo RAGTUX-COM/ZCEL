@@ -320,6 +320,16 @@ impl Drawings {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DrawingSnapshot(Vec<(SheetId, Drawings)>);
 
+impl DrawingSnapshot {
+    /// The drawings `sheet` had, back to front.
+    pub fn drawings(&self, sheet: SheetId) -> impl Iterator<Item = &Drawing> {
+        self.0
+            .iter()
+            .filter(move |(id, _)| *id == sheet)
+            .flat_map(|(_, drawings)| drawings.iter())
+    }
+}
+
 impl Book {
     /// The drawings of a sheet, back to front.
     pub fn drawings(&self, sheet: SheetId) -> impl DoubleEndedIterator<Item = &Drawing> {

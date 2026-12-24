@@ -3,6 +3,7 @@
 //! a control. Nothing here knows about a window.
 
 use gpui::SharedString;
+use zcel_core::chart::{AxisPart, Chart, ChartElement, DataTable, LegendPos, PlotKind, PlotLine};
 use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 
 use super::model::{Context, ControlState};
@@ -38,6 +39,8 @@ pub struct Facts {
     pub objects: Objects,
     /// A picture, a chart or another drawing is selected.
     pub drawing: bool,
+    /// The selected chart, if one is.
+    pub chart: Option<ChartFacts>,
     /// The table the active cell is in.
     pub table: Option<TableFacts>,
     /// The layout choices that hold for the PivotTable the active cell
@@ -82,6 +85,8 @@ pub struct Facts {
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
+    /// The names Use in Formula lists.
+    pub names: Vec<SharedString>,
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -96,6 +101,70 @@ pub struct TableFacts {
     pub last_column: bool,
     pub filter_buttons: bool,
 }
+
+/// What Add Chart Element's menu shows of a chart.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChartFacts {
+    /// Its bars run sideways: the horizontal axis is the values'.
+    pub sideways: bool,
+    /// The menu's elements the chart's kind can have, and those it shows.
+    pub takes: Vec<ChartElement>,
+    pub shows: Vec<ChartElement>,
+}
+
+impl ChartFacts {
+    fn read(chart: &Chart) -> Self {
+        let mut facts = Self {
+            sideways: chart.plots.iter().any(|p| {
+                matches!(
+                    p.kind,
+                    PlotKind::Bar {
+                        horizontal: true,
+                        ..
+                    }
+                )
+            }),
+            ..Self::default()
+        };
+        for element in CHART_ELEMENTS {
+            if chart.takes_element(element) {
+                facts.takes.push(element);
+                if chart.shows_element(element) {
+                    facts.shows.push(element);
+                }
+            }
+        }
+        facts
+    }
+}
+
+/// Every element of Add Chart Element's menu.
+const CHART_ELEMENTS: [ChartElement; 21] = {
+    use ChartElement::{Axis, AxisTitle, Gridlines, Legend, Lines, Title, UpDownBars};
+    [
+        Axis(AxisPart::Category),
+        Axis(AxisPart::Value),
+        AxisTitle(AxisPart::Category),
+        AxisTitle(AxisPart::Value),
+        Gridlines(AxisPart::Category),
+        Gridlines(AxisPart::Value),
+        Title(false),
+        Title(true),
+        ChartElement::DataTable(None),
+        ChartElement::DataTable(Some(DataTable { keys: true })),
+        ChartElement::DataTable(Some(DataTable { keys: false })),
+        Legend(None),
+        Legend(Some(LegendPos::Right)),
+        Legend(Some(LegendPos::Top)),
+        Legend(Some(LegendPos::Left)),
+        Legend(Some(LegendPos::Bottom)),
+        Lines(PlotLine::None),
+        Lines(PlotLine::Drop),
+        Lines(PlotLine::HighLow),
+        UpDownBars(false),
+        UpDownBars(true),
+    ]
+};
 
 /// A sparkline group's kind and the points it picks out.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -265,6 +334,10 @@ impl Facts {
             contexts,
             objects,
             drawing: drawing.is_some(),
+            chart: match drawing {
+                Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
+                _ => None,
+            },
             table,
             pivot_design: PIVOT_DESIGNS
                 .into_iter()
@@ -297,6 +370,7 @@ impl Facts {
             navigation_open: false,
             windows: WindowFacts::default(),
             modal: false,
+            names: state.names_to_use().into_iter().map(Into::into).collect(),
         }
     }
 

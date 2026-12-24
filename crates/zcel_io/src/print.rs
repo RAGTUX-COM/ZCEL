@@ -68,6 +68,20 @@ fn truthy(v: Option<String>) -> bool {
     v.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
+/// A sheet part's page setup, as [`read_sheet`] reads it: a chart sheet's is
+/// landscape, as Excel prints one, unless it says otherwise.
+pub(crate) fn read_chart_sheet(doc: &Doc) -> PageSetup {
+    let mut setup = read_sheet(doc);
+    let says = doc
+        .child("pageSetup")
+        .and_then(|c| Tag::parse(&c.xml))
+        .is_some_and(|t| t.has("orientation"));
+    if !says && local(&doc.root.name) == "chartsheet" {
+        setup.orientation = Orientation::Landscape;
+    }
+    setup
+}
+
 /// A worksheet part's page setup, without the print area and titles,
 /// which live in the workbook.
 pub(crate) fn read_sheet(doc: &Doc) -> PageSetup {
@@ -196,7 +210,7 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
             continue;
         };
         if let Some(doc) = Doc::parse(&xml) {
-            setups.insert(sheet, read_sheet(&doc));
+            setups.insert(sheet, read_chart_sheet(&doc));
         }
     }
     let mut skipped = 0;

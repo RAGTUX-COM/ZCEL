@@ -3,7 +3,11 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
+mod areas;
 mod autosum;
+mod chart_design;
+mod chart_sheets;
+pub use chart_design::ChartPlace;
 mod fill;
 mod format_painter;
 mod functions;
@@ -51,9 +55,15 @@ mod styling;
 
 mod conditional;
 
+mod create_names;
+#[cfg(test)]
+mod cut_over;
 mod names;
 mod navigation;
+#[cfg(test)]
+mod sort_keys;
 
+pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
@@ -106,6 +116,7 @@ mod zoom;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
+pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
 pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
@@ -186,6 +197,10 @@ struct Change {
     size: Option<SizeStep>,
     /// A sheet added, taken out or renamed, to reverse.
     sheet: Option<SheetStep>,
+    /// The steps a command took for each of several areas selected, in
+    /// the order taken, when the step is made of them: it then holds
+    /// nothing else.
+    parts: Vec<Change>,
     /// The custom views, or what showing one changed, to put back.
     custom_views: Option<custom_views::ViewsStep>,
     /// The sheet and selection before the step, restored by undo and redo.
@@ -216,9 +231,16 @@ impl Change {
             outline: None,
             size: None,
             sheet: None,
+            parts: Vec::new(),
             custom_views: None,
             view,
         }
+    }
+
+    /// Whether the step, or a part of it, is something `touches` holds
+    /// of.
+    fn any(&self, touches: &impl Fn(&Self) -> bool) -> bool {
+        touches(self) || self.parts.iter().any(|part| part.any(touches))
     }
 }
 
@@ -599,6 +621,10 @@ pub struct GridState {
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
     refusals: u64,
+    /// The areas selected besides the current one (see `areas.rs`).
+    areas: areas::Areas,
+    /// How many steps were ever recorded, to tell how many a command took.
+    pushed: u64,
     /// The data tables as they were before a cut moved them, for the
     /// step the cut is about to push.
     moving_data_tables: Option<data_tables::DataTablesStep>,
@@ -694,6 +720,8 @@ impl GridState {
             table_looks: Default::default(),
             refusal: None,
             refusals: 0,
+            areas: areas::Areas::default(),
+            pushed: 0,
             moving_data_tables: None,
             traces: tracing::Traces::default(),
             error_options: zcel_core::ErrorCheckOptions::default(),
@@ -834,6 +862,7 @@ impl GridState {
     /// (undo puts back the selection, not the panes).
     fn restore(&mut self, view: View) {
         let keep_panes = view.sheet == self.sheet && self.split.is_some();
+        self.drop_areas();
         self.sheet = view.sheet;
         self.take_zoom();
         self.active = view.active;
@@ -1108,8 +1137,8 @@ impl GridState {
                     None => false,
                 }
         };
-        self.undo.retain(|c| !touches(c));
-        self.redo.retain(|c| !touches(c));
+        self.undo.retain(|c| !c.any(&touches));
+        self.redo.retain(|c| !c.any(&touches));
         self.clip = None;
         self.revision += 1;
     }
@@ -1123,7 +1152,10 @@ impl GridState {
         }
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
-        if let Some(reason) = self.protection_refusal(&change) {
+        let refusal = self
+            .protection_refusal(&change)
+            .or_else(|| self.chart_sheet_refusal(&change));
+        if let Some(reason) = refusal {
             // A locked cell an editable range's password would open: the
             // password is asked for, and the step can be tried again.
             let range = (reason == protection::LOCKED)
@@ -1156,6 +1188,7 @@ impl GridState {
         }
         self.settle_arrows(&change);
         self.undo.push(change);
+        self.pushed += 1;
         if self.undo.len() > MAX_UNDO {
             let excess = self.undo.len() - MAX_UNDO;
             self.undo.drain(..excess);
@@ -1299,6 +1332,8 @@ impl GridState {
 
     pub fn mode_label(&self) -> &'static str {
         match &self.editor {
+            // Shift+F8's mode, as Excel's status bar names it.
+            None if self.adding_to_selection() => "Add or Remove Selection",
             None => "Ready",
             Some(e) if e.point.is_some() => "Point",
             Some(e) if e.kind == EditKind::Enter => "Enter",
@@ -2098,6 +2133,11 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        let kept = if extend {
+            Some(self.held_areas())
+        } else {
+            self.areas_before_move()
+        };
         if extend {
             self.anchor.row = 0;
         } else {
@@ -2105,6 +2145,9 @@ impl GridState {
             self.active = self.unmerged_from(CellRef::new(self.top_left_visible().row, col), true);
         }
         self.extent = CellRef::new(MAX_ROWS - 1, col);
+        if let Some(kept) = kept {
+            self.keep_areas(kept);
+        }
         self.tab_origin = None;
         self.reveal(None, Some(col));
     }
@@ -2114,6 +2157,11 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        let kept = if extend {
+            Some(self.held_areas())
+        } else {
+            self.areas_before_move()
+        };
         if extend {
             self.anchor.col = 0;
         } else {
@@ -2121,6 +2169,9 @@ impl GridState {
             self.active = self.unmerged_from(CellRef::new(row, self.top_left_visible().col), false);
         }
         self.extent = CellRef::new(row, MAX_COLS - 1);
+        if let Some(kept) = kept {
+            self.keep_areas(kept);
+        }
         self.tab_origin = None;
         self.reveal(Some(row), None);
     }
@@ -2144,6 +2195,13 @@ impl GridState {
             return;
         }
         let previous = self.extent;
+        // A selection made anew drops the other areas, but in Shift+F8's
+        // mode; one extended keeps them.
+        let kept = if extend {
+            None
+        } else {
+            self.areas_before_move()
+        };
         self.extent = cell;
         self.drawing = None;
         if !extend {
@@ -2151,6 +2209,9 @@ impl GridState {
             self.active = anchor;
             self.anchor = anchor;
             self.extent = anchor;
+        }
+        if let Some(kept) = kept {
+            self.keep_areas(kept);
         }
         self.tab_origin = None;
         self.reveal_moved(cell, previous);
@@ -2184,6 +2245,11 @@ impl GridState {
             editor.point_at(anchor, cell, away);
             return;
         }
+        // In Shift+F8's mode a click adds an area, as Ctrl+click does.
+        if self.adding_to_selection() && !extend {
+            self.add_area(cell);
+            return;
+        }
         self.select(cell, extend);
     }
 
@@ -2202,6 +2268,10 @@ impl GridState {
                 _ => false,
             };
         }
+        if self.drag_removal_to(cell) {
+            self.scroll_into_view(cell);
+            return true;
+        }
         if self.extent == cell {
             return false;
         }
@@ -2217,6 +2287,7 @@ impl GridState {
             self.edit_text(TextBuffer::select_all);
             return;
         }
+        self.drop_areas();
         self.anchor = CellRef::new(0, 0);
         self.extent = CellRef::new(MAX_ROWS - 1, MAX_COLS - 1);
     }
@@ -2246,6 +2317,10 @@ impl GridState {
 
     fn arrow_unchecked(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
+        // A chart sheet has no cell to go to or point at.
+        if self.on_chart_sheet() && !self.is_editing_in_place() {
+            return;
+        }
         // A selected drawing is what the arrows move, a pixel a press.
         if self.drawing.is_some() && self.editor.is_none() {
             self.nudge_drawing(dc as f32, dr as f32);
@@ -2498,7 +2573,7 @@ impl GridState {
             self.limited_step(forward, false);
             return;
         }
-        if !self.selection_is_cell() {
+        if !self.selection_is_cell() || self.several_areas() {
             self.cycle_in_selection(forward, true);
         } else if let (true, Some(col)) = (forward, self.tab_origin) {
             let row = self.selection().end.row;
@@ -2521,7 +2596,7 @@ impl GridState {
             self.limited_step(forward, true);
             return;
         }
-        if !self.selection_is_cell() {
+        if !self.selection_is_cell() || self.several_areas() {
             self.cycle_in_selection(forward, false);
             return;
         }
@@ -2568,6 +2643,12 @@ impl GridState {
         } else {
             row * cols + col
         };
+        // Past the area's end, with several selected, lies the next one.
+        let leaves = if forward { ix + 1 == total } else { ix == 0 };
+        if leaves && let Some(next) = self.cycle_area(forward) {
+            self.active = if forward { next.start } else { next.end };
+            return;
+        }
         let ix = if forward {
             (ix + 1) % total
         } else {
@@ -2780,6 +2861,7 @@ impl GridState {
         if self.editor.is_none() {
             self.clip = None;
             self.painter = None;
+            self.stop_adding();
         }
         self.editor = None;
         self.error = None;
@@ -2862,6 +2944,9 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        if self.over_areas(|s| s.set_number_format(format.clone())) {
+            return;
+        }
         let previous = FormatLayers::capture(&self.book, self.sheet);
         self.book.set_format(self.sheet, self.selection(), format);
         self.revision += 1;
@@ -2902,6 +2987,9 @@ impl GridState {
     /// before it, as one undoable step. The selection stays put, so it
     /// covers the new lines.
     pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.lines_of_areas(axis, true) {
+            return result;
+        }
         let (start, count) = self.selected_lines(axis);
         self.edit_lines(LineEdit::insert(axis, start, count))
     }
@@ -2909,8 +2997,41 @@ impl GridState {
     /// Deletes the rows (or columns) the selection spans, as one undoable
     /// step. Formulas that read deleted cells show `#REF!`.
     pub fn delete_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.lines_of_areas(axis, false) {
+            return result;
+        }
         let (start, count) = self.selected_lines(axis);
         self.edit_lines(LineEdit::delete(axis, start, count))
+    }
+
+    /// Inserts or deletes the lines of every area selected, when several
+    /// are, as one undoable step: the last lines first, so each area's
+    /// are where they were when its turn comes. Lines selected twice are
+    /// refused, as in Excel.
+    fn lines_of_areas(&mut self, axis: Axis, insert: bool) -> Option<Result<(), LinesError>> {
+        if !self.spreads() {
+            return None;
+        }
+        let span = |a: &CellRange| match axis {
+            Axis::Rows => (a.start.row, a.end.row),
+            Axis::Cols => (a.start.col, a.end.col),
+        };
+        let mut areas = self.areas();
+        areas.sort_by_key(|a| std::cmp::Reverse(span(a)));
+        if areas.windows(2).any(|w| span(&w[1]).1 >= span(&w[0]).0) {
+            self.refuse(OVERLAPPING_SELECTIONS);
+            return Some(Ok(()));
+        }
+        let mut result = Ok(());
+        self.over_these(areas, |s| {
+            result = if insert {
+                s.insert_lines(axis)
+            } else {
+                s.delete_lines(axis)
+            };
+            result.is_ok()
+        });
+        Some(result)
     }
 
     /// The first row (or column) of the selection and how many it spans.
@@ -2982,7 +3103,25 @@ impl GridState {
     }
 
     /// Applies a change's edits and returns the change that reverses it.
-    fn revert(&mut self, change: Change) -> Change {
+    fn revert(&mut self, mut change: Change) -> Change {
+        // A step made of one for each area: the last taken goes first,
+        // and the selection it was made from comes back at the end.
+        if !change.parts.is_empty() {
+            let parts = std::mem::take(&mut change.parts);
+            let parts: Vec<Change> = parts.into_iter().rev().map(|p| self.revert(p)).collect();
+            let view = change.view;
+            if self.book.contains_sheet(view.sheet) {
+                if view.sheet != self.sheet {
+                    self.views.insert(self.sheet, self.view());
+                }
+                self.restore(view);
+                self.scroll_into_view(view.active);
+            }
+            return Change {
+                parts,
+                ..Change::at(view)
+            };
+        }
         let sheet = change.view.sheet;
         let lines = change.lines.and_then(|step| match step {
             LinesStep::Undo(undo) => {
@@ -3077,6 +3216,7 @@ impl GridState {
             outline,
             size,
             sheet: sheet_step,
+            parts: Vec::new(),
             custom_views,
             view,
         }
@@ -3155,6 +3295,10 @@ impl GridState {
                 e.point = None;
             }
             None => {
+                // Every area selected is cleared, as in Excel.
+                if self.over_areas(Self::delete) {
+                    return;
+                }
                 let (sheet, range) = (self.sheet, self.selection());
                 // A Ctrl+Shift+Enter block only clears as a whole.
                 let whole =

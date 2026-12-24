@@ -1,0 +1,25 @@
+# Written by tools/oracle/windows/sort-keys.ps1 from Excel 16.0 build 20625.
+rows | values asc | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | - => 11 4 7 3 8 1 12 5 10 2 9 6
+rows | list=High,Medium,Low asc | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | - => 3 8 5 10 1 12 11 4 7 2 9 6
+rows | list=High,Medium,Low desc | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | - => 9 2 7 4 11 1 12 5 10 3 8 6
+rows | list=Sun,Mon,Tue,Wed,Thu,Fri,Sat asc | Wed mon 3 Sunday Tue _ sun Fri Mon abc | - => 7 2 9 5 1 8 3 10 4 6
+rows | list=Sun,Mon,Tue,Wed,Thu,Fri,Sat desc | Wed mon 3 Sunday Tue _ sun Fri Mon abc | - => 4 10 3 8 1 5 2 9 7 6
+rows | list=low,high asc ; values desc | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | - => 1 12 3 8 11 4 7 5 10 2 9 6
+rows | font=FF0000 top | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 2 5 1 3 4 6 7 8 9 10 11 12
+rows | font=FF0000 bottom | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 1 3 4 6 7 8 9 10 11 12 2 5
+rows | font=FF0000 top ; font=0000FF top | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 2 5 3 7 1 4 6 8 9 10 11 12
+rows | font=0000FF bottom ; font=FF0000 top | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 2 5 1 4 6 8 9 10 11 12 3 7
+rows | font=000000 top | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 9 1 2 3 4 5 6 7 8 10 11 12
+rows | font=0000FF top ; values asc | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 7 3 11 4 8 1 12 5 10 2 9 6
+rows | fill=FF0000 top ; fill=0000FF bottom | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 2 5 1 4 6 8 9 10 11 12 3 7
+rows | icon=1 top | 1 9 5 2 8 4 x _ 7 3 6 | - => 1 4 10 2 3 5 6 7 8 9 11
+rows | icon=1 bottom | 1 9 5 2 8 4 x _ 7 3 6 | - => 2 3 5 6 7 8 9 11 1 4 10
+rows | icon=3 top | 1 9 5 2 8 4 x _ 7 3 6 | - => 2 5 9 1 3 4 6 7 8 10 11
+rows | icon=2 top ; icon=3 top | 1 9 5 2 8 4 x _ 7 3 6 | - => 3 6 11 2 5 9 1 4 7 8 10
+rows | icon=3 top ; values desc | 1 9 5 2 8 4 x _ 7 3 6 | - => 2 5 9 7 11 3 6 10 4 1 8
+cols | values asc | 3 1 b 2 _ a B 1 | - => 2 8 4 1 6 3 7 5
+cols | values desc | 3 1 b 2 _ a B 1 | - => 3 7 6 1 4 2 8 5
+cols | list=High,Medium,Low asc | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | - => 3 8 5 10 1 12 11 4 7 2 9 6
+cols | font=FF0000 top ; values asc | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 5 2 11 4 7 3 8 1 12 10 9 6
+cols | fill=0000FF bottom | Low zed High 5 medium _ apple HIGH TRUE Medium 1 low | 2:FF0000 5:FF0000 3:0000FF 7:0000FF 9:000000 => 1 2 4 5 6 8 9 10 11 12 3 7
+cols | icon=3 top ; icon=1 bottom | 1 9 5 2 8 4 x _ 7 3 6 | - => 2 5 9 3 6 7 8 11 1 4 10

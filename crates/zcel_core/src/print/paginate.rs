@@ -285,6 +285,22 @@ pub fn paginate_with(
     geometry: Geometry,
 ) -> Pagination {
     let paper = setup.paper_points();
+    // A chart sheet is a page of its own, which the chart fills.
+    if book.is_chart_sheet(sheet) {
+        let page = Page {
+            area: 0,
+            rows: (0, 0),
+            cols: (0, 0),
+            title_rows: None,
+            title_cols: None,
+        };
+        return Pagination {
+            pages: vec![page; usize::from(book.sheet_chart(sheet).is_some())],
+            scale: 1.,
+            paper,
+            geometry,
+        };
+    }
     let ranges = print_ranges(book, sheet, setup);
     let m = &setup.margins;
     let printable = (

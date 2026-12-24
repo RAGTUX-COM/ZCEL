@@ -32,6 +32,8 @@ pub(crate) struct FileSheet {
     pub visibility: SheetVisibility,
     /// The zip entry holding it.
     pub entry: String,
+    /// It is a chart sheet, which has no cells.
+    pub chart: bool,
 }
 
 /// The workbook part the package's relationships name, and the
@@ -123,6 +125,7 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
             name: sheet.get("name").cloned().unwrap_or_default(),
             visibility,
             entry,
+            chart: kind.ends_with("/chartsheet"),
         });
     }
     Ok(out)

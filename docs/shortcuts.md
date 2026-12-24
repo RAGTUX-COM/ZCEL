@@ -23,6 +23,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Tab prev | <kbd>Shift</kbd>+<kbd>Tab</kbd> |
 | Cancel | <kbd>Esc</kbd> |
 | Edit cell | <kbd>F2</kbd> |
+| Add to selection | <kbd>Shift</kbd>+<kbd>F8</kbd> |
 | Backspace | <kbd>Backspace</kbd> |
 | Delete | <kbd>Delete</kbd> |
 | Page up | <kbd>Page Up</kbd> |
@@ -69,6 +70,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Expand formula bar | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> |
 | Show list choices | <kbd>Alt</kbd>+<kbd>↓</kbd> |
 | Toggle outline symbols | <kbd>Ctrl</kbd>+<kbd>8</kbd> |
+| Insert chart sheet | <kbd>F11</kbd> |
 | Focus name box | <kbd>Alt</kbd>+<kbd>F3</kbd> |
 | Focus ribbon | <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
@@ -108,6 +110,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Paste Special | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> |
 | AutoSum: Sum | <kbd>Alt</kbd>+<kbd>=</kbd> |
 | Name Manager | <kbd>Ctrl</kbd>+<kbd>F3</kbd> |
+| Create Names from Selection | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F3</kbd> |
 | Hyperlink | <kbd>Ctrl</kbd>+<kbd>K</kbd> |
 | Note | <kbd>Shift</kbd>+<kbd>F2</kbd> |
 | Go To | <kbd>F5</kbd> |

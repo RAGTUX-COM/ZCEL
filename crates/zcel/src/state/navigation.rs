@@ -43,10 +43,14 @@ pub enum NavRow {
 
 impl GridState {
     /// The sheets the pane lists, in the order of their tabs: those that
-    /// are "very hidden" are left out, as Excel leaves them.
+    /// are "very hidden" and chart sheets are left out, as Excel leaves
+    /// them.
     pub fn nav_sheets(&self) -> Vec<SheetId> {
         let mut sheets = self.book.sheet_ids();
-        sheets.retain(|s| self.book.sheet_visibility(*s) != SheetVisibility::VeryHidden);
+        sheets.retain(|s| {
+            self.book.sheet_visibility(*s) != SheetVisibility::VeryHidden
+                && !self.book.is_chart_sheet(*s)
+        });
         sheets
     }
 
@@ -288,5 +292,14 @@ mod tests {
         assert!(rect.y >= 0. && rect.y < s.viewport_height(), "{rect:?}");
         assert!(s.go_to_item(sheets[1], None).is_err());
         assert_eq!(s.sheet(), first);
+    }
+
+    #[test]
+    fn a_chart_sheet_is_not_listed() {
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let chart = book.add_sheet(Some("Chart1"), None).unwrap();
+        book.set_chart_sheet(chart);
+        assert_eq!(GridState::new(book).nav_sheets(), [first]);
     }
 }

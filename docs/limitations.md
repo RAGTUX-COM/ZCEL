@@ -109,8 +109,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Consolidate** takes ranges of the open workbook only: Browse is
   disabled, and a source in another file is kept in the file but not
   listed. The rows and the column put in for links do not take the look
-  of those before them, as Excel's do. Results are rounded to the 15
-  digits a cell shows, where Excel keeps the digits beyond them.
+  of those before them, as Excel's do.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -332,6 +331,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   separator may differ from what Excel accepts in that language.
   `tools/oracle/windows/formula-local.ps1` makes the comparison on a
   machine with a localised Excel.
+- **Ranges between a spill or brackets and a cell.** `=SUM(E1#:E5)` and
+  `=SUM(E4:(E6))` are refused when typed; Excel takes both.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
   cover 18 languages; other locale ids fall back to English.
 - **Shared formulas.** A formula shares its parsed form with the copies
@@ -365,6 +366,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
+- **Several areas selected.** Insert Chart draws one area and says so
+  for several, where Excel draws a series from each. AutoSum, notes,
+  error checking's menu, the sparkline commands, Clear Outline and Auto
+  Outline work on the area with the active cell alone. A copy of
+  several areas is pasted once at the selection's first cell, not
+  repeated over a larger selection. Undo puts back the cells of every
+  area but leaves only the last area selected. While a formula is
+  typed, Ctrl+click points at a cell as a plain click does and does not
+  add a comma and a second reference. Go To and the Name Box select
+  one area: a name or reference of several (`A1,C3`) is not gone to.
+  F8 (Extend Selection) is not there. A selection of several areas is
+  not written to the file: a saved sheet reopens with the last area
+  selected.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is
@@ -380,9 +394,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
-- **Cut and paste.** Formulas pointing at cells a paste overwrites are left
-  as they are (Excel makes them `#REF!`). Dragging cells to move them does
-  not ask before overwriting.
+- **Cut and paste.** A cut pasted over other cells changes the references
+  to them as Excel does for the cases in
+  `crates/zcel_core/tests/oracle/cut-over.txt` (`#REF!` for a reference
+  wholly pasted over, a range cut into from its end made shorter, a range
+  whose end rows or columns were cut following them); a range cut into
+  from two sides at once, and references of several areas joined by a
+  space or a comma, were not asked of Excel. References in conditional
+  formats, data validation and charts to cells pasted over are left as
+  they are. The question before dragged cells replace others is zcel's own
+  box with Excel's words, OK and Cancel; Excel's "don't show again" has no
+  counterpart, and the fill handle and a paste do not ask, as in Excel.
 - **Rich text.** While a cell is edited its runs are drawn in the cell,
   a line per line break rather than wrapped; the formula bar shows the
   text plain, as Excel's does. Bold and the other toggles switch the
@@ -486,9 +508,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   unmerges it. Custom table styles cannot be edited.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
-  cells are left unformatted (Excel takes the format of the cells above or
-  to the left), and formatting past the last value or note in the moving
-  lanes stays where it is. Deleting a table's totals row, or all of its
+  cells take the format of the cell above them or to their left without
+  its borders, as Excel's do (`tests/oracle/insert-formats.txt`); Excel's
+  Insert Options button (Format Same As Below or Right, Clear Formatting)
+  is not offered, conditional formats and data validation are not spread
+  into them, and Insert Sheet Rows and Columns keep their own rule.
+  Formatting past the last value or note in the moving lanes stays where
+  it is. Deleting a table's totals row, or all of its
   data rows, by Delete Cells is refused, and structured references to
   table columns deleted that way are not rewritten to `#REF!`. An editable
   range all of whose cells are deleted is dropped.
@@ -556,9 +582,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rows. The search looks for the words in zcel's own names and
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
-- **Go To Special.** Of several areas found one is selected: the one
-  with the active cell, or the first. Objects, Precedents and Dependents
-  are disabled. Last cell does not count cells that are only formatted.
+- **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
 - **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
@@ -670,11 +694,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel 16.0.20625; they are drawn inside the window and are not
   resizable. A control Excel has and zcel lacks is drawn disabled. By
   dialog:
-  - *Sort.* Sort On offers Cell Values and Cell Color; Font Color,
-    Conditional Formatting Icon and Custom List are disabled, as is
-    sorting left to right. A level set to Cell Color with No Cell Color
-    is left out of the sort. Columns are listed as "Name (A)" where
-    Excel shows "Name". The selected level follows the last level
+  - *Sort.* The orders are Excel's for the cases in
+    `crates/zcel_core/tests/oracle/sort-keys.txt`. In place of Excel's
+    "Custom List…", which opens Custom Lists, the Order box lists every
+    custom list, forwards and backwards; a list is made in File >
+    Options. A level set to Cell Color with No Cell Color, Font Color
+    with Automatic or an icon with No Cell Icon is left out of the sort.
+    Cell Color and Font Color go by the cells' own formats, not by what
+    a conditional format paints. An icon is named by its place in its
+    set ("Icon 1 of 3", the lowest values' first) where Excel shows the
+    picture alone. Sorting left to right moves each column as a copy and
+    paste would, so it is refused on a protected sheet, in a table and
+    over merged cells, and column widths stay; hidden columns stay where
+    they are, which was not asked of Excel. Columns are listed as
+    "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
   - *Data Validation.* The messages are typed on one line in a tall
     box. "Apply these changes to all other cells with the same
@@ -688,6 +721,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
+  - *Create from Selection, Define Name, Use in Formula.* A name
+    that is there already is defined anew without the question Excel
+    asks first. A label that makes a name with `\` or `?` in it
+    (`a\b`), which Excel allows, makes none, and zcel says
+    how many were left out. Paste Names (F3) and Apply Names are not
+    there. The sides ticked when the dialog opens are those Excel's
+    object model picks for the selection, which were not compared with
+    the dialog itself.
   - *Name Manager.* The list has no Value column and no Filter; a
     name's comment is shown and not edited; what a name refers to is
     changed in Edit Name, not in the box under the list.
@@ -708,11 +749,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *Sparklines.* Sparkline Options gathers what Excel puts on its
     Sparkline tab and in Hidden and Empty Cell Settings and Sparkline
     Date Range.
-  - *Charts.* Insert Chart has Excel's All Charts page with the six
-    types zcel draws, one subtype each, and one preview; it has no
-    Recommended Charts tab, no Recent or Templates. Over a selected
-    chart it is Change Chart Type, without Excel's subtypes. Edit Chart is zcel's own arrangement; the
-    chart types in its gallery are named, not pictured.
+  - *Charts.* Insert Chart has Excel's All Charts page with the types
+    zcel draws, their subtypes without the 3-D ones and pies of pies, and
+    one preview, where Excel shows the data charted by rows and by
+    columns; it has no Recommended Charts tab, no Recent or Templates.
+    The menus of Insert > Charts name the subtypes and do not picture
+    them. Edit Chart is zcel's own arrangement; the chart types in its
+    gallery are named, not pictured.
   - *AutoFilter.* The flyout is Excel's in content and width. Sort by
     Color and Sheet View are shown disabled; the flyout has no resize
     grip, its list is as high as Excel opens it or as the window leaves
@@ -833,8 +876,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Charts, drawings and pivot tables
 
-- **Charts** can be made from a selection (column, bar, line, pie,
-  scatter, area), and their kind, title and legend edited, series added
+- **Charts** can be made from a selection (columns, bars, lines and
+  areas, stacked and 100% stacked too, lines with markers, pies,
+  doughnuts, scatter charts with straight and smooth lines, radars,
+  bubbles, stock charts, contours and combinations), and their kind, title and legend edited, series added
   and removed, the ranges they read typed or picked on the grid, a
   series' colour and a line's width and markers set, a bar, column or
   slice given a colour of its own, the palette changed (Change Colors),
@@ -844,9 +889,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   written as Excel writes it (with the style's part, so Excel reports
   it). zcel draws what a style shows (legend, data labels, axes,
   gridlines) and its series' lines and markers, but not its fills,
-  gradients, patterns, shadows, dark backgrounds or fonts. Stacked
-  plots, doughnuts, scatter charts with lines and combinations of plots
-  have no gallery in zcel and keep the style they have. A series' width
+  gradients, patterns, shadows, dark backgrounds or fonts. A
+  combination is of columns, lines and areas; Excel also lets one hold
+  bars, pies, doughnuts and scatter series, which zcel keeps from a file
+  and does not make. A combination of one series cannot be made. A
+  combination in a style is formatted after Excel's own of columns with
+  a line on the secondary axis or of stacked areas with columns,
+  whichever shares more with it. A series' width
   or markers, or a colour set by hand, on a chart in a style may leave
   Excel reporting the style as 2. Not editable: the colours of single
   points of lines, areas and scatter series, and the secondary axis'
@@ -873,9 +922,38 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lines, label fonts and fills, and a label or trendline label moved by
   hand in Excel are not drawn as set; error bars on percent-stacked
   plots and a secondary category axis are not drawn. 3-D depth is not
-  drawn; radar, bubble, stock, surface and the
-  newer kinds (waterfall, treemap and so on) show a frame saying so. Chart
-  sheets are kept but not shown. Text uses the window font.
+  drawn: a 3-D surface is drawn as its contour, seen from above. The
+  newer kinds (waterfall, treemap and so on) show a frame saying so.
+  Text uses the window font.
+- **Chart elements.** Add Chart Element lists Data Labels, Error Bars
+  and Trendline disabled (they are in Edit Chart), and so the minor
+  gridlines and the title laid over the plot; it leaves out the secondary
+  axes. Data tables are drawn in the default look, leave out text wider
+  than a cell and are not drawn under bars. Up/down bars are drawn behind
+  the lines, where Excel draws them in front, and drop lines darker than
+  Excel's. An element added to a chart
+  in a dark style is written in the default style's look. Switching rows
+  and columns drops the formatting of the series, as Excel does; that of
+  a combination makes every series the kind of its first plot, which was
+  not compared with Excel, and bubble charts are refused. There is no
+  Quick Layout.
+- **Bubble, stock and surface charts.** Given an odd number of columns
+  of numbers, Excel takes the headings of a new bubble chart into its
+  values or reads it by rows; zcel always takes the first column as the
+  x values and the rest in pairs of values and sizes, by columns or rows
+  as for other kinds. The axes of a bubble chart may leave less room
+  around the bubbles than Excel's. A stock chart of the wrong number of
+  series is refused with a message of zcel's own. A contour's facets are
+  flat where Excel shades them, and it fills the chart's area where
+  Excel keeps it nearly square. Surfaces have no Chart Styles gallery in
+  zcel.
+- **Chart sheets** always fit the window: a zoom set in Excel is kept in
+  the file and not shown, and the zoom of the window does nothing on
+  one. Pictures and shapes cannot be put on one, and those a file has
+  there are kept and not shown. The ribbon's commands for cells are not
+  greyed on one, as Excel greys them; they say that it has no cells. The
+  size of the chart in the file stays as it was when the page setup
+  changes; Excel works it out again.
 - **Chart ranges** follow inserted and deleted rows, columns and cells,
   cells cut and pasted or dragged, and renamed sheets, and become
   `#REF!` where their cells are lost, as in Excel; the values cached
