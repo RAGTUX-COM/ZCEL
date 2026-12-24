@@ -73,6 +73,8 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Toggle outline symbols | <kbd>Ctrl</kbd>+<kbd>8</kbd> |
 | Insert chart sheet | <kbd>F11</kbd> |
 | Focus name box | <kbd>Alt</kbd>+<kbd>F3</kbd> |
+| Group next sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Down</kbd> |
+| Group previous sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Up</kbd> |
 | Focus ribbon | <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
 ## zcel

@@ -102,6 +102,14 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        let mut result = Ok(());
+        let each = |s: &mut Self| {
+            result = s.hide_lines(axis);
+            result.is_ok()
+        };
+        if self.over_group_while(each) {
+            return result;
+        }
         // The lines of every area selected, as in Excel.
         if self.spreads() {
             let mut result = Ok(());
@@ -160,7 +168,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        if self.over_areas(|s| s.unhide_lines(axis)) {
+        if self.over_group(|s| s.unhide_lines(axis)) || self.over_areas(|s| s.unhide_lines(axis)) {
             return;
         }
         let (start, count) = self.selected_lines(axis);

@@ -1380,14 +1380,14 @@ KeyTip H.
 | 10 |  | Bold | toggle | small | H, 1 | `styling::ToggleBold` | yes | `text_bold` 16, filled |
 | 11 |  | Italic | toggle | small | H, 2 | `styling::ToggleItalic` | yes | `text_italic` 16, filled |
 | 12 |  | Underline | split | small | H, 3 | `styling::ToggleUnderline`; menu: Underline, Double Underline (`styling::ToggleDoubleUnderline`) | yes | `text_underline` 16 |
-| 13 |  | Borders | split | small | H, B | menu `Borders` of `styling::menu_items()`; main half repeats the last border chosen (Bottom Border, missing, until one is) | yes | `border_bottom` 20→16 |
+| 13 |  | Borders | split | small | H, B | menu `Borders` of `styling::menu_items()`; main half repeats the last border chosen (`styling::BorderBottom` until one is) | yes | `border_bottom` 20→16 |
 | 14 |  | Fill Color | split | small | H, H | main half `styling::FillYellow` (the last fill chosen); menu `Fill Color` | yes | `color_fill` 16; accent: `color_fill_accent` in the colour |
 | 15 |  | Font Color | split | small | H, F C | main half `styling::FontColorRed` (the last colour chosen); menu `Font Color` | yes | `text_color` 16; accent: `text_color_accent` in the colour |
 | 16 |  | Format Cell Font | launcher | small | H, F N | `FormatCellsOn { page: Font }` (new, see piece R2) | yes | `launcher` (ours, 16) |
 | 17 | Alignment | Top Align | toggle | small | H, A T | `styling::AlignTop` | yes | `align_top` 16, filled |
 | 18 |  | Middle Align | toggle | small | H, A M | `styling::AlignMiddle` | yes | `align_center_vertical` 16, filled |
 | 19 |  | Bottom Align | toggle (on) | small | H, A B | `styling::AlignBottom` | yes | `align_bottom` 16, filled |
-| 20 |  | Orientation | dropdown | small | H, F Q | missing | disabled | `text_direction_rotate_315_right` 16 |
+| 20 |  | Orientation | dropdown | small | H, F Q | menu `commands::orientation_menu()`: Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down (`commands::TurnText`), Format Cell Alignment (`FormatCellsOn { page: Alignment }`) | yes | `text_direction_rotate_315_right` 16 |
 | 21 |  | Align Left | toggle | small | H, A L | `styling::AlignLeft` | yes | `text_align_left` 16, filled |
 | 22 |  | Center | toggle | small | H, A C | `styling::AlignCenter` | yes | `text_align_center` 16, filled |
 | 23 |  | Align Right | toggle | small | H, A R | `styling::AlignRight` | yes | `text_align_right` 16, filled |
@@ -1397,9 +1397,9 @@ KeyTip H.
 | 27 |  | Merge & Center | split | small | H, M | `merges::MergeAndCenter`; menu `merges::menu_items()` | yes | `table_cells_merge` 16 |
 | 28 |  | Format Cell Alignment | launcher | small | H, F A | `FormatCellsOn { page: Alignment }` | yes | `launcher` (ours, 16) |
 | 29 | Number | Number Format | combo | small | H, N | `FormatGeneral` ... `FormatTime` (toolbar's list); More Number Formats: `FormatCells` | yes | none (field) |
-| 30 |  | Accounting Number Format | split | small | H, A N | `FormatAccounting`; menu: $ English (United States), More Accounting Formats (`FormatCells`); Excel's other currencies missing | yes | `money` 16 |
+| 30 |  | Accounting Number Format | split | small | H, A N | `FormatAccounting` (the `Currency` cell style); menu: $ English (United States), More Accounting Formats (`FormatCells`); Excel's other currencies missing | yes | `money` 16 |
 | 31 |  | Percent Style | button | small | H, P | `FormatPercent` | yes | `text_percent` 16 |
-| 32 |  | Comma Style | button | small | H, K | `FormatComma` | yes | `comma` 20→16 |
+| 32 |  | Comma Style | button | small | H, K | `FormatComma` (the `Comma` cell style) | yes | `comma` 20→16 |
 | 33 |  | Increase Decimal | button | small | H, 0 | `IncreaseDecimal` | yes | `decimal_arrow_right` 20→16 |
 | 34 |  | Decrease Decimal | button | small | H, 9 | `DecreaseDecimal` | yes | `decimal_arrow_left` 20→16 |
 | 35 |  | Format Cell Number | launcher | small | H, F M | `format_cells::FormatCells` | yes | `launcher` (ours, 16) |
@@ -1408,9 +1408,9 @@ KeyTip H.
 | 38 |  | Cell Styles | gallery | inline | H, J | `cell_styles::CellStyles` | yes | `color` 32/16, when folded to a button |
 | 39 | Cells | Insert | split | large | H, I | `InsertLines`; menu: Insert Cells (`InsertLines`), Insert Sheet Rows (`InsertRows`), Insert Sheet Columns (`InsertColumns`), Insert Sheet (`InsertSheet`) | yes | `table_cell_add` 24→32/16 |
 | 40 |  | Delete | split | large | H, D | `DeleteLines`; menu: Delete Cells (`DeleteLines`), Delete Sheet Rows (`DeleteRows`), Delete Sheet Columns (`DeleteColumns`), Delete Sheet (`DeleteSheet`) | yes | `table_cell_cross` 24→32/16 |
-| 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Lock Cell (`styling::ToggleLocked`), Format Cells (`FormatCells`); AutoFit, Default Width, Move or Copy missing | yes | `table_settings` 28→32/16 |
+| 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Lock Cell (`styling::ToggleLocked`), Format Cells (`FormatCells`), AutoFit Row Height and Column Width (`commands::AutoFitRowHeight`, `AutoFitColumnWidth`), Default Width (`sizes::DefaultWidthDialog`), Move or Copy Sheet (`commands::MoveOrCopySheet`) | yes | `table_settings` 28→32/16 |
 | 42 | Editing | AutoSum | split | small | H, U | `autosum::AutoSum`; menu: Sum, Average, Count Numbers, Max, Min (`autosum::menu_items()`); More Functions missing | yes | `autosum` 16 |
-| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Series (`FillSeries`), Justify (`FillJustify`), Flash Fill (`series_dialog::FlashFill`); Across Worksheets missing | yes | `arrow_down` 16 |
+| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Across Worksheets (`sheet_group::FillAcrossWorksheets`, greyed unless sheets are grouped), Series (`FillSeries`), Justify (`FillJustify`), Flash Fill (`series_dialog::FlashFill`) | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Comments and Notes (`ClearNotes`), Clear Hyperlinks (`links::RemoveHyperlink`) | yes | `eraser` 20→16 |
 | 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
 | 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
@@ -1470,22 +1470,22 @@ KeyTip P.
 | 2 |  | Colors | dropdown | small | P, T C | menu: Excel's colour sets by name (`book_themes::ApplyTheme`); Customize Colors missing | yes | `color` 16 |
 | 3 |  | Fonts | dropdown | small | P, T F | menu: Excel's font pairs by name and fonts (`book_themes::ApplyTheme`); Customize Fonts missing | yes | `text_font` 16 |
 | 4 |  | Effects | dropdown | small | P, T E | missing | disabled | `shapes` 16 |
-| 5 | Page Setup | Margins | dropdown | large | P, M | menu: Custom Margins (`PageSetupOn { page: Margins }`); the presets (Normal, Wide, Narrow) missing | yes | `document_margins` 24→32/20→16 |
-| 6 |  | Orientation | dropdown | large | P, O | menu: Portrait, Landscape missing; the page setup dialog sets them | yes | `orientation` 24→32/20→16 |
-| 7 |  | Size | dropdown | large | P, S Z | menu: More Paper Sizes (`PageSetupOn { page: Page }`); the paper list missing | yes | `document_one_page` 32/16 |
+| 5 | Page Setup | Margins | dropdown | large | P, M | menu `commands::margins_menu()`: Normal, Wide, Narrow (`commands::SetMargins`), Custom Margins (`PageSetupOn { page: Margins }`); Last Custom Setting missing | yes | `document_margins` 24→32/20→16 |
+| 6 |  | Orientation | dropdown | large | P, O | menu: Portrait, Landscape (`commands::SetPageOrientation`) | yes | `orientation` 24→32/20→16 |
+| 7 |  | Size | dropdown | large | P, S Z | menu `commands::paper_menu()`: twelve common papers (`commands::SetPaper`), More Paper Sizes (`PageSetupOn { page: Page }`); Excel lists the printer's papers | yes | `document_one_page` 32/16 |
 | 8 |  | Print Area | dropdown | large | P, R | menu: Set Print Area (`print::SetPrintArea`), Clear Print Area (`print::ClearPrintArea`), Add to Print Area (`print::AddToPrintArea`) | yes | compose: print + select_object |
 | 9 |  | Breaks | dropdown | large | P, B | menu: Insert Page Break (`print::InsertPageBreak`), Remove Page Break (`print::RemovePageBreak`), Reset All Page Breaks (`print::ResetPageBreaks`) | yes | `document_page_break` 24→32/20→16 |
 | 10 |  | Background... | button | large | P, G | missing | disabled | `image` 32/16 |
 | 11 |  | Print Titles | button | large | P, I | `PageSetupOn { page: Sheet }` | yes | compose: print + table_freeze_row |
 | 12 |  | Page Setup | launcher | small | P, S P | `print::OpenPageSetup` | yes | `launcher` (ours, 16) |
-| 13 | Scale to Fit | Width | combo | small | P, W | missing | disabled | none (field) |
-| 14 |  | Height | combo | small | P, H | missing | disabled | none (field) |
-| 15 |  | Scale | spin | small | P, X | missing | disabled | none (field) |
+| 13 | Scale to Fit | Width | combo | small | P, W | menu `commands::fit_menu()`: Automatic, 1 page to 9 pages (`commands::FitPages`), More Pages (`PageSetupOn { page: Page }`); value: the pages | yes | none (field) |
+| 14 |  | Height | combo | small | P, H | as Width, down the page | yes | none (field) |
+| 15 |  | Scale | spin | small | P, X | typed in: `commands::SetPrintScale`; greyed while fitted to pages; the two arrows missing | yes | none (field) |
 | 16 |  | Page Setup | launcher | small | P, S P | `PageSetupOn { page: Page }` | yes | `launcher` (ours, 16) |
 | 17 | Sheet Options | Gridlines View | checkbox (on) | small | P, Y, V G | `ToggleGridlines` (Gridlines, View) | yes | none (check box) |
-| 18 |  | Gridlines Print | checkbox | small | P, Y, P G | missing | disabled | none (check box) |
-| 19 |  | Headings View | checkbox (on) | small | P, Y, V H | missing | disabled | none (check box) |
-| 20 |  | Headings Print | checkbox | small | P, Y, P H | missing | disabled | none (check box) |
+| 18 |  | Gridlines Print | checkbox | small | P, Y, P G | `commands::TogglePrintGridlines` | yes | none (check box) |
+| 19 |  | Headings View | checkbox (on) | small | P, Y, V H | `ToggleHeadings` | yes | none (check box) |
+| 20 |  | Headings Print | checkbox | small | P, Y, P H | `commands::TogglePrintHeadings` | yes | none (check box) |
 | 21 |  | Sheet Options | launcher | small | P, S O | `PageSetupOn { page: Sheet }` | yes | `launcher` (ours, 16) |
 | 22 | Arrange | Bring Forward | split | large | P, A F | menu: Bring to Front (`drawings::BringToFront`); Bring Forward (main half) missing | yes | `arrow_up` 32/16 |
 | 23 |  | Send Backward | split | large | P, A E | menu: Send to Back (`drawings::SendToBack`); Send Backward (main half) missing | yes | `arrow_down` 32/16 |
@@ -1525,7 +1525,7 @@ KeyTip M.
 | 23 |  | Error Checking... | split | small | M, K | `error_checking::ErrorChecking`; menu: Error Checking, Trace Error (`tracing::TraceError`), Circular References missing as an item | yes | `error_circle` |
 | 24 |  | Evaluate Formula | button | small | M, V | `evaluate::EvaluateFormula` | yes | `math_formula` |
 | 25 |  | Watch Window | toggle | large | M, W | missing | disabled | compose: window + eye |
-| 26 | Calculation | Calculation Options | dropdown | large | M, X | menu: Automatic, Automatic Except for Data Tables, Manual missing as items; Calculation Options (`calc::CalculationOptions`) opens zcel's dialog | yes | `calculator` 24→32/16 |
+| 26 | Calculation | Calculation Options | dropdown | large | M, X | menu `commands::calculation_menu()`: Automatic, Automatic Except for Data Tables, Manual (`commands::SetCalculation`), the one that holds ticked; Calculation Options (`calc::CalculationOptions`) opens zcel's dialog | yes | `calculator` 24→32/16 |
 | 27 |  | Calculate Now | button | small | M, B | `calc::CalculateNow` | yes | `calculator_arrow_clockwise` 20→16 |
 | 28 |  | Calculate Sheet | button | small | M, J | `calc::CalculateSheet` | yes | compose: calculator + document |
 
@@ -1585,10 +1585,10 @@ KeyTip R.
 | 7 | Changes | Show Changes | toggle | large | R, G | out of scope (cloud co-authoring) | left out | n/a |
 | 8 | Comments | New Comment | button | large | R, C | `notes::NewComment` | yes | `comment_add` 32/16 |
 | 9 |  | Delete | button | large | R, D | `notes::DeleteComment` | yes | `comment_dismiss` 24→32/20→16 |
-| 10 |  | Previous Comment | button | large | R, V | missing | disabled | `comment_arrow_left` 28→32/16 |
-| 11 |  | Next Comment | button | large | R, N | missing | disabled | `comment_arrow_right` 28→32/16 |
-| 12 |  | Show Comments | toggle | large | R, H 1 | missing | disabled | `comment_multiple` 32/16, filled |
-| 13 | Notes | Notes | dropdown | large | R, T | menu: New Note (`notes::EditNote`), Edit Note (`EditNote`), Delete Note (`notes::DeleteNote`), Show/Hide Note (`ToggleNote`), Show All Notes (`ShowAllNotes`), Convert to Comments (`ConvertToComments`); Previous, Next missing | yes | `note` 28→32/16 |
+| 10 |  | Previous Comment | button | large | R, V | `commands::PreviousComment` | yes | `comment_arrow_left` 28→32/16 |
+| 11 |  | Next Comment | button | large | R, N | `commands::NextComment` | yes | `comment_arrow_right` 28→32/16 |
+| 12 |  | Show Comments | toggle | large | R, H 1 | `task_pane::ShowComments` | yes | `comment_multiple` 32/16, filled |
+| 13 | Notes | Notes | dropdown | large | R, T | menu: New Note (`notes::EditNote`), Edit Note (`EditNote`), Delete Note (`notes::DeleteNote`), Previous Note, Next Note (`commands::PreviousNote`, `NextNote`), Show/Hide Note (`notes::ToggleNote`), Show All Notes (`notes::ShowAllNotes`, checked while all are shown), Convert to Comments (`notes::ConvertToComments`) | yes | `note` 28→32/16 |
 | 14 | Protect | Protect Sheet... | button | large | R, P S | `protection::ProtectSheet`, or `UnprotectSheet` (labelled Unprotect Sheet) on a protected sheet | yes | compose: document + lock_closed |
 | 15 |  | Protect Workbook... | toggle | large | R, P W | `protection::ProtectWorkbook`, or `UnprotectWorkbook`; toggled while the workbook is protected | yes | compose: book + lock_closed |
 | 16 |  | Allow Edit Ranges | button | large | R, U 1 | `edit_ranges::AllowEditRanges` | yes | compose: table + lock_open |

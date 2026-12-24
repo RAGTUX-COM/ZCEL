@@ -114,6 +114,10 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        // Each sheet of a group is filled from its own cells, as in Excel.
+        if self.over_group(|s| s.fill_selection(vertical, back)) {
+            return;
+        }
         if self.spreads() {
             return self.fill_areas(vertical, back);
         }

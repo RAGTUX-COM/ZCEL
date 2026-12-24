@@ -728,6 +728,18 @@ impl GridState {
         text: Option<&str>,
         special: &PasteSpecial,
     ) -> Result<(), MergeError> {
+        // A copy is pasted on every sheet of a group, as in Excel; cut
+        // cells can only move to one place.
+        if self.editor.is_none() && !clip.as_ref().is_some_and(|c| c.cut) {
+            let mut result = Ok(());
+            let each = |s: &mut Self| {
+                result = s.try_paste_from(clip.clone(), text, special);
+                result.is_ok()
+            };
+            if self.over_group_while(each) {
+                return result;
+            }
+        }
         if self.editor.is_none() && self.spreads() {
             return self.paste_onto_areas(clip, text, special);
         }

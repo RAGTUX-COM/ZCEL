@@ -167,7 +167,7 @@ pub const HOME: Tab = Tab {
                     "Borders",
                     "B",
                     fluent("border_bottom"),
-                    Run::Missing,
+                    act!(ra::BorderBottom),
                     |_| ra::borders_menu(),
                 )
                 .says("Draw borders around the selected cells."),
@@ -280,9 +280,9 @@ pub const HOME: Tab = Tab {
                     "Orientation",
                     "FQ",
                     fluent("text_direction_rotate_315_right"),
-                    no_menu,
+                    |f| ra::orientation_menu(f.rotation),
                 )
-                .missing(),
+                .says("Turn the text to an angle, on its side or letter under letter."),
                 toggle(
                     "home.alignment.align_left",
                     "Align Left",
@@ -654,16 +654,19 @@ pub const HOME: Tab = Tab {
                     "Fill",
                     "FI",
                     fluent("arrow_down"),
-                    |_| {
+                    |f| {
                         vec![
                             MenuItem::action("Down", wb::FillDown),
                             MenuItem::action("Right", wb::FillRight),
                             MenuItem::action("Up", ra::FillUp),
                             MenuItem::action("Left", ra::FillLeft),
-                            ra::missing_item("Across Worksheets\u{2026}"),
+                            // For sheets grouped, as in Excel.
+                            MenuItem::action("Across Worksheets\u{2026}", ra::FillAcrossWorksheets)
+                                .disabled(!f.grouped),
                             MenuItem::action("Series\u{2026}", ra::FillSeries),
-                            MenuItem::action("Justify", ra::FillJustify),
-                            MenuItem::action("Flash Fill", ra::FlashFill),
+                            // Greyed in a group, as in Excel.
+                            MenuItem::action("Justify", ra::FillJustify).disabled(f.grouped),
+                            MenuItem::action("Flash Fill", ra::FlashFill).disabled(f.grouped),
                         ]
                     },
                 )
@@ -810,10 +813,10 @@ fn format_menu(f: &Facts) -> Vec<MenuItem> {
 fn format_items(f: &Facts) -> Vec<MenuItem> {
     vec![
         MenuItem::action("Row Height\u{2026}", ra::RowHeightDialog),
-        ra::missing_item("AutoFit Row Height"),
+        MenuItem::action("AutoFit Row Height", ra::AutoFitRowHeight),
         MenuItem::action("Column Width\u{2026}", ra::ColumnWidthDialog),
-        ra::missing_item("AutoFit Column Width"),
-        ra::missing_item("Default Width\u{2026}"),
+        MenuItem::action("AutoFit Column Width", ra::AutoFitColumnWidth),
+        MenuItem::action("Default Width\u{2026}", ra::DefaultWidthDialog),
         MenuItem::separator(),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
@@ -830,7 +833,7 @@ fn format_items(f: &Facts) -> Vec<MenuItem> {
         }),
         MenuItem::separator(),
         MenuItem::action("Rename Sheet", wb::RenameSheet),
-        ra::missing_item("Move or Copy Sheet\u{2026}"),
+        MenuItem::action("Move or Copy Sheet\u{2026}", ra::MoveOrCopySheet),
         MenuItem::action("Duplicate Sheet", ra::DuplicateSheet),
         ra::tab_color_item(),
         MenuItem::separator(),
