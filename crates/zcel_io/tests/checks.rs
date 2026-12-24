@@ -147,7 +147,7 @@ fn clear(full: &Path, cleared: &Path) {
     };
     for range in ["A1:B1", "D100:F120"] {
         let (a, b) = range.split_once(':').unwrap();
-        book.set_style(sheet, CellRange::new(at(a), at(b)), red.clone());
+        book.set_style(sheet, CellRange::new(at(a), at(b)), red);
     }
     zcel_io::save_as(&book, sheet, full, None).unwrap();
     // From the file, as someone would who opens it.
