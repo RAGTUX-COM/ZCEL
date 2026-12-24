@@ -67,7 +67,7 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
-    /// An .xlsm file was asked for, but there is no VBA project to put in
+    /// An .xlsm or .xltm file was asked for, but there is no VBA project to put in
     /// it; Excel does not open a macro-enabled file without one.
     NoMacros,
     /// A format zcel reads but does not write (.xls, .xlsb, .ods).
@@ -97,7 +97,8 @@ impl fmt::Display for Error {
             ),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported file type \"{ext}\""),
             Self::NoMacros => f.write_str(
-                "there are no macros to keep in an .xlsm file; save it as .xlsx instead",
+                "there are no macros to keep in a macro-enabled file; save it as .xlsx or .xltx \
+                 instead",
             ),
             Self::ReadOnlyFormat(ext) => {
                 write!(
@@ -150,6 +151,11 @@ pub enum Format {
     /// carries over from the file it was loaded from, like every other
     /// part the book does not hold.
     Xlsm,
+    /// An Excel template: an xlsx package whose workbook part says so.
+    Xltx,
+    /// A template with a VBA project, under the same rule as
+    /// [`Format::Xlsm`].
+    Xltm,
     /// Excel 97-2003, read only.
     Xls,
     /// Excel binary, read only.
@@ -166,6 +172,8 @@ impl Format {
             "csv" | "tsv" | "txt" => Ok(Self::Csv),
             "xlsx" => Ok(Self::Xlsx),
             "xlsm" => Ok(Self::Xlsm),
+            "xltx" => Ok(Self::Xltx),
+            "xltm" => Ok(Self::Xltm),
             "xls" => Ok(Self::Xls),
             "xlsb" => Ok(Self::Xlsb),
             "ods" => Ok(Self::Ods),
@@ -176,6 +184,17 @@ impl Format {
     /// Whether zcel reads the format but cannot write it.
     pub fn is_read_only(self) -> bool {
         matches!(self, Self::Xls | Self::Xlsb | Self::Ods)
+    }
+
+    /// Whether a file of the format keeps macros: .xlsm and .xltm.
+    pub fn keeps_macros(self) -> bool {
+        matches!(self, Self::Xlsm | Self::Xltm)
+    }
+
+    /// Whether a file of the format is a template, which a new workbook
+    /// is made from rather than opened.
+    pub fn is_template(self) -> bool {
+        matches!(self, Self::Xltx | Self::Xltm)
     }
 }
 
@@ -218,7 +237,7 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
             let bytes = std::fs::read(path)?;
             load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes))
         }
-        Format::Xlsx | Format::Xlsm => read_package(path),
+        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm => read_package(path),
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = read_other(path)?;
             loaded.report.read_only(&extension_of(path));
@@ -315,6 +334,34 @@ pub fn save_with(
     source: Option<&Path>,
     options: SaveOptions,
 ) -> Result<(), Error> {
+    save_over(book, sheet, path, options, || {
+        std::fs::read(source.unwrap_or(path)).ok()
+    })
+}
+
+/// Like [`save_with`], for a book read from a package that is not a file
+/// beside it any more: `source` is that package's bytes. A new workbook
+/// made from a template keeps what the template holds this way, whatever
+/// becomes of the template's file before the first save.
+pub fn save_from(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    source: &[u8],
+    options: SaveOptions,
+) -> Result<(), Error> {
+    save_over(book, sheet, path, options, || Some(source.to_vec()))
+}
+
+/// Writes the file, into the package `source` gives when the book was
+/// loaded from one.
+fn save_over(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    options: SaveOptions,
+    source: impl FnOnce() -> Option<Vec<u8>>,
+) -> Result<(), Error> {
     let format = Format::from_path(path)?;
     if format.is_read_only() {
         return Err(Error::ReadOnlyFormat(extension_of(path)));
@@ -332,7 +379,7 @@ pub fn save_with(
         Format::Xls | Format::Xlsb | Format::Ods => {
             unreachable!("read-only formats are refused above")
         }
-        Format::Xlsx | Format::Xlsm => {
+        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm => {
             let file_ids: Vec<Option<u32>> = book
                 .sheet_ids()
                 .iter()
@@ -342,7 +389,7 @@ pub fn save_with(
             let original = file_ids
                 .iter()
                 .any(Option::is_some)
-                .then(|| std::fs::read(source.unwrap_or(path)).ok())
+                .then(source)
                 .flatten()
                 .filter(|bytes| package::is_package(bytes));
             let merged = original.is_some();
@@ -359,12 +406,13 @@ pub fn save_with(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(original)?;
-                    if format == Format::Xlsm && !package::has_macros(original) {
+                    if format.keeps_macros() && !package::has_macros(original) {
                         return Err(Error::NoMacros);
                     }
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if format == Format::Xlsm => return Err(Error::NoMacros),
+                None if format.keeps_macros() => return Err(Error::NoMacros),
+                None if format.is_template() => package::of_format(&generated, format)?,
                 None => generated,
             };
             // Named styles and gradient fills, which the writer cannot say.
@@ -372,7 +420,8 @@ pub fn save_with(
             let package = package::chart_sheets::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
             let package = package::pivots::apply(package, book)?;
-            theme::with_theme(package, book.theme())?
+            let package = theme::with_theme(package, book.theme())?;
+            package::properties::apply(package, book, &package::properties::now())?
         }
     };
     replace_file(path, &bytes)
@@ -851,6 +900,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     }
     // Before any value or formula, so dates are read in the file's system.
     book.set_date_system(names::read_date_system(&archive));
+    book.set_properties(package::properties::read(&archive));
     // The file's sheet names, which may differ from the book's where one
     // was renamed, paired with the book's ids.
     let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();

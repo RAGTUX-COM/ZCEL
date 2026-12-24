@@ -25,7 +25,7 @@ impl NoteStep {
 
 /// Who new notes are signed by: the user's account name, as Excel uses
 /// the Office user name.
-fn author() -> Option<String> {
+pub(crate) fn account_name() -> Option<String> {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .ok()
@@ -35,7 +35,30 @@ fn author() -> Option<String> {
 /// Who new comments in a thread are by. A thread needs a name; Excel signs
 /// in as "Author" when it has none.
 pub(crate) fn comment_author() -> String {
-    author().unwrap_or_else(|| "Author".to_owned())
+    account_name().unwrap_or_else(|| "Author".to_owned())
+}
+
+/// The size of a new note's box in pixels at 100%: 104 by 61.5 points.
+const NOTE_W: i64 = 138;
+const NOTE_H: i64 = 82;
+
+fn marker(c: BoxCorner) -> Marker {
+    Marker::new(
+        c.col,
+        i64::from(c.dx) * EMU_PER_PIXEL,
+        c.row,
+        i64::from(c.dy) * EMU_PER_PIXEL,
+    )
+}
+
+/// The place of a note's box as a drawing's is written.
+fn box_anchor(b: NoteBox) -> Anchor {
+    Anchor::TwoCell {
+        from: marker(b.from),
+        to: marker(b.to),
+        follows: Follows::Stay,
+        size: None,
+    }
 }
 
 const THREADED: &str = "This cell has a threaded comment; use the comment commands";
@@ -116,7 +139,9 @@ impl GridState {
         if existing.is_some_and(|n| n.threaded) {
             return Err(THREADED.to_owned());
         }
-        let author = existing.and_then(|n| n.author.clone()).or_else(author);
+        let author = existing
+            .and_then(|n| n.author.clone())
+            .or_else(account_name);
         // The box stays where it was, as in Excel.
         let shape = existing.and_then(|n| n.shape);
         let note = (!text.trim().is_empty()).then(|| Note {

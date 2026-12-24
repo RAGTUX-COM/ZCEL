@@ -1,5 +1,5 @@
-//! The Review tab. Left out: Proofing, Performance and Accessibility
-//! (zcel has none of their commands), Language, Changes and Ink (online
+//! The Review tab. Left out: Spelling and Thesaurus, Performance and
+//! Accessibility (zcel has none of their commands), Language, Changes and Ink (online
 //! services, co-authoring, ink), Unshare Workbook.
 
 use super::*;
@@ -11,6 +11,25 @@ pub const REVIEW: Tab = Tab {
     context: None,
     steps: steps::REVIEW,
     groups: &[
+        Group {
+            id: "review.proofing",
+            label: "Proofing",
+            keytip: "ZP",
+            icon: fluent("data_bar_vertical"),
+            controls: &[button(
+                "review.proofing.workbook_statistics",
+                "Workbook Statistics",
+                "B",
+                fluent("data_bar_vertical"),
+                act!(ra::WorkbookStatistics),
+            )
+            .says("Count what the sheet and the workbook hold.")],
+            launcher: None,
+            templates: &[
+                Template(&[Large("workbook_statistics")]),
+                Template(&[Stack(3, &[Lab("workbook_statistics")])]),
+            ],
+        },
         Group {
             id: "review.comments",
             label: "Comments",

@@ -27,6 +27,7 @@ pub(super) type Siblings = Rc<RefCell<Vec<WeakEntity<Workbook>>>>;
 pub(super) struct Saved {
     revision: u64,
     path: Option<std::path::PathBuf>,
+    template: Option<super::templates::Template>,
     modified: Option<std::time::SystemTime>,
 }
 
@@ -118,6 +119,7 @@ impl Workbook {
         let mut bounds = window.window_bounds().get_bounds();
         bounds.origin += point(px(NEW_WINDOW_STEP), px(NEW_WINDOW_STEP));
         let path = self.path.clone();
+        let template = self.template.clone();
         let saved_revision = self.saved_revision;
         let file_modified = self.file_modified;
         let recovery_id = self.recovery_id;
@@ -128,6 +130,7 @@ impl Workbook {
             super::document::open_window_with(cx, Some(bounds), move |cx| {
                 let mut wb = Workbook::new(zcel_core::Book::new(), path, None, cx);
                 wb.state = state;
+                wb.template = template;
                 // Start-up checks are the first window's.
                 wb.print_ui.started = true;
                 wb.saved_revision = saved_revision;
@@ -155,6 +158,7 @@ impl Workbook {
         let saved = Saved {
             revision: self.saved_revision,
             path: self.path.clone(),
+            template: self.template.clone(),
             modified: self.file_modified,
         };
         let doc_changed = stamp != self.synced;
@@ -175,6 +179,7 @@ impl Workbook {
                 }
                 wb.saved_revision = saved.revision;
                 wb.path = saved.path.clone();
+                wb.template = saved.template.clone();
                 wb.file_modified = saved.modified;
                 wb.synced_saved = Some(saved);
                 cx.notify();

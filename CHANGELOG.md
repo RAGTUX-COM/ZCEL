@@ -70,6 +70,20 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Templates. Save As has Excel Template (`.xltx`) and, for a workbook
+  with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
+  folder Excel keeps them in. New lists the templates there and takes
+  one from any other folder; the workbook it starts has the template's
+  content and a name of its own, and asks where to be saved. A template
+  opened from the file manager starts a new workbook too.
+- Document properties in File > Info: title, tags, categories and
+  author, and with Show All Properties comments, status, subject,
+  hyperlink base, company and manager, saved as Excel saves them. A save
+  records its date and who made it, and brings the file's list of sheets
+  and names up to date.
+- Review > Workbook Statistics counts the cells, tables, formulas,
+  charts and other things on the sheet and in the workbook, as Excel
+  counts them.
 - Themes. Page Layout has Themes, Colors and Fonts, each a list of
   Excel's built-in ones by name: the 11 themes installed with Excel, its
   24 colour sets and its 26 font pairs. Choosing one recolours

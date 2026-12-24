@@ -94,6 +94,8 @@ Root: HKA; Subkey: "Software\Classes\Applications\zcel.exe\shell\open\command"; 
   'Root: HKA; Subkey: "Software\Classes\Applications\zcel.exe\SupportedTypes"; ValueType: string; ValueName: "' + Ext + '"; ValueData: ""' + NewLine
 #emit Assoc(".xlsx")
 #emit Assoc(".xlsm")
+#emit Assoc(".xltx")
+#emit Assoc(".xltm")
 #emit Assoc(".xls")
 #emit Assoc(".xlsb")
 #emit Assoc(".ods")

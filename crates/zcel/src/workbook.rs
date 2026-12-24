@@ -381,6 +381,7 @@ mod sparkline_dialog;
 mod sparkline_edit;
 mod special_dialog;
 mod split;
+mod statistics;
 mod status;
 mod styling;
 mod subtotal;
@@ -390,6 +391,7 @@ mod system_menu;
 mod tables;
 mod tabs;
 mod task_pane;
+mod templates;
 mod text_import;
 mod text_input;
 mod text_to_columns;
@@ -704,6 +706,11 @@ pub struct Workbook {
     painter_pressed: Option<std::time::Instant>,
     /// The file this workbook was opened from or last saved to.
     path: Option<PathBuf>,
+    /// The template it was made from, until it has a file (see
+    /// `templates.rs`).
+    template: Option<templates::Template>,
+    /// The file being read is a template to make a workbook from.
+    from_template: bool,
     /// `state.revision()` when last saved or loaded.
     saved_revision: u64,
     /// The file being read into this window, while it loads.
@@ -807,6 +814,7 @@ pub struct Workbook {
     text_files: text_import::TextFiles,
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
+    statistics_ui: statistics::StatisticsUi,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
     /// The cell active before the last press on the cells, which a
@@ -891,6 +899,8 @@ impl Workbook {
             scroll_remainder: (0., 0.),
             painter_pressed: None,
             path,
+            template: None,
+            from_template: false,
             saved_revision: 0,
             loading: None,
             saving: false,
@@ -960,6 +970,7 @@ impl Workbook {
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
+            statistics_ui: statistics::StatisticsUi::new(cx),
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
@@ -1011,6 +1022,7 @@ impl Workbook {
             || self.protection.dialog.is_some()
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
+            || self.statistics_ui.dialog.is_some()
             || self.data_ui.dialog.is_some()
             || self.go_to_ui.dialog.is_some()
             || self.forms.dialog.is_some()
@@ -3565,6 +3577,11 @@ impl Workbook {
     fn file_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
             .on_action(
+                cx.listener(|this, _: &templates::NewFromTemplate, window, cx| {
+                    this.browse_for_template(window, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, action: &recent::OpenRecent, window, cx| {
                     this.open_path(action.path.clone(), window, cx);
                 }),
@@ -3684,6 +3701,7 @@ impl Workbook {
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
+        let root = self.statistics_actions(root, cx);
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
@@ -3811,6 +3829,9 @@ impl Workbook {
         });
         entering(over, "motion: size_dialog", DIALOG, || {
             dialog::scope(|| self.render_size_dialog(window, cx))
+        });
+        entering(over, "motion: statistics", DIALOG, || {
+            dialog::scope(|| self.render_statistics(window, cx))
         });
         entering(over, "motion: data_dialog", DIALOG, || {
             dialog::scope(|| self.render_data_dialog(window, cx))

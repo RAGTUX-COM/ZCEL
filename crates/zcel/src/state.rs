@@ -85,6 +85,7 @@ pub mod metrics;
 mod notes;
 pub mod pivot_fields;
 mod pivots;
+mod properties;
 mod protection;
 mod rich;
 mod shift;
@@ -95,6 +96,7 @@ use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
+pub(crate) use notes::account_name;
 pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{FilterChoice, PivotDesign, ValueSettings, value_field_name};
@@ -210,6 +212,8 @@ struct Change {
     parts: Vec<Change>,
     /// The custom views, or what showing one changed, to put back.
     custom_views: Option<custom_views::ViewsStep>,
+    /// The document properties, to put back.
+    properties: Option<Box<zcel_core::DocProperties>>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -241,6 +245,7 @@ impl Change {
             sheet: None,
             parts: Vec::new(),
             custom_views: None,
+            properties: None,
             view,
         }
     }
@@ -3244,6 +3249,7 @@ impl GridState {
             .custom_views
             .map(|step| self.revert_views(step))
             .unzip();
+        let properties = change.properties.map(|was| self.revert_properties(was));
         self.revision += 1;
         // Show the change where it happened (or stay, if that sheet went).
         let went = went == Some(true);
@@ -3287,6 +3293,7 @@ impl GridState {
             sheet: sheet_step,
             parts: Vec::new(),
             custom_views,
+            properties,
             view,
         }
     }

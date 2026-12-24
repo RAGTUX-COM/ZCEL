@@ -797,10 +797,7 @@ impl Workbook {
             .map(Path::to_path_buf)
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_default();
-        let stem = self.path.as_deref().and_then(Path::file_stem).map_or_else(
-            || "Untitled".to_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        );
+        let stem = self.stem();
         let suggested = format!("{stem}.pdf");
         let chosen = cx.prompt_for_new_path(&directory, Some(&suggested));
         cx.spawn_in(window, async move |this, cx| {
@@ -877,10 +874,7 @@ impl Workbook {
     /// Print in the preview: the pages go to a PDF in the temporary
     /// folder, which the system prints.
     pub(super) fn print_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let stem = self.path.as_deref().and_then(Path::file_stem).map_or_else(
-            || "Untitled".to_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        );
+        let stem = self.stem();
         let path = std::env::temp_dir().join(format!(
             "{stem} \u{2013} {} ({}).pdf",
             self.state.book.sheet_name(self.state.sheet()),

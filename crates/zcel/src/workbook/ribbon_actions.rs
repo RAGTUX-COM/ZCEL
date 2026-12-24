@@ -69,6 +69,7 @@ pub use super::sparkline_edit::{
 };
 pub use super::special_dialog::{GoToSpecial, SelectSpecial};
 pub use super::split::{RemoveSplit, SplitPanes};
+pub use super::statistics::WorkbookStatistics;
 pub use super::status::ZoomActual;
 pub use super::styling::{
     AlignBottom, AlignCenter, AlignLeft, AlignMiddle, AlignRight, AlignTop, ClearFormatting,

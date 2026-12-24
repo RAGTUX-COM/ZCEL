@@ -42,6 +42,7 @@ pub(crate) mod chart_sheets;
 pub(crate) mod drawings;
 mod pivot_formats;
 pub(crate) mod pivots;
+pub(crate) mod properties;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
 mod vml;
@@ -55,6 +56,9 @@ const WORKSHEET_TYPE: &str =
 const XLSX_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const XLSM_MAIN: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
+const XLTX_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml";
+const XLTM_MAIN: &str = "application/vnd.ms-excel.template.macroEnabled.main+xml";
 pub(crate) const WORKBOOK: &str = "xl/workbook.xml";
 const WORKBOOK_RELS: &str = "xl/_rels/workbook.xml.rels";
 const CONTENT_TYPES: &str = "[Content_Types].xml";
@@ -175,6 +179,29 @@ pub(crate) const STYLES_ORDER: &[&str] = &[
     "extLst",
 ];
 
+/// The content type of the workbook part in a file of `format`, which is
+/// what makes a package a workbook or a template, with macros or without.
+fn main_type(format: Format) -> &'static str {
+    match format {
+        Format::Xlsm => XLSM_MAIN,
+        Format::Xltx => XLTX_MAIN,
+        Format::Xltm => XLTM_MAIN,
+        _ => XLSX_MAIN,
+    }
+}
+
+/// `package` as a file of `format`.
+pub(crate) fn of_format(package: &[u8], format: Format) -> Result<Vec<u8>, Error> {
+    crate::patched(package, |name, xml| {
+        if name != CONTENT_TYPES {
+            return None;
+        }
+        let mut types = Types::parse(xml)?;
+        types.set_type(WORKBOOK, main_type(format));
+        Some(types.to_xml())
+    })
+}
+
 /// Whether `bytes` are an xlsx package: a zip with a workbook part.
 pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
@@ -213,7 +240,7 @@ pub(crate) fn sheet_file_ids(archive: &Archive) -> Vec<(String, u32)> {
 /// whose comments, threads and their drawing stay as the original has them,
 /// the book's notes there being unchanged. `target` decides whether the
 /// result is macro-enabled; a VBA project the original has is dropped for
-/// a plain `.xlsx`.
+/// a plain `.xlsx` or `.xltx`.
 pub(crate) fn merge(
     original: &[u8],
     generated: &[u8],
@@ -773,19 +800,12 @@ pub(crate) fn merge(
         rels.remove(|r| r.kind.ends_with("/calcChain"));
         types.remove_part(CALC_CHAIN);
     }
-    if target != Format::Xlsm && has(&orig_names, VBA_PROJECT) {
+    if !target.keeps_macros() && has(&orig_names, VBA_PROJECT) {
         removed.insert(VBA_PROJECT.to_owned());
         rels.remove(|r| r.kind.ends_with("/vbaProject"));
         types.remove_part(VBA_PROJECT);
     }
-    types.set_type(
-        WORKBOOK,
-        if target == Format::Xlsm {
-            XLSM_MAIN
-        } else {
-            XLSX_MAIN
-        },
-    );
+    types.set_type(WORKBOOK, main_type(target));
 
     // Parts the book models outright come from the generated package. The
     // theme stays the original's, as its colours are what the cells meant.
