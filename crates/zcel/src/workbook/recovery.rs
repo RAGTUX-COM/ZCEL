@@ -13,6 +13,7 @@ use gpui::{App, Context, Window};
 use zcel_core::{Book, SheetId};
 
 use super::document::Notice;
+use super::templates::{Source, write};
 use super::{Workbook, recent};
 
 /// How often unsaved changes are written to the recovery copy, and
@@ -94,7 +95,7 @@ pub(super) struct AtRisk {
     revision: u64,
     book: Book,
     sheet: SheetId,
-    source: Option<PathBuf>,
+    source: Option<Source>,
     copy: PathBuf,
 }
 
@@ -141,18 +142,23 @@ pub fn guard_against_crashes() {
     }));
 }
 
+/// What the sidecar of a recovery copy says: the file its changes belong
+/// to, nothing for a workbook that has none.
+fn meta_of(source: Option<&Source>) -> String {
+    source
+        .and_then(Source::file)
+        .map_or_else(String::new, |p| p.display().to_string())
+}
+
 /// Writes `windows`' unsaved changes to their recovery copies, at once.
 fn write_at_risk<'a>(windows: impl IntoIterator<Item = &'a AtRisk>) {
     for w in windows {
         if let Some(dir) = w.copy.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let meta = w
-            .source
-            .as_deref()
-            .map_or_else(String::new, |p| p.display().to_string());
-        let _ = std::fs::write(meta_path(&w.copy), meta);
-        let _ = zcel_io::save_as(&w.book, w.sheet, &w.copy, w.source.as_deref());
+        let _ = std::fs::write(meta_path(&w.copy), meta_of(w.source.as_ref()));
+        let options = zcel_io::SaveOptions::default();
+        let _ = write(&w.book, w.sheet, &w.copy, w.source.as_ref(), options);
     }
 }
 
@@ -200,17 +206,15 @@ impl Workbook {
         self.state.store_views();
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
-        let source = self.path.clone();
+        let source = self.save_source();
         let revision = self.state.revision();
         self.autosaved_revision = revision;
         cx.background_executor()
             .spawn(async move {
                 let _ = std::fs::create_dir_all(&dir);
-                let meta = source
-                    .as_deref()
-                    .map_or_else(String::new, |p| p.display().to_string());
-                let _ = std::fs::write(meta_path(&copy), meta);
-                let _ = zcel_io::save_as(&book, sheet, &copy, source.as_deref());
+                let _ = std::fs::write(meta_path(&copy), meta_of(source.as_ref()));
+                let options = zcel_io::SaveOptions::default();
+                let _ = write(&book, sheet, &copy, source.as_ref(), options);
             })
             .detach();
     }
@@ -256,7 +260,7 @@ impl Workbook {
                 revision,
                 book: self.state.book.clone(),
                 sheet: self.state.sheet(),
-                source: self.path.clone(),
+                source: self.save_source(),
                 copy,
             },
         );
@@ -301,7 +305,7 @@ mod tests {
             revision: 1,
             book,
             sheet,
-            source: Some(source.clone()),
+            source: Some(Source::File(source.clone())),
             copy: copy.clone(),
         };
         write_at_risk([&at_risk]);

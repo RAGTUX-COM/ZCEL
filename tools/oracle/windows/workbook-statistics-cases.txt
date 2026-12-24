@@ -1,0 +1,167 @@
+arrays.xlsx	Arrays	End of sheet=J26 | Cells with data=63 | Tables=0 | Formulas=39	Sheets=1 | Cells with data=63 | Tables=0 | Formulas=39
+charts.xlsx	Charts	End of sheet=C6 | Cells with data=16 | Tables=0 | Formulas=0 | Charts=2	Sheets=1 | Cells with data=16 | Tables=0 | Formulas=0 | Charts=2
+conditional.xlsx	CF	End of sheet=H11 | Cells with data=78 | Tables=0 | Formulas=2	Sheets=1 | Cells with data=78 | Tables=0 | Formulas=2
+dates-1904.xlsx	Dates1904	End of sheet=B10 | Cells with data=19 | Tables=0 | Formulas=6	Sheets=1 | Cells with data=19 | Tables=0 | Formulas=6
+external.xlsx	L	End of sheet=E7 | Cells with data=17 | Tables=0 | Formulas=6	Sheets=1 | Cells with data=17 | Tables=0 | Formulas=6
+filters.xlsx	Filters	End of sheet=C7 | Cells with data=21 | Tables=0 | Formulas=0	Sheets=1 | Cells with data=21 | Tables=0 | Formulas=0
+formulas.xlsx	Data	End of sheet=D6 | Cells with data=21 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=122 | Tables=0 | Formulas=50
+formulas.xlsx	Calc	End of sheet=B51 | Cells with data=101 | Tables=0 | Formulas=50	Sheets=2 | Cells with data=122 | Tables=0 | Formulas=50
+functions1.xlsx	Fn	End of sheet=E109 | Cells with data=232 | Tables=0 | Formulas=108	Sheets=3 | Cells with data=232 | Tables=0 | Formulas=108
+functions1.xlsx	Second	Cells with data=0 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=232 | Tables=0 | Formulas=108
+functions1.xlsx	Third	Cells with data=0 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=232 | Tables=0 | Formulas=108
+functions2.xlsx	Shape	End of sheet=O491 | Cells with data=282 | Tables=0 | Formulas=220	Sheets=1 | Cells with data=282 | Tables=0 | Formulas=220
+functions3.xlsx	Agg	End of sheet=N98 | Cells with data=243 | Tables=0 | Formulas=99	Sheets=1 | Cells with data=243 | Tables=0 | Formulas=99
+functions4.xlsx	Db	End of sheet=L157 | Cells with data=348 | Tables=0 | Formulas=156	Sheets=1 | Cells with data=348 | Tables=0 | Formulas=156
+functions5.xlsx	Dist	End of sheet=E120 | Cells with data=260 | Tables=0 | Formulas=120	Sheets=1 | Cells with data=260 | Tables=0 | Formulas=120
+functions6.xlsx	Info	End of sheet=F60 | Cells with data=135 | Tables=0 | Formulas=60	Sheets=1 | Cells with data=135 | Tables=0 | Formulas=60
+hidden-sheets.xlsx	Visible	End of sheet=A2 | Cells with data=2 | Tables=0 | Formulas=1	Sheets=4 | Cells with data=5 | Tables=0 | Formulas=1
+hidden-sheets.xlsx	Also visible	Cells with data=1 | Tables=0 | Formulas=0	Sheets=4 | Cells with data=5 | Tables=0 | Formulas=1
+hyperlinks.xlsx	Links	End of sheet=A5 | Cells with data=5 | Tables=0 | Formulas=1	Sheets=1 | Cells with data=5 | Tables=0 | Formulas=1
+images.xlsx	Images	Cells with data=1 | Tables=0 | Formulas=0 | Images=2	Sheets=1 | Cells with data=1 | Tables=0 | Formulas=0
+lambda.xlsx	L	End of sheet=F59 | Cells with data=69 | Tables=0 | Formulas=58	Sheets=1 | Cells with data=69 | Tables=0 | Formulas=58
+macros.xlsm	Macros	End of sheet=A3 | Cells with data=3 | Tables=0 | Formulas=1	Sheets=1 | Cells with data=3 | Tables=0 | Formulas=1 | Macros=1
+merges.xlsx	Merges	End of sheet=D11 | Cells with data=6 | Tables=0 | Formulas=2	Sheets=1 | Cells with data=6 | Tables=0 | Formulas=2
+names.xlsx	Names	End of sheet=B14 | Cells with data=18 | Tables=0 | Formulas=4	Sheets=2 | Cells with data=21 | Tables=0 | Formulas=5
+names.xlsx	Other	End of sheet=A3 | Cells with data=3 | Tables=0 | Formulas=1	Sheets=2 | Cells with data=21 | Tables=0 | Formulas=5
+notes.xlsx	Notes	End of sheet=C4 | Cells with data=3 | Tables=0 | Formulas=0 | Notes=2	Sheets=1 | Cells with data=3 | Tables=0 | Formulas=0
+pivot.xlsx	Data	End of sheet=E13 | Cells with data=65 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=117 | Tables=0 | PivotTables=1 | Formulas=0
+pivot.xlsx	Pivot	End of sheet=D17 | Cells with data=52 | Tables=0 | PivotTables=1 | Formulas=0	Sheets=2 | Cells with data=117 | Tables=0 | PivotTables=1 | Formulas=0
+print.xlsx	Print	End of sheet=B23 | Cells with data=42 | Tables=0 | Formulas=0	Sheets=1 | Cells with data=42 | Tables=0 | Formulas=0
+references.xlsx	Refs	End of sheet=H30 | Cells with data=77 | Tables=0 | Formulas=40	Sheets=3 | Cells with data=80 | Tables=0 | Formulas=40
+references.xlsx	Two	End of sheet=A2 | Cells with data=2 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=80 | Tables=0 | Formulas=40
+references.xlsx	Three	Cells with data=1 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=80 | Tables=0 | Formulas=40
+rich-text.xlsx	Rich	End of sheet=A4 | Cells with data=4 | Tables=0 | Formulas=0	Sheets=1 | Cells with data=4 | Tables=0 | Formulas=0
+semantics.xlsx	Semantics	End of sheet=H77 | Cells with data=193 | Tables=0 | Formulas=76	Sheets=1 | Cells with data=193 | Tables=0 | Formulas=76
+structured.xlsx	Tables	End of sheet=J21 | Cells with data=52 | Tables=1 | Formulas=35	Sheets=1 | Cells with data=52 | Tables=1 | Formulas=35
+styles.xlsx	Styles	End of sheet=E33 | Cells with data=60 | Tables=0 | Formulas=0	Sheets=1 | Cells with data=60 | Tables=0 | Formulas=0
+tables.xlsx	Tables	End of sheet=D9 | Cells with data=23 | Tables=1 | Formulas=7	Sheets=1 | Cells with data=23 | Tables=1 | Formulas=7
+validation.xlsx	Validation	End of sheet=B10 | Cells with data=18 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=22 | Tables=0 | Formulas=0
+validation.xlsx	Lists	End of sheet=A4 | Cells with data=4 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=22 | Tables=0 | Formulas=0
+values.xlsx	Values	End of sheet=C33 | Cells with data=63 | Tables=0 | Formulas=10	Sheets=1 | Cells with data=63 | Tables=0 | Formulas=10
+cell-formats.xlsx	Styles	End of sheet=B6 | Cells with data=7 | Tables=0 | Formulas=0	Sheets=4 | Cells with data=28 | Tables=0 | Formulas=0
+cell-formats.xlsx	Formats	End of sheet=A12 | Cells with data=12 | Tables=0 | Formulas=0	Sheets=4 | Cells with data=28 | Tables=0 | Formulas=0
+cell-formats.xlsx	Numbers	End of sheet=A5 | Cells with data=5 | Tables=0 | Formulas=0	Sheets=4 | Cells with data=28 | Tables=0 | Formulas=0
+cell-formats.xlsx	Checks	End of sheet=A4 | Cells with data=4 | Tables=0 | Formulas=0	Sheets=4 | Cells with data=28 | Tables=0 | Formulas=0
+chart-sheets.xlsx	Chart1	Cells with data=0 | Tables=0 | Formulas=0 | Charts=1	Sheets=3 | Cells with data=12 | Tables=0 | Formulas=0 | Charts=2
+chart-sheets.xlsx	Moved	Cells with data=0 | Tables=0 | Formulas=0 | Charts=1	Sheets=3 | Cells with data=12 | Tables=0 | Formulas=0 | Charts=2
+chart-sheets.xlsx	Sheet1	End of sheet=C4 | Cells with data=12 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=12 | Tables=0 | Formulas=0 | Charts=2
+charts-src.xlsx	Sales	End of sheet=C4 | Cells with data=12 | Tables=0 | Formulas=0 | Charts=2	Sheets=1 | Cells with data=12 | Tables=0 | Formulas=0 | Charts=2
+data-table-src.xlsx	Src	End of sheet=H15 | Cells with data=48 | Tables=0 | Formulas=27	Sheets=1 | Cells with data=48 | Tables=0 | Formulas=27
+groupby.xlsx	Data	End of sheet=F10 | Cells with data=55 | Tables=0 | Formulas=0	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	Formulas	End of sheet=B84 | Cells with data=168 | Tables=0 | Formulas=0	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F1	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F2	End of sheet=B5 | Cells with data=10 | Tables=0 | Formulas=10	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F3	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F4	End of sheet=B6 | Cells with data=12 | Tables=0 | Formulas=12	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F5	End of sheet=C6 | Cells with data=18 | Tables=0 | Formulas=18	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F6	End of sheet=C7 | Cells with data=21 | Tables=0 | Formulas=21	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F7	End of sheet=C8 | Cells with data=24 | Tables=0 | Formulas=24	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F8	End of sheet=C8 | Cells with data=24 | Tables=0 | Formulas=24	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F9	End of sheet=C5 | Cells with data=15 | Tables=0 | Formulas=15	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F10	Cells with data=1 | Tables=0 | Formulas=1	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F11	End of sheet=B6 | Cells with data=12 | Tables=0 | Formulas=12	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F12	End of sheet=B6 | Cells with data=12 | Tables=0 | Formulas=12	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F13	End of sheet=C4 | Cells with data=12 | Tables=0 | Formulas=12	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F14	End of sheet=C5 | Cells with data=15 | Tables=0 | Formulas=15	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F15	End of sheet=C5 | Cells with data=15 | Tables=0 | Formulas=15	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F16	End of sheet=C6 | Cells with data=18 | Tables=0 | Formulas=18	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F17	End of sheet=C8 | Cells with data=24 | Tables=0 | Formulas=24	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F18	End of sheet=B6 | Cells with data=12 | Tables=0 | Formulas=12	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F19	Cells with data=1 | Tables=0 | Formulas=1	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F20	Cells with data=1 | Tables=0 | Formulas=1	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F21	Cells with data=1 | Tables=0 | Formulas=1	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F22	End of sheet=E7 | Cells with data=35 | Tables=0 | Formulas=35	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F23	End of sheet=E9 | Cells with data=45 | Tables=0 | Formulas=45	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F24	End of sheet=E7 | Cells with data=35 | Tables=0 | Formulas=35	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F25	End of sheet=F7 | Cells with data=42 | Tables=0 | Formulas=42	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F26	End of sheet=F9 | Cells with data=54 | Tables=0 | Formulas=54	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F27	End of sheet=F9 | Cells with data=54 | Tables=0 | Formulas=54	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F28	End of sheet=F11 | Cells with data=66 | Tables=0 | Formulas=66	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F29	End of sheet=D6 | Cells with data=24 | Tables=0 | Formulas=24	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F30	End of sheet=E7 | Cells with data=35 | Tables=0 | Formulas=35	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F31	End of sheet=I7 | Cells with data=63 | Tables=0 | Formulas=63	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F32	End of sheet=I9 | Cells with data=81 | Tables=0 | Formulas=81	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F33	End of sheet=I8 | Cells with data=72 | Tables=0 | Formulas=72	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F34	End of sheet=F13 | Cells with data=78 | Tables=0 | Formulas=78	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F35	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F36	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F37	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F38	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F39	End of sheet=F9 | Cells with data=54 | Tables=0 | Formulas=54	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F40	End of sheet=F9 | Cells with data=54 | Tables=0 | Formulas=54	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F41	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F42	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F43	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F44	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F45	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F46	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F47	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F48	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F49	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F50	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F51	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F52	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F53	End of sheet=D5 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F54	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F55	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F56	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F57	End of sheet=B4 | Cells with data=8 | Tables=0 | Formulas=8	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F58	End of sheet=B3 | Cells with data=6 | Tables=0 | Formulas=6	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F59	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F60	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F61	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F62	End of sheet=E4 | Cells with data=20 | Tables=0 | Formulas=20	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F63	End of sheet=H8 | Cells with data=64 | Tables=0 | Formulas=64	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F64	End of sheet=H8 | Cells with data=64 | Tables=0 | Formulas=64	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F65	End of sheet=H10 | Cells with data=80 | Tables=0 | Formulas=80	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F66	End of sheet=H8 | Cells with data=64 | Tables=0 | Formulas=64	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F67	End of sheet=H10 | Cells with data=80 | Tables=0 | Formulas=80	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F68	End of sheet=K10 | Cells with data=110 | Tables=0 | Formulas=110	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F69	End of sheet=K10 | Cells with data=110 | Tables=0 | Formulas=110	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F70	End of sheet=O10 | Cells with data=150 | Tables=0 | Formulas=150	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F71	End of sheet=O11 | Cells with data=165 | Tables=0 | Formulas=165	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F72	End of sheet=I16 | Cells with data=144 | Tables=0 | Formulas=144	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F73	End of sheet=L12 | Cells with data=144 | Tables=0 | Formulas=144	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F74	End of sheet=I8 | Cells with data=72 | Tables=0 | Formulas=72	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F75	End of sheet=H10 | Cells with data=80 | Tables=0 | Formulas=80	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F76	End of sheet=L10 | Cells with data=120 | Tables=0 | Formulas=120	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F77	End of sheet=E9 | Cells with data=45 | Tables=0 | Formulas=45	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F78	End of sheet=F9 | Cells with data=54 | Tables=0 | Formulas=54	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F79	End of sheet=E9 | Cells with data=45 | Tables=0 | Formulas=45	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F80	End of sheet=C6 | Cells with data=18 | Tables=0 | Formulas=18	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F81	End of sheet=C4 | Cells with data=12 | Tables=0 | Formulas=12	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F82	End of sheet=F7 | Cells with data=42 | Tables=0 | Formulas=42	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F83	End of sheet=C8 | Cells with data=24 | Tables=0 | Formulas=24	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+groupby.xlsx	F84	End of sheet=F9 | Cells with data=54 | Tables=0 | Formulas=54	Sheets=86 | Cells with data=3346 | Tables=0 | Formulas=3123
+header-picture.xlsx	Report	End of sheet=B2 | Cells with data=2 | Tables=0 | Formulas=0 | Notes=1	Sheets=1 | Cells with data=2 | Tables=0 | Formulas=0
+insert-cells-src.xlsx	Data	End of sheet=K15 | Cells with data=96 | Tables=2 | Formulas=3	Sheets=2 | Cells with data=126 | Tables=2 | Formulas=33
+insert-cells-src.xlsx	F	End of sheet=A30 | Cells with data=30 | Tables=0 | Formulas=30	Sheets=2 | Cells with data=126 | Tables=2 | Formulas=33
+links-src.xlsx	Links	End of sheet=N6 | Cells with data=16 | Tables=0 | Formulas=0	Sheets=1 | Cells with data=16 | Tables=0 | Formulas=0
+notes-src.xlsx	Notes	End of sheet=E8 | Cells with data=2 | Tables=0 | Formulas=0 | Comments=1 | Notes=3	Sheets=1 | Cells with data=2 | Tables=0 | Formulas=0
+outline-src.xlsx	Src	End of sheet=J20 | Cells with data=200 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=400 | Tables=0 | Formulas=0
+outline-src.xlsx	Above	End of sheet=J20 | Cells with data=200 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=400 | Tables=0 | Formulas=0
+pivot-shared-calc.xlsx	Data	End of sheet=E14 | Cells with data=70 | Tables=0 | Formulas=13	Sheets=2 | Cells with data=120 | Tables=0 | PivotTables=2 | Formulas=13
+pivot-shared-calc.xlsx	Pivot	End of sheet=I15 | Cells with data=50 | Tables=0 | PivotTables=2 | Formulas=0	Sheets=2 | Cells with data=120 | Tables=0 | PivotTables=2 | Formulas=13
+protection.xlsx	Ranges	Cells with data=0 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=5 | Tables=0 | Formulas=0
+protection.xlsx	Select	End of sheet=B6 | Cells with data=5 | Tables=0 | Formulas=0	Sheets=2 | Cells with data=5 | Tables=0 | Formulas=0
+rich-runs.xlsx	Runs	End of sheet=B13 | Cells with data=13 | Tables=0 | Formulas=0	Sheets=1 | Cells with data=13 | Tables=0 | Formulas=0
+sparkline-dates.xlsx	Data	End of sheet=E4 | Cells with data=19 | Tables=0 | Formulas=0	Sheets=1 | Cells with data=19 | Tables=0 | Formulas=0
+statistics-src.xlsx	Shapes	End of sheet=B2 | Cells with data=1 | Tables=0 | Formulas=0 | Objects=3	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	Controls	Cells with data=1 | Tables=0 | Formulas=0 | Form controls=2	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	Group	Cells with data=0 | Tables=0 | Formulas=0 | Objects=4	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	Charts	End of sheet=A4 | Cells with data=4 | Tables=0 | Formulas=0 | Charts=2	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	Formatted	End of sheet=D9 | Cells with data=1 | Tables=0 | Formulas=0	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	Height	Cells with data=1 | Tables=0 | Formulas=0	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	Spill	End of sheet=G4 | Cells with data=9 | Tables=0 | Formulas=8	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	What if	End of sheet=B5 | Cells with data=8 | Tables=0 | Formulas=4	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+statistics-src.xlsx	Column style	Cells with data=1 | Tables=0 | Formulas=0	Sheets=9 | Cells with data=26 | Tables=0 | Formulas=12 | Charts=2
+table-src.xlsx	Data	End of sheet=J18 | Cells with data=55 | Tables=1 | Formulas=36	Sheets=2 | Cells with data=65 | Tables=1 | Formulas=46
+table-src.xlsx	Report Sheet	End of sheet=A10 | Cells with data=10 | Tables=0 | Formulas=10	Sheets=2 | Cells with data=65 | Tables=1 | Formulas=46
+theme-src.xlsx	Sheet1	End of sheet=J12 | Cells with data=40 | Tables=1 | Formulas=0	Sheets=1 | Cells with data=40 | Tables=1 | Formulas=0
+threads-src.xlsx	Budget	End of sheet=D4 | Cells with data=4 | Tables=0 | Formulas=0 | Comments=2 | Notes=1	Sheets=2 | Cells with data=4 | Tables=0 | Formulas=0
+threads-src.xlsx	Other	Cells with data=0 | Tables=0 | Formulas=0 | Notes=1	Sheets=2 | Cells with data=4 | Tables=0 | Formulas=0
+views-src.xlsx	One	End of sheet=B12 | Cells with data=24 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=24 | Tables=0 | Formulas=0
+views-src.xlsx	Two it	Cells with data=0 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=24 | Tables=0 | Formulas=0
+views-src.xlsx	Three	Cells with data=0 | Tables=0 | Formulas=0	Sheets=3 | Cells with data=24 | Tables=0 | Formulas=0
+watches.xlsx	Data	End of sheet=A2 | Cells with data=2 | Tables=0 | Formulas=1	Sheets=2 | Cells with data=3 | Tables=0 | Formulas=2
+watches.xlsx	Other sheet	End of sheet=B2 | Cells with data=1 | Tables=0 | Formulas=1	Sheets=2 | Cells with data=3 | Tables=0 | Formulas=2

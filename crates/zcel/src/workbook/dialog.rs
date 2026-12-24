@@ -2115,6 +2115,12 @@ mod tests {
             ("New Name", vec![Act(Box::new(NameManager)), Press("alt-n")]),
             ("Row Height", vec![Act(Box::new(RowHeightDialog))]),
             (
+                "Workbook Statistics",
+                vec![Act(Box::new(
+                    crate::workbook::statistics::WorkbookStatistics,
+                ))],
+            ),
+            (
                 "Column Width",
                 vec![Act(Box::new(sizes::ColumnWidthDialog))],
             ),
