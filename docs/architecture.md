@@ -84,6 +84,12 @@ does not model and what was not understood, so the user is told once.
   (`formula_input` in `lib.rs`). Cells are written through
   `Book::apply_inputs` (constants through `Book::load_value`,
   `book/load.rs`), then the file's calculation settings are applied.
+- **Links to other workbooks** are read and written by
+  `package/links.rs`, which turns a link's targets into a path as text
+  (no file is looked for) and the numbers in formulas (`[1]Sheet1!A1`)
+  into those paths. The book keeps them with the cells it has read
+  (`book/external.rs`); only `zcel/src/workbook/workbook_links.rs` opens a
+  linked file, once the user has asked for it.
 - **xlsb** is turned into the xlsx package that says the same and read as
   one (`binary.rs`): `binary/xlsb.rs` rewrites each binary part as XML
   through the shared pieces of `binary/model.rs`, and

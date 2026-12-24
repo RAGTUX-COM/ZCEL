@@ -232,10 +232,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   what it holds; saving with that sheet's notes as the file had them
   works. (Header and footer pictures, in a VML of their own, are kept
   since 0.2.)
-- **External links.** References to other workbooks read the values cached
-  in the file; zcel does not open the other workbook to update them. A
-  reference to a workbook the file has no link part for cannot be made in
-  zcel.
+- **Links to other workbooks** are typed, updated from their sources,
+  led to another file and broken (Data > Workbook Links), with these
+  differences from Excel:
+  - A source on the web (an `http` or `https` address, such as
+    OneDrive's) is not read; the values the file has stay. Nor is one
+    with a password, unless it is open in zcel.
+  - A file set to update its links without asking ("Always refresh" in
+    Excel) does so in zcel only after a press of Update Links in the bar
+    over the sheet, whatever the file is. The setting is the file's
+    author's, and reading a path can tell another computer who asks.
+  - A formula with an open workbook's file name alone
+    (`=[Plan.xlsx]Sheet1!A1`) needs that workbook to be open and saved.
+    Excel links to an unsaved one too, and asks for a file it cannot
+    find. Cells of another workbook are typed, not pointed at: clicking
+    in the other window while typing a formula writes nothing.
+  - `SUMIF`, `COUNTIF` and the other functions that take only a range
+    give `#VALUE!` for another workbook's cells, as Excel does for a
+    closed source; Excel calculates them while the source is open.
+  - When an open source is saved under another name, the formulas that
+    read it keep its old name; Excel changes them.
+  - Break Links leaves what a chart or a defined name reads of the other
+    workbook. For names Excel does the same.
+  - Links to programs (DDE and OLE) are kept and not updated.
 - **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
