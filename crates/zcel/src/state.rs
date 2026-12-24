@@ -3283,6 +3283,12 @@ impl GridState {
             };
         }
         let sheet = change.view.sheet;
+        // A sheet that went comes back before what the step put on it.
+        let sheet_back = match change.sheet {
+            Some(SheetStep::Removed(_)) => change.sheet.take(),
+            _ => None,
+        };
+        let sheet_back = sheet_back.and_then(|step| self.revert_sheet(step));
         let lines = change.lines.and_then(|step| match step {
             LinesStep::Undo(undo) => {
                 let (sheet, edit) = self.book.undo_lines(*undo);
@@ -3341,6 +3347,7 @@ impl GridState {
         });
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
+        let sheet_step = sheet_step.or(sheet_back);
         let (custom_views, went) = change
             .custom_views
             .map(|step| self.revert_views(step))

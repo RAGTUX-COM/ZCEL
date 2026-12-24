@@ -1632,6 +1632,51 @@ mod tests {
     }
 
     #[test]
+    fn a_table_on_a_new_sheet_comes_back_whole_by_redo() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let whole = |s: &GridState| {
+            let p = &s.book.pivot_tables()[0];
+            let (from, to) = (p.range.start, p.range.end);
+            let cells: Vec<String> = (from.row..=to.row)
+                .flat_map(|row| (from.col..=to.col).map(move |col| CellRef::new(row, col)))
+                .map(|c| s.book.display(p.sheet, c).unwrap_or_default())
+                .collect();
+            (s.book.sheet_count(), p.range.to_string(), cells)
+        };
+        state.fit_pivots(|text, _| text.len() as f32 * 9.);
+        let (made, width) = (whole(&state), state.col_width(0));
+        state.undo();
+        state.redo();
+        assert_eq!(whole(&state), made);
+        assert_eq!(state.col_width(0), width);
+
+        state.move_pivot(0, None).unwrap();
+        let moved = whole(&state);
+        assert_eq!(moved.2, made.2);
+        state.undo();
+        assert_eq!(whole(&state), made);
+        state.redo();
+        assert_eq!(whole(&state), moved);
+        assert_eq!(state.active_pivot(), Some(0));
+        state.undo();
+        state.redo();
+        assert_eq!(whole(&state), moved);
+
+        // Over cells of its own, there and back.
+        state.move_pivot(0, Some("A4")).unwrap();
+        let again = whole(&state);
+        assert_eq!(again.2, made.2);
+        state.undo();
+        assert_eq!(whole(&state), moved);
+        assert_eq!(shown(&state, "A7"), "");
+        state.redo();
+        assert_eq!(whole(&state), again);
+        assert_eq!(shown(&state, "A3"), "");
+    }
+
+    #[test]
     fn the_layout_changes_from_the_active_cell_and_undoes() {
         let mut state = state();
         state.select(at("B2"), false);

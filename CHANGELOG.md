@@ -365,6 +365,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Redoing a PivotTable made on or moved to a new worksheet brings its
+  cells back; the sheet came back empty.
 - A workbook with a PivotTable opens in Excel again after its data gains
   a number, a blank or text in a column of another kind, or loses a value
   of a column of numbers, and one made in zcel with whole numbers or
