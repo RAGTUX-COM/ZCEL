@@ -4618,9 +4618,9 @@ within a pixel at 100%, in light and dark.
   Field, Group Field, +/- Buttons, Field Headers) and say what they run;
   the content test now holds the table's "runs" column to the code as
   well as its names, kinds and KeyTips, and a second test derives the
-  counts written over the table (351 controls: 231 run a command, 95
-  are missing, of which 34 are shown disabled and 61 left out with
-  their groups, 25 out of scope). No command exists on `main` for any
+  counts written over the table (351 controls: 236 run a command, 90
+  are missing, of which 33 are shown disabled and 57 left out with
+  their groups, 25 out of scope, with what `main` had on the day). No command exists on `main` for any
   control still missing, so none was there to show or enable. KeyTips
   of everything since R7 are held unique within a tab by
   `keytips_within_a_tab_do_not_clash`. Left: a look, control by
