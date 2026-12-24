@@ -705,6 +705,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Rows hidden to the end of the sheet, which Excel says once for the
+  sheet and not row by row, stay hidden: only the hidden rows with cells
+  in them were, and saving showed the rest in Excel too. zcel writes them
+  as Excel does, so that such a file no longer has an element for each of
+  a million rows. Rows hidden to the end stay so when rows are deleted.
 - A chart, drawing, shape, note or theme in a file made to do harm, with
   elements nested hundreds of thousands deep, or parts that name each
   other in a chain without end, ended zcel. Past 128 levels, far more than

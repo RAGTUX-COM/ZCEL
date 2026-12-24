@@ -120,7 +120,7 @@ pub struct SheetLooks {
     cell_styles: CellStyles,
     row_styles: BTreeMap<u32, CellStyle>,
     row_heights: BTreeMap<u32, RowHeight>,
-    hidden_rows: BTreeSet<u32>,
+    hidden_rows: super::LineSet,
 }
 
 /// The parts of `range` outside `hole`.
@@ -313,8 +313,8 @@ impl Book {
         for (row, height) in &grid.row_heights {
             add(*row, if height.custom { Excess::HEIGHT } else { 0 });
         }
-        for row in &grid.hidden_rows {
-            add(*row, Excess::HIDDEN);
+        for row in grid.hidden_rows.iter() {
+            add(row, Excess::HIDDEN);
         }
         let plain = CellStyle::default();
         for (row, style) in &grid.row_styles {

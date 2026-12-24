@@ -40,6 +40,10 @@ pub struct SheetLayout {
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
     pub hidden_rows: Vec<u32>,
+    /// The rows the file does not have are hidden (`zeroHeight`), and then
+    /// those it has and does not hide.
+    pub zero_height: bool,
+    pub shown_rows: Vec<u32>,
     /// Zero-based columns marked hidden.
     pub hidden_cols: Vec<u32>,
     /// The groups of rows and of columns: each grouped line's level, the
@@ -168,6 +172,8 @@ impl SheetLayout {
         let index = row.row - 1;
         if row.hidden {
             self.hidden_rows.push(index);
+        } else if self.zero_height {
+            self.shown_rows.push(index);
         }
         if row.outline_level > 0 {
             self.row_levels.push((index, row.outline_level));
@@ -552,6 +558,7 @@ fn sheet_layout(
                         .and_then(|h| h.parse::<f32>().ok())
                         .filter(|h| *h > 0.);
                     layout.custom_default_height = col_flag(&attrs, "customHeight");
+                    layout.zero_height = col_flag(&attrs, "zeroHeight");
                     layout.default_col_width = zcel_core::DefaultColWidth {
                         base: attrs
                             .get("baseColWidth")

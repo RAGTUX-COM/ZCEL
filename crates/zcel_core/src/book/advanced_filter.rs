@@ -12,7 +12,7 @@
 //! the filter database then. The ranges of the criteria and of the copy
 //! are the sheet's names `Criteria` and `Extract`, as in Excel.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use super::data_table_calc::value_as_input;
 use super::{Book, Grid, SheetEdit};
@@ -42,7 +42,7 @@ pub struct AdvancedFilter {
 pub struct AdvancedFilterUndo {
     sheet: SheetId,
     filter: Option<AdvancedFilter>,
-    hidden_rows: BTreeSet<u32>,
+    hidden_rows: super::LineSet,
 }
 
 /// What the Advanced Filter dialog asks for.
@@ -401,8 +401,8 @@ impl Book {
         };
         if let Some(hidden) = &hidden {
             grid.hidden_rows
-                .retain(|row| *row <= list.start.row || *row > list.end.row);
-            grid.hidden_rows.extend(hidden);
+                .remove_all(list.start.row + 1..=list.end.row);
+            grid.hidden_rows.extend(hidden.iter().copied());
         }
         grid.advanced_filter = Some(AdvancedFilter {
             range: list,
@@ -440,9 +440,8 @@ impl Book {
             filter: grid.advanced_filter,
             hidden_rows: grid.hidden_rows.clone(),
         };
-        for row in filter.range.start.row..=filter.range.end.row {
-            grid.hidden_rows.remove(&row);
-        }
+        grid.hidden_rows
+            .remove_all(filter.range.start.row..=filter.range.end.row);
         grid.advanced_filter = Some(AdvancedFilter {
             active: false,
             ..filter

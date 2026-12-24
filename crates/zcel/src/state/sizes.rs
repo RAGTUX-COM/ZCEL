@@ -409,9 +409,8 @@ impl GridState {
         if changed.is_empty() {
             return;
         }
-        for (line, _) in &changed {
-            self.book.set_line_hidden(self.sheet, axis, *line, true);
-        }
+        let lines = changed.iter().map(|(line, _)| *line);
+        self.book.set_lines_hidden(self.sheet, axis, lines, true);
         self.size_changed(vec![SizeStep::Hidden(axis, changed)], view);
     }
 
@@ -424,9 +423,8 @@ impl GridState {
             .filter(|l| lines.contains(l))
             .map(|l| (l, true))
             .collect();
-        for (line, _) in &changed {
-            self.book.set_line_hidden(self.sheet, axis, *line, false);
-        }
+        let lines = changed.iter().map(|(line, _)| *line);
+        self.book.set_lines_hidden(self.sheet, axis, lines, false);
         (!changed.is_empty()).then_some(SizeStep::Hidden(axis, changed))
     }
 

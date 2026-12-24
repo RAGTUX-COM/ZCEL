@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::RangeInclusive;
 
-use super::{Book, Grid};
+use super::{Book, Grid, LineSet};
 use crate::{Axis, CellRange, LineEdit, SheetId};
 
 /// The deepest level a row or column can have: seven groups, which with
@@ -108,8 +108,8 @@ impl std::error::Error for OutlineError {}
 pub struct OutlineUndo {
     sheet: SheetId,
     outline: Outline,
-    hidden_rows: BTreeSet<u32>,
-    hidden_cols: BTreeSet<u32>,
+    hidden_rows: LineSet,
+    hidden_cols: LineSet,
 }
 
 impl OutlineUndo {
@@ -155,7 +155,7 @@ pub struct OutlineMark {
 /// the commands change together.
 struct Lines<'a> {
     outline: &'a mut AxisOutline,
-    hidden: &'a mut BTreeSet<u32>,
+    hidden: &'a mut LineSet,
     size: u32,
 }
 
@@ -270,7 +270,7 @@ struct Target {
 
 impl Lines<'_> {
     fn all_hidden(&self, (first, last): (u32, u32)) -> bool {
-        self.hidden.range(first..=last).count() as u64 == u64::from(last - first) + 1
+        self.hidden.contains_all(first..=last)
     }
 
     /// Takes the collapsed mark off every group the lines given are in:
@@ -351,7 +351,7 @@ impl Lines<'_> {
             .outline
             .target(line, self.size)
             .ok_or(OutlineError::NotGrouped)?;
-        self.hidden.extend(target.group.0..=target.group.1);
+        self.hidden.insert_run(target.group.0, target.group.1);
         self.outline.collapsed.extend(target.summary);
         Ok(())
     }
@@ -545,7 +545,7 @@ impl Lines<'_> {
     fn set_hidden(&mut self, range: RangeInclusive<u32>, hidden: bool) {
         let first = *range.start();
         if hidden {
-            self.hidden.extend(range);
+            self.hidden.insert_run(first, *range.end());
             // Hiding the last showing lines of a group collapses it: Excel
             // looks at the groups the first line hidden is in.
             for depth in 1..=self.outline.level(first) {
@@ -557,9 +557,7 @@ impl Lines<'_> {
                 }
             }
         } else {
-            for line in range.clone() {
-                self.hidden.remove(&line);
-            }
+            self.hidden.remove_all(range.clone());
             let grouped: Vec<u32> = self
                 .outline
                 .levels
@@ -662,8 +660,7 @@ impl Book {
                     first: run.0,
                     last: run.1,
                     summary: outline.summary_of(run, axis.size()),
-                    collapsed: hidden.range(run.0..=run.1).count() as u64
-                        == u64::from(run.1 - run.0) + 1,
+                    collapsed: hidden.contains_all(run.0..=run.1),
                 });
             };
             for (&line, &level) in &outline.levels {
@@ -745,9 +742,9 @@ impl Book {
                         ends |= 1 << (depth - 1);
                     }
                 }
-                let button = outline.own_group(line, size).map(|(first, last)| {
-                    hidden.range(first..=last).count() as u64 == u64::from(last - first) + 1
-                });
+                let button = outline
+                    .own_group(line, size)
+                    .map(|(first, last)| hidden.contains_all(first..=last));
                 OutlineMark {
                     line,
                     level,
@@ -1190,7 +1187,7 @@ pub(super) fn sort_rows(grid: &mut Grid, dest: &std::collections::HashMap<u32, u
 #[derive(Debug, Clone)]
 pub(super) struct SortedLines {
     outline: Outline,
-    hidden_rows: BTreeSet<u32>,
+    hidden_rows: LineSet,
 }
 
 impl SortedLines {

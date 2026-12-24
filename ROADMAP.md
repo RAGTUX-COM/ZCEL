@@ -5957,6 +5957,13 @@ found") come back from zcel's save with nothing dropped, and
   anchor's wrappers and the chains of parts a copy follows have limits of
   their own. Tests beside each, with parts deeper than the stack: the
   chart one overflowed it before.
+- **S** ~~`zeroHeight` (rows hidden by default) is written for `.xlsb` and
+  read by nothing.~~ Done 2026-12-24: hidden rows and columns are held as
+  runs (`book/line_set.rs`), so that a million of them cost one;
+  `cells.rs` and `layout.rs` read the attribute, and `outline::hide_rest`
+  writes it when all rows from one in the upper half on are hidden. An
+  `.ods` file of Excel's gives those rows no height, which counts as
+  hidden. `tests/lines.rs`, with workbooks Excel made in every format.
 - **S** ~~Damaged `.xls` files from before Excel 97 still end zcel: calamine
   panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
   build aborts on any panic, so it cannot be caught. Reading them with

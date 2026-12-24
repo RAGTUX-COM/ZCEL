@@ -731,12 +731,15 @@ impl Converter {
                 .map(|name| self.looks.format(name).xf)
                 .filter(|xf| *xf != last_column),
         };
+        // Excel gives rows hidden to the end of the sheet no height, and
+        // does not say that they are hidden.
+        let shut = own.height == Some(0);
         let look = RowLook {
             row: first,
             style,
-            height: own.height.unwrap_or(300),
-            custom_height: own.custom,
-            hidden: hidden(tag) || sheet.closed > 0,
+            height: own.height.filter(|_| !shut).unwrap_or(300),
+            custom_height: own.custom && !shut,
+            hidden: hidden(tag) || sheet.closed > 0 || shut,
             level: sheet.level.min(7),
             collapsed: std::mem::take(&mut sheet.collapse_next),
         };
@@ -1426,6 +1429,20 @@ impl Converter {
         if column_level > 0 {
             format += &attr("outlineLevelCol", column_level);
         }
+        // Rows hidden to the end of the sheet are said once, the rows above
+        // then all having an element, as Excel has it.
+        let hidden = sheet.rows.last().is_some_and(|r| {
+            let look = r.look;
+            look.hidden
+                && (look.style, look.level, look.collapsed) == (None, 0, false)
+                && r.cells.is_empty()
+                && r.first + r.count == MAX_ROWS
+                && r.first <= MAX_ROWS / 2
+        });
+        if hidden {
+            sheet.rows.pop();
+        }
+        format += &flag("zeroHeight", hidden);
         sheet.xml.format = format + "/>";
 
         let mut columns: Vec<Columns> = Vec::new();
@@ -1470,7 +1487,7 @@ impl Converter {
                 && !look.hidden
                 && look.level == 0
                 && !look.collapsed;
-            if plain && r.cells.is_empty() {
+            if plain && r.cells.is_empty() && !hidden {
                 continue;
             }
             for row in r.first..r.first + r.count {

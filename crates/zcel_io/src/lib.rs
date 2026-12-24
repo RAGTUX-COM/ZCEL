@@ -1320,6 +1320,11 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                         .clone();
                     book.set_cell_format(sheet, *at, Some(format));
                 }
+                if layout.zero_height {
+                    book.hide_run(sheet, Axis::Rows, 0, MAX_ROWS - 1);
+                    let shown = layout.shown_rows.iter().copied();
+                    book.set_lines_hidden(sheet, Axis::Rows, shown, false);
+                }
                 book.set_lines_hidden(
                     sheet,
                     zcel_core::Axis::Rows,
@@ -1504,6 +1509,8 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // Package entries of the sheets with groups, and what of them the
     // writer does not write; see `outline`.
     let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
+    // And of the sheets hidden from some row on, with that row.
+    let mut hidden_rests: Vec<(String, u32)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared
     // on their first cells once the writer has written those.
     let mut data_table_sheets: Vec<(String, Vec<zcel_core::DataTable>)> = Vec::new();
@@ -1597,6 +1604,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         outline::write_groups(book, sheet, worksheet)?;
         if let Some(marks) = outline::Collapsed::of(book, sheet) {
             collapsed_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), marks));
+        }
+        if let Some(first) = hidden_rest(book, sheet) {
+            hidden_rests.push((format!("xl/worksheets/sheet{}.xml", index + 1), first));
         }
         if !book.data_tables(sheet).is_empty() {
             data_table_sheets.push((
@@ -1843,11 +1853,16 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, t)| t);
+        let rest = hidden_rests
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, r)| *r);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
             None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
+                || rest.is_some()
                 || tables.is_some() =>
             {
                 xml.to_owned()
@@ -1864,6 +1879,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         };
         let xml = match marks {
             Some(marks) => marks.write(&xml),
+            None => xml,
+        };
+        let xml = match rest {
+            Some(first) => outline::hide_rest(&xml, first),
             None => xml,
         };
         Some(match col_default {
@@ -2041,10 +2060,24 @@ fn write_filter(book: &Book, sheet: SheetId, worksheet: &mut Worksheet) -> Resul
         worksheet.autofilter(r.start.row, r.start.col as u16, r.end.row, r.end.col as u16)?;
         worksheet.filter_automatic_off();
     }
-    for row in book.hidden_rows(sheet) {
-        worksheet.set_row_hidden(row)?;
+    let rest = hidden_rest(book, sheet).unwrap_or(MAX_ROWS);
+    worksheet.hide_unused_rows(rest < MAX_ROWS);
+    for (first, last) in book.hidden_runs(sheet, Axis::Rows) {
+        if first < rest {
+            for row in first..=last {
+                worksheet.set_row_hidden(row)?;
+            }
+        }
     }
     Ok(())
+}
+
+/// The row from which on all are hidden, where that is most of the sheet.
+/// As in Excel's files, such rows have no element of their own: the sheet
+/// says rows without one are hidden, and those above all have one.
+fn hidden_rest(book: &Book, sheet: SheetId) -> Option<u32> {
+    let (first, last) = book.hidden_runs(sheet, Axis::Rows).next_back()?;
+    (last == MAX_ROWS - 1 && first <= MAX_ROWS / 2).then_some(first)
 }
 
 fn cell_at(row: usize, col: usize) -> Option<CellRef> {

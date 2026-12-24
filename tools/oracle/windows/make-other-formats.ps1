@@ -12,6 +12,8 @@
 #   formulas  operators, functions, references to sheets, names and
 #             another workbook, shared and array formulas, a table
 #   objects   a chart and a picture
+#   lines     whole columns and rows with looks and number formats, and
+#             where they cross; rows hidden to the end of the sheet
 # Each of these is also saved as NAME95.xls, a workbook of Excel 5.0/95,
 # the oldest format Excel still writes, with NAME95.xls.xlsx for what it
 # holds. Three more are saved as that only, for how it says what .xls has
@@ -267,6 +269,46 @@ function Objects($w) {
     Remove-Item $png -Confirm:$false
 }
 
+function Lines($w) {
+    while ($w.Sheets.Count -lt 8) { [void] $w.Sheets.Add($none, $w.Sheets($w.Sheets.Count)) }
+    $s = $w.Sheets(1); $s.Name = 'Columns'
+    Put $s.Range('A1') 1; Put $s.Range('B3') 2; Put $s.Range('C5') 3
+    $s.Columns(2).Interior.Color = 65535
+    $s.Columns(3).NumberFormat = '0.00'
+    $s.Columns(5).Font.Bold = $true
+    $s.Range('E7').Interior.Color = 255
+    [void] $s.Range('E8').ClearFormats()
+    [void] $s.Range('B3').ClearFormats()
+    $s = $w.Sheets(2); $s.Name = 'Rows'
+    Put $s.Range('A1') 1; Put $s.Range('B5') 2; Put $s.Range('D3') 3
+    $s.Rows(3).Interior.Color = 65535
+    $s.Rows(5).NumberFormat = '0.00'
+    [void] $s.Range('C3:D3').ClearFormats()
+    $s.Range('G9').NumberFormat = '0.0%'
+    $s = $w.Sheets(3); $s.Name = 'Crossing'
+    $s.Columns(2).Interior.Color = 65535
+    $s.Rows(3).Font.Bold = $true
+    $s.Rows(6).NumberFormat = '0.00'
+    $s.Columns(4).NumberFormat = '0%'
+    $s = $w.Sheets(4); $s.Name = 'All'
+    Put $s.Range('B2') 1
+    $s.Cells.Interior.Color = 65535
+    $s = $w.Sheets(5); $s.Name = 'From a row on'
+    $s.Range('5:1048576').Interior.Color = 65535
+    $s = $w.Sheets(6); $s.Name = 'Below a heading'
+    Put $s.Range('B1') 'heading'
+    $s.Range('B2:B1048576').NumberFormat = '0.00'
+    $s = $w.Sheets(7); $s.Name = 'Rest hidden'
+    Put $s.Range('A1') 1; Put $s.Range('A3') 3; Put $s.Range('B9') 9
+    $s.Range('A5:A1048576').EntireRow.Hidden = $true
+    $s = $w.Sheets(8); $s.Name = 'All hidden but'
+    Put $s.Range('A1') 1
+    $s.Rows.Hidden = $true
+    $s.Range('2:4').EntireRow.Hidden = $false
+    $s.Range('10:10').EntireRow.Hidden = $false
+    $s.Rows(3).RowHeight = 30
+}
+
 function Three($w) {
     $s = $w.Sheets(1); $s.Name = 'First'
     foreach ($name in 'Second one', 'Third', 'Gone') { $w.Sheets.Add($none, $w.Sheets($w.Sheets.Count)).Name = $name }
@@ -322,7 +364,7 @@ function Texts($w) {
 
 $x = Start-OwnExcel -Seconds 900
 try {
-    foreach ($name in 'looks', 'rules', 'formulas', 'objects') {
+    foreach ($name in 'looks', 'rules', 'formulas', 'objects', 'lines') {
         if ($name -notlike $Only) { continue }
         $w = $x.Workbooks.Add()
         $w.RemovePersonalInformation = $true

@@ -496,16 +496,15 @@ pub(crate) struct RowRecord {
 }
 
 impl RowRecord {
-    /// The row's attributes, or `None` when it has no number or nothing
-    /// the layout keeps.
-    pub(crate) fn of(e: &BytesStart<'_>) -> Option<Self> {
+    /// The row's attributes. `row` is where it is when it does not say.
+    fn read(e: &BytesStart<'_>, row: Option<u32>) -> Option<Self> {
+        let mut number = row;
         let mut row = Self::default();
-        let mut number = None;
         let on = |v: &str| matches!(v, "1" | "true");
         for a in e.attributes().with_checks(false).flatten() {
             let value = &*a.value;
             match a.key.as_ref() {
-                "r" => number = value.parse::<u32>().ok(),
+                "r" => number = value.parse::<u32>().ok().filter(|r| *r >= 1),
                 "hidden" => row.hidden = on(value),
                 "customFormat" => row.custom_format = on(value),
                 "s" => row.style = value.parse().ok(),
@@ -516,13 +515,22 @@ impl RowRecord {
                 _ => {}
             }
         }
-        row.row = number.filter(|r| *r >= 1)?;
-        (row.hidden
-            || row.custom_format
-            || row.height.is_some()
-            || row.outline_level > 0
-            || row.collapsed)
-            .then_some(row)
+        row.row = number?;
+        Some(row)
+    }
+
+    /// The row's attributes, or `None` when it has no number or nothing
+    /// the layout keeps.
+    pub(crate) fn of(e: &BytesStart<'_>) -> Option<Self> {
+        Self::read(e, None).filter(Self::says_something)
+    }
+
+    fn says_something(&self) -> bool {
+        self.hidden
+            || self.custom_format
+            || self.height.is_some()
+            || self.outline_level > 0
+            || self.collapsed
     }
 }
 
@@ -531,6 +539,8 @@ impl RowRecord {
 pub(crate) struct SheetRead {
     /// The worksheet without the rows of its `<sheetData>`.
     pub skeleton: String,
+    /// The rows with something to keep; all the file has where those it
+    /// does not have are hidden.
     pub rows: Vec<RowRecord>,
     /// The style of each cell that names one.
     pub styles: Vec<(CellRef, usize)>,
@@ -540,6 +550,8 @@ pub(crate) struct SheetRead {
     pub lost_tables: bool,
     /// How many cells the file has.
     count: u64,
+    /// The rows the file does not have are hidden (`zeroHeight`).
+    zero_height: bool,
 }
 
 /// How many more results the data tables of a sheet may have than it has
@@ -592,6 +604,12 @@ pub(crate) fn read_sheet<E>(
             Ok(event) => event,
         };
         let data = matches!(&event, Event::Start(e) if e.local_name().as_ref() == "sheetData");
+        if let Event::Start(e) | Event::Empty(e) = &event
+            && e.local_name().as_ref() == "sheetFormatPr"
+        {
+            let zero = attribute(e, "zeroHeight");
+            out.zero_height = matches!(zero.as_deref(), Some("1" | "true"));
+        }
         let _ = writer.write_event(event.borrow());
         if data {
             let end = read_data(&mut reader, strings, &mut out, visit)?;
@@ -642,7 +660,12 @@ fn read_data<R: BufRead, E>(
                 {
                     row = r - 1;
                 }
-                out.rows.extend(RowRecord::of(&start));
+                let record = if out.zero_height {
+                    RowRecord::read(&start, row.checked_add(1))
+                } else {
+                    RowRecord::of(&start)
+                };
+                out.rows.extend(record);
                 if empty {
                     row = row.saturating_add(1);
                     col = 0;

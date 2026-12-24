@@ -142,9 +142,8 @@ impl GridState {
         if grouped {
             self.hide_grouped_lines(axis, start..=start + count - 1, true, view.clone());
         } else {
-            for (line, _) in &changed {
-                self.book.set_line_hidden(self.sheet, axis, *line, true);
-            }
+            let lines = changed.iter().map(|(line, _)| *line);
+            self.book.set_lines_hidden(self.sheet, axis, lines, true);
             self.revision += 1;
         }
         let to = self
@@ -188,9 +187,8 @@ impl GridState {
             let view = self.view();
             self.hide_grouped_lines(axis, start..=start + count - 1, false, view);
         } else {
-            for (line, _) in &changed {
-                self.book.set_line_hidden(self.sheet, axis, *line, false);
-            }
+            let lines = changed.iter().map(|(line, _)| *line);
+            self.book.set_lines_hidden(self.sheet, axis, lines, false);
             self.revision += 1;
         }
         // Lines shown again just before the view scroll into it.

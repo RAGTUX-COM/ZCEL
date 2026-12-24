@@ -74,6 +74,7 @@ mod hidden;
 mod insert_cells;
 mod inspect;
 mod kept;
+mod line_set;
 mod links;
 mod load;
 mod merges;
@@ -160,6 +161,7 @@ pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
 pub use inspect::{InspectItem, NO_ONE, PackageParts};
 pub use kept::FileResult;
+pub use line_set::LineSet;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
@@ -527,9 +529,9 @@ struct Grid {
     default_col_width: DefaultColWidth,
     /// Rows that take no space on screen: filtered out, or hidden by
     /// someone or a file (see `hidden.rs`).
-    hidden_rows: BTreeSet<u32>,
+    hidden_rows: LineSet,
     /// Columns that take no space on screen.
-    hidden_cols: BTreeSet<u32>,
+    hidden_cols: LineSet,
     /// The groups of rows and of columns (see `outline.rs`).
     outline: outline::Outline,
     filter: Option<AutoFilter>,
@@ -734,8 +736,8 @@ struct Layout {
     row_styles: BTreeMap<u32, CellStyle>,
     col_widths: BTreeMap<u32, ColWidth>,
     row_heights: BTreeMap<u32, RowHeight>,
-    hidden_rows: BTreeSet<u32>,
-    hidden_cols: BTreeSet<u32>,
+    hidden_rows: LineSet,
+    hidden_cols: LineSet,
     outline: outline::Outline,
     filter: Option<AutoFilter>,
     merges: Indexed<CellRange>,

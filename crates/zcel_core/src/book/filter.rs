@@ -1,7 +1,7 @@
 //! Hidden rows and AutoFilter: a header row whose columns can each limit
 //! the rows below it to chosen values.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use super::advanced_filter::AdvancedFilter;
@@ -530,7 +530,7 @@ pub enum FilterScope {
 pub struct FilterSnapshot {
     filter: Option<AutoFilter>,
     advanced: Option<AdvancedFilter>,
-    hidden_rows: BTreeSet<u32>,
+    hidden_rows: super::LineSet,
 }
 
 impl Book {
@@ -561,14 +561,7 @@ impl Book {
             return;
         };
         if let Some(data) = grid.filter.take().and_then(|f| f.data()) {
-            let rows: Vec<u32> = grid
-                .hidden_rows
-                .range(data.start.row..=data.end.row)
-                .copied()
-                .collect();
-            for row in rows {
-                grid.hidden_rows.remove(&row);
-            }
+            grid.hidden_rows.remove_all(data.start.row..=data.end.row);
         }
         self.hidden_rows_changed();
     }
@@ -1110,14 +1103,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
         // leave the rows, which should show again.
         None if edit.axis == Axis::Cols => {
             if let Some(data) = data {
-                let rows: Vec<u32> = grid
-                    .hidden_rows
-                    .range(data.start.row..=data.end.row)
-                    .copied()
-                    .collect();
-                for row in rows {
-                    grid.hidden_rows.remove(&row);
-                }
+                grid.hidden_rows.remove_all(data.start.row..=data.end.row);
             }
         }
         None => {}
