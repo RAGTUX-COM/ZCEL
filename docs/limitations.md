@@ -86,10 +86,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   saved file does not say so, and the style is offered again. Undoing a
   paste from another workbook leaves the style it brought in the book. A
   style's tint is kept to a millionth.
-- **Cell checkboxes.** A cell made a checkbox by Insert > Checkbox in
-  Excel stays one through a save, but shows TRUE or FALSE, not a box,
-  and no command makes one. Any `xfComplement` of a cell format is read
-  as a checkbox, the only kind Excel writes.
+- **Cell checkboxes.** Insert > Checkbox puts FALSE in the empty cells
+  of a selection of up to 100,000 cells; of a larger one, such as whole
+  columns, only as far as the sheet is used, where Excel fills every row.
+  The cells below still are checkboxes, and show the faint box of an
+  empty one. Any `xfComplement` of a cell format is read as a checkbox,
+  the only kind Excel writes.
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
@@ -191,8 +193,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
 - **A notes' drawing that cannot be read blocks saving changed notes.**
-  On a sheet whose notes or threads changed, the form controls and other
-  shapes in the sheet's VML are kept as written, VML that is not
+  On a sheet whose notes or threads changed, the other shapes in the
+  sheet's VML are kept as written, VML that is not
   well-formed XML included (Excel 2007 and 2010 write unclosed `<br>`
   tags, and zcel reads it as loosely as Excel does). A VML that cannot be
   read even so, where a shape is never closed or the part is not UTF-8,
@@ -1034,7 +1036,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   from Excel's theme colours. The Font box of the Home tab lists the
   theme's two fonts first, without Excel's headings Theme Fonts and
   All Fonts and without the fonts drawn in themselves.
-  Charts already there and shapes are not restyled by a new theme.
+  Charts already there are not restyled by a new theme.
   Saved, the theme part has the theme's name, colours and two fonts as
   Excel writes them, and for the rest (the effects, the fonts of other
   scripts, `panose` numbers) what the file had.
@@ -1203,8 +1205,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
+- **Shapes** are drawn as they are in the file, and can be moved, sized,
+  reordered and deleted, not made, turned or retyped. Shadows, glows,
+  reflections, bevels and soft edges are not drawn; WordArt bent along a
+  path is set straight, a gradient in text shows as its first colour, and
+  charts, SmartArt and form controls inside a group are not drawn. A
+  picture fill that is an SVG, EMF or WMF is left empty. A selected shape
+  that is turned has its handles on the box around it, not turned with it.
+  Text in a font the computer does not have (Office downloads Aptos, its
+  own default) is set in another, and may wrap elsewhere.
+- **Form controls** work as Excel's do, but cannot be made in zcel, and
+  Format Control has the Control and Properties tabs only: not Size,
+  Protection, Alt Text, or a label's and a button's font and alignment. A
+  button's macro does not run, as no macro does. The wheel over a list
+  scrolls the sheet. ActiveX controls are kept in the file and show as a
+  dashed outline.
 - **Pictures.** No cropping, rotation, effects or alternative-text editing.
-  EMF and WMF pictures and shapes show as a dashed outline. Linked (not
+  EMF and WMF pictures show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot
   be copied, and a pasted picture comes in at its natural size.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,

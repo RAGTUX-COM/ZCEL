@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui::accesskit::Role;
 use gpui::{
     Context, CursorStyle, Div, MenuItem, MouseButton, MouseDownEvent, PathPromptOptions, Pixels,
     Point, Window, actions, canvas, div, prelude::*, px,
@@ -17,6 +18,7 @@ use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
 
+use super::a11y_shell::Access;
 use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
 use super::theme::colors;
@@ -60,6 +62,7 @@ pub(super) struct DrawingUi {
     /// The sparklines on screen laid out, by cell and cell size (in
     /// pixels at 100%), for the revision of the book they were made at.
     sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
+    pub(super) shapes: super::shapes::ShapeUi,
     /// Where the Chart Elements button's menu opens: beside it, as last
     /// drawn.
     pub(super) elements_at: gpui::Point<gpui::Pixels>,
@@ -83,6 +86,7 @@ impl DrawingUi {
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
+        super::checkboxes::menu_item(),
         MenuItem::action("Picture…", InsertPicture),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
@@ -267,9 +271,10 @@ impl Workbook {
     pub(super) fn drawing_layer(
         &mut self,
         (w, h): (f32, f32),
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
+        self.drop_other_shapes(window, cx);
         if self.state.drawings().next().is_none() {
             self.drawings.charts.clear();
             return Vec::new();
@@ -289,10 +294,25 @@ impl Workbook {
             };
             let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
             let (left, top) = (if still_x { 0. } else { fw }, if still_y { 0. } else { fh });
+            let id = drawing.id;
+            let (hidden, drawn) = match &drawing.kind {
+                DrawingKind::Shape(object) => (object.hidden, object.is_drawn()),
+                DrawingKind::Control(_) => (false, true),
+                _ => (false, false),
+            };
+            if hidden {
+                continue;
+            }
+            if drawn {
+                let shape = self.shape_frame(&drawing, rect, (left, top, w, h), window, cx);
+                if let Some(shape) = shape {
+                    out.push(shape);
+                }
+                continue;
+            }
             if rect.x > w || rect.y > h || rect.x + rect.w < left || rect.y + rect.h < top {
                 continue;
             }
-            let id = drawing.id;
             let content = match &drawing.kind {
                 DrawingKind::Picture(picture) => self.drawings.image(picture).map(|image| {
                     // Painted outright: an `img` element keeps the
@@ -320,7 +340,7 @@ impl Workbook {
                     let size = (rect.w / zoom, rect.h / zoom);
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
-                DrawingKind::Other(_) => None,
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
             let mut frame = div()
@@ -350,71 +370,13 @@ impl Workbook {
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.update(cx, |s| s.select_drawing(Some(id)));
-                        let edit = this.state.selected_chart().map(|_| {
-                            [
-                                MenuItem::action("Edit Chart\u{2026}", super::charts::EditChart),
-                                MenuItem::separator(),
-                            ]
-                        });
-                        this.open_menu(
-                            edit.into_iter()
-                                .flatten()
-                                .chain([
-                                    MenuItem::action("Bring to Front", BringToFront),
-                                    MenuItem::action("Send to Back", SendToBack),
-                                    MenuItem::separator(),
-                                    MenuItem::action("Delete", DeleteDrawing),
-                                ])
-                                .collect(),
-                            event.position,
-                            cx,
-                        );
+                        let id = this.drawing_at(event.position).unwrap_or(id);
+                        this.drawing_context_menu(id, event.position, cx);
                     }),
                 )
                 .child(content);
             if selected == Some(id) {
-                frame = frame
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .border_1()
-                            .border_color(colors::grid_selection()),
-                    )
-                    .children(Handle::ALL.map(|handle| {
-                        let at = |pull: i8, len: f32| match pull {
-                            -1 => -HANDLE / 2.,
-                            0 => (len - HANDLE) / 2.,
-                            _ => len - HANDLE / 2.,
-                        };
-                        div()
-                            .absolute()
-                            .left(px(at(handle.dx, rect.w)))
-                            .top(px(at(handle.dy, rect.h)))
-                            .w(px(HANDLE))
-                            .h(px(HANDLE))
-                            .bg(colors::cell_bg())
-                            .border_1()
-                            .border_color(colors::grid_selection())
-                            .occlude()
-                            .cursor(resize_cursor(handle))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                    this.drawing_mouse_down(id, Some(handle), event, window, cx);
-                                }),
-                            )
-                            .on_mouse_move(cx.listener(Self::on_mouse_move))
-                            .on_mouse_up(
-                                MouseButton::Left,
-                                cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
-                                    let keys = (event.modifiers.control, event.modifiers.alt);
-                                    this.end_drag(keys, cx);
-                                }),
-                            )
-                    }));
+                frame = frame.children(handles(id, rect, cx));
             }
             // Beside the chart, or inside it where the window ends.
             let elements = (selected == Some(id)
@@ -432,20 +394,94 @@ impl Workbook {
                     .left(px(x - left))
                     .top(px(rect.y.max(top) - top))
             });
-            // One clip per drawing keeps the stacking order across panes.
-            out.push(
-                div()
-                    .absolute()
-                    .left(px(left))
-                    .top(px(top))
-                    .w(px((w - left).max(0.)))
-                    .h(px((h - top).max(0.)))
-                    .overflow_hidden()
-                    .child(frame)
-                    .children(elements),
-            );
+            out.push(clipped((left, top, w, h)).child(frame).children(elements));
         }
         out
+    }
+
+    /// A shape in its frame, clipped to its pane (`left`, `top`, `right`
+    /// and `bottom` of `clip`), if any of it shows there. A press goes
+    /// through it to the cells, which ask what is drawn where they were
+    /// pressed (see [`Self::drawing_at`]).
+    fn shape_frame(
+        &mut self,
+        drawing: &Drawing,
+        rect: Rect,
+        clip: (f32, f32, f32, f32),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let zoom = self.state.zoom();
+        let (id, size) = (drawing.id, (rect.w / zoom, rect.h / zoom));
+        let [l, t, r, b] = self
+            .lay_out_shape(id, size, window, cx)?
+            .map(|v| v as f32 * zoom);
+        let (left, top, right, bottom) = clip;
+        if rect.x + l > right || rect.y + t > bottom || rect.x + r < left || rect.y + b < top {
+            return None;
+        }
+        let content = self.shape_element(id, zoom, window, cx);
+        let selected = self.state.selected_drawing().is_some_and(|d| d.id == id);
+        let frame = div().id(("shape", u64::from(id.0)));
+        let frame = if self.state.is_control(id) {
+            self.control_access(drawing, frame, cx)
+        } else {
+            let access = Access::new(Role::GraphicsObject, drawing.name.clone()).selected(selected);
+            match &drawing.description {
+                Some(description) => access.description(description.clone()),
+                None => access,
+            }
+            .apply(frame)
+        };
+        let frame = frame
+            .absolute()
+            .left(px(rect.x - left))
+            .top(px(rect.y - top))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .children(content)
+            .when(selected, |d| d.children(handles(id, rect, cx)));
+        Some(clipped(clip).child(frame))
+    }
+
+    /// Selects a drawing and opens its menu at `position`.
+    pub(super) fn drawing_context_menu(
+        &mut self,
+        id: DrawingId,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        self.update(cx, |s| s.select_drawing(Some(id)));
+        let edit = self.state.selected_chart().map(|_| {
+            [
+                MenuItem::action("Edit Chart\u{2026}", super::charts::EditChart),
+                MenuItem::separator(),
+            ]
+        });
+        let format = self.state.is_control(id).then(|| {
+            [
+                MenuItem::action(
+                    "Format Control\u{2026}",
+                    super::format_control::FormatControl,
+                ),
+                MenuItem::separator(),
+            ]
+        });
+        self.open_menu(
+            edit.into_iter()
+                .chain(format)
+                .flatten()
+                .chain([
+                    MenuItem::action("Bring to Front", BringToFront),
+                    MenuItem::action("Send to Back", SendToBack),
+                    MenuItem::separator(),
+                    MenuItem::action("Delete", DeleteDrawing),
+                ])
+                .collect(),
+            position,
+            cx,
+        );
     }
 
     /// The chart of drawing `id` laid out `size` pixels large at 100% and
@@ -495,6 +531,14 @@ impl Workbook {
         }
         window.focus(&self.focus, cx);
         self.close_menu(cx);
+        // A shape in front of a picture is pressed where it is drawn.
+        let id = match handle {
+            None => self.drawing_at(event.position).unwrap_or(id),
+            Some(_) => id,
+        };
+        if handle.is_none() && self.control_mouse_down(id, event, window, cx) {
+            return;
+        }
         self.update(cx, |s| s.select_drawing(Some(id)));
         // A double click selects the chart's or the picture's first tab
         // of the ribbon, as Excel does.
@@ -551,12 +595,18 @@ impl Workbook {
             // A picture keeps its proportions from a corner unless Shift
             // is held; anything else keeps them only while it is.
             Some(handle) => {
-                let picture = self
+                let kind = self
                     .state
                     .book
                     .drawing(self.state.sheet(), id)
-                    .is_some_and(|d| matches!(d.kind, DrawingKind::Picture(_)));
-                handle.pull(from, delta, picture != shift, MIN_SIDE)
+                    .map(|d| &d.kind);
+                let picture = matches!(kind, Some(DrawingKind::Picture(_)));
+                // A line across or down has no height or no width.
+                let least = match kind {
+                    Some(DrawingKind::Shape(_)) => 0.,
+                    _ => MIN_SIDE,
+                };
+                handle.pull(from, delta, picture != shift, least)
             }
             None => Rect {
                 x: (from.x + delta.0).max(0.),
@@ -629,6 +679,63 @@ impl Workbook {
             }
         }
     }
+}
+
+/// A box over a pane of the grid (its left, top, right and bottom) that cuts
+/// off what reaches out of it. One for each drawing keeps their order across
+/// panes.
+fn clipped((left, top, right, bottom): (f32, f32, f32, f32)) -> Div {
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .w(px((right - left).max(0.)))
+        .h(px((bottom - top).max(0.)))
+        .overflow_hidden()
+}
+
+/// The outline of the selected drawing, `rect` large, and the handles on it.
+fn handles(id: DrawingId, rect: Rect, cx: &mut Context<Workbook>) -> Vec<gpui::AnyElement> {
+    let outline = div()
+        .absolute()
+        .inset_0()
+        .border_1()
+        .border_color(colors::grid_selection());
+    let mut out = vec![outline.into_any_element()];
+    out.extend(Handle::ALL.map(|handle| {
+        let at = |pull: i8, len: f32| match pull {
+            -1 => -HANDLE / 2.,
+            0 => (len - HANDLE) / 2.,
+            _ => len - HANDLE / 2.,
+        };
+        div()
+            .absolute()
+            .left(px(at(handle.dx, rect.w)))
+            .top(px(at(handle.dy, rect.h)))
+            .w(px(HANDLE))
+            .h(px(HANDLE))
+            .bg(colors::cell_bg())
+            .border_1()
+            .border_color(colors::grid_selection())
+            .occlude()
+            .cursor(resize_cursor(handle))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.drawing_mouse_down(id, Some(handle), event, window, cx);
+                }),
+            )
+            .on_mouse_move(cx.listener(Workbook::on_mouse_move))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                    let keys = (event.modifiers.control, event.modifiers.alt);
+                    this.end_drag(keys, cx);
+                }),
+            )
+            .into_any_element()
+    }));
+    out
 }
 
 /// The pointer over a handle: along the ways it pulls.
@@ -884,9 +991,11 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
+        DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
             "pic" => "Linked picture",
+            "control" => "Form control",
             _ => "Shape",
         },
     };

@@ -1,0 +1,612 @@
+//! Shapes drawn into an image: the marks of `zcel_core::shape`, painted
+//! with tiny-skia (which the window already builds for its icons) and the
+//! outlines of the fonts printed pages are set in. The window shows shapes
+//! this way, since GPUI has no turned text, no gradients of more than two
+//! colours and no pictures cut to an outline; the PDF writer paints with
+//! it only what PDF has no plain way to say.
+
+use std::sync::Arc;
+
+use tiny_skia::{
+    FillRule, LineCap, LineJoin, Mask, Path, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
+};
+use zcel_core::Picture;
+use zcel_core::print::Font;
+use zcel_core::shape::color::Rgba;
+use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Point, Segment, bounds};
+
+use crate::pdf::FontBook;
+
+/// The longest side of an image drawn, in pixels: a shape larger on screen
+/// is drawn smaller and stretched.
+const LONGEST: f64 = 4096.;
+
+/// Marks drawn into an image.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Raster {
+    pub width: u32,
+    pub height: u32,
+    /// Where its left and top are, and how big it shows, in the pixels
+    /// the marks are in.
+    pub rect: [f64; 4],
+    /// Red, green, blue and opacity, the colours not multiplied by it.
+    pub rgba: Vec<u8>,
+}
+
+impl Raster {
+    /// The image as the window's renderer takes it: blue first.
+    pub fn into_frame(mut self) -> image::Frame {
+        for pixel in self.rgba.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+        image::Frame::new(
+            image::RgbaImage::from_raw(self.width, self.height, self.rgba).unwrap_or_default(),
+        )
+    }
+}
+
+/// Draws `marks`, `scale` pixels to each of theirs, in an image as large
+/// as they reach but not beyond `within` (left, top, right and bottom).
+/// `None` when nothing of them shows there.
+pub fn draw(
+    marks: &[Mark],
+    scale: f64,
+    within: Option<[f64; 4]>,
+    fonts: &FontBook,
+) -> Option<Raster> {
+    let [mut l, mut t, mut r, mut b] = bounds(marks)?;
+    if let Some(within) = within {
+        l = l.max(within[0]);
+        t = t.max(within[1]);
+        r = r.min(within[2]);
+        b = b.min(within[3]);
+    }
+    if !(r > l || b > t) || ![l, t, r, b].iter().all(|v| v.is_finite()) || r < l || b < t {
+        return None;
+    }
+    let longest = (r - l).max(b - t);
+    let scale = scale.min(LONGEST / longest.max(1.));
+    // Whole pixels, one spare on each side for the soft edges.
+    let (left, top) = ((l * scale).floor() - 1., (t * scale).floor() - 1.);
+    let width = ((r * scale).ceil() + 1. - left).max(1.) as u32;
+    let height = ((b * scale).ceil() + 1. - top).max(1.) as u32;
+    let mut canvas = Canvas {
+        pixels: Pixmap::new(width, height)?,
+        to_image: Affine::scale(scale, scale).then(Affine::translate(-left, -top)),
+        scale,
+        pictures: Vec::new(),
+        fonts,
+    };
+    for mark in marks {
+        canvas.draw(mark);
+    }
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for pixel in canvas.pixels.pixels() {
+        let c = pixel.demultiply();
+        rgba.extend([c.red(), c.green(), c.blue(), c.alpha()]);
+    }
+    Some(Raster {
+        width,
+        height,
+        rect: [
+            left / scale,
+            top / scale,
+            f64::from(width) / scale,
+            f64::from(height) / scale,
+        ],
+        rgba,
+    })
+}
+
+/// A picture as straight RGBA samples.
+struct Samples {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+struct Canvas<'a> {
+    pixels: Pixmap,
+    /// From the marks' pixels to the image's.
+    to_image: Affine,
+    scale: f64,
+    /// Pictures decoded, each once.
+    pictures: Vec<(Arc<Picture>, Option<Samples>)>,
+    fonts: &'a FontBook,
+}
+
+fn transform(map: Affine) -> Transform {
+    Transform::from_row(
+        map.a as f32,
+        map.b as f32,
+        map.c as f32,
+        map.d as f32,
+        map.e as f32,
+        map.f as f32,
+    )
+}
+
+/// `segments` as a path tiny-skia draws.
+pub(crate) fn path(segments: &[Segment]) -> Option<Path> {
+    let mut out = PathBuilder::new();
+    let at = |p: Point| (p.0 as f32, p.1 as f32);
+    for segment in segments {
+        match *segment {
+            Segment::Move(p) => out.move_to(at(p).0, at(p).1),
+            Segment::Line(p) => out.line_to(at(p).0, at(p).1),
+            Segment::Cubic(p, q, r) => {
+                let (p, q, r) = (at(p), at(q), at(r));
+                out.cubic_to(p.0, p.1, q.0, q.1, r.0, r.1);
+            }
+            Segment::Close => out.close(),
+        }
+    }
+    out.finish()
+}
+
+/// The outline of the line a stroke draws along `segments`.
+pub(crate) fn outline(
+    segments: &[Segment],
+    width: f64,
+    dash: &[f64],
+    cap: Cap,
+    join: Join,
+    scale: f64,
+) -> Option<Path> {
+    let mut path = path(segments)?;
+    if !dash.is_empty() {
+        // A dash of no length still has its round ends.
+        let lengths = dash.iter().map(|d| d.max(0.01) as f32).collect();
+        if let Some(dash) = StrokeDash::new(lengths, 0.) {
+            path = path.dash(&dash, scale as f32)?;
+        }
+    }
+    path.stroke(
+        &Stroke {
+            width: width as f32,
+            // Where Excel's arrowheads and corners stop being pointed.
+            miter_limit: 8.,
+            line_cap: match cap {
+                Cap::Flat => LineCap::Butt,
+                Cap::Round => LineCap::Round,
+                Cap::Square => LineCap::Square,
+            },
+            line_join: match join {
+                Join::Round => LineJoin::Round,
+                Join::Bevel => LineJoin::Bevel,
+                Join::Miter => LineJoin::Miter,
+            },
+            dash: None,
+        },
+        scale as f32,
+    )
+}
+
+fn solid(color: Rgba) -> tiny_skia::Paint<'static> {
+    let mut paint = tiny_skia::Paint::default();
+    let part = |shift: u32| (color.rgb >> shift & 0xff) as u8;
+    let alpha = (color.alpha.clamp(0., 1.) * 255.).round() as u8;
+    paint.set_color_rgba8(part(16), part(8), part(0), alpha);
+    paint.anti_alias = true;
+    paint
+}
+
+impl Canvas<'_> {
+    fn draw(&mut self, mark: &Mark) {
+        match mark {
+            Mark::Fill {
+                path: segments,
+                paint,
+            } => {
+                if let Some(path) = path(segments) {
+                    self.fill(&path, paint);
+                }
+            }
+            Mark::Stroke {
+                path,
+                paint,
+                width,
+                dash,
+                cap,
+                join,
+            } => {
+                // No line is thinner than a pixel, as in Excel.
+                let width = width.max(1. / self.scale);
+                if let Some(path) = outline(path, width, dash, *cap, *join, self.scale) {
+                    self.fill(&path, paint);
+                }
+            }
+            Mark::Text {
+                text,
+                font,
+                color,
+                spacing,
+                place,
+                clip,
+            } => self.text(text, font, *color, *spacing, *place, clip.as_ref()),
+        }
+    }
+
+    fn fill(&mut self, path: &Path, paint: &Paint) {
+        let to_image = transform(self.to_image);
+        if let Paint::Solid(color) = paint {
+            self.pixels
+                .fill_path(path, &solid(*color), FillRule::Winding, to_image, None);
+            return;
+        }
+        let (width, height) = (self.pixels.width(), self.pixels.height());
+        let Some(mut mask) = Mask::new(width, height) else {
+            return;
+        };
+        mask.fill_path(path, FillRule::Winding, true, to_image);
+        let Some(back) = self.to_image.inverse() else {
+            return;
+        };
+        let samples = match paint {
+            Paint::Picture { picture, .. } => match self.picture(picture) {
+                Some(index) => Some(index),
+                None => return,
+            },
+            _ => None,
+        };
+        let samples = samples.and_then(|i| self.pictures[i].1.as_ref());
+        let pixels = self.pixels.data_mut();
+        for (i, &cover) in mask.data().iter().enumerate() {
+            if cover == 0 {
+                continue;
+            }
+            let (x, y) = (i as u32 % width, i as u32 / width);
+            let at = back.apply((f64::from(x) + 0.5, f64::from(y) + 0.5));
+            let color = match (paint, samples) {
+                (
+                    Paint::Picture {
+                        to_image,
+                        tiled,
+                        alpha,
+                        ..
+                    },
+                    Some(samples),
+                ) => {
+                    let mut color = samples.at(to_image, at, 1. / self.scale, *tiled);
+                    color[3] *= *alpha;
+                    color
+                }
+                (Paint::Pattern { .. }, _) => {
+                    // Dots are pixels of the screen, whatever the zoom.
+                    straight(paint.color_at((f64::from(x), f64::from(y))))
+                }
+                _ => straight(paint.color_at(at)),
+            };
+            over(&mut pixels[i * 4..i * 4 + 4], color, cover);
+        }
+    }
+
+    /// The place of a picture's samples in the list, decoding it if it is
+    /// new.
+    fn picture(&mut self, picture: &Arc<Picture>) -> Option<usize> {
+        let index = match self
+            .pictures
+            .iter()
+            .position(|(p, _)| Arc::ptr_eq(p, picture))
+        {
+            Some(index) => index,
+            None => {
+                self.pictures.push((picture.clone(), decode(picture)));
+                self.pictures.len() - 1
+            }
+        };
+        self.pictures[index].1.is_some().then_some(index)
+    }
+
+    fn text(
+        &mut self,
+        text: &str,
+        font: &Font,
+        color: Rgba,
+        spacing: f64,
+        place: Affine,
+        clip: Option<&[Point; 4]>,
+    ) {
+        let mask = clip.and_then(|corners| {
+            let mut mask = Mask::new(self.pixels.width(), self.pixels.height())?;
+            let mut around = PathBuilder::new();
+            for (i, p) in corners.iter().enumerate() {
+                if i == 0 {
+                    around.move_to(p.0 as f32, p.1 as f32);
+                } else {
+                    around.line_to(p.0 as f32, p.1 as f32);
+                }
+            }
+            around.close();
+            mask.fill_path(
+                &around.finish()?,
+                FillRule::Winding,
+                true,
+                transform(self.to_image),
+            );
+            Some(mask)
+        });
+        let paint = solid(color);
+        for glyph in glyphs(self.fonts, text, font, spacing) {
+            let to_image = glyph.place.then(place).then(self.to_image);
+            self.pixels.fill_path(
+                &glyph.path,
+                &paint,
+                FillRule::Winding,
+                transform(to_image),
+                mask.as_ref(),
+            );
+        }
+    }
+}
+
+/// A letter's outline in its font's units.
+struct Glyph {
+    path: Path,
+    /// From its units to the line's plane, y going down.
+    place: Affine,
+}
+
+/// The outlines of a line of text from the origin on, as `fonts` sets it.
+fn glyphs(fonts: &FontBook, text: &str, font: &Font, spacing: f64) -> Vec<Glyph> {
+    struct Pen(PathBuilder);
+    impl ttf_parser::OutlineBuilder for Pen {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.move_to(x, y);
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.line_to(x, y);
+        }
+        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+            self.0.quad_to(x1, y1, x, y);
+        }
+        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+            self.0.cubic_to(x1, y1, x2, y2, x, y);
+        }
+        fn close(&mut self) {
+            self.0.close();
+        }
+    }
+    let mut out = Vec::new();
+    let mut x = 0.;
+    for run in fonts.runs(text, font) {
+        let Some(index) = run.face else {
+            x += f64::from(run.width) + spacing * run.glyphs.len() as f64;
+            continue;
+        };
+        fonts.with_face(index, |face| {
+            let Ok(shape) = ttf_parser::Face::parse(&face.data, face.index) else {
+                return;
+            };
+            let k = f64::from(font.size / face.units);
+            for &(id, _) in &run.glyphs {
+                let id = ttf_parser::GlyphId(id);
+                let mut pen = Pen(PathBuilder::new());
+                shape.outline_glyph(id, &mut pen);
+                let slant = if run.fake_italic { 0.2 } else { 0. };
+                if let Some(mut path) = pen.0.finish() {
+                    if run.fake_bold {
+                        let stroke = Stroke {
+                            width: face.units * 0.035,
+                            ..Stroke::default()
+                        };
+                        if let Some(around) = path.stroke(&stroke, k as f32) {
+                            let mut both = PathBuilder::new();
+                            both.push_path(&path);
+                            both.push_path(&around);
+                            path = both.finish().unwrap_or(path);
+                        }
+                    }
+                    out.push(Glyph {
+                        path,
+                        place: Affine {
+                            a: k,
+                            b: 0.,
+                            c: slant * k,
+                            d: -k,
+                            e: x,
+                            f: 0.,
+                        },
+                    });
+                }
+                x += f64::from(shape.glyph_hor_advance(id).unwrap_or(0)) * k + spacing;
+            }
+        });
+    }
+    out
+}
+
+fn straight(color: Rgba) -> [f32; 4] {
+    let part = |shift: u32| (color.rgb >> shift & 0xff) as f32 / 255.;
+    [part(16), part(8), part(0), color.alpha]
+}
+
+/// Puts `color`, `cover` parts in 255 of it, over a pixel whose colours
+/// are multiplied by its opacity.
+fn over(pixel: &mut [u8], color: [f32; 4], cover: u8) {
+    let alpha = color[3].clamp(0., 1.) * f32::from(cover) / 255.;
+    for (i, under) in pixel.iter_mut().enumerate() {
+        let part = if i == 3 { 1. } else { color[i] };
+        let mixed = part * alpha + f32::from(*under) / 255. * (1. - alpha);
+        *under = (mixed * 255.).round() as u8;
+    }
+    // Rounding never leaves a colour above its opacity.
+    let most = pixel[3];
+    pixel[..3].iter_mut().for_each(|p| *p = (*p).min(most));
+}
+
+/// A picture's samples; an SVG or a metafile has none.
+fn decode(picture: &Picture) -> Option<Samples> {
+    let image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
+    let (width, height) = image.dimensions();
+    (width > 0 && height > 0).then(|| Samples {
+        width,
+        height,
+        rgba: image.into_raw(),
+    })
+}
+
+impl Samples {
+    /// The colour around `at` in the plane `to_image` takes to the image,
+    /// for a pixel `side` across there.
+    fn at(&self, to_image: &Affine, at: Point, side: f64, tiled: bool) -> [f32; 4] {
+        let (w, h) = (f64::from(self.width), f64::from(self.height));
+        // As many samples as the pixel covers, up to eight a side.
+        let across = (to_image.a * w).hypot(to_image.b * h) * side;
+        let down = (to_image.c * w).hypot(to_image.d * h) * side;
+        let count = |v: f64| v.ceil().clamp(1., 8.) as u32;
+        let (nx, ny) = (count(across), count(down));
+        let mut sum = [0f32; 4];
+        for j in 0..ny {
+            for i in 0..nx {
+                let shift = |i: u32, n: u32| ((f64::from(i) + 0.5) / f64::from(n) - 0.5) * side;
+                let (u, v) = to_image.apply((at.0 + shift(i, nx), at.1 + shift(j, ny)));
+                let color = self.sample(u * w - 0.5, v * h - 0.5, tiled);
+                for (s, c) in sum.iter_mut().zip(color) {
+                    *s += c;
+                }
+            }
+        }
+        let n = (nx * ny) as f32;
+        let alpha = sum[3] / n;
+        if alpha <= 0. {
+            return [0.; 4];
+        }
+        [
+            sum[0] / n / alpha,
+            sum[1] / n / alpha,
+            sum[2] / n / alpha,
+            alpha,
+        ]
+    }
+
+    /// Between the four samples around a place, multiplied by opacity.
+    fn sample(&self, x: f64, y: f64, tiled: bool) -> [f32; 4] {
+        let (w, h) = (i64::from(self.width), i64::from(self.height));
+        if !tiled && (x < -0.51 || y < -0.51 || x > w as f64 - 0.49 || y > h as f64 - 0.49) {
+            return [0.; 4];
+        }
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = ((x - x0) as f32, (y - y0) as f32);
+        let pixel = |dx: i64, dy: i64| {
+            let wrap = |v: i64, n: i64| {
+                if tiled {
+                    v.rem_euclid(n)
+                } else {
+                    v.clamp(0, n - 1)
+                }
+            };
+            let (px, py) = (wrap(x0 as i64 + dx, w), wrap(y0 as i64 + dy, h));
+            let at = ((py * w + px) * 4) as usize;
+            let c = &self.rgba[at..at + 4];
+            let alpha = f32::from(c[3]) / 255.;
+            [
+                f32::from(c[0]) / 255. * alpha,
+                f32::from(c[1]) / 255. * alpha,
+                f32::from(c[2]) / 255. * alpha,
+                alpha,
+            ]
+        };
+        let corners = [
+            (pixel(0, 0), (1. - fx) * (1. - fy)),
+            (pixel(1, 0), fx * (1. - fy)),
+            (pixel(0, 1), (1. - fx) * fy),
+            (pixel(1, 1), fx * fy),
+        ];
+        let mut out = [0f32; 4];
+        for (color, share) in corners {
+            for (o, c) in out.iter_mut().zip(color) {
+                *o += c * share;
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RED: Paint = Paint::Solid(Rgba::solid(0xff0000));
+
+    fn square(paint: Paint) -> Mark {
+        Mark::Fill {
+            path: vec![
+                Segment::Move((10., 10.)),
+                Segment::Line((20., 10.)),
+                Segment::Line((20., 20.)),
+                Segment::Line((10., 20.)),
+                Segment::Close,
+            ],
+            paint,
+        }
+    }
+
+    fn pixel(raster: &Raster, x: f64, y: f64) -> [u8; 4] {
+        let k = f64::from(raster.width) / raster.rect[2];
+        let (px, py) = (
+            ((x - raster.rect[0]) * k) as usize,
+            ((y - raster.rect[1]) * k) as usize,
+        );
+        let at = (py * raster.width as usize + px) * 4;
+        raster.rgba[at..at + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn marks_are_drawn_where_they_are() {
+        let fonts = FontBook::with_database(fontdb::Database::new());
+        let raster = draw(&[square(RED)], 2., None, &fonts).unwrap();
+        assert_eq!(raster.rect, [9.5, 9.5, 11., 11.]);
+        assert_eq!(pixel(&raster, 15., 15.), [255, 0, 0, 255]);
+        assert_eq!(pixel(&raster, 9.6, 15.), [0; 4]);
+        let part = draw(&[square(RED)], 1., Some([0., 0., 15., 50.]), &fonts).unwrap();
+        assert_eq!(part.width, 7);
+        assert!(draw(&[square(RED)], 1., Some([30., 0., 50., 50.]), &fonts).is_none());
+        // Nothing is drawn larger than an image can be.
+        let huge = draw(&[square(RED)], 1e6, None, &fonts).unwrap();
+        assert!(f64::from(huge.width) <= LONGEST + 3.);
+    }
+
+    #[test]
+    fn a_picture_is_put_through_its_map_and_repeated() {
+        // Two pixels: green, then blue half clear.
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_raw(2, 1, vec![0, 255, 0, 255, 0, 0, 255, 128])
+            .unwrap()
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let picture = Arc::new(Picture::from_bytes(png.into_inner(), None).unwrap());
+        let paint = |tiled| Paint::Picture {
+            picture: picture.clone(),
+            to_image: Affine::translate(-10., -10.).then(Affine::scale(0.2, 0.1)),
+            tiled,
+            alpha: 1.,
+        };
+        let fonts = FontBook::with_database(fontdb::Database::new());
+        let once = draw(&[square(paint(false))], 1., None, &fonts).unwrap();
+        assert_eq!(pixel(&once, 10.5, 15.), [0, 255, 0, 255]);
+        assert_eq!(pixel(&once, 14.5, 15.), [0, 0, 255, 128]);
+        assert_eq!(pixel(&once, 18., 15.), [0; 4]);
+        let tiled = draw(&[square(paint(true))], 1., None, &fonts).unwrap();
+        let [_, green, _, _] = pixel(&tiled, 16.2, 15.);
+        assert!(green > 230, "the first pixel again");
+    }
+
+    #[test]
+    fn lines_are_dashed_and_no_thinner_than_a_pixel() {
+        let line = |width, dash| Mark::Stroke {
+            path: vec![Segment::Move((0., 5.5)), Segment::Line((40., 5.5))],
+            paint: RED,
+            width,
+            dash,
+            cap: Cap::Flat,
+            join: Join::Round,
+        };
+        let fonts = FontBook::with_database(fontdb::Database::new());
+        let thin = draw(&[line(0.1, vec![])], 1., None, &fonts).unwrap();
+        assert_eq!(pixel(&thin, 20.5, 5.5), [255, 0, 0, 255]);
+        let dashed = draw(&[line(1., vec![10., 10.])], 1., None, &fonts).unwrap();
+        assert_eq!(pixel(&dashed, 5.5, 5.5), [255, 0, 0, 255]);
+        assert_eq!(pixel(&dashed, 15.5, 5.5), [0; 4]);
+    }
+}

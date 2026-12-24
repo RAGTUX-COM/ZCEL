@@ -385,7 +385,7 @@ impl Facts {
         match drawing {
             Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
-            Some(DrawingKind::Other(_)) => {}
+            Some(DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -404,7 +404,7 @@ impl Facts {
             match d.kind {
                 DrawingKind::Chart(_) => charts += 1,
                 DrawingKind::Picture(_) => pictures += 1,
-                DrawingKind::Other(_) => {}
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {

@@ -5753,7 +5753,8 @@ found") come back from zcel's save with nothing dropped, and
   `checkboxes_are_written_into_a_new_book_and_a_file_that_had_none`;
   Excel reads the cells of the saves as checkboxes
   (`Range.CellControl.Type`) and opens them cleanly. Left: the cell
-  shows TRUE or FALSE, not a box, until 0.4-G, and nothing inserts one.
+  shows TRUE or FALSE, not a box, and nothing inserts one (both done in
+  0.4-G).
 - **S** ~~An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
   when Excel can Clear the filter in zcel's save of its filtered sheet.~~
@@ -6628,23 +6629,63 @@ Exit: every object Excel draws on a sheet, zcel draws; shapes, text
 boxes and form controls can be made and edited; no drawing shows as a
 dashed outline.
 
-- **L** Shapes, text boxes, connectors and groups drawn in grid and
+- **L** ~~Shapes, text boxes, connectors and groups drawn in grid and
   print: DrawingML's preset geometries (from ECMA-376's definitions),
   custom geometry, solid, gradient and picture fills, lines with dashes
   and arrowheads, text bodies with their runs, alignment, insets and
   autofit, groups with their transforms. Done when every shape of a
   corpus Excel made lies within a pixel or two of Excel's picture of it
-  (`Shape.CopyPicture`), and prints so.
-- **M** Form controls drawn and working: check box, option button,
+  (`Shape.CopyPicture`), and prints so.~~ Done 2026-12-23: a shape is laid
+  out as marks (`zcel_core/src/shape.rs`, `shape/*`; the 187 presets are
+  ECMA-376's, put in `shape/presets.txt` by `tools/shapes/generate.py`)
+  that the grid and Print Preview draw as images
+  (`zcel_io/src/raster.rs`, `workbook/shapes.rs`) and the PDF as vectors
+  (`pdf/shapes.rs`). They are pressed, moved and sized where they are
+  drawn. The corpus is `shapes.xlsx` (`make-shapes.ps1`): the 182 AutoShapes
+  Excel can add, its styles, fills, lines, arrowheads, text and groups.
+  Its pictures were taken from Excel's PDFs, which leave the clipboard
+  alone, and measured (`measure-shapes.py`); in `tests/shapes.rs`
+  `every_preset_has_the_outline_excel_draws` finds every point measured
+  within a pixel and a quarter of zcel's outline, and
+  `text_is_set_where_excel_sets_it` every line of text within a pixel and
+  a half. Left: shadows, glows and the other effects, WordArt's bent text,
+  gradients in text, and charts inside a group (`docs/limitations.md`).
+- **M** ~~Form controls drawn and working: check box, option button,
   list box, combo box, spin button, scroll bar, group box, label and
   button (which runs no macro), each linked to its cell and range as
   `ctrlProp` says, Format Control for each. Done when clicking each in
   zcel changes its linked cell as in Excel, and the saved controls open
-  in Excel with the same state.
-- **M** Cell checkboxes: Insert > Checkbox makes the selection's cells
+  in Excel with the same state.~~ Done 2026-12-23: a control
+  (`zcel_core/src/control.rs`) shows what its linked cell holds and a
+  press puts what is chosen there (`book/controls.rs`), as one undo step
+  (`state/form_controls.rs`, `workbook/form_controls.rs`); a right press
+  offers Format Control, with Excel's Control and Properties tabs
+  (`workbook/format_control.rs`). `zcel_io/src/package/controls.rs` reads
+  and writes the `ctrlProp` parts with the sheet's and the VML's copies of
+  them. Excel made `form-controls.xlsx` (`make-form-controls.ps1`) and
+  answered the same presses (`click-form-controls.ps1`) that
+  `each_control_pressed_changes_its_cell` makes in zcel;
+  `zcel_io/tests/controls.rs` holds the saves, which Excel opens without
+  repair and reads back in the same state. Left: Format Control's Size,
+  Protection, Alt Text, Colors and Font tabs, and making a control
+  (Developer > Insert).
+- **M** ~~Cell checkboxes: Insert > Checkbox makes the selection's cells
   show a box for TRUE and FALSE, Space and a click toggle it, Delete
   clears it, and other values show as Excel shows them. Needs 0.4-B.
-  Done when checkbox cells made in zcel open in Excel as checkboxes.
+  Done when checkbox cells made in zcel open in Excel as checkboxes.~~
+  Done 2026-12-23: the box's size, place and colours are Excel's as
+  measured on its PDF (`zcel_core/src/checkbox.rs`,
+  `tools/oracle/windows/make-checkboxes.ps1`), on the sheet
+  (`zcel/src/workbook/checkboxes.rs`) and in print. Space sets every
+  selected box to the opposite of the active one, a click on a box
+  ticks that cell, and Delete unticks the boxes and, when none is
+  ticked, takes them away (`zcel/src/state/checkboxes.rs`; Excel's own
+  answers are what `checkbox-keys.ps1` prints). Screen readers are told
+  whether a box is ticked. Tests: `state::checkboxes`,
+  `workbook::checkboxes`,
+  `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
+  round trips in `cell_formats.rs`. Left: a whole column is filled with
+  FALSE only as far as the sheet is used.
 - **M** Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, alt text for every object, Reset, Compress, border
   and the common effects. Done when Excel reads back zcel's crop,

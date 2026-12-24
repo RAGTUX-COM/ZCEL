@@ -142,9 +142,12 @@ impl GridState {
         {
             return Some(LINKS);
         }
-        if (change.notes.is_some() || change.drawings.is_some() || change.sparklines.is_some())
-            && !p.edit_objects
-        {
+        // Form controls are worked on a protected sheet as on any other.
+        let drawings = change
+            .drawings
+            .as_ref()
+            .is_some_and(|before| !before.0.only_controls_worked(&self.book));
+        if (change.notes.is_some() || drawings || change.sparklines.is_some()) && !p.edit_objects {
             return Some(OBJECTS);
         }
         // Groups cannot be changed on a protected sheet; hiding and

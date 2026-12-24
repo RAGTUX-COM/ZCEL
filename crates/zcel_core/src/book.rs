@@ -48,6 +48,7 @@ mod compatibility;
 mod conditional;
 mod consolidate;
 mod contents;
+mod controls;
 mod copies;
 mod create_names;
 mod custom_views;
@@ -121,6 +122,7 @@ pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
 pub use contents::{SheetItem, SheetItemKind, SheetItemPlace};
+pub use controls::{Pick, Work};
 pub use create_names::{LabelSides, name_from_label};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
@@ -585,7 +587,7 @@ pub struct RemovedSheet {
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
     /// Charts on other sheets that read it, as they were.
-    charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
+    charts: Vec<(SheetId, DrawingId, DrawingKind)>,
 }
 
 impl RemovedSheet {
@@ -764,6 +766,8 @@ pub struct Book {
     /// The accent colours of the file's theme, which new charts colour
     /// their series with.
     chart_accents: [u32; 6],
+    /// The fonts, lines and fills of the file's theme that shapes take.
+    shape_theme: Arc<crate::shape::ShapeTheme>,
     /// The theme (see `theme.rs`).
     theme: crate::theme::Theme,
     /// The document properties (see `properties.rs`).
@@ -823,6 +827,7 @@ impl Book {
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
+            shape_theme: Arc::default(),
             theme: crate::theme::Theme::office_2013(),
             properties: crate::DocProperties::default(),
             has_kept: false,

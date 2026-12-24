@@ -1597,11 +1597,13 @@ fn a_copied_sheet_takes_its_charts_shapes_and_pictures_along() {
                 .map(|d| match &d.kind {
                     DrawingKind::Picture(_) => "picture".to_owned(),
                     DrawingKind::Chart(_) => "chart".to_owned(),
+                    DrawingKind::Shape(_) => "shape".to_owned(),
+                    DrawingKind::Control(control) => control.kind.name().to_owned(),
                     DrawingKind::Other(name) => name.to_string(),
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(kinds(copy), ["chart", "chart", "sp", "picture"]);
+        assert_eq!(kinds(copy), ["chart", "chart", "shape", "picture"]);
         assert_eq!(kinds(copy), kinds(data));
         let charts: Vec<_> = again.drawings(copy).take(2).collect();
         assert!(
