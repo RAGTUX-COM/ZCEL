@@ -143,9 +143,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or filling shows `#N/A` (or the original's value when every reference
   is absolute) until Excel recalculates it on opening the file. Sorting
   moves a kept formula without shifting its references as Excel would.
-- **Notes and comments.** Note boxes stay where the file placed them but
-  cannot be moved or resized in zcel; a new note's box goes where Excel
-  puts one, beside its cell. Other people's comments cannot be edited,
+- **Notes and comments.** A note's box is moved and sized with the
+  pointer while the note is shown, not with the arrow keys, and has no
+  Format Comment. Show All Notes shows every note unless all are shown
+  already, where Excel remembers what it did last. Convert to Comments
+  asks nothing first (it can be undone), gives each comment the note's
+  author and the time of the change, and was not compared with Excel's.
+  Other people's comments cannot be edited,
   as in Excel. Only people already named in the workbook can be
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.

@@ -268,7 +268,7 @@ on Microsoft's list is in zcel.
 | ~~Workbook Statistics~~ Done 2026-12-23 | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
 | Check Accessibility | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | alt text read | the rules, a pane, alt text editing | M | task panes (F2) | Review > Accessibility | 0.4-K |
 | Check Performance | finds formatting past the used range and removes it | the model | the scan and the pane | M | task panes (F2) | Review > Performance | 0.4-K |
-| Notes shown and moved | Show/Hide Note, Show All Notes, Convert to Comments, note boxes moved and resized | notes edited in the bar, boxes where the file put them (`zcel/src/workbook/notes.rs`) | the box on the sheet, the commands | M | none | Review > Notes | 0.4-K |
+| ~~Notes shown and moved~~ Done 2026-12-23 | Show/Hide Note, Show All Notes, Convert to Comments, note boxes moved and resized | notes edited in the bar, boxes where the file put them (`zcel/src/workbook/notes.rs`) | the box on the sheet, the commands | M | none | Review > Notes | 0.4-K |
 
 ## Files and options
 

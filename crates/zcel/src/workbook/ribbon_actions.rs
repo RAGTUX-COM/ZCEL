@@ -46,7 +46,9 @@ pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::{DefineName, NameManager};
 pub use super::navigation::ToggleNavigation;
-pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
+pub use super::notes::{
+    ConvertToComments, DeleteComment, DeleteNote, EditNote, NewComment, ShowAllNotes, ToggleNote,
+};
 pub use super::options::OpenOptions;
 pub use super::outline::{
     AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,

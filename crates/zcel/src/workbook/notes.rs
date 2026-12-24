@@ -5,17 +5,19 @@
 //! is shown beside its cell.
 
 use gpui::{
-    App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Stateful, Window, actions,
-    div, prelude::*, px,
+    App, Context, CursorStyle, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
+    Pixels, Point, SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{CellRef, Note, TextBuffer};
 
+use super::a11y_shell::Access;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{
-    CONTEXT, Cancel, Confirm, FillSelection, LINE_H, MoveDown, MoveUp, SelectDown, SelectUp,
+    CONTEXT, Cancel, Confirm, Drag, FillSelection, LINE_H, MoveDown, MoveUp, SelectDown, SelectUp,
     TabNext, TabPrev, Workbook, colors, sheet_look, styling,
 };
+use crate::state::{GridState, Handle, Rect};
 use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(
@@ -27,7 +29,10 @@ actions!(
         ReplyToComment,
         EditComment,
         DeleteComment,
-        ResolveComment
+        ResolveComment,
+        ToggleNote,
+        ShowAllNotes,
+        ConvertToComments
     ]
 );
 
@@ -46,6 +51,9 @@ const SAVE_KEYS: &str = if cfg!(target_os = "macos") {
 const POPUP_W: f32 = 240.;
 /// Side of the mark in a cell's corner.
 const MARK: f32 = 6.;
+/// The least a note's box is sized to, and the side of its handles.
+const MIN_BOX: f32 = 12.;
+const HANDLE: f32 = 8.;
 
 /// What the note bar is writing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +98,9 @@ pub(super) struct NoteBar {
     /// the comment mentions them where it has their names.
     mentioned: Vec<String>,
     pub(super) focus: FocusHandle,
+    /// The note whose shown box was pressed, drawn with handles while its
+    /// cell is the active one.
+    pub(super) held: Option<CellRef>,
 }
 
 impl NoteBar {
@@ -100,6 +111,7 @@ impl NoteBar {
             text: TextBuffer::default(),
             mentioned: Vec::new(),
             focus: cx.focus_handle(),
+            held: None,
         }
     }
 
@@ -134,6 +146,9 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Note…", EditNote),
         MenuItem::action("Delete Note", DeleteNote),
+        MenuItem::action("Show/Hide Note", ToggleNote),
+        MenuItem::action("Show All Notes", ShowAllNotes),
+        MenuItem::action("Convert to Comments", ConvertToComments),
         MenuItem::separator(),
         MenuItem::action("New Comment…", NewComment),
         MenuItem::action("Reply to Comment…", ReplyToComment),
@@ -153,6 +168,14 @@ pub(super) fn context_items(note: Option<&Note>) -> Vec<MenuItem> {
         Some(n) if !n.threaded => vec![
             MenuItem::action("Edit Note", EditNote),
             MenuItem::action("Delete Note", DeleteNote),
+            MenuItem::action(
+                if n.shape.is_some_and(|b| b.visible) {
+                    "Hide Note"
+                } else {
+                    "Show/Hide Note"
+                },
+                ToggleNote,
+            ),
         ],
         Some(n) => vec![
             MenuItem::action("Reply to Comment", ReplyToComment),
@@ -347,6 +370,92 @@ impl Workbook {
         }
     }
 
+    /// Runs a command on notes, saying why when it could not.
+    fn note_command(
+        &mut self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut GridState) -> Result<(), String>,
+    ) {
+        let mut result = Ok(());
+        self.update(cx, |s| result = run(s));
+        if let Err(e) = result {
+            self.notice = Some(Notice::info(e));
+        }
+        cx.notify();
+    }
+
+    /// A press on the box of a note shown all the time, or on one of its
+    /// handles: its cell is selected, the box gets handles, and a drag of
+    /// it starts. A double click opens the note to write in.
+    fn note_mouse_down(
+        &mut self,
+        cell: CellRef,
+        handle: Option<Handle>,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        if self.is_modal() {
+            return;
+        }
+        window.focus(&self.focus, cx);
+        self.close_menu(cx);
+        self.update(cx, |s| s.select(cell, false));
+        if self.state.active() != cell {
+            return;
+        }
+        self.notes.held = Some(cell);
+        if handle.is_none() && event.click_count == 2 {
+            self.open_note_bar(window, cx);
+            return;
+        }
+        let Some(from) = self.state.note_box_on_sheet(cell) else {
+            return;
+        };
+        if !self.state.may_drag_drawing() {
+            self.apply(cx, |_| {});
+            return;
+        }
+        self.drag = Drag::Note {
+            cell,
+            handle,
+            grab: (f32::from(event.position.x), f32::from(event.position.y)),
+            from,
+            now: from,
+        };
+        cx.notify();
+    }
+
+    /// Follows the pointer with the note's box being dragged. Says whether
+    /// one is.
+    pub(super) fn drag_note(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let Drag::Note {
+            handle,
+            grab,
+            from,
+            now,
+            ..
+        } = &mut self.drag
+        else {
+            return false;
+        };
+        let delta = (
+            f32::from(position.x) - grab.0,
+            f32::from(position.y) - grab.1,
+        );
+        *now = match handle {
+            Some(handle) => handle.pull(*from, delta, false, MIN_BOX),
+            None => Rect {
+                x: (from.x + delta.0).max(0.),
+                y: (from.y + delta.1).max(0.),
+                ..*from
+            },
+        };
+        cx.notify();
+        true
+    }
+
     /// The note and comment actions, which work wherever the focus is.
     pub(super) fn note_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &EditNote, window, cx| {
@@ -370,6 +479,15 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &ResolveComment, _, cx| {
             this.toggle_resolved(cx);
         }))
+        .on_action(cx.listener(|this, _: &ToggleNote, _, cx| {
+            this.note_command(cx, |s| s.toggle_note_shown().map(|_| ()));
+        }))
+        .on_action(cx.listener(|this, _: &ShowAllNotes, _, cx| {
+            this.note_command(cx, GridState::toggle_all_notes);
+        }))
+        .on_action(cx.listener(|this, _: &ConvertToComments, _, cx| {
+            this.note_command(cx, |s| s.convert_notes().map(|_| ()));
+        }))
     }
 
     // ---- Marks on the grid ---------------------------------------------
@@ -386,7 +504,11 @@ impl Workbook {
     /// A mark in the corner of every cell with a note or thread, and the
     /// note of the cell the pointer rests on, or the thread the note bar is
     /// working on, positioned in the cell area.
-    pub(super) fn note_marks(&self, (w, h): (f32, f32)) -> Vec<Div> {
+    pub(super) fn note_marks(
+        &self,
+        (w, h): (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
         let mut out = Vec::new();
         // Boxes go over every mark, so they are put after them.
         let mut boxes = Vec::new();
@@ -409,26 +531,49 @@ impl Workbook {
             let right = x + self.state.col_width(cell.col);
             // In the corner inside the gridlines: the cell's right one is
             // its own last device pixel.
-            out.push(sheet_look::note_mark(
-                note.threaded,
-                note.done,
-                (right - styling::hairline(), y),
-                self.state.zoom(),
-            ));
+            out.push(
+                sheet_look::note_mark(
+                    note.threaded,
+                    note.done,
+                    (right - styling::hairline(), y),
+                    self.state.zoom(),
+                )
+                .into_any_element(),
+            );
             let shown = note.shape.is_some_and(|b| b.visible) && !note.threaded;
-            if self.hover == Some(cell) || card == Some(cell) || shown {
+            let on_card = card == Some(cell);
+            if self.hover == Some(cell) || on_card || shown {
                 let (note_bg, note_text, note_border) = sheet_look::note_box_colors(note.threaded);
                 // A note's box goes where the file placed it, at its size;
                 // a new note's, and a thread's card, beside the cell.
-                let placed = self.state.note_box_rect(cell);
+                let placed = self.state.note_box_rect(cell).map(|r| match self.drag {
+                    // Moved or sized as the pointer has it now.
+                    Drag::Note {
+                        cell: held,
+                        from,
+                        now,
+                        ..
+                    } if held == cell => Rect {
+                        x: r.x + now.x - from.x,
+                        y: r.y + now.y - from.y,
+                        ..now
+                    },
+                    _ => r,
+                });
                 let (left, top, width) = match placed {
                     Some(r) => (r.x, r.y, r.w.max(MARK)),
                     None if right + 4. + POPUP_W <= w => (right + 4., y, POPUP_W),
                     None => ((x - 4. - POPUP_W).max(0.), y, POPUP_W),
                 };
+                let held = shown
+                    && self.notes.held == Some(cell)
+                    && self.state.active() == cell
+                    && self.state.selected_drawing().is_none();
+                let card = Access::new(gpui::accesskit::Role::Note, format!("Note on {cell}"))
+                    .value(note.text.clone())
+                    .apply(div().id(SharedString::from(format!("note {cell}"))));
                 boxes.push(
-                    div()
-                        .absolute()
+                    card.absolute()
                         .left(px(left))
                         .top(px(top))
                         .w(px(width))
@@ -440,12 +585,71 @@ impl Workbook {
                         .elevation(tokens::SHADOW8)
                         .type_body()
                         .text_color(note_text)
-                        .child(note_body(note, editing.filter(|_| card == Some(cell)))),
+                        .child(note_body(note, editing.filter(|_| on_card)))
+                        .when(shown, |d| self.note_grips(d, cell, held, placed, cx))
+                        .into_any_element(),
                 );
             }
         }
         out.extend(boxes);
         out
+    }
+
+    /// The box `el` of a shown note, made to be pressed, dragged and, once
+    /// pressed, sized by its handles.
+    fn note_grips(
+        &self,
+        el: Stateful<Div>,
+        cell: CellRef,
+        held: bool,
+        placed: Option<Rect>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // What is over the grid hides the window's own handlers, where a
+        // drag runs and ends.
+        fn followed<E: InteractiveElement>(
+            el: E,
+            cell: CellRef,
+            handle: Option<Handle>,
+            cx: &mut Context<Workbook>,
+        ) -> E {
+            el.occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        this.note_mouse_down(cell, handle, event, window, cx);
+                    }),
+                )
+                .on_mouse_move(cx.listener(Workbook::on_mouse_move))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                        this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
+                    }),
+                )
+        }
+        let el = followed(el, cell, None, cx).cursor(CursorStyle::OpenHand);
+        let Some(rect) = placed.filter(|_| held) else {
+            return el;
+        };
+        // Inside the box, which cuts off what stands out of it.
+        let at = |pull: i8, len: f32| match pull {
+            -1 => 0.,
+            0 => (len - HANDLE) / 2.,
+            _ => len - HANDLE - 2.,
+        };
+        el.children(Handle::ALL.map(|handle| {
+            followed(div(), cell, Some(handle), cx)
+                .absolute()
+                .left(px(at(handle.dx, rect.w)))
+                .top(px(at(handle.dy, rect.h)))
+                .w(px(HANDLE))
+                .h(px(HANDLE))
+                .bg(colors::cell_bg())
+                .border_1()
+                .border_color(colors::grid_selection())
+                .cursor(super::drawings::resize_cursor(handle))
+        }))
     }
 
     // ---- Rendering -------------------------------------------------------
@@ -771,7 +975,7 @@ mod tests {
     fn the_cell_menu_offers_what_the_cell_allows() {
         let labels = |note: Option<&Note>| context_items(note).len();
         assert_eq!(labels(None), 2);
-        assert_eq!(labels(Some(&Note::new("x", None))), 2);
+        assert_eq!(labels(Some(&Note::new("x", None))), 3);
         let thread = Note {
             threaded: true,
             ..Note::new("x", None)
@@ -791,5 +995,62 @@ mod tests {
         assert_eq!(heading(None, Some(stamp)), Some(local));
         assert_eq!(heading(Some("Ada"), None).as_deref(), Some("Ada"));
         assert_eq!(heading(None, None), None);
+    }
+
+    /// A shown note's box is dragged, then sized by a handle, each one
+    /// undo step, and what is under it is not pressed.
+    #[gpui::test]
+    fn a_shown_box_is_dragged_and_sized(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, point};
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let mut book = zcel_core::Book::new();
+        let sheet = book.first_sheet();
+        let cell = CellRef::new(1, 1);
+        book.set_note(sheet, cell, Some(Note::new("Look here", None)));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(ShowAllNotes);
+        vcx.run_until_parked();
+        let place = |vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let r = wb.state.note_box_on_sheet(cell).unwrap();
+                let (header_w, header_h) = wb.header_size();
+                let left = wb.grid_left() + header_w;
+                (r, (left, wb.grid_top() + header_h))
+            })
+        };
+        let drag = |vcx: &mut gpui::VisualTestContext, from: (f32, f32), by: (f32, f32)| {
+            let start = point(px(from.0), px(from.1));
+            let end = point(px(from.0 + by.0), px(from.1 + by.1));
+            vcx.simulate_mouse_move(start, None, Modifiers::default());
+            vcx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+            vcx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
+            vcx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+            vcx.run_until_parked();
+        };
+        let (was, (left, top)) = place(vcx);
+        let middle = (left + was.x + was.w / 2., top + was.y + was.h / 2.);
+        drag(vcx, middle, (70., 45.));
+        let (now, _) = place(vcx);
+        assert!((now.x - was.x - 70.).abs() <= 1. && (now.y - was.y - 45.).abs() <= 1.);
+        assert!((now.w - was.w).abs() <= 1.);
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.active(), cell);
+            assert_eq!(wb.notes.held, Some(cell));
+        });
+        // The handle at the bottom right.
+        let corner = (left + now.x + now.w - 5., top + now.y + now.h - 5.);
+        drag(vcx, corner, (30., 20.));
+        let (sized, _) = place(vcx);
+        assert!((sized.w - now.w - 30.).abs() <= 1. && (sized.h - now.h - 20.).abs() <= 1.);
+        assert!((sized.x - now.x).abs() <= 1.);
+        wb.update(vcx, |wb, _| {
+            wb.state.undo();
+            wb.state.undo();
+        });
+        assert_eq!(place(vcx).0, was);
     }
 }

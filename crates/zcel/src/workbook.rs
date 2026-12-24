@@ -75,6 +75,15 @@ enum Drag {
         from: crate::state::Rect,
         now: crate::state::Rect,
     },
+    /// Dragging the box of a note that is shown, or one of its handles,
+    /// as a drawing is dragged.
+    Note {
+        cell: CellRef,
+        handle: Option<crate::state::Handle>,
+        grab: (f32, f32),
+        from: crate::state::Rect,
+        now: crate::state::Rect,
+    },
     /// Dragging a split bar: the one between left and right panes when
     /// `down`, else the one between top and bottom.
     Split {
@@ -1416,6 +1425,9 @@ impl Workbook {
             }
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
+            Drag::Note {
+                cell, from, now, ..
+            } if now != from => self.update(cx, |s| s.place_note(cell, now)),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -1537,7 +1549,9 @@ impl Workbook {
         if self.drag_dock(event, window, cx) {
             return;
         }
-        if self.drag_drawing(event.position, event.modifiers.shift, cx) {
+        if self.drag_drawing(event.position, event.modifiers.shift, cx)
+            || self.drag_note(event.position, cx)
+        {
             return;
         }
         if let Drag::Resize {
@@ -2604,7 +2618,7 @@ impl Workbook {
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.error_marks((grid_w, grid_h)))
-                    .children(self.note_marks((grid_w, grid_h)))
+                    .children(self.note_marks((grid_w, grid_h), cx))
                     .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
                     .children(self.error_button((grid_w, grid_h), cx))

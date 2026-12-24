@@ -84,6 +84,10 @@ ordinary code changes meet the optimised build before a tag.
 - Review > Workbook Statistics counts the cells, tables, formulas,
   charts and other things on the sheet and in the workbook, as Excel
   counts them.
+- Notes can be shown all the time: Show/Hide Note for one, Show All
+  Notes for the workbook. The box of a shown note is moved by dragging
+  it and sized by its handles. Convert to Comments turns a sheet's notes
+  into comment threads.
 - Themes. Page Layout has Themes, Colors and Fonts, each a list of
   Excel's built-in ones by name: the 11 themes installed with Excel, its
   24 colour sets and its 26 font pairs. Choosing one recolours

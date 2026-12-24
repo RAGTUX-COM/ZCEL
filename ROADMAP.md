@@ -6746,9 +6746,15 @@ under "Not planned" with its reason.
   opening, and references typed to another open book, which zcel cannot
   make now (`docs/limitations.md`). Done when updating from Excel's
   linked pair gives Excel's values and links made in zcel work in Excel.
-- **M** Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
+- **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
-  Excel writes them.
+  Excel writes them.~~ Done 2026-12-23: the commands are in
+  `zcel/src/state/notes.rs` and in Review > Notes, the cell menu and the
+  Insert menu; a shown box is dragged and sized in `workbook/notes.rs`.
+  A new box goes where Excel puts one, and Show All Notes is every
+  sheet's, both measured over COM. Held by the tests of those modules and
+  `a_box_moved_in_zcel_is_written_where_it_was_put`; Convert to Comments
+  was not compared with Excel.
 - **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
   and options, links made from addresses, formats and formulas extended
   down a list and a table. Done when typing Excel's cases gives Excel's

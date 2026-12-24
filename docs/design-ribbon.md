@@ -1588,7 +1588,7 @@ KeyTip R.
 | 10 |  | Previous Comment | button | large | R, V | missing | disabled | `comment_arrow_left` 28→32/16 |
 | 11 |  | Next Comment | button | large | R, N | missing | disabled | `comment_arrow_right` 28→32/16 |
 | 12 |  | Show Comments | toggle | large | R, H 1 | missing | disabled | `comment_multiple` 32/16, filled |
-| 13 | Notes | Notes | dropdown | large | R, T | menu: New Note (`notes::EditNote`), Edit Note (`EditNote`), Delete Note (`notes::DeleteNote`); Previous, Next, Show/Hide, Show All, Convert to Comments missing | yes | `note` 28→32/16 |
+| 13 | Notes | Notes | dropdown | large | R, T | menu: New Note (`notes::EditNote`), Edit Note (`EditNote`), Delete Note (`notes::DeleteNote`), Show/Hide Note (`ToggleNote`), Show All Notes (`ShowAllNotes`), Convert to Comments (`ConvertToComments`); Previous, Next missing | yes | `note` 28→32/16 |
 | 14 | Protect | Protect Sheet... | button | large | R, P S | `protection::ProtectSheet`, or `UnprotectSheet` (labelled Unprotect Sheet) on a protected sheet | yes | compose: document + lock_closed |
 | 15 |  | Protect Workbook... | toggle | large | R, P W | `protection::ProtectWorkbook`, or `UnprotectWorkbook`; toggled while the workbook is protected | yes | compose: book + lock_closed |
 | 16 |  | Allow Edit Ranges | button | large | R, U 1 | `edit_ranges::AllowEditRanges` | yes | compose: table + lock_open |

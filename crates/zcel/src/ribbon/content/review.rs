@@ -127,9 +127,9 @@ pub const REVIEW: Tab = Tab {
                         MenuItem::separator(),
                         ra::missing_item("Previous Note"),
                         ra::missing_item("Next Note"),
-                        ra::missing_item("Show/Hide Note"),
-                        ra::missing_item("Show All Notes"),
-                        ra::missing_item("Convert to Comments"),
+                        MenuItem::action("Show/Hide Note", ra::ToggleNote),
+                        MenuItem::action("Show All Notes", ra::ShowAllNotes),
+                        MenuItem::action("Convert to Comments", ra::ConvertToComments),
                     ]
                 })
                 .says("Add a note to the cell, change it or delete it."),
