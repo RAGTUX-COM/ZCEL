@@ -547,6 +547,13 @@ fn write_page_views_for_excel() {
     // And a book as Page Layout view leaves it.
     let book = page_layout_book();
     save(&book, book.first_sheet(), &out.join("page-layout-new.xlsx")).unwrap();
+
+    // And one without its rulers, and with its white space hidden.
+    let mut book = page_layout_book();
+    let first = book.first_sheet();
+    book.set_show_ruler(first, false);
+    book.set_show_white_space(first, false);
+    save(&book, first, &out.join("page-layout-bare.xlsx")).unwrap();
 }
 
 fn direction() -> PathBuf {
@@ -643,4 +650,46 @@ fn write_directions_for_excel() {
     book.set_right_to_left(ids[0], true);
     book.set_right_to_left(ids[1], false);
     save(&book, ids[0], &out.join("direction-changed.xlsx")).unwrap();
+}
+
+/// Whether a sheet shows its rulers and the white space round its pages
+/// in Page Layout view is the sheet's, written as Excel writes it
+/// (`showRuler="0"`, `showWhiteSpace="0"`) and read back.
+#[test]
+fn the_ruler_and_the_white_space_of_page_layout_view_are_kept() {
+    let mut book = load(&page_views()).unwrap().book;
+    let ids = book.sheet_ids();
+    assert!(
+        ids.iter()
+            .all(|s| book.show_ruler(*s) && book.show_white_space(*s))
+    );
+    book.set_show_ruler(ids[3], false);
+    book.set_show_white_space(ids[2], false);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("page-views.xlsx");
+    save(&book, ids[0], &path).unwrap();
+    let views = |sheet: usize| {
+        let xml = part(&path, &format!("xl/worksheets/sheet{sheet}.xml"));
+        element(&xml, "sheetViews").to_owned()
+    };
+    assert!(views(4).contains(r#"showRuler="0""#), "{}", views(4));
+    assert!(!views(4).contains("showWhiteSpace"));
+    assert!(views(3).contains(r#"showWhiteSpace="0""#), "{}", views(3));
+    assert!(!views(1).contains("showRuler") && !views(1).contains("showWhiteSpace"));
+    let mut back = load(&path).unwrap().book;
+    let shows = |book: &Book| -> Vec<(bool, bool)> {
+        book.sheet_ids()
+            .into_iter()
+            .map(|s| (book.show_ruler(s), book.show_white_space(s)))
+            .collect()
+    };
+    let expected = [(true, true), (true, true), (true, false), (false, true)];
+    assert_eq!(shows(&back), expected);
+    // Shown again, the attributes of the file read are not left behind.
+    let ids = back.sheet_ids();
+    back.set_show_ruler(ids[3], true);
+    back.set_show_white_space(ids[2], true);
+    save(&back, ids[0], &path).unwrap();
+    assert!(!views(4).contains("showRuler") && !views(3).contains("showWhiteSpace"));
+    assert_eq!(shows(&load(&path).unwrap().book), [(true, true); 4]);
 }

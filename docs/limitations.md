@@ -817,14 +817,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the Header & Footer tab are disabled: a header's picture is kept in
   the file and printed by Excel, and zcel neither shows nor places it.
   The ready-made headers and footers are Excel's without the ones that
-  name the user. A click on another ribbon tab ends the typing, where
-  Excel keeps the header open. The rulers measure in centimetres
+  name the user, and were written down rather than read from Excel's
+  list. The rulers measure in centimetres
   unless the system's region is the United States, Liberia or Myanmar;
   a measurement unit chosen apart from the region is not read. A
   margin is dragged on the ruler only, not on the page, and the header
-  and footer margins are set in Page Setup. Whether the white space is
-  hidden and whether the rulers show belong to the window and are not
-  saved (`showWhiteSpace`, `showRuler`). A click in a margin or
+  and footer margins are set in Page Setup. A custom view does not
+  keep whether the white space is hidden or the rulers show. A click
+  in a margin or
   between two pages selects the nearest cell.
 - **Right-to-left sheets.** The window mirrors a right-to-left sheet;
   the printed page and the PDF do not, and neither does the picture

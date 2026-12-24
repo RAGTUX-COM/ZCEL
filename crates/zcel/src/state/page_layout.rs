@@ -486,33 +486,39 @@ impl GridState {
         self.view_mode() == SheetViewMode::PageLayout && !self.on_chart_sheet()
     }
 
-    /// Whether the white space between the pages is hidden.
+    /// Whether the white space between the pages is hidden. It is the
+    /// sheet's, kept in the file (`showWhiteSpace`).
     pub fn page_whitespace_hidden(&self) -> bool {
-        self.whitespace_hidden
+        !self.book.show_white_space(self.sheet)
     }
 
     /// Shows or hides the white space between the pages, as a click on
-    /// the gap between two does. It is this window's, as in Excel.
+    /// the gap between two does.
     pub fn set_page_whitespace_hidden(&mut self, hidden: bool) {
-        if self.whitespace_hidden != hidden {
-            self.whitespace_hidden = hidden;
+        if self.page_whitespace_hidden() != hidden {
+            self.book.set_show_white_space(self.sheet, !hidden);
+            self.revision += 1;
             self.origin = self.clamp_origin(self.origin);
         }
     }
 
-    /// Whether View > Ruler is ticked. It is this window's.
+    /// Whether View > Ruler is ticked. It is the sheet's, kept in the
+    /// file (`showRuler`).
     pub fn show_rulers(&self) -> bool {
-        !self.rulers_hidden
+        self.book.show_ruler(self.sheet)
     }
 
     pub fn set_show_rulers(&mut self, show: bool) {
-        self.rulers_hidden = !show;
+        if self.show_rulers() != show {
+            self.book.set_show_ruler(self.sheet, show);
+            self.revision += 1;
+        }
     }
 
     /// Whether the rulers are drawn: in Page Layout view with its white
     /// space, when they are not turned off.
     pub fn rulers_shown(&self) -> bool {
-        self.in_page_layout() && !self.rulers_hidden && !self.whitespace_hidden
+        self.in_page_layout() && self.show_rulers() && !self.page_whitespace_hidden()
     }
 
     /// The pages of the sheet shown, when it is in Page Layout view.
@@ -527,7 +533,7 @@ impl GridState {
             zoom: self.zoom.to_bits(),
             digit: self.digit_width.to_bits(),
             font_row: self.font_row.to_bits(),
-            hidden: self.whitespace_hidden,
+            hidden: self.page_whitespace_hidden(),
         };
         if let Some((kept, axes)) = &*self.page_axes.borrow()
             && *kept == key
@@ -594,7 +600,7 @@ impl GridState {
                     self.default_row_height(),
                 ),
                 breaks: row_breaks,
-                hidden: self.whitespace_hidden,
+                hidden: self.page_whitespace_hidden(),
             },
             |row| {
                 if self.is_row_hidden(row) {
@@ -621,7 +627,7 @@ impl GridState {
                 max: MAX_COLS,
                 default: (self.col_default_at(1.), self.default_col_width()),
                 breaks: col_breaks,
-                hidden: self.whitespace_hidden,
+                hidden: self.page_whitespace_hidden(),
             },
             |col| {
                 if self.is_col_hidden(col) {
@@ -904,7 +910,7 @@ impl GridState {
         };
         let rows = self.pages_on_screen(&axes, Axis::Rows);
         let cols = self.pages_on_screen(&axes, Axis::Cols);
-        let hidden = self.whitespace_hidden;
+        let hidden = self.page_whitespace_hidden();
         let mut out = Vec::with_capacity(rows.len() * cols.len());
         for (row, top) in &rows {
             for (col, left) in &cols {

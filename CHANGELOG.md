@@ -542,6 +542,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In Page Layout view a merged cell is drawn over its cells: it stood
+  a margin above and before them. Whether a sheet shows its rulers and
+  the white space round its pages there is kept in the file, as Excel
+  keeps it, each sheet with its own.
 - Circular references are those Excel reports. A formula is circular when
   working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
   `=SUMIFS(...)` down a column it also adds from, and the like now give

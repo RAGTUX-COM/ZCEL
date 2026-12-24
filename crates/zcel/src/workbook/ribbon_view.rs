@@ -1180,6 +1180,20 @@ impl Workbook {
         self.ribbon_facts()
     }
 
+    /// The middle of the tab `id` in the strip last drawn, and the tab
+    /// selected then.
+    #[cfg(test)]
+    pub(super) fn ribbon_tab_for_tests(&self, id: &str) -> ((f32, f32), &'static str) {
+        let frame = self.ribbon.drawn.as_ref().expect("a frame was drawn");
+        let (_, x, w) = frame
+            .strip
+            .iter()
+            .find(|(item, ..)| matches!(item, Item::Tab(tab) if *tab == id))
+            .unwrap_or_else(|| panic!("no tab {id}"));
+        let (ox, oy) = frame.origin;
+        ((ox + x + w / 2., oy + TAB_STRIP_H / 2.), frame.tab.id)
+    }
+
     /// What a frame with `facts` shows.
     fn ribbon_frame_of(&self, facts: Facts, window: &Window, cx: &App) -> Frame {
         let tabs: Vec<&'static Tab> = content::tabs_for(&facts).collect();

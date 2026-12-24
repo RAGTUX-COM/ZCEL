@@ -966,6 +966,41 @@ mod tests {
         assert!(!vcx.has_pending_prompt() && pressed("Page Layout"));
     }
 
+    /// As in Excel, a header being typed stays open while another tab of
+    /// the ribbon is looked at, and a click on a cell then keeps it.
+    #[gpui::test]
+    fn a_click_on_another_ribbon_tab_leaves_the_header_open(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(ViewPageLayout);
+        vcx.run_until_parked();
+        let at = wb.read_with(vcx, |wb, _| section(wb, false));
+        click(vcx, at);
+        vcx.simulate_input("kept");
+        vcx.run_until_parked();
+        let (home, selected) = wb.read_with(vcx, |wb, _| wb.ribbon_tab_for_tests("home"));
+        assert_eq!(selected, "header_footer");
+        click(vcx, point(px(home.0), px(home.1)));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.ribbon_tab_for_tests("home").1, "home");
+            assert!(wb.page_layout.editing.is_some(), "the header is still open");
+            assert_eq!(wb.page_layout.text.text(), "kept");
+        });
+        // The typing goes on where it was.
+        vcx.simulate_input(" on");
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.page_layout.text.text(), "kept on")
+        });
+        let cell = wb.read_with(vcx, |wb, _| {
+            in_cells(wb, wb.state.col_offset(1) + 5., wb.state.row_offset(2) + 5.)
+        });
+        click(vcx, cell);
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.page_layout.editing.is_none());
+            assert_eq!(wb.state.page_setup().header_footer.odd_header, "&Ckept on");
+        });
+    }
+
     #[gpui::test]
     fn a_header_and_a_footer_are_typed_in_place(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);

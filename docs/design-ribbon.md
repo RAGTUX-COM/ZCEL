@@ -1609,8 +1609,8 @@ KeyTip W.
 | 3 |  | Exit | button | small | W, V E | out of scope | left out | n/a |
 | 4 |  | New | button | small | W, V N | out of scope | left out | n/a |
 | 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
-| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing (pressed: the only view) | disabled | compose: table (toggled while no other view) |
-| 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
+| 6 | Workbook Views | Normal | toggle (on) | large | W, L | `break_preview::ViewNormal`; toggled in the view | yes | compose: table (toggled while no other view) |
+| 7 |  | Page Break Preview | toggle | large | W, I | `break_preview::ViewPageBreakPreview`; toggled in the view | yes | `document_page_break` 24→32/20→16, filled |
 | 8 |  | Page Layout | toggle | large | W, P | `page_layout::ViewPageLayout`; toggled in the view | yes | `document_one_page` 32/16, filled |
 | 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
 | 10 | Show | Navigation | toggle | large | W, K | `ToggleNavigation` | yes | `panel_left` 32/16, filled |

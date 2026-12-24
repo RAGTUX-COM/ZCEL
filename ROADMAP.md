@@ -6557,11 +6557,19 @@ right to left, zeros and headings) shows as the file has it.
   Picture and Format Picture; print titles repeated on later pages;
   drawings and merged cells split where they cross two pages (they
   are drawn across the gap); formatting header text with the Home
-  tab; the header and footer margins dragged; `showWhiteSpace` and
-  `showRuler` read and written; the pages are zcel's pagination's,
+  tab; the header and footer margins dragged (whether Excel's ruler
+  takes them was not found out without a pointer); the ready-made
+  headers read from Excel's own list; the pages are zcel's pagination's,
   with the difference from Excel's printer metrics noted under Page
   Break Preview. `docs/limitations.md` has these under "Page Layout
-  view".
+  view". Since, 2026-12-24: `showWhiteSpace` and `showRuler` are each
+  sheet's, read and written (`Book::show_ruler`,
+  `Book::show_white_space`; Excel 365 opened the book
+  `write_page_views_for_excel` writes without them and reported no
+  ruler and no white space), which replaces the decision that they are
+  the window's; a merged cell is drawn over its cells in the view,
+  where it stood a margin up and to the left of them; and a test has
+  the header stay open when another ribbon tab is clicked.
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
