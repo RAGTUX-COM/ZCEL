@@ -1294,7 +1294,8 @@ pub(super) fn marker_xml(prefix: &str, m: Marker) -> String {
 /// in it (a wrapped anchor has them in its choice and in its fallback),
 /// and the extent or position an anchor without corners has.
 fn moved(xml: &str, anchor: &Anchor) -> String {
-    let mut out = xml.to_owned();
+    let mut out = of_kind(xml, anchor);
+    let xml = &out.clone()[..];
     // The prefix the element's names carry, e.g. `xdr:`.
     let prefixes: Vec<String> = {
         let mut found = Vec::new();
@@ -1377,6 +1378,56 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
         }
     }
     out
+}
+
+/// An anchor element made one of the kind `anchor` is, with its corners or
+/// its place and size, when it was one of another kind. What it holds, and
+/// a wrapper around it, stay as written.
+fn of_kind(xml: &str, anchor: &Anchor) -> String {
+    let Some((mut tag, inner)) = split_element(xml) else {
+        return xml.to_owned();
+    };
+    let kind = match anchor {
+        Anchor::TwoCell { .. } => "twoCellAnchor",
+        Anchor::OneCell { .. } => "oneCellAnchor",
+        Anchor::Absolute { .. } => "absoluteAnchor",
+    };
+    match local(&tag.name) {
+        "AlternateContent" | "Choice" | "Fallback" => {
+            let parts = children(xml).into_iter();
+            let inner: String = parts.map(|c| of_kind(&c.xml, anchor)).collect();
+            return tag.to_xml(&inner);
+        }
+        "twoCellAnchor" | "oneCellAnchor" | "absoluteAnchor" if local(&tag.name) != kind => {}
+        _ => return xml.to_owned(),
+    }
+    debug_assert!(!inner.is_empty());
+    let prefix = tag.name.rsplit_once(':').map_or("", |(p, _)| p);
+    let prefix = if prefix.is_empty() {
+        String::new()
+    } else {
+        format!("{prefix}:")
+    };
+    tag.name = format!("{prefix}{kind}");
+    tag.remove("editAs");
+    let corner = |name: &str, m: Marker| {
+        let inner = marker_xml(&prefix, m);
+        format!("<{prefix}{name}>{inner}</{prefix}{name}>")
+    };
+    let size = |(cx, cy): (i64, i64)| format!(r#"<{prefix}ext cx="{cx}" cy="{cy}"/>"#);
+    let mut out = match *anchor {
+        Anchor::TwoCell { from, to, .. } => corner("from", from) + &corner("to", to),
+        Anchor::OneCell { from, size: s } => corner("from", from) + &size(s),
+        Anchor::Absolute { pos, size: s } => {
+            format!(r#"<{prefix}pos x="{}" y="{}"/>"#, pos.0, pos.1) + &size(s)
+        }
+    };
+    for part in children(xml) {
+        if !matches!(local(&part.name), "from" | "to" | "ext" | "pos") {
+            out.push_str(&part.xml);
+        }
+    }
+    tag.to_xml(&out)
 }
 
 /// `xml` with its anchor saying what it does when the cells under it move.
@@ -1706,6 +1757,37 @@ mod tests {
         assert!(xml.contains(r#"descr="a &amp; b""#));
         assert!(xml.contains(r#"<a:off x="609600" y="381000"/>"#));
         assert!(xml.contains(r#"r:embed="rId1""#));
+    }
+
+    #[test]
+    fn an_anchor_is_made_one_of_another_kind() {
+        let size = (457200, 914400);
+        let one = Anchor::OneCell {
+            from: Marker::new(3, 9525, 4, 0),
+            size,
+        };
+        let absolute = Anchor::Absolute { pos: (5, 6), size };
+        let two = Anchor::TwoCell {
+            from: Marker::new(3, 9525, 4, 0),
+            to: Marker::new(5, 0, 8, 19050),
+            follows: Follows::Stay,
+            size: Some(size),
+        };
+        let wrapped = format!(
+            r#"<mc:AlternateContent xmlns:mc="m"><mc:Choice Requires="a14">{ANCHOR}</mc:Choice><mc:Fallback/></mc:AlternateContent>"#
+        );
+        for xml in [ANCHOR, &wrapped] {
+            let mut xml = xml.to_owned();
+            for to in [one, absolute, two, one, two, absolute, one] {
+                xml = moved(&xml, &to);
+                let read = read_anchor(&child(&xml), &mut |_| None, &mut |_| None);
+                assert_eq!((read.0.as_str(), read.2), ("Picture 1", to), "{xml}");
+                assert_eq!(xml.matches("editAs").count(), usize::from(to == two));
+                assert!(xml.contains("<xdr:clientData/>"));
+                assert!(xml.contains(r#"<a:off x="609600" y="381000"/>"#));
+            }
+            assert_eq!(xml.contains("<mc:Fallback/>"), xml.contains("mc:Choice"));
+        }
     }
 
     #[test]

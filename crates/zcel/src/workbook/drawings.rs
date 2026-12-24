@@ -81,6 +81,12 @@ impl DrawingUi {
         self.images.push((picture.clone(), image.clone()));
         Some(image)
     }
+
+    /// What the sparklines on screen are drawn with.
+    #[cfg(test)]
+    pub(super) fn sparkline_marks(&self) -> Vec<Rc<[Mark]>> {
+        self.sparklines.1.values().cloned().collect()
+    }
 }
 
 pub(super) fn menu_items() -> Vec<MenuItem> {

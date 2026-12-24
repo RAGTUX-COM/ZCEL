@@ -451,6 +451,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The list of a validated cell opens under the cell whatever is above the
+  sheet; it stood too high by the height of the ribbon and the title bar.
+- A file read again after another program changed it (or in place of an
+  empty workbook) no longer shows charts, sparklines, page breaks and
+  found cells worked out for the workbook before it.
+- A drawing whose anchor was made one of another kind (to a cell and a
+  size, or to a place on the sheet) is saved with that anchor; the file
+  kept the old one.
 - A PivotTable in the tabular form shows its style as Excel does: the
   labels of outer fields are set apart down their column, and a subtotal
   is filled from its own label.

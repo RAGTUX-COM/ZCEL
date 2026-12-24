@@ -647,9 +647,9 @@ impl Workbook {
                         let locale = wb.state.formula_locale();
                         let revision = wb.state.revision();
                         wb.state = GridState::new(book);
-                        if wb.siblings.is_some() {
-                            wb.state.count_on_from(revision);
-                        }
+                        // What was worked out for the book before, here
+                        // and in the other windows, is by its revision.
+                        wb.state.count_on_from(revision);
                         wb.task_panes.nav.forget();
                         wb.state.set_formula_locale(locale);
                         if let Some((original, copy)) = wb.restoring.take() {
