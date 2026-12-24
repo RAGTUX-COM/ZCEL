@@ -192,9 +192,19 @@ impl GridState {
         self.group.sheets = group;
     }
 
-    /// The sheets a command is to be done to besides the one shown: those
-    /// grouped with it, unless it is already running for one of them.
+    /// The sheets a command for cells is to be done to besides the one
+    /// shown: the worksheets grouped with it, unless it is already running
+    /// for one of them. Chart sheets have no cells and are passed over, as
+    /// in Excel.
     pub(super) fn group_others(&self) -> Vec<SheetId> {
+        let mut sheets = self.tabs_grouped();
+        sheets.retain(|s| !self.book.is_chart_sheet(*s));
+        sheets
+    }
+
+    /// [`GridState::group_others`] with the chart sheets, for what is done
+    /// to the sheets' tabs.
+    fn tabs_grouped(&self) -> Vec<SheetId> {
         if self.group.spreading {
             return Vec::new();
         }
@@ -233,8 +243,25 @@ impl GridState {
 
     /// [`GridState::over_group`] for a command that may fail: one that
     /// returns `false` ends it, and what was done is taken back.
-    pub(super) fn over_group_while(&mut self, mut command: impl FnMut(&mut Self) -> bool) -> bool {
-        let others = self.group_others();
+    pub(super) fn over_group_while(&mut self, command: impl FnMut(&mut Self) -> bool) -> bool {
+        self.over_sheets(self.group_others(), command)
+    }
+
+    /// [`GridState::over_group`] for what is done to the sheets' tabs,
+    /// which chart sheets have too.
+    pub(super) fn over_tabs(&mut self, mut command: impl FnMut(&mut Self)) -> bool {
+        self.over_sheets(self.tabs_grouped(), |s| {
+            command(s);
+            true
+        })
+    }
+
+    /// Runs `command` for each of `others` and for the sheet shown.
+    fn over_sheets(
+        &mut self,
+        others: Vec<SheetId>,
+        mut command: impl FnMut(&mut Self) -> bool,
+    ) -> bool {
         if others.is_empty() {
             return false;
         }
@@ -561,6 +588,34 @@ mod tests {
     /// sheet has (Sheet2!A1 stays italic and red), goes by the active
     /// cell of the sheet shown (with Sheet2 shown and its B2 bold, Bold
     /// takes it off on both), and one Undo puts both sheets back.
+    /// Read from Excel 365: with a chart sheet grouped with two
+    /// worksheets, Bold goes to the worksheets.
+    #[test]
+    fn a_chart_sheet_in_the_group_is_passed_over() {
+        let (mut s, ids) = four();
+        typed(&mut s, "A1", "1");
+        s.insert_chart_sheet().unwrap();
+        let chart = s.sheet();
+        s.switch_sheet(ids[0]);
+        s.ctrl_click_sheet(ids[1]);
+        s.ctrl_click_sheet(chart);
+        assert_eq!(s.grouped_sheets().len(), 3);
+        typed(&mut s, "B1", "x");
+        assert_eq!(input(&s, ids[0], "B1"), "x");
+        assert_eq!(input(&s, ids[1], "B1"), "x");
+        s.toggle_font(FontToggle::Bold);
+        assert!(s.book.style_at(ids[1], at("B1")).bold);
+        // The tab is the chart sheet's too.
+        let red = Some(Color::rgb(0xFF0000));
+        s.set_tab_color(red);
+        assert_eq!(s.book.tab_color(chart), red);
+        s.undo();
+        assert_eq!(s.book.tab_color(chart), None);
+        s.undo();
+        s.undo();
+        assert_eq!(input(&s, ids[1], "B1"), "");
+    }
+
     #[test]
     fn a_format_is_laid_over_each_sheet_of_the_group() {
         let (mut s, ids) = four();

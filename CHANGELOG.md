@@ -454,6 +454,9 @@ ordinary code changes meet the optimised build before a tag.
   alternative text and everything the file says of it that zcel does not
   show, and so does a copied chart sheet. A copied chart given other
   colours before the first save has them in the file.
+- With a chart sheet among the grouped sheets, what is typed or
+  formatted goes to the worksheets of the group, as in Excel; it was
+  refused.
 
 ## [0.2.0] - 2026-12-15
 

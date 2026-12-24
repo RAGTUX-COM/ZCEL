@@ -1131,7 +1131,7 @@ impl GridState {
         if self.refuse_structure() {
             return;
         }
-        if !self.commit() || self.over_group(|s| s.set_tab_color(color)) {
+        if !self.commit() || self.over_tabs(|s| s.set_tab_color(color)) {
             return;
         }
         let before = self.book.tab_color(self.sheet);
