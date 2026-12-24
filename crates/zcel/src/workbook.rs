@@ -635,6 +635,9 @@ actions!(
         FormatNumber,
         FormatCurrency,
         FormatPercent,
+        FormatComma,
+        FormatAccounting,
+        ClearNotes,
         FormatScientific,
         FormatDate,
         FormatTime,
@@ -847,6 +850,12 @@ impl Focusable for Workbook {
         self.focus.clone()
     }
 }
+
+/// The number formats Excel's Comma Style and Accounting Number Format
+/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
+/// the dollar an English Excel has).
+const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
+const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
 
 impl Workbook {
     pub fn new(
@@ -3370,6 +3379,11 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
+            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
+            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            ClearNotes => |s| {
+                let _ = s.clear_notes();
+            },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
             FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),

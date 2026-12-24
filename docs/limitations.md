@@ -380,6 +380,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   checked. The line round each area is Excel's grey, but Excel also
   leaves a white line inside it on every side, and draws the active
   cell's green line a pixel inside the cell.
+- **Indent, Comma Style and Accounting.** Increase Indent and Decrease
+  Indent give every cell selected the active cell's indent and one step
+  more or fewer; Excel steps each cell from its own. Comma Style and
+  Accounting Number Format set the number format alone, where Excel
+  gives the cell its `Comma` or `Currency` style; Accounting's list
+  offers the dollar and not Excel's other currencies.
 - **Fill > Justify.** A line may break a word earlier or later than
   Excel's when it comes within a few pixels of the selection's width:
   zcel measures the text with its own shaping, in the font of the first

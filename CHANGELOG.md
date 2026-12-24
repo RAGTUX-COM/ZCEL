@@ -93,6 +93,10 @@ ordinary code changes meet the optimised build before a tag.
   click then extend the selection as with Shift held. The areas
   selected on each sheet are written to the file and read from it, as
   Excel writes them.
+- Home's Top Align, Middle Align and Bottom Align, Decrease Indent and
+  Increase Indent, Comma Style and Accounting Number Format, Underline >
+  Double Underline, Clear > Clear Comments and Notes and Format > Lock
+  Cell run; they were shown disabled.
 - Home > Fill > Justify: the text down the first column of the
   selection is joined and broken again into lines as wide as the
   selection, one line to a cell, as Excel's does. It asks before lines
@@ -167,6 +171,8 @@ ordinary code changes meet the optimised build before a tag.
 - A copy pasted onto a selection one row high or one column wide is
   repeated along it when the other way fits (two rows copied and pasted
   onto `E1:G1` fill `E1:G2`), as in Excel; it was pasted once.
+- The Underline button over a double underline gives a single one, as
+  in Excel; it took the underline off.
 - The line round each of several areas selected is grey, as in Excel;
   only the active cell's is green.
 - A defined name may read as a row or column past the sheet's last

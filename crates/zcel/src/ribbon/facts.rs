@@ -3,7 +3,7 @@
 //! a control. Nothing here knows about a window.
 
 use gpui::SharedString;
-use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
+use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
@@ -26,6 +26,7 @@ pub struct Facts {
     pub italic: bool,
     pub underline: bool,
     pub align: HAlign,
+    pub v_align: VAlign,
     pub wrap: bool,
     /// The active cell is part of a merged cell.
     pub merged: bool,
@@ -257,6 +258,7 @@ impl Facts {
             italic: style.italic,
             underline: style.underline != Underline::None,
             align: style.h_align,
+            v_align: style.v_align,
             wrap: style.wrap,
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
@@ -384,6 +386,18 @@ pub fn align_center(f: &Facts) -> ControlState {
 
 pub fn align_right(f: &Facts) -> ControlState {
     idle(f).toggled(f.align == HAlign::Right)
+}
+
+pub fn align_top(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Top)
+}
+
+pub fn align_middle(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Center)
+}
+
+pub fn align_bottom(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Bottom)
 }
 
 pub fn wrap(f: &Facts) -> ControlState {

@@ -5854,15 +5854,37 @@ Names groups runs; none is shown disabled.
   none).
 - **M** Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
-  (Top, Middle and Bottom Align, Orientation, indents, Accounting and
-  Comma Style, the Bottom Border half, Double Underline, Clear Comments
-  and Notes, Clear and Reapply filter, AutoFit, Default Width, Move or
-  Copy, Lock Cell, Gridlines and Headings Print, Scale to Fit, the
-  Margins, Orientation and Size lists, the Calculation Options items,
-  Previous and Next Comment and Note, Show All Notes, one-step Bring
-  Forward and Send Backward, Change Data Source's place). For the
+  (~~Top, Middle and Bottom Align,~~ Orientation, ~~indents, Accounting
+  and Comma Style,~~ the Bottom Border half, ~~Double Underline, Clear
+  Comments and Notes,~~ Clear and Reapply filter, AutoFit, Default Width,
+  Move or Copy, ~~Lock Cell,~~ Gridlines and Headings Print, Scale to
+  Fit, the Margins, Orientation and Size lists, the Calculation Options
+  items, Previous and Next Comment and Note, Show All Notes, one-step
+  Bring Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
   `docs/design-ribbon.md` reads "yes".
+  Begun 2026-12-23 with Home's: Top, Middle and Bottom Align
+  (`GridState::align_vertical`), Decrease and Increase Indent
+  (`change_indent`), Double Underline (`toggle_double_underline`), Comma
+  Style and Accounting Number Format (the formats of Excel's `Comma`
+  and `Currency` styles), Clear Comments and Notes
+  (`GridState::clear_notes`, every area) and Format > Lock Cell
+  (`toggle_locked`); their rows in `docs/design-ribbon.md` read "yes".
+  What each button does to a cell was read from Excel through
+  `CommandBars.ExecuteMso` (an alignment pressed again stays; a step of
+  indent puts General, Center, Fill, Justify and Center Across at the
+  left and leaves Right and Distributed; no more than 250 steps; Double
+  Underline over a single one, and the plain button over a double one)
+  and is held by `the_alignment_and_indent_buttons_do_what_excels_do`
+  and `clear_comments_and_notes_takes_them_off_every_cell_selected`.
+  Left: every control not struck above; a selection whose cells differ
+  takes the active cell's indent and one more or fewer for all, where
+  Excel steps each cell from its own; Comma Style and Accounting give
+  the number format and not the cell style Excel also gives (`Comma`,
+  `Currency`); Accounting's list has the dollar alone; what Lock Cell
+  does to a selection of locked and unlocked cells, and Clear Comments
+  and Notes, were not asked of Excel (no `ExecuteMso` name was found for
+  them).
 - **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series and Justify, and
   custom lists: the Series dialog (rows or columns, linear, growth, dates
   by day, weekday, month or year, trend, step and stop value), Justify
