@@ -1,0 +1,4 @@
+Preview	view 2	zoom 85	rows 30m,74a,118a	columns 10a,19a
+Area	view 2	zoom 60	rows 	columns 
+Zooms	view 1	zoom 120	rows 	columns 
+Layout	view 3	zoom 100	rows 	columns 

@@ -123,6 +123,7 @@ mod print;
 mod shared;
 mod split;
 pub use split::{SPLIT_BAR, Split};
+mod break_preview;
 mod entry_width;
 mod error_checks;
 mod flash_fill;
@@ -135,6 +136,8 @@ mod what_if;
 mod zoom;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
+
+pub use break_preview::{BreakGrip, BreakSegment, PageLabel};
 
 pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
@@ -841,7 +844,8 @@ impl GridState {
         self.take_zoom();
         for (&sheet, zoom) in &self.zooms {
             let percent = (zoom * 100.).round() as u16;
-            self.book.set_sheet_zoom(sheet, Some(percent));
+            let mode = self.view_mode_of(sheet);
+            self.book.set_view_zoom(sheet, mode, Some(percent));
         }
         self.book.set_active_sheet(Some(self.sheet));
     }
@@ -1645,11 +1649,12 @@ impl GridState {
         self.zoom = self.zoom_of(self.sheet);
     }
 
-    /// The zoom this window shows `sheet` at.
+    /// The zoom this window shows `sheet` at, in the view it is in.
     fn zoom_of(&self, sheet: SheetId) -> f32 {
         let zoom = self.zooms.get(&sheet).copied().unwrap_or_else(|| {
-            let percent = self.book.sheet_zoom(sheet).unwrap_or(100);
-            f32::from(percent) / 100.
+            let mode = self.view_mode_of(sheet);
+            let kept = self.book.view_zoom(sheet, mode);
+            f32::from(kept.unwrap_or(mode.first_zoom())) / 100.
         });
         zoom.clamp(MIN_ZOOM, MAX_ZOOM)
     }
@@ -1659,6 +1664,10 @@ impl GridState {
     pub fn set_zoom(&mut self, zoom: f32) {
         let zoom = (zoom.clamp(MIN_ZOOM, MAX_ZOOM) * 100.).round() / 100.;
         self.zooms.insert(self.sheet, zoom);
+        // Every sheet of a group takes the zoom, as in Excel.
+        for sheet in self.grouped_sheets() {
+            self.zooms.insert(sheet, zoom);
+        }
         if zoom != self.zoom {
             self.zoom = zoom;
             self.fitted.clear();

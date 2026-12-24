@@ -194,7 +194,7 @@ pub use text_to_columns::{
 };
 pub use theme::ThemeSnapshot;
 pub use validation::{ValidationRule, ValidationSnapshot};
-pub use views::SheetView;
+pub use views::{SheetView, SheetViewMode};
 
 use copies::{Copied, FormulaOf};
 use spatial::Indexed;
@@ -511,6 +511,13 @@ struct Grid {
     /// How large the cells are drawn, in percent, when known
     /// (`zoomScale`).
     zoom: Option<u16>,
+    /// Which of Excel's three views the sheet is in (`view`).
+    view_mode: SheetViewMode,
+    /// The zoom of Page Break Preview and of Page Layout view, each view
+    /// keeping its own (`zoomScaleSheetLayoutView`,
+    /// `zoomScalePageLayoutView`).
+    zoom_preview: Option<u16>,
+    zoom_layout: Option<u16>,
     /// The view's split into panes that scroll on their own, if any.
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.

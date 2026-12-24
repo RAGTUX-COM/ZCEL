@@ -91,7 +91,8 @@ impl Workbook {
         cols: &[u32],
         (w, h): (f32, f32),
     ) -> Vec<Div> {
-        if !self.page_breaks.shown {
+        // Page Break Preview draws the breaks its own way.
+        if !self.page_breaks.shown || self.state.in_break_preview() {
             return Vec::new();
         }
         let breaks = self.breaks();

@@ -742,9 +742,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   recent files, and it has no suggestions before something is typed.
   Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
   keep no history of their own, and the sheet's is not theirs.
-- **Views.** Page Layout and Page Break Preview are not built; their
-  status bar buttons are shown disabled, and Ruler, which belongs to
-  Page Layout, is greyed. A book has one record of each sheet's zoom,
+- **Views.** Page Layout view is not built; its buttons are shown
+  disabled, and Ruler, which belongs to it, is greyed. A sheet a file
+  has in Page Layout view is shown in the normal view and saved in
+  Page Layout view again. In Page Break Preview the automatic breaks
+  are where zcel's pagination puts them, which can be a column or a
+  row from where Excel puts them for a given printer; a break dragged
+  to the edge of the window scrolls the sheet only as the pointer
+  moves, not while it rests there; and
+  a custom view does not keep which view a sheet was in. A book has one record of each sheet's zoom,
   headings, gridlines and zeros: of two windows on it, the headings,
   gridlines and zeros follow each other, where Excel keeps them apart,
   and a save writes the zoom of the window saved from. Focus Cell offers the ten theme and ten
