@@ -45,7 +45,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   goes for a cell among those a `FILTER` does not pick. On a
   circle Excel leaves the value a cell had, where zcel shows 0.
 - **Mark as Final.** The bar that says a workbook is marked as final is
-  under the formula bar and not under the ribbon.
+  under the formula bar and not under the ribbon. Excel greys the commands
+  that would change the workbook; zcel leaves most of them on and says
+  why when one is chosen.
 - **Check Accessibility.** Excel's pane also lists missing hyperlink text
   and programmatic access; nothing tried made Excel report either, so
   zcel leaves them out. Its wording is zcel's own. A workbook of more

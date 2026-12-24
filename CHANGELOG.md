@@ -570,6 +570,9 @@ ordinary code changes meet the optimised build before a tag.
   cells is reported as a circular reference.
 - Arrays each sized by what the one before spills are all worked out,
   however long the chain; from the ninth on they could show old values.
+- A workbook marked as final keeps its gridlines, headings, zeros,
+  outline symbols, Show Formulas and view, and Delete Cells no longer
+  moves the cells beside or below there.
 - In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
   OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
 - Go To, Add Watch and Options stay open on a click outside them, as

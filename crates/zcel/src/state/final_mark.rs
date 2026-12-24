@@ -2,8 +2,9 @@
 //! which its file keeps) is read and not changed until someone takes the
 //! mark off with Edit Anyway. Every step is refused where protection
 //! refuses its own (`push_change`); what changes the book without a step
-//! asks [`GridState::refuse_final`] first. Selecting, copying, finding,
-//! zooming and freezing panes work, as in Excel.
+//! asks [`GridState::refuse_final`] first, how a sheet is shown (its
+//! gridlines, headings, formulas and view) among it. Selecting, copying,
+//! finding, zooming and freezing panes work, as in Excel.
 
 use zcel_core::DocProperties;
 
@@ -92,6 +93,47 @@ mod tests {
         assert_eq!(s.book.properties().title, "");
         assert_ne!(s.page_setup(), &page);
         assert!(s.book.active_protection(sheet).is_none());
+    }
+
+    /// Read from Excel with `GetEnabledMso` on a workbook marked as final.
+    #[test]
+    fn how_a_final_workbook_is_shown_stays_too() {
+        use zcel_core::SheetViewMode;
+        let mut s = marked();
+        let revision = s.revision();
+        s.toggle_gridlines();
+        s.toggle_headings();
+        s.toggle_zeros();
+        s.toggle_show_formulas();
+        s.toggle_outline_symbols();
+        s.set_view_mode(SheetViewMode::PageLayout);
+        assert_eq!(s.revision(), revision);
+        assert_eq!(s.take_refusal().as_deref(), Some(FINAL));
+        assert!(s.show_gridlines() && s.show_headings() && s.show_zeros());
+        assert!(!s.show_formulas() && s.show_outline_symbols());
+        assert_eq!(s.view_mode(), SheetViewMode::Normal);
+        s.set_final(false);
+        s.toggle_gridlines();
+        assert!(!s.show_gridlines(), "Edit Anyway lets it change");
+    }
+
+    #[test]
+    fn cells_are_not_inserted_or_deleted_among_the_others() {
+        let mut s = GridState::new(Book::new());
+        for (cell, input) in [("A1", "1"), ("B1", "2"), ("A2", "3")] {
+            s.set_cell(cell.parse().unwrap(), input).unwrap();
+        }
+        s.set_final(true);
+        s.select("A1".parse().unwrap(), false);
+        for insert in [false, true] {
+            for axis in [Axis::Rows, Axis::Cols] {
+                s.shift_cells(insert, axis).unwrap();
+                assert_eq!(s.take_refusal().as_deref(), Some(FINAL));
+            }
+        }
+        for (cell, input) in [("A1", "1"), ("B1", "2"), ("A2", "3")] {
+            assert_eq!(s.input(cell.parse().unwrap()).as_deref(), Some(input));
+        }
     }
 
     #[test]

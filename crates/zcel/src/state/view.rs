@@ -32,6 +32,11 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        // Excel keeps a workbook marked as final to the view it has, but
+        // for going back to Normal.
+        if mode != SheetViewMode::Normal && self.refuse_final() {
+            return;
+        }
         let sheets = self.shown_together();
         let mut changed = false;
         for sheet in sheets {
@@ -85,7 +90,7 @@ impl GridState {
     }
 
     pub fn toggle_gridlines(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_gridlines();
@@ -102,7 +107,7 @@ impl GridState {
     }
 
     pub fn toggle_show_formulas(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_formulas();
@@ -129,7 +134,7 @@ impl GridState {
     }
 
     pub fn toggle_headings(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_headings();
@@ -145,7 +150,7 @@ impl GridState {
     }
 
     pub fn toggle_zeros(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_zeros();

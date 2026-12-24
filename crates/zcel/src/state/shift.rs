@@ -30,7 +30,9 @@ impl GridState {
     /// sheet, as Excel refuses it, and where Excel refuses it or asks to
     /// unmerge cells. One undoable step.
     pub fn shift_cells(&mut self, insert: bool, axis: Axis) -> Result<(), &'static str> {
-        if !self.commit() {
+        // Moving the cells takes several steps, which put back one by one
+        // would not all go.
+        if !self.commit() || self.refuse_final() {
             return Ok(());
         }
         // Several areas: each one's cells, the last first so that every
@@ -134,6 +136,9 @@ impl GridState {
     /// columns down by its height with what follows them, as a table's new
     /// row does (see [`zcel_core::Book::plan_insert_cells`]).
     pub(super) fn insert_cells_down(&mut self, band: CellRange) -> Result<(), &'static str> {
+        if self.refuse_final() {
+            return Ok(());
+        }
         let plan = self
             .book
             .plan_insert_cells(self.sheet, band)
