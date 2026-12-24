@@ -1185,14 +1185,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   zcel still heads each grand total "Total Sum of ...", which was not
   checked against Excel.
 - PivotTable styles: the 84 built-in ones look as in Excel on the table's
-  labels, values and totals (148 looks of one table were compared; tables
-  in the outline and tabular forms, with several row fields' own
-  subtotals or blank rows were not). What a style says of the filters
+  labels, values and totals (148 looks of one table were compared, and
+  12 styles in the compact, outline and tabular forms with two and three
+  row fields; tables with blank rows were not). A tabular table without
+  subtotals, as read from a file, lacks some styles' line between two
+  groups until it is refreshed. What a style says of the filters
   above the table (lines around them in some styles) is not drawn.
   PivotTable Options has no merged
   labels, indent, places of the filters, texts for errors and empty
   cells, printing, retained items or alt text; a file's own settings of
   these are kept.
+- A PivotTable takes a number and text that looks the same (12 and "12")
+  for one item, where Excel has two, and in a column that mixes dates
+  with other values its date labels show as numbers.
 
 ## Printing and PDF
 
