@@ -1187,14 +1187,16 @@ impl GridState {
         self.settle_arrows(&change);
         self.undo.push(change);
         self.pushed += 1;
-        if self.undo.len() > MAX_UNDO {
-            let excess = self.undo.len() - MAX_UNDO;
-            self.undo.drain(..excess);
-            for entered in &mut self.entered {
-                entered.steps_dropped(excess);
-            }
-        }
+        self.trim_undo();
         self.redo.clear();
+    }
+
+    /// Keeps the last [`MAX_UNDO`] steps, but waits while a command takes
+    /// steps that are to be one.
+    fn trim_undo(&mut self) {
+        if !self.areas.taking_steps() {
+            self.undo.trim(MAX_UNDO);
+        }
     }
 
     pub fn active(&self) -> CellRef {
@@ -4514,7 +4516,7 @@ mod tests {
             s.type_text(&i.to_string());
             s.confirm(true);
         }
-        assert_eq!(s.undo.len(), 100);
+        assert_eq!(s.undo.kept(), 100);
         for _ in 0..100 {
             s.undo();
         }

@@ -178,6 +178,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- With a hundred steps to undo, a command made of several steps (cells
+  inserted with the names that move, a paste with its validation) is
+  still taken back by one Undo.
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
 - Precedents and dependents follow Excel where a formula reads a spill

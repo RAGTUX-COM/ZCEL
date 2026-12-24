@@ -44,6 +44,8 @@ pub(super) struct Areas {
     removing: Option<(CellRef, CellRef)>,
     /// Set while a command runs once for each area.
     spreading: bool,
+    /// Set while a command takes steps that are folded into one.
+    folding: bool,
 }
 
 /// `range` without `cut`: up to four pieces, the rows above and below
@@ -116,6 +118,11 @@ impl Areas {
     /// Whether a command is running once for each area.
     pub(super) fn spreading(&self) -> bool {
         self.spreading
+    }
+
+    /// Whether a command is taking steps that will be folded into one.
+    pub(super) fn taking_steps(&self) -> bool {
+        self.folding
     }
 }
 
@@ -436,24 +443,33 @@ impl GridState {
 
     /// Runs `run`, and makes one undoable step of the steps it takes.
     /// When it returns `false`, or anything it did was refused, what it
-    /// did is taken back. Returns whether it went through.
+    /// did is taken back, and the selection and what could be redone are
+    /// as they were. Returns whether it went through.
     pub(super) fn one_step(&mut self, run: impl FnOnce(&mut Self) -> bool) -> bool {
         let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
+        let (held, redo) = (self.held_areas(), self.redo.clone());
+        let nested = std::mem::replace(&mut self.areas.folding, true);
         let done = run(self) && self.refusal_count() == refusals;
+        self.areas.folding = nested;
         let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
         self.fold_steps(steps, view);
-        if !done
-            && steps > 0
-            && let Some(change) = self.undo.pop()
-        {
-            let _ = self.revert(change);
+        if !done {
+            if steps > 0
+                && let Some(change) = self.undo.pop()
+            {
+                let _ = self.revert(change);
+            }
+            self.restore(view);
+            self.keep_areas(held);
+            self.redo = redo;
         }
+        self.trim_undo();
         done
     }
 
     /// Makes the last `steps` steps of the history one, made from `view`.
-    pub(super) fn fold_steps(&mut self, steps: usize, view: super::View) {
-        let steps = steps.min(self.undo.len());
+    fn fold_steps(&mut self, steps: usize, view: super::View) {
+        let steps = steps.min(self.undo.kept());
         if steps < 2 {
             if let (1, Some(change)) = (steps, self.undo.last_mut()) {
                 change.view = view;
@@ -858,6 +874,71 @@ mod tests {
         s.delete_lines(zcel_core::Axis::Rows).unwrap();
         assert_eq!(s.take_refusal().as_deref(), Some(OVERLAPPING_SELECTIONS));
         assert!(!s.can_undo());
+    }
+
+    /// More areas than there are undo steps are still one step, and a
+    /// command of several steps is one when the history is full.
+    #[test]
+    fn a_command_is_one_step_whatever_the_history_holds() {
+        let mut s = GridState::new(Book::new());
+        for i in 0..150 {
+            s.set_cell(CellRef::new(i * 2, 0), "5").unwrap();
+        }
+        s.type_text("x");
+        s.confirm(true);
+        let every = (0..150).map(|i| CellRange::single(CellRef::new(i * 2, 0)));
+        s.select_areas(every.collect(), at("A1"));
+        s.delete();
+        let filled = |s: &GridState| {
+            let held = |i: &u32| s.display(CellRef::new(i * 2, 0)).is_some();
+            (0..150).filter(held).count()
+        };
+        assert_eq!(filled(&s), 0);
+        s.undo();
+        assert_eq!(filled(&s), 150);
+        s.redo();
+        assert_eq!(filled(&s), 0);
+
+        let mut s = GridState::new(Book::new());
+        for i in 0..110 {
+            s.type_text(&i.to_string());
+            s.confirm(true);
+        }
+        let shown = |s: &GridState, cell: &str| s.input(at(cell)).unwrap_or_default().into_owned();
+        s.define_name("Third", None, "Sheet1!$A$3").unwrap();
+        selecting(&mut s, "A3");
+        s.shift_cells(true, zcel_core::Axis::Rows).unwrap();
+        assert_eq!((shown(&s, "A3"), shown(&s, "A4")), ("".into(), "2".into()));
+        s.undo();
+        assert_eq!((shown(&s, "A3"), shown(&s, "A4")), ("2".into(), "3".into()));
+        assert_eq!(s.book.name_formula("Third", None), Some("Sheet1!$A$3"));
+    }
+
+    #[test]
+    fn a_command_refused_leaves_the_selection_and_what_can_be_redone() {
+        let mut s = GridState::new(Book::new());
+        selecting(&mut s, "C2");
+        s.set_style(zcel_core::StylePatch {
+            unlocked: Some(true),
+            ..Default::default()
+        });
+        for cell in ["A1", "C2"] {
+            s.set_cell(at(cell), "5").unwrap();
+        }
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        selecting(&mut s, "C2");
+        s.type_text("6");
+        s.confirm(true);
+        s.undo();
+        assert!(s.can_redo());
+        selecting(&mut s, "C2,A1");
+        s.delete();
+        assert!(s.take_refusal().is_some());
+        assert_eq!(shown(&s), "C2,A1");
+        assert_eq!(s.display(at("C2")).as_deref(), Some("5"));
+        assert!(s.can_redo());
+        s.redo();
+        assert_eq!(s.display(at("C2")).as_deref(), Some("6"));
     }
 
     /// What a case of the oracle leaves: the inputs of A1:H10, with the

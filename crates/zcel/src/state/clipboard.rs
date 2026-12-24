@@ -788,46 +788,39 @@ impl GridState {
         let start = self.selection().start;
         let rest = std::mem::take(&mut clip.rest);
         let pieces = std::iter::once((clip, (0, 0))).chain(rest);
-        let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
         let mut block: Option<CellRange> = None;
         let mut result = Ok(());
-        for (piece, (down, right)) in pieces {
-            let (down, right) = if special.transpose {
-                (right, down)
-            } else {
-                (down, right)
-            };
-            let at = start.offset(i64::from(down), i64::from(right));
-            if at.row >= MAX_ROWS || at.col >= MAX_COLS {
-                continue;
+        let done = self.one_step(|s| {
+            let refusals = s.refusal_count();
+            for (piece, (down, right)) in pieces {
+                let (down, right) = if special.transpose {
+                    (right, down)
+                } else {
+                    (down, right)
+                };
+                let at = start.offset(i64::from(down), i64::from(right));
+                if at.row >= MAX_ROWS || at.col >= MAX_COLS {
+                    continue;
+                }
+                s.drop_areas();
+                (s.anchor, s.extent, s.active) = (at, at, at);
+                match s.paste_from(Some(piece), None, special) {
+                    Ok(Some(dest)) => s.after_table_paste(dest),
+                    Ok(None) => {}
+                    Err(e) => result = Err(e),
+                }
+                if result.is_err() || s.refusal_count() != refusals {
+                    return false;
+                }
+                let pasted = s.selection();
+                block = Some(block.map_or(pasted, |b| b.union(&pasted)));
             }
-            self.drop_areas();
-            (self.anchor, self.extent, self.active) = (at, at, at);
-            match self.paste_from(Some(piece), None, special) {
-                Ok(Some(dest)) => self.after_table_paste(dest),
-                Ok(None) => {}
-                Err(e) => result = Err(e),
-            }
-            if result.is_err() || self.refusal_count() != refusals {
-                break;
-            }
-            let pasted = self.selection();
-            block = Some(block.map_or(pasted, |b| b.union(&pasted)));
-        }
-        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
-        self.fold_steps(steps, view);
-        if result.is_err() || self.refusal_count() != refusals {
-            if steps > 0
-                && let Some(change) = self.undo.pop()
-            {
-                let _ = self.revert(change);
-            }
-            return result;
-        }
-        if let Some(block) = block {
+            true
+        });
+        if done && let Some(block) = block {
             self.select_pasted(block);
         }
-        Ok(())
+        result
     }
 
     /// [`GridState::try_paste_from`], leaving tables as they are. Returns
