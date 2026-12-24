@@ -75,6 +75,12 @@ ordinary code changes meet the optimised build before a tag.
   Info > Encrypt with Password sets, changes or removes a workbook's
   password. The files are encrypted as Excel 365 encrypts them, and
   autosaved copies of such a workbook are encrypted too.
+- `.xlsb` workbooks are read in full, where only their cells, formulas,
+  names and merges were: formats and styles, widths and heights, notes,
+  hyperlinks, tables, conditional formats, validation, filters,
+  protection, print settings, sparklines, charts, pictures and macros.
+  Saving one as `.xlsx` keeps them. PivotTables and connections are still
+  left out, which the message on opening says.
 - PivotTable Analyze has Clear (all, or the filters), Select (labels,
   values or the whole table) and Move PivotTable, to other cells or to a
   new sheet, and Change Data Source, which finds the fields again by

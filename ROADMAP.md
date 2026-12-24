@@ -5813,14 +5813,27 @@ found") come back from zcel's save with nothing dropped, and
   365 open zcel's files with those passwords and refuse a wrong one;
   `encryption/tests.rs` in both crates. Left: certificates, rights
   management, `.xls` passwords, the password to modify.
-- **XL** Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
+- Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
   formatting, widths and heights, merges, notes, hyperlinks,
   conditional formats, validation, names and print settings first;
-  charts and pictures after. Split before starting into **L** `.xlsb`
-  (BIFF12 records mirror the xlsx parts), **L** `.xls` (BIFF8 in a
-  compound file; shares the compound-file reader with the item above)
-  and **L** `.ods`. Done for each when a corpus Excel saved in that
-  format loads into the same book as its `.xlsx` twin.
+  charts and pictures after. Done for each when a corpus Excel saved in
+  that format loads into the same book as its `.xlsx` twin. Three items:
+- **L** ~~`.xlsb` (BIFF12 records mirror the xlsx parts).~~ Done
+  2026-12-24: `zcel_io/src/binary/` turns the workbook into the `.xlsx`
+  package that says the same, which the package readers then read and a
+  save as `.xlsx` saves into, so charts, pictures, shapes, themes and
+  macros come along. Tests: `zcel_io/tests/twins.rs` loads four workbooks
+  Excel saved both ways (`tools/oracle/windows/make-other-formats.ps1`:
+  looks, rules and page settings, formulas, a chart and a picture) and
+  finds the books alike in every part zcel writes, as they were for 92
+  more, Excel's own resaves of the corpus, but for what is left;
+  `binary/` holds unit tests of the tokens and one of damaged files.
+  Left: PivotTables and slicers, connections, custom views, a remembered
+  sort, checkboxes in cells, phonetic guides, the accounts of protected
+  ranges.
+- **L** `.xls` (BIFF8 in a compound file; shares the compound-file reader
+  with the item above).
+- **L** `.ods`.
 
 ### 0.4-C. Everyday editing
 

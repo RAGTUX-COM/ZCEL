@@ -32,12 +32,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
-- **Data-loss risk: converting `.xls`, `.xlsb` or `.ods` to `.xlsx`.** These
+- **Data-loss risk: converting `.xls` or `.ods` to `.xlsx`.** These
   formats are read as cells, formulas, merges, defined names and sheet
   visibility only. Formatting, column widths, charts, pictures, comments
   and everything else in the original file are not read, so the `.xlsx`
-  you save does not contain them. Formulas a binary file cannot decode keep
-  only their values.
+  you save does not contain them. Formulas an `.xls` file cannot say in
+  zcel's words keep only their values.
+- **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
+  read like the `.xlsx` Excel saves of it, with its charts, pictures,
+  shapes and macros, except for these, which the `.xlsx` you save does
+  not contain: PivotTables (their cells stay, as plain values and
+  formats) and slicers, connections and queries, custom views, the sort a
+  table or sheet remembers, checkboxes in cells, phonetic guides, and
+  which Windows accounts may edit a protected range without its password.
+  A formula zcel cannot decode keeps its value, and the message shown on
+  opening says so.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number

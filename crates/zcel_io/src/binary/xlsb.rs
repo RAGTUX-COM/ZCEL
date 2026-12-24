@@ -1,0 +1,2531 @@
+//! .xlsb: a package like .xlsx whose own parts are streams of records
+//! ([MS-XLSB]) and whose drawings, charts, theme, pictures and macros are
+//! the very parts an .xlsx file has.
+
+use std::collections::HashMap;
+use std::fmt::Write;
+
+use super::Converted;
+use super::extended::{Extended, guid};
+use super::filters::Filter;
+use super::formula::{Formula, Refs, SheetRef, TableNames, decode, error_name, number};
+use super::model::*;
+use super::reader::Bytes;
+use crate::Error;
+use crate::layout::elements;
+use crate::package::escape;
+
+const BINARY: &str = "application/vnd.ms-excel.";
+const XML: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
+const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+
+/// The records of a part: each one's number and what it holds.
+struct Records<'a>(&'a [u8]);
+
+impl<'a> Iterator for Records<'a> {
+    type Item = (u16, Bytes<'a>);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut r = Bytes(self.0);
+        let first = r.u8()?;
+        let kind = if first & 0x80 != 0 {
+            u16::from(first & 0x7F) | u16::from(r.u8()? & 0x7F) << 7
+        } else {
+            u16::from(first)
+        };
+        let mut size = 0;
+        for i in 0..4 {
+            let byte = r.u8()?;
+            size |= usize::from(byte & 0x7F) << (7 * i);
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        let data = r.take(size)?;
+        self.0 = r.0;
+        Some((kind, Bytes(data)))
+    }
+}
+
+/// The records but those the format lets a reader pass over: what newer
+/// versions of Excel put between the marks for "newer than this" and for
+/// "one of these".
+struct Known<'a> {
+    records: Records<'a>,
+    depth: usize,
+}
+
+fn known(part: &[u8]) -> Known<'_> {
+    Known {
+        records: Records(part),
+        depth: 0,
+    }
+}
+
+impl<'a> Iterator for Known<'a> {
+    type Item = (u16, Bytes<'a>);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let (kind, data) = self.records.next()?;
+            match kind {
+                35 | 37 => self.depth += 1,
+                36 | 38 => self.depth = self.depth.saturating_sub(1),
+                _ if self.depth == 0 => return Some((kind, data)),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The parts of a package by name, in its order.
+struct Parts(Vec<(String, Vec<u8>)>);
+
+impl Parts {
+    fn get(&self, name: &str) -> Option<&[u8]> {
+        self.0
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, data)| data.as_slice())
+    }
+
+    fn text(&self, name: &str) -> &str {
+        self.get(name)
+            .and_then(|data| std::str::from_utf8(data).ok())
+            .unwrap_or_default()
+    }
+
+    /// The relationships of the part `name`: id, type, target as written
+    /// and the part it names, `None` for one outside the package.
+    fn relationships(&self, name: &str) -> Vec<Relationship> {
+        elements(self.text(&relationships_of(name)), "Relationship")
+            .into_iter()
+            .filter_map(|mut a| {
+                let target = a.remove("Target")?;
+                let external = a.get("TargetMode").is_some_and(|m| m == "External");
+                Some(Relationship {
+                    id: a.remove("Id")?,
+                    kind: a.remove("Type")?,
+                    part: (!external).then(|| resolve(name, &target)),
+                    target,
+                })
+            })
+            .collect()
+    }
+}
+
+struct Relationship {
+    id: String,
+    kind: String,
+    target: String,
+    part: Option<String>,
+}
+
+fn relationships_of(name: &str) -> String {
+    let (dir, file) = name.rsplit_once('/').unwrap_or(("", name));
+    let slash = if dir.is_empty() { "" } else { "/" };
+    format!("{dir}{slash}_rels/{file}.rels")
+}
+
+/// The part `target` names from the part `from`.
+fn resolve(from: &str, target: &str) -> String {
+    if let Some(whole) = target.strip_prefix('/') {
+        return whole.to_owned();
+    }
+    let mut dirs: Vec<&str> = from.split('/').collect();
+    dirs.pop();
+    for step in target.split('/') {
+        match step {
+            "." => {}
+            ".." => {
+                dirs.pop();
+            }
+            _ => dirs.push(step),
+        }
+    }
+    dirs.join("/")
+}
+
+/// The .xlsx package that says what the .xlsb package `bytes` does, or
+/// `None` when it is not one.
+pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
+    let Some(main) = main_part(bytes) else {
+        return Ok(None);
+    };
+    crate::archive::check_bytes(bytes)?;
+    let zip_error = |e| Error::from(calamine::Error::Xlsx(calamine::XlsxError::Zip(e)));
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(zip_error)?;
+    let mut parts = Parts(Vec::with_capacity(zip.len()));
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(zip_error)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry
+            .name()
+            .map_err(zip_error)?
+            .replace('\\', "/")
+            .trim_start_matches('/')
+            .to_owned();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut data)?;
+        parts.0.push((name, data));
+    }
+    drop(zip);
+    Converter::new(parts, main).finish().map(Some)
+}
+
+/// The workbook part of an .xlsb package.
+fn main_part(bytes: &[u8]) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut rels = String::new();
+    {
+        let entry = zip.by_name("_rels/.rels").ok()?;
+        // A list of a few parts; more than this is no such file.
+        std::io::Read::read_to_string(&mut std::io::Read::take(entry, 1 << 20), &mut rels).ok()?;
+    }
+    elements(&rels, "Relationship")
+        .into_iter()
+        .find(|a| {
+            a.get("Type")
+                .is_some_and(|t| t.ends_with("/officeDocument"))
+        })
+        .and_then(|a| Some(a.get("Target")?.trim_start_matches('/').to_owned()))
+        .filter(|target| target.to_ascii_lowercase().ends_with(".bin"))
+}
+
+pub(super) struct Converter {
+    parts: Parts,
+    main: String,
+    /// The type of each part, by its name in lower case.
+    types: HashMap<String, String>,
+    refs: Refs,
+    /// The sheets: name, id, relationship and state.
+    sheets: Vec<(String, u32, String, u32)>,
+    fonts: Vec<Font>,
+    /// Which cells' metadata say their formula spills.
+    dynamic: Vec<bool>,
+    /// Formulas were left out.
+    lost: bool,
+}
+
+impl Converter {
+    fn new(parts: Parts, main: String) -> Self {
+        let types_xml = parts.text("[Content_Types].xml");
+        let defaults: HashMap<String, String> = elements(types_xml, "Default")
+            .into_iter()
+            .filter_map(|mut a| {
+                Some((
+                    a.remove("Extension")?.to_ascii_lowercase(),
+                    a.remove("ContentType")?,
+                ))
+            })
+            .collect();
+        let mut types: HashMap<String, String> = HashMap::new();
+        for (name, _) in &parts.0 {
+            if let Some(kind) = name
+                .rsplit_once('.')
+                .and_then(|(_, e)| defaults.get(&e.to_ascii_lowercase()))
+            {
+                types.insert(name.to_ascii_lowercase(), kind.clone());
+            }
+        }
+        for mut a in elements(types_xml, "Override") {
+            if let (Some(name), Some(kind)) = (a.remove("PartName"), a.remove("ContentType")) {
+                types.insert(name.trim_start_matches('/').to_ascii_lowercase(), kind);
+            }
+        }
+        Self {
+            parts,
+            main,
+            types,
+            refs: Refs {
+                wide: true,
+                ..Refs::default()
+            },
+            sheets: Vec::new(),
+            fonts: Vec::new(),
+            dynamic: Vec::new(),
+            lost: false,
+        }
+    }
+
+    /// What kind of binary part `name` is: `worksheet`, `styles` and so
+    /// on. `None` for one that is not a stream of records.
+    fn binary(&self, name: &str) -> Option<&str> {
+        if name.eq_ignore_ascii_case(&self.main) {
+            return Some("main");
+        }
+        let kind = self
+            .types
+            .get(&name.to_ascii_lowercase())?
+            .strip_prefix(BINARY)?;
+        // Those are in every file with macros or controls, as they are.
+        (!kind.starts_with("vbaProject")
+            && !kind.starts_with("controlproperties")
+            && !kind.starts_with("attachedToolbars")
+            && !kind.contains("+xml")
+            && kind != "sheet.binary.macroEnabled.main")
+            .then_some(kind)
+    }
+
+    /// The name the converted part gets, or the part's own when it stays
+    /// as it is; `None` for one that is left out.
+    fn new_name(&self, name: &str) -> Option<String> {
+        self.parts.get(name)?;
+        match self.binary(name) {
+            None => Some(name.to_owned()),
+            Some(kind) => new_type(kind).map(|_| {
+                let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+                format!("{stem}.xml")
+            }),
+        }
+    }
+
+    fn finish(mut self) -> Result<Converted, Error> {
+        self.read_metadata();
+        self.read_tables();
+        let workbook = self.workbook();
+        let styles_part = self.part_of(&self.main, "styles");
+        let styles = styles_part.as_deref().map(|name| self.styles(name));
+
+        let names: Vec<String> = self.parts.0.iter().map(|(n, _)| n.clone()).collect();
+        let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut kinds = String::new();
+        for name in &names {
+            if name == "[Content_Types].xml" || name.ends_with(".rels") {
+                continue;
+            }
+            let Some(new) = self.new_name(name) else {
+                continue;
+            };
+            let kind = self.binary(name).map(str::to_owned);
+            let data = match kind.as_deref() {
+                None => std::mem::take(&mut self.part_mut(name).1),
+                Some("main") => workbook.clone().into_bytes(),
+                Some("styles") => styles.clone().unwrap_or_default().into_bytes(),
+                Some("sharedStrings") => self.strings(name).into_bytes(),
+                Some("sheetMetadata") => self.metadata().into_bytes(),
+                Some("comments") => self.comments(name).into_bytes(),
+                Some("table") => self.table(name).into_bytes(),
+                Some("externalLink") => self.external(name).into_bytes(),
+                Some("chartsheet") => self.chart_sheet(name).into_bytes(),
+                Some(_) => self.sheet(name).into_bytes(),
+            };
+            let kind = match kind.as_deref() {
+                None => self.types.get(&name.to_ascii_lowercase()).cloned(),
+                Some("main") => Some(if self.has_macros() {
+                    "application/vnd.ms-excel.sheet.macroEnabled.main+xml".to_owned()
+                } else {
+                    format!("{XML}sheet.main+xml")
+                }),
+                Some(kind) => new_type(kind).map(|k| format!("{XML}{k}+xml")),
+            };
+            if let Some(kind) = kind {
+                let _ = write!(
+                    kinds,
+                    r#"<Override PartName="/{}" ContentType="{}"/>"#,
+                    escape(&new),
+                    escape(&kind)
+                );
+            }
+            out.push((new.clone(), data));
+            if let Some(rels) = self.relationships_xml(name) {
+                out.push((relationships_of(&new), rels.into_bytes()));
+            }
+        }
+        let root = self
+            .relationships_xml("")
+            .ok_or(Error::NoWorksheet)?
+            .into_bytes();
+        let types = format!(
+            r#"{DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{kinds}</Types>"#
+        );
+        let head = [
+            ("[Content_Types].xml".to_owned(), types.into_bytes()),
+            ("_rels/.rels".to_owned(), root),
+        ];
+        let mut lost = Vec::new();
+        if self.lost {
+            lost.push("some formulas");
+        }
+        let has = |kind: &str| names.iter().any(|n| self.binary(n) == Some(kind));
+        if has("pivotTable") {
+            lost.push("PivotTables, whose cells are plain values now,");
+        }
+        if has("connections") || has("queryTable") {
+            lost.push("connections to outside data");
+        }
+        Ok(Converted {
+            bytes: super::zip_parts(head.into_iter().chain(out))?,
+            lost,
+        })
+    }
+
+    fn part_mut(&mut self, name: &str) -> &mut (String, Vec<u8>) {
+        self.parts
+            .0
+            .iter_mut()
+            .find(|(n, _)| n == name)
+            .expect("the name is from the list")
+    }
+
+    fn has_macros(&self) -> bool {
+        self.types.values().any(|t| t.ends_with(".vbaProject"))
+    }
+
+    /// The relationships of the part `old` for the part it became, without
+    /// those to parts left out.
+    fn relationships_xml(&self, old: &str) -> Option<String> {
+        let mut out = String::new();
+        for r in self.parts.relationships(old) {
+            let (target, mode) = match &r.part {
+                None => (r.target.clone(), r#" TargetMode="External""#),
+                Some(part) => {
+                    let Some(renamed) = self.new_name(part) else {
+                        // The package's own list may name parts that are
+                        // not there; the rest name what was left out.
+                        continue;
+                    };
+                    if renamed == *part {
+                        (r.target.clone(), "")
+                    } else {
+                        (format!("/{renamed}"), "")
+                    }
+                }
+            };
+            let _ = write!(
+                out,
+                r#"<Relationship Id="{}" Type="{}" Target="{}"{mode}/>"#,
+                escape(&r.id),
+                escape(&r.kind),
+                escape(&target)
+            );
+        }
+        (!out.is_empty()).then(|| {
+            format!(
+                r#"{DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{out}</Relationships>"#
+            )
+        })
+    }
+
+    /// The part `from` names by a relationship of the kind `kind`.
+    fn part_of(&self, from: &str, kind: &str) -> Option<String> {
+        self.parts
+            .relationships(from)
+            .into_iter()
+            .find(|r| r.kind.strip_prefix(RELATIONSHIPS) == Some(kind))
+            .and_then(|r| r.part)
+    }
+
+    /// The text of a formula stored as its size, its tokens, the size of
+    /// its arrays and those. Counts one that cannot be said as lost.
+    fn formula(&mut self, r: &mut Bytes, at: (u32, u32)) -> Option<Formula> {
+        let size = r.u32()? as usize;
+        let tokens = r.take(size)?;
+        let size = r.u32()? as usize;
+        let extra = r.take(size)?;
+        let formula = decode(&self.refs, tokens, extra, at);
+        self.lost |= formula.is_none();
+        formula
+    }
+
+    pub(super) fn text_of(
+        &mut self,
+        tokens: &[u8],
+        extra: &[u8],
+        at: (u32, u32),
+    ) -> Option<String> {
+        match decode(&self.refs, tokens, extra, at) {
+            Some(Formula::Text(text)) => Some(text),
+            _ => {
+                self.lost = true;
+                None
+            }
+        }
+    }
+
+    fn formula_text(&mut self, r: &mut Bytes, at: (u32, u32)) -> Option<String> {
+        match self.formula(r, at)? {
+            Formula::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    // The workbook.
+
+    fn workbook(&mut self) -> String {
+        let main = std::mem::take(&mut self.part_mut_of_main().1);
+        let mut properties = String::new();
+        let mut protection = String::new();
+        let mut views = String::new();
+        let mut calculation = String::new();
+        let mut books: Vec<Option<String>> = Vec::new();
+        let mut names: Vec<NameRecord> = Vec::new();
+        let mut externs = Vec::new();
+        for (kind, mut r) in known(&main) {
+            let _ = (|| -> Option<()> {
+                match kind {
+                    153 => {
+                        let flags = r.u32()?;
+                        let theme = r.u32()?;
+                        properties = flag("date1904", flags & 1 != 0);
+                        if let Some(name) = r.wide().filter(|n| !n.is_empty()) {
+                            properties += &attr("codeName", name);
+                        }
+                        if theme != 0 {
+                            properties += &attr("defaultThemeVersion", theme);
+                        }
+                    }
+                    156 => {
+                        let state = r.u32()?;
+                        let id = r.u32()?;
+                        let relation = r.wide_or_none()?.unwrap_or_default();
+                        self.sheets.push((r.wide()?, id, relation, state));
+                    }
+                    158 => {
+                        let mut view = String::from("<workbookView");
+                        for name in ["xWindow", "yWindow", "windowWidth", "windowHeight"] {
+                            view += &attr(name, r.i32()?);
+                        }
+                        let ratio = r.u32()?;
+                        let (first, active) = (r.u32()?, r.u32()?);
+                        let flags = r.u8()?;
+                        if ratio != 600 {
+                            view += &attr("tabRatio", ratio);
+                        }
+                        if first != 0 {
+                            view += &attr("firstSheet", first);
+                        }
+                        if active != 0 {
+                            view += &attr("activeTab", active);
+                        }
+                        for (bit, name) in [
+                            (8, "showHorizontalScroll"),
+                            (16, "showVerticalScroll"),
+                            (32, "showSheetTabs"),
+                        ] {
+                            if flags & bit == 0 {
+                                view += &attr(name, 0);
+                            }
+                        }
+                        views += &(view + "/>");
+                    }
+                    157 => {
+                        r.u32()?;
+                        let mode = r.u32()?;
+                        let count = r.u32()?;
+                        let delta = r.f64()?;
+                        r.u32()?;
+                        let flags = r.u16()?;
+                        calculation = String::from("<calcPr");
+                        match mode {
+                            0 => calculation += &attr("calcMode", "manual"),
+                            2 => calculation += &attr("calcMode", "autoNoTable"),
+                            _ => {}
+                        }
+                        calculation += &flag("fullCalcOnLoad", flags & 1 != 0);
+                        if flags & 2 == 0 {
+                            calculation += &attr("refMode", "R1C1");
+                        }
+                        calculation += &flag("iterate", flags & 4 != 0);
+                        calculation += &attr("iterateCount", count);
+                        calculation += &attr("iterateDelta", number(delta));
+                        if flags & 8 == 0 {
+                            calculation += &attr("fullPrecision", 0);
+                        }
+                        if flags & 32 == 0 {
+                            calculation += &attr("calcOnSave", 0);
+                        }
+                        calculation += "/>";
+                    }
+                    534 => {
+                        let password = r.u16()?;
+                        let revisions = r.u16()?;
+                        let flags = r.u16()?;
+                        if protection.is_empty() {
+                            protection = book_protection(flags);
+                            if password != 0 {
+                                protection += &attr("workbookPassword", format!("{password:04X}"));
+                            }
+                            if revisions != 0 {
+                                protection +=
+                                    &attr("revisionsPassword", format!("{revisions:04X}"));
+                            }
+                        }
+                    }
+                    677 => {
+                        let spin = r.u32()?;
+                        let revision_spin = r.u32()?;
+                        let flags = r.u16()?;
+                        let mut out = book_protection(flags);
+                        out += &hash_attributes(&mut r, "workbook", spin)?;
+                        out += &hash_attributes(&mut r, "revisions", revision_spin)?;
+                        protection = out;
+                    }
+                    355 => books.push(Some(r.wide()?)),
+                    357 | 358 | 667 => books.push(None),
+                    362 => {
+                        for _ in 0..r.u32()? {
+                            externs.push((r.u32()?, r.i32()?, r.i32()?));
+                        }
+                    }
+                    39 => names.push(NameRecord::read(r)?),
+                    _ => {}
+                }
+                Some(())
+            })();
+        }
+        self.part_mut_of_main().1 = main;
+
+        // What sheet references go to, then the names' formulas, which
+        // may use any of them and each other.
+        let relations = self.parts.relationships(&self.main);
+        let mut numbers: Vec<Option<usize>> = Vec::new();
+        let mut external_sheets: Vec<Vec<String>> = Vec::new();
+        let mut references = String::new();
+        for book in &books {
+            let Some(relation) = book else {
+                numbers.push(None);
+                external_sheets.push(Vec::new());
+                continue;
+            };
+            let part = relations
+                .iter()
+                .find(|r| r.id == *relation)
+                .and_then(|r| r.part.clone());
+            let number = 1 + numbers.iter().flatten().count();
+            numbers.push(Some(number));
+            let mut sheets = Vec::new();
+            if let Some(data) = part.as_deref().and_then(|p| self.parts.get(p)) {
+                let (tabs, defined) = external_names(data);
+                sheets = tabs;
+                for (i, name) in defined.into_iter().enumerate() {
+                    self.refs.others.insert((number, i as u32 + 1), name);
+                }
+            }
+            external_sheets.push(sheets);
+            references += &format!(r#"<externalReference{}/>"#, attr("r:id", relation));
+        }
+        let own: Vec<String> = self.sheets.iter().map(|s| s.0.clone()).collect();
+        self.refs.sheets = externs
+            .into_iter()
+            .map(|(book, first, last)| {
+                let number = numbers.get(book as usize).copied().flatten();
+                let sheets = match number {
+                    Some(_) => &external_sheets[book as usize],
+                    None => &own,
+                };
+                SheetRef::new(number, sheets, first, last)
+            })
+            .collect();
+        self.refs.names = names
+            .iter()
+            .map(|n| {
+                let scope = n.sheet.and_then(|sheet| {
+                    let sheet = i32::try_from(sheet).ok()?;
+                    SheetRef::new(None, &own, sheet, sheet).prefix
+                });
+                (n.text.clone(), scope.unwrap_or_default())
+            })
+            .collect();
+        let mut defined = String::new();
+        for name in &names {
+            if name.special {
+                continue;
+            }
+            let mut r = Bytes(&name.formula);
+            let Some(text) = self.formula_text(&mut r, (0, 0)) else {
+                continue;
+            };
+            let mut out = String::from("<definedName");
+            out += &format!(r#" name="{}""#, text_value(&name.full));
+            if let Some(sheet) = name.sheet {
+                out += &attr("localSheetId", sheet);
+            }
+            out += &flag("hidden", name.hidden);
+            if let Some(comment) = r.wide_or_none().flatten().filter(|c| !c.is_empty()) {
+                out += &format!(r#" comment="{}""#, text_value(&comment));
+            }
+            let _ = write!(defined, "{out}>{}</definedName>", text_value(&text));
+        }
+
+        let mut sheets = String::new();
+        for (name, id, relation, state) in &self.sheets {
+            let state = match state {
+                1 => r#" state="hidden""#,
+                2 => r#" state="veryHidden""#,
+                _ => "",
+            };
+            let _ = write!(
+                sheets,
+                r#"<sheet name="{}" sheetId="{id}"{state} r:id="{}"/>"#,
+                text_value(name),
+                escape(relation)
+            );
+        }
+        let wrap = |tag: &str, inner: &str| {
+            if inner.is_empty() {
+                String::new()
+            } else {
+                format!("<{tag}>{inner}</{tag}>")
+            }
+        };
+        [
+            DECLARATION,
+            &format!("<workbook {MAIN}><workbookPr{properties}/>"),
+            &if protection.is_empty() {
+                String::new()
+            } else {
+                format!("<workbookProtection{protection}/>")
+            },
+            &wrap("bookViews", &views),
+            &wrap("sheets", &sheets),
+            &wrap("externalReferences", &references),
+            &wrap("definedNames", &defined),
+            &calculation,
+            "</workbook>",
+        ]
+        .concat()
+    }
+
+    fn part_mut_of_main(&mut self) -> &mut (String, Vec<u8>) {
+        let index = self
+            .parts
+            .0
+            .iter()
+            .position(|(n, _)| n.eq_ignore_ascii_case(&self.main));
+        match index {
+            Some(index) => &mut self.parts.0[index],
+            None => {
+                self.parts.0.push((self.main.clone(), Vec::new()));
+                self.parts.0.last_mut().expect("one was just added")
+            }
+        }
+    }
+
+    // Metadata: only which cells' formulas spill, all zcel reads of it.
+
+    fn read_metadata(&mut self) {
+        let Some(part) = self.part_of(&self.main, "sheetMetadata") else {
+            return;
+        };
+        let mut kinds = Vec::new();
+        let mut of_cells = false;
+        for (kind, mut r) in known(self.parts.get(&part).unwrap_or_default()) {
+            match kind {
+                335 => {
+                    r.take(8);
+                    kinds.push(r.wide().is_some_and(|name| name == "XLDAPR"));
+                }
+                337 => {
+                    r.u32();
+                    of_cells = r.u32() == Some(1);
+                }
+                51 if of_cells => {
+                    r.u32();
+                    let kind = r.u32().and_then(|k| k.checked_sub(1));
+                    self.dynamic
+                        .push(kind.is_some_and(|k| kinds.get(k as usize) == Some(&true)));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn metadata(&self) -> String {
+        super::DYNAMIC_ARRAYS.to_owned()
+    }
+
+    // Styles.
+
+    fn styles(&mut self, name: &str) -> String {
+        let data = self.parts.get(name).unwrap_or_default();
+        let mut out = StylesXml::default();
+        // The list the formats and table styles read are in.
+        let mut of_styles = false;
+        let mut table_styles = String::new();
+        let mut table_style_defaults = String::new();
+        for (kind, mut r) in known(data) {
+            let _ = (|| -> Option<()> {
+                match kind {
+                    44 => {
+                        let id = r.u16()?;
+                        out.numbers.push(format!(
+                            r#"<numFmt numFmtId="{id}" formatCode="{}"/>"#,
+                            text_value(&r.wide()?)
+                        ));
+                    }
+                    43 => out.fonts.push(read_font(&mut r).unwrap_or_default()),
+                    45 => {
+                        let fill = read_fill(&mut r).map_or("<fill/>".into(), |f| f.xml());
+                        out.fills.push(fill);
+                    }
+                    46 => {
+                        let border = read_border(&mut r).unwrap_or_default();
+                        out.borders.push(border.xml());
+                    }
+                    626 => of_styles = true,
+                    617 => of_styles = false,
+                    47 => {
+                        let xf = read_xf(&mut r, of_styles).unwrap_or_default();
+                        if of_styles {
+                            out.style_formats.push(xf.xml());
+                        } else {
+                            out.formats.push(xf.xml());
+                        }
+                    }
+                    48 => {
+                        let format = r.u32()?;
+                        let flags = r.u16()?;
+                        let builtin = r.u8()?;
+                        let level = r.u8()?;
+                        let mut style = String::from("<cellStyle");
+                        style += &format!(r#" name="{}""#, text_value(&r.wide()?));
+                        style += &attr("xfId", format);
+                        if flags & 1 != 0 {
+                            style += &attr("builtinId", builtin);
+                            if matches!(builtin, 1 | 2) {
+                                style += &attr("iLevel", level);
+                            }
+                        }
+                        style += &flag("hidden", flags & 2 != 0);
+                        style += &flag("customBuiltin", flags & 4 != 0);
+                        out.styles.push(style + "/>");
+                    }
+                    507 => out.conditional.push(dxf_xml(r).unwrap_or("<dxf/>".into())),
+                    475 => {
+                        let c = r.take(4)?;
+                        out.palette
+                            .push(format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
+                    }
+                    508 => {
+                        r.u32()?;
+                        if let Some(name) = r.wide_or_none()? {
+                            table_style_defaults +=
+                                &format!(r#" defaultTableStyle="{}""#, text_value(&name));
+                        }
+                        if let Some(name) = r.wide_or_none()? {
+                            table_style_defaults +=
+                                &format!(r#" defaultPivotStyle="{}""#, text_value(&name));
+                        }
+                    }
+                    510 => {
+                        let flags = r.u16()?;
+                        let count = r.u32()?;
+                        table_styles += "<tableStyle";
+                        table_styles += &format!(r#" name="{}""#, text_value(&r.wide()?));
+                        if flags & 1 == 0 {
+                            table_styles += &attr("pivot", 0);
+                        }
+                        if flags & 2 == 0 {
+                            table_styles += &attr("table", 0);
+                        }
+                        table_styles += &attr("count", count);
+                        table_styles.push('>');
+                    }
+                    512 => {
+                        let element = r.u32()?;
+                        let size = r.u32()?;
+                        let look = r.u32()?;
+                        if let Some(name) = table_element_name(element) {
+                            table_styles += &format!(r#"<tableStyleElement type="{name}""#);
+                            if size != 1 {
+                                table_styles += &attr("size", size);
+                            }
+                            table_styles += &attr("dxfId", look);
+                            table_styles += "/>";
+                        }
+                    }
+                    511 => table_styles += "</tableStyle>",
+                    _ => {}
+                }
+                Some(())
+            })();
+        }
+        out.table_styles =
+            format!("<tableStyles{table_style_defaults}>{table_styles}</tableStyles>");
+        let xml = out.xml();
+        self.fonts = out.fonts;
+        xml
+    }
+
+    fn strings(&self, name: &str) -> String {
+        let mut out = format!("{DECLARATION}<sst {MAIN}>");
+        for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
+            if kind == 19 {
+                let text = read_rich(&mut r).unwrap_or_default();
+                let _ = write!(out, "<si>{}</si>", text.xml(&self.fonts));
+            }
+        }
+        out + "</sst>"
+    }
+
+    // Notes.
+
+    fn comments(&self, name: &str) -> String {
+        let mut authors = String::new();
+        let mut list = String::new();
+        for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
+            match kind {
+                632 => {
+                    let author = r.wide().unwrap_or_default();
+                    let _ = write!(authors, "<author>{}</author>", text_value(&author));
+                }
+                635 => {
+                    let author = r.u32().unwrap_or_default();
+                    let range = read_range(&mut r).unwrap_or_default();
+                    let _ = write!(
+                        list,
+                        r#"<comment ref="{}" authorId="{author}">"#,
+                        range_of(range)
+                    );
+                }
+                637 => {
+                    let text = read_rich(&mut r).unwrap_or_default();
+                    let _ = write!(list, "<text>{}</text>", text.xml(&self.fonts));
+                }
+                636 => list += "</comment>",
+                _ => {}
+            }
+        }
+        format!(
+            "{DECLARATION}<comments {MAIN}><authors>{authors}</authors><commentList>{list}</commentList></comments>"
+        )
+    }
+
+    // Tables.
+
+    /// The names of every table and its columns, for the formulas.
+    fn read_tables(&mut self) {
+        let names: Vec<String> = self
+            .parts
+            .0
+            .iter()
+            .map(|(n, _)| n.clone())
+            .filter(|n| self.binary(n) == Some("table"))
+            .collect();
+        for name in names {
+            let mut id = 0;
+            let mut table = TableNames::default();
+            for (kind, r) in known(self.parts.get(&name).unwrap_or_default()) {
+                match kind {
+                    343 => {
+                        if let Some(head) = TableHead::read(r) {
+                            id = head.id;
+                            table.name = head.display;
+                        }
+                    }
+                    347 => table
+                        .columns
+                        .push(TableColumn::read(r).map(|c| c.caption).unwrap_or_default()),
+                    _ => {}
+                }
+            }
+            self.refs.tables.insert(id, table);
+        }
+    }
+
+    fn table(&mut self, name: &str) -> String {
+        let data = self.parts.get(name).unwrap_or_default().to_vec();
+        let mut out = String::new();
+        let mut columns: Vec<(String, String)> = Vec::new();
+        let mut look = String::new();
+        let mut filter: Option<Filter> = None;
+        let mut start = (0, 0);
+        for (kind, mut r) in known(&data) {
+            let _ = (|| -> Option<()> {
+                match kind {
+                    343 => {
+                        let head = TableHead::read(r)?;
+                        start = (head.range[0], head.range[2]);
+                        out = String::from("<table ");
+                        out += MAIN;
+                        out += &attr("id", head.id);
+                        out += &format!(
+                            r#" name="{}" displayName="{}""#,
+                            text_value(&head.name),
+                            text_value(&head.display)
+                        );
+                        if let Some(comment) = head.comment.filter(|c| !c.is_empty()) {
+                            out += &format!(r#" comment="{}""#, text_value(&comment));
+                        }
+                        out += &attr("ref", range_of(head.range));
+                        if head.headers != 1 {
+                            out += &attr("headerRowCount", head.headers);
+                        }
+                        if head.totals != 0 {
+                            out += &attr("totalsRowCount", head.totals);
+                        } else {
+                            // Whether a totals row was ever shown.
+                            out += &attr("totalsRowShown", head.flags & 1);
+                        }
+                        for (name, look) in [
+                            "headerRowDxfId",
+                            "dataDxfId",
+                            "totalsRowDxfId",
+                            "headerRowBorderDxfId",
+                            "tableBorderDxfId",
+                            "totalsRowBorderDxfId",
+                        ]
+                        .iter()
+                        .zip(head.looks)
+                        {
+                            if look != u32::MAX {
+                                out += &attr(name, look);
+                            }
+                        }
+                        for (name, style) in
+                            ["headerRowCellStyle", "dataCellStyle", "totalsRowCellStyle"]
+                                .iter()
+                                .zip(head.styles)
+                        {
+                            if let Some(style) = style {
+                                out += &format!(r#" {name}="{}""#, text_value(&style));
+                            }
+                        }
+                        out.push('>');
+                    }
+                    161 => filter = Some(Filter::new(range_of(read_range(&mut r)?))),
+                    163..=175 => {
+                        if let Some(filter) = &mut filter {
+                            filter.record(kind, r);
+                        }
+                    }
+                    347 => {
+                        let column = TableColumn::read(r)?;
+                        let mut tag = String::new();
+                        tag += &attr("id", column.id);
+                        tag += &format!(
+                            r#" name="{}""#,
+                            text_value(&column.caption).replace('\n', "_x000a_")
+                        );
+                        const FUNCTIONS: [&str; 10] = [
+                            "none",
+                            "average",
+                            "count",
+                            "countNums",
+                            "max",
+                            "min",
+                            "sum",
+                            "stdDev",
+                            "var",
+                            "custom",
+                        ];
+                        if let Some(name) = FUNCTIONS
+                            .get(column.function as usize)
+                            .filter(|f| **f != "none")
+                        {
+                            tag += &attr("totalsRowFunction", name);
+                        }
+                        if let Some(label) = column.total {
+                            tag += &format!(r#" totalsRowLabel="{}""#, text_value(&label));
+                        }
+                        for (name, look) in ["headerRowDxfId", "dataDxfId", "totalsRowDxfId"]
+                            .iter()
+                            .zip(column.looks)
+                        {
+                            if look != u32::MAX {
+                                tag += &attr(name, look);
+                            }
+                        }
+                        for (name, style) in
+                            ["headerRowCellStyle", "dataCellStyle", "totalsRowCellStyle"]
+                                .iter()
+                                .zip(column.styles)
+                        {
+                            if let Some(style) = style {
+                                tag += &format!(r#" {name}="{}""#, text_value(&style));
+                            }
+                        }
+                        columns.push((tag, String::new()));
+                    }
+                    351 | 352 => {
+                        let array = r.u8()? & 1 != 0;
+                        let text = self.formula_text(&mut r, start)?;
+                        let tag = if kind == 351 {
+                            "calculatedColumnFormula"
+                        } else {
+                            "totalsRowFormula"
+                        };
+                        let array = flag("array", array);
+                        columns.last_mut()?.1 +=
+                            &format!("<{tag}{array}>{}</{tag}>", text_value(&text));
+                    }
+                    513 => {
+                        let flags = r.u16()?;
+                        look = String::from("<tableStyleInfo");
+                        if let Some(name) = r.wide_or_none()? {
+                            look += &format!(r#" name="{}""#, text_value(&name));
+                        }
+                        for (bit, name) in [
+                            (1, "showFirstColumn"),
+                            (2, "showLastColumn"),
+                            (4, "showRowStripes"),
+                            (8, "showColumnStripes"),
+                        ] {
+                            look += &attr(name, u8::from(flags & bit != 0));
+                        }
+                        look += "/>";
+                    }
+                    _ => {}
+                }
+                Some(())
+            })();
+        }
+        let filter = filter.map(Filter::xml).unwrap_or_default();
+        let count = columns.len();
+        let columns: String = columns
+            .into_iter()
+            .map(|(tag, inner)| format!("<tableColumn{tag}>{inner}</tableColumn>"))
+            .collect();
+        format!(
+            r#"{DECLARATION}{out}{filter}<tableColumns count="{count}">{columns}</tableColumns>{look}</table>"#
+        )
+    }
+
+    // Other books.
+
+    fn external(&self, name: &str) -> String {
+        let mut relation = String::new();
+        let mut sheets = String::new();
+        let mut data = String::new();
+        let mut row_open = false;
+        let mut row = 0;
+        let mut ordinary = false;
+        let (_, defined) = external_names(self.parts.get(name).unwrap_or_default());
+        for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
+            let _ = (|| -> Option<()> {
+                let mut cell = |value: Value| -> Option<()> {
+                    let col = r.u32()?;
+                    let (kind, text) = match value {
+                        Value::Number(_) => ("", number(r.f64()?)),
+                        Value::Bool(_) => (r#" t="b""#, (r.u8()? & 1).to_string()),
+                        Value::Error(_) => (
+                            r#" t="e""#,
+                            error_name(r.u8()?).unwrap_or("#VALUE!").to_owned(),
+                        ),
+                        _ => (r#" t="str""#, text_value(&r.wide()?)),
+                    };
+                    let _ = write!(
+                        data,
+                        r#"<cell r="{}{}"{kind}><v>{text}</v></cell>"#,
+                        zcel_core::column_name(col),
+                        u64::from(row) + 1
+                    );
+                    Some(())
+                };
+                match kind {
+                    360 => {
+                        ordinary = r.u16()? == 0;
+                        relation = r.wide_or_none()?.unwrap_or_default();
+                    }
+                    359 => {
+                        for _ in 0..r.u32()? {
+                            let _ =
+                                write!(sheets, r#"<sheetName val="{}"/>"#, text_value(&r.wide()?));
+                        }
+                    }
+                    363 => {
+                        let sheet = r.u32()?;
+                        let failed = r.u8()? & 1 != 0;
+                        data += &format!(
+                            r#"<sheetData sheetId="{sheet}"{}>"#,
+                            flag("refreshError", failed)
+                        );
+                        row_open = false;
+                    }
+                    364 => {
+                        if row_open {
+                            data += "</row>";
+                        }
+                        row_open = false;
+                        data += "</sheetData>";
+                    }
+                    366 => {
+                        if row_open {
+                            data += "</row>";
+                        }
+                        row = r.u32()?;
+                        row_open = true;
+                        let _ = write!(data, r#"<row r="{}">"#, u64::from(row) + 1);
+                    }
+                    368 => cell(Value::Number(0.))?,
+                    369 => cell(Value::Bool(false))?,
+                    370 => cell(Value::Error(""))?,
+                    371 => cell(Value::None)?,
+                    _ => {}
+                }
+                Some(())
+            })();
+        }
+        if !ordinary {
+            return format!("{DECLARATION}<externalLink {MAIN}/>");
+        }
+        let names: String = defined
+            .iter()
+            .map(|n| format!(r#"<definedName name="{}"/>"#, text_value(n)))
+            .collect();
+        let names = if names.is_empty() {
+            names
+        } else {
+            format!("<definedNames>{names}</definedNames>")
+        };
+        format!(
+            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="{}"><sheetNames>{sheets}</sheetNames>{names}<sheetDataSet>{data}</sheetDataSet></externalBook></externalLink>"#,
+            escape(&relation)
+        )
+    }
+
+    // Sheets.
+
+    fn chart_sheet(&self, name: &str) -> String {
+        let data = self.parts.get(name).unwrap_or_default();
+        let mut color = String::new();
+        let mut sheet = SheetXml::default();
+        let mut selected = false;
+        for (kind, mut r) in known(data) {
+            let _ = (|| -> Option<()> {
+                match kind {
+                    651 => {
+                        r.u16()?;
+                        color = read_color(&mut r)?.xml("tabColor");
+                    }
+                    140 => selected = r.u16()? & 1 != 0,
+                    _ => sheet_end(&mut sheet, kind, &mut r)?,
+                }
+                Some(())
+            })();
+        }
+        [
+            DECLARATION,
+            &format!("<chartsheet {MAIN}><sheetPr>{color}</sheetPr><sheetViews><sheetView"),
+            &flag("tabSelected", selected),
+            r#" workbookViewId="0"/></sheetViews>"#,
+            &sheet.margins,
+            &sheet.page,
+            &sheet.header_footer,
+            &sheet.drawing,
+            &sheet.legacy_drawing,
+            &sheet.header_drawing,
+            "</chartsheet>",
+        ]
+        .concat()
+    }
+
+    fn sheet(&mut self, name: &str) -> String {
+        let data = std::mem::take(&mut self.part_mut(name).1);
+        let mut sheet = SheetXml::default();
+        self.read_cells(&data, &mut sheet);
+        self.read_sheet(&data, &mut sheet);
+        self.part_mut(name).1 = data;
+        sheet.xml()
+    }
+
+    /// The rows and cells.
+    fn read_cells(&mut self, data: &[u8], sheet: &mut SheetXml) {
+        let mut default_height = 300;
+        let mut row = 0;
+        let mut open = false;
+        let mut dynamic = false;
+        // Shared formulas' tokens and arrays, by their first cell.
+        let mut shared: HashMap<(u32, u32), (Vec<u8>, Vec<u8>)> = HashMap::new();
+        let mut table: Option<((u32, u32), String)> = None;
+        let mut records = known(data).peekable();
+        let out = &mut sheet.rows;
+        while let Some((kind, mut r)) = records.next() {
+            let _ = (|| -> Option<()> {
+                match kind {
+                    485 => {
+                        r.take(6)?;
+                        default_height = r.u16()?;
+                    }
+                    0 => {
+                        if open {
+                            out.push_str("</row>");
+                        }
+                        row = r.u32()?;
+                        let style = r.u32()?;
+                        let height = r.u16()?;
+                        r.u8()?;
+                        let flags = r.u8()?;
+                        let look = RowLook {
+                            row,
+                            style: (flags & 0x40 != 0).then_some(style),
+                            height,
+                            custom_height: flags & 0x20 != 0,
+                            hidden: flags & 0x10 != 0,
+                            level: flags & 7,
+                            collapsed: flags & 8 != 0,
+                        };
+                        out.push_str(&look.open(default_height));
+                        open = true;
+                    }
+                    428 => {
+                        let mut ahead = r;
+                        let first = read_range(&mut ahead)?;
+                        table = Some(((first[0], first[2]), data_table(r)?));
+                    }
+                    49 => {
+                        let index = r.u32()?.checked_sub(1)?;
+                        dynamic = self.dynamic.get(index as usize) == Some(&true);
+                    }
+                    1..=11 | 62 => {
+                        let spills = std::mem::take(&mut dynamic);
+                        let col = r.u32()?;
+                        let style = r.u32()? & 0xFF_FFFF;
+                        let value = match kind {
+                            1 => Value::None,
+                            2 => Value::Number(rk(r.u32()?)),
+                            3 | 11 => Value::Error(error_name(r.u8()?).unwrap_or("#VALUE!")),
+                            4 | 10 => Value::Bool(r.u8()? != 0),
+                            5 | 9 => Value::Number(r.f64()?),
+                            6 | 8 => Value::Text(r.wide()?),
+                            62 => Value::Text(read_rich(&mut r)?.text),
+                            _ => Value::Shared(r.u32()?),
+                        };
+                        let mut formula = None;
+                        if (8..=11).contains(&kind) {
+                            r.u16();
+                            formula = match self.formula(&mut r, (row, col)) {
+                                Some(Formula::Text(text)) => Some(CellFormula::Plain(text)),
+                                Some(Formula::DataTable(..)) | None => None,
+                                Some(Formula::At(first_row, first_col)) => {
+                                    match records.next_if(|(k, _)| matches!(k, 426 | 427)) {
+                                        Some((426, r)) => self.array(r, (row, col)),
+                                        next => {
+                                            if let Some((_, mut r)) = next {
+                                                read_range(&mut r)?;
+                                                let tokens = sized(&mut r)?.to_vec();
+                                                let extra = sized(&mut r)?.to_vec();
+                                                shared.insert((row, col), (tokens, extra));
+                                            }
+                                            // A cell inside an array has
+                                            // no formula of its own.
+                                            shared.get(&(first_row, first_col)).and_then(
+                                                |(tokens, extra)| match decode(
+                                                    &self.refs,
+                                                    tokens,
+                                                    extra,
+                                                    (row, col),
+                                                ) {
+                                                    Some(Formula::Text(text)) => {
+                                                        Some(CellFormula::Plain(text))
+                                                    }
+                                                    _ => {
+                                                        self.lost = true;
+                                                        None
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            };
+                        }
+                        // A data table says so before its first cell.
+                        if let Some((_, text)) = table.take_if(|(at, _)| *at == (row, col)) {
+                            formula = Some(CellFormula::DataTable(text));
+                        }
+                        write_cell(out, (row, col), style, &value, formula.as_ref(), spills);
+                    }
+                    _ => {}
+                }
+                Some(())
+            })();
+        }
+        if open {
+            out.push_str("</row>");
+        }
+    }
+
+    fn array(&mut self, mut r: Bytes, at: (u32, u32)) -> Option<CellFormula> {
+        let range = read_range(&mut r)?;
+        r.u8()?;
+        let text = self.formula_text(&mut r, at)?;
+        Some(CellFormula::Array(text, range_of(range)))
+    }
+
+    /// Everything but the cells.
+    fn read_sheet(&mut self, data: &[u8], sheet: &mut SheetXml) {
+        let mut view = View::default();
+        let mut filter: Option<Filter> = None;
+        let mut rules = Conditional::default();
+        let mut extended = Extended::default();
+        // The ranges with a hash come again without it.
+        let mut hashed: Vec<String> = Vec::new();
+        let (mut in_rows, mut newer) = (true, false);
+        for (kind, mut r) in Records(data) {
+            let _ = (|| -> Option<()> {
+                match kind {
+                    // The cells, read already.
+                    145 => in_rows = false,
+                    146 => in_rows = true,
+                    _ if !in_rows => {}
+                    35 => newer = true,
+                    36 => newer = false,
+                    1146 if newer => {
+                        r.u32()?;
+                        rules.rule.id = guid(&mut r);
+                    }
+                    _ if newer => extended.record(self, kind, r)?,
+                    147 => sheet.properties = sheet_properties(&mut r)?,
+                    137 => view = View::read(&mut r)?,
+                    151 => view.pane = pane(&mut r)?,
+                    152 => view.selections += &selection(&mut r)?,
+                    138 => sheet.views += &view.xml(),
+                    485 => {
+                        let wide = r.u32()?;
+                        let characters = r.u16()?;
+                        let height = r.u16()?;
+                        let flags = r.u16()?;
+                        let (rows, columns) = (r.u8()?, r.u8()?);
+                        let mut out = String::from("<sheetFormatPr");
+                        if characters != 8 {
+                            out += &attr("baseColWidth", characters);
+                        }
+                        if wide != u32::MAX {
+                            out += &attr("defaultColWidth", f64::from(wide) / 256.);
+                        }
+                        out += &attr("defaultRowHeight", f64::from(height) / 20.);
+                        out += &flag("customHeight", flags & 1 != 0);
+                        out += &flag("zeroHeight", flags & 2 != 0);
+                        if rows != 0 {
+                            out += &attr("outlineLevelRow", rows);
+                        }
+                        if columns != 0 {
+                            out += &attr("outlineLevelCol", columns);
+                        }
+                        sheet.format = out + "/>";
+                    }
+                    60 => {
+                        let (first, last) = (r.u32()?, r.u32()?);
+                        let (width, style, flags) = (r.u32()?, r.u32()?, r.u16()?);
+                        let mut out = String::from("<col");
+                        out += &attr("min", first.saturating_add(1));
+                        out += &attr("max", last.saturating_add(1));
+                        out += &attr("width", f64::from(width) / 256.);
+                        if style != 0 {
+                            out += &attr("style", style);
+                        }
+                        out += &flag("hidden", flags & 1 != 0);
+                        out += &flag("customWidth", flags & 2 != 0);
+                        out += &flag("bestFit", flags & 4 != 0);
+                        if flags >> 8 & 7 != 0 {
+                            out += &attr("outlineLevel", flags >> 8 & 7);
+                        }
+                        out += &flag("collapsed", flags & 0x1000 != 0);
+                        sheet.columns += &(out + "/>");
+                    }
+                    535 if sheet.protection.is_empty() => {
+                        let password = r.u16()?;
+                        if let Some(mut out) = sheet_protection(&mut r)? {
+                            if password != 0 {
+                                out += &attr("password", format!("{password:04X}"));
+                            }
+                            sheet.protection = format!("<sheetProtection{out}/>");
+                        }
+                    }
+                    678 => {
+                        let spin = r.u32()?;
+                        if let Some(mut out) = sheet_protection(&mut r)? {
+                            out += &hash_attributes(&mut r, "", spin)?;
+                            sheet.protection = format!("<sheetProtection{out}/>");
+                        }
+                    }
+                    536 | 680 => {
+                        let spin = if kind == 680 { r.u32()? } else { 0 };
+                        let password = if kind == 536 { r.u16()? } else { 0 };
+                        let ranges = read_ranges(&mut r)?;
+                        let name = r.wide()?;
+                        let mut out = attr("sqref", ranges_of(&ranges));
+                        out += &format!(r#" name="{}""#, text_value(&name));
+                        // Who may edit it without the password.
+                        let descriptor = sized(&mut r)?;
+                        if kind == 680 {
+                            out += &hash_attributes(&mut r, "", spin)?;
+                            hashed.push(name);
+                        } else if hashed.contains(&name) {
+                            return None;
+                        } else if password != 0 {
+                            out += &attr("password", format!("{password:04X}"));
+                        }
+                        let _ = descriptor;
+                        sheet.editable += &format!("<protectedRange{out}/>");
+                    }
+                    161 => filter = Some(Filter::new(range_of(read_range(&mut r)?))),
+                    163..=175 => {
+                        if let Some(filter) = &mut filter {
+                            filter.record(kind, r);
+                        }
+                    }
+                    162 => sheet.filter = filter.take().map(Filter::xml).unwrap_or_default(),
+                    176 => sheet.merges.push(format!(
+                        r#"<mergeCell ref="{}"/>"#,
+                        range_of(read_range(&mut r)?)
+                    )),
+                    461..=472 | 564 => rules.record(self, kind, r)?,
+                    64 => {
+                        let flags = r.u32()?;
+                        let ranges = read_ranges(&mut r)?;
+                        let at = top_left(&ranges);
+                        let mut texts = [(); 4].map(|()| r.wide_or_none().flatten());
+                        let formulas = [(); 2].map(|()| {
+                            let mut ahead = r;
+                            let empty = ahead.u32() == Some(0);
+                            if empty {
+                                ahead.u32();
+                                r = ahead;
+                                return None;
+                            }
+                            self.formula_text(&mut r, at)
+                        });
+                        sheet.validations.push(
+                            Validation {
+                                flags,
+                                ranges: ranges_of(&ranges),
+                                error_title: texts[0].take(),
+                                error: texts[1].take(),
+                                prompt_title: texts[2].take(),
+                                prompt: texts[3].take(),
+                                formulas,
+                            }
+                            .xml(),
+                        );
+                    }
+                    494 => {
+                        let range = read_range(&mut r)?;
+                        let mut out = attr("ref", range_of(range));
+                        for name in ["r:id", "location", "tooltip", "display"] {
+                            if let Some(text) = r.wide_or_none()?.filter(|t| !t.is_empty()) {
+                                let text = text_value(&text).replace('\n', "&#10;");
+                                out += &format!(r#" {name}="{text}""#);
+                            }
+                        }
+                        sheet.links += &format!("<hyperlink{out}/>");
+                    }
+                    607 => {
+                        let (row, col) = (r.u32()?, r.u32()?);
+                        let cell = attr("r", range_of([row, row, col, col]));
+                        sheet.watches += &format!("<cellWatch{cell}/>");
+                    }
+                    649 => {
+                        let flags = r.u32()?;
+                        let ranges = read_ranges(&mut r)?;
+                        let mut out = attr("sqref", ranges_of(&ranges));
+                        for (bit, name) in IGNORED.iter().enumerate() {
+                            out += &flag(name, flags >> bit & 1 != 0);
+                        }
+                        sheet.ignored += &format!("<ignoredError{out}/>");
+                    }
+                    661 => {
+                        let id = r.wide()?;
+                        sheet
+                            .tables
+                            .push(format!(r#"<tablePart r:id="{}"/>"#, escape(&id)));
+                    }
+                    _ => sheet_end(sheet, kind, &mut r)?,
+                }
+                Some(())
+            })();
+        }
+        sheet.conditional = rules.xml;
+        sheet.extensions = extended.xml();
+    }
+}
+
+/// The names of the checks a cell can be spared, in the order of their
+/// bits.
+const IGNORED: [&str; 9] = [
+    "evalError",
+    "emptyCellReference",
+    "numberStoredAsText",
+    "formulaRange",
+    "formula",
+    "twoDigitTextYear",
+    "unlockedFormula",
+    "listDataValidation",
+    "calculatedColumn",
+];
+
+/// The records a worksheet and a chart sheet both have after what they
+/// show: the page and the drawings.
+fn sheet_end(sheet: &mut SheetXml, kind: u16, r: &mut Bytes) -> Option<()> {
+    let related = |r: &mut Bytes, tag: &str| {
+        let id = r.wide()?;
+        Some(format!(r#"<{tag} r:id="{}"/>"#, escape(&id)))
+    };
+    match kind {
+        477 => {
+            let flags = r.u16()?;
+            let mut out = String::new();
+            for (bit, name) in [
+                (1, "horizontalCentered"),
+                (2, "verticalCentered"),
+                (4, "headings"),
+                (8, "gridLines"),
+            ] {
+                out += &flag(name, flags & bit != 0);
+            }
+            if !out.is_empty() {
+                sheet.print_options = format!("<printOptions{out}/>");
+            }
+        }
+        476 => {
+            let mut out = String::from("<pageMargins");
+            for name in ["left", "right", "top", "bottom", "header", "footer"] {
+                out += &attr(name, r.f64()?);
+            }
+            sheet.margins = out + "/>";
+        }
+        478 => {
+            let (paper, scale) = (r.u32()?, r.u32()?);
+            r.take(8)?;
+            let copies = r.u32()?;
+            let first_page = r.i32()?;
+            let (wide, tall) = (r.u32()?, r.u32()?);
+            let flags = r.u16()?;
+            sheet.page = Page {
+                paper,
+                scale,
+                first_page,
+                wide,
+                tall,
+                copies,
+                flags,
+                printer: r.wide_or_none().flatten().filter(|id| !id.is_empty()),
+            }
+            .xml();
+        }
+        479 => {
+            let flags = r.u16()?;
+            let mut out = String::from("<headerFooter");
+            out += &flag("differentOddEven", flags & 1 != 0);
+            out += &flag("differentFirst", flags & 2 != 0);
+            if flags & 4 == 0 {
+                out += &attr("scaleWithDoc", 0);
+            }
+            if flags & 8 == 0 {
+                out += &attr("alignWithMargins", 0);
+            }
+            out.push('>');
+            for name in [
+                "oddHeader",
+                "oddFooter",
+                "evenHeader",
+                "evenFooter",
+                "firstHeader",
+                "firstFooter",
+            ] {
+                if let Some(text) = r.wide_or_none()? {
+                    let _ = write!(
+                        out,
+                        r#"<{name} xml:space="preserve">{}</{name}>"#,
+                        text_value(&text)
+                    );
+                }
+            }
+            sheet.header_footer = out + "</headerFooter>";
+        }
+        396 => {
+            let (at, first, last) = (r.u32()?, r.u32()?, r.u32()?);
+            let manual = r.u32()?;
+            let pivot = r.u32()?;
+            let mut out = attr("id", at);
+            if first != 0 {
+                out += &attr("min", first);
+            }
+            out += &attr("max", last);
+            out += &flag("man", manual != 0);
+            out += &flag("pt", pivot != 0);
+            let out = format!("<brk{out}/>");
+            // A break's list begins with a record of its own.
+            if sheet.in_columns {
+                sheet.column_breaks.push(out);
+            } else {
+                sheet.row_breaks.push(out);
+            }
+        }
+        392 => sheet.in_columns = false,
+        394 => sheet.in_columns = true,
+        550 => sheet.drawing = related(r, "drawing")?,
+        551 => sheet.legacy_drawing = related(r, "legacyDrawing")?,
+        552 => sheet.header_drawing = related(r, "legacyDrawingHF")?,
+        562 => sheet.picture = related(r, "picture")?,
+        _ => {}
+    }
+    Some(())
+}
+
+/// The kind of XML part a kind of binary one becomes; `None` for one that
+/// is left out: indexes, the calculation order, and what is not read yet.
+fn new_type(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "main" => "sheet.main",
+        // The other kinds hold cells too, and other sheets' numbers count
+        // them.
+        "worksheet" | "dialogsheet" | "macrosheet" | "intlmacrosheet" => "worksheet",
+        "chartsheet" => "chartsheet",
+        "styles" => "styles",
+        "sharedStrings" => "sharedStrings",
+        "sheetMetadata" => "sheetMetadata",
+        "comments" => "comments",
+        "table" => "table",
+        "externalLink" => "externalLink",
+        _ => return None,
+    })
+}
+
+/// Bytes after their count.
+fn sized<'a>(r: &mut Bytes<'a>) -> Option<&'a [u8]> {
+    let size = r.u32()? as usize;
+    r.take(size)
+}
+
+/// First and last row, first and last column.
+pub(super) type Range = [u32; 4];
+
+fn read_range(r: &mut Bytes) -> Option<Range> {
+    Some([r.u32()?, r.u32()?, r.u32()?, r.u32()?])
+}
+
+fn range_of([r1, r2, c1, c2]: Range) -> String {
+    range_text(r1, r2, c1, c2)
+}
+
+pub(super) fn read_ranges(r: &mut Bytes) -> Option<Vec<Range>> {
+    let count = r.u32()? as usize;
+    // Each takes 16 bytes, so a count the record cannot hold ends here.
+    (count <= r.0.len() / 16).then_some(())?;
+    (0..count).map(|_| read_range(r)).collect()
+}
+
+pub(super) fn ranges_of(ranges: &[Range]) -> String {
+    let texts: Vec<String> = ranges.iter().map(|&r| range_of(r)).collect();
+    texts.join(" ")
+}
+
+/// The cell the formulas of a rule for these ranges are written for.
+pub(super) fn top_left(ranges: &[Range]) -> (u32, u32) {
+    (
+        ranges.iter().map(|r| r[0]).min().unwrap_or(0),
+        ranges.iter().map(|r| r[2]).min().unwrap_or(0),
+    )
+}
+
+/// A number packed into 30 bits.
+pub(super) fn rk(bits: u32) -> f64 {
+    let value = if bits & 2 != 0 {
+        f64::from(bits as i32 >> 2)
+    } else {
+        f64::from_bits(u64::from(bits & !3) << 32)
+    };
+    if bits & 1 != 0 { value / 100. } else { value }
+}
+
+pub(super) fn read_color(r: &mut Bytes) -> Option<Color> {
+    let kind = r.u8()? >> 1;
+    let index = u32::from(r.u8()?);
+    let tint = r.i16()?;
+    let rgba = r.take(4)?;
+    Some(match kind {
+        // Automatic, with an index that says it was set.
+        0 if index != 0 => Color::Auto,
+        1 => Color::Indexed(index),
+        2 => Color::Rgb([rgba[0], rgba[1], rgba[2]]),
+        3 => Color::Theme(index, f64::from(tint) / 32767.),
+        _ => Color::None,
+    })
+}
+
+fn read_font(r: &mut Bytes) -> Option<Font> {
+    let size = r.u16()?;
+    let flags = r.u16()?;
+    let weight = r.u16()?;
+    let vertical = r.u16()?;
+    let (underline, family, charset) = (r.u8()?, r.u8()?, r.u8()?);
+    r.u8()?;
+    let color = read_color(r)?;
+    let scheme = r.u8()?;
+    Some(Font {
+        size,
+        bold: weight >= 600,
+        italic: flags & 2 != 0,
+        strike: flags & 8 != 0,
+        outline: flags & 16 != 0,
+        shadow: flags & 32 != 0,
+        underline,
+        vertical,
+        family,
+        charset,
+        color,
+        scheme,
+        name: r.wide()?,
+    })
+}
+
+fn read_fill(r: &mut Bytes) -> Option<Fill> {
+    let pattern = r.u32()?;
+    let front = read_color(r)?;
+    let back = read_color(r)?;
+    if pattern != 40 {
+        return Some(Fill::Pattern {
+            pattern,
+            front,
+            back,
+        });
+    }
+    let path = r.u32()? != 0;
+    let degree = r.f64()?;
+    let sides = [r.f64()?, r.f64()?, r.f64()?, r.f64()?];
+    let mut stops = Vec::new();
+    for _ in 0..r.u32()? {
+        stops.push((read_color(r)?, r.f64()?));
+    }
+    Some(Fill::Gradient {
+        path,
+        degree,
+        sides,
+        stops,
+    })
+}
+
+fn read_border(r: &mut Bytes) -> Option<Border> {
+    let flags = r.u8()?;
+    let mut side = || -> Option<(u8, Color)> {
+        let line = r.u8()?;
+        r.u8()?;
+        Some((line, read_color(r)?))
+    };
+    let (top, bottom, left, right, diagonal) = (side()?, side()?, side()?, side()?, side()?);
+    Some(Border {
+        down: flags & 1 != 0,
+        up: flags & 2 != 0,
+        sides: [left, right, top, bottom, diagonal],
+    })
+}
+
+fn read_xf(r: &mut Bytes, of_style: bool) -> Option<Xf> {
+    let style = r.u16()?;
+    let (number, font, fill, border) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
+    let (rotation, indent) = (r.u8()?, r.u8()?);
+    let bits = r.u32()?;
+    let bit = |n: u32| bits >> n & 1 != 0;
+    // For a style the bits say what it leaves alone.
+    let own = (bits >> 16 & 0x3F) as u8;
+    Some(Xf {
+        style: (!of_style).then_some(style),
+        number,
+        font,
+        fill,
+        border,
+        rotation,
+        indent,
+        horizontal: (bits & 7) as u16,
+        vertical: (bits >> 3 & 7) as u16,
+        wrap: bit(6),
+        justify_last: bit(7),
+        shrink: bit(8),
+        reading: (bits >> 10 & 3) as u16,
+        locked: bit(12),
+        hidden: bit(13),
+        pivot: bit(14),
+        quote: bit(15),
+        applied: if of_style { !own & 0x3F } else { own },
+    })
+}
+
+fn read_rich(r: &mut Bytes) -> Option<Rich> {
+    let flags = r.u8()?;
+    let text = r.wide()?;
+    let mut runs = Vec::new();
+    if flags & 1 != 0 {
+        for _ in 0..r.u32()? {
+            runs.push((usize::from(r.u16()?), Some(usize::from(r.u16()?))));
+        }
+    }
+    Some(Rich { text, runs })
+}
+
+/// The look of a conditional format or a table's element: a list of
+/// properties, each with its number and size.
+pub(super) fn dxf_xml(mut r: Bytes) -> Option<String> {
+    r.u16()?;
+    r.u16()?;
+    let count = r.u16()?;
+    let mut font: Vec<(u8, String)> = Vec::new();
+    let mut number_id = None;
+    let mut number_code = None;
+    let mut pattern = None;
+    let mut colors = [Color::None; 2];
+    let mut gradient: Option<(bool, f64, [f64; 4])> = None;
+    let mut stops = Vec::new();
+    let mut sides: Vec<(u8, String)> = Vec::new();
+    let mut diagonal = String::new();
+    let mut alignment = String::new();
+    let mut protection = String::new();
+    let on = |name: &str, value: u8| {
+        if value != 0 {
+            format!("<{name}/>")
+        } else {
+            format!(r#"<{name} val="0"/>"#)
+        }
+    };
+    for _ in 0..count {
+        let kind = r.u16()?;
+        let size = usize::from(r.u16()?).checked_sub(4)?;
+        let mut p = Bytes(r.take(size)?);
+        let _ = (|| -> Option<()> {
+            match kind {
+                0 => pattern = Some(u32::from(p.u8()?)),
+                1 => colors[0] = read_color(&mut p)?,
+                2 => colors[1] = read_color(&mut p)?,
+                3 => {
+                    let path = p.u32()? != 0;
+                    let degree = p.f64()?;
+                    gradient = Some((path, degree, [p.f64()?, p.f64()?, p.f64()?, p.f64()?]));
+                }
+                4 => {
+                    p.u16()?;
+                    let position = p.f64()?;
+                    stops.push((read_color(&mut p)?, position));
+                }
+                5 => font.push((7, read_color(&mut p)?.xml("color"))),
+                6..=12 => {
+                    let (order, side) = [
+                        (3, "top"),
+                        (4, "bottom"),
+                        (1, "left"),
+                        (2, "right"),
+                        (5, "diagonal"),
+                        (6, "vertical"),
+                        (7, "horizontal"),
+                    ][usize::from(kind) - 6];
+                    let color = read_color(&mut p)?;
+                    sides.push((order, side_xml(side, p.u16()? as u8, color)));
+                }
+                13 => diagonal += &flag("diagonalUp", p.u8()? != 0),
+                14 => diagonal += &flag("diagonalDown", p.u8()? != 0),
+                15 => {
+                    if let Some(name) = horizontal_name(p.u8()?.into()) {
+                        alignment += &attr("horizontal", name);
+                    }
+                }
+                16 => {
+                    if let Some(name) = vertical_name(p.u8()?.into()) {
+                        alignment += &attr("vertical", name);
+                    }
+                }
+                17 => alignment += &attr("textRotation", p.u8()?),
+                18 => alignment += &attr("indent", p.u16()?),
+                20 => alignment += &attr("wrapText", p.u8()?),
+                22 => alignment += &attr("shrinkToFit", p.u8()?),
+                24 => {
+                    let count = p.u16()?;
+                    let name = p.utf16(usize::from(count))?;
+                    font.push((9, format!(r#"<name val="{}"/>"#, text_value(&name))));
+                }
+                25 => font.push((0, on("b", u8::from(p.u16()? >= 600)))),
+                26 => font.push((5, underline_xml(p.u16()?))),
+                27 => {
+                    let place = ["baseline", "superscript", "subscript"]
+                        .get(usize::from(p.u16()?))
+                        .copied()?;
+                    font.push((6, format!(r#"<vertAlign val="{place}"/>"#)));
+                }
+                28 => font.push((1, on("i", p.u8()?))),
+                29 => font.push((2, on("strike", p.u8()?))),
+                30 => font.push((3, on("outline", p.u8()?))),
+                31 => font.push((4, on("shadow", p.u8()?))),
+                36 => {
+                    let size = f64::from(p.u32()?) / 20.;
+                    font.push((8, format!(r#"<sz val="{size}"/>"#)));
+                }
+                38 => {
+                    let count = p.u16()?;
+                    number_code = Some(p.utf16(usize::from(count))?);
+                }
+                41 => number_id = Some(p.u16()?),
+                43 => protection += &attr("locked", p.u8()?),
+                44 => protection += &attr("hidden", p.u8()?),
+                _ => {}
+            }
+            Some(())
+        })();
+    }
+    let mut out = String::from("<dxf>");
+    if !font.is_empty() {
+        font.sort_by_key(|f| f.0);
+        let font: String = font.into_iter().map(|f| f.1).collect();
+        let _ = write!(out, "<font>{font}</font>");
+    }
+    if let Some(id) = number_id {
+        let code = number_code.unwrap_or_default();
+        let _ = write!(
+            out,
+            r#"<numFmt numFmtId="{id}" formatCode="{}"/>"#,
+            text_value(&code)
+        );
+    }
+    if let Some((path, degree, sides)) = gradient {
+        out += &Fill::Gradient {
+            path,
+            degree,
+            sides,
+            stops,
+        }
+        .xml();
+    } else if pattern.is_some() || colors != [Color::None; 2] {
+        out += "<fill><patternFill";
+        if let Some(pattern) = pattern {
+            out += &attr("patternType", pattern_name(pattern));
+        }
+        let [front, back] = colors;
+        let _ = write!(
+            out,
+            ">{}{}</patternFill></fill>",
+            front.xml("fgColor"),
+            back.xml("bgColor")
+        );
+    }
+    if !alignment.is_empty() {
+        let _ = write!(out, "<alignment{alignment}/>");
+    }
+    if !sides.is_empty() {
+        sides.sort_by_key(|s| s.0);
+        let sides: String = sides.into_iter().map(|s| s.1).collect();
+        let _ = write!(out, "<border{diagonal}>{sides}</border>");
+    }
+    if !protection.is_empty() {
+        let _ = write!(out, "<protection{protection}/>");
+    }
+    Some(out + "</dxf>")
+}
+
+/// The part of a table a style's element is for.
+fn table_element_name(element: u32) -> Option<&'static str> {
+    [
+        "wholeTable",
+        "headerRow",
+        "totalRow",
+        "firstColumn",
+        "lastColumn",
+        "firstRowStripe",
+        "secondRowStripe",
+        "firstColumnStripe",
+        "secondColumnStripe",
+        "firstHeaderCell",
+        "lastHeaderCell",
+        "firstTotalCell",
+        "lastTotalCell",
+        "firstSubtotalColumn",
+        "secondSubtotalColumn",
+        "thirdSubtotalColumn",
+        "firstSubtotalRow",
+        "secondSubtotalRow",
+        "thirdSubtotalRow",
+        "blankRow",
+        "firstColumnSubheading",
+        "secondColumnSubheading",
+        "thirdColumnSubheading",
+        "firstRowSubheading",
+        "secondRowSubheading",
+        "thirdRowSubheading",
+        "pageFieldLabels",
+        "pageFieldValues",
+    ]
+    .get(element as usize)
+    .copied()
+}
+
+/// The names of the parts of a book another refers to: its sheets, and
+/// the names it defines.
+fn external_names(data: &[u8]) -> (Vec<String>, Vec<String>) {
+    let mut sheets = Vec::new();
+    let mut names = Vec::new();
+    for (kind, mut r) in known(data) {
+        match kind {
+            359 => {
+                for _ in 0..r.u32().unwrap_or(0) {
+                    let Some(name) = r.wide() else { break };
+                    sheets.push(name);
+                }
+            }
+            577 => names.push(r.wide().unwrap_or_default()),
+            _ => {}
+        }
+    }
+    (sheets, names)
+}
+
+struct NameRecord {
+    /// As formulas have it, and as the file's list of names does.
+    text: String,
+    full: String,
+    sheet: Option<u32>,
+    hidden: bool,
+    /// Not a name of the book's: a function newer than the format, a
+    /// parameter of `LET`, a macro.
+    special: bool,
+    /// The formula and what follows it.
+    formula: Vec<u8>,
+}
+
+impl NameRecord {
+    fn read(mut r: Bytes) -> Option<Self> {
+        let flags = r.u32()?;
+        r.u8()?;
+        let sheet = r.u32()?;
+        let text = r.wide()?;
+        let builtin = flags & 0x20 != 0;
+        Some(Self {
+            full: if builtin {
+                format!("_xlnm.{text}")
+            } else {
+                text.clone()
+            },
+            text,
+            sheet: (sheet != u32::MAX).then_some(sheet),
+            hidden: flags & 1 != 0,
+            special: flags & 0x2000A != 0,
+            formula: r.0.to_vec(),
+        })
+    }
+}
+
+struct TableHead {
+    range: Range,
+    id: u32,
+    headers: u32,
+    totals: u32,
+    flags: u32,
+    looks: [u32; 6],
+    name: String,
+    display: String,
+    comment: Option<String>,
+    styles: [Option<String>; 3],
+}
+
+impl TableHead {
+    fn read(mut r: Bytes) -> Option<Self> {
+        let range = read_range(&mut r)?;
+        r.u32()?;
+        let (id, headers, totals, flags) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+        let mut looks = [u32::MAX; 6];
+        for look in &mut looks {
+            *look = r.u32()?;
+        }
+        r.u32()?;
+        let name = r.wide_or_none()?;
+        let display = r.wide_or_none()?.or_else(|| name.clone())?;
+        let comment = r.wide_or_none()?;
+        Some(Self {
+            range,
+            id,
+            headers,
+            totals,
+            flags,
+            looks,
+            name: name.unwrap_or_else(|| display.clone()),
+            display,
+            comment,
+            styles: [(); 3].map(|()| r.wide_or_none().flatten()),
+        })
+    }
+}
+
+struct TableColumn {
+    id: u32,
+    function: u32,
+    looks: [u32; 3],
+    caption: String,
+    total: Option<String>,
+    styles: [Option<String>; 3],
+}
+
+impl TableColumn {
+    fn read(mut r: Bytes) -> Option<Self> {
+        let (id, function) = (r.u32()?, r.u32()?);
+        let looks = [r.u32()?, r.u32()?, r.u32()?];
+        r.u32()?;
+        let name = r.wide_or_none()?;
+        let caption = r.wide_or_none()?.or(name)?;
+        Some(Self {
+            id,
+            function,
+            looks,
+            caption,
+            total: r.wide_or_none()?,
+            styles: [(); 3].map(|()| r.wide_or_none().flatten()),
+        })
+    }
+}
+
+/// The attributes of a what-if data table's formula.
+fn data_table(mut r: Bytes) -> Option<String> {
+    let range = read_range(&mut r)?;
+    let (row1, col1, row2, col2) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+    let flags = r.u8()?;
+    let mut out = attr("ref", range_of(range));
+    out += &flag("dt2D", flags & 2 != 0);
+    out += &flag("dtr", flags & 1 != 0);
+    out += &flag("del1", flags & 4 != 0);
+    out += &flag("del2", flags & 8 != 0);
+    out += &attr("r1", range_of([row1, row1, col1, col1]));
+    if flags & 2 != 0 {
+        out += &attr("r2", range_of([row2, row2, col2, col2]));
+    }
+    Some(out)
+}
+
+fn book_protection(flags: u16) -> String {
+    flag("lockStructure", flags & 1 != 0)
+        + &flag("lockWindows", flags & 2 != 0)
+        + &flag("lockRevision", flags & 4 != 0)
+}
+
+/// A password's hash, its salt and how it was made, as the attributes
+/// whose names start with `prefix`.
+fn hash_attributes(r: &mut Bytes, prefix: &str, spin: u32) -> Option<String> {
+    use base64::Engine;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let hash = sized(r)?;
+    let salt = sized(r)?;
+    let algorithm = r.wide_or_none()?.unwrap_or_default();
+    if hash.is_empty() {
+        return Some(String::new());
+    }
+    let name = |name: &str| {
+        if prefix.is_empty() {
+            let mut chars = name.chars();
+            chars
+                .next()
+                .map(|c| c.to_ascii_lowercase())
+                .into_iter()
+                .chain(chars)
+                .collect()
+        } else {
+            format!("{prefix}{name}")
+        }
+    };
+    Some(
+        attr(&name("AlgorithmName"), algorithm)
+            + &attr(&name("HashValue"), encode(hash))
+            + &attr(&name("SaltValue"), encode(salt))
+            + &attr(&name("SpinCount"), spin),
+    )
+}
+
+/// What a protected sheet allows, `Some(None)` when it is not protected.
+#[allow(clippy::option_option)]
+fn sheet_protection(r: &mut Bytes) -> Option<Option<String>> {
+    let locked = r.u32()? != 0;
+    let mut out = attr("sheet", 1);
+    for (name, usual) in [
+        ("objects", true),
+        ("scenarios", true),
+        ("formatCells", false),
+        ("formatColumns", false),
+        ("formatRows", false),
+        ("insertColumns", false),
+        ("insertRows", false),
+        ("insertHyperlinks", false),
+        ("deleteColumns", false),
+        ("deleteRows", false),
+        ("selectLockedCells", true),
+        ("sort", false),
+        ("autoFilter", false),
+        ("pivotTables", false),
+        ("selectUnlockedCells", true),
+    ] {
+        let allowed = r.u32()? != 0;
+        if allowed != usual {
+            out += &attr(name, u8::from(!allowed));
+        }
+    }
+    Some(locked.then_some(out))
+}
+
+fn sheet_properties(r: &mut Bytes) -> Option<String> {
+    let low = r.u16()?;
+    let high = r.u8()?;
+    let bit = |n: u16| low >> n & 1 != 0;
+    let color = read_color(r)?.xml("tabColor");
+    let _ = (r.u32()?, r.u32()?);
+    let code = r.wide_or_none().flatten().filter(|c| !c.is_empty());
+    let mut out = String::from("<sheetPr");
+    if let Some(code) = code {
+        out += &format!(r#" codeName="{}""#, text_value(&code));
+    }
+    out += &flag("filterMode", high & 1 != 0);
+    out.push('>');
+    out += &color;
+    let mut outline = flag("applyStyles", bit(5));
+    for (n, name) in [
+        (6, "summaryBelow"),
+        (7, "summaryRight"),
+        (10, "showOutlineSymbols"),
+    ] {
+        if !bit(n) {
+            outline += &attr(name, 0);
+        }
+    }
+    if !outline.is_empty() {
+        let _ = write!(out, "<outlinePr{outline}/>");
+    }
+    let mut page = String::new();
+    if !bit(0) {
+        page += &attr("autoPageBreaks", 0);
+    }
+    page += &flag("fitToPage", bit(8));
+    if !page.is_empty() {
+        let _ = write!(out, "<pageSetUpPr{page}/>");
+    }
+    Some(out + "</sheetPr>")
+}
+
+#[derive(Default)]
+struct View {
+    attributes: String,
+    pane: String,
+    selections: String,
+}
+
+impl View {
+    fn read(r: &mut Bytes) -> Option<Self> {
+        let flags = r.u16()?;
+        let kind = r.u32()?;
+        let (top, left) = (r.u32()?, r.u32()?);
+        let color = r.u8()?;
+        r.take(3)?;
+        let zooms = [r.u16()?, r.u16()?, r.u16()?, r.u16()?];
+        let window = r.u32()?;
+        let mut out = String::new();
+        for (bit, name, usual) in [
+            (0, "windowProtection", false),
+            (1, "showFormulas", false),
+            (2, "showGridLines", true),
+            (3, "showRowColHeaders", true),
+            (4, "showZeros", true),
+            (5, "rightToLeft", false),
+            (6, "tabSelected", false),
+            (7, "showRuler", true),
+            (8, "showOutlineSymbols", true),
+            (9, "defaultGridColor", true),
+            (10, "showWhiteSpace", true),
+        ] {
+            // The last bit says the space is hidden.
+            let set = (flags >> bit & 1 != 0) != (bit == 10);
+            if set != usual {
+                out += &attr(name, u8::from(set));
+            }
+        }
+        match kind {
+            1 => out += &attr("view", "pageBreakPreview"),
+            2 => out += &attr("view", "pageLayout"),
+            _ => {}
+        }
+        if (top, left) != (0, 0) {
+            out += &attr("topLeftCell", range_of([top, top, left, left]));
+        }
+        if flags & 0x200 == 0 {
+            out += &attr("colorId", color);
+        }
+        for ((name, usual), zoom) in [
+            ("zoomScale", 100),
+            ("zoomScaleNormal", 0),
+            ("zoomScaleSheetLayoutView", 0),
+            ("zoomScalePageLayoutView", 0),
+        ]
+        .iter()
+        .zip(zooms)
+        {
+            if zoom != *usual && zoom != 0 {
+                out += &attr(name, zoom);
+            }
+        }
+        out += &attr("workbookViewId", window);
+        Some(Self {
+            attributes: out,
+            ..Self::default()
+        })
+    }
+
+    fn xml(&self) -> String {
+        format!(
+            "<sheetView{}>{}{}</sheetView>",
+            self.attributes, self.pane, self.selections
+        )
+    }
+}
+
+const PANES: [&str; 4] = ["bottomRight", "topRight", "bottomLeft", "topLeft"];
+
+fn pane(r: &mut Bytes) -> Option<String> {
+    let (x, y) = (r.f64()?, r.f64()?);
+    let (top, left) = (r.u32()?, r.u32()?);
+    let active = r.u32()? as usize;
+    let flags = r.u8()?;
+    let mut out = String::from("<pane");
+    if x != 0. {
+        out += &attr("xSplit", x);
+    }
+    if y != 0. {
+        out += &attr("ySplit", y);
+    }
+    out += &attr("topLeftCell", range_of([top, top, left, left]));
+    out += &attr("activePane", PANES.get(active)?);
+    match flags & 3 {
+        0 => {}
+        // Split first and then frozen, or frozen at once.
+        1 => out += &attr("state", "frozenSplit"),
+        _ => out += &attr("state", "frozen"),
+    }
+    Some(out + "/>")
+}
+
+fn selection(r: &mut Bytes) -> Option<String> {
+    let pane = r.u32()? as usize;
+    let (row, col) = (r.u32()?, r.u32()?);
+    let active = r.u32()?;
+    let ranges = read_ranges(r)?;
+    let mut out = String::from("<selection");
+    if pane != 3 {
+        out += &attr("pane", PANES.get(pane)?);
+    }
+    if (row, col) == (0, 0) && ranges == [[0; 4]] {
+        // The cell a view starts on goes without saying.
+        return Some(out + "/>");
+    }
+    out += &attr("activeCell", range_of([row, row, col, col]));
+    if active != 0 {
+        out += &attr("activeCellId", active);
+    }
+    out += &attr("sqref", ranges_of(&ranges));
+    Some(out + "/>")
+}
+
+/// The conditional formats, as their records come.
+#[derive(Default)]
+struct Conditional {
+    xml: String,
+    /// The cell the formulas are written for.
+    at: (u32, u32),
+    rule: Rule,
+    /// The open scale's, bars' or icons' tag, its places and its colours.
+    tag: String,
+    places: String,
+    colors: String,
+}
+
+impl Conditional {
+    fn record(&mut self, converter: &mut Converter, kind: u16, mut r: Bytes) -> Option<()> {
+        match kind {
+            461 => {
+                r.u32()?;
+                let pivot = r.u32()?;
+                let ranges = read_ranges(&mut r)?;
+                self.at = top_left(&ranges);
+                self.xml += "<conditionalFormatting";
+                self.xml += &flag("pivot", pivot != 0);
+                self.xml += &attr("sqref", ranges_of(&ranges));
+                self.xml.push('>');
+            }
+            462 => self.xml += "</conditionalFormatting>",
+            463 => {
+                self.rule = Rule::default();
+                let (kind, template) = (r.u32()?, r.u32()?);
+                let look = r.u32()?;
+                let (priority, param) = (r.u32()?, r.u32()?);
+                r.take(8)?;
+                let flags = r.u16()?;
+                let present = [r.u32()? != 0, r.u32()? != 0, r.u32()? != 0];
+                let text = r.wide_or_none()?;
+                let mut formulas = Vec::new();
+                for _ in present.iter().filter(|p| **p) {
+                    formulas.push(converter.formula_text(&mut r, self.at)?);
+                }
+                self.rule = Rule {
+                    kind,
+                    template,
+                    look: (look != u32::MAX).then_some(look),
+                    priority,
+                    param,
+                    text,
+                    formulas,
+                    ..Rule::default()
+                };
+                self.rule.set_flags(flags);
+            }
+            464 => {
+                if let Some(rule) = std::mem::take(&mut self.rule).xml() {
+                    self.xml += &rule;
+                }
+            }
+            465 => {
+                let set = r.u32()?;
+                let flags = r.u16()?;
+                self.tag = String::from("<iconSet");
+                if set != 3 {
+                    self.tag += &attr("iconSet", icon_set_name(set)?);
+                }
+                if flags & 2 != 0 {
+                    self.tag += &attr("showValue", 0);
+                }
+                self.tag += &flag("reverse", flags & 4 != 0);
+            }
+            467 => {
+                let (min, max, shown) = (r.u8()?, r.u8()?, r.u8()?);
+                self.tag = String::from("<dataBar");
+                if min != 10 {
+                    self.tag += &attr("minLength", min);
+                }
+                if max != 90 {
+                    self.tag += &attr("maxLength", max);
+                }
+                if shown == 0 {
+                    self.tag += &attr("showValue", 0);
+                }
+            }
+            469 => self.tag = String::from("<colorScale"),
+            466 | 468 | 470 => {
+                let name = self.tag.get(1..)?.split(' ').next().unwrap_or_default();
+                self.rule.inner = format!("{}>{}{}</{name}>", self.tag, self.places, self.colors);
+                self.tag.clear();
+                self.places.clear();
+                self.colors.clear();
+            }
+            471 => {
+                let kind = r.u32()?;
+                let value = r.f64()?;
+                r.u32()?;
+                let reached = r.u32()? != 0;
+                let formula = r.u32()? != 0;
+                let text = if formula {
+                    converter.formula_text(&mut r, self.at)?
+                } else {
+                    number(value)
+                };
+                let kind = match kind {
+                    1 => "num",
+                    2 => "min",
+                    3 => "max",
+                    4 => "percent",
+                    5 => "percentile",
+                    _ => "formula",
+                };
+                self.places += &format!(r#"<cfvo type="{kind}""#);
+                if !matches!(kind, "min" | "max") {
+                    self.places += &format!(r#" val="{}""#, text_value(&text));
+                }
+                if !reached && self.tag.starts_with("<iconSet") {
+                    self.places += &attr("gte", 0);
+                }
+                self.places += "/>";
+            }
+            564 => self.colors += &read_color(&mut r)?.xml("color"),
+            _ => {}
+        }
+        Some(())
+    }
+}

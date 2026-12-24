@@ -84,8 +84,14 @@ does not model and what was not understood, so the user is told once.
   (`formula_input` in `lib.rs`). Cells are written through
   `Book::apply_inputs` (constants through `Book::load_value`,
   `book/load.rs`), then the file's calculation settings are applied.
-- **xls, xlsb, ods** are read through `calamine::open_workbook_auto`
-  (`read_other`) and are read-only.
+- **xlsb** is turned into the xlsx package that says the same and read as
+  one (`binary.rs`): `binary/xlsb.rs` rewrites each binary part as XML
+  through the shared pieces of `binary/model.rs`, and
+  `binary/formula.rs` writes formula tokens as text. The other parts
+  (drawings, charts, media, themes, macros) are copied, so a save as
+  .xlsx keeps them: `open_source` converts the file again to save into.
+- **xls, ods** are read through `calamine::open_workbook_auto`
+  (`read_other`). All three are read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

@@ -8,6 +8,7 @@
 
 mod archive;
 mod arrays;
+mod binary;
 mod cells;
 mod chart_ex;
 mod chart_look;
@@ -267,7 +268,16 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
     let opened = encryption::open(bytes, password)?;
     let mut loaded = match format {
         Format::Xls | Format::Xlsb | Format::Ods => {
-            let mut loaded = read_other(opened.bytes)?;
+            let mut loaded = match binary::convert(&opened.bytes)? {
+                Some(package) => {
+                    let mut loaded = read_package(package.bytes)?;
+                    for what in package.lost {
+                        loaded.report.unreadable(what);
+                    }
+                    loaded
+                }
+                None => read_other(opened.bytes)?,
+            };
             loaded.report.read_only(&extension_of(path));
             loaded
         }
@@ -450,6 +460,15 @@ fn save_over(
 /// The package a save goes into, opened with the passwords in `options`
 /// when it is encrypted.
 fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Error> {
+    let bytes = decrypt_source(bytes, options)?;
+    // A binary workbook is saved into as the package it was read as.
+    Ok(match binary::convert(&bytes)? {
+        Some(package) => package.bytes,
+        None => bytes,
+    })
+}
+
+fn decrypt_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Error> {
     if !bytes.starts_with(&encryption::COMPOUND_FILE) {
         return Ok(bytes);
     }

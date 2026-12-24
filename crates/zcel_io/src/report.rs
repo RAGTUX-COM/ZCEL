@@ -103,8 +103,8 @@ pub enum Warning {
     /// A part of the file could not be read at all, so what it holds is
     /// missing.
     Unreadable(&'static str),
-    /// A format zcel reads but does not write, by extension: cells and
-    /// formulas were read, nothing else.
+    /// A format zcel reads but does not write, by extension. Of an .ods
+    /// file only the cells and formulas are read.
     ReadOnly(String),
 }
 
@@ -158,7 +158,12 @@ impl fmt::Display for Warning {
             Self::Unreadable(what) => write!(f, "{what} could not be read"),
             Self::ReadOnly(ext) => write!(
                 f,
-                "the .{ext} format is read only in zcel: cells and formulas were read; save as .xlsx to keep changes"
+                "the .{ext} format is read only in zcel{}; save as .xlsx to keep changes",
+                if ext == "ods" {
+                    ": cells and formulas were read"
+                } else {
+                    ""
+                }
             ),
         }
     }
