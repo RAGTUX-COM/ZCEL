@@ -337,3 +337,188 @@ fn write_links_for_excel() {
     let source = fixture("links-updated.xlsx");
     save_as(&book, s, &out.join("worked.xlsx"), Some(&source)).unwrap();
 }
+
+/// A package with one part's text changed.
+fn with_part(from: &Path, to: &Path, name: &str, change: impl Fn(&str) -> String) {
+    use std::io::Write;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let own = entry.name().unwrap().into_owned();
+        if own == name {
+            bytes = change(std::str::from_utf8(&bytes).unwrap()).into_bytes();
+        }
+        out.start_file(own, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap();
+}
+
+#[test]
+fn what_is_no_file_is_not_opened_as_a_source() {
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let source = |path: &str| zcel_io::load_source(Path::new(path), &stop).map(|_| ());
+    let started = std::time::Instant::now();
+    for path in [
+        r"\\.\pipe\zcel.xlsx",
+        r"\\?\UNC\no-such-computer\share\x.xlsx",
+        r"C:\nul.xlsx",
+        "https://example.com/x.xlsx",
+        "x.xlsx",
+    ] {
+        assert!(source(path).is_err(), "{path}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("folder.xlsx");
+    std::fs::create_dir(&folder).unwrap();
+    assert!(source(folder.to_str().unwrap()).is_err());
+    assert!(started.elapsed().as_secs() < 5);
+
+    let good = fixture("Source.xlsx");
+    assert!(source(good.to_str().unwrap()).is_ok());
+    // One too large is told by its size.
+    let large = dir.path().join("large.xlsx");
+    let file = std::fs::File::create(&large).unwrap();
+    if file.set_len((1 << 30) + 1).is_ok() {
+        drop(file);
+        assert!(source(large.to_str().unwrap()).is_err());
+        assert!(started.elapsed().as_secs() < 30);
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(source(good.to_str().unwrap()).is_err(), "stopped");
+}
+
+#[test]
+fn a_part_named_by_many_links_is_read_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("links-src.xlsx");
+    let path = dir.path().join("many.xlsx");
+    let first = {
+        let xml = part(&from, "xl/workbook.xml").unwrap();
+        let at = xml.find("<externalReference ").unwrap();
+        xml[at..at + xml[at..].find("/>").unwrap() + 2].to_owned()
+    };
+    with_part(&from, &path, "xl/workbook.xml", |xml| {
+        xml.replacen(
+            "</externalReferences>",
+            &format!("{}</externalReferences>", first.repeat(20_000)),
+            1,
+        )
+    });
+    let started = std::time::Instant::now();
+    let book = open(&path);
+    let books = book.external_books();
+    assert_eq!(books.len(), 20_002);
+    assert_eq!(books[500].path, books[0].path);
+    assert!(books[500].sheets.is_empty());
+    assert!(!books[0].sheets.is_empty());
+    // And it is written again, each number where it was.
+    let out = dir.path().join("out.xlsx");
+    save_as(&book, book.first_sheet(), &out, Some(&path)).unwrap();
+    assert_eq!(open(&out).external_books().len(), 20_002);
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
+/// Everything besides cells that may read a link follows it to its new
+/// number: a chart, a table's column, a name, a rule and a list of
+/// choices, and a control.
+#[test]
+fn what_reads_a_link_follows_its_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("links-src.xlsx");
+    let path = dir.path().join("book.xlsx");
+    let types = |xml: &str| {
+        xml.replace(
+            "</Types>",
+            r#"<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/></Types>"#,
+        )
+    };
+    with_part(&from, &path, "[Content_Types].xml", types);
+    let rules = concat!(
+        r#"<conditionalFormatting sqref="A1"><cfRule type="expression" priority="1"><formula>[2]Sheet1!$A$1&gt;1</formula></cfRule></conditionalFormatting>"#,
+        r#"<dataValidations count="1"><dataValidation type="list" sqref="F1"><formula1>[2]Sheet1!$C$1:$C$4</formula1></dataValidation></dataValidations>"#,
+    );
+    let ruled = dir.path().join("ruled.xlsx");
+    with_part(&path, &ruled, "xl/worksheets/sheet1.xml", |xml| {
+        let xml = xml.replacen("<pageMargins", &format!("{rules}<pageMargins"), 1);
+        assert!(xml.contains("<dataValidations"), "{xml}");
+        xml.replace("</worksheet>", r#"<tableParts count="1"><tablePart xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId9"/></tableParts></worksheet>"#)
+    });
+    let full = dir.path().join("full.xlsx");
+    {
+        use std::io::Write;
+        std::fs::copy(&ruled, &full).unwrap();
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&full);
+        let mut zip = zip::ZipWriter::new_append(file.unwrap()).unwrap();
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, xml) in [
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/tables/table1.xml",
+                r#"<?xml version="1.0"?><table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="T" displayName="T" ref="J1:K3"><autoFilter ref="J1:K3"/><tableColumns count="2"><tableColumn id="1" name="a"/><tableColumn id="2" name="b"><calculatedColumnFormula>[2]Sheet1!$A$1*2</calculatedColumnFormula></tableColumn></tableColumns></table>"#,
+            ),
+            (
+                "xl/charts/chart9.xml",
+                r#"<c:chart xmlns:c="c"><c:f>[2]Sheet1!$A$1:$A$3</c:f><c:v>[2]Sheet1!A1</c:v></c:chart>"#,
+            ),
+            (
+                "xl/drawings/vmlDrawing9.vml",
+                r#"<xml xmlns:x="x"><x:FmlaLink>[2]Sheet1!$A$1</x:FmlaLink></xml>"#,
+            ),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let mut book = open(&full);
+    assert!(book.external_books()[1].elsewhere, "the chart reads it");
+    let two = book.external_books()[1].path.clone();
+    let folder = two.strip_suffix("Other one.xlsx").unwrap();
+    let table = book.tables().iter().find(|t| t.name == "T").unwrap();
+    let column = table.columns[1].calculated_formula.clone().unwrap();
+    assert_eq!(
+        column,
+        format!("'{folder}[Other one.xlsx]Sheet1'!$A$1*2"),
+        "held by its path"
+    );
+    book.define_name(
+        "Two",
+        None,
+        &format!("'{folder}[Other one.xlsx]Sheet1'!$A$2"),
+    )
+    .unwrap();
+    book.remove_name("FarAway", None);
+    let edits = book.break_link(0);
+    book.apply_inputs(&edits.cells);
+    let out = dir.path().join("out.xlsx");
+    save_as(&book, book.first_sheet(), &out, Some(&full)).unwrap();
+    for (name, wanted) in [
+        ("xl/worksheets/sheet1.xml", "<formula>[1]Sheet1!$A$1&gt;1"),
+        ("xl/worksheets/sheet1.xml", "[1]Sheet1!$C$1:$C$4"),
+        ("xl/worksheets/sheet1.xml", "<f>[1]Sheet1!A1</f>"),
+        ("xl/tables/table1.xml", ">[1]Sheet1!$A$1*2</calc"),
+        (
+            "xl/charts/chart9.xml",
+            "<c:f>[1]Sheet1!$A$1:$A$3</c:f><c:v>[2]Sheet1!A1<",
+        ),
+        ("xl/drawings/vmlDrawing9.vml", ">[1]Sheet1!$A$1<"),
+        ("xl/workbook.xml", ">[1]Sheet1!$A$2</definedName>"),
+    ] {
+        let xml = part(&out, name).unwrap();
+        assert!(xml.contains(wanted), "{name}: {wanted} in {xml}");
+    }
+    let again = open(&out);
+    assert_eq!(again.external_books().len(), 1);
+    assert_eq!(again.external_books()[0].path, two);
+}

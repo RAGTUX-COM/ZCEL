@@ -258,8 +258,56 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
 /// damaged or changed opens, as in Excel, if a workbook is left in it, and
 /// the report says so.
 pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
+    Format::from_path(path)?;
+    load_bytes(path, std::fs::read(path)?, password)
+}
+
+/// The largest file a link is updated from. One opened by hand may be as
+/// large as it is; this one's size is up to whoever has the other end.
+const LARGEST_SOURCE: u64 = 1 << 30;
+
+/// Reads the workbook a link leads to. The path came from a file: only
+/// what [`links::reach`] calls here or on another computer is opened (it
+/// is the caller's to have asked about that one), only if it is a file,
+/// and no more than a gigabyte of it is read. `stop` ends the reading
+/// between two parts of it.
+pub fn load_source(path: &Path, stop: &std::sync::atomic::AtomicBool) -> Result<Loaded, Error> {
+    use std::io::Read;
+    let refused = |why: &str| Error::Io(std::io::Error::other(why.to_owned()));
+    let reach = links::reach(&path.to_string_lossy());
+    if !matches!(reach, links::Reach::Here | links::Reach::Computer(_)) {
+        return Err(refused("not the path of a file"));
+    }
+    if reach == links::Reach::Here && links::led_away(path).is_some() {
+        return Err(refused("a link on the disk leads to another computer"));
+    }
+    Format::from_path(path)?;
+    // Before it is opened, which waits for ever on some that are no files.
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(refused("not a file"));
+    }
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let too_large = || refused("the file is larger than a gigabyte");
+    if size > LARGEST_SOURCE {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    // It may grow as it is read.
+    let mut rest = file.take(LARGEST_SOURCE + 1);
+    while (&mut rest).take(1 << 20).read_to_end(&mut bytes)? > 0 {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(refused("stopped"));
+        }
+    }
+    if bytes.len() as u64 > LARGEST_SOURCE {
+        return Err(too_large());
+    }
+    load_bytes(path, bytes, None)
+}
+
+fn load_bytes(path: &Path, bytes: Vec<u8>, password: Option<&Password>) -> Result<Loaded, Error> {
     let format = Format::from_path(path)?;
-    let bytes = std::fs::read(path)?;
     if format == Format::Csv {
         return load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes));
     }
@@ -396,7 +444,7 @@ pub fn copied_drawing(
 
 /// Where links to other workbooks lead.
 pub mod links {
-    pub use crate::package::links::{is_absolute, is_web};
+    pub use crate::package::links::{Reach, is_absolute, is_web, led_away, reach};
 }
 
 /// Making shapes and changing them, whatever the file says of them.
@@ -1007,7 +1055,13 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     define_names(&mut book, defined, &sheet_named, &mut report);
 
     // Tables, for structured references.
-    for file_table in tables::read_tables(&archive, &sheet_named) {
+    for mut file_table in tables::read_tables(&archive, &sheet_named) {
+        for column in &mut file_table.table.columns {
+            let formulas = [&mut column.calculated_formula, &mut column.totals_formula];
+            for formula in formulas.into_iter().flatten() {
+                *formula = formula::map_external_books(formula, &book_name);
+            }
+        }
         if book.add_table(file_table.table).is_err() {
             report.not_understood(NotUnderstood::Names, None, 1);
         }
