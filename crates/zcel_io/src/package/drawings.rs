@@ -14,7 +14,9 @@ use zip::ZipArchive;
 
 use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
-use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
+use zcel_core::{
+    Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture, SheetId,
+};
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
 use super::chart_sheets::CHART_SHEET_ORDER;
@@ -608,6 +610,9 @@ pub(crate) fn apply(
                 let mut new = described(xml, drawing);
                 if *was != drawing.anchor {
                     new = moved(&new, &drawing.anchor);
+                    if matches!(drawing.kind, DrawingKind::Chart(_)) {
+                        new = with_stand_in(&new, place_of(book, sheet, &drawing.anchor));
+                    }
                 }
                 if let DrawingKind::Shape(object) = &drawing.kind {
                     new = with_links(&new, object);
@@ -689,7 +694,7 @@ pub(crate) fn apply(
                         anchors.push(Child {
                             name: "xdr:twoCellAnchor".to_owned(),
                             xml: match newer {
-                                true => frame_ex_xml(drawing, &rid, next_shape_id),
+                                true => frame_ex_xml(book, sheet, drawing, &rid, next_shape_id),
                                 false => frame_xml(drawing, &rid, next_shape_id),
                             },
                         });
@@ -755,7 +760,7 @@ pub(crate) fn apply(
                 anchors.push(Child {
                     name: "xdr:twoCellAnchor".to_owned(),
                     xml: match newer {
-                        true => frame_ex_xml(drawing, &rid, next_shape_id),
+                        true => frame_ex_xml(book, sheet, drawing, &rid, next_shape_id),
                         false => frame_xml(drawing, &rid, next_shape_id),
                     },
                 });
@@ -1594,6 +1599,67 @@ fn with_own_size(xml: &str, size: (i64, i64)) -> String {
     }
 }
 
+/// Where an anchor puts its object on `sheet`, and how large that is, in
+/// the sizes Excel gives the columns and rows.
+fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i64), (i64, i64)) {
+    const EMU: f64 = zcel_core::EMU_PER_PIXEL as f64;
+    let col = |c: u32| match book.is_col_hidden(sheet, c) {
+        true => 0.,
+        false => f64::from(book.col_width(sheet, c).map_or(64., |w| (w * 7.).round())),
+    };
+    let row = |r: u32| match book.is_row_hidden(sheet, r) {
+        true => 0.,
+        false => f64::from(book.row_points(sheet, r)) * 96. / 72.,
+    };
+    let at = |m: Marker| {
+        let before = |to: u32, size: &dyn Fn(u32) -> f64| (0..to).map(size).sum::<f64>() * EMU;
+        let into = |off: i64, size: f64| (off as f64).clamp(0., size * EMU);
+        (
+            (before(m.col, &col) + into(m.col_off, col(m.col))).round() as i64,
+            (before(m.row, &row) + into(m.row_off, row(m.row))).round() as i64,
+        )
+    };
+    match *anchor {
+        Anchor::TwoCell {
+            from,
+            size: Some(size),
+            follows: Follows::Move,
+            ..
+        }
+        | Anchor::OneCell { from, size } => (at(from), size),
+        Anchor::TwoCell { from, to, .. } => {
+            let (from, to) = (at(from), at(to));
+            (from, ((to.0 - from.0).max(0), (to.1 - from.1).max(0)))
+        }
+        Anchor::Absolute { pos, size } => (pos, size),
+    }
+}
+
+/// `xml`, the anchor of a chart, with the shape that stands in for it
+/// where the chart is not known (its `mc:Fallback`), if it has one, where
+/// the chart is and as large.
+fn with_stand_in(xml: &str, (pos, size): ((i64, i64), (i64, i64))) -> String {
+    let set = || {
+        let shape = xml.find(":Fallback>")?;
+        let xfrm = shape + xml[shape..].find(":xfrm")?;
+        let close = xfrm + xml[xfrm..].find("</")?;
+        let mut out = xml[..xfrm].to_owned();
+        let mut rest = &xml[xfrm..close];
+        for (name, keys, values) in [(":off ", ("x", "y"), pos), (":ext ", ("cx", "cy"), size)] {
+            let start = rest[..rest.find(name)?].rfind('<')?;
+            let end = start + rest[start..].find('>')? + 1;
+            let mut tag = Tag::parse(&rest[start..end])?;
+            tag.set(keys.0, values.0.to_string());
+            tag.set(keys.1, values.1.to_string());
+            out += &rest[..start];
+            out += &tag.to_xml("");
+            rest = &rest[end..];
+        }
+        Some(out + rest + &xml[close..])
+    };
+    set().unwrap_or_else(|| xml.to_owned())
+}
+
 /// Where the extent of the first transform in `xml` is.
 fn own_extent(xml: &str) -> Option<(usize, usize)> {
     let xfrm = xml.find("xfrm")?;
@@ -1814,8 +1880,15 @@ fn frame_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
 
 /// The anchor element of a chart of the newer kinds: for readers that do
 /// not know them, a box that says so.
-fn frame_ex_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
-    let (open, corners, close, size) = anchor_parts(drawing);
+fn frame_ex_xml(
+    book: &Book,
+    sheet: SheetId,
+    drawing: &Drawing,
+    rid: &str,
+    shape_id: u32,
+) -> String {
+    let (open, corners, close, _) = anchor_parts(drawing);
+    let ((x, y), size) = place_of(book, sheet, &drawing.anchor);
     let funnel = matches!(
         &drawing.kind,
         DrawingKind::Chart(c) if c.chart_type() == Some(ChartType::Funnel)
@@ -1826,7 +1899,7 @@ fn frame_ex_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
         false => ("cx1", "2015/9/8"),
     };
     format!(
-        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
+        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
         cx = size.0,
