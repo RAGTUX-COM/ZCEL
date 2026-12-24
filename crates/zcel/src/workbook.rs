@@ -295,6 +295,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 mod a11y;
 mod a11y_shell;
 mod advanced_filter;
+mod arrange;
 mod autosum;
 mod backstage;
 mod border_lines;
@@ -346,6 +347,7 @@ mod more_colors;
 mod motion;
 mod name_box;
 mod names;
+mod navigation;
 mod notes;
 mod options;
 mod outline;
@@ -399,6 +401,8 @@ mod views;
 mod watch_window;
 mod what_if;
 mod widgets;
+#[cfg(windows)]
+mod window_place;
 mod windows;
 mod zoom_dialog;
 
@@ -408,6 +412,7 @@ use text_input::Surface;
 use theme::colors;
 use tokens::TokenStyle;
 
+pub use arrange::window_closed;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -807,6 +812,10 @@ pub struct Workbook {
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
     focus_cell: focus_cell::FocusCell,
+    /// What the ribbon shows of the other windows (`arrange.rs`).
+    window_facts: arrange::WindowFacts,
+    /// Where the last frame was scrolled and zoomed to.
+    scroll_seen: Option<(CellRef, f32)>,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -945,6 +954,8 @@ impl Workbook {
             traced_from: None,
             forms: forms::FormsUi::new(cx),
             focus_cell: focus_cell::FocusCell::shared(cx),
+            window_facts: arrange::WindowFacts::default(),
+            scroll_seen: None,
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -3175,6 +3186,7 @@ impl Render for Workbook {
         }
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
+        self.settle_desk(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
@@ -3638,6 +3650,7 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
@@ -3645,6 +3658,7 @@ impl Workbook {
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
+        let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);

@@ -59,12 +59,14 @@ mod create_names;
 #[cfg(test)]
 mod cut_over;
 mod names;
+mod navigation;
 #[cfg(test)]
 mod sort_keys;
 
 pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
+pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
 mod hidden;

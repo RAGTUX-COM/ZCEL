@@ -714,7 +714,7 @@ impl Workbook {
         }
         // `ZCEL_NEW_WINDOW=1`: a second window on the book.
         if std::env::var_os("ZCEL_NEW_WINDOW").is_some_and(|v| v == "1") {
-            self.open_sibling(cx);
+            self.open_sibling(window, cx);
         }
         if let Some(tab) = std::env::var_os("ZCEL_PAGE_SETUP") {
             self.open_page_setup(window, cx);
