@@ -1239,7 +1239,17 @@ impl Eval<'_> {
             _ => {}
         }
 
-        let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
+        let place = matches!(name, "ROW" | "COLUMN" | "ROWS" | "COLUMNS");
+        let args: Vec<Arg> = args
+            .iter()
+            .map(|a| {
+                if place {
+                    self.place_arg(a)
+                } else {
+                    self.arg(a)
+                }
+            })
+            .collect();
         self.invoke(name, &args)
     }
 
