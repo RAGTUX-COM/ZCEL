@@ -126,12 +126,14 @@ fn short_date(serial: f64) -> String {
 }
 
 impl GroupBy {
-    /// How many ranges there are from the start to the end.
+    /// How many ranges there are from the start to the end. An end at
+    /// which a range would start is in the one before (2 to 12 by 5 is
+    /// 2-6 and 7-12).
     fn ranges(start: f64, end: f64, interval: f64) -> usize {
         if interval <= 0. || end < start {
             return 1;
         }
-        ((end - start) / interval).floor() as usize + 1
+        (((end - start) / interval).ceil() as usize).max(1)
     }
 
     /// Where `value` goes among the groups' names, as [`Self::names`]
@@ -229,9 +231,13 @@ impl GroupBy {
                     } else {
                         from + interval
                     };
+                    if k + 1 == count {
+                        top = top.max(*end);
+                    }
                     out.push(format!("{}-{}", format_general(from), format_general(top)));
                 }
-                let above = if whole { top + 1. } else { top };
+                let taken_in = count > 0 && top == *end && (end - start) % interval == 0.;
+                let above = if whole && !taken_in { top + 1. } else { top };
                 out.push(format!(">{}", format_general(above)));
                 out
             }
@@ -721,6 +727,25 @@ mod tests {
             [Some(0), Some(1), Some(1), Some(2), Some(3), Some(4)]
         );
         assert_eq!(by.index(Some(&CellValue::Text("x".into())), &[]), None);
+        // Excel's for an end where a range would start.
+        let names = |start, end, interval| {
+            GroupBy::Numbers {
+                start,
+                end,
+                interval,
+                auto_start: true,
+                auto_end: true,
+            }
+            .names()
+        };
+        assert_eq!(names(2., 12., 5.), ["<2", "2-6", "7-12", ">12"]);
+        assert_eq!(names(2., 12., 11.), ["<2", "2-12", ">13"]);
+        assert_eq!(names(2., 12., 10.), ["<2", "2-12", ">12"]);
+        assert_eq!(names(2., 4., 1.), ["<2", "2-2", "3-4", ">4"]);
+        assert_eq!(
+            names(2., 12., 2.5),
+            ["<2", "2-4.5", "4.5-7", "7-9.5", "9.5-12", ">12"]
+        );
     }
 
     #[test]

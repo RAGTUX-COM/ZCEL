@@ -365,6 +365,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook with a PivotTable opens in Excel again after its data gains
+  a number, a blank or text in a column of another kind, or loses a value
+  of a column of numbers, and one made in zcel with whole numbers or
+  dates on its rows or columns opens: Excel refused such files or closed.
+- A PivotTable field whose heading has a line break keeps its name in the
+  file, and one Excel saved is matched with its column.
+- Numbers grouped in ranges end as Excel's do where the end falls on a
+  range's start: 2 to 12 by 5 is 2-6 and 7-12, not a third range.
 - A PivotTable whose data had a heading renamed or gained a column is
   refreshed as in Excel: the field whose heading went comes off the
   table and the new column is a new field, where zcel refused. Headings
