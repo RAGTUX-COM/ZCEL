@@ -356,9 +356,21 @@ impl Converter {
         if has("connections") || has("queryTable") {
             lost.push("connections to outside data");
         }
+        // Form controls are only in the drawings that hold the notes'
+        // boxes, where .xlsx has parts of their own for them.
+        let controls = out
+            .iter()
+            .filter(|(name, _)| name.ends_with(".vml"))
+            .map(|(_, data)| {
+                let xml = String::from_utf8_lossy(data);
+                let kinds = xml.split("ObjectType=\"").skip(1);
+                kinds.filter(|rest| !rest.starts_with("Note\"")).count()
+            })
+            .sum();
         Ok(Converted {
             bytes: super::zip_parts(head.into_iter().chain(out))?,
             lost,
+            controls,
         })
     }
 

@@ -87,6 +87,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   formats) and slicers, connections and queries, custom views, the sort a
   table or sheet remembers, checkboxes in cells, phonetic guides, and
   which Windows accounts may edit a protected range without its password.
+  Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
+  them, and Excel shows them.
   A formula zcel cannot decode keeps its value, and the message shown on
   opening says so.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet

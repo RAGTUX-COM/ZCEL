@@ -270,6 +270,10 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
                     for what in package.lost {
                         loaded.report.unreadable(what);
                     }
+                    let controls = package.controls;
+                    loaded
+                        .report
+                        .unsupported(Unsupported::FormControls, controls);
                     loaded
                 }
                 None => read_other(opened.bytes)?,

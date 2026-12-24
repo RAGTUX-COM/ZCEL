@@ -1287,6 +1287,7 @@ impl Converter {
         Ok(Converted {
             bytes: zip_parts(head.into_iter().chain(rest))?,
             lost: self.lost,
+            controls: 0,
         })
     }
 

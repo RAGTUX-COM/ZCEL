@@ -24,6 +24,9 @@ pub(crate) struct Converted {
     pub bytes: Vec<u8>,
     /// What of the file could not be read, as the load report says it.
     pub lost: Vec<&'static str>,
+    /// Form controls that are in the package but not as .xlsx has them, so
+    /// that they are kept and not drawn.
+    pub controls: usize,
 }
 
 /// The package that says what the binary workbook `bytes` does; `None`
@@ -114,6 +117,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn form_controls_of_an_xlsb_workbook_are_reported() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/twins/rules.xlsb"
+        );
+        let mut parts = parts(&std::fs::read(path).unwrap());
+        let controls = |parts: &[(String, Vec<u8>)]| {
+            let bytes = zip_parts(parts.iter().cloned()).unwrap();
+            convert(&bytes).unwrap().unwrap().controls
+        };
+        assert_eq!(controls(&parts), 0);
+        let vml = parts.iter_mut().find(|(n, _)| n.ends_with(".vml")).unwrap();
+        let xml = String::from_utf8(vml.1.clone()).unwrap();
+        vml.1 = xml
+            .replacen("ObjectType=\"Note\"", "ObjectType=\"Checkbox\"", 1)
+            .into_bytes();
+        assert_eq!(controls(&parts), 1);
     }
 
     /// The same for the one stream of an .xls workbook.

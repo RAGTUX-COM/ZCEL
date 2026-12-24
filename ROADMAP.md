@@ -5831,7 +5831,8 @@ found") come back from zcel's save with nothing dropped, and
   finds the books alike in every part zcel writes, as they were for 92
   more, Excel's own resaves of the corpus, but for what is left;
   `binary/` holds unit tests of the tokens and one of damaged files.
-  Left: PivotTables and slicers, connections, custom views, a remembered
+  Left: PivotTables and slicers, connections, drawing form controls
+  (they are only in the VML, which a save keeps), custom views, a remembered
   sort, checkboxes in cells, phonetic guides, the accounts of protected
   ranges.
 - **L** ~~`.xls` (BIFF8 in a compound file; shares the compound-file reader
