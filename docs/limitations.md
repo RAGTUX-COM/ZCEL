@@ -250,6 +250,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - A source on the web (an `http` or `https` address, such as
     OneDrive's) is not read; the values the file has stay. Nor is one
     with a password, unless it is open in zcel.
+  - A source on another computer (`\\server\share`) is read only after a
+    question that names that computer, once for each workbook opened.
+    Excel asks once for all of a file's links and names nothing. A source
+    larger than 1 GB is not read; opened in zcel, it can be.
   - A file set to update its links without asking ("Always refresh" in
     Excel) does so in zcel only after a press of Update Links in the bar
     over the sheet, whatever the file is. The setting is the file's

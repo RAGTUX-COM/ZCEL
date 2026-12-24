@@ -407,6 +407,7 @@ mod h_scroll;
 mod insert_chart;
 mod inspect;
 mod keyboard;
+mod link_sources;
 mod links;
 mod menu;
 mod merges;
