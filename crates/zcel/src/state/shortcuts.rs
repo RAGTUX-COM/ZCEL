@@ -249,7 +249,8 @@ mod tests {
     }
 
     /// What Excel for Windows leaves of a cell's format when these are
-    /// typed into it one after the other.
+    /// typed into it one after the other. Over a percentage, a date typed
+    /// gets a `%` and is text; begun with F2 it stays a date.
     #[test]
     fn an_entry_keeps_the_format_of_the_one_before() {
         const MONEY: &str = "$#,##0_);[Red]($#,##0)";
@@ -261,8 +262,9 @@ mod tests {
             (&["1/2/2024", "12%"], "0%"),
             (&["$5", "7"], MONEY),
             (&["=Z1", "5"], "0%"),
-            (&["12%", "1/2/2024"], "m/d/yyyy"),
-            (&["12%", "5", "1/2/2024"], "m/d/yyyy"),
+            (&["12%", "1/2/2024"], "0%"),
+            (&["12%", "F2 1/2/2024"], "m/d/yyyy"),
+            (&["12%", "5", "F2 1/2/2024"], "m/d/yyyy"),
             (&["12%", "$5"], MONEY),
             (&["5.5%", "12%"], "0.00%"),
             (&["1E+05", "5"], "0.00E+00"),
@@ -284,7 +286,14 @@ mod tests {
                 if entry.is_empty() {
                     s.delete();
                 } else {
-                    s.type_text(entry);
+                    let edited = entry.strip_prefix("F2 ");
+                    if edited.is_some() {
+                        s.toggle_edit();
+                        while !s.editor().unwrap().buffer.text().is_empty() {
+                            s.backspace();
+                        }
+                    }
+                    s.type_text(edited.unwrap_or(entry));
                     s.confirm_all();
                 }
             }

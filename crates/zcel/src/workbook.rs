@@ -3662,7 +3662,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
-                this.save(false, window, cx).detach();
+                if !this.final_and_saved() {
+                    this.save(false, window, cx).detach();
+                }
             }))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
                 this.save(true, window, cx).detach();

@@ -220,7 +220,7 @@ impl Workbook {
         match control {
             // Excel greys Save while a cell is edited: the entry is
             // finished or abandoned first.
-            Control::Save => self.state.editor().is_none(),
+            Control::Save => self.state.editor().is_none() && !self.final_and_saved(),
             // Undo also abandons an entry in progress.
             Control::Undo => self.state.can_undo() || self.state.editor().is_some(),
             Control::Redo => self.state.can_redo(),

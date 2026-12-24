@@ -92,6 +92,8 @@ pub struct Facts {
     pub painter: bool,
     pub sheet_protected: bool,
     pub workbook_protected: bool,
+    /// The workbook is marked as final.
+    pub is_final: bool,
     /// The built-in theme, colours and fonts the workbook is in, those
     /// it is in.
     pub theme: Vec<ThemeChoice>,
@@ -481,6 +483,7 @@ impl Facts {
             navigation_open: false,
             windows: WindowFacts::default(),
             modal: false,
+            is_final: state.is_final(),
             names: state.names_to_use().into_iter().map(Into::into).collect(),
             page: PageFacts::read(state.page_setup()),
             calculation: CalcMode::of(&state.calc_settings()),
@@ -534,6 +537,12 @@ pub fn data_tool(f: &Facts) -> ControlState {
 /// on a protected sheet and in a table.
 pub fn list_tool(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && !f.sheet_protected && f.table.is_none())
+}
+
+/// Calculate Now and Calculate Sheet, which Excel greys in a workbook
+/// marked as final.
+pub fn calculates(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.is_final)
 }
 
 /// A command zcel lacks.

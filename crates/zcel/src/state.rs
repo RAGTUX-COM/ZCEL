@@ -1474,9 +1474,10 @@ impl GridState {
         self.revision += 1;
     }
 
-    /// F9: computes what waits while calculation is manual.
+    /// F9: computes what waits while calculation is manual. As in Excel,
+    /// nothing is calculated on request in a workbook marked as final.
     pub fn calculate_now(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_now();
@@ -1485,7 +1486,7 @@ impl GridState {
 
     /// Shift+F9: computes what waits on the sheet shown.
     pub fn calculate_sheet(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_sheet(self.sheet);
@@ -1494,7 +1495,7 @@ impl GridState {
 
     /// Ctrl+Alt+F9: recomputes every formula.
     pub fn calculate_all(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_all();
@@ -2817,7 +2818,9 @@ impl GridState {
         }
         match &mut self.editor {
             Some(e) => {
-                e.buffer.insert(text);
+                if !e.steps_over_percent(text) {
+                    e.buffer.insert(text);
+                }
                 e.point = None;
             }
             None => {
@@ -2841,6 +2844,7 @@ impl GridState {
             Some(e) => {
                 e.kind = match e.kind {
                     EditKind::Enter => EditKind::Edit,
+        self.enter_percent(text);
                     EditKind::Edit => EditKind::Enter,
                 };
                 e.point = None;
@@ -2980,7 +2984,7 @@ impl GridState {
         if changes {
             let refusals = self.refusal_count();
             // A list hands its format on before the entry is read in it.
-            let mut typed = text.clone();
+            let mut typed = self.percent_fraction(sheet, at, &text);
             let formats = (!text.is_empty())
                 .then(|| self.extend_format(sheet, at, &mut typed))
                 .flatten();
