@@ -92,6 +92,36 @@ ordinary code changes meet the optimised build before a tag.
   shows it again. Frozen panes are unfrozen on the way in, after
   asking, as in Excel. The view starts at 100%, keeps a zoom of its
   own and is saved in the file.
+- Page Layout > Themes, Colors and Fonts are galleries: each theme as a
+  picture in its colours and heading font, each colour set as a row of
+  its swatches, each pair of fonts in the fonts themselves, with the
+  workbook's own marked. Customize Colors and Customize Fonts make
+  colours and fonts of the workbook's own (Create New Theme Colors,
+  Create New Theme Fonts), kept in its theme, listed under Custom and
+  undone in one step.
+- The Font box of the Home tab and the Font page of Format Cells list
+  the theme's two fonts first ("Calibri Light (Headings)", "Calibri
+  (Body)"): a cell given one follows the theme when its fonts change.
+- Characters of a cell with a font of their own follow a new theme when
+  they are in a theme font or a theme colour, and a workbook saved as a
+  new file keeps which of them are.
+- Shapes, text boxes, connectors and groups are drawn, on the sheet, in
+  Print Preview, on paper and in PDFs: all of Excel's preset shapes and
+  freeforms, with their solid, gradient, pattern and picture fills,
+  dashed, compound and arrow-headed lines, turned and flipped, and their
+  text with its fonts, alignment, bullets, columns and direction. A shape
+  is picked up where it is drawn, and moved, sized, put in front or behind
+  and deleted. One linked to a cell shows the cell and follows it.
+- Form controls are drawn and work: check boxes, option buttons, list and
+  combo boxes, spin buttons, scroll bars, group boxes, labels and buttons
+  (which run no macro). A press changes the control and its linked cell,
+  and the control follows the cell. Ctrl+click or a right press selects
+  one, to move, size or delete it; its menu has Format Control, for its
+  range, linked cell, limits, look, positioning and printing.
+- Insert > Checkbox makes the selected cells checkboxes: TRUE and FALSE
+  show as a ticked and an empty box, on the sheet and in print. Space
+  ticks or unticks the selected ones, a click on a box that one, and
+  Delete unticks them, then takes them away.
 - Page Break Preview (View > Page Break Preview, and the button in the
   status bar). The sheet is drawn as the pages it prints on: what does
   not print is grey, each page has its number behind its cells, the
@@ -401,6 +431,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Rows nobody sized are as tall as Excel makes them in the workbook's
+  font, for every font whose file is installed: Arial, Trebuchet MS,
+  Verdana, Gill Sans MT, Franklin Gothic Book, Century Gothic, Segoe UI
+  and others were a pixel to four short at some sizes. Rows a file
+  gives a height keep it.
 - A few month names follow Excel where zcel's own tables differed:
   `[$-407]mmm` of a day in March is `Mrz`, and `[$-419]mmmm` is `Март`.
   `e-m-d` is a year, a month and a day, not an exponent.
@@ -453,6 +488,38 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- TEXT shows text inside the format's text section, as Excel does:
+  `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
+  text is none. A number under a format that is a text section alone
+  comes back as the number, without what the section adds.
+- A PivotTable in the tabular form shows its style as Excel does: the
+  labels of outer fields are set apart down their column, and a subtotal
+  is filled from its own label.
+- While sheets are grouped, no PivotTable command runs and the PivotTable
+  tabs go away, as in Excel.
+- On a protected sheet that lets PivotTables be used, one is arranged and
+  styled but not refreshed or cleared, as in Excel; Refresh All leaves
+  those of protected sheets as they are. A change that protection refuses
+  no longer resizes columns.
+- Redoing a PivotTable made on or moved to a new worksheet brings its
+  cells back; the sheet came back empty.
+- A workbook with a PivotTable opens in Excel again after its data gains
+  a number, a blank or text in a column of another kind, or loses a value
+  of a column of numbers, and one made in zcel with whole numbers or
+  dates on its rows or columns opens: Excel refused such files or closed.
+- A PivotTable field whose heading has a line break keeps its name in the
+  file, and one Excel saved is matched with its column.
+- Numbers grouped in ranges end as Excel's do where the end falls on a
+  range's start: 2 to 12 by 5 is 2-6 and 7-12, not a third range.
+- A PivotTable whose data had a heading renamed or gained a column is
+  refreshed as in Excel: the field whose heading went comes off the
+  table and the new column is a new field, where zcel refused. Headings
+  used twice are numbered ("Amount2"), and the totals row of a table is
+  no longer read as a record.
+- A PivotTable's "Difference From" and the like go on comparing with the
+  item chosen after the field is sorted or its items are moved, and
+  become plain values when that item goes with other data, as in Excel.
+- A PivotTable no longer grows or moves over the blank cells of a table.
 - Any workbook can be saved as an Excel Macro-Enabled Workbook or
   Template (`.xlsm`, `.xltm`), as in Excel. One without macros was
   refused.
@@ -538,6 +605,32 @@ ordinary code changes meet the optimised build before a tag.
 - At zooms where a row or a column is no whole number of the screen's
   pixels, the headings and some cells' contents drifted away from the
   gridlines down and across the sheet.
+- Charts of numbers near the ends of what a cell holds, or with a unit
+  far too small for their axis, are drawn instead of closing zcel, and
+  numbers smaller than a trillionth have an axis. Lines and
+  columns of a hundred thousand points are drawn with the marks their
+  size can show, and treemaps, sunbursts, Paretos and box and whisker
+  charts of many thousands of names no longer hold the window up.
+- Charts draw words, `""` and errors among their values at zero and
+  `TRUE` at one, as Excel does; only blank cells and `#N/A` are gaps.
+- A formula, a name or a validation rule that refers to a chart sheet is
+  refused, as in Excel. zcel took it for a sheet of blank cells and saved
+  a workbook Excel could not open.
+- A chart title typed over keeps the size, colour and font it had.
+- Waterfalls, treemaps and the other kinds of 2016 keep the chart style
+  Excel gave them when the workbook is saved, and an edit in zcel leaves
+  what it did not touch as it was in the file.
+- A chart moved with Move Chart keeps its name between worksheets, its
+  alternative text and everything the file says of it that zcel does not
+  show, and so does a copied chart sheet. A copied chart given other
+  colours before the first save has them in the file.
+- With a chart sheet among the grouped sheets, what is typed or
+  formatted goes to the worksheets of the group, as in Excel; it was
+  refused.
+- Screen readers are told of the charts, pictures and shapes on a sheet:
+  their names, what they are, and which one is selected.
+- Quick Layout and Switch Row/Column are greyed for waterfalls, funnels
+  and the other kinds of 2016. The first listed layouts that did nothing.
 
 ## [0.2.0] - 2026-12-15
 

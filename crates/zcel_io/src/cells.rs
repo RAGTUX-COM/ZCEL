@@ -155,7 +155,14 @@ fn read_string<R: BufRead>(
                 }
                 match e.local_name().as_ref() {
                     "r" => rich.runs.extend(run.take()),
-                    "rPr" => in_font = false,
+                    "rPr" => {
+                        in_font = false;
+                        // The scheme is in the family now, not in the text
+                        // kept of the file.
+                        if let Some(font) = run.as_mut().and_then(|r| r.font.as_mut()) {
+                            font.file_extras = crate::rich::without_scheme(&font.file_extras);
+                        }
+                    }
                     _ => {}
                 }
                 continue;
@@ -1154,10 +1161,12 @@ mod tests {
         assert_eq!(font.size.map(|s| s.points()), Some(14.));
         assert_eq!(font.color.map(|c| c.to_rgb()), Some(0xFF0000));
         assert_eq!(font.family.map(|f| f.name()), Some("Arial"));
+        // The scheme is the family's, and no longer text kept of the file.
         assert_eq!(
-            font.file_extras,
-            r#"<family val="2"/><scheme val="minor"/>"#
+            font.family.and_then(|f| f.theme()),
+            Some(zcel_core::ThemeFont::Minor)
         );
+        assert_eq!(font.file_extras, r#"<family val="2"/>"#);
         assert_eq!(rich.runs[1].font, None);
         assert_eq!(rich.text(), "x 2");
     }

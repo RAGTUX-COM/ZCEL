@@ -61,6 +61,9 @@ pub(crate) struct Face {
     pub(crate) ascender: f32,
     pub(crate) descender: f32,
     pub(crate) line_gap: f32,
+    /// Windows' ascender, which leaves more above the letters than the
+    /// other where a font keeps its line gap there.
+    pub(crate) windows_ascender: f32,
     pub(crate) cap_height: f32,
     pub(crate) italic_angle: f32,
     pub(crate) bbox: [i16; 4],
@@ -92,6 +95,10 @@ impl Face {
             ascender: f32::from(face.ascender()),
             descender: f32::from(face.descender()),
             line_gap: f32::from(face.line_gap()),
+            windows_ascender: face
+                .tables()
+                .os2
+                .map_or(0., |t| f32::from(t.windows_ascender())),
             cap_height: face
                 .capital_height()
                 .map_or(f32::from(face.ascender()) * 0.7, f32::from),
@@ -193,6 +200,10 @@ impl FontBook {
 
     pub fn is_empty(&self) -> bool {
         self.db.is_empty()
+    }
+
+    pub(crate) fn database(&self) -> &Database {
+        &self.db
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -410,6 +421,17 @@ impl Measure for FontBook {
     fn ascent(&self, font: &Font) -> f32 {
         self.metrics(font)
             .map_or_else(|| ApproxMeasure.ascent(font), |m| m.0 * font.size)
+    }
+
+    fn line_ascent(&self, font: &Font) -> f32 {
+        let mut state = self.lock();
+        let Some(face) = self.primary(&mut state, font) else {
+            return ApproxMeasure.line_ascent(font);
+        };
+        let f = &state.faces[face];
+        // Never so far down that the letters' tails leave the line.
+        let most = f.ascender + f.line_gap.max(0.);
+        f.windows_ascender.clamp(f.ascender.min(most), most) / f.units * font.size
     }
 
     fn descent(&self, font: &Font) -> f32 {

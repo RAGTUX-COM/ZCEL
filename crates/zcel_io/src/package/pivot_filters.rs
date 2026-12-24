@@ -11,8 +11,8 @@ use zcel_core::{
     PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest,
 };
 
-use super::pivots::{TABLE_ORDER, set_flag};
-use super::{Child, Doc, Tag, children, escape, local, merge_children, split_element};
+use super::pivots::{TABLE_ORDER, escape, parsed, set_flag};
+use super::{Child, Doc, Tag, children, local, merge_children, split_element};
 use crate::charts::Node;
 
 /// The number a pivot area's reference names the value fields by.
@@ -373,7 +373,7 @@ pub(super) fn with_sorting(
     today: f64,
 ) -> Option<String> {
     let mut doc = Doc::parse(xml)?;
-    let node = Node::parse(xml)?;
+    let node = parsed(xml)?;
     let def = node.child("pivotTableDefinition")?;
     let mut read = pivot.clone();
     for field in &mut read.fields {

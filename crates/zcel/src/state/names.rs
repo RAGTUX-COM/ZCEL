@@ -78,7 +78,7 @@ impl GridState {
         Result<Expr, zcel_core::FormulaError>,
         Option<(SheetId, CellRange)>,
     ) {
-        let parsed = formula::parse_with(text, &|name| self.book.sheet_by_name(name));
+        let parsed = formula::parse_with(text, &|name| self.book.worksheet_by_name(name));
         let target = match &parsed {
             Ok(Expr::Ref(at)) => Some((self.sheet, CellRange::single(*at))),
             Ok(Expr::Range(r)) => Some((self.sheet, *r)),

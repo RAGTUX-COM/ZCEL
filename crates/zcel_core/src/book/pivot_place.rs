@@ -101,10 +101,7 @@ impl Book {
             let pivot = self.pivots.get(index)?;
             let (sheet, source) = self.pivot_source(pivot)?;
             let name = pivot.fields.get(field)?.name.as_str();
-            let col = (source.start.col..=source.end.col).find(|col| {
-                item_text(self.get(sheet, CellRef::new(source.start.row, *col)))
-                    .eq_ignore_ascii_case(name)
-            })?;
+            let col = self.pivot_column(sheet, source, name)?;
             let last = self
                 .used_range(sheet)
                 .map_or(source.start.row, |u| u.end.row)

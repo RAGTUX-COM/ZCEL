@@ -103,6 +103,8 @@ pub struct Facts {
     /// The built-in theme, colours and fonts the workbook is in, those
     /// it is in.
     pub theme: Vec<ThemeChoice>,
+    /// The theme's heading font and its body font.
+    pub theme_fonts: (String, String),
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
@@ -387,7 +389,7 @@ impl Facts {
         match drawing {
             Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
-            Some(DrawingKind::Other(_)) => {}
+            Some(DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -406,7 +408,7 @@ impl Facts {
             match d.kind {
                 DrawingKind::Chart(_) => charts += 1,
                 DrawingKind::Picture(_) => pictures += 1,
-                DrawingKind::Other(_) => {}
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {
@@ -488,6 +490,10 @@ impl Facts {
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
             theme: theme_choices(state),
+            theme_fonts: {
+                let fonts = &state.book.theme().fonts;
+                (fonts.major.clone(), fonts.minor.clone())
+            },
             field_list_open: false,
             comments_open: false,
             watch_open: false,
@@ -922,6 +928,14 @@ pub fn chart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Chart))
 }
 
+/// A command on the selected chart that zcel has none of for the kinds
+/// Excel 2016 brought: Quick Layout, whose layouts there are none of, and
+/// Switch Row/Column, which Excel greys for them too.
+pub fn chart_of_before_2016(f: &Facts) -> ControlState {
+    let laid_out = f.chart.as_ref().is_none_or(|c| !c.layouts.is_empty());
+    ControlState::enabled(chart(f).enabled && laid_out)
+}
+
 /// A command on the sparkline group of the selection.
 pub fn sparkline(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.sparkline.is_some())
@@ -1088,6 +1102,18 @@ mod tests {
         assert!(facts.drawing);
         assert!(shown("chart_design.type.change_chart_type", &facts).enabled);
         assert!(shown("chart_format.arrange.bring_forward", &facts).enabled);
+        let older = [
+            "chart_design.chart_layouts.quick_layout",
+            "chart_design.data.switch_row_column",
+        ];
+        assert!(older.iter().all(|id| shown(id, &facts).enabled));
+        // The kinds of 2016 have neither.
+        state
+            .insert_chart(zcel_core::chart::ChartForm::Funnel)
+            .unwrap();
+        let facts = Facts::read(&state);
+        assert!(older.iter().all(|id| !shown(id, &facts).enabled));
+        assert!(shown("chart_design.type.change_chart_type", &facts).enabled);
 
         state.select_drawing(None);
         assert_eq!(Facts::read(&state).contexts(), [Context::Table]);

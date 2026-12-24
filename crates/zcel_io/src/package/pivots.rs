@@ -22,8 +22,8 @@ use zcel_core::{
 
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, STYLES, STYLES_ORDER, Tag, Types, WORKBOOK, WORKBOOK_ORDER,
-    WORKBOOK_RELS, children, escape, local, malformed, merge_children, rels_part, required,
-    rewrite_zip, sheet_entries, split_element, text, zip_error,
+    WORKBOOK_RELS, children, local, malformed, merge_children, rels_part, required, rewrite_zip,
+    sheet_entries, split_element, text, zip_error,
 };
 use super::{pivot_filters, pivot_formats};
 use crate::Error;
@@ -157,6 +157,32 @@ fn line_kinds(items: Option<&Node>) -> Vec<PivotLine> {
         .collect()
 }
 
+/// `text` for an attribute, a line break and the like in Excel's escapes
+/// (`_x000A_`), which an attribute would make a space of.
+pub(super) fn escape(text: &str) -> String {
+    super::escape(&crate::rich::escape_excel(text, &[]))
+}
+
+/// The text an attribute holds, Excel's escapes decoded.
+fn plain(text: &str) -> String {
+    crate::cells::unescape_excel(text).into_owned()
+}
+
+/// A part's elements with the text of every attribute as it reads.
+pub(super) fn parsed(xml: &str) -> Option<Node> {
+    fn decode(node: &mut Node) {
+        for (_, value) in &mut node.attrs {
+            if value.contains("_x") {
+                *value = plain(value);
+            }
+        }
+        node.children.iter_mut().for_each(decode);
+    }
+    let mut root = Node::parse(xml)?;
+    decode(&mut root);
+    Some(root)
+}
+
 /// The text a cache gives a value it lists or records (`<s v="North"/>`,
 /// `<n v="5"/>`, `<m/>`), as zcel names items.
 fn cache_value_text(node: &Node) -> String {
@@ -193,7 +219,7 @@ fn read_table_in(
     formats: &HashMap<u32, String>,
     dxfs: &[zcel_core::StylePatch],
 ) -> Option<PivotTable> {
-    let root = Node::parse(xml)?;
+    let root = parsed(xml)?;
     let def = root.child("pivotTableDefinition")?;
     let location = def.child("location")?;
     let range = super::parse_range(location.attr("ref")?)?;
@@ -241,7 +267,7 @@ fn read_table_in(
 
     // The cache: where the records come from, and each field's name and
     // the values it has taken.
-    let cache = cache.and_then(Node::parse);
+    let cache = cache.and_then(parsed);
     let cache = cache.as_ref().and_then(|c| c.child("pivotCacheDefinition"));
     let mut shared: Vec<Vec<String>> = Vec::new();
     if let Some(cache) = cache {
@@ -810,6 +836,10 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
                     .zip(&xs)
                     .map(|(item, x)| item_xml(field, item, *x))
                     .collect();
+                // A value the data has no more is listed as missing:
+                // Excel falls over a field that leaves one out.
+                let gone = (0..list.len()).filter(|x| !xs.contains(x));
+                items.extend(gone.map(|x| format!(r#"<item m="1" x="{x}"/>"#)));
                 listed.fields[index].items = order;
             } else {
                 // Its lines cannot name items it does not list.
@@ -1145,7 +1175,7 @@ fn calculated_list(pivot: &PivotTable, fresh: bool) -> Vec<(usize, usize, String
 /// The calculated items a cache's `calculatedItems` lists, as
 /// [`calculated_list`] gives them.
 fn calculated_list_in(xml: &str) -> Vec<(usize, usize, String)> {
-    let Some(node) = Node::parse(xml) else {
+    let Some(node) = parsed(xml) else {
         return Vec::new();
     };
     node.child("calculatedItems")
@@ -1332,7 +1362,11 @@ fn cache_field_xml(pivot: &PivotTable, index: usize, dates: &HashMap<usize, Vec<
 fn with_fields(xml: &str, pivot: &PivotTable) -> Option<String> {
     let (mut tag, _) = split_element(xml)?;
     let theirs = children(xml);
-    let name_of = |c: &Child| Tag::parse(&c.xml).and_then(|t| t.get("name"));
+    let name_of = |c: &Child| {
+        Tag::parse(&c.xml)
+            .and_then(|t| t.get("name"))
+            .map(|n| plain(&n))
+    };
     let mut out = Vec::new();
     for (i, field) in pivot.fields.iter().enumerate() {
         let Some(kept) = theirs
@@ -1342,7 +1376,7 @@ fn with_fields(xml: &str, pivot: &PivotTable) -> Option<String> {
             out.push(cache_field_xml(pivot, i, &HashMap::new()));
             continue;
         };
-        let read = Node::parse(&kept.xml);
+        let read = parsed(&kept.xml);
         let node = read.as_ref().and_then(|n| n.child("cacheField"));
         // A calculated field whose formula zcel changed is written afresh.
         if field.formula.is_some()
@@ -1406,7 +1440,10 @@ fn shared_items_xml(list: &[String], field: &PivotField) -> String {
     let strings = list.len() - numbers - blanks;
     let mut attrs = String::new();
     if strings == 0 {
-        attrs.push_str(r#" containsSemiMixedTypes="0" containsString="0""#);
+        if blanks == 0 {
+            attrs.push_str(r#" containsSemiMixedTypes="0""#);
+        }
+        attrs.push_str(r#" containsString="0""#);
     }
     if numbers > 0 {
         attrs.push_str(if strings > 0 {
@@ -1414,6 +1451,9 @@ fn shared_items_xml(list: &[String], field: &PivotField) -> String {
         } else {
             r#" containsNumber="1""#
         });
+    }
+    if numbers > 0 && list.iter().filter(|v| number(v)).all(|v| whole_number(v)) {
+        attrs.push_str(r#" containsInteger="1""#);
     }
     if blanks > 0 {
         attrs.push_str(r#" containsBlank="1""#);
@@ -1423,6 +1463,60 @@ fn shared_items_xml(list: &[String], field: &PivotField) -> String {
         r#"<sharedItems{attrs} count="{}">{items}</sharedItems>"#,
         list.len()
     )
+}
+
+/// Whether the number `text` is a whole one.
+fn whole_number(text: &str) -> bool {
+    text.parse::<f64>().is_ok_and(|n| n.fract() == 0.)
+}
+
+/// Says in a `sharedItems` tag what kinds of value `added` brings to
+/// those it lists: Excel opens no file whose cache lists a blank or a
+/// number its tag does not speak of.
+fn say_kinds(tag: &mut Tag, added: &[String]) {
+    let any = |start: &str| added.iter().any(|v| v.starts_with(start));
+    let (texts, blanks) = (any("<s "), any("<m"));
+    let (numbers, dates) = (any("<n "), any("<d "));
+    let had_text = tag_flag(tag, "containsString", true);
+    let had_number = tag_flag(tag, "containsNumber", false);
+    let had_date = tag_flag(tag, "containsDate", false);
+    set_flag(
+        tag,
+        "containsBlank",
+        blanks || tag_flag(tag, "containsBlank", false),
+        false,
+    );
+    if texts || blanks {
+        tag.remove("containsSemiMixedTypes");
+    }
+    if texts {
+        tag.remove("containsString");
+    }
+    if texts || numbers {
+        tag.remove("containsNonDate");
+    }
+    set_flag(tag, "containsNumber", numbers || had_number, false);
+    set_flag(tag, "containsDate", dates || had_date, false);
+    let kinds = [texts || had_text, numbers || had_number, dates || had_date];
+    if kinds.iter().filter(|on| **on).count() > 1 {
+        tag.set("containsMixedTypes", "1");
+    }
+    // That all are whole is said if they are, and only then.
+    if numbers {
+        let all = (added.iter())
+            .filter_map(|v| v.strip_prefix(r#"<n v=""#)?.strip_suffix(r#""/>"#))
+            .all(whole_number);
+        let had = !had_number || tag_flag(tag, "containsInteger", false);
+        set_flag(tag, "containsInteger", all && had, false);
+        for key in ["minValue", "maxValue"] {
+            tag.remove(key);
+        }
+    }
+    if dates || numbers {
+        for key in ["minDate", "maxDate"] {
+            tag.remove(key);
+        }
+    }
 }
 
 /// The `cacheFields` of a cache definition with the values `pivot`'s
@@ -1451,8 +1545,18 @@ fn with_page_values(xml: &str, pivot: &PivotTable) -> Option<String> {
                     let (mut items_tag, inner) = split_element(&c.xml)?;
                     items_tag.set("count", list.len().to_string());
                     let field = &pivot.fields[i];
-                    let added: String = list[had..].iter().map(|v| shared_item(v, field)).collect();
-                    Some(items_tag.to_xml(&format!("{inner}{added}")))
+                    // Among dates a number is one.
+                    let dates = tag_flag(&items_tag, "containsDate", false);
+                    let added: Vec<String> = (list[had..].iter())
+                        .map(|v| match v.parse::<f64>() {
+                            Ok(n) if dates && n.is_finite() => {
+                                format!(r#"<d v="{}"/>"#, cache_date_text(n))
+                            }
+                            _ => shared_item(v, field),
+                        })
+                        .collect();
+                    say_kinds(&mut items_tag, &added);
+                    Some(items_tag.to_xml(&format!("{inner}{}", added.concat())))
                 })
                 .collect::<Option<_>>()?;
             Some(field_tag.to_xml(&parts.concat()))
@@ -1603,7 +1707,7 @@ fn patched_field(xml: &str, field: &PivotField) -> Option<String> {
         set_flag(&mut tag, key, value, default);
     }
     let same = had == kinds(&tag);
-    let had_fill = Node::parse(xml)
+    let had_fill = parsed(xml)
         .as_ref()
         .and_then(|doc| fill_down(doc.child("pivotField")?))
         .unwrap_or(false);
@@ -2379,7 +2483,7 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
         ),
     ] {
         let written = doc.children.iter().find(|c| local(&c.name) == name);
-        let kinds = written.and_then(|c| Node::parse(&c.xml));
+        let kinds = written.and_then(|c| parsed(&c.xml));
         let kinds = line_kinds(kinds.as_ref().and_then(|n| n.child(name)));
         if lines.is_empty() {
             continue;
@@ -2568,7 +2672,12 @@ impl NumFmts {
         let added: String = self
             .added
             .iter()
-            .map(|(id, code)| format!(r#"<numFmt numFmtId="{id}" formatCode="{}"/>"#, escape(code)))
+            .map(|(id, code)| {
+                format!(
+                    r#"<numFmt numFmtId="{id}" formatCode="{}"/>"#,
+                    super::escape(code)
+                )
+            })
             .collect();
         let list = match doc.child("numFmts") {
             Some(list) => {
@@ -2731,7 +2840,7 @@ fn slicer_tables(xml: &str, renamed: &[[(u32, String); 2]]) -> Option<String> {
 /// Where each field of `pivot` is among those the cache definition
 /// `cache` lists, by name.
 fn field_places(pivot: &PivotTable, cache: &str) -> Vec<Option<usize>> {
-    let names: Vec<String> = Node::parse(cache)
+    let names: Vec<String> = parsed(cache)
         .as_ref()
         .and_then(|root| root.at(&["pivotCacheDefinition", "cacheFields"]))
         .into_iter()
@@ -2790,8 +2899,8 @@ fn listed_in_records(cache: &str, records: &str, fields: &[usize]) -> Option<Lis
         let mut values: Vec<String> = children(&record.xml).into_iter().map(|c| c.xml).collect();
         for (field, xmls, texts) in &mut lists {
             let value = values.get_mut(*field)?;
-            let parsed = Node::parse(value)?;
-            let node = parsed.children.first()?;
+            let read = parsed(value)?;
+            let node = read.children.first()?;
             // A value already listed is not one of these fields'.
             if node.name == "x" {
                 return None;

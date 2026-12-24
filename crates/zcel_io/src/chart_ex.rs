@@ -337,6 +337,16 @@ pub(crate) fn is_extended(chart: &Chart) -> bool {
     )
 }
 
+/// Whether `xml`, a part of these, holds a chart of the kind `chart` is.
+pub(crate) fn is_of_kind(xml: &str, chart: &Chart) -> bool {
+    match chart.plots.first().map(|p| &p.kind) {
+        Some(PlotKind::Extended(kind)) => {
+            xml.contains(&format!(r#"layoutId="{}""#, layout_id(kind)))
+        }
+        _ => false,
+    }
+}
+
 /// What of a chart its part says: neither where in the file it says it,
 /// nor what the cells it reads held.
 fn said(chart: &Chart) -> Chart {
@@ -439,25 +449,28 @@ fn flag(on: bool) -> &'static str {
     if on { "1" } else { "0" }
 }
 
+/// The words `source` shows: its own, or those of the cells it reads.
+fn shown(source: &Source, book: &Book, sheet: SheetId) -> String {
+    if source.formula.is_none() {
+        return source.input();
+    }
+    let (cells, _) = book.chart_source(sheet, source, false);
+    let words: Vec<String> = cells
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| !t.is_empty())
+        .collect();
+    words.join(" ")
+}
+
 fn text(source: &Source, book: &Book, sheet: SheetId) -> String {
+    let words = escape(&shown(source, book, sheet));
     match &source.formula {
-        Some(f) => {
-            let (cells, _) = book.chart_source(sheet, source, false);
-            let shown: Vec<String> = cells
-                .into_iter()
-                .map(|(_, t)| t)
-                .filter(|t| !t.is_empty())
-                .collect();
-            format!(
-                "<cx:tx><cx:txData><cx:f>{}</cx:f><cx:v>{}</cx:v></cx:txData></cx:tx>",
-                escape(f),
-                escape(&shown.join(" "))
-            )
-        }
-        None => format!(
-            "<cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx>",
-            escape(&source.input())
+        Some(f) => format!(
+            "<cx:tx><cx:txData><cx:f>{}</cx:f><cx:v>{words}</cx:v></cx:txData></cx:tx>",
+            escape(f)
         ),
+        None => format!("<cx:tx><cx:txData><cx:v>{words}</cx:v></cx:txData></cx:tx>"),
     }
 }
 
@@ -497,6 +510,79 @@ fn dimension(name: &str, kind: &str, source: &Source, along_row: bool) -> String
         r#"<cx:{name} type="{kind}"><cx:f{row}>{}</cx:f></cx:{name}>"#,
         escape(f)
     )
+}
+
+/// `xml`, an element of text (`txPr` or `rich`), saying `text`: in the
+/// look of its first run, as Excel leaves a title typed over. One with no
+/// words in it stays as it is.
+fn relettered(xml: &str, text: &str) -> String {
+    let first = |kids: &[Child], name: &str| kids.iter().position(|k| local(&k.name) == name);
+    let set = |element: &mut Child, kids: &[Child]| {
+        let inner: String = kids.iter().map(|k| k.xml.as_str()).collect();
+        if let Some((tag, _)) = split_element(&element.xml) {
+            element.xml = tag.to_xml(&inner);
+        }
+    };
+    let mut kids = children(xml);
+    let Some(p) = first(&kids, "p") else {
+        return xml.to_owned();
+    };
+    let mut parts = children(&kids[p].xml);
+    let Some(r) = first(&parts, "r") else {
+        return xml.to_owned();
+    };
+    let mut run = children(&parts[r].xml);
+    let Some(t) = first(&run, "t") else {
+        return xml.to_owned();
+    };
+    if let Some((tag, _)) = split_element(&run[t].xml) {
+        run[t].xml = tag.to_xml(&escape(text));
+    }
+    set(&mut parts[r], &run);
+    let mut at = 0;
+    parts.retain(|k| {
+        at += 1;
+        at - 1 == r || !matches!(local(&k.name), "r" | "br" | "fld")
+    });
+    set(&mut kids[p], &parts);
+    let mut at = 0;
+    kids.retain(|k| {
+        at += 1;
+        at - 1 == p || local(&k.name) != "p"
+    });
+    let inner: String = kids.iter().map(|k| k.xml.as_str()).collect();
+    split_element(xml).map_or_else(|| xml.to_owned(), |(tag, _)| tag.to_xml(&inner))
+}
+
+/// The inside of a title that says `source` where it said something else,
+/// with the look `old` had: its shape, and the letters of its text.
+fn retitled(source: &Source, new: &str, old: &Kept, book: &Book, sheet: SheetId) -> String {
+    let words = shown(source, book, sheet);
+    let rich = old
+        .under("tx")
+        .find("rich")
+        .filter(|_| source.formula.is_none())
+        .map(|rich| format!("<cx:tx>{}</cx:tx>", relettered(&rich.xml, &words)));
+    let look = old.find("txPr").map(|look| relettered(&look.xml, &words));
+    format!(
+        "{}{}{}{}",
+        rich.unwrap_or_else(|| title(source, new, book, sheet)),
+        old.all(&["spPr"]),
+        look.unwrap_or_default(),
+        old.all(&["extLst"]),
+    )
+}
+
+/// The start tag of `old`, or one called `name`, with `set` in it.
+fn tagged(old: Option<&Child>, name: &str, set: &[(&str, &str)]) -> Tag {
+    let mut tag = old.and_then(|c| Tag::parse(&c.xml)).unwrap_or_else(|| Tag {
+        name: name.to_owned(),
+        attrs: Vec::new(),
+    });
+    for (key, value) in set {
+        tag.set(key, *value);
+    }
+    tag
 }
 
 fn solid(rgb: u32) -> String {
@@ -634,15 +720,22 @@ fn data_labels(labels: &DataLabels, kind: &Extended, kept: &Kept) -> String {
 }
 
 /// An axis: the scaling of one of categories with `gap`, of values
-/// without.
+/// without. `was` is the element it had, if any, and what that said.
 fn axis(
     id: u8,
     options: &AxisOptions,
     gap: Option<f32>,
-    kept: &Kept,
+    was: Option<(&Child, &AxisOptions)>,
     book: &Book,
     sheet: SheetId,
 ) -> String {
+    let same_format = was.is_some_and(|(_, old)| old.format == options.format);
+    let same_title = was.is_some_and(|(_, old)| old.title == options.title);
+    let element = was.map(|(element, _)| element);
+    let kept = &Kept::of(element);
+    let id = element
+        .and_then(|c| Tag::parse(&c.xml)?.get("id"))
+        .unwrap_or_else(|| id.to_string());
     let hidden = if options.deleted {
         r#" hidden="1""#
     } else {
@@ -665,18 +758,18 @@ fn axis(
         }
     };
     let named = match &options.title {
+        // One that says what it did stays word for word.
+        Some(_) if same_title => kept.all(&["title"]),
         Some(t) => {
-            let old = kept.under("title");
-            format!(
-                "<cx:title>{}{}</cx:title>",
-                title(t, "Axis Title", book, sheet),
-                old.all(&["spPr"]) + &old.all(&["txPr"])
-            )
+            let inner = retitled(t, "Axis Title", &kept.under("title"), book, sheet);
+            tagged(kept.find("title"), "cx:title", &[]).to_xml(&inner)
         }
         None => String::new(),
     };
+    // A Pareto's second axis is of shares.
+    let share = element.is_none() && id == "2";
     let units = match kept.all(&["units"]) {
-        units if units.is_empty() && id == 2 => r#"<cx:units unit="percentage"/>"#.to_owned(),
+        units if units.is_empty() && share => r#"<cx:units unit="percentage"/>"#.to_owned(),
         units => units,
     };
     let lines = |on: bool, name: &str| match (on, kept.find(name)) {
@@ -689,10 +782,19 @@ fn axis(
             r#"<cx:numFmt formatCode="{}" sourceLinked="0"/>"#,
             escape(f)
         ),
-        None => String::new(),
+        None => kept
+            .find("numFmt")
+            .filter(|old| Tag::parse(&old.xml).is_some_and(|t| t.get("sourceLinked").is_some()))
+            .filter(|_| same_format)
+            .map(|old| old.xml.clone())
+            .unwrap_or_default(),
+    };
+    let ticks = match kept.all(&["tickLabels"]) {
+        ticks if ticks.is_empty() => "<cx:tickLabels/>".to_owned(),
+        ticks => ticks,
     };
     format!(
-        r#"<cx:axis id="{id}"{hidden}>{scale}{named}{units}{}{}{}<cx:tickLabels/>{format}{}</cx:axis>"#,
+        r#"<cx:axis id="{id}"{hidden}>{scale}{named}{units}{}{}{}{ticks}{format}{}</cx:axis>"#,
         lines(options.gridlines, "majorGridlines"),
         lines(options.minor_gridlines, "minorGridlines"),
         kept.all(&["majorTickMarks"]) + &kept.all(&["minorTickMarks"]),
@@ -714,11 +816,17 @@ fn write(
     };
     let doc = old.and_then(|(xml, _)| Doc::parse(xml));
     let space = Kept(doc.as_ref().map(|d| d.children.clone()).unwrap_or_default());
+    // What the chart says, and what the old part said.
+    let now = said(chart);
+    let before = old.map(|(_, chart)| said(chart));
     let part = space.under("chart");
     let area = part.under("plotArea");
     let region = area.under("plotAreaRegion");
-    let was = old.and_then(|(_, chart)| chart.plots.first());
+    let was = before.as_ref().and_then(|chart| chart.plots.first());
     let same_kind = was.is_some_and(|w| w.kind == plot.kind);
+    // Its series and what they read stay word for word when they say the
+    // same.
+    let same_plot = was.is_some() && was == now.plots.first();
     let of_kind = |name: &str| {
         let wanted = name.to_owned();
         region.0.iter().filter(move |c| {
@@ -729,29 +837,45 @@ fn write(
     let pareto = matches!(kind, Extended::Histogram { pareto: true, .. });
 
     let (mut data, mut series) = (String::new(), String::new());
-    for (n, s) in plot.series.iter().enumerate() {
+    let old_data = space.under("chartData");
+    for (n, s) in now.plots.iter().flat_map(|p| &p.series).enumerate() {
         let along_row = s
             .values
             .as_ref()
             .and_then(|v| v.formula.as_deref())
             .is_some_and(|f| book.chart_formula_is_row(sheet, f));
-        let dimension_of = |name, kind, source: &Option<Source>| match source {
+        let before = of_kind(layout_id(kind)).nth(s.index as usize);
+        let kept = Kept::of(before);
+        let old = was
+            .filter(|_| before.is_some())
+            .and_then(|w| w.series.iter().find(|o| o.index == s.index));
+        // A dimension that reads what it did keeps what it cached.
+        let read = kept
+            .find("dataId")
+            .and_then(|c| Tag::parse(&c.xml)?.get("val"));
+        let cached = Kept::of(old_data.0.iter().find(|c| {
+            local(&c.name) == "data"
+                && read.is_some()
+                && Tag::parse(&c.xml).and_then(|t| t.get("id")) == read
+        }));
+        let dimension_of = |name, kind, source: &Option<Source>, same: bool| match source {
+            Some(_) if same && cached.find(name).is_some() => cached.all(&[name]),
             Some(source) => dimension(name, kind, source, along_row),
             None => String::new(),
         };
         let size = if kind.is_hierarchy() { "size" } else { "val" };
+        let same = |of: fn(&Series) -> &Option<Source>| old.is_some_and(|old| of(old) == of(s));
         data += &format!(
-            r#"<cx:data id="{n}">{}{}</cx:data>"#,
-            dimension_of("strDim", "cat", &s.categories),
-            dimension_of("numDim", size, &s.values),
+            r#"<cx:data id="{n}">{}{}{}</cx:data>"#,
+            dimension_of("strDim", "cat", &s.categories, same(|s| &s.categories)),
+            dimension_of("numDim", size, &s.values, same(|s| &s.values)),
+            cached.all(&["extLst"]),
         );
-        let before = of_kind(layout_id(kind)).nth(s.index as usize);
-        let kept = Kept::of(before);
-        let old = was.and_then(|w| w.series.iter().find(|o| o.index == s.index));
         let id = before
             .and_then(|c| Tag::parse(&c.xml)?.get("uniqueId"))
             .unwrap_or_else(|| unique_id(chart, n as u64));
         let name = match &s.name {
+            Some(_) if same(|s| &s.name) => kept.all(&["tx"]),
             Some(name) => text(name, book, sheet),
             None => String::new(),
         };
@@ -780,6 +904,9 @@ fn write(
         points.sort_by_key(|(p, _)| *p);
         let points: String = points.into_iter().map(|(_, xml)| xml).collect();
         let labels = match s.labels() {
+            Some(_) if same_kind && old.is_some_and(|old| old.labels() == s.labels()) => {
+                kept.all(&["dataLabels"])
+            }
             Some(labels) => data_labels(labels, kind, &kept.under("dataLabels")),
             None => String::new(),
         };
@@ -789,22 +916,26 @@ fn write(
         };
         // All but boxes show their first series alone, the others kept
         // out of sight as Excel keeps them.
-        let hidden = match kind {
-            Extended::BoxWhisker(_) => "",
-            _ if n > 0 => r#" hidden="1""#,
-            _ => "",
+        let mut tag = tagged(
+            before,
+            "cx:series",
+            &[("layoutId", layout_id(kind)), ("uniqueId", &id)],
+        );
+        if n > 0 && !matches!(kind, Extended::BoxWhisker(_)) {
+            tag.set("hidden", "1");
+        } else if n == 0 {
+            tag.remove("hidden");
+        }
+        let on_axis = match kept.all(&["axisId"]) {
+            on if !on.is_empty() => on,
+            _ if pareto => r#"<cx:axisId val="1"/>"#.to_owned(),
+            _ => String::new(),
         };
-        let on_axis = if pareto {
-            r#"<cx:axisId val="1"/>"#
-        } else {
-            ""
-        };
-        series += &format!(
-            r#"<cx:series layoutId="{}"{hidden} uniqueId="{id}">{name}{paint}{}{points}{labels}<cx:dataId val="{n}"/>{layout}{on_axis}{}</cx:series>"#,
-            layout_id(kind),
+        series += &tag.to_xml(&format!(
+            r#"{name}{paint}{}{points}{labels}<cx:dataId val="{n}"/>{layout}{on_axis}{}"#,
             kept.all(&["valueColors", "valueColorPositions"]),
             kept.all(&["extLst"]),
-        );
+        ));
     }
     if pareto {
         series += &match of_kind("paretoLine").next() {
@@ -822,37 +953,76 @@ fn write(
         let mut found = axes
             .iter()
             .filter(|c| children(&c.xml).iter().any(|k| local(&k.name) == scaling));
-        Kept::of(found.nth(n).copied())
+        found.nth(n).copied()
+    };
+    // Which of an axis are as they were, by where the chart has them.
+    let same_axis = |of: fn(&Chart) -> &AxisOptions| {
+        same_kind && before.as_ref().is_some_and(|old| of(old) == of(&now))
     };
     let mut along = String::new();
     if kind.has_category_axis() {
-        let gap = chart.category_axis.gap.unwrap_or(kind.gap());
-        let kept = scaled("catScaling", 0);
-        along += &axis(0, &chart.category_axis, Some(gap), &kept, book, sheet);
+        fn of(chart: &Chart) -> &AxisOptions {
+            &chart.category_axis
+        }
+        let gap = now.category_axis.gap.unwrap_or(kind.gap());
+        let had = scaled("catScaling", 0);
+        along += &match had {
+            _ if same_axis(of) => had.map(|c| c.xml.clone()).unwrap_or_default(),
+            _ => {
+                let was = had.zip(before.as_ref().map(of));
+                axis(0, of(&now), Some(gap), was, book, sheet)
+            }
+        };
     }
     if kind.has_value_axis() {
-        let kept = scaled("valScaling", 0);
-        along += &axis(1, &chart.value_axis, None, &kept, book, sheet);
+        fn of(chart: &Chart) -> &AxisOptions {
+            &chart.value_axis
+        }
+        let had = scaled("valScaling", 0);
+        along += &match had {
+            _ if same_axis(of) => had.map(|c| c.xml.clone()).unwrap_or_default(),
+            _ => {
+                let was = had.zip(before.as_ref().map(of));
+                axis(1, of(&now), None, was, book, sheet)
+            }
+        };
     }
     if pareto {
-        let kept = scaled("valScaling", 1);
+        fn of(chart: &Chart) -> &AxisOptions {
+            &chart.secondary_value_axis
+        }
+        let had = scaled("valScaling", 1);
         let share = AxisOptions {
-            min: chart.secondary_value_axis.min.or(Some(0.)),
-            max: chart.secondary_value_axis.max.or(Some(1.)),
-            ..chart.secondary_value_axis.clone()
+            min: of(&now).min.or(Some(0.)),
+            max: of(&now).max.or(Some(1.)),
+            ..of(&now).clone()
         };
-        along += &axis(2, &share, None, &kept, book, sheet);
+        along += &match had {
+            _ if same_axis(of) => had.map(|c| c.xml.clone()).unwrap_or_default(),
+            _ => {
+                let was = had.zip(before.as_ref().map(of));
+                axis(2, &share, None, was, book, sheet)
+            }
+        };
     }
 
-    let heading = match chart.title.as_ref().filter(|_| !chart.auto_title_deleted) {
+    let heading = match now.title.as_ref().filter(|_| !now.auto_title_deleted) {
         Some(t) => {
-            let kept = part.under("title");
-            format!(
-                r#"<cx:title pos="t" align="ctr" overlay="{}">{}{}</cx:title>"#,
-                flag(chart.title_overlay),
-                title(t, "Chart Title", book, sheet),
-                kept.all(&["spPr"]) + &kept.all(&["txPr"])
-            )
+            let kept = part.find("title");
+            let same = before.as_ref().is_some_and(|old| old.title == now.title);
+            let inner = match kept.and_then(|k| Some(split_element(&k.xml)?.1.to_owned())) {
+                Some(inner) if same => inner,
+                _ => retitled(t, "Chart Title", &Kept::of(kept), book, sheet),
+            };
+            let mut tag = match kept {
+                Some(_) => tagged(kept, "cx:title", &[]),
+                None => tagged(None, "cx:title", &[("pos", "t"), ("align", "ctr")]),
+            };
+            // Left unsaid where it was and is not over the plot.
+            if now.title_overlay || kept.is_none() || tag.get("overlay").is_some() {
+                tag.set("overlay", flag(now.title_overlay));
+            }
+            tag.to_xml(&inner)
         }
         None => String::new(),
     };
@@ -864,11 +1034,18 @@ fn write(
                 LegendPos::Top => "t",
                 LegendPos::Bottom => "b",
             };
-            let inner = part
-                .find("legend")
-                .and_then(|l| Some(split_element(&l.xml)?.1.to_owned()))
-                .unwrap_or_default();
-            format!(r#"<cx:legend pos="{pos}" align="ctr" overlay="0">{inner}</cx:legend>"#)
+            let kept = part.find("legend");
+            let same = before.as_ref().is_some_and(|old| old.legend == now.legend);
+            match kept {
+                Some(old) if same => old.xml.clone(),
+                Some(old) => {
+                    let inner = split_element(&old.xml).map_or("", |(_, inner)| inner);
+                    tagged(kept, "cx:legend", &[("pos", pos)]).to_xml(inner)
+                }
+                None => {
+                    format!(r#"<cx:legend pos="{pos}" align="ctr" overlay="0"></cx:legend>"#)
+                }
+            }
         }
         None => String::new(),
     };
@@ -889,9 +1066,26 @@ fn write(
     ]
     .map(|name| space.all(&[name]))
     .concat();
+    // What the series read, and the series.
+    let data = match space.find("chartData") {
+        Some(old) if same_plot => old.xml.clone(),
+        _ => format!(
+            "<cx:chartData>{}{data}{}</cx:chartData>",
+            old_data.all(&["externalData"]),
+            old_data.all(&["extLst"])
+        ),
+    };
+    let region = match area.find("plotAreaRegion") {
+        Some(old) if same_plot => old.xml.clone(),
+        _ => format!(
+            "<cx:plotAreaRegion>{}{series}{}</cx:plotAreaRegion>",
+            region.all(&["plotSurface"]),
+            region.all(&["extLst"])
+        ),
+    };
     Some(format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cx:chartSpace xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" xmlns:cx=\"{CX_NS}\"{declared}><cx:chartData>{data}</cx:chartData><cx:chart>{heading}<cx:plotArea><cx:plotAreaRegion>{}{series}</cx:plotAreaRegion>{along}{}</cx:plotArea>{legend}</cx:chart>{after}</cx:chartSpace>",
-        region.all(&["plotSurface"]),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cx:chartSpace xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" xmlns:cx=\"{CX_NS}\"{declared}>{data}<cx:chart>{heading}<cx:plotArea>{region}{along}{}</cx:plotArea>{legend}{}</cx:chart>{after}</cx:chartSpace>",
         area.all(&["spPr"]) + &area.all(&["extLst"]),
+        part.all(&["extLst"]),
     ))
 }

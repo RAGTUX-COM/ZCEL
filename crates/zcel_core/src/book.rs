@@ -48,6 +48,7 @@ mod compatibility;
 mod conditional;
 mod consolidate;
 mod contents;
+mod controls;
 mod copies;
 mod create_names;
 mod custom_views;
@@ -121,6 +122,7 @@ pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
 pub use contents::{SheetItem, SheetItemKind, SheetItemPlace};
+pub use controls::{Pick, Work};
 pub use create_names::{LabelSides, name_from_label};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
@@ -585,7 +587,7 @@ pub struct RemovedSheet {
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
     /// Charts on other sheets that read it, as they were.
-    charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
+    charts: Vec<(SheetId, DrawingId, DrawingKind)>,
 }
 
 impl RemovedSheet {
@@ -764,6 +766,8 @@ pub struct Book {
     /// The accent colours of the file's theme, which new charts colour
     /// their series with.
     chart_accents: [u32; 6],
+    /// The fonts, lines and fills of the file's theme that shapes take.
+    shape_theme: Arc<crate::shape::ShapeTheme>,
     /// The theme (see `theme.rs`).
     theme: crate::theme::Theme,
     /// The document properties (see `properties.rs`).
@@ -823,6 +827,7 @@ impl Book {
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
+            shape_theme: Arc::default(),
             theme: crate::theme::Theme::office_2013(),
             properties: crate::DocProperties::default(),
             has_kept: false,
@@ -880,6 +885,14 @@ impl Book {
             .iter()
             .find(|s| s.name.to_lowercase() == name.to_lowercase())
             .map(|s| s.id)
+    }
+
+    /// The sheet with cells called `name`, ignoring case: what a formula
+    /// can refer to. Excel refuses one that refers to a chart sheet, on
+    /// entry and in a file.
+    pub fn worksheet_by_name(&self, name: &str) -> Option<SheetId> {
+        self.sheet_by_name(name)
+            .filter(|s| !self.is_chart_sheet(*s))
     }
 
     /// Adds a sheet after `after` (or at the end), named `name` or the next
@@ -1365,7 +1378,7 @@ impl Book {
 
     /// Checks formula text (without its `=`) against this book's sheets.
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
-        let expr = formula::parse_with(src, &|name| self.sheet_by_name(name))?;
+        let expr = formula::parse_with(src, &|name| self.worksheet_by_name(name))?;
         self.check_tables(&expr)?;
         formula::check_references(&expr)
     }
@@ -1373,7 +1386,7 @@ impl Book {
     /// Whether zcel can work out `src`, which may be a formula nobody
     /// could type: a file's.
     pub fn reads_formula(&self, src: &str) -> bool {
-        formula::parse_with(src, &|name| self.sheet_by_name(name))
+        formula::parse_with(src, &|name| self.worksheet_by_name(name))
             .is_ok_and(|expr| self.check_tables(&expr).is_ok())
     }
 
@@ -1403,7 +1416,8 @@ impl Book {
     /// there instead of spilling. `None` when it reads the same either way,
     /// or does not parse.
     pub fn legacy_formula(&self, sheet: SheetId, src: &str) -> Option<String> {
-        let (expr, spans) = formula::parse_spanned(src, &|name| self.sheet_by_name(name)).ok()?;
+        let (expr, spans) =
+            formula::parse_spanned(src, &|name| self.worksheet_by_name(name)).ok()?;
         let many = |on: Option<SheetId>, name: &str| {
             match self.name_expr(on.unwrap_or(sheet), name) {
                 Some(Expr::Range(r) | Expr::SheetRef(_, r)) => !r.is_single(),
@@ -1487,7 +1501,7 @@ impl Book {
     /// typed, does not.
     pub fn signed_formula(&self, input: &str) -> Option<String> {
         let formula = crate::entry::signed_formula(input)?;
-        let expr = formula::parse_with(&formula[1..], &|name| self.sheet_by_name(name)).ok()?;
+        let expr = formula::parse_with(&formula[1..], &|name| self.worksheet_by_name(name)).ok()?;
         (crate::entry::is_meant(&expr) && self.check_tables(&expr).is_ok()).then_some(formula)
     }
 
@@ -1666,7 +1680,7 @@ impl Book {
     ) -> Result<Option<(Content, Option<NumberFormat>)>, FormulaError> {
         Ok(match input.strip_prefix('=') {
             Some(src) => {
-                let expr = formula::parse_with(src, &|name| self.sheet_by_name(name))?;
+                let expr = formula::parse_with(src, &|name| self.worksheet_by_name(name))?;
                 self.check_tables(&expr)?;
                 let formula = Formula {
                     deps: Vec::new(), // resolved in `write`, which knows the sheet
@@ -1749,9 +1763,9 @@ impl Book {
                 let expr = c.expr();
                 #[cfg(debug_assertions)]
                 {
-                    let parsed = input
-                        .strip_prefix('=')
-                        .and_then(|src| formula::parse_with(src, &|n| self.sheet_by_name(n)).ok());
+                    let parsed = input.strip_prefix('=').and_then(|src| {
+                        formula::parse_with(src, &|n| self.worksheet_by_name(n)).ok()
+                    });
                     debug_assert_eq!(parsed.as_ref(), Some(&*expr), "a copy parses as its tree");
                 }
                 implicit = self.infer_format(addr.sheet, &expr);
@@ -2850,6 +2864,10 @@ impl CellSource for Book {
     }
 
     fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        self.worksheet_by_name(name)
+    }
+
+    fn tab_by_name(&self, name: &str) -> Option<SheetId> {
         Book::sheet_by_name(self, name)
     }
 

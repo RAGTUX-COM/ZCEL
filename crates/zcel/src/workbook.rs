@@ -75,6 +75,8 @@ enum Drag {
         from: crate::state::Rect,
         now: crate::state::Rect,
     },
+    /// Holding a form control down.
+    Control(form_controls::Held),
     /// Dragging the box of a note that is shown, or one of its handles,
     /// as a drawing is dragged.
     Note {
@@ -330,6 +332,7 @@ mod cell_styles;
 mod chart_design;
 mod chart_sheets;
 mod charts;
+mod checkboxes;
 mod chrome;
 mod clipboard;
 mod command_search;
@@ -358,7 +361,9 @@ mod find;
 mod flyout;
 mod focus_cell;
 mod forecast_sheet;
+mod form_controls;
 mod format_cells;
+mod format_control;
 mod format_painter;
 mod forms;
 mod formula_aids;
@@ -407,6 +412,7 @@ mod rulers;
 mod scenarios;
 mod series_dialog;
 mod settings;
+mod shapes;
 mod sheet_group;
 mod sheet_look;
 mod shell_keys;
@@ -846,6 +852,7 @@ pub struct Workbook {
     /// The table dialogs and style gallery.
     tables: tables::TablesUi,
     table_styles: table_styles::TableStylesUi,
+    themes: book_themes::ThemesUi,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
@@ -887,6 +894,7 @@ pub struct Workbook {
     tab_scroll: usize,
     /// Scrolls again while a scroll bar's button or lane is held.
     scroll_repeat: Option<gpui::Task<()>>,
+    control_ui: form_controls::ControlUi,
     /// The share of the sheet-tab bar the tabs have, the rest being the
     /// horizontal scroll bar's (Excel's `TabRatio`).
     tab_ratio: f32,
@@ -965,6 +973,7 @@ impl Workbook {
             on_move_edge: false,
             tab_scroll: 0,
             scroll_repeat: None,
+            control_ui: form_controls::ControlUi::default(),
             tab_ratio: h_scroll::TAB_RATIO,
             stats_shown: status::default_stats(),
             stats_due: None,
@@ -1015,6 +1024,7 @@ impl Workbook {
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
             table_styles: table_styles::TableStylesUi::new(cx),
+            themes: book_themes::ThemesUi::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
@@ -1071,6 +1081,7 @@ impl Workbook {
                 && (self.print_ui.dialog.is_some() || !self.backstage_open()))
             || self.tables.is_modal()
             || self.table_styles.is_modal()
+            || self.themes.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
@@ -1242,6 +1253,14 @@ impl Workbook {
             self.drag = Drag::Cells;
             return;
         }
+        // A shape lets a press through where it draws nothing.
+        if let Some(id) = self
+            .drawing_at(event.position)
+            .filter(|id| !self.lets_press_through(*id, event))
+        {
+            self.drawing_mouse_down(id, None, event, window, cx);
+            return;
+        }
         window.focus(&self.focus, cx);
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
@@ -1273,6 +1292,10 @@ impl Workbook {
         // is taking a reference.
         if was_editing && cell == self.state.active() && !self.state.editing_points() {
             self.text_mouse_down(Surface::Cell, event, window, cx);
+            return;
+        }
+        // A click on a checkbox cell's box ticks it.
+        if !was_editing && !extend && self.checkbox_mouse_down(cell, event, cx) {
             return;
         }
         // A double-click on a trace arrow follows it.
@@ -1604,7 +1627,8 @@ impl Workbook {
                 cx.notify();
             }
             self.drag = Drag::None;
-            let on_edge = self.on_selection_edge(event.position);
+            let on_edge =
+                self.on_selection_edge(event.position) || self.drawing_at(event.position).is_some();
             if on_edge != self.on_move_edge {
                 self.on_move_edge = on_edge;
                 cx.notify();
@@ -1622,6 +1646,9 @@ impl Workbook {
             return;
         }
         if self.drag_dock(event, window, cx) {
+            return;
+        }
+        if self.drag_control(event.position, cx) {
             return;
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx)
@@ -2153,6 +2180,10 @@ impl Workbook {
             return Some(Cow::Owned(CellValue::Text(input.into_owned())));
         }
         let value = self.state.value(cell)?;
+        if matches!(value, CellValue::Bool(_)) && self.state.checkbox(cell).is_some() {
+            // The box is painted over the cell (see `checkboxes.rs`).
+            return Some(Cow::Owned(CellValue::Text(String::new())));
+        }
         if self.state.book.hides_zero(self.state.sheet(), cell) {
             // Shown empty, though not an empty cell to its neighbours.
             return Some(Cow::Owned(CellValue::Text(String::new())));
@@ -2417,7 +2448,7 @@ impl Workbook {
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
-        for row in rows {
+        for &row in &rows {
             let header = headings.then(|| {
                 self.line_header(Line::Row(row), self.state.row_in_selection(row), cx)
                     .text_size(header_font)
@@ -2524,6 +2555,7 @@ impl Workbook {
             );
         }
 
+        let checkbox_layer = self.checkbox_layer(&rows, &cols);
         let sparkline_layer = self.sparkline_layer((grid_w, grid_h));
         let drawing_layer = self.drawing_layer((grid_w, grid_h), window, cx);
         // Dashed outlines float above the cells, clipped to the cell area.
@@ -2718,6 +2750,7 @@ impl Workbook {
                     .size_full()
                     .overflow_hidden()
                     .when(active, |d| d.child(self.text_layer(Surface::Grid, cx)))
+                    .children(checkbox_layer)
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(break_lines)
@@ -3174,6 +3207,10 @@ impl Workbook {
     ) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
+        if let Some(id) = self.drawing_at(event.position) {
+            self.drawing_context_menu(id, event.position, cx);
+            return;
+        }
         if !self.state.in_selection(cell) {
             self.update(cx, |s| s.click(cell, false));
         }
@@ -3821,6 +3858,8 @@ impl Workbook {
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
+        let root = Self::on_checkbox_actions(root, cx);
+        let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
@@ -3895,6 +3934,7 @@ impl Workbook {
         let validation = self.validation_layers(window, cx);
         l.over.extend(layer(|| self.render_formula_popups(cx)));
         l.over.extend(validation);
+        l.over.extend(self.control_list_layer(window, cx));
     }
 
     fn validation_layers(
@@ -3936,6 +3976,9 @@ impl Workbook {
         });
         entering(over, "motion: table_style", DIALOG, || {
             dialog::scope(|| self.render_table_style_popup(window, cx))
+        });
+        entering(over, "motion: themes", DIALOG, || {
+            dialog::scope(|| self.render_themes(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))
