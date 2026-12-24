@@ -29,13 +29,6 @@ pub(super) struct Entered {
     step: Option<usize>,
 }
 
-impl Entered {
-    /// The oldest `count` undo steps are gone.
-    pub(super) fn steps_dropped(&mut self, count: usize) {
-        self.step = self.step.map(|step| step.saturating_sub(count));
-    }
-}
-
 impl GridState {
     /// Has the column of a cell just entered looked at.
     pub(super) fn entered(&mut self, at: CellRef, changed: bool) {

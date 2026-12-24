@@ -2,7 +2,6 @@
 //! inserted and deleted lines, and working out what they do to each cell
 //! from the cells' current values.
 
-use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -14,10 +13,9 @@ use crate::conditional::{
     percentile, subtract,
 };
 use crate::format::{serial_to_datetime, weekday};
-use crate::formula::{self, BinaryOp, Expr};
+use crate::formula::{self, BinaryOp, Expr, RelativeFormula};
 use crate::{
-    CellError, CellRange, CellRef, CellValue, Comparison, FormulaError, LineEdit, MAX_COLS,
-    MAX_ROWS, SheetId, StylePatch,
+    CellRange, CellRef, CellValue, Comparison, FormulaError, LineEdit, SheetId, StylePatch,
 };
 
 /// Why a conditional format could not be added or changed.
@@ -98,149 +96,6 @@ impl Key {
             CellValue::Error(_) => return None,
         })
     }
-}
-
-/// A formula written for a rule's anchor, read for any cell of the rule.
-#[derive(Debug)]
-pub(super) struct RelativeFormula {
-    text: String,
-    anchor: CellRef,
-    /// The formula at the anchor; `None` when it does not parse.
-    base: Option<Expr>,
-    /// The formula one row down and one column right, to tell relative
-    /// references (which moved) from absolute ones.
-    probe: Option<Expr>,
-}
-
-impl RelativeFormula {
-    pub(super) fn new(book: &Book, text: &str, anchor: CellRef) -> Self {
-        let parse = |src: &str| formula::parse_with(src, &|name| book.sheet_by_name(name)).ok();
-        Self {
-            text: text.to_owned(),
-            anchor,
-            base: parse(text),
-            probe: parse(&formula::shift_references(text, 1, 1)),
-        }
-    }
-
-    /// The formula as it reads for the cell at `at`.
-    fn at(&self, book: &Book, at: CellRef) -> Option<Cow<'_, Expr>> {
-        let base = self.base.as_ref()?;
-        let dr = i64::from(at.row) - i64::from(self.anchor.row);
-        let dc = i64::from(at.col) - i64::from(self.anchor.col);
-        if (dr, dc) == (0, 0) {
-            return Some(Cow::Borrowed(base));
-        }
-        if let Some(e) = self
-            .probe
-            .as_ref()
-            .and_then(|probe| relocate(base, probe, dr, dc))
-        {
-            return Some(Cow::Owned(e));
-        }
-        let text = formula::shift_references(&self.text, dr, dc);
-        formula::parse_with(&text, &|name| book.sheet_by_name(name))
-            .ok()
-            .map(Cow::Owned)
-    }
-
-    pub(super) fn value(&self, book: &Book, sheet: SheetId, at: CellRef) -> Option<CellValue> {
-        let expr = self.at(book, at)?;
-        Some(formula::evaluate(&expr, book, sheet))
-    }
-}
-
-/// `base` moved by `(dr, dc)`, moving the parts of references that differ
-/// between `base` and `probe` (the relative ones). `None` when the two do
-/// not line up, such as when the probe pushed a reference off the sheet.
-fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
-    let moved = |a: CellRef, b: CellRef| -> Option<CellRef> {
-        let shift = |v: u32, p: u32, d: i64, max: u32| {
-            let v = i64::from(v) + if p != v { d } else { 0 };
-            u32::try_from(v).ok().filter(|v| *v < max)
-        };
-        Some(CellRef::new(
-            shift(a.row, b.row, dr, MAX_ROWS)?,
-            shift(a.col, b.col, dc, MAX_COLS)?,
-        ))
-    };
-    let range = |a: &CellRange, b: &CellRange| -> Option<CellRange> {
-        Some(CellRange::new(
-            moved(a.start, b.start)?,
-            moved(a.end, b.end)?,
-        ))
-    };
-    let gone = Expr::Error(CellError::Ref);
-    Some(match (base, probe) {
-        (Expr::Ref(a), Expr::Ref(b)) => moved(*a, *b).map_or(gone, Expr::Ref),
-        (Expr::Range(a), Expr::Range(b)) => range(a, b).map_or(gone, Expr::Range),
-        (Expr::SheetRef(s, a), Expr::SheetRef(t, b)) if s == t => {
-            range(a, b).map_or(gone, |r| Expr::SheetRef(*s, r))
-        }
-        (Expr::SheetSpan(s, t, a), Expr::SheetSpan(s2, t2, b)) if s == s2 && t == t2 => {
-            range(a, b).map_or(gone, |r| Expr::SheetSpan(*s, *t, r))
-        }
-        (Expr::Spill(s, a), Expr::Spill(t, b)) if s == t => {
-            moved(*a, *b).map_or(gone, |at| Expr::Spill(*s, at))
-        }
-        (Expr::Intersect(l, r), Expr::Intersect(l2, r2)) => Expr::Intersect(
-            Box::new(relocate(l, l2, dr, dc)?),
-            Box::new(relocate(r, r2, dr, dc)?),
-        ),
-        (Expr::RangeOf(l, r), Expr::RangeOf(l2, r2)) => Expr::RangeOf(
-            Box::new(relocate(l, l2, dr, dc)?),
-            Box::new(relocate(r, r2, dr, dc)?),
-        ),
-        (Expr::Union(parts), Expr::Union(parts2)) if parts.len() == parts2.len() => {
-            let parts = parts
-                .iter()
-                .zip(parts2)
-                .map(|(a, b)| relocate(a, b, dr, dc))
-                .collect::<Option<Vec<_>>>()?;
-            Expr::Union(parts.into())
-        }
-        (Expr::Unary(op, e), Expr::Unary(op2, f)) if op == op2 => {
-            Expr::Unary(*op, Box::new(relocate(e, f, dr, dc)?))
-        }
-        (Expr::Binary(op, l, r), Expr::Binary(op2, l2, r2)) if op == op2 => Expr::Binary(
-            *op,
-            Box::new(relocate(l, l2, dr, dc)?),
-            Box::new(relocate(r, r2, dr, dc)?),
-        ),
-        (Expr::Call(name, args), Expr::Call(name2, args2))
-            if name == name2 && args.len() == args2.len() =>
-        {
-            let args = args
-                .iter()
-                .zip(args2)
-                .map(|(a, b)| relocate(a, b, dr, dc))
-                .collect::<Option<Vec<_>>>()?;
-            Expr::Call(*name, args.into())
-        }
-        (Expr::Apply(callee, args), Expr::Apply(callee2, args2)) if args.len() == args2.len() => {
-            let args = args
-                .iter()
-                .zip(args2)
-                .map(|(a, b)| relocate(a, b, dr, dc))
-                .collect::<Option<Vec<_>>>()?;
-            Expr::Apply(Box::new(relocate(callee, callee2, dr, dc)?), args)
-        }
-        (
-            Expr::Number(_)
-            | Expr::Text(_)
-            | Expr::Bool(_)
-            | Expr::Error(_)
-            | Expr::Name(_)
-            | Expr::SheetName(..)
-            | Expr::Array(_)
-            | Expr::Optional(_)
-            | Expr::External { .. }
-            | Expr::Structured(_)
-            | Expr::Empty,
-            _,
-        ) if base == probe => base.clone(),
-        _ => return None,
-    })
 }
 
 /// A formula's result as a condition: nonzero numbers and TRUE hold.
@@ -326,6 +181,21 @@ impl Book {
         self.check_conditional_rule(&rule)?;
         let grid = self.grid_mut(sheet).ok_or(RuleError::NoSuchSheet)?;
         grid.conditional.insert(0, rule);
+        Ok(())
+    }
+
+    /// Puts a conditional format in `sheet` at `index` of its rules (in
+    /// priority order), or last when there are fewer.
+    pub fn insert_conditional_rule(
+        &mut self,
+        sheet: SheetId,
+        index: usize,
+        rule: ConditionalRule,
+    ) -> Result<(), RuleError> {
+        self.check_conditional_rule(&rule)?;
+        let grid = self.grid_mut(sheet).ok_or(RuleError::NoSuchSheet)?;
+        let at = index.min(grid.conditional.len());
+        grid.conditional.insert(at, rule);
         Ok(())
     }
 
@@ -826,6 +696,38 @@ impl Book {
             })
             .collect();
         self.set_conditional_rules(sheet, moved);
+    }
+
+    /// Rewrites the formulas of every sheet's rules for cells cut from
+    /// `source` on `from` and pasted over `dest` on `to`, as Excel does:
+    /// as written for the rule's first cell, by the rules of
+    /// [`formula::move_references_onto`]. Returns the rules of the sheets
+    /// it changed, as they were.
+    pub fn move_conditional_references(
+        &mut self,
+        from: SheetId,
+        source: CellRange,
+        to: SheetId,
+        dest: CellRange,
+    ) -> Vec<(SheetId, Vec<ConditionalRule>)> {
+        let mut before = Vec::new();
+        for sheet in self.sheet_ids() {
+            let was = self.conditional_rules(sheet);
+            if was.is_empty() {
+                continue;
+            }
+            let mut now = was.to_vec();
+            for rule in &mut now {
+                for f in rule.rule.formulas_mut() {
+                    *f = self.formula_after_cut(f, sheet, (from, source), (to, dest));
+                }
+            }
+            if now != was {
+                before.push((sheet, was.to_vec()));
+                self.set_conditional_rules(sheet, now);
+            }
+        }
+        before
     }
 
     /// Rewrites references to sheet `old` in every rule's formulas (see
@@ -1628,35 +1530,6 @@ mod tests {
             cell_is(Comparison::Greater, "#REF!")
         );
         assert!(book.conditional_at(S, at("A1")).is_none());
-    }
-
-    #[test]
-    fn moved_formulas_match_shifted_text() {
-        let book = Book::new();
-        let anchor = at("B2");
-        for text in [
-            "$B2>100",
-            "A1+B$1*$C$3",
-            "SUM(A1:B2, $A$1:A1)>AVERAGE(B$1:B9)",
-            "IF(ISTEXT(A1), -A1%, \"x\"&A1)",
-            "Sheet1!A1=B1",
-            "Limit<A1",
-        ] {
-            let f = super::RelativeFormula::new(&book, text, anchor);
-            for (dr, dc) in [(0, 0), (1, 0), (0, 3), (7, 2)] {
-                let to = CellRef::new(anchor.row + dr, anchor.col + dc);
-                let want = crate::formula::parse_with(
-                    &crate::formula::shift_references(text, i64::from(dr), i64::from(dc)),
-                    &|name| book.sheet_by_name(name),
-                )
-                .unwrap();
-                assert_eq!(*f.at(&book, to).unwrap(), want, "{text} at {to}");
-            }
-        }
-        // References pushed off the sheet fall back to the text.
-        let last = CellRef::new(crate::MAX_ROWS - 1, 0);
-        let f = super::RelativeFormula::new(&book, "A1048576>0", last);
-        assert!(f.probe.is_some() && f.at(&book, last).is_some());
     }
 
     #[test]

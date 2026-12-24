@@ -909,6 +909,11 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
 impl Workbook {
     /// Data > Sort: by the active cell's column.
     pub(super) fn sort(&mut self, descending: bool, cx: &mut Context<Self>) {
+        // In a PivotTable, the field at the cell.
+        if self.state.active_pivot().is_some() {
+            self.refusable(cx, |s| s.sort_pivot_by_active(descending).unwrap_or(Ok(())));
+            return;
+        }
         let mut result = Ok(());
         self.update(cx, |s| result = s.sort_by_active(descending));
         self.report(result);

@@ -926,6 +926,10 @@ pub struct CellStyle {
     /// The cell is a checkbox (Insert > Checkbox): TRUE shows as a ticked
     /// box and FALSE or nothing as an empty one.
     pub checkbox: bool,
+    /// Room before the text for what is drawn there, in pixels: the
+    /// button that collapses a PivotTable's item. Only a cell as it is
+    /// shown has any; no file says so.
+    pub lead: u8,
 }
 
 impl CellStyle {

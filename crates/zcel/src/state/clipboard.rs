@@ -238,7 +238,8 @@ pub enum PasteWhat {
     /// All merging conditional formats.
     MergeConditional,
     /// What a sort moves with a cell: all but the conditional formats,
-    /// which stay with the places. Not one of Paste Special's choices.
+    /// validation and sparklines, which stay with the places. Not one of
+    /// Paste Special's choices.
     Sorted,
 }
 
@@ -285,7 +286,7 @@ impl PasteWhat {
     }
 
     fn validation(self) -> bool {
-        self.everything() || self == Self::Validation
+        (self.everything() && self != Self::Sorted) || self == Self::Validation
     }
 
     fn merges(self) -> bool {
@@ -602,7 +603,7 @@ impl GridState {
         let saved = self.clip.take();
         self.copy_range(self.selection(), !copy);
         let clip = self.clip.take();
-        self.select(to, false);
+        self.select_alone(to);
         let result = self.try_paste_from(clip, None, &PasteSpecial::default());
         self.clip = saved;
         result
@@ -619,7 +620,7 @@ impl GridState {
             c.follow = false;
             c
         });
-        self.select(to, false);
+        self.select_alone(to);
         let result = self.paste_from(clip, None, &PasteSpecial::default());
         self.clip = saved;
         result.map(|_| ())
@@ -669,6 +670,11 @@ impl GridState {
                     first.drawings = first.drawings.or(step.drawings);
                     first.size = first.size.or(step.size);
                     first.data_tables = first.data_tables.or(step.data_tables);
+                    for (sheet, had) in step.rules {
+                        if !first.rules.iter().any(|(s, _)| *s == sheet) {
+                            first.rules.push((sheet, had));
+                        }
+                    }
                     for (sheet, had) in step.watches {
                         if !first.watches.iter().any(|(s, _)| *s == sheet) {
                             first.watches.push((sheet, had));
@@ -829,51 +835,46 @@ impl GridState {
             })
             .unwrap_or((1, 1));
         let tiles = (0..tile_rows).flat_map(|r| (0..tile_cols).map(move |c| (r, c)));
-        let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
         let mut block: Option<CellRange> = None;
         let mut result = Ok(());
-        'tiles: for (tile_row, tile_col) in tiles {
-            for (piece, (down, right), _) in &pieces {
-                let at = start.offset(
-                    i64::from(tile_row * size.0 + down),
-                    i64::from(tile_col * size.1 + right),
-                );
-                if at.row >= MAX_ROWS || at.col >= MAX_COLS {
-                    continue;
+        let done = self.one_step(|s| {
+            let refusals = s.refusal_count();
+            for (tile_row, tile_col) in tiles {
+                for (piece, (down, right), _) in &pieces {
+                    // An area that would land past the sheet's end is left
+                    // out.
+                    let at = CellRef::new(
+                        start.row + tile_row * size.0 + down,
+                        start.col + tile_col * size.1 + right,
+                    );
+                    if at.row >= MAX_ROWS || at.col >= MAX_COLS {
+                        continue;
+                    }
+                    s.drop_areas();
+                    (s.anchor, s.extent, s.active) = (at, at, at);
+                    match s.paste_from(Some(piece.clone()), None, special) {
+                        Ok(Some(dest)) => s.after_table_paste(dest),
+                        Ok(None) => {}
+                        Err(e) => result = Err(e),
+                    }
+                    if result.is_err() || s.refusal_count() != refusals {
+                        return false;
+                    }
+                    let pasted = s.selection();
+                    block = Some(block.map_or(pasted, |b| b.union(&pasted)));
                 }
-                self.drop_areas();
-                (self.anchor, self.extent, self.active) = (at, at, at);
-                match self.paste_from(Some(piece.clone()), None, special) {
-                    Ok(Some(dest)) => self.after_table_paste(dest),
-                    Ok(None) => {}
-                    Err(e) => result = Err(e),
-                }
-                if result.is_err() || self.refusal_count() != refusals {
-                    break 'tiles;
-                }
-                let pasted = self.selection();
-                block = Some(block.map_or(pasted, |b| b.union(&pasted)));
             }
-        }
-        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
-        self.fold_steps(steps, view);
-        if result.is_err() || self.refusal_count() != refusals {
-            if steps > 0
-                && let Some(change) = self.undo.pop()
-            {
-                let _ = self.revert(change);
-            }
-            return result;
-        }
-        if let Some(block) = block {
+            true
+        });
+        if done && let Some(block) = block {
             self.select_pasted(block);
         }
-        Ok(())
+        result
     }
 
     /// [`GridState::try_paste_from`], leaving tables as they are. Returns
     /// where the cells' inputs landed, when they did.
-    fn paste_from(
+    pub(super) fn paste_from(
         &mut self,
         clip: Option<Clip>,
         text: Option<&str>,
@@ -1016,6 +1017,18 @@ impl GridState {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }
         if moving && clip.follow && landed {
+            // Conditional formats that read the cells go on reading them.
+            let rules = self.book.move_conditional_references(
+                clip.sheet.expect("moving"),
+                clip.source,
+                sheet,
+                dest,
+            );
+            if !rules.is_empty()
+                && let Some(change) = self.undo.last_mut()
+            {
+                change.rules = rules;
+            }
             for (name, scope, definition) in self.moved_names(&clip, dest) {
                 // Moved references always make a valid definition.
                 let _ = self.define_name(&name, scope, &definition);
@@ -1218,7 +1231,7 @@ impl GridState {
                 let pasted = if may_link { &clip.links[..] } else { &[] };
                 self.book
                     .paste_links(sheet, dest, pasted, &offsets, special.skip_blanks, None);
-                if from.is_some() {
+                if from.is_some() && special.what != PasteWhat::Sorted {
                     self.book.paste_sparklines(
                         sheet,
                         dest,
@@ -1568,7 +1581,11 @@ impl GridState {
         };
         let (on_source, on_dest) = (named(source_sheet), named(self.sheet));
         let dest_name = self.book.sheet_name(self.sheet);
-        let names = self.book.names().iter().filter(|n| !n.is_opaque());
+        // A relative name reads cells by their place from the cell using
+        // it, not the cells cut: Excel leaves it.
+        let names = self.book.names().iter().filter(|n| {
+            !n.is_opaque() && !zcel_core::formula::has_relative_references(n.formula())
+        });
         names
             .filter_map(|n| {
                 let moved = move_references_onto(

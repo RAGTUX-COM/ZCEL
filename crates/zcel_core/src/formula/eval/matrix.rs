@@ -229,7 +229,7 @@ impl Eval<'_> {
 
     /// Two equally long lists of paired numbers; cells where either side
     /// is not a number are left out, as Excel's statistics do.
-    fn pairs(&self, a: &Arg, b: &Arg) -> Result<(Vec<f64>, Vec<f64>)> {
+    pub(super) fn pairs(&self, a: &Arg, b: &Arg) -> Result<(Vec<f64>, Vec<f64>)> {
         let (x, y) = (self.area(a)?, self.area(b)?);
         if x.rows() * x.cols() != y.rows() * y.cols() {
             return Err(CellError::NA);

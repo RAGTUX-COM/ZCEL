@@ -96,7 +96,10 @@ impl DataTableDialog {
 /// The What-If Analysis button's list.
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
-        super::ribbon_actions::missing_item("Scenario Manager\u{2026}"),
+        MenuItem::action(
+            "Scenario Manager\u{2026}",
+            super::scenarios::ScenarioManager,
+        ),
         MenuItem::action("Goal Seek\u{2026}", GoalSeek),
         MenuItem::action("Data Table\u{2026}", DataTable),
     ]

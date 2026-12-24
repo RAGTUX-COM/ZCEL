@@ -145,9 +145,9 @@ fn without_scheme(extras: &str) -> String {
     format!("{}{}", &extras[..start], &extras[end..])
 }
 
-/// A `<t>` holding `text`, with Excel's `_xHHHH_` escapes for control
-/// characters and for text that looks like one, keeping its spaces.
-fn t_xml(text: &str) -> String {
+/// `text` with Excel's `_xHHHH_` escapes for control characters but those
+/// of `keep`, and for text that looks like one.
+pub(crate) fn escape_excel(text: &str, keep: &[char]) -> String {
     let mut escaped = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
@@ -158,12 +158,18 @@ fn t_xml(text: &str) -> String {
             && chars[i + 2..i + 6].iter().all(char::is_ascii_hexdigit);
         if looks_escaped {
             escaped.push_str("_x005F_");
-        } else if (c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r') {
+        } else if (c as u32) < 0x20 && !keep.contains(&c) {
             escaped.push_str(&format!("_x{:04X}_", c as u32));
         } else {
             escaped.push(c);
         }
     }
+    escaped
+}
+
+/// A `<t>` holding `text`, keeping its spaces.
+fn t_xml(text: &str) -> String {
+    let escaped = escape_excel(text, &['\t', '\n', '\r']);
     let preserve = text.starts_with(char::is_whitespace)
         || text.ends_with(char::is_whitespace)
         || text.contains(['\n', '\t']);

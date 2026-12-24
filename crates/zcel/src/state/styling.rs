@@ -337,6 +337,7 @@ impl GridState {
         // So does a pivot table's.
         if let Some(look) = self.book.pivot_look(self.sheet, at) {
             zcel_core::under_pivot_look(&mut style, &look);
+            style.lead = self.pivot_button_room(at);
         }
         if let Some(look) = self.conditional_look(at) {
             look.style.apply(&mut style);

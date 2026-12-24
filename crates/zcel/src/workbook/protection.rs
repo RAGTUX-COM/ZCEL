@@ -108,7 +108,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 /// The allowances Protect Sheet lists, with how each is named.
 type Allowance = (&'static str, fn(&mut SheetProtection) -> &mut bool);
 
-const ALLOWANCES: [Allowance; 14] = [
+const ALLOWANCES: [Allowance; 15] = [
     ("Select &locked cells", |p| &mut p.select_locked_cells),
     ("Select &unlocked cells", |p| &mut p.select_unlocked_cells),
     ("&Format cells", |p| &mut p.format_cells),
@@ -123,6 +123,7 @@ const ALLOWANCES: [Allowance; 14] = [
     ("Use &AutoFilter", |p| &mut p.auto_filter),
     ("Use Pi&votTable and PivotChart", |p| &mut p.pivot_tables),
     ("Edit &objects", |p| &mut p.edit_objects),
+    ("&Edit scenarios", |p| &mut p.edit_scenarios),
 ];
 
 impl Workbook {
@@ -346,8 +347,8 @@ impl Workbook {
                     .collect()
             };
             let boxes = dialog::scrolled(&d.scroll, make);
-            // Protecting is what the dialog does, and zcel keeps no
-            // scenarios: Excel's first and last boxes are shown, fixed.
+            // Protecting is what the dialog does: Excel's first box is
+            // shown, fixed.
             body = body
                 .child(dialog::disabled_checkbox(
                     "Protect worksheet and &contents of locked cells",
@@ -367,8 +368,7 @@ impl Workbook {
                         .bg(colors::bg1())
                         .border_1()
                         .border_color(colors::stroke_control())
-                        .children(boxes)
-                        .child(dialog::disabled_checkbox("&Edit scenarios", false)),
+                        .children(boxes),
                 );
         }
         if d.kind == Kind::ProtectWorkbook {
@@ -444,17 +444,17 @@ mod tests {
             "Protect worksheet and contents of locked cells",
         );
         assert!(fixed.disabled && fixed.toggled == Some(Toggled::True));
-        assert!(of(Role::CheckBox, "Edit scenarios").disabled);
         let boxes: Vec<(String, bool)> = seen::last_frame()
             .into_iter()
             .filter(|a| a.role == Role::CheckBox && !a.disabled)
             .map(|a| (a.label.to_string(), a.toggled == Some(Toggled::True)))
             .collect();
-        assert_eq!(boxes.len(), 14);
+        assert_eq!(boxes.len(), 15);
         assert_eq!(boxes[0], ("Select locked cells".to_owned(), true));
         assert_eq!(boxes[1], ("Select unlocked cells".to_owned(), true));
         assert!(boxes[2..].iter().all(|(_, on)| !on));
         assert_eq!(boxes[12].0, "Use PivotTable and PivotChart");
+        assert_eq!(boxes[14].0, "Edit scenarios");
         // Excel's keys tick: Alt+S lets everyone sort.
         assert_eq!(
             of(Role::CheckBox, "Delete rows").shortcut.as_deref(),

@@ -8,7 +8,7 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Unde
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
-use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption, ThemeChoice};
 use crate::workbook::ribbon_actions::{CalcMode, FocusCell, PageFacts, WindowFacts};
 
 /// The facts of a frame.
@@ -52,6 +52,17 @@ pub struct Facts {
     /// The active cell is in a PivotTable's values, not on a field's
     /// label: Field Settings is then Value Field Settings, as in Excel.
     pub pivot_value: bool,
+    /// The field at the active cell has another under it, so its items
+    /// can be expanded and collapsed.
+    pub pivot_collapses: bool,
+    /// What the PivotTable and the field at the active cell are called.
+    pub pivot_name: String,
+    /// A value clicked in a formula is written as GETPIVOTDATA.
+    pub pivot_formulas: bool,
+    pub pivot_field_name: String,
+    /// The PivotTable shows its + and - buttons, and its field headers.
+    pub pivot_buttons: bool,
+    pub pivot_headers: bool,
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
     /// The active cell is in a range with filter buttons.
@@ -74,6 +85,9 @@ pub struct Facts {
     pub painter: bool,
     pub sheet_protected: bool,
     pub workbook_protected: bool,
+    /// The built-in theme, colours and fonts the workbook is in, those
+    /// it is in.
+    pub theme: Vec<ThemeChoice>,
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
@@ -187,6 +201,17 @@ pub struct SparklineFacts {
     pub first: bool,
     pub last: bool,
     pub markers: bool,
+}
+
+/// The places in the Themes, Colors and Fonts lists of what the
+/// workbook's theme is in.
+fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
+    use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+    let themes = (0..THEMES.len()).map(ThemeChoice::Theme);
+    let colors = (0..COLOR_SETS.len()).map(ThemeChoice::Colors);
+    let fonts = (0..FONT_SETS.len()).map(ThemeChoice::Fonts);
+    let all = themes.chain(colors).chain(fonts);
+    all.filter(|c| state.theme_is(*c)).collect()
 }
 
 /// Every layout choice of the PivotTable Design tab's menus.
@@ -356,6 +381,19 @@ impl Facts {
                 .into_iter()
                 .filter(|d| state.pivot_design_is(*d) == Some(true))
                 .collect(),
+            pivot_collapses: state.active_pivot_field_can_collapse(),
+            pivot_name: state
+                .active_pivot()
+                .map(|i| state.book.pivot_tables()[i].name.clone())
+                .unwrap_or_default(),
+            pivot_formulas: state.pivot_formulas(),
+            pivot_field_name: state.active_pivot_field_name().unwrap_or_default(),
+            pivot_buttons: state
+                .active_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].show_buttons),
+            pivot_headers: state
+                .active_pivot()
+                .is_some_and(|i| state.book.pivot_tables()[i].show_headers),
             pivot_value: state.active_pivot().is_some_and(|i| {
                 let table = &state.book.pivot_tables()[i];
                 let start = table.range.start;
@@ -377,6 +415,7 @@ impl Facts {
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
+            theme: theme_choices(state),
             field_list_open: false,
             comments_open: false,
             watch_open: false,
@@ -673,6 +712,32 @@ pub fn filter_buttons(f: &Facts) -> ControlState {
 /// A command on the PivotTable of the active cell.
 pub fn pivot(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::PivotTable))
+}
+
+pub fn pivot_name(f: &Facts) -> ControlState {
+    pivot(f).value(f.pivot_name.clone())
+}
+
+pub fn pivot_field_name(f: &Facts) -> ControlState {
+    pivot(f).value(f.pivot_field_name.clone())
+}
+
+/// Show Details, on a value of a PivotTable.
+pub fn pivot_details(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot(f).enabled && f.pivot_value)
+}
+
+/// Expand Field and Collapse Field.
+pub fn pivot_expand(f: &Facts) -> ControlState {
+    ControlState::enabled(pivot(f).enabled && f.pivot_collapses)
+}
+
+pub fn pivot_buttons(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_buttons)
+}
+
+pub fn pivot_headers(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_headers)
 }
 
 pub fn field_list(f: &Facts) -> ControlState {
