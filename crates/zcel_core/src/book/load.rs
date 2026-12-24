@@ -26,9 +26,12 @@ impl Book {
             CellValue::Number(n) => CellValue::Number(as_typed(n, input)),
             value => value,
         };
-        debug_assert_eq!(
-            CellValue::parse_input_in(input, self.date_system),
-            Some((value.clone(), None)),
+        // A file can hold a number larger than any that can be typed.
+        let typed = !matches!(value, CellValue::Number(n) if n.abs() >= 1e308);
+        debug_assert!(
+            !typed
+                || CellValue::parse_input_in(input, self.date_system)
+                    == Some((value.clone(), None)),
             "{input:?} does not type {value:?}"
         );
         self.write(
@@ -65,6 +68,16 @@ fn as_typed(n: f64, input: &str) -> f64 {
 mod tests {
     use super::*;
     use crate::CellInput;
+
+    #[test]
+    fn a_number_too_large_to_type_is_one_all_the_same() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let at = CellRef::new(0, 0);
+        let n = 1.75e308;
+        book.load_value(sheet, at, &n.to_string(), CellValue::Number(n));
+        assert_eq!(book.get(sheet, at), Some(&CellValue::Number(n)));
+    }
 
     #[test]
     fn stored_values_read_like_typed_ones() {

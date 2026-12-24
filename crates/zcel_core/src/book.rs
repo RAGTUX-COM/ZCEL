@@ -921,9 +921,13 @@ impl Book {
 
     /// Finds a sheet by name, ignoring case.
     pub fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        let folded = name.to_lowercase();
         self.sheets
             .iter()
-            .find(|s| s.name.to_lowercase() == name.to_lowercase())
+            .find(|s| {
+                s.name.eq_ignore_ascii_case(name)
+                    || !(s.name.is_ascii() && name.is_ascii()) && s.name.to_lowercase() == folded
+            })
             .map(|s| s.id)
     }
 
@@ -947,10 +951,14 @@ impl Book {
                 self.validate_name(name, None)?;
                 name.to_owned()
             }
-            None => (self.sheets.len() + 1..)
-                .map(|n| format!("Sheet{n}"))
-                .find(|n| self.sheet_by_name(n).is_none())
-                .expect("some number is free"),
+            None => {
+                let taken: std::collections::HashSet<String> =
+                    self.sheets.iter().map(|s| s.name.to_lowercase()).collect();
+                (self.sheets.len() + 1..)
+                    .find(|n| !taken.contains(&format!("sheet{n}")))
+                    .map(|n| format!("Sheet{n}"))
+                    .expect("some number is free")
+            }
         };
         let id = SheetId(self.next_id);
         self.next_id += 1;
