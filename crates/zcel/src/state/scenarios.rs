@@ -130,6 +130,7 @@ impl GridState {
     /// Types the values of the scenario at `index` into its cells.
     pub fn show_scenario(&mut self, index: usize) -> Result<(), String> {
         let edits = self.book.show_scenario_edits(self.sheet, index);
+        let edits = edits.map_err(|e| e.to_string())?;
         self.scenario_batch(edits)
     }
 
