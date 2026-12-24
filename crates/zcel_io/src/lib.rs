@@ -23,6 +23,7 @@ pub mod delimited;
 mod encryption;
 mod ignored_errors;
 mod layout;
+mod linked;
 mod merges;
 mod metadata;
 mod metafile;
@@ -61,6 +62,7 @@ pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with}
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
+pub use raster::{picture_color, smaller_picture};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
@@ -394,6 +396,18 @@ pub fn copied_drawing(
     package::drawings::copies::copied(book, sheet, drawing, package)
 }
 
+pub mod characters;
+
+/// Excel's built-in themes whole, and the files themes are kept in.
+pub mod themes {
+    pub use crate::package::themes::{
+        read_colors, read_fonts, read_theme, write_colors, write_fonts, write_theme,
+    };
+    pub use crate::theme::{
+        EFFECT_LABELS, effect_sets, effects_picture, font_set, own_fonts, preset,
+    };
+}
+
 /// Where links to other workbooks lead.
 pub mod links {
     pub use crate::package::links::{is_absolute, is_web};
@@ -471,10 +485,12 @@ fn save_over(
             let package = package::chart_sheets::apply(package, book)?;
             let (package, shapes) = package::controls::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
+            let package = package::cell_pictures::apply(package, book)?;
+            let package = package::background::apply(package, book)?;
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = package::timelines::apply(package, book)?;
-            let package = theme::with_theme(package, book.theme())?;
+            let package = package::themes::apply(package, book.theme())?;
             let package = package::links::apply(package, book, path)?;
             let package = package::properties::apply(
                 package,
@@ -930,7 +946,7 @@ impl Arrays {
 /// pass each, then layout, styles, names, validation, conditional formats,
 /// links, notes and the rest from the other parts. The file is read once
 /// and each part inflated at most once. `path` is where it was read from,
-/// which links to other workbooks may start at.
+/// which links to other workbooks and to pictures may start at.
 fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     let compound = bytes.starts_with(&encryption::COMPOUND_FILE);
     let archive = match Archive::from_bytes(bytes) {
@@ -1021,6 +1037,8 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     let strings = cells::read_shared_strings(&archive, &format!("{dir}sharedStrings.xml"));
     // The newer errors are saved as `#VALUE!` with metadata saying which.
     let errors = metadata::errors_by_vm(&archive);
+    // So are pictures in cells.
+    let pictures = metadata::pictures_by_vm(&archive);
     let mut later: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut formulas: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut kept_count = 0;
@@ -1052,11 +1070,20 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                 }
                 (value, _) => value.as_ref(),
             };
+            let picture = match value {
+                Some(cells::Value::Error(CellError::Value)) => {
+                    cell.error_metadata.and_then(|vm| pictures.get(&vm))
+                }
+                _ => None,
+            };
             let stored = value.map(|v| cells::stored(v, &strings));
             if let Some(text) = &cell.formula {
                 let src = formula_source(text, &book_name);
                 if !src.is_empty() {
                     let cached = || {
+                        if let Some(picture) = picture {
+                            return CellValue::Picture(picture.clone());
+                        }
                         stored
                             .as_ref()
                             .and_then(|s| CellValue::parse_input(s.input()))
@@ -1096,6 +1123,9 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
             }
             match stored {
                 _ if anchor.is_some() => {}
+                _ if picture.is_some() => {
+                    book.load_picture(sheet, at, picture.expect("checked"));
+                }
                 Some(_) if rich.is_some() => {
                     book.load_rich(sheet, at, rich.expect("checked"));
                 }
@@ -1173,8 +1203,8 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
-        if let Some(theme) = &theme {
-            book.set_theme(theme::read(theme));
+        if let Some(theme) = package::themes::read(&archive, package::THEME) {
+            book.set_theme(theme);
         }
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
         if let Some(theme) = theme.as_deref().and_then(package::shapes::theme) {
@@ -1203,9 +1233,10 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     }
     let (mut drawn_charts, mut drawn_controls) = (0, 0);
     let mut previewed = HashMap::new();
-    match package::drawings::read(&archive) {
+    match package::drawings::read(&archive, path.and_then(Path::parent)) {
         Some(drawings) => {
-            // A picture linked to a file elsewhere has no image to show.
+            // A picture linked to a file that is not there, as Excel says
+            // in its place, or one zcel cannot read.
             let unseen = drawings
                 .values()
                 .flatten()
@@ -1373,6 +1404,13 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                     book.set_row_style(sheet, *row, Some(*style));
                 }
                 book.set_tab_color(sheet, layout.tab_color);
+                if let Some(id) = &layout.background {
+                    let picture = package::background::read(&archive, name, id);
+                    if picture.is_none() {
+                        report.unsupported(Unsupported::Pictures, 1);
+                    }
+                    book.set_background(sheet, picture);
+                }
                 book.set_sheet_view(sheet, layout.view);
                 book.set_selection_areas(sheet, layout.view_areas.clone());
                 book.set_sheet_split(sheet, layout.split);
@@ -1901,6 +1939,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                     // Error constants are rare; keep them readable as text.
                     Some(CellValue::Error(e)) => {
                         worksheet.write_string_with_format(row, col, e.to_string(), &format)?;
+                    }
+                    value @ Some(CellValue::Picture(_)) => {
+                        arrays::write_value(worksheet, at, value, &format)?;
                     }
                     None => {}
                 },

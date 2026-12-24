@@ -80,6 +80,7 @@ mkdir -p "$stage"
 cp "$binary" "$stage/"
 cp README.md CHANGELOG.md LICENSE-APACHE LICENSE-MIT "$stage/"
 cp assets/dictionaries/en_US/LICENSE "$stage/LICENSE-DICTIONARY"
+cp assets/unicode/LICENSE "$stage/LICENSE-UNICODE"
 if [ "$os" = linux ]; then
     cp assets/linux/install.sh "$stage/"
     tools/bundle/linux_share.sh "$stage"

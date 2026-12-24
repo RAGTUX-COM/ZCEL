@@ -10,7 +10,8 @@ use crate::entry::{Place, number_from_text};
 use crate::format::{DateSystem, date_serial, serial_to_datetime, weekday};
 use crate::value::{format_general, nearly_equal};
 use crate::{
-    CellError, CellRange, CellRef, CellValue, ExternalSheet, ExternalTarget, NumberFormat, SheetId,
+    CellError, CellPicture, CellRange, CellRef, CellValue, ExternalSheet, ExternalTarget,
+    NumberFormat, SheetId,
 };
 use array::{Array, zip};
 
@@ -305,6 +306,8 @@ enum Value {
     Text(String),
     Bool(bool),
     Error(CellError),
+    /// The picture in a cell.
+    Picture(std::sync::Arc<CellPicture>),
     Array(Rc<Array>),
     /// A function made by LAMBDA, or a built-in one passed by name.
     Lambda(Rc<Lambda>),
@@ -322,6 +325,7 @@ impl From<Option<&CellValue>> for Value {
             Some(CellValue::Text(s)) => Self::Text(s.clone()),
             Some(CellValue::Bool(b)) => Self::Bool(*b),
             Some(CellValue::Error(e)) => Self::Error(*e),
+            Some(CellValue::Picture(p)) => Self::Picture(p.clone()),
         }
     }
 }
@@ -361,7 +365,7 @@ impl Value {
             }
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_number(),
-            Self::Lambda(_) => Err(CellError::Value),
+            Self::Picture(_) | Self::Lambda(_) => Err(CellError::Value),
         }
     }
 
@@ -373,7 +377,7 @@ impl Value {
             Self::Bool(b) => Ok(if *b { "TRUE" } else { "FALSE" }.to_owned()),
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_text(),
-            Self::Lambda(_) => Err(CellError::Value),
+            Self::Picture(_) | Self::Lambda(_) => Err(CellError::Value),
         }
     }
 
@@ -387,7 +391,7 @@ impl Value {
             Self::Text(_) => Err(CellError::Value),
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_bool(),
-            Self::Lambda(_) => Err(CellError::Value),
+            Self::Picture(_) | Self::Lambda(_) => Err(CellError::Value),
         }
     }
 
@@ -502,6 +506,7 @@ fn to_cell_value(value: Value) -> CellValue {
         Value::Text(s) => CellValue::Text(s),
         Value::Bool(b) => CellValue::Bool(b),
         Value::Error(e) => CellValue::Error(e),
+        Value::Picture(p) => CellValue::Picture(p),
         v @ Value::Array(_) => to_cell_value(v.first()),
         // A function is not a value a cell can show.
         Value::Lambda(_) => CellValue::Error(CellError::Calc),
@@ -872,6 +877,14 @@ impl Eval<'_> {
             Ok(Value::number(f(l.to_number()?, r.to_number()?)?))
         };
         let cmp = |pred: fn(Ordering) -> bool| Ok(Value::Bool(pred(compare(&l, &r))));
+        // A picture equals the same one, and comes before and after nothing.
+        let ordered = matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge
+        );
+        if ordered && (matches!(l, Value::Picture(_)) || matches!(r, Value::Picture(_))) {
+            return Err(CellError::Value);
+        }
         match op {
             BinaryOp::Add => arith(|a, b| Ok(a + b)),
             BinaryOp::Sub => arith(|a, b| Ok(a - b)),
@@ -1118,6 +1131,9 @@ impl Eval<'_> {
             CellValue::Number(n) => f(*n),
             CellValue::Error(e) => {
                 error.get_or_insert(*e);
+            }
+            CellValue::Picture(_) => {
+                error.get_or_insert(CellError::Value);
             }
             CellValue::Text(_) | CellValue::Bool(_) => {}
         });
@@ -1655,6 +1671,7 @@ impl Eval<'_> {
                                     Value::Bool(b) => visit(*b),
                                     Value::Number(n) => visit(*n != 0.),
                                     Value::Error(e) => return Err(*e),
+                                    Value::Picture(_) => return Err(CellError::Value),
                                     _ => {}
                                 }
                             }
@@ -1667,6 +1684,9 @@ impl Eval<'_> {
                                 CellValue::Number(n) => visit(*n != 0.),
                                 CellValue::Error(e) => {
                                     error.get_or_insert(*e);
+                                }
+                                CellValue::Picture(_) => {
+                                    error.get_or_insert(CellError::Value);
                                 }
                                 CellValue::Text(_) => {}
                             });
@@ -1951,10 +1971,22 @@ impl Eval<'_> {
                     number_from_text(&t, Place::Function, self.cells.date_system())
                         .ok_or(CellError::Value)?,
                 ),
-                Value::Bool(_) | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => {
+                Value::Bool(_)
+                | Value::Error(_)
+                | Value::Picture(_)
+                | Value::Array(_)
+                | Value::Lambda(_) => {
                     return Err(CellError::Value);
                 }
             },
+            // Excel's answer for a picture on either side.
+            "EXACT"
+                if args
+                    .iter()
+                    .any(|a| matches!(self.arg_scalar(a), Value::Picture(_))) =>
+            {
+                return Err(CellError::Calc);
+            }
             "EXACT" => Value::Bool(text(0)? == text(1)?),
             "REPT" => {
                 let (s, n) = (text(0)?, num(1)?.trunc());
@@ -1998,6 +2030,9 @@ impl Eval<'_> {
                             let mut push = |v: Option<&CellValue>| match v {
                                 Some(CellValue::Error(e)) => {
                                     error.get_or_insert(*e);
+                                }
+                                Some(CellValue::Picture(_)) => {
+                                    error.get_or_insert(CellError::Value);
                                 }
                                 Some(v) => parts.push(v.to_string()),
                                 None => parts.push(String::new()),
@@ -2056,6 +2091,9 @@ impl Eval<'_> {
                             self.cells.for_each_in(*sheet, *r, &mut |v| match v {
                                 CellValue::Error(e) => {
                                     error.get_or_insert(*e);
+                                }
+                                CellValue::Picture(_) => {
+                                    error.get_or_insert(CellError::Value);
                                 }
                                 v => out += &v.to_string(),
                             });
@@ -2242,6 +2280,7 @@ fn compare(l: &Value, r: &Value) -> Ordering {
             Value::Bool(b) => Side::Bool(*b),
             Value::Error(_) | Value::Array(_) => Side::Other { rank: 0 },
             Value::Lambda(_) => Side::Other { rank: 3 },
+            Value::Picture(_) => Side::Other { rank: 4 },
         }
     }
     fn rank(s: &Side) -> u8 {
@@ -2253,6 +2292,13 @@ fn compare(l: &Value, r: &Value) -> Ordering {
         }
     }
     let (l, r) = (first(l), first(r));
+    if let (Value::Picture(a), Value::Picture(b)) = (l, r) {
+        // Two pictures with one name are still two.
+        return match a == b {
+            true => Ordering::Equal,
+            false => fold::cmp_text(a.label(), b.label()).then(Ordering::Less),
+        };
+    }
     let (l, r) = (side(l, r), side(r, l));
     match (&l, &r) {
         (Side::Number(a), Side::Number(b)) => compare_numbers(*a, *b),

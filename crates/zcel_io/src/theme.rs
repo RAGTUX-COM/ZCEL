@@ -1,47 +1,141 @@
 //! The theme part: read into the book's theme, and written with the
-//! book's theme where that is no longer the part's. Of a theme zcel
-//! writes its name, its colours and the names of its heading and body
-//! fonts, as Excel writes them; the rest of the part (the fonts of other
-//! scripts, the effects) stays as the file or a new book has it.
+//! book's theme where that is no longer the part's. The colours are
+//! written as Excel writes them; the fonts, the effects and what follows
+//! them are kept as the text of the part they come from, a file's or one
+//! of the built-in ones (`theme/sets.rs`), so that a theme applied leaves
+//! nothing of the one before.
 
-use zcel_core::{Theme, ThemeColors, ThemeFonts};
+mod sets;
 
-use crate::Error;
-use crate::package::{self, escape};
+use std::sync::Arc;
 
-/// The theme `xml` (a theme part) describes; what it leaves out is as in
-/// the theme of a new book.
+use zcel_core::{Picture, Theme, ThemeColors, ThemeEffects, ThemeFonts};
+
+pub use sets::{EFFECT_LABELS, effect_sets, effects_picture, font_set, own_fonts, preset};
+
+use crate::package::{self, Tag, children, escape};
+
+/// Finds the picture a theme part names by a relationship.
+pub(crate) type Pictures<'a> = &'a mut dyn FnMut(&str) -> Option<Arc<Picture>>;
+
+/// The theme `xml` (a theme part) describes, without its pictures; what
+/// it leaves out is as in the theme of a new book.
 pub(crate) fn read(xml: &str) -> Theme {
+    read_with(xml, &mut |_| None)
+}
+
+/// As [`read`], with the pictures its effects fill with.
+pub(crate) fn read_with(xml: &str, pictures: Pictures<'_>) -> Theme {
     let mut theme = Theme::office_2013();
+    let root = xml.find("<a:theme ").and_then(|at| Tag::parse(&xml[at..]));
+    let own = |text: &str| -> Arc<str> { with_namespaces(text, root.as_ref()).into() };
     if let Some(name) = name_of(xml, "<a:theme ") {
         theme.name = name;
     }
-    if let Some(scheme) = element(xml, "a:clrScheme") {
-        let colors = crate::styles::theme_colors(scheme);
-        if let Ok(colors) = <[u32; 12]>::try_from(colors) {
-            theme.colors = ThemeColors {
-                name: name_of(scheme, "<a:clrScheme ").unwrap_or_default(),
-                colors,
-            };
-        }
+    if let Some(colors) = element(xml, "a:clrScheme").and_then(colors_of) {
+        theme.colors = colors;
     }
-    if let Some(scheme) = element(xml, "a:fontScheme") {
-        let latin = |of: &str| {
-            let font = element(scheme, of)?;
-            attribute(&font[font.find("<a:latin ")?..], "typeface")
+    if let Some(scheme) = element(xml, "a:fontScheme")
+        && let Some(fonts) = fonts_of(scheme)
+    {
+        theme.fonts = ThemeFonts {
+            scheme: Some(own(scheme)),
+            ..fonts
         };
-        if let (Some(major), Some(minor)) = (latin("a:majorFont"), latin("a:minorFont")) {
-            theme.fonts = ThemeFonts {
-                name: name_of(scheme, "<a:fontScheme ").unwrap_or_default(),
-                major,
-                minor,
-            };
-        }
     }
-    if let Some(name) = name_of(xml, "<a:fmtScheme ") {
-        theme.effects = name;
+    if let Some(scheme) = element(xml, "a:fmtScheme") {
+        theme.effects = effects_of(own(scheme), pictures);
+    }
+    if let Some((from, to)) = rest_span(xml) {
+        let parts = format!("<rest>{}</rest>", &xml[from..to]);
+        let parts = children(&parts);
+        theme.rest = Some(
+            parts
+                .iter()
+                .map(|c| own(&c.xml).to_string())
+                .collect::<String>()
+                .into(),
+        );
     }
     theme
+}
+
+/// The colours of the `a:clrScheme` element `scheme`.
+pub(crate) fn colors_of(scheme: &str) -> Option<ThemeColors> {
+    Some(ThemeColors {
+        name: name_of(scheme, "<a:clrScheme ").unwrap_or_default(),
+        colors: crate::styles::theme_colors(scheme).try_into().ok()?,
+    })
+}
+
+/// The fonts of the `a:fontScheme` element `scheme`, by their names.
+pub(crate) fn fonts_of(scheme: &str) -> Option<ThemeFonts> {
+    let latin = |of: &str| {
+        let font = element(scheme, of)?;
+        attribute(&font[font.find("<a:latin ")?..], "typeface")
+    };
+    Some(ThemeFonts {
+        name: name_of(scheme, "<a:fontScheme ").unwrap_or_default(),
+        major: latin("a:majorFont")?,
+        minor: latin("a:minorFont")?,
+        scheme: None,
+    })
+}
+
+/// The effects of the `a:fmtScheme` element `scheme`.
+fn effects_of(scheme: Arc<str>, pictures: Pictures<'_>) -> ThemeEffects {
+    let mut found: Vec<(String, Arc<Picture>)> = Vec::new();
+    for at in scheme.split(":embed=\"").skip(1) {
+        let Some((id, _)) = at.split_once('"') else {
+            continue;
+        };
+        if !found.iter().any(|(known, _)| known == id)
+            && let Some(picture) = pictures(id)
+        {
+            found.push((id.to_owned(), picture));
+        }
+    }
+    ThemeEffects {
+        name: name_of(&scheme, "<a:fmtScheme ").unwrap_or_default(),
+        looks: package::shapes::effect_looks(&scheme).map(Arc::new),
+        pictures: found,
+        scheme: Some(scheme),
+    }
+}
+
+/// `xml`, an element of a part whose root is `root`, declaring for itself
+/// the namespaces it takes from there, but for DrawingML's own.
+fn with_namespaces(xml: &str, root: Option<&Tag>) -> String {
+    let mut out = xml.to_owned();
+    for (key, value) in root.into_iter().flat_map(|r| &r.attrs) {
+        let Some(prefix) = key.strip_prefix("xmlns:").filter(|p| *p != "a") else {
+            continue;
+        };
+        let used = xml.contains(&format!("<{prefix}:")) || xml.contains(&format!(" {prefix}:"));
+        if used && !xml.contains(&format!("{key}=\"")) {
+            let name = out.find([' ', '>', '/']).unwrap_or(out.len());
+            out.insert_str(name, &format!(" {key}=\"{value}\""));
+        }
+    }
+    out
+}
+
+/// Where what follows the schemes lies in a theme part.
+fn rest_span(xml: &str) -> Option<(usize, usize)> {
+    const SCHEMES: &str = "</a:themeElements>";
+    let from = xml.find(SCHEMES)? + SCHEMES.len();
+    let to = xml.rfind("</a:theme>").filter(|to| *to >= from)?;
+    Some((from, to))
+}
+
+/// The whole theme part of `theme`; what it does not say is as in the
+/// theme of a new book.
+pub(crate) fn part(theme: &Theme) -> String {
+    let mut theme = theme.clone();
+    if theme.rest.is_none() {
+        theme.rest = read(package::OFFICE_2013_THEME).rest;
+    }
+    rewritten(package::OFFICE_2013_THEME, &theme)
 }
 
 /// The theme part of a workbook that has no theme or only says it is the
@@ -67,24 +161,16 @@ pub(crate) fn office_2007() -> String {
     rewritten(package::OFFICE_2013_THEME, &theme)
 }
 
-/// `package` with its theme part saying `theme`, when it says another.
-pub(crate) fn with_theme(package: Vec<u8>, theme: &Theme) -> Result<Vec<u8>, Error> {
-    crate::patched(&package, |name, xml| {
-        if name != package::THEME || read(xml) == *theme {
-            return None;
-        }
-        Some(rewritten(xml, theme))
-    })
-}
-
-/// The theme part `xml` with the name, colours and fonts of `theme`.
-fn rewritten(xml: &str, theme: &Theme) -> String {
+/// The theme part `xml` saying `theme`: what `theme` does not know of
+/// itself stays as the part has it.
+pub(crate) fn rewritten(xml: &str, theme: &Theme) -> String {
     let was = read(xml);
     let mut xml = xml.to_owned();
     if was.name != theme.name {
         xml = with_name(&xml, "<a:theme ", &theme.name);
         // What says which theme of Office's this was.
-        if let Some((from, to)) = span(&xml, "<a:extLst>", "</a:extLst>")
+        if theme.rest.is_none()
+            && let Some((from, to)) = span(&xml, "<a:extLst>", "</a:extLst>")
             && xml[from..to].contains("themeFamily")
         {
             xml.replace_range(from..to, "<a:extLst/>");
@@ -95,31 +181,54 @@ fn rewritten(xml: &str, theme: &Theme) -> String {
     {
         xml.replace_range(from..to, &color_scheme(&theme.colors));
     }
-    if was.fonts != theme.fonts {
-        xml = with_name(&xml, "<a:fontScheme ", &theme.fonts.name);
-        for (of, typeface) in [
-            ("a:majorFont", &theme.fonts.major),
-            ("a:minorFont", &theme.fonts.minor),
-        ] {
-            let Some((from, _)) = span(&xml, &format!("<{of}>"), &format!("</{of}>")) else {
-                continue;
-            };
-            let Some(latin) = xml[from..].find("<a:latin ").map(|i| from + i) else {
-                continue;
-            };
-            let Some(end) = xml[latin..].find("/>").map(|i| latin + i + 2) else {
-                continue;
-            };
-            let font = format!(r#"<a:latin typeface="{}"/>"#, escape(typeface));
-            xml.replace_range(latin..end, &font);
+    if !was.fonts.is_same(&theme.fonts) {
+        match &theme.fonts.scheme {
+            Some(scheme) => {
+                if let Some((from, to)) = span(&xml, "<a:fontScheme ", "</a:fontScheme>") {
+                    xml.replace_range(from..to, scheme);
+                }
+            }
+            None => xml = with_font_names(&xml, &theme.fonts),
         }
+    }
+    if let Some(scheme) = &theme.effects.scheme
+        && was.effects.scheme.as_ref() != Some(scheme)
+        && let Some((from, to)) = span(&xml, "<a:fmtScheme ", "</a:fmtScheme>")
+    {
+        xml.replace_range(from..to, scheme);
+    }
+    if let Some(rest) = &theme.rest
+        && was.rest.as_ref() != Some(rest)
+        && let Some((from, to)) = rest_span(&xml)
+    {
+        xml.replace_range(from..to, rest);
+    }
+    xml
+}
+
+/// The theme part `xml` with the pair of fonts `fonts` by their names, the
+/// fonts for other scripts staying.
+fn with_font_names(xml: &str, fonts: &ThemeFonts) -> String {
+    let mut xml = with_name(xml, "<a:fontScheme ", &fonts.name);
+    for (of, typeface) in [("a:majorFont", &fonts.major), ("a:minorFont", &fonts.minor)] {
+        let Some((from, _)) = span(&xml, &format!("<{of}>"), &format!("</{of}>")) else {
+            continue;
+        };
+        let Some(latin) = xml[from..].find("<a:latin ").map(|i| from + i) else {
+            continue;
+        };
+        let Some(end) = xml[latin..].find("/>").map(|i| latin + i + 2) else {
+            continue;
+        };
+        let font = format!(r#"<a:latin typeface="{}"/>"#, escape(typeface));
+        xml.replace_range(latin..end, &font);
     }
     xml
 }
 
 /// A colour scheme as Excel writes it: the window's text and background
 /// colours by those names where they are black and white.
-fn color_scheme(colors: &ThemeColors) -> String {
+pub(crate) fn color_scheme(colors: &ThemeColors) -> String {
     const TAGS: [&str; 12] = [
         "lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5",
         "accent6", "hlink", "folHlink",
@@ -150,7 +259,7 @@ fn span(xml: &str, open: &str, close: &str) -> Option<(usize, usize)> {
 }
 
 /// The first `<name ...>...</name>` of `xml`.
-fn element<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn element<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     let open = xml
         .find(&format!("<{name} "))
         .or_else(|| xml.find(&format!("<{name}>")))?;
@@ -201,33 +310,38 @@ mod tests {
 
     use super::*;
 
+    fn place(labels: impl IntoIterator<Item = &'static str>, label: &str) -> usize {
+        labels.into_iter().position(|l| l == label).unwrap()
+    }
+
     #[test]
     fn a_new_books_theme_part_is_the_office_2013_theme() {
-        assert_eq!(read(package::OFFICE_2013_THEME), Theme::office_2013());
+        let read = read(package::OFFICE_2013_THEME);
+        assert!(read.is_same(&Theme::office_2013()));
+        // A book with that theme leaves the part as it is.
+        assert_eq!(
+            rewritten(package::OFFICE_2013_THEME, &Theme::office_2013()),
+            package::OFFICE_2013_THEME
+        );
     }
 
     #[test]
     fn a_theme_is_written_into_the_part_and_read_back() {
-        let facet: Theme = THEMES.iter().find(|t| t.label == "Facet").unwrap().into();
+        let facet = preset(place(THEMES.iter().map(|t| t.label), "Facet")).unwrap();
         let xml = rewritten(package::OFFICE_2013_THEME, &facet);
-        let read_back = read(&xml);
-        // The effects are the part's own still.
-        assert_eq!(read_back.effects, Theme::office_2013().effects);
-        assert_eq!(
-            read_back,
-            Theme {
-                effects: read_back.effects.clone(),
-                ..facet.clone()
-            }
-        );
+        assert_eq!(read(&xml), facet);
+        assert_eq!(facet.effects.name, "Facet");
         assert!(xml.contains(r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Facet">"#));
         assert!(xml.contains(
             r#"<a:clrScheme name="Facet"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="2C3C43"/></a:dk2><a:lt2><a:srgbClr val="EBEBEB"/></a:lt2><a:accent1><a:srgbClr val="90C226"/></a:accent1>"#
         ));
         assert!(xml.contains(
-            r#"<a:fontScheme name="Facet"><a:majorFont><a:latin typeface="Trebuchet MS"/>"#
+            r#"<a:fontScheme name="Facet"><a:majorFont><a:latin typeface="Trebuchet MS" panose="020B0603020202020204"/>"#
         ));
-        assert!(!xml.contains("themeFamily"));
+        assert!(xml.contains(r#"<a:fmtScheme name="Facet">"#));
+        // It says it is Facet, and not what the part was before.
+        assert!(xml.contains(r#"main" name="Facet" id="#));
+        assert_eq!(xml.matches("themeFamily").count(), 1);
 
         // Colours and fonts alone leave the theme its name.
         let mut parts = Theme::office_2013();
@@ -236,14 +350,44 @@ mod tests {
             .find(|s| s.label == "Blue")
             .unwrap()
             .into();
-        parts.fonts = FONT_SETS
-            .iter()
-            .find(|s| s.label == "Arial")
-            .unwrap()
-            .into();
+        parts.fonts = font_set(place(FONT_SETS.iter().map(|s| s.label), "Arial")).unwrap();
         let xml = rewritten(package::OFFICE_2013_THEME, &parts);
-        assert_eq!(read(&xml), parts);
-        assert!(xml.contains("themeFamily"));
-        assert!(xml.contains(r#"<a:minorFont><a:latin typeface="Arial"/>"#));
+        assert!(read(&xml).is_same(&parts));
+        assert!(xml.contains(r#"name="Office 2013 - 2022 Theme" id="#));
+        assert!(xml.contains(r#"<a:minorFont><a:latin typeface="Arial" panose="#));
+        // Fonts known by their names only go where the others were.
+        parts.fonts.scheme = None;
+        let xml = rewritten(package::OFFICE_2013_THEME, &parts);
+        assert!(read(&xml).is_same(&parts));
+        assert!(xml.contains(r#"<a:minorFont><a:latin typeface="Arial"/><a:ea typeface=""/>"#));
+    }
+
+    #[test]
+    fn effects_alone_change_the_format_scheme_and_nothing_else() {
+        let glossy = effect_sets().iter().find(|e| e.name == "Glossy").unwrap();
+        let mut theme = Theme::office_2013();
+        theme.effects = glossy.clone();
+        let xml = rewritten(package::OFFICE_2013_THEME, &theme);
+        let (from, to) = span(&xml, "<a:fmtScheme ", "</a:fmtScheme>").unwrap();
+        assert_eq!(&xml[from..to], &**glossy.scheme.as_ref().unwrap());
+        let old = package::OFFICE_2013_THEME;
+        let (was, until) = span(old, "<a:fmtScheme ", "</a:fmtScheme>").unwrap();
+        assert_eq!((&xml[..from], &xml[to..]), (&old[..was], &old[until..]));
+    }
+
+    #[test]
+    fn an_element_taken_out_of_a_part_declares_what_it_names() {
+        let xml = r#"<a:theme xmlns:a="A" xmlns:r="R" xmlns:q="Q" name="T"><a:themeElements><a:fmtScheme name="F"><a:blip r:embed="rId7"/></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extLst><a:ext><q:x/></a:ext></a:extLst></a:theme>"#;
+        let picture = Arc::new(Picture::from_bytes(b"\x89PNG\r\n\x1a\n".to_vec(), None).unwrap());
+        let theme = read_with(xml, &mut |id| (id == "rId7").then(|| picture.clone()));
+        assert_eq!(
+            theme.effects.scheme.as_deref(),
+            Some(r#"<a:fmtScheme xmlns:r="R" name="F"><a:blip r:embed="rId7"/></a:fmtScheme>"#)
+        );
+        assert_eq!(theme.effects.pictures, [("rId7".to_owned(), picture)]);
+        assert_eq!(
+            theme.rest.as_deref(),
+            Some(r#"<a:objectDefaults/><a:extLst xmlns:q="Q"><a:ext><q:x/></a:ext></a:extLst>"#)
+        );
     }
 }

@@ -110,6 +110,7 @@ impl Key {
             CellValue::Text(t) => Self::Text(t.to_lowercase()),
             CellValue::Bool(b) => Self::Bool(*b),
             CellValue::Error(e) => Self::Error(*e),
+            CellValue::Picture(p) => Self::Text(p.label().to_lowercase()),
         }
     }
 }

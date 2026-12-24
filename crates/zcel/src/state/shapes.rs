@@ -72,7 +72,7 @@ impl GridState {
 
     /// Makes a change to drawings one undoable step. Says whether it
     /// changed any.
-    fn drawing_step(&mut self, change: impl FnOnce(&mut Self)) -> bool {
+    pub(super) fn drawing_step(&mut self, change: impl FnOnce(&mut Self)) -> bool {
         if self.on_chart_sheet() || !self.may_drag_drawing() {
             return false;
         }
@@ -183,7 +183,9 @@ impl GridState {
 
     fn is_sideways(&self, id: DrawingId) -> bool {
         let drawing = self.book.drawing(self.sheet, id);
-        matches!(drawing.map(|d| &d.kind), Some(DrawingKind::Shape(o)) if o.place.is_sideways())
+        drawing
+            .and_then(|d| d.kind.object())
+            .is_some_and(|o| o.place.is_sideways())
     }
 
     /// A rectangle on the sheet in EMU.
@@ -246,7 +248,7 @@ impl GridState {
             .filter_map(|d| {
                 let was = self.is_sideways(d.id);
                 let new = shapes::edited(d, &edits(d))?;
-                let now = matches!(&new.kind, DrawingKind::Shape(o) if o.place.is_sideways());
+                let now = new.kind.object().is_some_and(|o| o.place.is_sideways());
                 Some((new, was != now))
             })
             .collect();
@@ -271,8 +273,8 @@ impl GridState {
     /// Turns the selected shapes by `degrees`, clockwise.
     pub fn turn_shapes(&mut self, degrees: f64) -> bool {
         let ids = self.selected_drawings();
-        self.edit_each(&ids, &|d| match &d.kind {
-            DrawingKind::Shape(o) => vec![ShapeEdit::Turn(o.place.turn + degrees)],
+        self.edit_each(&ids, &|d| match d.kind.object() {
+            Some(o) => vec![ShapeEdit::Turn(o.place.turn + degrees)],
             _ => Vec::new(),
         })
     }
@@ -281,9 +283,9 @@ impl GridState {
     /// top to bottom.
     pub fn flip_shapes(&mut self, down: bool) -> bool {
         let ids = self.selected_drawings();
-        self.edit_each(&ids, &|d| match &d.kind {
+        self.edit_each(&ids, &|d| match d.kind.object() {
             // Mirrored, a turned shape leans the other way.
-            DrawingKind::Shape(o) => vec![
+            Some(o) => vec![
                 ShapeEdit::Turn(-o.place.turn),
                 match down {
                     true => ShapeEdit::FlipDown,

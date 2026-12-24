@@ -463,6 +463,10 @@ pub(crate) fn write_value(
         Some(CellValue::Error(e)) => {
             worksheet.write_string_with_format(row, col, e.to_string(), format)?;
         }
+        // A cell for `package::cell_pictures` to put the picture in.
+        Some(CellValue::Picture(_)) => {
+            worksheet.write_boolean_with_format(row, col, false, format)?;
+        }
         None => {}
     }
     Ok(())

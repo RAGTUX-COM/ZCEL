@@ -72,7 +72,7 @@ enum Stats {
     /// The bound an average rule compares with.
     Average(Option<f64>),
     /// How often each value occurs.
-    Counts(EqualCounts),
+    Counts(Box<EqualCounts>),
     /// Resolved thresholds of a scale, bar or icon set, lowest first.
     Points(Option<Vec<f64>>),
     /// Today's serial, for time periods.
@@ -86,7 +86,7 @@ fn truthy(value: &CellValue) -> bool {
         CellValue::Number(n) => *n != 0.,
         CellValue::Bool(b) => *b,
         CellValue::Text(t) => t.eq_ignore_ascii_case("true"),
-        CellValue::Error(_) => false,
+        CellValue::Error(_) | CellValue::Picture(_) => false,
     }
 }
 
@@ -96,6 +96,8 @@ fn literal(value: CellValue) -> Expr {
         CellValue::Text(t) => Expr::Text(t),
         CellValue::Bool(b) => Expr::Bool(b),
         CellValue::Error(e) => Expr::Error(e),
+        // No formula can write one.
+        CellValue::Picture(_) => Expr::Error(crate::CellError::Value),
     }
 }
 
@@ -482,7 +484,7 @@ impl Book {
                     });
                 }
                 counts.finish(cells.saturating_sub(filled).try_into().unwrap_or(u32::MAX));
-                Stats::Counts(counts)
+                Stats::Counts(Box::new(counts))
             }
             Rule::TimePeriod(_) => {
                 let today = Expr::Call("TODAY".into(), Box::default());

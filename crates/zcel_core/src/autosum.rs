@@ -177,7 +177,7 @@ impl Reader<'_> {
                     Kind::Number
                 }
             }
-            Some(CellValue::Bool(_) | CellValue::Error(_)) => Kind::Other,
+            Some(CellValue::Bool(_) | CellValue::Error(_) | CellValue::Picture(_)) => Kind::Other,
         }
     }
 

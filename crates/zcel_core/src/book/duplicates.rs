@@ -198,6 +198,7 @@ impl Book {
             }
             Some(CellValue::Text(text)) => Key::Text(fold(text)),
             Some(CellValue::Bool(b)) => Key::Text(b.to_string()),
+            Some(CellValue::Picture(p)) => Key::Text(fold(p.label())),
             Some(error @ CellValue::Error(_)) => Key::Error(error.to_string()),
         }
     }

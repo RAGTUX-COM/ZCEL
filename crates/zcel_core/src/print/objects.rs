@@ -355,11 +355,7 @@ pub(super) fn objects(
             };
             // A line across or down has a box with no height or width, and
             // a turned shape reaches out of its box.
-            if matches!(
-                drawing.kind,
-                DrawingKind::Shape(_) | DrawingKind::Control(_)
-            ) || drawing.kind.drawn_picture().is_some()
-            {
+            if drawing.kind.has_marks() {
                 let clip = Rect {
                     w: (room.0 - region.clip.x).max(region.clip.w),
                     h: (room.1 - region.clip.y).max(region.clip.h),
@@ -396,11 +392,13 @@ pub(super) fn objects(
                 continue;
             }
             match &drawing.kind {
-                DrawingKind::Picture(picture) => items.push(Item::Image {
-                    rect,
-                    picture: Arc::clone(picture),
-                    clip: region.clip,
-                }),
+                DrawingKind::Picture(object) => {
+                    items.extend(object.plain_picture().map(|picture| Item::Image {
+                        rect,
+                        picture: Arc::clone(picture),
+                        clip: region.clip,
+                    }));
+                }
                 DrawingKind::Chart(c) => {
                     chart_items(book, sheet, c, rect, k, region.clip, measure, items);
                 }
@@ -419,6 +417,18 @@ pub(super) fn objects(
                     let size = (rect.w / k, rect.h / k);
                     let marks = crate::slicer_marks(slicer, &shown, &look, size, &text);
                     marks_to_items(&marks, (rect.x, rect.y), k, region.clip, measure, items);
+                }
+                // A linked picture whose file is not there prints as the
+                // box Excel shows for it.
+                DrawingKind::Other(kind) if &**kind == "pic" => {
+                    let (r, b) = (rect.x + rect.w, rect.y + rect.h);
+                    items.push(Item::Shape {
+                        points: vec![(rect.x, rect.y), (r, rect.y), (r, b), (rect.x, b)],
+                        closed: true,
+                        fill: Some(0x00FF_FFFF),
+                        stroke: Some((0x0080_8080, k)),
+                        clip: region.clip,
+                    });
                 }
                 DrawingKind::Timeline(timeline) => {
                     let Some(shown) = book.timeline_shown(&timeline.cache) else {
@@ -445,6 +455,7 @@ pub(super) fn objects(
                     marks_to_items(&marks, (rect.x, rect.y), k, clip, measure, items);
                 }
                 DrawingKind::Shape(_)
+                | DrawingKind::Diagram(_)
                 | DrawingKind::Control(_)
                 | DrawingKind::Embedded(_)
                 | DrawingKind::Other(_) => {}
@@ -505,7 +516,7 @@ mod tests {
                 from: Marker::new(2, 0, 2, 0),
                 size: (96 * EMU_PER_PIXEL, 48 * EMU_PER_PIXEL),
             },
-            DrawingKind::Picture(picture()),
+            DrawingKind::picture(picture()),
             None,
         );
         let pages = pages(&book);
@@ -543,7 +554,7 @@ mod tests {
                 follows: Follows::MoveAndSize,
                 size: None,
             },
-            DrawingKind::Picture(picture()),
+            DrawingKind::picture(picture()),
             None,
         );
         let pages = pages(&book);

@@ -915,6 +915,24 @@ impl Painter<'_> {
             self.checkbox(region, cell, &style, ticked, items);
             return;
         }
+        if let CellValue::Picture(picture) = &value {
+            let Some((w, h)) = picture.image.pixel_size() else {
+                return;
+            };
+            let size = (w as f32, h as f32);
+            let [x, y, w, h] = crate::picture_place(size, (cell.w, cell.h), &style);
+            items.push(Item::Image {
+                rect: Rect {
+                    x: cell.x + x,
+                    y: cell.y + y,
+                    w,
+                    h,
+                },
+                picture: std::sync::Arc::clone(&picture.image),
+                clip: cell.intersect(&region.clip),
+            });
+            return;
+        }
         let pad = CELL_PAD * self.scale;
         let indent = f32::from(style.indent) * INDENT_STEP * self.scale;
         let room = (cell.w - 2. * pad - indent).max(0.);

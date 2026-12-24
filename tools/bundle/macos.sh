@@ -87,6 +87,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/zcel"
 cp "$root/assets/dictionaries/en_US/LICENSE" "$app/Contents/Resources/LICENSE-DICTIONARY"
+cp "$root/assets/unicode/LICENSE" "$app/Contents/Resources/LICENSE-UNICODE"
 
 # The icon: every size iconutil wants, scaled from the 1024px source.
 iconset="$out/zcel.iconset"

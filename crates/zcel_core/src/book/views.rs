@@ -270,6 +270,23 @@ impl Book {
         }
     }
 
+    /// The picture repeated behind the sheet's cells, if it has one. It is
+    /// for the screen: it is not printed.
+    pub fn background(&self, sheet: SheetId) -> Option<&std::sync::Arc<crate::Picture>> {
+        self.data(sheet)?.background.as_ref()
+    }
+
+    /// Puts a picture behind the sheet's cells, or takes it away, and gives
+    /// the one there was.
+    pub fn set_background(
+        &mut self,
+        sheet: SheetId,
+        picture: Option<std::sync::Arc<crate::Picture>>,
+    ) -> Option<std::sync::Arc<crate::Picture>> {
+        let data = self.sheets.iter_mut().find(|s| s.id == sheet)?;
+        std::mem::replace(&mut data.background, picture)
+    }
+
     /// Where the sheet was left, if known.
     pub fn sheet_view(&self, sheet: SheetId) -> Option<SheetView> {
         self.data(sheet).and_then(|s| s.view)

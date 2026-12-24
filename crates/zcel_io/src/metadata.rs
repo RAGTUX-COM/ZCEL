@@ -2,14 +2,17 @@
 //! `#SPILL!`, `#CALC!` and the other errors older versions do not know as
 //! `<v>#VALUE!</v>` with a `vm` attribute pointing, through
 //! `xl/metadata.xml`, at a rich value in `xl/richData/rdrichvalue.xml`
-//! whose `errorType` field says which error it really is.
+//! whose `errorType` field says which error it really is. A picture in a
+//! cell is saved so too: its value names an image by its place among the
+//! relationships of `xl/richData/richValueRel.xml`.
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use zcel_core::{CellError, CellRef};
+use zcel_core::{CellError, CellPicture, CellRef, Picture};
 
 use crate::archive::Archive;
 use crate::layout::attributes;
@@ -24,6 +27,88 @@ pub(crate) fn errors_by_vm(archive: &Archive) -> HashMap<u32, CellError> {
         Some(error_by_vm(&metadata, &structures, &values))
     };
     read().unwrap_or_default()
+}
+
+/// The picture behind each `vm` index the package's cells use; empty when
+/// none has one.
+pub(crate) fn pictures_by_vm(archive: &Archive) -> HashMap<u32, Arc<CellPicture>> {
+    let read = || {
+        let images = images(archive)?;
+        let metadata = Metadata::parse(&archive.read_entry("xl/metadata.xml")?);
+        let keys = structure_keys(&archive.read_entry("xl/richData/rdrichvaluestructure.xml")?);
+        let values: Vec<_> = rich_values(&archive.read_entry("xl/richData/rdrichvalue.xml")?)
+            .into_iter()
+            .map(|(structure, fields)| {
+                let keys = keys.get(structure)?;
+                let field = |name: &str| fields.get(keys.iter().position(|k| k == name)?);
+                let image: usize = field(LOCAL_IMAGE)?.parse().ok()?;
+                Some(Arc::new(CellPicture {
+                    image: images.get(image)?.clone()?,
+                    alt: field("Text").cloned().unwrap_or_default(),
+                }))
+            })
+            .collect();
+        let by_vm = metadata.rich_by_vm();
+        let shown = by_vm.into_iter().filter_map(|(vm, i)| {
+            let picture = values.get(i)?.clone()?;
+            Some((vm, picture))
+        });
+        Some(shown.collect())
+    };
+    read().unwrap_or_default()
+}
+
+/// The key of a rich value whose image the workbook holds.
+const LOCAL_IMAGE: &str = "_rvRel:LocalImageIdentifier";
+
+/// The images of `richValueRel.xml`, in order.
+fn images(archive: &Archive) -> Option<Vec<Option<Arc<Picture>>>> {
+    let list = archive.read_entry("xl/richData/richValueRel.xml")?;
+    let rels = archive.read_entry("xl/richData/_rels/richValueRel.xml.rels")?;
+    let elements = |xml: &str, name: &str| {
+        let mut reader = Reader::from_str(xml);
+        let mut out = Vec::new();
+        loop {
+            match reader.read_event() {
+                Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == name => {
+                    out.push(attributes(&e));
+                }
+                Ok(Event::Eof) | Err(_) => return out,
+                _ => {}
+            }
+        }
+    };
+    let targets: HashMap<String, String> = elements(&rels, "Relationship")
+        .into_iter()
+        .filter(|a| a.get("TargetMode").is_none_or(|m| m != "External"))
+        .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
+        .collect();
+    let mut read: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
+    let images = elements(&list, "rel").into_iter().map(|a| {
+        let id = a
+            .iter()
+            .find(|(k, _)| k.rsplit(':').next() == Some("id"))?
+            .1;
+        let target = targets.get(id)?;
+        let part = match target.strip_prefix('/') {
+            Some(whole) => whole.to_owned(),
+            None => match target.strip_prefix("../") {
+                Some(rest) => format!("xl/{rest}"),
+                None => format!("xl/richData/{target}"),
+            },
+        };
+        let picture = read.entry(part).or_insert_with_key(|part| {
+            let bytes = archive.stream(part, |r| {
+                let mut bytes = Vec::new();
+                r.read_to_end(&mut bytes).ok()?;
+                Some(bytes)
+            })??;
+            let extension = part.rsplit_once('.').map(|(_, e)| e);
+            Picture::from_bytes(bytes, extension).map(Arc::new)
+        });
+        picture.clone()
+    });
+    Some(images.collect())
 }
 
 /// The error each `vm`-tagged error cell of the package at `path` really
@@ -70,24 +155,10 @@ fn error_by_vm(metadata: &str, structures: &str, values: &str) -> HashMap<u32, C
         error_code(code)
     };
     let meta = Metadata::parse(metadata);
-    let rich_type = meta
-        .types
-        .iter()
-        .position(|t| t == "XLRICHVALUE")
-        .map(|i| i as u32 + 1);
-    let mut out = HashMap::new();
-    for (i, (t, v)) in meta.values.iter().enumerate() {
-        if Some(*t) != rich_type {
-            continue;
-        }
-        let Some(rich_index) = meta.rich_blocks.get(*v as usize) else {
-            continue;
-        };
-        if let Some(error) = error_of_rich(*rich_index as usize) {
-            out.insert(i as u32 + 1, error);
-        }
-    }
-    out
+    meta.rich_by_vm()
+        .into_iter()
+        .filter_map(|(vm, i)| Some((vm, error_of_rich(i)?)))
+        .collect()
 }
 
 /// The error for a rich value's `errorType`, which counts from 0 in the
@@ -123,6 +194,24 @@ struct Metadata {
 }
 
 impl Metadata {
+    /// The rich value each `vm` index (1-based) stands for, of those that
+    /// stand for one.
+    fn rich_by_vm(&self) -> Vec<(u32, usize)> {
+        let rich_type = self
+            .types
+            .iter()
+            .position(|t| t == "XLRICHVALUE")
+            .map(|i| i as u32 + 1);
+        self.values
+            .iter()
+            .enumerate()
+            .filter(|(_, (t, _))| Some(*t) == rich_type)
+            .filter_map(|(i, (_, v))| {
+                Some((i as u32 + 1, *self.rich_blocks.get(*v as usize)? as usize))
+            })
+            .collect()
+    }
+
     fn parse(xml: &str) -> Self {
         let mut reader = Reader::from_str(xml);
         let mut out = Self::default();
@@ -212,6 +301,11 @@ fn rich_values(xml: &str) -> Vec<(usize, Vec<String>)> {
             Ok(Event::Text(t)) if in_value => {
                 if let Some(v) = out.last_mut().and_then(|(_, v)| v.last_mut()) {
                     v.push_str(&t.xml10_content());
+                }
+            }
+            Ok(Event::GeneralRef(r)) if in_value => {
+                if let Some(v) = out.last_mut().and_then(|(_, v)| v.last_mut()) {
+                    crate::cells::push_reference(v, &r);
                 }
             }
             Ok(Event::End(e)) if e.local_name().as_ref() == "v" => in_value = false,

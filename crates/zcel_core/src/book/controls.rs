@@ -9,10 +9,10 @@ use super::{Addr, Book, Cell, CellInput, Content, DrawingSnapshot};
 use crate::control::{Checked, Control, ControlKind, Picks};
 use crate::formula::{self, Expr};
 use crate::print::Measure;
-use crate::shape::mark::{Affine, Mark, Paint, Segment};
+use crate::shape::mark::Mark;
+use crate::shape::{Object, Scene};
 use crate::{
-    Anchor, CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, Picture,
-    SheetId,
+    Anchor, CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, SheetId,
 };
 
 /// The most items a list offers.
@@ -104,7 +104,7 @@ impl Book {
     fn linked_number(&self, sheet: SheetId, link: &str) -> Option<f64> {
         let (s, range) = self.control_target(sheet, link)?;
         match self.get(s, range.start) {
-            None | Some(CellValue::Error(_)) => Some(0.),
+            None | Some(CellValue::Error(_) | CellValue::Picture(_)) => Some(0.),
             Some(CellValue::Number(n)) => Some(n.trunc()),
             Some(CellValue::Bool(b)) => Some(f64::from(u8::from(*b))),
             Some(CellValue::Text(text)) => match CellValue::parse_input(text) {
@@ -387,37 +387,25 @@ impl Book {
         measure: &dyn Measure,
     ) -> Option<Vec<Mark>> {
         match &drawing.kind {
-            DrawingKind::Shape(object) => Some(self.shape_marks(sheet, object, size, measure)),
+            DrawingKind::Shape(object) | DrawingKind::Picture(object) => {
+                Some(self.shape_marks(sheet, object, size, measure))
+            }
+            DrawingKind::Diagram(object) => {
+                let draw = |scene: &Scene<'_>| object.in_box(size, scene).draw(size, scene);
+                Some(self.with_scene(sheet, measure, draw))
+            }
             DrawingKind::Control(control) => {
                 let now = self.control(sheet, drawing.id);
                 let control = now.as_ref().unwrap_or(control);
                 let items = self.control_items(sheet, control);
                 Some(self.with_scene(sheet, measure, |scene| control.draw(size, &items, scene)))
             }
-            kind => kind
-                .drawn_picture()
-                .map(|picture| vec![picture_mark(picture, size)]),
+            DrawingKind::Embedded(picture) => {
+                let object = Object::of_picture(picture.clone());
+                Some(self.shape_marks(sheet, &object, size, measure))
+            }
+            _ => None,
         }
-    }
-}
-
-/// A picture over all of a box.
-fn picture_mark(picture: &Arc<Picture>, (w, h): (f64, f64)) -> Mark {
-    let (w, h) = (w.max(0.1), h.max(0.1));
-    Mark::Fill {
-        path: vec![
-            Segment::Move((0., 0.)),
-            Segment::Line((w, 0.)),
-            Segment::Line((w, h)),
-            Segment::Line((0., h)),
-            Segment::Close,
-        ],
-        paint: Paint::Picture {
-            picture: Arc::clone(picture),
-            to_image: Affine::scale(1. / w, 1. / h),
-            tiled: false,
-            alpha: 1.,
-        },
     }
 }
 
