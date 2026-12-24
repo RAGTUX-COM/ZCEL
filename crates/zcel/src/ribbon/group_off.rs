@@ -84,6 +84,9 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "review.protect.allow_edit_ranges",           // read off the ribbon
     "review.protect.protect_sheet",               // SheetProtect
     "view.workbook_views.custom_views",           // ViewCustomViews
+    // The commands of Insert, on Shape Format again.
+    "shape_format.insert_shapes.shapes",   // ShapesInsertGallery
+    "shape_format.insert_shapes.text_box", // TextBoxInsertExcel
     // Excel takes the PivotTable tabs away in a group, and what is on
     // them reads off.
     "pivot_analyze.pivottable.pivottable_name", // PivotTableName
@@ -253,6 +256,13 @@ mod tests {
             "zcel::InsertTable",
             "zcel::GoalSeek",
             "zcel::FlashFill",
+            // On two tabs, off on both.
+            "zcel::DrawTextBox",
+            "zcel::ShapesGallery",
+            "zcel::ProtectSheet",
+            // Only Table Design runs these, which Excel greys whole.
+            "zcel::InsertPivotTable",
+            "zcel::ToggleTotalRow",
             "zcel::ConvertToRange",
         ] {
             assert!(names.contains(&name), "{name} is not among {names:?}");

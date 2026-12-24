@@ -123,10 +123,17 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Whether the sheet is protected, which is said.
+    pub(super) fn naming_refused(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut refused = false;
+        self.apply(cx, |s| refused = s.refuse_naming());
+        refused
+    }
+
     /// Define Name: New Name by itself, for the selection, with the
     /// label beside the active cell proposed as the name.
     pub(super) fn open_define_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() {
+        if self.is_modal() || self.naming_refused(cx) {
             return;
         }
         self.open_name_manager(window, cx);

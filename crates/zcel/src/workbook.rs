@@ -5104,6 +5104,9 @@ mod scroll_drag_tests {
 mod areas_tests;
 
 #[cfg(test)]
+mod integration_tests;
+
+#[cfg(test)]
 mod header_edge_tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext, point};

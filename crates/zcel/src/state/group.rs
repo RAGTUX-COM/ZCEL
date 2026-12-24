@@ -281,7 +281,7 @@ impl GridState {
         let home = self.sheet;
         let was = (self.anchor, self.extent, self.active, self.origin);
         let held = self.held_areas();
-        let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
+        let (view, undo_len, refusals) = (self.view(), self.undo.len(), self.refusal_count());
         self.error = None;
         self.group.spreading = true;
         let mut done = true;
@@ -301,8 +301,7 @@ impl GridState {
             self.keep_areas(held);
         }
         // The steps taken become one, each still done on its own sheet.
-        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
-        let steps = steps.min(self.undo.len());
+        let steps = self.undo.len().saturating_sub(undo_len);
         if steps > 0 {
             let mut parts: Vec<Change> = (0..steps).filter_map(|_| self.undo.pop()).collect();
             parts.reverse();
@@ -336,7 +335,7 @@ impl GridState {
             return Some(Err(SheetError::LastSheet));
         }
         let home = self.sheet;
-        let (view, pushed) = (self.view(), self.pushed);
+        let (view, undo_len) = (self.view(), self.undo.len());
         self.ungroup_sheets();
         let mut result = Ok(());
         let others = group.iter().filter(|s| **s != home);
@@ -347,8 +346,7 @@ impl GridState {
                 break;
             }
         }
-        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
-        let steps = steps.min(self.undo.len());
+        let steps = self.undo.len().saturating_sub(undo_len);
         if steps > 0 {
             let mut parts: Vec<Change> = (0..steps).filter_map(|_| self.undo.pop()).collect();
             parts.reverse();
@@ -783,6 +781,43 @@ mod tests {
         assert!(s.is_grouped());
     }
 
+    /// A command that is several steps folded into one on each sheet
+    /// leaves the steps made before it alone.
+    #[test]
+    fn undoing_a_grouped_command_takes_back_that_command_only() {
+        type Command = fn(&mut GridState);
+        let commands: [(&str, Command); 5] = [
+            ("delete cells", |s| {
+                s.shift_cells(false, Axis::Cols).unwrap()
+            }),
+            ("insert cells", |s| s.shift_cells(true, Axis::Rows).unwrap()),
+            ("insert rows", |s| s.insert_lines(Axis::Rows).unwrap()),
+            ("clear", |s| s.delete()),
+            ("cut and paste", |s| {
+                s.copy(true);
+                s.select(at("D4"), false);
+                s.paste(None);
+            }),
+        ];
+        for (name, command) in commands {
+            let (mut s, ids) = four();
+            for (cell, text) in [("A1", "1"), ("B1", "2"), ("A2", "3"), ("B2", "4")] {
+                typed(&mut s, cell, text);
+            }
+            s.ctrl_click_sheet(ids[1]);
+            typed(&mut s, "C1", "5");
+            s.select(at("A1"), false);
+            let steps = s.undo_len();
+            command(&mut s);
+            assert_eq!(s.undo_len(), steps + 1, "{name}");
+            s.undo();
+            assert_eq!(s.undo_len(), steps, "{name}");
+            let cells = ["A1", "B1", "A2", "B2", "C1"].map(|c| input(&s, ids[0], c));
+            assert_eq!(cells, ["1", "2", "3", "4", "5"], "{name}");
+            assert_eq!(input(&s, ids[1], "C1"), "5", "{name}");
+        }
+    }
+
     /// Read from Excel 365 (`Sheets.FillAcrossSheets` of A1:A2, with 5
     /// formatted 0.00 on red and a bold `=A1*2`, onto a sheet holding
     /// italic text): All and Contents bring the number and the formula
@@ -863,7 +898,7 @@ mod tests {
             assert_eq!(s.book.show_formulas(ids[i]), !on);
         }
 
-        // What each sheet has of its own stays.
+        // The breaks each sheet has of its own stay.
         let mut own = s.book.page_setup(ids[1]).clone();
         own.scale = 70;
         own.row_breaks.insert(9);
@@ -874,7 +909,7 @@ mod tests {
         setup.paper = 9;
         s.set_page_setup(setup);
         let other = s.book.page_setup(ids[1]);
-        assert_eq!((other.scale, other.paper), (70, 9));
+        assert_eq!((other.scale, other.paper), (100, 9), "copied whole");
         assert_eq!(other.row_breaks, [3, 9].into());
         assert!(s.book.page_setup(ids[2]).is_default());
     }

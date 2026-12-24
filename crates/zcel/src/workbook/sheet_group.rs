@@ -45,7 +45,11 @@ thread_local! {
     /// One action of each kind refused in a group
     /// (`ribbon::group_off`), worked out once.
     static REFUSED: Vec<Box<dyn gpui::Action>> = crate::ribbon::group_off::refused_in_group(
-        vec![Box::new(super::ribbon_actions::FillJustify)],
+        vec![
+            Box::new(super::ribbon_actions::FillJustify),
+            // What Protect Sheet is on a protected sheet.
+            Box::new(super::ribbon_actions::UnprotectSheet),
+        ],
     );
 }
 

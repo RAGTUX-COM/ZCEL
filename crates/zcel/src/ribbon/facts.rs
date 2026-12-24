@@ -707,7 +707,15 @@ pub fn calculates(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && !f.is_final)
 }
 
-/// A data tool over any cells, which Excel greys on a protected sheet.
+/// What the file keeps of how a sheet is shown, which Excel greys in a
+/// workbook marked as final (Normal, the panes and the zoom stay).
+pub fn look(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.is_final)
+}
+
+/// A data tool over any cells, which Excel greys on a protected sheet,
+/// as it does the themes, Define Name, Create from Selection and
+/// PivotTable.
 pub fn data_tool(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && !f.sheet_protected)
 }
@@ -785,7 +793,7 @@ pub fn number_format(f: &Facts) -> ControlState {
 }
 
 pub fn gridlines(f: &Facts) -> ControlState {
-    idle(f).toggled(f.gridlines)
+    look(f).toggled(f.gridlines)
 }
 
 /// Whether the gridlines print, and the headings.
@@ -824,7 +832,7 @@ pub fn normal_view(f: &Facts) -> ControlState {
 
 /// Page Break Preview, which a chart sheet has not.
 pub fn break_preview(f: &Facts) -> ControlState {
-    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+    ControlState::enabled(look(f).enabled && !f.on_chart_sheet)
         .toggled(f.view_mode == zcel_core::SheetViewMode::PageBreakPreview)
 }
 
@@ -883,7 +891,7 @@ pub fn cells_sheet(f: &Facts) -> ControlState {
 
 /// Page Layout, which a chart sheet has not.
 pub fn page_layout_view(f: &Facts) -> ControlState {
-    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+    ControlState::enabled(look(f).enabled && !f.on_chart_sheet)
         .toggled(f.view_mode == zcel_core::SheetViewMode::PageLayout)
 }
 
@@ -898,12 +906,12 @@ pub fn custom_views(f: &Facts) -> ControlState {
 }
 
 pub fn headings(f: &Facts) -> ControlState {
-    idle(f).toggled(f.headings)
+    look(f).toggled(f.headings)
 }
 
 /// Whether the sheet runs from right to left.
 pub fn right_to_left(f: &Facts) -> ControlState {
-    idle(f).toggled(f.right_to_left)
+    look(f).toggled(f.right_to_left)
 }
 
 pub fn formula_bar(f: &Facts) -> ControlState {
@@ -922,7 +930,7 @@ pub fn ruler(f: &Facts) -> ControlState {
 }
 
 pub fn formulas(f: &Facts) -> ControlState {
-    idle(f).toggled(f.formulas)
+    look(f).toggled(f.formulas)
 }
 
 pub fn clear_filter(f: &Facts) -> ControlState {
@@ -1481,6 +1489,52 @@ mod tests {
             shown("review.protect.protect_sheet", &facts).label,
             Some("Unprotect Sheet")
         );
+    }
+
+    /// Read from Excel 365's ribbon over UI Automation, on a workbook
+    /// marked as final and on a sheet protected as its dialog proposes.
+    #[test]
+    fn a_final_workbook_and_a_protected_sheet_grey_what_excel_does() {
+        let ids = [
+            "view.workbook_views.page_break_preview",
+            "view.workbook_views.page_layout",
+            "view.show.gridlines",
+            "view.show.headings",
+            "page_layout.sheet_options.gridlines_view",
+            "page_layout.sheet_options.headings_view",
+            "formulas.formula_auditing.show_formulas",
+        ];
+        let on_both = [
+            "view.workbook_views.normal",
+            "view.window.freeze_panes",
+            "view.zoom.zoom",
+            "view.show.formula_bar",
+        ];
+        let mut state = state();
+        state.set_final(true);
+        let is_final = Facts::read(&state);
+        state.set_final(false);
+        state.protect_sheet(SheetProtection::default(), "");
+        let protected = Facts::read(&state);
+        for id in ids {
+            assert!(!shown(id, &is_final).enabled, "{id}");
+            assert!(shown(id, &protected).enabled, "{id}");
+        }
+        for id in on_both {
+            assert!(shown(id, &is_final).enabled, "{id}");
+            assert!(shown(id, &protected).enabled, "{id}");
+        }
+        for id in [
+            "page_layout.themes.themes",
+            "page_layout.themes.colors",
+            "page_layout.themes.fonts",
+            "formulas.defined_names.define_name",
+            "formulas.defined_names.create_from_selection",
+            "insert.tables.pivottable",
+        ] {
+            assert!(!shown(id, &protected).enabled, "{id}");
+        }
+        assert!(shown("formulas.defined_names.name_manager", &protected).enabled);
     }
 
     #[test]

@@ -655,6 +655,22 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Insert Chart, Text Box, Shapes and Protect Sheet are refused while
+  sheets are grouped from wherever they are given; from a shortcut or a
+  second place in the ribbon they ran on the sheet shown.
+- With calculation set to Manual, formulas entered together (a paste, or
+  an undo of deleted cells) are each computed after those of them they
+  read; some showed 0.
+- Deleting or inserting cells in a workbook marked as final, and showing
+  a table's total row there or on a protected sheet, change nothing: the
+  command was refused, but the table, the conditional formats under it
+  and what charts read had changed already.
+- Undoing a command given to grouped sheets (deleting cells, cutting and
+  pasting) takes back that command only, not steps made before it.
+- With calculation set to Manual, undoing deleted rows or columns brings
+  every formula back with the value it showed; some came back as 0.
+- On a protected sheet the theme, Define Name, Create from Selection and
+  PivotTable are disabled, as in Excel.
 - Removing document properties and personal information (Inspect
   Document) takes names out of the whole file, now and at every later
   save: the people of threaded comments and those they mention, who made
@@ -693,13 +709,13 @@ ordinary code changes meet the optimised build before a tag.
 - While sheets are grouped, merging cells, showing gridlines, headings,
   zeros and formulas, page breaks, the page setup, the fill handle, the
   Format Painter, the default column width and Replace All go to every
-  sheet of the group; they went to the one shown. The commands Excel
+  sheet of the group; they went to the one shown. The page setup goes
+  whole, but for each sheet's print area, titles and breaks. The commands Excel
   greys then and zcel did not (the Table Design and Sparkline tabs,
   Checkbox, Show Comments, Allow Edit Ranges, the outline's details,
   filter menus) are off, and no chart, picture or slicer can be selected, moved or deleted.
 - A workbook marked as final keeps its gridlines, headings, zeros,
-  outline symbols, Show Formulas and view, and Delete Cells no longer
-  moves the cells beside or below there.
+  outline symbols, Show Formulas, direction and view.
 - The Office Clipboard counts all a copy holds towards its limit of
   memory; long texts counted for a third of what they take.
 - An encrypted workbook that was damaged, or whose integrity check is

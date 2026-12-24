@@ -89,6 +89,9 @@ impl GridState {
         self.book.show_gridlines(self.sheet)
     }
 
+    /// Shows or hides the gridlines, on every sheet of a group what the
+    /// sheet shown now does, as Excel does; so do the headings and the
+    /// formulas.
     pub fn toggle_gridlines(&mut self) {
         if !self.commit() || self.refuse_final() {
             return;
@@ -184,6 +187,48 @@ mod tests {
         s.toggle_gridlines();
         s.toggle_gridlines();
         assert!(s.show_gridlines());
+    }
+
+    #[test]
+    fn a_final_workbook_keeps_how_its_sheets_are_shown() {
+        let mut s = GridState::new(Book::new());
+        s.set_final(true);
+        let revision = s.revision();
+        let commands: [fn(&mut GridState); 7] = [
+            |s| s.toggle_gridlines(),
+            |s| s.toggle_headings(),
+            |s| s.toggle_show_formulas(),
+            |s| s.toggle_zeros(),
+            |s| s.toggle_right_to_left(),
+            |s| s.set_view_mode(SheetViewMode::PageLayout),
+            |s| s.set_view_mode(SheetViewMode::PageBreakPreview),
+        ];
+        for command in commands {
+            command(&mut s);
+            assert!(s.take_refusal().is_some());
+        }
+        assert_eq!(s.revision(), revision);
+        assert_eq!(s.view_mode(), SheetViewMode::Normal);
+    }
+
+    /// Read from Excel 365 with two of three sheets grouped: View >
+    /// Gridlines and Headings and Show Formulas changed both.
+    #[test]
+    fn view_toggles_go_to_every_sheet_of_a_group() {
+        let mut s = GridState::new(Book::new());
+        s.add_sheet();
+        s.add_sheet();
+        let ids = s.book.sheet_ids();
+        s.switch_sheet(ids[0]);
+        s.ctrl_click_sheet(ids[1]);
+        s.toggle_gridlines();
+        s.toggle_headings();
+        s.toggle_show_formulas();
+        for (sheet, plain) in [(ids[0], false), (ids[1], false), (ids[2], true)] {
+            assert_eq!(s.book.show_gridlines(sheet), plain);
+            assert_eq!(s.book.show_headings(sheet), plain);
+            assert_eq!(s.book.show_formulas(sheet), !plain);
+        }
     }
 
     fn at(s: &str) -> zcel_core::CellRef {
