@@ -30,6 +30,7 @@ mod search;
 pub mod series;
 pub mod shape;
 mod sheet_id;
+mod solver;
 pub mod spelling;
 pub mod style;
 pub mod theme;
@@ -128,6 +129,10 @@ pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
 pub use book::{Pick, Work};
 pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
+pub use book::{
+    SolvedVariable, SolverAnswer, SolverComparison, SolverConstraint, SolverModel,
+    SolverModelError, SolverRelation, SolverReport, SolverRun,
+};
 pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{
@@ -147,6 +152,11 @@ pub use range::CellRange;
 pub use rich::{RichText, RunFont, TextRun, VertAlign};
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
+pub use solver::{
+    Model as SolverTrials, Problem as SolverProblem, RowPrice, Sense, Sensitivity, Solved,
+    SolverEngine, SolverGoal, SolverOptions, SolverProgress, SolverResult, Trial as SolverTrial,
+    VariablePrice, solve,
+};
 pub use style::{
     Border, BorderStyle, Borders, CellStyle, Color, DefaultColWidth, DefaultFont, Diagonal,
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,

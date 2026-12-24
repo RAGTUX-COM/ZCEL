@@ -101,6 +101,7 @@ mod runs;
 mod scenarios;
 mod slicer_look;
 mod slicers;
+mod solver;
 mod sort;
 mod sparkline_styles;
 mod sparklines;
@@ -197,6 +198,10 @@ pub use slicer_look::{
 pub use slicers::{
     DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
     SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource, SlicerTies,
+};
+pub use solver::{
+    SolvedVariable, SolverAnswer, SolverComparison, SolverConstraint, SolverModel,
+    SolverModelError, SolverRelation, SolverReport, SolverRun,
 };
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};

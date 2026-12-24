@@ -42,9 +42,9 @@ pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
     formula_error, has_relative_references, implicit_from_file, implicit_to_file, move_references,
     move_references_onto, move_series_references, optional_params_from_file, params_to_file, parse,
-    parse_spanned, parse_with, quote_sheet_name, relative_offsets, rename_sheet_references,
-    shift_cells_references, shift_references, shift_references_checked, shift_references_wrapping,
-    spill_refs_from_file, spill_refs_to_file, transpose_references,
+    parse_spanned, parse_with, qualify_references, quote_sheet_name, relative_offsets,
+    rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
+    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
 };
 pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
 pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
