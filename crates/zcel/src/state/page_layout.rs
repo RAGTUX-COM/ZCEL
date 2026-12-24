@@ -544,7 +544,8 @@ impl GridState {
         let scale = page_scale(self, setup);
         let paper = setup.paper_points();
         let m = &setup.margins;
-        let used = self.book.used_range(self.sheet);
+        // What the sheet prints: its cells, and what is drawn on them.
+        let used = self.book.print_extent(self.sheet);
         let fitted = |pages: u32| setup.fit_to_page && pages > 0;
         let none = BTreeSet::new();
         // One past the last line that is anything but a default one.
@@ -1298,6 +1299,21 @@ mod tests {
         s.set_header_section_on(first, place, "typed");
         assert_eq!(s.page_setup().header_footer.odd_header, "");
         assert_eq!(s.book.page_setup(first).header_footer.odd_header, "&Ctyped");
+    }
+
+    #[test]
+    fn a_page_with_nothing_but_a_fill_is_a_page_of_the_sheet() {
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(600., 800.);
+        s.set_view_mode(SheetViewMode::PageLayout);
+        // Nothing to print: every page asks for data.
+        assert_eq!(s.page_axes().unwrap().page_count(), 0);
+        assert!(s.papers().iter().all(|p| p.number.is_none()));
+        // A fill prints, so its page has a number and a header.
+        s.select(CellRef::new(50, 0), false);
+        s.set_fill(Some(zcel_core::Color::rgb(0xFF0000)));
+        let axes = s.page_axes().unwrap();
+        assert_eq!((axes.data_pages, axes.page_count()), ((2, 1), 2));
     }
 
     #[test]

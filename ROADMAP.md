@@ -6496,7 +6496,11 @@ right to left, zeros and headings) shows as the file has it.
   region; a margin dragged, like a header typed, is no step to undo,
   as Page Setup's changes are not; the ready-made headers leave out
   the ones that name the user; the Header & Footer tab is selected
-  when a header is clicked into and goes when the typing ends. Left:
+  when a header is clicked into and goes when the typing ends; Insert
+  > Header & Footer goes to the view and opens the header of the active
+  cell's page, as Excel's does, where it used to open Page Setup; a
+  page has a number, a header and a footer when something on it prints
+  (`Book::print_extent`), and says "Click to add data" otherwise. Left:
   Picture and Format Picture; print titles repeated on later pages;
   drawings and merged cells split where they cross two pages (they
   are drawn across the gap); formatting header text with the Home
