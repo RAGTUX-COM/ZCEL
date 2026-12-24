@@ -1358,7 +1358,7 @@ impl Workbook {
                         })
                     };
                     let shown = flyout::Item {
-                        icon: flyout::icon_of(action.name()),
+                        icon: flyout::icon_for(action.as_ref()),
                         label: label(name, keys[i], cues),
                         shortcut: shortcut.map(SharedString::from),
                         submenu: false,

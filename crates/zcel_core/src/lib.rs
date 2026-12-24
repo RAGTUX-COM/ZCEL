@@ -30,12 +30,13 @@ mod value;
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, BoxCorner, CellInput, ColWidth, ColumnFilter, Condition, Criteria,
-    DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalSheet, FilterBounds,
-    FilterOp, FilterSnapshot, Hyperlink, KeptFormula, LinesUndo, LinkSnapshot, LinkTarget,
-    MAX_MERGE_CELLS, Mention, MergeError, NameError, Note, NoteBox, NoteSnapshot, RemovedSheet,
-    Reply, RowHeight, SheetError, SheetFormats, SheetView, SheetVisibility, SortError, SortKey,
-    SortState, SortUndo, StyleEdit, Table, TableColumn, TableError, TableStyleInfo, ValidationRule,
-    ValidationSnapshot, compare_values,
+    CustomView, DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalSheet,
+    FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSplit,
+    LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note,
+    NoteBox, NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetCustomView, SheetError,
+    SheetFormats, SheetView, SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit,
+    Table, TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot,
+    ViewsSnapshot, compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
@@ -48,6 +49,7 @@ pub use book::{
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::ArgumentValue;
+pub use book::CHART_SHEET_SIZE;
 pub use book::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
     AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
@@ -77,6 +79,7 @@ pub use book::{DataTableEdit, MakeDataTableError};
 pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
+pub use book::{LabelSides, name_from_label};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};

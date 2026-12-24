@@ -7,8 +7,9 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use zcel_core::chart::{
-    AxisOptions, Chart, DataLabels, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos, LegendPos,
-    Plot, PlotKind, Series, SeriesDetail, SeriesExtras, Source, TrendKind, Trendline,
+    AxisOptions, Chart, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos,
+    LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TrendKind,
+    Trendline, UpDownBars,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -185,6 +186,27 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
                     markers: !matches!(style, "line" | "smooth"),
                 }
             }
+            "bubbleChart" => PlotKind::Bubble {
+                scale: node
+                    .val("bubbleScale")
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(100.)
+                    / 100.,
+                by_width: node.val("sizeRepresents") == Some("w"),
+                negative: node.flag("showNegBubbles").unwrap_or(false),
+            },
+            "radarChart" => {
+                let style = node.val("radarStyle").unwrap_or("standard");
+                PlotKind::Radar {
+                    markers: style == "marker",
+                    filled: style == "filled",
+                }
+            }
+            "stockChart" => PlotKind::Stock,
+            // A surface in three dimensions is drawn as seen from above.
+            "surfaceChart" | "surface3DChart" => PlotKind::Surface {
+                wireframe: node.flag("wireframe").unwrap_or(false),
+            },
             name if name.ends_with("Chart") => PlotKind::Other(name.to_owned()),
             _ => continue,
         };
@@ -205,6 +227,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
                 let axes = axes_of(node);
                 !axes.is_empty() && axes != primary
             },
+            lines: plot_lines(node, &accents),
             kind,
         });
     }
@@ -218,7 +241,11 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         title: node
             .child("title")
             .map(title_of)
-            .filter(|t| t.formula.is_some() || !t.cached.is_empty()),
+            // One that says nothing shows Excel's words.
+            .map(|t| match t.formula.is_some() || !t.cached.is_empty() {
+                true => t,
+                false => Source::text("Axis Title"),
+            }),
         deleted: node.flag("delete").unwrap_or(false),
         min: node
             .at(&["scaling", "min"])
@@ -259,9 +286,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         .iter()
         .filter(primary_axis)
         .find(|n| matches!(n.name.as_str(), "catAx" | "dateAx" | "serAx"));
-    let scatter = plots
-        .first()
-        .is_some_and(|p| matches!(p.kind, PlotKind::Scatter { .. }));
+    let scatter = plots.first().is_some_and(|p| p.kind.has_x_values());
     let (category_axis, value_axis) = if scatter {
         let bottom = |n: &&&Node| matches!(n.val("axPos"), Some("b" | "t"));
         (
@@ -273,7 +298,16 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     };
     let title = chart.child("title").map(title_of);
     let mut chart = Chart {
-        title: title.filter(|t| t.formula.is_some() || !t.cached.is_empty()),
+        title: title.and_then(|t| {
+            let says = t.formula.is_some() || !t.cached.is_empty();
+            // One that says nothing shows the only series' name, or
+            // Excel's words where there are several.
+            let several = plots.iter().map(|p| p.series.len()).sum::<usize>() > 1;
+            match says {
+                true => Some(t),
+                false => several.then(|| Source::text("Chart Title")),
+            }
+        }),
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
         plots,
         legend: chart.child("legend").map(|l| match l.val("legendPos") {
@@ -290,6 +324,9 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         style: None,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),
         other_formulas: Vec::new(),
+        data_table: chart.at(&["plotArea", "dTable"]).map(|table| DataTable {
+            keys: table.flag("showKeys").unwrap_or(true),
+        }),
     };
     // The formulas nothing above took: they are kept to follow the cells.
     let taken: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();
@@ -552,6 +589,27 @@ fn own_format(node: &Node) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The lines and bars a plot has between its series.
+fn plot_lines(node: &Node, accents: &[u32; 6]) -> PlotLines {
+    let fill = |bars: &Node, name: &str| {
+        bars.at(&[name, "spPr", "solidFill"])
+            .and_then(|f| color(f, accents))
+    };
+    PlotLines {
+        drop: node.child("dropLines").is_some(),
+        high_low: node.child("hiLowLines").is_some(),
+        up_down: node.child("upDownBars").map(|bars| UpDownBars {
+            gap: bars
+                .val("gapWidth")
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(150.)
+                / 100.,
+            up: fill(bars, "upBars"),
+            down: fill(bars, "downBars"),
+        }),
+    }
+}
+
 /// The colour and width (in points) of the line `spPr` gives.
 fn line_style(node: &Node, accents: &[u32; 6]) -> (Option<u32>, Option<f32>) {
     let line = node.at(&["spPr", "ln"]);
@@ -645,6 +703,7 @@ fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> 
             .child("val")
             .or_else(|| node.child("yVal"))
             .and_then(data),
+        sizes: node.child("bubbleSize").and_then(data),
         fill: shape
             .and_then(|s| s.child("solidFill"))
             .and_then(|f| color(f, accents)),
@@ -660,6 +719,7 @@ fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> 
             .at(&["marker", "symbol"])
             .and_then(|s| s.attr("val"))
             .map(|symbol| symbol != "none"),
+        smooth: node.flag("smooth").unwrap_or(false),
         point_fills: node
             .all("dPt")
             .filter_map(|pt| {
@@ -830,8 +890,30 @@ mod tests {
             }
         );
         assert_eq!(
-            kind("<c:radarChart/>"),
-            PlotKind::Other("radarChart".to_owned())
+            kind(r#"<c:radarChart><c:radarStyle val="filled"/></c:radarChart>"#),
+            PlotKind::Radar {
+                markers: false,
+                filled: true
+            }
+        );
+        assert_eq!(
+            kind(
+                r#"<c:bubbleChart><c:bubbleScale val="50"/><c:sizeRepresents val="w"/></c:bubbleChart>"#
+            ),
+            PlotKind::Bubble {
+                scale: 0.5,
+                by_width: true,
+                negative: false
+            }
+        );
+        assert_eq!(kind("<c:stockChart/>"), PlotKind::Stock);
+        assert_eq!(
+            kind("<c:surface3DChart/>"),
+            PlotKind::Surface { wireframe: false }
+        );
+        assert_eq!(
+            kind("<c:ofPieChart/>"),
+            PlotKind::Other("ofPieChart".to_owned())
         );
         // A pie varies its slices unless told otherwise; a series can hide
         // its markers and its line; a scatter series has x and y values.

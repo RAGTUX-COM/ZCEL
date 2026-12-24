@@ -283,6 +283,11 @@ pub fn layout_page(
         w: width - (m.left + m.right) as f32 * POINTS_PER_INCH,
         h: height - (m.top + m.bottom) as f32 * POINTS_PER_INCH,
     };
+    if book.is_chart_sheet(sheet) {
+        super::objects::chart_sheet(book, sheet, printable, measure, &mut out.items);
+        page_headers(setup, pagination, index, measure, context, &mut out);
+        return out;
+    }
     let (heading_w, heading_h) = heading_sizes(setup, page.rows.1);
     let (heading_w, heading_h) = (heading_w * scale, heading_h * scale);
     let lines = |span: Option<(u32, u32)>, size: &dyn Fn(u32) -> f32| -> Vec<(u32, f32)> {
@@ -393,6 +398,19 @@ pub fn layout_page(
             &mut out.items,
         );
     }
+    page_headers(setup, pagination, index, measure, context, &mut out);
+    out
+}
+
+/// Adds the header and footer of page `index` to it.
+fn page_headers(
+    setup: &PageSetup,
+    pagination: &Pagination,
+    index: usize,
+    measure: &dyn Measure,
+    context: &HeaderContext,
+    out: &mut PageLayout,
+) {
     // A sheet's own first page number wins over the job's running count.
     let (first, pages) = context.run_on.unwrap_or((1, pagination.pages.len() as i64));
     let number = setup.first_page_number.map_or(first, i64::from) + index as i64;
@@ -405,12 +423,11 @@ pub fn layout_page(
         setup,
         index + 1,
         &context,
-        (width, height),
-        scale,
+        (out.width, out.height),
+        out.scale,
         measure,
         &mut out.items,
     );
-    out
 }
 
 fn total_of(placed: &[(u32, f32, f32)]) -> f32 {
@@ -661,6 +678,10 @@ impl Painter<'_> {
                 .book
                 .input(self.sheet, at)
                 .map(|i| CellValue::Text(i.into_owned()));
+        }
+        if self.book.hides_zero(self.sheet, at) {
+            // Not an empty cell: text beside it does not run over it.
+            return Some(CellValue::Text(String::new()));
         }
         let value = self.book.get(self.sheet, at)?;
         Some(match value {

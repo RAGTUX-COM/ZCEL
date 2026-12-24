@@ -3,9 +3,10 @@
 //! text written by other apps, and the Paste Special dialog.
 
 use gpui::{
-    App, ClipboardItem, Context, Div, FocusHandle, Global, KeyBinding, MenuItem, Stateful, Window,
-    actions, div, prelude::*, px,
+    App, ClipboardItem, Context, Div, FocusHandle, Global, KeyBinding, MenuItem, PromptLevel,
+    Stateful, Window, actions, div, prelude::*, px,
 };
+use zcel_core::CellRef;
 
 use super::dialog_field::{disabled_choice, heading};
 use super::{CONTEXT, Cancel, Confirm, Workbook, dialog, primary};
@@ -20,6 +21,46 @@ actions!(
         PasteTranspose
     ]
 );
+
+/// What Excel asks before dragged cells are dropped on cells that hold
+/// something.
+pub(super) const REPLACE_QUESTION: &str =
+    "There\u{2019}s already data here. Do you want to replace it?";
+
+impl Workbook {
+    /// Drops the dragged selection at `to` (its top-left corner), moved
+    /// or with `copy` copied: at once, or after Excel's question when
+    /// cells there hold something. The question is asked from the next
+    /// frame, which has the window.
+    pub(super) fn drop_selection(&mut self, to: CellRef, copy: bool, cx: &mut Context<Self>) {
+        if self.state.drop_replaces(to, copy) {
+            self.asking_drop = Some((to, copy));
+            cx.notify();
+        } else {
+            self.refusable(cx, |s| s.move_selection(to, copy));
+        }
+    }
+
+    /// Asks before the drop that waits replaces cells, and drops on OK.
+    pub(super) fn ask_before_drop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((to, copy)) = self.asking_drop.take() else {
+            return;
+        };
+        cx.defer_in(window, move |_, window, cx| {
+            let answers = ["OK", "Cancel"];
+            let answer = window.prompt(PromptLevel::Warning, REPLACE_QUESTION, None, &answers, cx);
+            cx.spawn_in(window, async move |this, cx| {
+                if answer.await == Ok(0) {
+                    let _ = this.update(cx, |wb, cx| {
+                        wb.refusable(cx, |s| s.move_selection(to, copy));
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        });
+    }
+}
 
 /// Excel's dialog is 450 wide with its frame; its choices stand in two
 /// columns 209 apart, 25 from one row to the next.
@@ -94,6 +135,8 @@ impl Workbook {
             return;
         }
         let Some(text) = self.state.copy(cut) else {
+            // Several areas that Excel will not copy either: said.
+            self.apply(cx, |_| {});
             return;
         };
         match self.state.clip().filter(|c| c.text() == text) {
@@ -362,6 +405,65 @@ mod tests {
         vcx.dispatch_action(PasteSpecialDialog);
         vcx.run_until_parked();
         (wb, vcx)
+    }
+
+    /// Dragged cells dropped where cells hold something wait for Excel's
+    /// question; Cancel leaves everything, OK moves them.
+    #[gpui::test]
+    fn a_drop_on_cells_that_hold_something_asks_first(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        let at = |cell: &str| -> CellRef { cell.parse().unwrap() };
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.set_cell(at("A1"), "1").unwrap();
+                s.set_cell(at("C1"), "3").unwrap();
+                s.set_cell(at("E1"), "=C1").unwrap();
+                s.select(at("A1"), false);
+            });
+        });
+        let cells = |vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let input = |cell: &str| wb.state.input(at(cell)).unwrap_or_default().into_owned();
+                [input("A1"), input("B1"), input("C1"), input("E1")]
+            })
+        };
+        // Onto an empty cell: no question.
+        wb.update(vcx, |wb, cx| wb.drop_selection(at("B1"), false, cx));
+        vcx.run_until_parked();
+        assert!(!vcx.has_pending_prompt());
+        assert_eq!(cells(vcx), ["", "1", "3", "=C1"]);
+        // Onto C1, which holds 3: asked, and Cancel leaves it.
+        wb.update(vcx, |wb, cx| wb.drop_selection(at("C1"), false, cx));
+        vcx.run_until_parked();
+        assert_eq!(vcx.pending_prompt().unwrap().0, REPLACE_QUESTION);
+        vcx.simulate_prompt_answer("Cancel");
+        vcx.run_until_parked();
+        assert_eq!(cells(vcx), ["", "1", "3", "=C1"]);
+        // OK replaces it, and the formula that read the cell replaced
+        // reads nothing now, as in Excel.
+        wb.update(vcx, |wb, cx| wb.drop_selection(at("C1"), false, cx));
+        vcx.run_until_parked();
+        vcx.simulate_prompt_answer("OK");
+        vcx.run_until_parked();
+        assert_eq!(cells(vcx), ["", "", "1", "=#REF!"]);
+        // A copy onto the cell it came from's neighbour asks too.
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.set_cell(at("D1"), "4").unwrap());
+            wb.update(cx, |s| s.select(at("C1"), false));
+            wb.drop_selection(at("D1"), true, cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.has_pending_prompt());
+        vcx.simulate_prompt_answer("OK");
+        vcx.run_until_parked();
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb
+                .state
+                .input(at("D1"))
+                .map(|i| i.into_owned())),
+            Some("1".to_owned())
+        );
     }
 
     fn radio(name: &str) -> Access {

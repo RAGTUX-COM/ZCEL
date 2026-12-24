@@ -217,6 +217,10 @@ impl GridState {
     /// when an editable range's password would open it, asks for that
     /// and does `then` once it is given.
     pub(super) fn refuse_entry(&mut self, then: AfterUnlock) -> bool {
+        if self.on_chart_sheet() {
+            self.refuse(super::chart_sheets::NO_CELLS);
+            return true;
+        }
         if !self.book.cell_locked(self.sheet, self.active) {
             return false;
         }

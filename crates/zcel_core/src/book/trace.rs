@@ -9,10 +9,13 @@
 //! - cells and ranges, on any sheet, and every sheet of a run of sheets;
 //! - a defined name stands for what its definition reads, and a
 //!   structured reference for the cells of its table it covers now;
-//! - `A1#` stands for the cells the array spills into (on another sheet,
-//!   for A1 alone, as Excel has it);
+//! - `A1#` stands for the cells the array spills into; written with its
+//!   sheet, as it always is in a name, for A1 alone, as Excel has it;
 //! - two references with a space between them stand for the cells they
-//!   share, so `SUM(A1:B3 B2:B5)` reads `B2:B3` alone;
+//!   share, so `SUM(A1:B3 B2:B5)` reads `B2:B3` alone, but when one of
+//!   them is a name or a spill, Excel takes both to be read whole;
+//! - two references with a colon between them, one of them
+//!   a name, stand for the cells from the one to the other;
 //! - OFFSET and INDEX read the references written in their arguments and
 //!   INDIRECT reads nothing, whatever cells they land on.
 //!
@@ -275,10 +278,10 @@ impl Book {
                 .collect(),
             // Excel draws the arrow of `Sheet2!A1#` to A1 alone, and does
             // not count the formula among the dependents of the other
-            // cells of the array; on the formula's own sheet the whole
-            // array is read.
-            Expr::Spill(Some(on), at) if *on != sheet => vec![(*on, CellRange::single(*at))],
-            Expr::Spill(_, at) => {
+            // cells of the array, on the array's own sheet too; without a
+            // sheet the whole array is read.
+            Expr::Spill(Some(on), at) => vec![(*on, CellRange::single(*at))],
+            Expr::Spill(None, at) => {
                 let area = self
                     .calc
                     .spills
@@ -301,18 +304,48 @@ impl Book {
                 all
             }
             Expr::Intersect(l, r) => {
-                let l = self.reference_areas(sheet, origin, l, depth)?;
-                let r = self.reference_areas(sheet, origin, r, depth)?;
-                l.iter()
+                let l_areas = self.reference_areas(sheet, origin, l, depth)?;
+                let r_areas = self.reference_areas(sheet, origin, r, depth)?;
+                if known_only_when_run(l) || known_only_when_run(r) {
+                    return Some(l_areas.into_iter().chain(r_areas).collect());
+                }
+                l_areas
+                    .iter()
                     .flat_map(|(s, a)| {
-                        r.iter()
+                        r_areas
+                            .iter()
                             .filter(move |(t, _)| t == s)
                             .filter_map(move |(_, b)| a.intersection(b).map(|shared| (*s, shared)))
                     })
                     .collect()
             }
+            Expr::RangeOf(l, r) => {
+                let l = self.reference_areas(sheet, origin, l, depth)?;
+                let r = self.reference_areas(sheet, origin, r, depth)?;
+                match (l.as_slice(), r.as_slice()) {
+                    ([(s, a)], [(t, b)]) if s == t => {
+                        let start = CellRef::new(
+                            a.start.row.min(b.start.row),
+                            a.start.col.min(b.start.col),
+                        );
+                        let end = CellRef::new(a.end.row.max(b.end.row), a.end.col.max(b.end.col));
+                        vec![(*s, CellRange::new(start, end))]
+                    }
+                    _ => return None,
+                }
+            }
             _ => return None,
         })
+    }
+}
+
+/// Whether Excel leaves the cells `expr` shares with another reference to
+/// the calculation: those of a name or a spill.
+fn known_only_when_run(expr: &Expr) -> bool {
+    match expr {
+        Expr::Spill(..) | Expr::Name(_) | Expr::SheetName(..) => true,
+        Expr::Intersect(l, r) => known_only_when_run(l) || known_only_when_run(r),
+        _ => false,
     }
 }
 
@@ -382,6 +415,53 @@ mod tests {
         );
         assert!(book.direct_precedents(s, at("A1")).is_empty());
         assert!(book.direct_dependents(s, at("D1")).is_empty());
+    }
+
+    /// As `Range.DirectPrecedents` and `Range.DirectDependents` of Excel
+    /// 365 answered for the same cells.
+    #[test]
+    fn spills_and_names_are_read_as_excel_says() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("E1"), "=SEQUENCE(3)").unwrap();
+        for (name, definition) in [
+            ("spl", "Sheet1!$E$1#"),
+            ("two", "SUM(Sheet1!$E$1#)"),
+            ("rng", "Sheet1!$E$1:$E$3"),
+        ] {
+            book.define_name(name, None, definition).unwrap();
+        }
+        let cases = [
+            ("F1", "=SUM(E1#)", "E1:E3"),
+            ("G1", "=SUM(Sheet1!E1#)", "E1"),
+            ("H1", "=SUM(spl)", "E1"),
+            ("I1", "=SUM(two)", "E1"),
+            ("J1", "=SUM(rng)", "E1:E3"),
+            ("K1", "=SUM(E2:E5 E1#)", "E1:E3 E2:E5"),
+            ("L1", "=SUM(E2:E3 E1:E2)", "E2"),
+            ("O1", "=SUM((E1#,E5))", "E1:E3 E5"),
+            ("P1", "=SUM(rng E2:E6)", "E1:E3 E2:E6"),
+            ("Q1", "=SUM(E1:rng)", "E1:E3"),
+        ];
+        for (cell, input, _) in cases {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        let plain = |found: &[(SheetId, CellRange)]| {
+            let cells: Vec<String> = found.iter().map(|(_, r)| r.to_string()).collect();
+            cells.join(" ")
+        };
+        for (cell, input, excel) in cases {
+            let read = book.direct_precedents(s, at(cell));
+            assert_eq!(plain(&read), excel, "{cell} {input}");
+        }
+        for (cell, excel) in [
+            ("E1", "F1 G1 H1 I1 J1 K1 O1 P1 Q1"),
+            ("E2", "F1 J1 K1 L1 O1 P1 Q1"),
+            ("E3", "F1 J1 K1 O1 P1 Q1"),
+            ("E4", "K1 P1"),
+        ] {
+            assert_eq!(plain(&book.direct_dependents(s, at(cell))), excel, "{cell}");
+        }
     }
 
     #[test]

@@ -38,6 +38,7 @@ mod tables;
 pub(crate) use tables::{header_text, with_tables};
 
 pub(crate) mod chart_parts;
+pub(crate) mod chart_sheets;
 pub(crate) mod drawings;
 mod pivot_formats;
 pub(crate) mod pivots;
@@ -54,10 +55,10 @@ const WORKSHEET_TYPE: &str =
 const XLSX_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const XLSM_MAIN: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
-const WORKBOOK: &str = "xl/workbook.xml";
+pub(crate) const WORKBOOK: &str = "xl/workbook.xml";
 const WORKBOOK_RELS: &str = "xl/_rels/workbook.xml.rels";
 const CONTENT_TYPES: &str = "[Content_Types].xml";
-const STYLES: &str = "xl/styles.xml";
+pub(crate) const STYLES: &str = "xl/styles.xml";
 const SHARED_STRINGS: &str = "xl/sharedStrings.xml";
 const METADATA: &str = "xl/metadata.xml";
 pub(crate) const THEME: &str = "xl/theme/theme1.xml";
@@ -81,6 +82,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "conditionalFormatting",
     "dataValidations",
     "hyperlinks",
+    "customSheetViews",
     "cellWatches",
     "scenarios",
 ];
@@ -160,7 +162,7 @@ pub(crate) const WORKBOOK_ORDER: &[&str] = &[
 ];
 
 /// The order the schema gives the stylesheet's children.
-const STYLES_ORDER: &[&str] = &[
+pub(crate) const STYLES_ORDER: &[&str] = &[
     "numFmts",
     "fonts",
     "fills",
@@ -544,7 +546,14 @@ pub(crate) fn merge(
                 let merged = merge_sheet(&orig_doc, &gen_xml, &also_owned, &renumber)?;
                 replaced.insert(p.part.clone(), merged.into_bytes());
             }
-            // A chartsheet or dialog sheet has no cells; it stays as it is.
+            Some(index) if orig_sheets[index].kind.ends_with("/chartsheet") => {
+                if let Some(orig_doc) = orig_sheet_docs.remove(&p.part) {
+                    let made = Doc::parse(&gen_xml).ok_or_else(|| malformed(&gen_sheet.part))?;
+                    let xml = chart_sheets::merged(&orig_doc, &made);
+                    replaced.insert(p.part.clone(), xml.into_bytes());
+                }
+            }
+            // A dialog sheet has no cells; it stays as it is.
             Some(_) => {}
             None => {
                 let mut gen_xml = gen_xml;
@@ -724,6 +733,20 @@ pub(crate) fn merge(
     workbook_replacements.insert("workbookPr", workbook_pr);
     workbook_replacements.insert("bookViews", book_views);
     workbook_replacements.insert("calcPr", calc_pr);
+    // Custom views are the book's too; the sheet each has in front goes
+    // by the file's numbers.
+    let file_number = |number: u32| {
+        let at = gen_sheets.iter().position(|s| s.sheet_id == number)?;
+        Some(placed[at].sheet_id)
+    };
+    workbook_replacements.insert(
+        "customWorkbookViews",
+        gen_workbook
+            .child("customWorkbookViews")
+            .map(|c| crate::custom_views::renumbered(&c.xml, file_number))
+            .into_iter()
+            .collect(),
+    );
     // Protection is the book's, as the generated part has it.
     workbook_replacements.insert(
         "workbookProtection",
@@ -998,7 +1021,7 @@ fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
 }
 
 /// The first view with the original's zoom, direction and other settings
-/// under the generated gridlines, formulas, tab and pane; the original's
+/// under the generated gridlines, headings, zeros, formulas, tab and pane; the original's
 /// selection stays while the panes are as they were.
 fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     let gen_views = built.map(|g| children(&g.xml)).unwrap_or_default();
@@ -1014,12 +1037,19 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         Some((tag, _)) => (tag, children(&orig_views[0].xml)),
         None => (gen_tag.clone(), Vec::new()),
     };
+    // In another view than the normal one, which zcel keeps, the scale is
+    // that view's; the book's is the normal view's.
+    let normal = !matches!(tag.get("view"), Some(v) if v != "normal");
     for (k, v) in &gen_tag.attrs {
-        tag.set(k, v.clone());
+        if k != "zoomScale" || normal {
+            tag.set(k, v.clone());
+        }
     }
     for k in [
         "showGridLines",
         "showFormulas",
+        "showZeros",
+        "showRowColHeaders",
         "showOutlineSymbols",
         "tabSelected",
         "topLeftCell",
@@ -1527,7 +1557,7 @@ impl Tag {
         }
     }
 
-    fn has(&self, key: &str) -> bool {
+    pub(crate) fn has(&self, key: &str) -> bool {
         self.attrs.iter().any(|(k, _)| k == key)
     }
 
@@ -1948,23 +1978,8 @@ pub(crate) fn with_filters(
             continue;
         };
         let doc = parse_part(&mut zip, &sheet.part)?;
-        let mut columns = String::new();
-        for (col, f) in &filter.columns {
-            if let Some(inner) = filter_column_xml(f, &mut dxfs) {
-                columns.push_str(&format!(
-                    r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
-                    col - filter.range.start.col
-                ));
-            }
-        }
-        let auto = if columns.is_empty() {
-            format!(r#"<autoFilter ref="{}"/>"#, filter.range)
-        } else {
-            format!(
-                r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
-                filter.range
-            )
-        };
+        let auto = filter_xml(filter, &mut dxfs);
+        let filtering = auto.contains("<filterColumn");
         let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         replace.insert("autoFilter", vec![auto]);
         if let Some(sort) = &filter.sort_state {
@@ -1990,7 +2005,7 @@ pub(crate) fn with_filters(
                 )],
             );
         }
-        if !columns.is_empty() {
+        if filtering {
             let pr = match doc.child("sheetPr").and_then(|c| split_element(&c.xml)) {
                 Some((mut tag, inner)) => {
                     tag.set("filterMode", "1");
@@ -2019,6 +2034,28 @@ pub(crate) fn with_filters(
         replaced.insert(STYLES.to_owned(), xml.into_bytes());
     }
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// The `<autoFilter>` for `filter`, adding the formats its colour filters
+/// refer to to `dxfs`.
+pub(crate) fn filter_xml(filter: &AutoFilter, dxfs: &mut Vec<String>) -> String {
+    let mut columns = String::new();
+    for (col, f) in &filter.columns {
+        if let Some(inner) = filter_column_xml(f, dxfs) {
+            columns.push_str(&format!(
+                r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
+                col - filter.range.start.col
+            ));
+        }
+    }
+    if columns.is_empty() {
+        format!(r#"<autoFilter ref="{}"/>"#, filter.range)
+    } else {
+        format!(
+            r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
+            filter.range
+        )
+    }
 }
 
 /// The content of a `<filterColumn>` for `filter`, adding the format a

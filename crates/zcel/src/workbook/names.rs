@@ -12,13 +12,14 @@ use zcel_core::{SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::controls::Glyph;
+use super::create_names::CreateFromSelection;
 use super::dialog_field::{self, column, error_line, glyph_button, row};
 use super::text_input::TextTarget;
 use super::{CONTEXT, Cancel, Confirm, Workbook, colors, controls, dialog, formula_bar, widgets};
 use crate::state::NameInfo;
 use crate::workbook::tokens::{self, TokenStyle};
 
-actions!(zcel, [NameManager]);
+actions!(zcel, [NameManager, DefineName]);
 
 const DIALOG_CONTEXT: &str = "NameManager";
 const ROW_H: f32 = 24.;
@@ -50,6 +51,9 @@ pub(super) struct NameDialog {
     selected: Option<usize>,
     form: Option<NameForm>,
     error: Option<String>,
+    /// New Name opened by itself (Define Name), not from the manager:
+    /// OK and Cancel close it.
+    alone: bool,
 }
 
 pub(super) struct NamesUi {
@@ -86,13 +90,18 @@ impl NamesUi {
 }
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new("ctrl-f3", NameManager, Some(CONTEXT))]
+    vec![
+        KeyBinding::new("ctrl-f3", NameManager, Some(CONTEXT)),
+        KeyBinding::new("ctrl-shift-f3", CreateFromSelection, Some(CONTEXT)),
+    ]
 }
 
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
         MenuItem::action("Name Manager…", NameManager),
+        MenuItem::action("Define Name…", DefineName),
+        MenuItem::action("Create Names from Selection…", CreateFromSelection),
     ]
 }
 
@@ -108,9 +117,45 @@ impl Workbook {
             selected: None,
             form: None,
             error: None,
+            alone: false,
         });
         window.focus(&self.names.focus, cx);
         cx.notify();
+    }
+
+    /// Define Name: New Name by itself, for the selection, with the
+    /// label beside the active cell proposed as the name.
+    pub(super) fn open_define_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() {
+            return;
+        }
+        self.open_name_manager(window, cx);
+        let proposed = self.state.proposed_name();
+        if let Some(d) = &mut self.names.dialog {
+            d.alone = true;
+        } else {
+            return;
+        }
+        self.start_name_form(false, cx);
+        self.edit_name_dialog(cx, |d| {
+            if let Some(form) = &mut d.form {
+                form.name = TextBuffer::new(proposed);
+                form.name.select_all();
+            }
+        });
+    }
+
+    /// Leaves New Name or Edit Name: for the manager's list, or for the
+    /// sheet when New Name was opened by itself.
+    fn leave_name_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.names.dialog.as_ref().is_some_and(|d| d.alone) {
+            self.close_name_manager(window, cx);
+        } else {
+            self.edit_name_dialog(cx, |d| {
+                d.form = None;
+                d.error = None;
+            });
+        }
     }
 
     fn close_name_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -161,7 +206,7 @@ impl Workbook {
     }
 
     /// Saves the form: defines or edits the name, then refreshes the list.
-    fn save_name_form(&mut self, cx: &mut Context<Self>) {
+    fn save_name_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.names.dialog.as_ref().and_then(|d| d.form.as_ref()) else {
             return;
         };
@@ -187,6 +232,11 @@ impl Workbook {
                 None => s.define_name(&name, scope, &refers_to),
             };
         });
+        let alone = self.names.dialog.as_ref().is_some_and(|d| d.alone);
+        if alone && result.is_ok() {
+            self.close_name_manager(window, cx);
+            return;
+        }
         let names = self.state.name_list();
         self.edit_name_dialog(cx, |d| match result {
             Ok(()) => {
@@ -462,13 +512,8 @@ impl Workbook {
             )
             .children(error_line(error))
             .child(dialog::buttons([
-                dialog::default_button("OK", cx, |this, _, cx| this.save_name_form(cx)),
-                dialog::button("Cancel", cx, |this, _, cx| {
-                    this.edit_name_dialog(cx, |d| {
-                        d.form = None;
-                        d.error = None;
-                    });
-                }),
+                dialog::default_button("OK", cx, Self::save_name_form),
+                dialog::button("Cancel", cx, Self::leave_name_form),
             ]))
     }
 
@@ -620,7 +665,7 @@ impl Workbook {
                 .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                     let in_form = this.names.dialog.as_ref().is_some_and(|d| d.form.is_some());
                     if in_form {
-                        this.save_name_form(cx);
+                        this.save_name_form(window, cx);
                     } else {
                         this.close_name_manager(window, cx);
                     }
@@ -628,10 +673,7 @@ impl Workbook {
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                     let in_form = this.names.dialog.as_ref().is_some_and(|d| d.form.is_some());
                     if in_form {
-                        this.edit_name_dialog(cx, |d| {
-                            d.form = None;
-                            d.error = None;
-                        });
+                        this.leave_name_form(window, cx);
                     } else {
                         this.close_name_manager(window, cx);
                     }
@@ -754,7 +796,7 @@ mod tests {
         // The scope steps to the sheet, and OK saves and comes back.
         keys(vcx, "alt-s down");
         assert_eq!(of(Role::ComboBox, "Scope").value.as_deref(), Some("Sheet1"));
-        wb.update(vcx, |wb, cx| wb.save_name_form(cx));
+        wb.update_in(vcx, |wb, window, cx| wb.save_name_form(window, cx));
         vcx.run_until_parked();
         assert!(
             seen::last_frame()

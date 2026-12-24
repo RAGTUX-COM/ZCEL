@@ -224,10 +224,11 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "page_layout.sheet_options.headings_view",
                     "Headings View",
                     "VH",
-                    Run::Missing,
+                    act!(ra::ToggleHeadings),
                 )
                 .drawn("View")
-                .missing(),
+                .with(st::headings)
+                .says("Show the row numbers and column letters."),
                 check(
                     "page_layout.sheet_options.headings_print",
                     "Headings Print",

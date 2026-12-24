@@ -90,6 +90,30 @@ fn made_in_zcel() -> (Book, SheetId) {
     (book, s)
 }
 
+/// Excel fills new rows from the formula the table's part gives, which is
+/// the first data row's: rows put in above the table move it too.
+#[test]
+fn a_calculated_columns_formula_is_written_for_its_first_row() {
+    let (mut book, s) = made_in_zcel();
+    book.set_input(s, at("E2"), "Dbl").unwrap();
+    let (mut table, inputs) = book.plan_growth(s, at("E2")).unwrap();
+    table.columns[3].calculated_formula = Some("C3*2".to_owned());
+    book.replace_table("Table1", table).unwrap();
+    apply(&mut book, s, inputs);
+    for row in 3..=5 {
+        book.set_input(s, at(&format!("E{row}")), &format!("=C{row}*2"))
+            .unwrap();
+    }
+    book.edit_lines(s, LineEdit::insert(Axis::Rows, 0, 1))
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("relative.xlsx");
+    zcel_io::save(&book, s, &path).unwrap();
+    let table = &entries(&path)["xl/tables/table1.xml"];
+    let written = "<calculatedColumnFormula>C4*2</calculatedColumnFormula>";
+    assert!(table.contains(written), "{table}");
+}
+
 #[test]
 fn a_table_made_in_zcel_is_written_and_read_back() {
     let (book, s) = made_in_zcel();

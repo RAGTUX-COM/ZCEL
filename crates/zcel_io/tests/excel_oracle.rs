@@ -114,7 +114,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use zcel_core::chart::{AxisField, AxisPart, Chart, ChartType, SeriesPart, automatic_color};
+use zcel_core::chart::{
+    AxisField, AxisPart, Chart, ChartChoice, ChartForm, ChartType, Combo, SeriesPart,
+    automatic_color,
+};
 use zcel_core::{
     Anchor, Axis, Book, CellRange, CellRef, DrawingKind, Follows, LineEdit, Marker, Note,
     PasswordHash, PivotLayout, PivotSubtotals, SheetId,
@@ -1778,6 +1781,12 @@ fn zip_part(path: &Path, name: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// `chart-kinds.xlsx`, the charts of every other kind in each style of
+/// its gallery, a sheet for each kind (`make-chart-kinds.ps1`).
+fn chart_kinds() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/package/chart_parts/chart-kinds.xlsx")
+}
+
 /// Excel's charts in each chart style zcel offers, from
 /// `make-chart-styles.ps1`: built into zcel, and read here from where it
 /// is.
@@ -1794,6 +1803,13 @@ fn charts_by_style(path: &Path) -> Vec<(u32, String)> {
         .iter()
         .filter(|n| n.starts_with("xl/charts/chart") && n.ends_with(".xml"))
     {
+        // Excel gives a surface chart no style part.
+        if !names.contains(&format!(
+            "xl/charts/_rels/{}.rels",
+            &name["xl/charts/".len()..]
+        )) {
+            continue;
+        }
         let Some(style) = related(path, name)
             .into_iter()
             .find(|(_, part)| part.contains("/style"))
@@ -1854,10 +1870,33 @@ fn look_of_part(xml: &str) -> String {
 /// in the style.
 #[test]
 fn a_style_picked_formats_the_chart_as_excel_does() {
-    let source = chart_styles();
-    let excels = charts_by_style(&source);
-    assert_eq!(excels.len(), 72);
-    let mut book = zcel_io::load(&source).unwrap().book;
+    assert_eq!(styles_picked(&chart_styles()), 72);
+}
+
+/// As for the plain kinds, for stacked columns and bars, doughnuts,
+/// scatter charts with lines, combinations, radars, stock charts and
+/// bubbles.
+#[test]
+fn a_style_picked_formats_the_other_kinds_as_excel_does() {
+    assert_eq!(styles_picked(&chart_kinds()), 126);
+}
+
+/// How many charts of the book at `source` zcel gave the next style of
+/// their gallery, each checked against Excel's in that style.
+fn styles_picked(source: &Path) -> usize {
+    // By the sheet a chart's data is on, and the style.
+    let keyed = |path: &Path| -> Vec<((String, u32), String)> {
+        charts_by_style(path)
+            .into_iter()
+            .map(|(id, xml)| {
+                let at = xml.find("<c:f>").unwrap() + "<c:f>".len();
+                let sheet = xml[at..].split('!').next().unwrap().to_owned();
+                ((sheet, id), xml)
+            })
+            .collect()
+    };
+    let excels = keyed(source);
+    let mut book = zcel_io::load(source).unwrap().book;
     let mut picked = Vec::new();
     for sheet in book.sheet_ids() {
         let charts: Vec<(zcel_core::DrawingId, Chart)> = book
@@ -1869,29 +1908,38 @@ fn a_style_picked_formats_the_chart_as_excel_does() {
             .collect();
         for (id, chart) in charts {
             let styles = chart.styles();
-            let at = styles.iter().position(|s| Some(*s) == chart.style).unwrap();
+            let Some(at) = styles.iter().position(|s| Some(*s) == chart.style) else {
+                continue;
+            };
             // The next style of the gallery, round to the first.
             let to = styles[(at + 1) % styles.len()];
             let styled = zcel_io::chart_in_style(&chart, to, &book, sheet).unwrap();
             assert_eq!(styled.style, Some(to));
             assert!(book.set_chart(sheet, id, styled));
-            picked.push(to);
+            picked.push((book.sheet_name(sheet).to_owned(), to));
         }
     }
     picked.sort_unstable();
-    assert_eq!(picked.len(), 72);
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("styled.xlsx");
     let s = book.first_sheet();
-    zcel_io::save_as(&book, s, &out, Some(&source)).unwrap();
-    let mut written = charts_by_style(&out);
-    written.sort_by_key(|(id, _)| *id);
-    let ids: Vec<u32> = written.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, picked);
+    zcel_io::save_as(&book, s, &out, Some(source)).unwrap();
+    let mut written = keyed(&out);
+    written.retain(|((sheet, _), _)| picked.iter().any(|(p, _)| p == sheet));
+    written.sort();
+    let keys: Vec<(String, u32)> = written.iter().map(|(key, _)| key.clone()).collect();
+    assert_eq!(keys, picked);
     let mut differ = Vec::new();
-    for (id, xml) in &written {
-        let (_, excel) = excels.iter().find(|(e, _)| e == id).unwrap();
-        let (mine, theirs) = (look_of_part(xml), look_of_part(excel));
+    for (key, xml) in &written {
+        let (_, excel) = excels.iter().find(|(e, _)| e == key).unwrap();
+        let (mut mine, mut theirs) = (look_of_part(xml), look_of_part(excel));
+        if key.0 == "Bubble" {
+            // Excel gives an x axis whose cells start with a heading no
+            // format of its own.
+            for look in [&mut mine, &mut theirs] {
+                *look = look.replace(r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#, "");
+            }
+        }
         if mine != theirs {
             let at = mine
                 .bytes()
@@ -1901,7 +1949,7 @@ fn a_style_picked_formats_the_chart_as_excel_does() {
             let from = at.saturating_sub(200);
             let upto = |s: &str| (at + 200).min(s.len());
             differ.push(format!(
-                "style {id} differs at {at}:\nzcel:  {}\nExcel: {}",
+                "{key:?} differs at {at}:\nzcel:  {}\nExcel: {}",
                 &mine[from..upto(&mine)],
                 &theirs[from..upto(&theirs)]
             ));
@@ -1909,34 +1957,59 @@ fn a_style_picked_formats_the_chart_as_excel_does() {
     }
     assert!(differ.is_empty(), "{}", differ.join("\n\n"));
     let again = zcel_io::load(&out).unwrap().book;
-    let mut read: Vec<u32> = again
-        .sheet_ids()
-        .iter()
-        .flat_map(|&s| again.drawings(s).collect::<Vec<_>>())
-        .filter_map(|d| match &d.kind {
-            DrawingKind::Chart(c) => c.style,
-            _ => None,
-        })
-        .collect();
+    let mut read = Vec::new();
+    for sheet in again.sheet_ids() {
+        for drawing in again.drawings(sheet) {
+            let name = again.sheet_name(sheet).to_owned();
+            if let DrawingKind::Chart(c) = &drawing.kind
+                && let Some(style) = c.style
+                && picked.iter().any(|(p, _)| *p == name)
+            {
+                read.push((name, style));
+            }
+        }
+    }
     read.sort_unstable();
     assert_eq!(read, picked);
+    picked.len()
 }
 
 /// The data of `chart-styles.xlsx`'s sheets on a sheet named `name` of
 /// a new book.
 fn styled_data(name: &str) -> Book {
+    data_of(
+        name,
+        &[
+            "Month North South West",
+            "Jan 10 30 12",
+            "Feb 40 25 18",
+            "Mar 25 15 30",
+            "Apr 35 20 24",
+        ],
+    )
+}
+
+/// The prices of `chart-kinds.xlsx`'s stock charts.
+fn prices(name: &str) -> Book {
+    data_of(
+        name,
+        &[
+            "Day Volume Open High Low Close",
+            "Mon 100 20 30 12 24",
+            "Tue 140 24 35 18 22",
+            "Wed 90 22 40 20 38",
+            "Thu 160 38 42 24 30",
+        ],
+    )
+}
+
+/// A book of one sheet `name` with `rows` from A1.
+fn data_of(name: &str, rows: &[&str]) -> Book {
     let mut book = Book::new();
     let s = book.first_sheet();
     book.rename_sheet(s, name).unwrap();
-    let rows = [
-        ["Month", "North", "South", "West"],
-        ["Jan", "10", "30", "12"],
-        ["Feb", "40", "25", "18"],
-        ["Mar", "25", "15", "30"],
-        ["Apr", "35", "20", "24"],
-    ];
     for (r, row) in rows.iter().enumerate() {
-        for (c, text) in row.iter().enumerate() {
+        for (c, text) in row.split(' ').enumerate() {
             book.set_input(s, CellRef::new(r as u32, c as u32), text)
                 .unwrap();
         }
@@ -1972,29 +2045,73 @@ fn look_without_title(xml: &str) -> String {
 /// parts beside it, and read back in that style.
 #[test]
 fn a_new_chart_is_in_its_kinds_first_style_as_excels() {
-    let source = chart_styles();
-    let excels = charts_by_style(&source);
+    let plain = charts_by_style(&chart_styles());
+    let others = charts_by_style(&chart_kinds());
+    let sheets = [
+        ("StackedColumn", ChartForm::StackedColumn.into()),
+        ("StackedBar", ChartForm::StackedBar.into()),
+        ("Doughnut", ChartForm::Doughnut.into()),
+        ("ScatterLines", ChartForm::ScatterLines.into()),
+        ("ScatterMarkers", ChartForm::ScatterLinesMarkers.into()),
+        ("ColumnLine", Combo::ColumnLineSecondary.into()),
+        ("AreaColumn", Combo::AreaColumn.into()),
+        ("Radar", ChartForm::Radar.into()),
+        ("RadarMarkers", ChartForm::RadarMarkers.into()),
+        ("RadarFilled", ChartForm::FilledRadar.into()),
+        ("VolumeOhlc", ChartForm::VolumeOpenHighLowClose.into()),
+        ("Bubble", ChartForm::Bubble.into()),
+    ];
+    let cases = [
+        ChartType::Column,
+        ChartType::Bar,
+        ChartType::Line,
+        ChartType::Pie,
+        ChartType::Scatter,
+        ChartType::Area,
+    ]
+    .into_iter()
+    .map(|kind| (kind.name(), ChartChoice::from(kind)))
+    .chain(sheets);
     let dir = tempfile::tempdir().unwrap();
-    for kind in ChartType::ALL {
-        let mut book = styled_data(kind.name());
-        let s = book.first_sheet();
-        let range = if kind == ChartType::Pie {
-            CellRange::new(at("A1"), at("B5"))
-        } else {
-            CellRange::new(at("A1"), at("D5"))
+    let mut differ = Vec::new();
+    for (kind, choice) in cases {
+        let (mut book, end) = match kind {
+            "VolumeOhlc" => (prices(kind), "F5"),
+            "Bubble" => {
+                let rows = ["Width Height Size", "1 10 5", "2 40 9", "3 25 2", "4 35 6"];
+                (data_of(kind, &rows), "C5")
+            }
+            "Pie" => (styled_data(kind), "B5"),
+            _ => (styled_data(kind), "D5"),
         };
-        let chart = book.chart_from_range(s, range, kind).unwrap();
-        let first = zcel_core::chart::styles::gallery_start(kind);
-        assert_eq!(chart.style, Some(first), "{kind:?}");
+        let s = book.first_sheet();
+        let range = CellRange::new(at("A1"), at(end));
+        let mut chart = book.chart_from_range(s, range, choice).unwrap();
+        if kind == "Bubble" {
+            // Excel takes the headings of three columns for a first bubble.
+            for (part, input) in [
+                (SeriesPart::Name, ""),
+                (SeriesPart::Categories, "=Bubble!$A$1:$A$5"),
+                (SeriesPart::Values, "=Bubble!$B$1:$B$5"),
+                (SeriesPart::Sizes, "=Bubble!$C$1:$C$5"),
+            ] {
+                chart.set_series_input(0, part, input).unwrap();
+            }
+        }
+        let first = chart.style.unwrap();
+        assert_eq!(first, chart.styles()[0], "{kind}");
         let chart = zcel_io::chart_in_its_style(&chart, &book, s);
         book.add_drawing(s, anchor(6), DrawingKind::Chart(Arc::new(chart)), None)
             .unwrap();
-        let path = dir.path().join(format!("{}.xlsx", kind.name()));
+        let path = dir.path().join(format!("{}.xlsx", kind));
         zcel_io::save(&book, s, &path).unwrap();
         let written = charts_by_style(&path);
-        assert_eq!(written.len(), 1, "{kind:?}");
-        assert_eq!(written[0].0, first, "{kind:?}");
-        let (_, excel) = excels.iter().find(|(id, _)| *id == first).unwrap();
+        assert_eq!(written.len(), 1, "{kind}");
+        assert_eq!(written[0].0, first, "{kind}");
+        // Excel's of the same kind, which its formulas' sheet names.
+        let (_, excel) = (plain.iter().chain(&others))
+            .find(|(id, xml)| *id == first && xml.contains(&format!("<c:f>{kind}!")))
+            .unwrap_or_else(|| panic!("no {kind} in style {first}"));
         let (mine, theirs) = (look_without_title(&written[0].1), look_without_title(excel));
         if mine != theirs {
             let at = mine
@@ -2003,11 +2120,11 @@ fn a_new_chart_is_in_its_kinds_first_style_as_excels() {
                 .position(|(a, b)| a != b)
                 .unwrap_or(mine.len().min(theirs.len()));
             let from = at.saturating_sub(200);
-            panic!(
-                "{kind:?} differs at {at}:\nzcel:  {}\nExcel: {}",
+            differ.push(format!(
+                "{kind} differs at {at}:\nzcel:  {}\nExcel: {}",
                 &mine[from..(at + 200).min(mine.len())],
                 &theirs[from..(at + 200).min(theirs.len())]
-            );
+            ));
         }
         let colours = related(&path, "xl/charts/chart1.xml")
             .into_iter()
@@ -2021,6 +2138,7 @@ fn a_new_chart_is_in_its_kinds_first_style_as_excels() {
         };
         assert_eq!(read.style, Some(first));
     }
+    assert!(differ.is_empty(), "{}", differ.join("\n\n"));
 }
 
 /// Excel's column chart in `chart-styles-gallery-src.xlsx` (Colorful
@@ -2189,9 +2307,10 @@ fn extras_as(kind: ChartType, path: &Path) {
 /// Excel's column chart with data labels, a trendline, error bars read
 /// from cells and a line on a secondary axis, made each kind by zcel,
 /// keeps what Excel keeps when it changes the kind (`Chart.ChartType`):
-/// the labels everywhere, the trendline and error bars but on a pie. The
-/// secondary axis stays too, where Excel would move the line onto the
-/// primary axis; a pie has no axes.
+/// the labels everywhere but on a surface, the trendline and error bars
+/// where the kind has them. The secondary axis stays too, where Excel
+/// would move the line onto the primary axis; a pie has no axes, and a
+/// radar, a surface and a stock chart without volume one pair.
 #[test]
 fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
     let dir = tempfile::tempdir().unwrap();
@@ -2200,7 +2319,10 @@ fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
         extras_as(kind, &path);
         let xml = String::from_utf8(zip_part(&path, "xl/charts/chart1.xml").unwrap()).unwrap();
         let count = |what: &str| xml.matches(what).count();
+        let form = ChartForm::from(kind);
         let pie = kind == ChartType::Pie;
+        let surface = kind == ChartType::Surface;
+        let one = !form.has_error_bars();
         let book = zcel_io::load(&path).unwrap().book;
         let s = book.first_sheet();
         let DrawingKind::Chart(chart) = &book.drawings(s).next().unwrap().kind else {
@@ -2208,22 +2330,26 @@ fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
         };
         assert_eq!(chart.chart_type(), Some(kind));
         let secondary: Vec<bool> = chart.plots.iter().map(|p| p.secondary).collect();
-        assert_eq!(secondary, if pie { vec![false] } else { vec![false, true] });
+        assert_eq!(secondary, if one { vec![false] } else { vec![false, true] });
         // North and Margin are labelled, as are both plots (none shown).
-        assert_eq!(count("<c:dLbls>"), if pie { 3 } else { 4 }, "{kind:?}");
+        let labels = match (surface, one) {
+            (true, _) => 0,
+            (_, true) => 3,
+            _ => 4,
+        };
+        assert_eq!(count("<c:dLbls>"), labels, "{kind:?}");
         let north = chart.all_series().next().unwrap().extras;
-        assert!(north.labels);
-        let trend = u32::from(!pie);
+        assert_eq!(north.labels, !surface);
         assert_eq!(
             (north.trendlines, north.error_bars),
-            (trend, trend),
+            (u32::from(form.has_trendlines()), u32::from(!one)),
             "{kind:?}"
         );
-        assert_eq!(count("<c:f>Sales!$E$2:$E$5</c:f>"), if pie { 0 } else { 2 });
+        assert_eq!(count("<c:f>Sales!$E$2:$E$5</c:f>"), if one { 0 } else { 2 });
         let margin = chart.all_series().find(|s| s.index == 2).unwrap();
-        assert!(margin.extras.labels);
+        assert_eq!(margin.extras.labels, !surface);
         // Excel names the error bars' direction for all but bars.
-        let named = !pie && !matches!(kind, ChartType::Column | ChartType::Bar);
+        let named = !one && !matches!(kind, ChartType::Column | ChartType::Bar);
         assert_eq!(
             count(r#"<c:errDir val="y"/>"#),
             usize::from(named),
@@ -2234,13 +2360,18 @@ fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
         let facing = if kind == ChartType::Bar { "t" } else { "r" };
         assert_eq!(
             count(&format!(r#"<c:axPos val="{facing}"/>"#)),
-            usize::from(!pie),
+            usize::from(!one),
             "{kind:?}"
         );
-        assert_eq!(count(r#"<c:crosses val="max"/>"#), usize::from(!pie));
+        assert_eq!(count(r#"<c:crosses val="max"/>"#), usize::from(!one));
         assert_eq!(
             count("<c:valAx>") + count("<c:catAx>"),
-            if pie { 0 } else { 4 }
+            match (pie, one) {
+                (true, _) => 0,
+                (_, true) => 2,
+                _ => 4,
+            },
+            "{kind:?}"
         );
         // Saved again, nothing changes.
         let again = dir.path().join(format!("{}-again.xlsx", kind.name()));
@@ -3514,6 +3645,24 @@ fn colour_icon_and_custom_filters_hide_excels_rows_and_are_written_as_excel_writ
     assert!(ranges[1].password.is_none());
 }
 
+/// Gives `chart` every element of Add Chart Element's it can have.
+fn every_element(chart: &mut Chart) {
+    use zcel_core::chart::{AxisPart, ChartElement, DataTable, LegendPos, PlotLine};
+    for element in [
+        ChartElement::AxisTitle(AxisPart::Category),
+        ChartElement::AxisTitle(AxisPart::Value),
+        ChartElement::Gridlines(AxisPart::Category),
+        ChartElement::Title(true),
+        ChartElement::Legend(Some(LegendPos::Right)),
+        ChartElement::DataTable(Some(DataTable { keys: true })),
+        ChartElement::Lines(PlotLine::Drop),
+        ChartElement::Lines(PlotLine::HighLow),
+        ChartElement::UpDownBars(true),
+    ] {
+        chart.pick_element(element);
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -3604,7 +3753,14 @@ fn write_files_for_excel() {
     // New charts, one kind per file, then every kind in one book.
     let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
     let mut all = sales();
-    for (i, kind) in ChartType::ALL.into_iter().enumerate() {
+    // A stock chart takes more series than there are here: see
+    // `chart-forms.xlsx`.
+    let kinds = || {
+        ChartType::ALL
+            .into_iter()
+            .filter(|k| *k != ChartType::Stock)
+    };
+    for (i, kind) in kinds().enumerate() {
         let mut book = sales();
         let sheet = book.first_sheet();
         let chart = book.chart_from_range(sheet, range, kind).unwrap();
@@ -5132,8 +5288,11 @@ fn write_files_for_excel() {
                 CellRange::new(at("A1"), at("D5"))
             };
             let chart = book.chart_from_range(s, range, kind).unwrap();
-            let style = zcel_core::chart::styles::gallery(kind)[place];
-            let chart = zcel_io::chart_in_style(&chart, style, &book, s).unwrap();
+            // A surface has no gallery.
+            let chart = match zcel_core::chart::styles::gallery(kind).get(place) {
+                Some(style) => zcel_io::chart_in_style(&chart, *style, &book, s).unwrap(),
+                None => zcel_io::chart_in_its_style(&chart, &book, s),
+            };
             book.add_drawing(
                 s,
                 anchor(1 + 16 * n as u32),
@@ -5144,6 +5303,112 @@ fn write_files_for_excel() {
         }
         zcel_io::save(&book, s, &out.join(name)).unwrap();
     }
+
+    // A chart of every form and combination; and the same, each changed to
+    // the next in the opened file.
+    let choices: Vec<ChartChoice> = (ChartForm::ALL.into_iter().map(ChartChoice::from))
+        .chain(Combo::ALL.into_iter().map(ChartChoice::from))
+        .collect();
+    let refused = |choice: ChartChoice, count: usize| match choice {
+        ChartChoice::Form(form) => form.refusal(count).is_some(),
+        ChartChoice::Combo(_) => false,
+    };
+    let mut book = prices("Data");
+    let s = book.first_sheet();
+    for (n, choice) in choices.iter().enumerate() {
+        let count = (3..6).find(|n| !refused(*choice, *n)).unwrap();
+        let range = CellRange::new(at("A1"), CellRef::new(4, count as u32));
+        let chart = book.chart_from_range(s, range, *choice).unwrap();
+        let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+        let kind = DrawingKind::Chart(Arc::new(chart));
+        book.add_drawing(s, anchor(1 + 16 * n as u32), kind, None)
+            .unwrap();
+    }
+    let made = out.join("chart-forms.xlsx");
+    zcel_io::save(&book, s, &made).unwrap();
+    let mut book = zcel_io::load(&made).unwrap().book;
+    let ids: Vec<zcel_core::DrawingId> = book.drawings(s).map(|d| d.id).collect();
+    for (n, id) in ids.into_iter().enumerate() {
+        let drawing = book.drawings(s).find(|d| d.id == id).unwrap();
+        let DrawingKind::Chart(chart) = &drawing.kind else {
+            panic!("a chart")
+        };
+        let mut chart = (**chart).clone();
+        let count = chart.all_series().count();
+        let next = (1..).map(|by| choices[(n + by) % choices.len()]);
+        chart.set_choice(next.into_iter().find(|c| !refused(*c, count)).unwrap());
+        let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+        assert!(book.set_chart(s, id, chart));
+    }
+    let changed = out.join("chart-forms-changed.xlsx");
+    zcel_io::save_as(&book, s, &changed, Some(&made)).unwrap();
+
+    // Excel's plain charts given each element they can have, one of them
+    // its rows and columns switched and one moved to a chart sheet; and
+    // a new chart with every element.
+    let source = fixtures().join("chart-elements.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    for name in ["Column", "Line", "Area", "NoAxes", "Table"] {
+        let s = book.sheet_by_name(name).unwrap();
+        let drawing = book.drawings(s).next().unwrap();
+        let id = drawing.id;
+        let DrawingKind::Chart(chart) = &drawing.kind else {
+            panic!("a chart")
+        };
+        let mut chart = (**chart).clone();
+        if name == "NoAxes" {
+            let switched = book.chart_switched(s, &chart).unwrap();
+            chart = zcel_io::chart_in_its_style(&switched, &book, s);
+        } else if name == "Table" {
+            book.remove_drawing(s, id);
+            book.add_chart_sheet("Moved", s, chart).unwrap();
+            continue;
+        } else {
+            every_element(&mut chart);
+        }
+        assert!(book.set_chart(s, id, chart));
+    }
+    let s = book.sheet_by_name("NoGrid").unwrap();
+    let mut chart = book
+        .chart_from_range(s, CellRange::new(at("A1"), at("D5")), ChartType::Line)
+        .unwrap();
+    every_element(&mut chart);
+    let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+    let kind = DrawingKind::Chart(Arc::new(chart));
+    book.add_drawing(s, anchor(20), kind, None).unwrap();
+    let changed = out.join("chart-elements-changed.xlsx");
+    zcel_io::save_as(&book, s, &changed, Some(&source)).unwrap();
+
+    // A chart sheet made in zcel, a copy of it with a red tab in front of
+    // it, printing portrait; and Excel's chart sheets with the first's
+    // chart made a line chart, the second one's copied.
+    let mut book = styled_data("Data");
+    let s = book.first_sheet();
+    let chart = book
+        .chart_from_range(s, CellRange::new(at("A1"), at("D5")), ChartType::Column)
+        .unwrap();
+    let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+    let sheet = book.add_chart_sheet("Chart1", s, chart).unwrap();
+    let copy = book.duplicate_sheet(sheet).unwrap();
+    book.set_tab_color(copy, Some(zcel_core::Color::rgb(0xFF0000)));
+    let mut setup = book.page_setup(copy).clone();
+    setup.orientation = zcel_core::print::Orientation::Portrait;
+    book.set_page_setup(copy, setup);
+    book.set_active_sheet(Some(copy));
+    zcel_io::save(&book, copy, &out.join("chart-sheets-made.xlsx")).unwrap();
+    let source = fixtures().join("chart-sheets.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheets = book.sheet_ids();
+    let drawing = book.sheet_chart(sheets[0]).unwrap().clone();
+    let DrawingKind::Chart(chart) = &drawing.kind else {
+        panic!("a chart")
+    };
+    let mut chart = (**chart).clone();
+    chart.set_choice(ChartForm::Line.into());
+    assert!(book.set_chart(sheets[0], drawing.id, chart));
+    book.duplicate_sheet(sheets[1]).unwrap();
+    let changed = out.join("chart-sheets-changed.xlsx");
+    zcel_io::save_as(&book, sheets[0], &changed, Some(&source)).unwrap();
 
     // Excel's charts in each style, each given the next style of its
     // gallery (as `a_style_picked_formats_the_chart_as_excel_does`).

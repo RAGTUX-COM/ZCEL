@@ -12,6 +12,9 @@
 //! - a colour is a solid fill (or line) in the series' `spPr`, a theme
 //!   accent written as one; a line's colour goes to its markers' outline
 //!   too;
+//! - an axis taken away stays in the file with its `delete` set;
+//! - drop lines, high-low lines, up/down bars and the data table come in
+//!   the look of the default chart style;
 //! - an axis' bounds are `max` and `min` in its `scaling`, its unit
 //!   `majorUnit`, its format a `numFmt` not linked to the source, and a
 //!   title read from a cell a `strRef` in its `tx`; the secondary value
@@ -27,7 +30,7 @@ use zcel_core::chart::palette::{self, DEFAULT_PALETTE};
 use zcel_core::chart::{AxisOptions, Chart, Plot, PlotKind, Series, Source};
 
 use super::super::{Child, Tag, children, local};
-use super::{Data, child, declared, esc, num, rebuilt, series_xml, title_is, with_val};
+use super::{Data, child, declared, esc, looks, num, rebuilt, series_xml, title_is, with_val};
 
 /// The fill elements a shape or a line has one of.
 const FILLS: [&str; 6] = [
@@ -89,6 +92,16 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     fn el(&self, name: &str, xml: String) -> Child {
         child(name, declared(&xml, self.decls))
+    }
+
+    /// [`Self::el`] in the default style's look, in a chart that has a
+    /// style.
+    fn dressed(&self, name: &str, xml: String) -> Child {
+        let mut el = self.el(name, xml);
+        if self.chart.style.is_some() {
+            el.xml = looks::dressed(&el.xml, self.decls);
+        }
+        el
     }
 
     /// `kids` (a shape's or a line's) with their fill set to `fill` (a
@@ -182,7 +195,7 @@ fn patch_series(
     points: u32,
     ctx: &Ctx<'_>,
 ) -> Option<String> {
-    let lined = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. });
+    let lined = plot.kind.is_lined();
     let (old_auto, new_auto) = (
         ctx.was.automatic_color(old.index),
         ctx.chart.automatic_color(new.index),
@@ -655,6 +668,37 @@ fn patch_plot(
     Some((rebuilt(xml, &out)?, moved))
 }
 
+/// A plot's element with the lines and bars between its series that
+/// `plot` has, those `was` had already as the file wrote them; `None` if
+/// they are the same.
+fn patch_lines(xml: &str, was: &Plot, plot: &Plot, ctx: &Ctx<'_>) -> Option<String> {
+    let (old, new) = (&was.lines, &plot.lines);
+    if old.same_as(new) {
+        return None;
+    }
+    let wanted = children(&format!(
+        "<c:plot>{}</c:plot>",
+        super::plot_lines(plot, ctx.chart)
+    ));
+    let mut kids = children(xml);
+    let mut before = vec!["grouping", "varyColors", "ser", "dLbls"];
+    for (name, same) in [
+        ("dropLines", old.drop == new.drop),
+        ("hiLowLines", old.high_low == new.high_low),
+        ("upDownBars", old.up_down == new.up_down),
+    ] {
+        if !same {
+            kids.retain(|k| local(&k.name) != name);
+            if let Some(line) = wanted.iter().find(|k| local(&k.name) == name) {
+                let at = after(&kids, &before, 0);
+                kids.insert(at, ctx.dressed(&line.name, line.xml.clone()));
+            }
+        }
+        before.push(name);
+    }
+    rebuilt(xml, &kids)
+}
+
 /// Sets each series' `order` to its place among them all, closed up: the
 /// file's order kept, new series (ordered `u32::MAX` so far) last.
 fn close_up_orders(plots: &mut [Child]) {
@@ -715,7 +759,7 @@ const TITLE_FONT: &str = r#"<a:defRPr sz="1000" b="0" i="0" u="none" strike="noS
 /// default chart style: no fill or line, and the font. A title without
 /// them makes Excel take the chart for one of no style (`ChartStyle` and
 /// `ChartColor` read 2).
-fn title_look(turned: bool) -> String {
+pub(super) fn title_look(turned: bool) -> String {
     format!(
         r#"<c:overlay val="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln><a:effectLst/></c:spPr><c:txPr>{}<a:p><a:pPr>{TITLE_FONT}</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>"#,
         title_body(turned)
@@ -725,7 +769,7 @@ fn title_look(turned: bool) -> String {
 /// A title's rich text with `text` in it, keeping the look of `old` (its
 /// body, paragraph and first run's properties) when it had rich text, and
 /// else in Excel's default style.
-fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str) -> String {
+pub(super) fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str) -> String {
     let rich = old.and_then(|t| {
         let tx = children(t).into_iter().find(|k| local(&k.name) == "tx")?;
         children(&tx.xml)
@@ -783,7 +827,8 @@ fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str) -> String 
 }
 
 /// An axis element changed to show `new` where it differs from `old`:
-/// its title, bounds, unit, format and gridlines. `None` if nothing did.
+/// whether it shows, its title, bounds, unit, format and gridlines. `None`
+/// if nothing did.
 fn patch_axis(
     xml: &str,
     old: &AxisOptions,
@@ -813,6 +858,28 @@ fn patch_axis(
         kids[i].xml = rebuilt_or_empty(&kids[i].xml, &parts)?;
         changed = true;
     }
+    if old.deleted != new.deleted {
+        let xml = format!(r#"<c:delete val="{}"/>"#, u8::from(new.deleted));
+        match find(&kids, "delete") {
+            Some(i) => kids[i].xml = with_val(&kids[i].xml, &u8::from(new.deleted).to_string()),
+            None => {
+                let at = after(&kids, &["axId", "scaling"], 0);
+                kids.insert(at, ctx.el("c:delete", xml));
+            }
+        }
+        // Excel drops the look of an axis that is not shown, and one shown
+        // again is in the style's.
+        if new.deleted {
+            kids.retain(|k| !matches!(local(&k.name), "spPr" | "txPr"));
+        } else if ctx.chart.style.is_some()
+            && find(&kids, "spPr").is_none()
+            && let Some(at) = find(&kids, "crossAx")
+        {
+            let name = if values { "valAx" } else { "catAx" };
+            kids.splice(at..at, looks::parts(name, ctx.decls));
+        }
+        changed = true;
+    }
     if old.gridlines != new.gridlines {
         match find(&kids, "majorGridlines") {
             Some(i) if !new.gridlines => {
@@ -822,7 +889,7 @@ fn patch_axis(
                 let at = after(&kids, &["axId", "scaling", "delete", "axPos"], 0);
                 kids.insert(
                     at,
-                    ctx.el("c:majorGridlines", "<c:majorGridlines/>".to_owned()),
+                    ctx.dressed("c:majorGridlines", "<c:majorGridlines/>".to_owned()),
                 );
             }
             _ => {}
@@ -1087,6 +1154,10 @@ pub(super) fn apply(
             moved |= m;
             changed = true;
         }
+        if let Some(xml) = patch_lines(&area[i].xml, old, new, &ctx) {
+            area[i].xml = xml;
+            changed = true;
+        }
     }
     if moved {
         let mut plots: Vec<Child> = plot_at.iter().map(|&i| area[i].clone()).collect();
@@ -1097,10 +1168,7 @@ pub(super) fn apply(
     }
 
     if chart.has_axes() {
-        let scatter = chart
-            .plots
-            .first()
-            .is_some_and(|p| matches!(p.kind, PlotKind::Scatter { .. }));
+        let scatter = chart.plots.first().is_some_and(|p| p.kind.has_x_values());
         let (category, value) = primary_axes(&area, scatter);
         let secondary = chart
             .plots
@@ -1124,6 +1192,32 @@ pub(super) fn apply(
                 changed = true;
             }
         }
+    }
+
+    if was.data_table != chart.data_table {
+        let at = find(&area, "dTable");
+        match (chart.data_table, at) {
+            (None, Some(i)) => {
+                area.remove(i);
+            }
+            (Some(table), Some(i)) => {
+                let mut parts = children(&area[i].xml);
+                if let Some(k) = find(&parts, "showKeys") {
+                    let keys = u8::from(table.keys).to_string();
+                    parts[k].xml = with_val(&parts[k].xml, &keys);
+                }
+                area[i].xml = rebuilt(&area[i].xml, &parts)?;
+            }
+            (Some(table), None) => {
+                let at = area
+                    .iter()
+                    .rposition(|k| local(&k.name).ends_with("Ax"))
+                    .map_or(area.len(), |i| i + 1);
+                area.insert(at, ctx.dressed("c:dTable", super::data_table(table)));
+            }
+            (None, None) => {}
+        }
+        changed = true;
     }
 
     // A new palette sets the chart's style beside it.

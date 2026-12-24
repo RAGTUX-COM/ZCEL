@@ -39,9 +39,12 @@ mod calc;
 mod cell_style_presets;
 mod cell_styles;
 mod cells;
+mod chart_sheets;
 mod conditional;
 mod consolidate;
 mod copies;
+mod create_names;
+mod custom_views;
 mod data_table_calc;
 mod data_tables;
 mod deps;
@@ -84,6 +87,7 @@ mod sparklines;
 mod spatial;
 mod special_cells;
 mod spill;
+mod split_lines;
 mod validation;
 mod views;
 mod watches;
@@ -98,9 +102,12 @@ pub use calc::CalcSettings;
 pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
+pub use chart_sheets::CHART_SHEET_SIZE;
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
+pub use create_names::{LabelSides, name_from_label};
+pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{
@@ -146,6 +153,7 @@ pub use sparklines::{
     SparklineRangeError, SparklineSnapshot, Sparklines, layout as sparkline_layout,
 };
 pub use special_cells::{SpecialCells, SpecialValues};
+pub use split_lines::LineSplit;
 pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
@@ -468,6 +476,14 @@ struct Grid {
     /// The sheet shows formulas and the inputs of other cells in place
     /// of their values (`showFormulas="1"`).
     show_formulas: bool,
+    /// Cells holding zero show nothing (`showZeros="0"`).
+    zeros_hidden: bool,
+    /// The sheet shows no row numbers and column letters
+    /// (`showRowColHeaders="0"`).
+    headings_hidden: bool,
+    /// How large the cells are drawn, in percent, when known
+    /// (`zoomScale`).
+    zoom: Option<u16>,
     /// The view's split into panes that scroll on their own, if any.
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.
@@ -486,12 +502,17 @@ struct Grid {
     conditional: Indexed<ConditionalRule>,
     /// How the sheet prints, when not the default (see `print.rs`).
     page: Option<Box<crate::print::PageSetup>>,
+    /// How each custom view shows the sheet, by the view's id (see
+    /// `custom_views.rs`).
+    custom_views: BTreeMap<String, SheetCustomView>,
 }
 
 #[derive(Debug, Clone)]
 struct SheetData {
     id: SheetId,
     name: String,
+    /// The sheet is one chart, without cells (see `chart_sheets.rs`).
+    chart_sheet: bool,
     grid: Grid,
     visibility: SheetVisibility,
     /// The `sheetId` the file this sheet was loaded from gave it, so a
@@ -644,6 +665,7 @@ struct Layout {
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     ignored_errors: Vec<error_check::IgnoredError>,
     scenarios: Option<Box<scenarios::Scenarios>>,
+    custom_views: BTreeMap<String, SheetCustomView>,
     watches: Vec<CellRef>,
 }
 
@@ -674,6 +696,8 @@ pub struct Book {
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
     active_sheet: Option<SheetId>,
+    /// The custom views, the newest first (see `custom_views.rs`).
+    custom_views: Vec<CustomView>,
     /// Tables, in the order they were added (see `tables.rs`).
     tables: Vec<tables::Table>,
     /// Other workbooks' cells, as the file cached them.
@@ -722,6 +746,7 @@ impl Book {
             sheets: vec![SheetData {
                 id: SheetId(0),
                 name: "Sheet1".to_owned(),
+                chart_sheet: false,
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,
@@ -743,6 +768,7 @@ impl Book {
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,
             active_sheet: None,
+            custom_views: Vec::new(),
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
             pivots: Vec::new(),
@@ -833,6 +859,7 @@ impl Book {
             SheetData {
                 id,
                 name,
+                chart_sheet: false,
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,
@@ -1099,6 +1126,8 @@ impl Book {
         data.drawings_from = data.drawings_from.or(data.file_id);
         data.file_id = None;
         data.visibility = SheetVisibility::Visible;
+        // Excel's copy of a sheet is not watched.
+        data.grid.watches.clear();
         drawings::retarget(&mut data.grid, &base, &data.name);
         sparklines::retarget(&mut data.grid, &base, &data.name);
         let cells: Vec<(CellRef, Cell)> =
@@ -1748,8 +1777,12 @@ impl Book {
         self.appearance_changed();
     }
 
-    /// What a cell shows: its value, with numbers in the cell's format.
+    /// What a cell shows: its value, with numbers in the cell's format,
+    /// and nothing for a zero its sheet hides.
     pub fn display(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        if self.hides_zero(sheet, at) {
+            return Some(String::new());
+        }
         Some(match self.get(sheet, at)? {
             CellValue::Number(n) => match self.format_at(sheet, at) {
                 Some(format) => format.format_in(*n, self.date_system),
@@ -2051,6 +2084,53 @@ impl Book {
         }
     }
 
+    /// Whether `sheet` shows the cells whose value is zero. Sheets do
+    /// unless told not to.
+    pub fn show_zeros(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.zeros_hidden)
+    }
+
+    pub fn set_show_zeros(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.zeros_hidden = !show;
+        }
+    }
+
+    /// Whether the cell's value is a zero its sheet does not show. A
+    /// format with a section of its own for zeros shows them all the
+    /// same, as in Excel; a value that only rounds to zero is not one.
+    pub fn hides_zero(&self, sheet: SheetId, at: CellRef) -> bool {
+        !self.show_zeros(sheet)
+            && matches!(self.get(sheet, at), Some(CellValue::Number(n)) if *n == 0.)
+            && !self
+                .format_at(sheet, at)
+                .is_some_and(NumberFormat::has_zero_section)
+    }
+
+    /// Whether `sheet` shows its row numbers and column letters. Sheets
+    /// do unless told not to.
+    pub fn show_headings(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.headings_hidden)
+    }
+
+    pub fn set_show_headings(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.headings_hidden = !show;
+        }
+    }
+
+    /// How large the sheet's cells were last drawn, in percent, when
+    /// known.
+    pub fn sheet_zoom(&self, sheet: SheetId) -> Option<u16> {
+        self.grid(sheet).and_then(|g| g.zoom)
+    }
+
+    pub fn set_sheet_zoom(&mut self, sheet: SheetId, percent: Option<u16>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.zoom = percent;
+        }
+    }
+
     // ---- Inserting and deleting rows and columns ------------------------
 
     /// Inserts or deletes whole rows or columns of `sheet`. Cells after them
@@ -2119,6 +2199,7 @@ impl Book {
             data_tables: grid.data_tables.clone(),
             advanced_filter: grid.advanced_filter,
             ignored_errors: grid.ignored_errors.clone(),
+            custom_views: grid.custom_views.clone(),
             watches: grid.watches.clone(),
             scenarios: grid.scenarios.clone(),
         };
@@ -2214,6 +2295,7 @@ impl Book {
             grid.data_tables = layout.data_tables;
             grid.advanced_filter = layout.advanced_filter;
             grid.ignored_errors = layout.ignored_errors;
+            grid.custom_views = layout.custom_views;
             grid.watches = layout.watches;
             grid.scenarios = layout.scenarios;
         }
@@ -2350,6 +2432,7 @@ impl Book {
                 drawings::shift_lines(grid, edit);
                 styles::shift_line_styles(grid, edit);
                 print::shift_lines(grid, edit);
+                custom_views::shift_lines(grid, edit);
                 grid.protected_ranges = std::mem::take(&mut grid.protected_ranges)
                     .iter()
                     .filter_map(|r| r.after(edit))

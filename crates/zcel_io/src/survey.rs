@@ -39,8 +39,8 @@ pub(crate) fn survey(
             .map(|(_, n)| n)
             .sum()
     };
-    // Charts zcel drew are not among the ones merely kept: chart sheets,
-    // newer chart kinds and charts whose parts could not be read are.
+    // Charts zcel drew are not among the ones merely kept: newer chart
+    // kinds and charts whose parts could not be read are.
     report.unsupported(
         Unsupported::Charts,
         count(&["drawingml.chart+xml", "ms-office.chartex+xml"]).saturating_sub(drawn_charts),
