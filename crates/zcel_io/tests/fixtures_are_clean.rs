@@ -16,13 +16,27 @@ const WORKBOOKS: [&str; 9] = [
 
 /// Where files name people: the end of the part's path that holds them,
 /// what comes before the name and what ends it.
-const PEOPLE: [(&str, &str, char); 10] = [
+const PEOPLE: [(&str, &str, char); 15] = [
     ("docProps/core.xml", "<dc:creator>", '<'),
     ("docProps/core.xml", "<cp:lastModifiedBy>", '<'),
     ("docProps/app.xml", "<Company>", '<'),
     ("docProps/app.xml", "<Manager>", '<'),
     ("meta.xml", "<dc:creator>", '<'),
     ("meta.xml", "<meta:initial-creator>", '<'),
+    ("meta.xml", "<meta:printed-by>", '<'),
+    ("content.xml", "<dc:creator>", '<'),
+    ("styles.xml", "<dc:creator>", '<'),
+    // Not people, but whose computer it was: LibreOffice's printer.
+    (
+        "settings.xml",
+        "config:name=\"PrinterName\" config:type=\"string\">",
+        '<',
+    ),
+    (
+        "settings.xml",
+        "config:name=\"PrinterSetup\" config:type=\"base64Binary\">",
+        '<',
+    ),
     (".xml", " refreshedBy=\"", '"'),
     ("person.xml", " displayName=\"", '"'),
     (".xml", "<author>", '<'),
