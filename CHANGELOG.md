@@ -143,7 +143,9 @@ ordinary code changes meet the optimised build before a tag.
   them, and an end of the run can be pulled; the level is chosen on the
   timeline, and Clear Filter shows every date again. The Timeline tab has
   its caption, Report Connections (one timeline for several PivotTables),
-  Excel's twelve styles, its size and which of its parts are shown.
+  Excel's twelve styles, its size and which of its parts are shown. A
+  copy filters with the first, and one cut and pasted on another sheet
+  goes on filtering its PivotTables.
   Timelines in Excel's files are drawn and work, and those made or changed
   in zcel are timelines in Excel.
 - Slicers. Insert > Slicer, Insert Slicer on Table Design and on

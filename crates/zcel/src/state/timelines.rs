@@ -11,8 +11,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use zcel_core::{
-    Anchor, DrawingId, DrawingKind, SheetId, TIMELINE_SIZE, Timeline, TimelineChoice,
-    TimelineLevel, TimelineShown,
+    Anchor, Drawing, DrawingId, DrawingKind, SheetId, TIMELINE_SIZE, Timeline, TimelineChoice,
+    TimelineLevel, TimelineShown, TimelineTies,
 };
 
 use super::drawings::DrawingStep;
@@ -311,6 +311,30 @@ impl GridState {
         Ok(())
     }
 
+    /// Puts a copied or cut timeline of this book on the sheet and selects
+    /// it, as one undoable step. Says whether it is there.
+    pub(super) fn paste_timeline(&mut self, drawing: Drawing, ties: &TimelineTies) -> bool {
+        let again = self.book.tied_pivots(ties);
+        if !self.may_drag_drawing() || !self.pivots_open(&again) {
+            return false;
+        }
+        let sheet = self.sheet;
+        let mut made = None;
+        let done = self.slicer_step(&[], |book| {
+            let (id, again) = book
+                .paste_timeline(sheet, drawing, ties)
+                .ok_or("The timeline can't be pasted here")?;
+            made = Some(id);
+            Ok(again)
+        });
+        if let Err(e) = done {
+            self.refuse(&e);
+            return false;
+        }
+        self.select_drawing(made);
+        made.is_some()
+    }
+
     /// Changes how timeline `id` looks, as one undoable step.
     pub fn change_timeline(&mut self, id: DrawingId, change: impl FnOnce(&mut Timeline)) {
         let before = DrawingStep::capture(self);
@@ -492,6 +516,46 @@ mod tests {
         s.undo();
         assert_eq!(total(&s, 0), "120");
         assert_eq!(label(&s, id), "Jan 2024");
+    }
+
+    #[test]
+    fn it_is_copied_and_cut_with_what_it_filters() {
+        let (mut s, id) = made();
+        s.connect_slicer(id, &[0, 1]).unwrap();
+        s.choose_in_timeline(id, Some((day(2024, 1, 1), day(2024, 1, 31))))
+            .unwrap();
+        s.scroll_timeline(id, day(2024, 2, 1));
+        let copied = s.copy_drawing(None).unwrap();
+        assert!(s.paste_drawing(&copied, true));
+        let (copy, timeline) = s.selected_timeline().unwrap();
+        assert_eq!((copy != id, &*timeline.name), (true, "When 1"));
+        assert_eq!(timeline.scroll, Some(day(2024, 2, 1)));
+        // A choice in one is the other's.
+        s.choose_in_timeline(copy, Some((day(2024, 2, 1), day(2024, 2, 29))))
+            .unwrap();
+        assert_eq!(label(&s, id), "Feb 2024");
+        s.undo();
+        s.undo();
+        assert_eq!(s.book.timelines().count(), 1);
+
+        // Cut and pasted on another sheet it filters what it did.
+        s.select_drawing(Some(id));
+        let cut = s.copy_drawing(None).unwrap();
+        s.delete_drawing();
+        assert_eq!((total(&s, 0), total(&s, 1)), ("445".into(), "445".into()));
+        s.add_sheet();
+        assert!(s.paste_drawing(&cut, true));
+        let (moved, timeline) = s.selected_timeline().unwrap();
+        assert_eq!(&*timeline.name, "When");
+        assert_eq!(label(&s, moved), "Jan 2024");
+        assert_eq!((total(&s, 0), total(&s, 1)), ("120".into(), "120".into()));
+        s.undo();
+        assert_eq!(s.book.timelines().count(), 0);
+        assert_eq!(total(&s, 1), "445");
+        // Another book has nothing for it to filter.
+        let mut other = GridState::new(Book::new());
+        assert!(!other.paste_drawing(&cut, false));
+        assert_eq!(other.drawings().count(), 0);
     }
 
     #[test]

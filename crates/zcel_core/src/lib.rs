@@ -59,7 +59,7 @@ pub use book::{
 };
 pub use book::{
     DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
-    TimelineShown, timeline_days_label,
+    TimelineShown, TimelineTies, timeline_days_label,
 };
 pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,

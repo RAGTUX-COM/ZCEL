@@ -7306,9 +7306,16 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   Decisions: Enter goes into a timeline, Left and Right choose the period
   beside, Shift grows the run, Alt+C clears and Tab goes round, since
   Excel's own keys could not be read; the grips at the ends of the run
-  show under the pointer. Left: the workbook's own timeline styles, drawn
-  as the first built-in one; copying a timeline by itself or with its
-  sheet; timelines of a data model.
+  show under the pointer. Copied, cut, pasted and duplicated within its
+  workbook as in Excel, which was asked over COM: a copy is one more
+  timeline of the same cache with the next number in its name, and one
+  cut and pasted is connected and chosen in as before
+  (`state/copy_drawings.rs`, `Book::paste_timeline`). Excel makes
+  timelines for PivotTables only. Left: the workbook's own timeline
+  styles, drawn as the first built-in one; copying a timeline with its
+  sheet, which waits for PivotTables that are copied so, and as itself
+  into another workbook; saving where it is scrolled to; timelines of a
+  data model.
 - **M** Recommended PivotTables. Done when the first recommendation for
   a set of sources is Excel's.
 - **M** ~~Refresh on open, and refreshing the classic layout. Done when

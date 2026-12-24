@@ -227,6 +227,14 @@ pub enum TimelineChoice {
     Other,
 }
 
+/// What a copied or cut timeline was of: its cache, with what was chosen
+/// then, and the PivotTables it filtered, by sheet and name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimelineTies {
+    cache: TimelineCache,
+    pivots: Vec<(SheetId, String)>,
+}
+
 /// What a timeline shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimelineShown {
@@ -457,6 +465,65 @@ impl Book {
         }
         self.timeline_caches.retain(|c| c.name != cache);
         connected
+    }
+
+    /// What a copy of a timeline of cache `cache` takes along.
+    pub fn timeline_ties(&self, cache: &str) -> Option<TimelineTies> {
+        let of = self.timeline_cache(cache)?;
+        let mut held = of.clone();
+        (held.kept, held.bounds) = (self.timeline_test(of), self.timeline_bounds(of));
+        let pivots = self.timeline_pivots(cache).into_iter();
+        Some(TimelineTies {
+            cache: held,
+            pivots: pivots
+                .map(|i| (self.pivots[i].sheet, self.pivots[i].name.clone()))
+                .collect(),
+        })
+    }
+
+    /// The PivotTables pasting a timeline of `ties` connects again: those it
+    /// had, when it was cut and no other timeline of its cache is left.
+    pub fn tied_pivots(&self, ties: &TimelineTies) -> Vec<usize> {
+        if self.timeline_cache(&ties.cache.name).is_some() {
+            return Vec::new();
+        }
+        let of = |(sheet, name): &(SheetId, String)| {
+            let mut all = self.pivots.iter();
+            let found = all.position(|p| p.sheet == *sheet && p.name == *name)?;
+            self.contains_sheet(*sheet).then_some(found)
+        };
+        ties.pivots.iter().filter_map(of).collect()
+    }
+
+    /// Puts a copied or cut timeline of this book on `sheet`. As in Excel a
+    /// copy is one more timeline of the same cache, and one that was cut
+    /// filters its PivotTables as before. Returns those to work out again.
+    pub fn paste_timeline(
+        &mut self,
+        sheet: SheetId,
+        mut drawing: Drawing,
+        ties: &TimelineTies,
+    ) -> Option<(DrawingId, Vec<usize>)> {
+        self.grid(sheet)?;
+        let DrawingKind::Timeline(timeline) = &mut drawing.kind else {
+            return None;
+        };
+        let timeline = Arc::make_mut(timeline);
+        timeline.name = self.fresh_copy_name(&timeline.name);
+        timeline.file_name = None;
+        let name = timeline.name.clone();
+        let again = self.tied_pivots(ties);
+        if self.timeline_cache(&ties.cache.name).is_none() {
+            self.timeline_caches.push(ties.cache.clone());
+            for index in &again {
+                self.connect_timeline(&ties.cache.name, *index, true);
+            }
+        }
+        // Its element in the file names the one it is a copy of.
+        (drawing.source, drawing.carried, drawing.moved_from) = (None, None, None);
+        let id = self.paste_drawing(sheet, drawing)?;
+        self.drawing_mut(sheet, id)?.name = name;
+        Some((id, again))
     }
 
     /// The PivotTables connected to timeline cache `cache`.
@@ -941,6 +1008,40 @@ mod tests {
 
     const ALL: &str = "East|110|North|120|South|170|West|150|Grand Total|550";
     const FEB_TO_JUN: &str = "East|60|North|20|South|70|Grand Total|150";
+
+    #[test]
+    fn a_copy_shares_the_cache_and_a_cut_one_keeps_its_tables() {
+        let (mut book, sheet, id) = book();
+        filter(&mut book, Some((day(2024, 2, 1), day(2024, 6, 30))));
+        let ties = book.timeline_ties(CACHE).unwrap();
+        let drawing = book.drawing(sheet, id).unwrap().clone();
+        let names = |book: &Book| -> Vec<String> {
+            let all = book.timelines().map(|(_, _, t)| t.name.clone());
+            all.collect()
+        };
+        // Excel's names: a number after the word, counting on.
+        for _ in 0..2 {
+            let (copy, again) = book.paste_timeline(sheet, drawing.clone(), &ties).unwrap();
+            assert!(again.is_empty());
+            assert_eq!(book.drawing(sheet, copy).unwrap().source, None);
+        }
+        assert_eq!(names(&book), ["When", "When 1", "When 2"]);
+        assert_eq!(book.timeline_caches().len(), 1);
+
+        let all: Vec<_> = book.timelines().map(|(_, id, _)| id).collect();
+        for id in all {
+            book.remove_timeline(sheet, id);
+        }
+        refresh(&mut book);
+        assert_eq!(cells(&book, 0), ALL);
+        let (_, again) = book.paste_timeline(sheet, drawing, &ties).unwrap();
+        assert_eq!(again, [0, 1]);
+        refresh(&mut book);
+        assert_eq!(names(&book), ["When"]);
+        assert_eq!(cells(&book, 0), FEB_TO_JUN);
+        assert_eq!(label(&book), "Feb - Jun 2024");
+        assert_eq!(book.timeline_pivots(CACHE), [0, 1]);
+    }
 
     #[test]
     fn a_range_filters_every_connected_table_as_excel_s_does() {

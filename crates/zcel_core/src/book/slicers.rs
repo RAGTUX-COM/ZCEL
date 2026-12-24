@@ -293,6 +293,23 @@ impl Book {
             .expect("some number is free")
     }
 
+    /// The name a copy of slicer or timeline `name` gets: its own when that
+    /// is free, or else the word it starts with and the first free number.
+    pub(super) fn fresh_copy_name(&self, name: &str) -> String {
+        if self.fresh_slicer_name(name) == name {
+            return name.to_owned();
+        }
+        let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        let word = match name.rsplit_once(' ') {
+            Some((word, n)) if number(n) => word,
+            _ => name,
+        };
+        (1..)
+            .map(|n| format!("{word} {n}"))
+            .find(|n| self.fresh_slicer_name(n) == *n)
+            .expect("some number is free")
+    }
+
     /// The name a new cache of `field` gets: `prefix` (`Slicer_`) and the
     /// field, what a name cannot hold made `_`, and a number where that is
     /// taken.

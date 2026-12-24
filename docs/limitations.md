@@ -1355,8 +1355,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   embedded) pictures are reported but not shown. A picture pasted from
   another application comes in at its natural size.
 - **Copying drawings.** Charts, shapes and pictures are copied within and
-  between workbooks open in the same zcel; form controls, slicers and
-  timelines are not copied. Another application is given an image, not a
+  between workbooks open in the same zcel, and timelines within their
+  workbook; form controls and slicers are not copied. Another application is given an image, not a
   drawing it can edit, and what Excel puts on the clipboard comes into
   zcel as an image too. A chart pasted in another workbook holds the
   values it showed, where Excel links it to the first workbook, and is
@@ -1425,8 +1425,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   follow a timeline at once, where Excel waits for the next refresh. In a
   timeline Enter, the arrows (with Shift for a run), Tab and Alt+C work;
   Excel's own keys there are not known. A timeline style of the
-  workbook's own is kept, and drawn as Timeline Style Light 1. Timelines
-  are not copied, by themselves or with their sheet.
+  workbook's own is kept, and drawn as Timeline Style Light 1. Where a
+  timeline is scrolled to is each window's and is not saved. Timelines are
+  not copied with their sheet, whose PivotTables are not either. Pasted in
+  another workbook a timeline is a picture, where Excel puts one there
+  that filters nothing. Size and Properties has no pane.
 - Slicers: those of tables and PivotTables are drawn, filter and are
   saved. Those of a data model (an OLAP source) are kept in the file and
   shown as a frame with their name, and opening the file says so. A slicer style of

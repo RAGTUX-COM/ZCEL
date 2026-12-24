@@ -270,6 +270,56 @@ fn a_deleted_timeline_leaves_nothing_in_the_file() {
     }
 }
 
+#[test]
+fn a_copied_and_a_moved_timeline_are_saved() {
+    let source = fixture("slicers-timeline.xlsx");
+    let mut book = load(&source);
+    let (sheet, id) = book.timelines().map(|(s, id, _)| (s, id)).next().unwrap();
+    let data = book.sheet_by_name("Data").unwrap();
+    let (drawing, ties) = (
+        book.drawing(sheet, id).unwrap().clone(),
+        book.timeline_ties("Dates").unwrap(),
+    );
+    book.paste_timeline(data, drawing.clone(), &ties).unwrap();
+    let (_dir, out) = save(&book, Some(&source), "timeline-copied.xlsx");
+    let mut again = load(&out);
+    assert_eq!(timelines(&again), timelines(&book));
+    assert_eq!(timelines(&again).len(), 2);
+    assert_eq!(
+        parts(&out)
+            .keys()
+            .filter(|p| p.contains("timelineCaches/t"))
+            .count(),
+        1
+    );
+
+    // Both gone from that file, and the first back on the other sheet.
+    let all: Vec<_> = again.timelines().map(|(s, id, _)| (s, id)).collect();
+    for (sheet, id) in all {
+        for index in again.remove_timeline(sheet, id) {
+            again.refresh_pivot(index).unwrap();
+        }
+    }
+    let data = again.sheet_by_name("Data").unwrap();
+    // Its PivotTable is on the sheet of the same place in this book.
+    let (_, connected) = again.paste_timeline(data, drawing, &ties).unwrap();
+    assert_eq!(connected.len(), 1);
+    for index in connected {
+        again.refresh_pivot(index).unwrap();
+    }
+    let (_dir, moved) = save(&again, Some(&out), "timeline-moved.xlsx");
+    let mut last = load(&moved);
+    assert_eq!(timelines(&last), timelines(&again));
+    assert_eq!(
+        last.timelines().next().unwrap().0,
+        last.sheet_by_name("Data").unwrap()
+    );
+    assert_eq!(
+        shown(&mut last, "One"),
+        "Row Labels|Sum of Amount|North|80|Grand Total|80"
+    );
+}
+
 /// A book made in zcel with two PivotTables of one source and a timeline
 /// of the first.
 fn made() -> Book {

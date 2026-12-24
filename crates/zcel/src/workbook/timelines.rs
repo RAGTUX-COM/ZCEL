@@ -228,6 +228,10 @@ impl Workbook {
         let clear = format!("Clear Filter from \u{201c}{}\u{201d}", timeline.caption);
         let remove = format!("Remove \u{201c}{}\u{201d}", timeline.caption);
         vec![
+            MenuItem::action("Cut", super::Cut),
+            MenuItem::action("Copy", super::Copy),
+            MenuItem::action("Paste", super::Paste),
+            MenuItem::separator(),
             MenuItem::action(clear, ClearTimelineFilter),
             MenuItem::separator(),
             MenuItem::action("Report Connections\u{2026}", ReportConnections),
@@ -921,8 +925,8 @@ mod tests {
 
     use super::*;
     use crate::workbook::a11y_shell::seen;
-    use crate::workbook::key_bindings;
     use crate::workbook::slicers::TypeInSlicerBox;
+    use crate::workbook::{Copy, Cut, Paste, key_bindings};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -1078,6 +1082,35 @@ mod tests {
             wb.read_with(vcx, |wb, _| wb.state.book.timelines().count()),
             0
         );
+    }
+
+    #[gpui::test]
+    fn it_is_cut_copied_and_pasted_as_a_drawing(cx: &mut TestAppContext) {
+        let (wb, vcx, id) = window(cx);
+        let feb = middle(&wb, vcx, id, 1);
+        vcx.simulate_click(feb, Modifiers::none());
+        vcx.dispatch_action(Copy);
+        vcx.run_until_parked();
+        let item = vcx.update(|_, cx| cx.read_from_clipboard()).unwrap();
+        assert!(
+            matches!(item.entries()[0], gpui::ClipboardEntry::Image(_)),
+            "other programs get a picture of it"
+        );
+        vcx.dispatch_action(Paste);
+        vcx.run_until_parked();
+        let count = |wb: &Workbook| wb.state.book.timelines().count();
+        assert_eq!(wb.read_with(vcx, |wb, _| count(wb)), 2);
+        wb.update(vcx, |wb, _| {
+            wb.state.undo();
+            wb.state.select_drawing(Some(id));
+        });
+        vcx.dispatch_action(Cut);
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| count(wb)), 0);
+        vcx.dispatch_action(Paste);
+        vcx.run_until_parked();
+        let id = wb.read_with(vcx, |wb, _| wb.state.selected_timeline().unwrap().0);
+        assert_eq!(said(&wb, vcx, id), "Feb 2024");
     }
 
     #[gpui::test]
