@@ -190,3 +190,76 @@ fn a_sort_from_left_to_right_refuses_tables_and_merged_cells() {
     assert!(s.sort_left_to_right(range, keys()).is_ok());
     assert_eq!(s.input(CellRef::new(0, 0)).as_deref(), Some("a"));
 }
+
+/// As Excel sorted the same cells: a table beside them does not grow,
+/// validation and sparklines stay with their places, Shift+F8's mode does
+/// not matter, and an array over several columns is not taken apart.
+#[test]
+fn a_sort_from_left_to_right_leaves_what_excel_leaves() {
+    use zcel_core::{DataValidation, SparklineKind, ValidationKind};
+    let at = |s: &str| s.parse::<CellRef>().unwrap();
+    let filled = || {
+        let mut s = GridState::new(Book::new());
+        for (col, value) in ["4", "3", "2", "1"].into_iter().enumerate() {
+            s.set_cell(CellRef::new(0, col as u32), value).unwrap();
+        }
+        s
+    };
+    let row = |s: &GridState| -> Vec<String> {
+        let shown = |col| s.display(CellRef::new(0, col)).unwrap_or_default();
+        (0..4).map(shown).collect()
+    };
+    let range = |end: &str| CellRange::new(at("A1"), at(end));
+    let keys = || vec![SortKey::ascending(0)];
+
+    let mut s = filled();
+    let sheet = s.sheet();
+    for (cell, value) in [("E1", "H"), ("E2", "1"), ("E3", "1")] {
+        s.set_cell(at(cell), value).unwrap();
+    }
+    s.insert_table(CellRange::new(at("E1"), at("E3")), true)
+        .unwrap();
+    s.select(at("B2"), false);
+    s.set_validation(DataValidation {
+        formula1: "1".into(),
+        formula2: "5".into(),
+        ..DataValidation::new(ValidationKind::WholeNumber)
+    })
+    .unwrap();
+    s.select(at("A1"), false);
+    s.select(at("A2"), true);
+    s.insert_sparklines(SparklineKind::Line).unwrap();
+    s.select(at("A1"), false);
+    s.toggle_adding();
+    s.sort_left_to_right(range("D3"), keys()).unwrap();
+    assert_eq!(row(&s), ["1", "2", "3", "4"]);
+    let table = s.book.tables()[0].range;
+    assert_eq!(table, CellRange::new(at("E1"), at("E3")));
+    assert!(s.book.validation_at(sheet, at("B2")).is_some());
+    assert!(s.book.validation_at(sheet, at("C2")).is_none());
+    assert!(s.book.sparkline_group_at(sheet, at("A3")).is_some());
+    assert!(s.book.sparkline_group_at(sheet, at("D3")).is_none());
+    s.undo();
+    assert_eq!(row(&s), ["4", "3", "2", "1"], "one step");
+
+    let mut s = filled();
+    s.select(at("A2"), false);
+    s.select(at("B2"), true);
+    s.type_text("=A1:B1*2");
+    s.confirm_array();
+    assert!(s.sort_left_to_right(range("D2"), keys()).is_err());
+    assert_eq!(row(&s), ["4", "3", "2", "1"]);
+
+    // More columns than there are undo steps are one step too.
+    let mut s = GridState::new(Book::new());
+    for col in 0..150 {
+        s.set_cell(CellRef::new(0, col), &(150 - col).to_string())
+            .unwrap();
+    }
+    let all = CellRange::new(at("A1"), CellRef::new(0, 149));
+    s.sort_left_to_right(all, keys()).unwrap();
+    assert_eq!(row(&s), ["1", "2", "3", "4"]);
+    s.undo();
+    assert_eq!(row(&s), ["150", "149", "148", "147"]);
+    assert_eq!(s.display(CellRef::new(0, 149)).as_deref(), Some("1"));
+}

@@ -238,7 +238,8 @@ pub enum PasteWhat {
     /// All merging conditional formats.
     MergeConditional,
     /// What a sort moves with a cell: all but the conditional formats,
-    /// which stay with the places. Not one of Paste Special's choices.
+    /// validation and sparklines, which stay with the places. Not one of
+    /// Paste Special's choices.
     Sorted,
 }
 
@@ -285,7 +286,7 @@ impl PasteWhat {
     }
 
     fn validation(self) -> bool {
-        self.everything() || self == Self::Validation
+        (self.everything() && self != Self::Sorted) || self == Self::Validation
     }
 
     fn merges(self) -> bool {
@@ -826,7 +827,7 @@ impl GridState {
 
     /// [`GridState::try_paste_from`], leaving tables as they are. Returns
     /// where the cells' inputs landed, when they did.
-    fn paste_from(
+    pub(super) fn paste_from(
         &mut self,
         clip: Option<Clip>,
         text: Option<&str>,
@@ -1164,7 +1165,7 @@ impl GridState {
                 let pasted = if may_link { &clip.links[..] } else { &[] };
                 self.book
                     .paste_links(sheet, dest, pasted, &offsets, special.skip_blanks, None);
-                if from.is_some() {
+                if from.is_some() && special.what != PasteWhat::Sorted {
                     self.book.paste_sparklines(
                         sheet,
                         dest,

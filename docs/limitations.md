@@ -692,8 +692,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     set ("Icon 1 of 3", the lowest values' first) where Excel shows the
     picture alone. Sorting left to right moves each column as a copy and
     paste would, so it is refused on a protected sheet, in a table and
-    over merged cells, and column widths stay; hidden columns stay where
-    they are, which was not asked of Excel. Columns are listed as
+    over merged cells, where Excel takes merged cells of one size.
+    Column widths, hidden columns, validation and sparklines stay, as in
+    Excel; sorting rows moves their validation, which Excel leaves.
+    Columns are listed as
     "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
   - *Data Validation.* The messages are typed on one line in a tall

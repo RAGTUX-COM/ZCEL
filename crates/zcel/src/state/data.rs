@@ -197,8 +197,9 @@ impl GridState {
     /// Sorts the columns of `range` by `keys`, whose `col` names a row
     /// (Sort Options' Sort left to right), as one undoable step. A
     /// column's cells go as a copy and paste takes them: with their
-    /// formats, notes and validation, and their formulas rewritten as if
-    /// copied; conditional formats stay with the places.
+    /// formats, notes and links, and their formulas rewritten as if
+    /// copied; conditional formats, validation and sparklines stay with
+    /// the places, as in Excel.
     pub fn sort_left_to_right(
         &mut self,
         range: CellRange,
@@ -221,6 +222,12 @@ impl GridState {
         if self.book.active_protection(sheet).is_some() {
             return Err("Unprotect the sheet to sort from left to right");
         }
+        // An array goes only with the one column it is all in.
+        let goes =
+            |a: &CellRange| a.cols() == 1 && range.contains(a.start) && range.contains(a.end);
+        if !self.book.fixed_arrays_in(sheet, range).iter().all(goes) {
+            return Err("You can't change part of an array");
+        }
         let order = self
             .book
             .sorted_columns(sheet, range, &keys)
@@ -237,7 +244,7 @@ impl GridState {
         let moves = (range.start.col..)
             .zip(order)
             .filter(|(to, from)| to != from);
-        let (selection, undo_len) = (self.selection(), self.undo.len());
+        let (selection, active) = (self.selection(), self.active);
         let clips: Vec<_> = moves
             .map(|(to, from)| {
                 self.copy_range(column(from), false);
@@ -248,20 +255,20 @@ impl GridState {
             what: PasteWhat::Sorted,
             ..PasteSpecial::default()
         };
-        let mut result = Ok(());
-        for (to, clip) in clips {
-            self.select(CellRef::new(range.start.row, to), false);
-            result = result.and(self.try_paste_from(clip, None, &special));
-        }
-        self.merge_changes_since(undo_len);
+        let sorted = self.one_step(|s| {
+            clips.into_iter().all(|(to, clip)| {
+                s.select_alone(CellRef::new(range.start.row, to));
+                // Not as a paste by the user, which a table beside the
+                // cells would grow over.
+                s.paste_from(clip, None, &special).is_ok()
+            })
+        });
         self.clip = None;
         self.select_range(selection);
-        if result.is_err() || self.take_refusal().is_some() {
+        self.active = active;
+        if !sorted {
             // Some column would not go: none does.
-            if self.undo.len() > undo_len {
-                self.undo();
-                self.redo.pop();
-            }
+            self.take_refusal();
             return Err("Those columns cannot be sorted");
         }
         Ok(())
