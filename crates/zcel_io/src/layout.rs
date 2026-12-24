@@ -240,7 +240,10 @@ pub(crate) fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
 fn style_formats(xml: &str) -> Vec<Option<String>> {
     let custom: HashMap<u32, String> = elements(xml, "numFmt")
         .into_iter()
-        .filter_map(|mut a| Some((a.get("numFmtId")?.parse().ok()?, a.remove("formatCode")?)))
+        .filter_map(|mut a| {
+            let code = crate::styles::number_codes::shown(&a.remove("formatCode")?);
+            Some((a.get("numFmtId")?.parse().ok()?, code))
+        })
         .collect();
 
     // Only `<xf>` inside `<cellXfs>` are cell styles; `<cellStyleXfs>` also

@@ -937,6 +937,9 @@ ordinary code changes meet the optimised build before a tag.
 - Under manual calculation, a formula that is pasted, filled, dragged or
   moved shows what its source showed until the next calculation, as in
   Excel. zcel worked it out at once.
+- Number formats are saved as Excel saves them, so cells in Accounting
+  Number Format and dollar amounts are Excel's own Accounting and Currency
+  there. They were custom formats with another dollar sign.
 
 ## [0.2.0] - 2026-12-15
 
