@@ -365,6 +365,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- On a protected sheet that lets PivotTables be used, one is arranged and
+  styled but not refreshed or cleared, as in Excel; Refresh All leaves
+  those of protected sheets as they are. A change that protection refuses
+  no longer resizes columns.
 - Redoing a PivotTable made on or moved to a new worksheet brings its
   cells back; the sheet came back empty.
 - A workbook with a PivotTable opens in Excel again after its data gains
