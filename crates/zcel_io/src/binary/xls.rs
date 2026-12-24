@@ -2114,9 +2114,16 @@ impl Sheet {
             0x007D => {
                 let (first, last) = (r.u16()?, r.u16()?);
                 let (width, style, flags) = (r.u16()?, r.u16()?, r.u16()?);
+                // Past the last column means all that are left, of which a
+                // newer sheet has more.
+                let last = if last > 255 {
+                    zcel_core::MAX_COLS - 1
+                } else {
+                    last.into()
+                };
                 let wide = Wide::default()
                     .u32(first.min(255).into())
-                    .u32(last.min(255).into())
+                    .u32(last)
                     .u32(width.into())
                     .u32(book.style_of(style))
                     .u16(flags);

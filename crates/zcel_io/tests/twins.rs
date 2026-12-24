@@ -123,6 +123,12 @@ fn differences(name: &str) -> Vec<String> {
             }
         }
     }
+    if name == "lines95.xls" {
+        // A sheet scrolled to its end, which was sooner in Excel 5.0/95.
+        for (_, xml) in &mut ours {
+            *xml = xml.replace(r#""A65536""#, r#""A16384""#);
+        }
+    }
     if name.ends_with("95.xls") {
         as_newer_ones(&mut ours);
         as_newer_ones(&mut theirs);
@@ -413,6 +419,14 @@ fn an_xlsb_workbooks_formulas_are_its_xlsx_twins() {
 #[test]
 fn an_xlsb_workbooks_chart_and_picture_are_its_xlsx_twins() {
     assert_twin("objects.xlsb");
+}
+
+/// The looks of whole columns and rows, and rows hidden to the end.
+#[test]
+fn whole_lines_are_their_xlsx_twins() {
+    for name in ["lines.xlsb", "lines.xls", "lines95.xls"] {
+        assert_twin(name);
+    }
 }
 
 #[test]

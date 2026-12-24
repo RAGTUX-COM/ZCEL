@@ -1313,12 +1313,19 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                 book.set_consolidation(sheet, layout.consolidation.clone());
                 book.set_scenarios(sheet, layout.scenarios.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
+                let mut format = |code: &String| {
+                    let known = parsed.entry(code.clone());
+                    let format = known.or_insert_with(|| NumberFormat::new(code.as_str()));
+                    Some(format.clone())
+                };
+                for (col, code) in &layout.col_formats {
+                    book.set_line_format(sheet, Axis::Cols, *col, format(code));
+                }
+                for (row, code) in &layout.row_formats {
+                    book.set_line_format(sheet, Axis::Rows, *row, format(code));
+                }
                 for (at, code) in &layout.formats {
-                    let format = parsed
-                        .entry(code.clone())
-                        .or_insert_with(|| NumberFormat::new(code.as_str()))
-                        .clone();
-                    book.set_cell_format(sheet, *at, Some(format));
+                    book.set_cell_format(sheet, *at, format(code));
                 }
                 if layout.zero_height {
                     book.hide_run(sheet, Axis::Rows, 0, MAX_ROWS - 1);
@@ -1360,14 +1367,16 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                     book.set_advanced_filter(sheet, Some(filter));
                 }
                 report.not_understood(NotUnderstood::Filters, Some(name), layout.skipped_filters);
-                for (at, style) in &layout.styles {
-                    book.set_cell_style(sheet, *at, Some(*style));
-                }
+                // A plain style is kept for a row or a cell only where its
+                // column or its row has another.
                 for (col, style) in &layout.col_styles {
                     book.set_col_style(sheet, *col, Some(*style));
                 }
                 for (row, style) in &layout.row_styles {
                     book.set_row_style(sheet, *row, Some(*style));
+                }
+                for (at, style) in &layout.styles {
+                    book.set_cell_style(sheet, *at, Some(*style));
                 }
                 book.set_tab_color(sheet, layout.tab_color);
                 book.set_sheet_view(sheet, layout.view);
@@ -1485,17 +1494,27 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // writer has no setting for; see `styles::Marks`. Shared by the cells'
     // formats and the rows' and columns'.
     let marks = std::cell::RefCell::new(styles::Marks::default());
-    // The writer format for a cell's number format and style.
-    let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
-        let code = book.format_at(sheet, at).map(|f| f.code().to_owned());
-        let style = book.style_at(sheet, at);
+    // The writer format for a look.
+    let mut format_of = |(style, format): &zcel_core::Look| {
+        let code = format.as_ref().map(|f| f.code().to_owned());
         formats
-            .entry((code, style))
+            .entry((code, *style))
             .or_insert_with_key(|(code, style)| {
                 let style = colors.borrow_mut().style(style);
                 marks.borrow_mut().format(code.as_deref(), &style, &base)
             })
             .clone()
+    };
+    // The same for a row or a cell whose column, or row, would lend it
+    // another: the writer takes its plain format for none, so a plain one
+    // says, as it is without saying, that text sits at the bottom.
+    let said = |format: &XlsxFormat, look: &zcel_core::Look| {
+        let format = format.clone();
+        if *look == zcel_core::Look::default() {
+            format.set_align(rust_xlsxwriter::FormatAlign::Bottom)
+        } else {
+            format
+        }
     };
     // Package entries of the sheets whose views have settings the writer
     // cannot mark, and those (see `view_flags` and `patched`).
@@ -1577,17 +1596,12 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         for col in book.hidden_cols(sheet) {
             worksheet.set_column_hidden(col as u16)?;
         }
-        let merged = merges::line_styles(book, sheet, Axis::Cols);
-        for (col, style) in book.col_styles(sheet).chain(merged) {
-            let style = colors.borrow_mut().style(&style);
-            let format = marks.borrow_mut().format(None, &style, &base);
-            worksheet.set_column_format(col as u16, &format)?;
+        let looks = book.saved_looks(sheet);
+        for (col, look) in &looks.cols {
+            worksheet.set_column_format(*col as u16, &format_of(look))?;
         }
-        let merged = merges::line_styles(book, sheet, Axis::Rows);
-        for (row, style) in book.row_styles(sheet).chain(merged) {
-            let style = colors.borrow_mut().style(&style);
-            let format = marks.borrow_mut().format(None, &style, &base);
-            worksheet.set_row_format(row, &format)?;
+        for (row, look) in &looks.rows {
+            worksheet.set_row_format(*row, &said(&format_of(look), look))?;
         }
         // The writer stores heights in whole pixels of 0.75 points, as
         // Excel does, and marks every height it writes as custom: a
@@ -1649,8 +1663,20 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             let at = thread.at();
             worksheet.insert_note(at.row, at.col as u16, &written)?;
         }
-        // Empty cells that are styled are written blank, keeping the style.
-        for at in book.styled_cells(sheet) {
+        // The writer gives a cell in the plain format its row's or its
+        // column's.
+        let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
+            let look = (book.style_at(sheet, at), book.format_at(sheet, at).cloned());
+            let format = format_of(&look);
+            if looks.is_lent(at) {
+                said(&format, &look)
+            } else {
+                format
+            }
+        };
+        // Empty cells that look otherwise than their row or column says
+        // are written blank, keeping their look.
+        for &at in &looks.cells {
             if !book.is_occupied(sheet, at) {
                 let format = format_of(book, sheet, at);
                 worksheet.write_blank(at.row, at.col as u16, &format)?;
@@ -2367,8 +2393,10 @@ mod tests {
             StylePatch::borders(Some(Border::thin()))
                 .with_border(&[zcel_core::Side::Bottom], Some(blue)),
         );
-        // Empty cells keep their styles, including in a styled column, as far
-        // as the rest of the sheet reaches.
+        // Empty cells keep their styles, and a styled column keeps its own to
+        // the end of the sheet, for cells filled in later too: it is saved as
+        // the column's, as Excel saves it. (It was once saved cell by cell,
+        // only as far as the rest of the sheet reached.)
         book.set_style(
             sheet,
             range("H4", "H4"),
@@ -2382,9 +2410,9 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         let styled = book.styled_cells(sheet);
-        assert_eq!(loaded.styled_cells(s), styled);
-        assert!(styled.contains(&at("G5")) && !styled.contains(&at("G6")));
-        for cell in styled {
+        assert!(styled.contains(&at("H4")));
+        let column = ["G1", "G5", "G6", "G1048576"].map(at);
+        for cell in styled.into_iter().chain(column) {
             assert_eq!(
                 loaded.style_at(s, cell),
                 book.style_at(sheet, cell),

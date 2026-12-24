@@ -705,6 +705,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The look or number format given to a whole column, a whole row or the
+  whole sheet is saved for all of it, as Excel saves it, and cells filled
+  in there later have it: it was saved cell by cell as far as the sheet
+  was used, and lost below and beside. Number formats that a file gives
+  to whole columns and rows are read, and those of empty cells are saved;
+  both were left out. In an `.xls` file, columns formatted to the last
+  one are formatted to the last of the newer, wider sheet, as in Excel.
 - Rows hidden to the end of the sheet, which Excel says once for the
   sheet and not row by row, stay hidden: only the hidden rows with cells
   in them were, and saving showed the rest in Excel too. zcel writes them

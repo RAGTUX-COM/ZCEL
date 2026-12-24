@@ -77,6 +77,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   become one line when they are edited.
 - **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
   Find Previous in zcel.
+- **Formats of very large blocks.** A format on whole columns or rows, or
+  on a block that reaches the end of the sheet, is saved whole. One on
+  another block of more than 500,000 cells is saved only as far as the
+  sheet is used; Excel saves all of it.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is

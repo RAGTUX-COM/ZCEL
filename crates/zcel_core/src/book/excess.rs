@@ -119,6 +119,7 @@ pub struct SheetLooks {
     styles: Vec<(CellRange, StylePatch)>,
     cell_styles: CellStyles,
     row_styles: BTreeMap<u32, CellStyle>,
+    line_formats: super::line_looks::LineFormats,
     row_heights: BTreeMap<u32, RowHeight>,
     hidden_rows: super::LineSet,
 }
@@ -274,7 +275,9 @@ impl Book {
                         patch.apply(&mut style);
                     }
                     let format = grid.formats.iter().rev().find(|(r, _)| over(r));
-                    (style, format.map(|(_, f)| f.clone()))
+                    let format = format.map(|(_, f)| f);
+                    let format = format.or_else(|| grid.line_formats.cols.get(&col));
+                    (style, format.cloned())
                 })
                 .clone()
         };
@@ -319,6 +322,11 @@ impl Book {
         let plain = CellStyle::default();
         for (row, style) in &grid.row_styles {
             add(*row, Excess::between(style, &plain).0);
+        }
+        for (row, format) in &grid.line_formats.rows {
+            if !format.is_plain_general() {
+                add(*row, Excess::NUMBER);
+            }
         }
         for (range, patch) in &grid.styles {
             if range.cols() == MAX_COLS && range.rows() < MAX_ROWS {
@@ -379,6 +387,7 @@ impl Book {
         for (row, holes) in &by_row {
             if holes.iter().any(|h| h.cols() == MAX_COLS) {
                 grid.row_styles.remove(row);
+                grid.line_formats.rows.remove(row);
                 grid.row_heights.remove(row);
                 grid.hidden_rows.remove(row);
             }
@@ -398,6 +407,7 @@ impl Book {
         grid.styles = was.styles.into();
         grid.cell_styles = was.cell_styles;
         grid.row_styles = was.row_styles;
+        grid.line_formats = was.line_formats;
         grid.row_heights = was.row_heights;
         grid.hidden_rows = was.hidden_rows;
         self.appearance_changed();
@@ -414,6 +424,7 @@ impl SheetLooks {
             styles: grid.styles.to_vec(),
             cell_styles: grid.cell_styles.clone(),
             row_styles: grid.row_styles.clone(),
+            line_formats: grid.line_formats.clone(),
             row_heights: grid.row_heights.clone(),
             hidden_rows: grid.hidden_rows.clone(),
         }

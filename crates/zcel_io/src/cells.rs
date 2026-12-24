@@ -542,7 +542,8 @@ pub(crate) struct SheetRead {
     /// The rows with something to keep; all the file has where those it
     /// does not have are hidden.
     pub rows: Vec<RowRecord>,
-    /// The style of each cell that names one.
+    /// The style of each cell that names one. Where its row or a column
+    /// has a style, a cell that names none has the first, plain one.
     pub styles: Vec<(CellRef, usize)>,
     /// The data tables declared on cells (`<f t="dataTable">`).
     pub data_tables: Vec<zcel_core::DataTable>,
@@ -550,6 +551,8 @@ pub(crate) struct SheetRead {
     pub lost_tables: bool,
     /// How many cells the file has.
     count: u64,
+    /// A column has a style.
+    styled_cols: bool,
     /// The rows the file does not have are hidden (`zeroHeight`).
     zero_height: bool,
 }
@@ -604,11 +607,15 @@ pub(crate) fn read_sheet<E>(
             Ok(event) => event,
         };
         let data = matches!(&event, Event::Start(e) if e.local_name().as_ref() == "sheetData");
-        if let Event::Start(e) | Event::Empty(e) = &event
-            && e.local_name().as_ref() == "sheetFormatPr"
-        {
-            let zero = attribute(e, "zeroHeight");
-            out.zero_height = matches!(zero.as_deref(), Some("1" | "true"));
+        if let Event::Start(e) | Event::Empty(e) = &event {
+            match e.local_name().as_ref() {
+                "col" => out.styled_cols |= attribute(e, "style").is_some_and(|s| s != "0"),
+                "sheetFormatPr" => {
+                    let zero = attribute(e, "zeroHeight");
+                    out.zero_height = matches!(zero.as_deref(), Some("1" | "true"));
+                }
+                _ => {}
+            }
         }
         let _ = writer.write_event(event.borrow());
         if data {
@@ -636,6 +643,7 @@ fn read_data<R: BufRead, E>(
     // the last `<row r>` or the rows since, the column one past the last
     // cell's.
     let (mut row, mut col) = (0u32, 0u32);
+    let mut styled_row = false;
     loop {
         buf.clear();
         let (start, empty) = match reader.read_event_into(&mut buf) {
@@ -665,6 +673,7 @@ fn read_data<R: BufRead, E>(
                 } else {
                     RowRecord::of(&start)
                 };
+                styled_row = record.as_ref().is_some_and(|r| r.custom_format);
                 out.rows.extend(record);
                 if empty {
                     row = row.saturating_add(1);
@@ -675,7 +684,9 @@ fn read_data<R: BufRead, E>(
                 let record = cell.read(reader, &start, empty, (row, col), strings);
                 col = record.col.saturating_add(1);
                 out.count += 1;
-                if let (Some(style), Some(at)) = (record.style, record.at()) {
+                let lent = styled_row || out.styled_cols;
+                let style = record.style.or(lent.then_some(0));
+                if let (Some(style), Some(at)) = (style, record.at()) {
                     out.styles.push((at, style));
                 }
                 if record.value.is_some() || record.formula.is_some() || record.array.is_some() {

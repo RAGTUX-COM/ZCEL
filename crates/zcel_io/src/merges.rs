@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use zcel_core::{Axis, Book, CellRange, CellRef, CellStyle, MAX_COLS, MAX_ROWS, SheetId};
+use zcel_core::{Book, CellRange, SheetId};
 
 use crate::archive::Archive;
 use crate::cell_at;
@@ -60,36 +60,6 @@ pub(crate) fn element(book: &Book, sheet: SheetId) -> Option<String> {
         let _ = write!(out, r#"<mergeCell ref="{}:{}"/>"#, m.start, m.end);
     }
     Some(out + "</mergeCells>")
-}
-
-/// The looks to write for whole columns or rows (`axis`) that merges
-/// cover from end to end, with their lines: a look given to such a merge
-/// in zcel is a layer over the block, which the cells listed for saving
-/// follow only as far as the sheet is used, where Excel writes it as the
-/// column's or the row's. The last cell of a line has nothing of its own
-/// but by that layer, or by one on the cell itself.
-pub(crate) fn line_styles(book: &Book, sheet: SheetId, axis: Axis) -> Vec<(u32, CellStyle)> {
-    let mut styles = Vec::new();
-    for m in book.merges(sheet) {
-        let (whole, first, last) = match axis {
-            Axis::Cols => (m.rows() == MAX_ROWS, m.start.col, m.end.col),
-            Axis::Rows => (m.cols() == MAX_COLS, m.start.row, m.end.row),
-        };
-        if !whole {
-            continue;
-        }
-        for line in first..=last {
-            let end = match axis {
-                Axis::Cols => CellRef::new(MAX_ROWS - 1, line),
-                Axis::Rows => CellRef::new(line, MAX_COLS - 1),
-            };
-            let style = book.style_at(sheet, end);
-            if !style.is_default() {
-                styles.push((line, style));
-            }
-        }
-    }
-    styles
 }
 
 #[cfg(test)]

@@ -5964,6 +5964,18 @@ found") come back from zcel's save with nothing dropped, and
   writes it when all rows from one in the upper half on are hidden. An
   `.ods` file of Excel's gives those rows no height, which counts as
   hidden. `tests/lines.rs`, with workbooks Excel made in every format.
+- **S** ~~A format on a whole column or row is saved only as far as the
+  sheet is used.~~ Done 2026-12-24: `Book::saved_looks`
+  (`book/line_looks.rs`) works out what a file says of the columns, of the
+  rows and of the cells that differ, as measured in Excel 365: a block to
+  the end of the sheet is its columns' look and the rows above it have
+  their own, and where a row and a column cross the cell has both. Read
+  back, a cell without a style in such a line is a plain one. Number
+  formats of columns and rows are kept in the book beside their styles.
+  Tests: random layers in `line_looks.rs`, `tests/lines.rs`, and
+  `tests/twins.rs` for `.xlsb` and `.xls`. Left: a block of more than
+  500,000 cells that is neither whole lines nor reaches the end of the
+  sheet is still saved as far as the sheet is used.
 - **S** ~~Damaged `.xls` files from before Excel 97 still end zcel: calamine
   panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
   build aborts on any panic, so it cannot be caught. Reading them with
