@@ -186,9 +186,10 @@ pub const DATA: Tab = Tab {
                     "Flash Fill",
                     "FF",
                     fluent("flash"),
-                    Run::Missing,
+                    act!(ra::FlashFill),
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Fill the column from an example or two typed at its top."),
                 button(
                     "data.data_tools.remove_duplicates",
                     "Remove Duplicates",
@@ -293,9 +294,10 @@ pub const DATA: Tab = Tab {
                     "Forecast Sheet",
                     "FC",
                     fluent("data_trending"),
-                    Run::Missing,
+                    act!(ra::ForecastSheetDialog),
                 )
-                .missing(),
+                .with(st::idle)
+                .says("Forecast a series on a new sheet, with a table and a chart."),
             ],
             launcher: None,
             templates: &[Template(&[

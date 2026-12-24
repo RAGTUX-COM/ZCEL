@@ -1,0 +1,2298 @@
+# Made by tools/oracle/windows/forecast-sheet.ps1.
+=== months
+S	A1	Month	General
+S	B1	Sales	General
+S	A2	45292	m/d/yyyy
+S	B2	100	#,##0.0
+S	A3	45323	m/d/yyyy
+S	B3	111.5	#,##0.0
+S	A4	45352	m/d/yyyy
+S	B4	121	#,##0.0
+S	A5	45383	m/d/yyyy
+S	B5	122	#,##0.0
+S	A6	45413	m/d/yyyy
+S	B6	124	#,##0.0
+S	A7	45444	m/d/yyyy
+S	B7	117.5	#,##0.0
+S	A8	45474	m/d/yyyy
+S	B8	114	#,##0.0
+S	A9	45505	m/d/yyyy
+S	B9	110.5	#,##0.0
+S	A10	45536	m/d/yyyy
+S	B10	104	#,##0.0
+S	A11	45566	m/d/yyyy
+S	B11	106	#,##0.0
+S	A12	45597	m/d/yyyy
+S	B12	107	#,##0.0
+S	A13	45627	m/d/yyyy
+S	B13	116.5	#,##0.0
+S	A14	45658	m/d/yyyy
+S	B14	128	#,##0.0
+S	A15	45689	m/d/yyyy
+S	B15	134.5	#,##0.0
+S	A16	45717	m/d/yyyy
+S	B16	144	#,##0.0
+S	A17	45748	m/d/yyyy
+S	B17	145	#,##0.0
+S	A18	45778	m/d/yyyy
+S	B18	147	#,##0.0
+S	A19	45809	m/d/yyyy
+S	B19	145.5	#,##0.0
+S	A20	45839	m/d/yyyy
+S	B20	137	#,##0.0
+S	A21	45870	m/d/yyyy
+S	B21	133.5	#,##0.0
+S	A22	45901	m/d/yyyy
+S	B22	127	#,##0.0
+S	A23	45931	m/d/yyyy
+S	B23	129	#,##0.0
+S	A24	45962	m/d/yyyy
+S	B24	135	#,##0.0
+S	A25	45992	m/d/yyyy
+S	B25	139.5	#,##0.0
+O	A1:A25	B1:B25		46174						
+R	A1	Month	General	Month
+R	B1	Sales	General	Sales
+R	C1	Forecast(Sales)	General	Forecast(Sales)
+R	D1	Lower Confidence Bound(Sales)	General	Lower Confidence Bound(Sales)
+R	E1	Upper Confidence Bound(Sales)	General	Upper Confidence Bound(Sales)
+R	A2	45292	m/d/yyyy	45292
+R	B2	100	#,##0.0	100
+R	A3	45323	m/d/yyyy	45323
+R	B3	111.5	#,##0.0	111.5
+R	A4	45352	m/d/yyyy	45352
+R	B4	121	#,##0.0	121
+R	A5	45383	m/d/yyyy	45383
+R	B5	122	#,##0.0	122
+R	A6	45413	m/d/yyyy	45413
+R	B6	124	#,##0.0	124
+R	A7	45444	m/d/yyyy	45444
+R	B7	117.5	#,##0.0	117.5
+R	A8	45474	m/d/yyyy	45474
+R	B8	114	#,##0.0	114
+R	A9	45505	m/d/yyyy	45505
+R	B9	110.5	#,##0.0	110.5
+R	A10	45536	m/d/yyyy	45536
+R	B10	104	#,##0.0	104
+R	A11	45566	m/d/yyyy	45566
+R	B11	106	#,##0.0	106
+R	A12	45597	m/d/yyyy	45597
+R	B12	107	#,##0.0	107
+R	A13	45627	m/d/yyyy	45627
+R	B13	116.5	#,##0.0	116.5
+R	A14	45658	m/d/yyyy	45658
+R	B14	128	#,##0.0	128
+R	A15	45689	m/d/yyyy	45689
+R	B15	134.5	#,##0.0	134.5
+R	A16	45717	m/d/yyyy	45717
+R	B16	144	#,##0.0	144
+R	A17	45748	m/d/yyyy	45748
+R	B17	145	#,##0.0	145
+R	A18	45778	m/d/yyyy	45778
+R	B18	147	#,##0.0	147
+R	A19	45809	m/d/yyyy	45809
+R	B19	145.5	#,##0.0	145.5
+R	A20	45839	m/d/yyyy	45839
+R	B20	137	#,##0.0	137
+R	A21	45870	m/d/yyyy	45870
+R	B21	133.5	#,##0.0	133.5
+R	A22	45901	m/d/yyyy	45901
+R	B22	127	#,##0.0	127
+R	A23	45931	m/d/yyyy	45931
+R	B23	129	#,##0.0	129
+R	A24	45962	m/d/yyyy	45962
+R	B24	135	#,##0.0	135
+R	A25	45992	m/d/yyyy	45992
+R	B25	139.5	#,##0.0	139.5
+R	C25	139.5	#,##0.0	139.5
+R	D25	139.5	#,##0.0	139.5
+R	E25	139.5	#,##0.0	139.5
+R	A26	46023	m/d/yyyy	46023
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,1,1)	#,##0.0	139.003884729573
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	122.275093580082
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	155.732675879064
+R	A27	46054	m/d/yyyy	46054
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,1,1)	#,##0.0	140.439154681706
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	121.728310260358
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	159.149999103053
+R	A28	46082	m/d/yyyy	46082
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,1,1)	#,##0.0	141.874424633838
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	121.365411088395
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	162.383438179281
+R	A29	46113	m/d/yyyy	46113
+R	C29	=FORECAST.ETS(A29,$B$2:$B$25,$A$2:$A$25,1,1)	#,##0.0	143.30969458597
+R	D29	=C29-FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	121.141590788621
+R	E29	=C29+FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	165.477798383319
+R	A30	46143	m/d/yyyy	46143
+R	C30	=FORECAST.ETS(A30,$B$2:$B$25,$A$2:$A$25,1,1)	#,##0.0	144.744964538102
+R	D30	=C30-FORECAST.ETS.CONFINT(A30,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	121.027632758296
+R	E30	=C30+FORECAST.ETS.CONFINT(A30,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	168.462296317908
+R	A31	46174	m/d/yyyy	46174
+R	C31	=FORECAST.ETS(A31,$B$2:$B$25,$A$2:$A$25,1,1)	#,##0.0	146.180234490234
+R	D31	=C31-FORECAST.ETS.CONFINT(A31,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	121.003237078665
+R	E31	=C31+FORECAST.ETS.CONFINT(A31,$B$2:$B$25,$A$2:$A$25,0.95,1,1)	#,##0.0	171.357231901804
+T	A1:E31	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$31,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$31,Sheet2!$C$2:$C$31,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$31,Sheet2!$D$2:$D$31,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$31,Sheet2!$E$2:$E$31,4)
+=== no headings
+S	A1	1	General
+S	B1	100	General
+S	A2	2	General
+S	B2	111.5	General
+S	A3	3	General
+S	B3	121	General
+S	A4	4	General
+S	B4	122	General
+S	A5	5	General
+S	B5	124	General
+S	A6	6	General
+S	B6	117.5	General
+S	A7	7	General
+S	B7	114	General
+S	A8	8	General
+S	B8	110.5	General
+S	A9	9	General
+S	B9	104	General
+S	A10	10	General
+S	B10	106	General
+S	A11	11	General
+S	B11	107	General
+S	A12	12	General
+S	B12	116.5	General
+S	A13	13	General
+S	B13	128	General
+S	A14	14	General
+S	B14	134.5	General
+S	A15	15	General
+S	B15	144	General
+S	A16	16	General
+S	B16	145	General
+S	A17	17	General
+S	B17	147	General
+S	A18	18	General
+S	B18	145.5	General
+S	A19	19	General
+S	B19	137	General
+S	A20	20	General
+S	B20	133.5	General
+S	A21	21	General
+S	B21	127	General
+S	A22	22	General
+S	B22	129	General
+S	A23	23	General
+S	B23	135	General
+S	A24	24	General
+S	B24	139.5	General
+O	A1:A24	B1:B24		30		6				
+R	A1	Timeline	General	Timeline
+R	B1	Values	General	Values
+R	C1	Forecast	General	Forecast
+R	D1	Lower Confidence Bound	General	Lower Confidence Bound
+R	E1	Upper Confidence Bound	General	Upper Confidence Bound
+R	A2	1	General	1
+R	B2	100	General	100
+R	A3	2	General	2
+R	B3	111.5	General	111.5
+R	A4	3	General	3
+R	B4	121	General	121
+R	A5	4	General	4
+R	B5	122	General	122
+R	A6	5	General	5
+R	B6	124	General	124
+R	A7	6	General	6
+R	B7	117.5	General	117.5
+R	A8	7	General	7
+R	B8	114	General	114
+R	A9	8	General	8
+R	B9	110.5	General	110.5
+R	A10	9	General	9
+R	B10	104	General	104
+R	A11	10	General	10
+R	B11	106	General	106
+R	A12	11	General	11
+R	B12	107	General	107
+R	A13	12	General	12
+R	B13	116.5	General	116.5
+R	A14	13	General	13
+R	B14	128	General	128
+R	A15	14	General	14
+R	B15	134.5	General	134.5
+R	A16	15	General	15
+R	B16	144	General	144
+R	A17	16	General	16
+R	B17	145	General	145
+R	A18	17	General	17
+R	B18	147	General	147
+R	A19	18	General	18
+R	B19	145.5	General	145.5
+R	A20	19	General	19
+R	B20	137	General	137
+R	A21	20	General	20
+R	B21	133.5	General	133.5
+R	A22	21	General	21
+R	B22	127	General	127
+R	A23	22	General	22
+R	B23	129	General	129
+R	A24	23	General	23
+R	B24	135	General	135
+R	A25	24	General	24
+R	B25	139.5	General	139.5
+R	C25	139.5	General	139.5
+R	D25	139.5	0.00	139.5
+R	E25	139.5	0.00	139.5
+R	A26	25	General	25
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,6,1)	General	140.742833662411
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	123.66586036531
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	157.819806959512
+R	A27	26	General	26
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,6,1)	General	141.592812645461
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	122.484877546046
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	160.700747744875
+R	A28	27	General	27
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,6,1)	General	143.053884669346
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	122.104029498748
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	164.003739839944
+R	A29	28	General	28
+R	C29	=FORECAST.ETS(A29,$B$2:$B$25,$A$2:$A$25,6,1)	General	143.893004044147
+R	D29	=C29-FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	121.244089192598
+R	E29	=C29+FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	166.541918895697
+R	A30	29	General	29
+R	C30	=FORECAST.ETS(A30,$B$2:$B$25,$A$2:$A$25,6,1)	General	144.94362050618
+R	D30	=C30-FORECAST.ETS.CONFINT(A30,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	120.70842907181
+R	E30	=C30+FORECAST.ETS.CONFINT(A30,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	169.178811940551
+R	A31	30	General	30
+R	C31	=FORECAST.ETS(A31,$B$2:$B$25,$A$2:$A$25,6,1)	General	145.986659821463
+R	D31	=C31-FORECAST.ETS.CONFINT(A31,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	120.257095218878
+R	E31	=C31+FORECAST.ETS.CONFINT(A31,$B$2:$B$25,$A$2:$A$25,0.95,6,1)	0.00	171.716224424049
+T	A1:E31	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$31,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$31,Sheet2!$C$2:$C$31,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$31,Sheet2!$D$2:$D$31,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$31,Sheet2!$E$2:$E$31,4)
+=== headings left out
+S	A1	Month	General
+S	B1	Sales	General
+S	A2	45292	m/d/yyyy
+S	B2	100	#,##0.0
+S	A3	45323	m/d/yyyy
+S	B3	111.5	#,##0.0
+S	A4	45352	m/d/yyyy
+S	B4	121	#,##0.0
+S	A5	45383	m/d/yyyy
+S	B5	122	#,##0.0
+S	A6	45413	m/d/yyyy
+S	B6	124	#,##0.0
+S	A7	45444	m/d/yyyy
+S	B7	117.5	#,##0.0
+S	A8	45474	m/d/yyyy
+S	B8	114	#,##0.0
+S	A9	45505	m/d/yyyy
+S	B9	110.5	#,##0.0
+S	A10	45536	m/d/yyyy
+S	B10	104	#,##0.0
+S	A11	45566	m/d/yyyy
+S	B11	106	#,##0.0
+S	A12	45597	m/d/yyyy
+S	B12	107	#,##0.0
+S	A13	45627	m/d/yyyy
+S	B13	116.5	#,##0.0
+S	A14	45658	m/d/yyyy
+S	B14	128	#,##0.0
+S	A15	45689	m/d/yyyy
+S	B15	134.5	#,##0.0
+S	A16	45717	m/d/yyyy
+S	B16	144	#,##0.0
+S	A17	45748	m/d/yyyy
+S	B17	145	#,##0.0
+S	A18	45778	m/d/yyyy
+S	B18	147	#,##0.0
+S	A19	45809	m/d/yyyy
+S	B19	145.5	#,##0.0
+S	A20	45839	m/d/yyyy
+S	B20	137	#,##0.0
+S	A21	45870	m/d/yyyy
+S	B21	133.5	#,##0.0
+S	A22	45901	m/d/yyyy
+S	B22	127	#,##0.0
+S	A23	45931	m/d/yyyy
+S	B23	129	#,##0.0
+S	A24	45962	m/d/yyyy
+S	B24	135	#,##0.0
+S	A25	45992	m/d/yyyy
+S	B25	139.5	#,##0.0
+O	A2:A25	B2:B25		46082		12				
+R	A1	Timeline	General	Timeline
+R	B1	Values	General	Values
+R	C1	Forecast	General	Forecast
+R	D1	Lower Confidence Bound	General	Lower Confidence Bound
+R	E1	Upper Confidence Bound	General	Upper Confidence Bound
+R	A2	45292	m/d/yyyy	45292
+R	B2	100	#,##0.0	100
+R	A3	45323	m/d/yyyy	45323
+R	B3	111.5	#,##0.0	111.5
+R	A4	45352	m/d/yyyy	45352
+R	B4	121	#,##0.0	121
+R	A5	45383	m/d/yyyy	45383
+R	B5	122	#,##0.0	122
+R	A6	45413	m/d/yyyy	45413
+R	B6	124	#,##0.0	124
+R	A7	45444	m/d/yyyy	45444
+R	B7	117.5	#,##0.0	117.5
+R	A8	45474	m/d/yyyy	45474
+R	B8	114	#,##0.0	114
+R	A9	45505	m/d/yyyy	45505
+R	B9	110.5	#,##0.0	110.5
+R	A10	45536	m/d/yyyy	45536
+R	B10	104	#,##0.0	104
+R	A11	45566	m/d/yyyy	45566
+R	B11	106	#,##0.0	106
+R	A12	45597	m/d/yyyy	45597
+R	B12	107	#,##0.0	107
+R	A13	45627	m/d/yyyy	45627
+R	B13	116.5	#,##0.0	116.5
+R	A14	45658	m/d/yyyy	45658
+R	B14	128	#,##0.0	128
+R	A15	45689	m/d/yyyy	45689
+R	B15	134.5	#,##0.0	134.5
+R	A16	45717	m/d/yyyy	45717
+R	B16	144	#,##0.0	144
+R	A17	45748	m/d/yyyy	45748
+R	B17	145	#,##0.0	145
+R	A18	45778	m/d/yyyy	45778
+R	B18	147	#,##0.0	147
+R	A19	45809	m/d/yyyy	45809
+R	B19	145.5	#,##0.0	145.5
+R	A20	45839	m/d/yyyy	45839
+R	B20	137	#,##0.0	137
+R	A21	45870	m/d/yyyy	45870
+R	B21	133.5	#,##0.0	133.5
+R	A22	45901	m/d/yyyy	45901
+R	B22	127	#,##0.0	127
+R	A23	45931	m/d/yyyy	45931
+R	B23	129	#,##0.0	129
+R	A24	45962	m/d/yyyy	45962
+R	B24	135	#,##0.0	135
+R	A25	45992	m/d/yyyy	45992
+R	B25	139.5	#,##0.0	139.5
+R	C25	139.5	#,##0.0	139.5
+R	D25	139.5	#,##0.0	139.5
+R	E25	139.5	#,##0.0	139.5
+R	A26	46023	m/d/yyyy	46023
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	152.170410287609
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	148.500721156397
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	155.840099418821
+R	A27	46054	m/d/yyyy	46054
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	159.605206248411
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	155.820790514178
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	163.389621982645
+R	A28	46082	m/d/yyyy	46082
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	168.948849748752
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	165.052211810537
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	172.845487686968
+T	A1:E28	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$28,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$28,Sheet2!$C$2:$C$28,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$28,Sheet2!$D$2:$D$28,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$28,Sheet2!$E$2:$E$28,4)
+=== columns
+S	A1	Day	General
+S	B1	Count	General
+S	A2	45300	General
+S	B2	100	General
+S	A3	45301	General
+S	B3	111.5	General
+S	A4	45302	General
+S	B4	121	General
+S	A5	45303	General
+S	B5	122	General
+S	A6	45304	General
+S	B6	124	General
+S	A7	45305	General
+S	B7	117.5	General
+S	A8	45306	General
+S	B8	114	General
+S	A9	45307	General
+S	B9	110.5	General
+S	A10	45308	General
+S	B10	104	General
+S	A11	45309	General
+S	B11	106	General
+S	A12	45310	General
+S	B12	107	General
+S	A13	45311	General
+S	B13	116.5	General
+S	A14	45312	General
+S	B14	128	General
+S	A15	45313	General
+S	B15	134.5	General
+S	A16	45314	General
+S	B16	144	General
+S	A17	45315	General
+S	B17	145	General
+S	A18	45316	General
+S	B18	147	General
+S	A19	45317	General
+S	B19	145.5	General
+S	A20	45318	General
+S	B20	137	General
+S	A21	45319	General
+S	B21	133.5	General
+S	A22	45320	General
+S	B22	127	General
+S	A23	45321	General
+S	B23	129	General
+S	A24	45322	General
+S	B24	135	General
+S	A25	45323	General
+S	B25	139.5	General
+O	A1:A25	B1:B25	45318	45330	0.8	7	0	1	1	True
+R	A1	Day	General	Day
+R	B1	Count	General	Count
+R	C1	Forecast(Count)	General	Forecast(Count)
+R	D1	Confidence Interval(Count)	General	Confidence Interval(Count)
+R	G1	Statistic	General	Statistic
+R	H1	Value	General	Value
+R	A2	45300	General	45300
+R	B2	100	General	100
+R	G2	Alpha	General	Alpha
+R	H2	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,1,7,0)	#,##0.00	0.501
+R	A3	45301	General	45301
+R	B3	111.5	General	111.5
+R	G3	Beta	General	Beta
+R	H3	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,2,7,0)	#,##0.00	0.001
+R	A4	45302	General	45302
+R	B4	121	General	121
+R	G4	Gamma	General	Gamma
+R	H4	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,3,7,0)	#,##0.00	0.001
+R	A5	45303	General	45303
+R	B5	122	General	122
+R	G5	MASE	General	MASE
+R	H5	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,4,7,0)	#,##0.00	2.3164798064652
+R	A6	45304	General	45304
+R	B6	124	General	124
+R	G6	SMAPE	General	SMAPE
+R	H6	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,5,7,0)	#,##0.00	0.0870694205260751
+R	A7	45305	General	45305
+R	B7	117.5	General	117.5
+R	G7	MAE	General	MAE
+R	H7	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,6,7,0)	#,##0.00	11.8982826422985
+R	A8	45306	General	45306
+R	B8	114	General	114
+R	G8	RMSE	General	RMSE
+R	H8	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,7,7,0)	#,##0.00	12.695790642183
+R	A9	45307	General	45307
+R	B9	110.5	General	110.5
+R	A10	45308	General	45308
+R	B10	104	General	104
+R	A11	45309	General	45309
+R	B11	106	General	106
+R	A12	45310	General	45310
+R	B12	107	General	107
+R	A13	45311	General	45311
+R	B13	116.5	General	116.5
+R	A14	45312	General	45312
+R	B14	128	General	128
+R	A15	45313	General	45313
+R	B15	134.5	General	134.5
+R	A16	45314	General	45314
+R	B16	144	General	144
+R	A17	45315	General	45315
+R	B17	145	General	145
+R	A18	45316	General	45316
+R	B18	147	General	147
+R	A19	45317	General	45317
+R	B19	145.5	General	145.5
+R	A20	45318	General	45318
+R	B20	137	General	137
+R	A21	45319	General	45319
+R	B21	133.5	General	133.5
+R	C21	=FORECAST.ETS(A21,$B$2:$B$20,$A$2:$A$20,7,0)	General	146.780286498417
+R	D21	=FORECAST.ETS.CONFINT(A21,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	13.0587390303343
+R	A22	45320	General	45320
+R	B22	127	General	127
+R	C22	=FORECAST.ETS(A22,$B$2:$B$20,$A$2:$A$20,7,0)	General	147.006992676006
+R	D22	=FORECAST.ETS.CONFINT(A22,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	14.6118128505931
+R	A23	45321	General	45321
+R	B23	129	General	129
+R	C23	=FORECAST.ETS(A23,$B$2:$B$20,$A$2:$A$20,7,0)	General	144.809363748551
+R	D23	=FORECAST.ETS.CONFINT(A23,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	16.0203267075776
+R	A24	45322	General	45322
+R	B24	135	General	135
+R	C24	=FORECAST.ETS(A24,$B$2:$B$20,$A$2:$A$20,7,0)	General	138.48916471047
+R	D24	=FORECAST.ETS.CONFINT(A24,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	17.3195954119607
+R	A25	45323	General	45323
+R	B25	139.5	General	139.5
+R	C25	=FORECAST.ETS(A25,$B$2:$B$20,$A$2:$A$20,7,0)	General	155.159037440569
+R	D25	=FORECAST.ETS.CONFINT(A25,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	18.5326190294718
+R	A26	45324	General	45324
+R	C26	=FORECAST.ETS(A26,$B$2:$B$20,$A$2:$A$20,7,0)	General	155.648383471809
+R	D26	=FORECAST.ETS.CONFINT(A26,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	19.6753642266529
+R	A27	45325	General	45325
+R	C27	=FORECAST.ETS(A27,$B$2:$B$20,$A$2:$A$20,7,0)	General	160.604098016652
+R	D27	=FORECAST.ETS.CONFINT(A27,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	20.7594483157687
+R	A28	45326	General	45326
+R	C28	=FORECAST.ETS(A28,$B$2:$B$20,$A$2:$A$20,7,0)	General	162.33442281153
+R	D28	=FORECAST.ETS.CONFINT(A28,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	21.7976133925276
+R	A29	45327	General	45327
+R	C29	=FORECAST.ETS(A29,$B$2:$B$20,$A$2:$A$20,7,0)	General	162.561128989118
+R	D29	=FORECAST.ETS.CONFINT(A29,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	22.7885323100265
+R	A30	45328	General	45328
+R	C30	=FORECAST.ETS(A30,$B$2:$B$20,$A$2:$A$20,7,0)	General	160.363500061664
+R	D30	=FORECAST.ETS.CONFINT(A30,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	23.7417823852349
+R	A31	45329	General	45329
+R	C31	=FORECAST.ETS(A31,$B$2:$B$20,$A$2:$A$20,7,0)	General	154.043301023582
+R	D31	=FORECAST.ETS.CONFINT(A31,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	24.6617389617926
+R	A32	45330	General	45330
+R	C32	=FORECAST.ETS(A32,$B$2:$B$20,$A$2:$A$20,7,0)	General	170.713173753681
+R	D32	=FORECAST.ETS.CONFINT(A32,$B$2:$B$20,$A$2:$A$20,0.8,7,0)	General	25.5520049953367
+T	A1:D32	TableStyleMedium2
+T	G1:H8	TableStyleMedium2
+C	51	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$32,1)
+C	51	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$32,Sheet2!$C$2:$C$32,2)
+=== lines from earlier
+S	A1	Day	General
+S	B1	Count	General
+S	A2	45300	d-mmm
+S	B2	100	$#,##0.00
+S	A3	45301	d-mmm
+S	B3	111.5	$#,##0.00
+S	A4	45302	d-mmm
+S	B4	121	$#,##0.00
+S	A5	45303	d-mmm
+S	B5	122	$#,##0.00
+S	A6	45304	d-mmm
+S	B6	124	$#,##0.00
+S	A7	45305	d-mmm
+S	B7	117.5	$#,##0.00
+S	A8	45306	d-mmm
+S	B8	114	$#,##0.00
+S	A9	45307	d-mmm
+S	B9	110.5	$#,##0.00
+S	A10	45308	d-mmm
+S	B10	104	$#,##0.00
+S	A11	45309	d-mmm
+S	B11	106	$#,##0.00
+S	A12	45310	d-mmm
+S	B12	107	$#,##0.00
+S	A13	45311	d-mmm
+S	B13	116.5	$#,##0.00
+S	A14	45312	d-mmm
+S	B14	128	$#,##0.00
+S	A15	45313	d-mmm
+S	B15	134.5	$#,##0.00
+S	A16	45314	d-mmm
+S	B16	144	$#,##0.00
+S	A17	45315	d-mmm
+S	B17	145	$#,##0.00
+S	A18	45316	d-mmm
+S	B18	147	$#,##0.00
+S	A19	45317	d-mmm
+S	B19	145.5	$#,##0.00
+S	A20	45318	d-mmm
+S	B20	137	$#,##0.00
+S	A21	45319	d-mmm
+S	B21	133.5	$#,##0.00
+S	A22	45320	d-mmm
+S	B22	127	$#,##0.00
+S	A23	45321	d-mmm
+S	B23	129	$#,##0.00
+S	A24	45322	d-mmm
+S	B24	135	$#,##0.00
+S	A25	45323	d-mmm
+S	B25	139.5	$#,##0.00
+O	A1:A25	B1:B25	45318	45330	0.9	7				True
+R	A1	Day	General	Day
+R	B1	Count	General	Count
+R	C1	Forecast(Count)	General	Forecast(Count)
+R	D1	Lower Confidence Bound(Count)	General	Lower Confidence Bound(Count)
+R	E1	Upper Confidence Bound(Count)	General	Upper Confidence Bound(Count)
+R	G1	Statistic	General	Statistic
+R	H1	Value	General	Value
+R	A2	45300	d-mmm	45300
+R	B2	100	$#,##0.00	100
+R	G2	Alpha	General	Alpha
+R	H2	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,1,7,1)	#,##0.00	0.501
+R	A3	45301	d-mmm	45301
+R	B3	111.5	$#,##0.00	111.5
+R	G3	Beta	General	Beta
+R	H3	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,2,7,1)	#,##0.00	0.001
+R	A4	45302	d-mmm	45302
+R	B4	121	$#,##0.00	121
+R	G4	Gamma	General	Gamma
+R	H4	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,3,7,1)	#,##0.00	0.001
+R	A5	45303	d-mmm	45303
+R	B5	122	$#,##0.00	122
+R	G5	MASE	General	MASE
+R	H5	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,4,7,1)	#,##0.00	2.3164798064652
+R	A6	45304	d-mmm	45304
+R	B6	124	$#,##0.00	124
+R	G6	SMAPE	General	SMAPE
+R	H6	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,5,7,1)	#,##0.00	0.0870694205260751
+R	A7	45305	d-mmm	45305
+R	B7	117.5	$#,##0.00	117.5
+R	G7	MAE	General	MAE
+R	H7	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,6,7,1)	#,##0.00	11.8982826422985
+R	A8	45306	d-mmm	45306
+R	B8	114	$#,##0.00	114
+R	G8	RMSE	General	RMSE
+R	H8	=FORECAST.ETS.STAT($B$2:$B$20,$A$2:$A$20,7,7,1)	#,##0.00	12.695790642183
+R	A9	45307	d-mmm	45307
+R	B9	110.5	$#,##0.00	110.5
+R	A10	45308	d-mmm	45308
+R	B10	104	$#,##0.00	104
+R	A11	45309	d-mmm	45309
+R	B11	106	$#,##0.00	106
+R	A12	45310	d-mmm	45310
+R	B12	107	$#,##0.00	107
+R	A13	45311	d-mmm	45311
+R	B13	116.5	$#,##0.00	116.5
+R	A14	45312	d-mmm	45312
+R	B14	128	$#,##0.00	128
+R	A15	45313	d-mmm	45313
+R	B15	134.5	$#,##0.00	134.5
+R	A16	45314	d-mmm	45314
+R	B16	144	$#,##0.00	144
+R	A17	45315	d-mmm	45315
+R	B17	145	$#,##0.00	145
+R	A18	45316	d-mmm	45316
+R	B18	147	$#,##0.00	147
+R	A19	45317	d-mmm	45317
+R	B19	145.5	$#,##0.00	145.5
+R	A20	45318	d-mmm	45318
+R	B20	137	$#,##0.00	137
+R	C20	137	$#,##0.00	137
+R	D20	137	$#,##0.00	137
+R	E20	137	$#,##0.00	137
+R	A21	45319	d-mmm	45319
+R	B21	133.5	$#,##0.00	133.5
+R	C21	=FORECAST.ETS(A21,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	146.780286498417
+R	D21	=C21-FORECAST.ETS.CONFINT(A21,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	130.019576406872
+R	E21	=C21+FORECAST.ETS.CONFINT(A21,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	163.540996589962
+R	A22	45320	d-mmm	45320
+R	B22	127	$#,##0.00	127
+R	C22	=FORECAST.ETS(A22,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	147.006992676006
+R	D22	=C22-FORECAST.ETS.CONFINT(A22,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	128.252933916442
+R	E22	=C22+FORECAST.ETS.CONFINT(A22,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	165.761051435569
+R	A23	45321	d-mmm	45321
+R	B23	129	$#,##0.00	129
+R	C23	=FORECAST.ETS(A23,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	144.809363748551
+R	D23	=C23-FORECAST.ETS.CONFINT(A23,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	124.24749702514
+R	E23	=C23+FORECAST.ETS.CONFINT(A23,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	165.371230471962
+R	A24	45322	d-mmm	45322
+R	B24	135	$#,##0.00	135
+R	C24	=FORECAST.ETS(A24,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	138.48916471047
+R	D24	=C24-FORECAST.ETS.CONFINT(A24,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	116.259704658591
+R	E24	=C24+FORECAST.ETS.CONFINT(A24,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	160.718624762348
+R	A25	45323	d-mmm	45323
+R	B25	139.5	$#,##0.00	139.5
+R	C25	=FORECAST.ETS(A25,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	155.159037440569
+R	D25	=C25-FORECAST.ETS.CONFINT(A25,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	131.37267843083
+R	E25	=C25+FORECAST.ETS.CONFINT(A25,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	178.945396450307
+R	A26	45324	d-mmm	45324
+R	C26	=FORECAST.ETS(A26,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	155.648383471809
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	130.39532688017
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	180.901440063447
+R	A27	45325	d-mmm	45325
+R	C27	=FORECAST.ETS(A27,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	160.604098016652
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	133.959634560206
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	187.248561473097
+R	A28	45326	d-mmm	45326
+R	C28	=FORECAST.ETS(A28,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	162.33442281153
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	134.357488904583
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	190.311356718476
+R	A29	45327	d-mmm	45327
+R	C29	=FORECAST.ETS(A29,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	162.561128989118
+R	D29	=C29-FORECAST.ETS.CONFINT(A29,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	133.312364420586
+R	E29	=C29+FORECAST.ETS.CONFINT(A29,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	191.809893557651
+R	A30	45328	d-mmm	45328
+R	C30	=FORECAST.ETS(A30,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	160.363500061664
+R	D30	=C30-FORECAST.ETS.CONFINT(A30,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	129.891252267209
+R	E30	=C30+FORECAST.ETS.CONFINT(A30,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	190.835747856118
+R	A31	45329	d-mmm	45329
+R	C31	=FORECAST.ETS(A31,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	154.043301023582
+R	D31	=C31-FORECAST.ETS.CONFINT(A31,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	122.390301746103
+R	E31	=C31+FORECAST.ETS.CONFINT(A31,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	185.696300301061
+R	A32	45330	d-mmm	45330
+R	C32	=FORECAST.ETS(A32,$B$2:$B$20,$A$2:$A$20,7,1)	$#,##0.00	170.713173753681
+R	D32	=C32-FORECAST.ETS.CONFINT(A32,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	137.91753039258
+R	E32	=C32+FORECAST.ETS.CONFINT(A32,$B$2:$B$20,$A$2:$A$20,0.9,7,1)	$#,##0.00	203.508817114783
+T	A1:E32	TableStyleMedium2
+T	G1:H8	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$32,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$32,Sheet2!$C$2:$C$32,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$32,Sheet2!$D$2:$D$32,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$32,Sheet2!$E$2:$E$32,4)
+=== gaps
+S	A1	1	General
+S	B1	100	General
+S	A2	2	General
+S	B2	111.5	General
+S	A3	3	General
+S	B3	121	General
+S	A4	4	General
+S	B4	122	General
+S	A5	5	General
+S	B5	124	General
+S	A6	7	General
+S	B6	114	General
+S	A7	8	General
+S	B7	110.5	General
+S	A8	9	General
+S	B8	104	General
+S	A9	10	General
+S	B9	106	General
+S	A10	11	General
+S	B10	107	General
+S	A11	14	General
+S	B11	134.5	General
+S	A12	15	General
+S	B12	144	General
+S	A13	16	General
+S	B13	145	General
+S	A14	17	General
+S	B14	147	General
+S	A15	18	General
+S	B15	145.5	General
+S	A16	19	General
+S	B16	137	General
+S	A17	20	General
+S	B17	133.5	General
+S	A18	21	General
+S	B18	127	General
+S	A19	22	General
+S	B19	129	General
+S	A20	23	General
+S	B20	135	General
+S	A21	24	General
+S	B21	139.5	General
+O	A1:A21	B1:B21		27.5	0.99	0				
+R	A1	Timeline	General	Timeline
+R	B1	Values	General	Values
+R	C1	Forecast	General	Forecast
+R	D1	Lower Confidence Bound	General	Lower Confidence Bound
+R	E1	Upper Confidence Bound	General	Upper Confidence Bound
+R	A2	1	General	1
+R	B2	100	General	100
+R	A3	2	General	2
+R	B3	111.5	General	111.5
+R	A4	3	General	3
+R	B4	121	General	121
+R	A5	4	General	4
+R	B5	122	General	122
+R	A6	5	General	5
+R	B6	124	General	124
+R	A7	6	General	6
+R	B7	119	General	119
+R	A8	7	General	7
+R	B8	114	General	114
+R	A9	8	General	8
+R	B9	110.5	General	110.5
+R	A10	9	General	9
+R	B10	104	General	104
+R	A11	10	General	10
+R	B11	106	General	106
+R	A12	11	General	11
+R	B12	107	General	107
+R	A13	12	General	12
+R	B13	116.166666666667	General	116.166666666667
+R	A14	13	General	13
+R	B14	125.333333333333	General	125.333333333333
+R	A15	14	General	14
+R	B15	134.5	General	134.5
+R	A16	15	General	15
+R	B16	144	General	144
+R	A17	16	General	16
+R	B17	145	General	145
+R	A18	17	General	17
+R	B18	147	General	147
+R	A19	18	General	18
+R	B19	145.5	General	145.5
+R	A20	19	General	19
+R	B20	137	General	137
+R	A21	20	General	20
+R	B21	133.5	General	133.5
+R	A22	21	General	21
+R	B22	127	General	127
+R	A23	22	General	22
+R	B23	129	General	129
+R	A24	23	General	23
+R	B24	135	General	135
+R	A25	24	General	24
+R	B25	139.5	General	139.5
+R	C25	139.5	General	139.5
+R	D25	139.5	0.00	139.5
+R	E25	139.5	0.00	139.5
+R	A26	25	General	25
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,0,1)	General	138.98498842847
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	116.97507468713
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	160.994902169811
+R	A27	26	General	26
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,0,1)	General	140.411179930366
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	115.793497274077
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	165.028862586655
+R	A28	27	General	27
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,0,1)	General	141.837371432262
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	114.853854510961
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	168.820888353562
+R	A29	27.5	General	27.5
+R	C29	=FORECAST.ETS(A29,$B$2:$B$25,$A$2:$A$25,0,1)	General	142.550467183209
+R	D29	=C29-FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	114.454318733245
+R	E29	=C29+FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.99,0,1)	0.00	170.646615633174
+T	A1:E29	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$29,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$29,Sheet2!$C$2:$C$29,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$29,Sheet2!$D$2:$D$29,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$29,Sheet2!$E$2:$E$29,4)
+=== gaps as zeros
+S	A1	1	General
+S	B1	100	General
+S	A2	2	General
+S	B2	111.5	General
+S	A3	3	General
+S	B3	121	General
+S	A4	4	General
+S	B4	122	General
+S	A5	5	General
+S	B5	124	General
+S	A6	7	General
+S	B6	114	General
+S	A7	8	General
+S	B7	110.5	General
+S	A8	9	General
+S	B8	104	General
+S	A9	10	General
+S	B9	106	General
+S	A10	11	General
+S	B10	107	General
+S	A11	14	General
+S	B11	134.5	General
+S	A12	15	General
+S	B12	144	General
+S	A13	16	General
+S	B13	145	General
+S	A14	17	General
+S	B14	147	General
+S	A15	18	General
+S	B15	145.5	General
+S	A16	19	General
+S	B16	137	General
+S	A17	20	General
+S	B17	133.5	General
+S	A18	21	General
+S	B18	127	General
+S	A19	22	General
+S	B19	129	General
+S	A20	23	General
+S	B20	135	General
+S	A21	24	General
+S	B21	139.5	General
+O	A1:A21	B1:B21		27		0	0			
+R	A1	Timeline	General	Timeline
+R	B1	Values	General	Values
+R	C1	Forecast	General	Forecast
+R	D1	Lower Confidence Bound	General	Lower Confidence Bound
+R	E1	Upper Confidence Bound	General	Upper Confidence Bound
+R	A2	1	General	1
+R	B2	100	General	100
+R	A3	2	General	2
+R	B3	111.5	General	111.5
+R	A4	3	General	3
+R	B4	121	General	121
+R	A5	4	General	4
+R	B5	122	General	122
+R	A6	5	General	5
+R	B6	124	General	124
+R	A7	6	General	6
+R	B7	0	General	0
+R	A8	7	General	7
+R	B8	114	General	114
+R	A9	8	General	8
+R	B9	110.5	General	110.5
+R	A10	9	General	9
+R	B10	104	General	104
+R	A11	10	General	10
+R	B11	106	General	106
+R	A12	11	General	11
+R	B12	107	General	107
+R	A13	12	General	12
+R	B13	0	General	0
+R	A14	13	General	13
+R	B14	0	General	0
+R	A15	14	General	14
+R	B15	134.5	General	134.5
+R	A16	15	General	15
+R	B16	144	General	144
+R	A17	16	General	16
+R	B17	145	General	145
+R	A18	17	General	17
+R	B18	147	General	147
+R	A19	18	General	18
+R	B19	145.5	General	145.5
+R	A20	19	General	19
+R	B20	137	General	137
+R	A21	20	General	20
+R	B21	133.5	General	133.5
+R	A22	21	General	21
+R	B22	127	General	127
+R	A23	22	General	22
+R	B23	129	General	129
+R	A24	23	General	23
+R	B24	135	General	135
+R	A25	24	General	24
+R	B25	139.5	General	139.5
+R	C25	139.5	General	139.5
+R	D25	139.5	0.00	139.5
+R	E25	139.5	0.00	139.5
+R	A26	25	General	25
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,0,0)	General	145.392611917124
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,0,0)	0.00	60.168281254431
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,0,0)	0.00	230.616942579817
+R	A27	26	General	26
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,0,0)	General	147.173246812767
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,0,0)	0.00	61.9485326414488
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,0,0)	0.00	232.397960984085
+R	A28	27	General	27
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,0,0)	General	148.95388170841
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,0,0)	0.00	63.7284857482416
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,0,0)	0.00	234.179277668578
+T	A1:E28	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$28,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$28,Sheet2!$C$2:$C$28,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$28,Sheet2!$D$2:$D$28,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$28,Sheet2!$E$2:$E$28,4)
+=== repeated 1
+S	A1	T	General
+S	B1	V	General
+S	A2	3	General
+S	B2	100	General
+S	A3	1	General
+S	B3	111.5	General
+S	A4	1	General
+S	B4	121	General
+S	A5	2	General
+S	B5	122	General
+S	A6	4	General
+S	B6	124	General
+S	A7	5	General
+S	B7	117.5	General
+S	A8	5	General
+S	B8	114	General
+S	A9	5	General
+S	B9	110.5	General
+S	A10	6	General
+S	B10	104	General
+S	A11	7	General
+S	B11	106	General
+S	A12	8	General
+S	B12	107	General
+S	A13	9	General
+S	B13	116.5	General
+S	A14	10	General
+S	B14	128	General
+S	A15	11	General
+S	B15	134.5	General
+S	A16	12	General
+S	B16	144	General
+O	A1:A16	B1:B16		14		1		1		
+R	A1	T	General	T
+R	B1	V	General	V
+R	C1	Forecast(V)	General	Forecast(V)
+R	D1	Lower Confidence Bound(V)	General	Lower Confidence Bound(V)
+R	E1	Upper Confidence Bound(V)	General	Upper Confidence Bound(V)
+R	A2	1	General	1
+R	B2	116.25	General	116.25
+R	A3	2	General	2
+R	B3	122	General	122
+R	A4	3	General	3
+R	B4	100	General	100
+R	A5	4	General	4
+R	B5	124	General	124
+R	A6	5	General	5
+R	B6	114	General	114
+R	A7	6	General	6
+R	B7	104	General	104
+R	A8	7	General	7
+R	B8	106	General	106
+R	A9	8	General	8
+R	B9	107	General	107
+R	A10	9	General	9
+R	B10	116.5	General	116.5
+R	A11	10	General	10
+R	B11	128	General	128
+R	A12	11	General	11
+R	B12	134.5	General	134.5
+R	A13	12	General	12
+R	B13	144	General	144
+R	C13	144	General	144
+R	D13	144	0.00	144
+R	E13	144	0.00	144
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,1,1)	General	132.7503356922
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	108.919754121913
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	156.580917262487
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,1,1)	General	134.648017889835
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	110.626023332149
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	158.67001244752
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)
+=== repeated 2
+S	A1	T	General
+S	B1	V	General
+S	A2	3	General
+S	B2	100	General
+S	A3	1	General
+S	B3	111.5	General
+S	A4	1	General
+S	B4	121	General
+S	A5	2	General
+S	B5	122	General
+S	A6	4	General
+S	B6	124	General
+S	A7	5	General
+S	B7	117.5	General
+S	A8	5	General
+S	B8	114	General
+S	A9	5	General
+S	B9	110.5	General
+S	A10	6	General
+S	B10	104	General
+S	A11	7	General
+S	B11	106	General
+S	A12	8	General
+S	B12	107	General
+S	A13	9	General
+S	B13	116.5	General
+S	A14	10	General
+S	B14	128	General
+S	A15	11	General
+S	B15	134.5	General
+S	A16	12	General
+S	B16	144	General
+O	A1:A16	B1:B16		14		1		2		
+R	A1	T	General	T
+R	B1	V	General	V
+R	C1	Forecast(V)	General	Forecast(V)
+R	D1	Lower Confidence Bound(V)	General	Lower Confidence Bound(V)
+R	E1	Upper Confidence Bound(V)	General	Upper Confidence Bound(V)
+R	A2	1	General	1
+R	B2	2	General	2
+R	A3	2	General	2
+R	B3	1	General	1
+R	A4	3	General	3
+R	B4	1	General	1
+R	A5	4	General	4
+R	B5	1	General	1
+R	A6	5	General	5
+R	B6	3	General	3
+R	A7	6	General	6
+R	B7	1	General	1
+R	A8	7	General	7
+R	B8	1	General	1
+R	A9	8	General	8
+R	B9	1	General	1
+R	A10	9	General	9
+R	B10	1	General	1
+R	A11	10	General	10
+R	B11	1	General	1
+R	A12	11	General	11
+R	B12	1	General	1
+R	A13	12	General	12
+R	B13	1	General	1
+R	C13	1	General	1
+R	D13	1	0.00	1
+R	E13	1	0.00	1
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,1,1)	General	0.934297223849823
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	-0.325355840013161
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	2.19395028771281
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,1,1)	General	0.872229197927166
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	-0.397541703611265
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	2.1420000994656
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)
+=== repeated 3
+S	A1	T	General
+S	B1	V	General
+S	A2	3	General
+S	B2	100	General
+S	A3	1	General
+S	B3	111.5	General
+S	A4	1	General
+S	B4	121	General
+S	A5	2	General
+S	B5	122	General
+S	A6	4	General
+S	B6	124	General
+S	A7	5	General
+S	B7	117.5	General
+S	A8	5	General
+S	B8	114	General
+S	A9	5	General
+S	B9	110.5	General
+S	A10	6	General
+S	B10	104	General
+S	A11	7	General
+S	B11	106	General
+S	A12	8	General
+S	B12	107	General
+S	A13	9	General
+S	B13	116.5	General
+S	A14	10	General
+S	B14	128	General
+S	A15	11	General
+S	B15	134.5	General
+S	A16	12	General
+S	B16	144	General
+O	A1:A16	B1:B16		14		1		3		
+R	A1	T	General	T
+R	B1	V	General	V
+R	C1	Forecast(V)	General	Forecast(V)
+R	D1	Lower Confidence Bound(V)	General	Lower Confidence Bound(V)
+R	E1	Upper Confidence Bound(V)	General	Upper Confidence Bound(V)
+R	A2	1	General	1
+R	B2	2	General	2
+R	A3	2	General	2
+R	B3	1	General	1
+R	A4	3	General	3
+R	B4	1	General	1
+R	A5	4	General	4
+R	B5	1	General	1
+R	A6	5	General	5
+R	B6	3	General	3
+R	A7	6	General	6
+R	B7	1	General	1
+R	A8	7	General	7
+R	B8	1	General	1
+R	A9	8	General	8
+R	B9	1	General	1
+R	A10	9	General	9
+R	B10	1	General	1
+R	A11	10	General	10
+R	B11	1	General	1
+R	A12	11	General	11
+R	B12	1	General	1
+R	A13	12	General	12
+R	B13	1	General	1
+R	C13	1	General	1
+R	D13	1	0.00	1
+R	E13	1	0.00	1
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,1,1)	General	0.934297223849823
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	-0.325355840013161
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	2.19395028771281
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,1,1)	General	0.872229197927166
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	-0.397541703611265
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	2.1420000994656
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)
+=== repeated 4
+S	A1	T	General
+S	B1	V	General
+S	A2	3	General
+S	B2	100	General
+S	A3	1	General
+S	B3	111.5	General
+S	A4	1	General
+S	B4	121	General
+S	A5	2	General
+S	B5	122	General
+S	A6	4	General
+S	B6	124	General
+S	A7	5	General
+S	B7	117.5	General
+S	A8	5	General
+S	B8	114	General
+S	A9	5	General
+S	B9	110.5	General
+S	A10	6	General
+S	B10	104	General
+S	A11	7	General
+S	B11	106	General
+S	A12	8	General
+S	B12	107	General
+S	A13	9	General
+S	B13	116.5	General
+S	A14	10	General
+S	B14	128	General
+S	A15	11	General
+S	B15	134.5	General
+S	A16	12	General
+S	B16	144	General
+O	A1:A16	B1:B16		14		1		4		
+R	A1	T	General	T
+R	B1	V	General	V
+R	C1	Forecast(V)	General	Forecast(V)
+R	D1	Lower Confidence Bound(V)	General	Lower Confidence Bound(V)
+R	E1	Upper Confidence Bound(V)	General	Upper Confidence Bound(V)
+R	A2	1	General	1
+R	B2	121	General	121
+R	A3	2	General	2
+R	B3	122	General	122
+R	A4	3	General	3
+R	B4	100	General	100
+R	A5	4	General	4
+R	B5	124	General	124
+R	A6	5	General	5
+R	B6	117.5	General	117.5
+R	A7	6	General	6
+R	B7	104	General	104
+R	A8	7	General	7
+R	B8	106	General	106
+R	A9	8	General	8
+R	B9	107	General	107
+R	A10	9	General	9
+R	B10	116.5	General	116.5
+R	A11	10	General	10
+R	B11	128	General	128
+R	A12	11	General	11
+R	B12	134.5	General	134.5
+R	A13	12	General	12
+R	B13	144	General	144
+R	C13	144	General	144
+R	D13	144	0.00	144
+R	E13	144	0.00	144
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,1,1)	General	133.126662100876
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	108.932982725227
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	157.320341476524
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,1,1)	General	134.823041856836
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	109.878889100431
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	159.767194613242
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)
+=== repeated 5
+S	A1	T	General
+S	B1	V	General
+S	A2	3	General
+S	B2	100	General
+S	A3	1	General
+S	B3	111.5	General
+S	A4	1	General
+S	B4	121	General
+S	A5	2	General
+S	B5	122	General
+S	A6	4	General
+S	B6	124	General
+S	A7	5	General
+S	B7	117.5	General
+S	A8	5	General
+S	B8	114	General
+S	A9	5	General
+S	B9	110.5	General
+S	A10	6	General
+S	B10	104	General
+S	A11	7	General
+S	B11	106	General
+S	A12	8	General
+S	B12	107	General
+S	A13	9	General
+S	B13	116.5	General
+S	A14	10	General
+S	B14	128	General
+S	A15	11	General
+S	B15	134.5	General
+S	A16	12	General
+S	B16	144	General
+O	A1:A16	B1:B16		14		1		5		
+R	A1	T	General	T
+R	B1	V	General	V
+R	C1	Forecast(V)	General	Forecast(V)
+R	D1	Lower Confidence Bound(V)	General	Lower Confidence Bound(V)
+R	E1	Upper Confidence Bound(V)	General	Upper Confidence Bound(V)
+R	A2	1	General	1
+R	B2	116.25	General	116.25
+R	A3	2	General	2
+R	B3	122	General	122
+R	A4	3	General	3
+R	B4	100	General	100
+R	A5	4	General	4
+R	B5	124	General	124
+R	A6	5	General	5
+R	B6	114	General	114
+R	A7	6	General	6
+R	B7	104	General	104
+R	A8	7	General	7
+R	B8	106	General	106
+R	A9	8	General	8
+R	B9	107	General	107
+R	A10	9	General	9
+R	B10	116.5	General	116.5
+R	A11	10	General	10
+R	B11	128	General	128
+R	A12	11	General	11
+R	B12	134.5	General	134.5
+R	A13	12	General	12
+R	B13	144	General	144
+R	C13	144	General	144
+R	D13	144	0.00	144
+R	E13	144	0.00	144
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,1,1)	General	132.7503356922
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	108.919754121913
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	156.580917262487
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,1,1)	General	134.648017889835
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	110.626023332149
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	158.67001244752
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)
+=== repeated 6
+S	A1	T	General
+S	B1	V	General
+S	A2	3	General
+S	B2	100	General
+S	A3	1	General
+S	B3	111.5	General
+S	A4	1	General
+S	B4	121	General
+S	A5	2	General
+S	B5	122	General
+S	A6	4	General
+S	B6	124	General
+S	A7	5	General
+S	B7	117.5	General
+S	A8	5	General
+S	B8	114	General
+S	A9	5	General
+S	B9	110.5	General
+S	A10	6	General
+S	B10	104	General
+S	A11	7	General
+S	B11	106	General
+S	A12	8	General
+S	B12	107	General
+S	A13	9	General
+S	B13	116.5	General
+S	A14	10	General
+S	B14	128	General
+S	A15	11	General
+S	B15	134.5	General
+S	A16	12	General
+S	B16	144	General
+O	A1:A16	B1:B16		14		1		6		
+R	A1	T	General	T
+R	B1	V	General	V
+R	C1	Forecast(V)	General	Forecast(V)
+R	D1	Lower Confidence Bound(V)	General	Lower Confidence Bound(V)
+R	E1	Upper Confidence Bound(V)	General	Upper Confidence Bound(V)
+R	A2	1	General	1
+R	B2	111.5	General	111.5
+R	A3	2	General	2
+R	B3	122	General	122
+R	A4	3	General	3
+R	B4	100	General	100
+R	A5	4	General	4
+R	B5	124	General	124
+R	A6	5	General	5
+R	B6	110.5	General	110.5
+R	A7	6	General	6
+R	B7	104	General	104
+R	A8	7	General	7
+R	B8	106	General	106
+R	A9	8	General	8
+R	B9	107	General	107
+R	A10	9	General	9
+R	B10	116.5	General	116.5
+R	A11	10	General	10
+R	B11	128	General	128
+R	A12	11	General	11
+R	B12	134.5	General	134.5
+R	A13	12	General	12
+R	B13	144	General	144
+R	C13	144	General	144
+R	D13	144	0.00	144
+R	E13	144	0.00	144
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,1,1)	General	133.197367129974
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	110.726958487524
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	155.667775772424
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,1,1)	General	135.325675689117
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	112.740947530991
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	157.910403847243
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)
+=== repeated 7
+S	A1	T	General
+S	B1	V	General
+S	A2	3	General
+S	B2	100	General
+S	A3	1	General
+S	B3	111.5	General
+S	A4	1	General
+S	B4	121	General
+S	A5	2	General
+S	B5	122	General
+S	A6	4	General
+S	B6	124	General
+S	A7	5	General
+S	B7	117.5	General
+S	A8	5	General
+S	B8	114	General
+S	A9	5	General
+S	B9	110.5	General
+S	A10	6	General
+S	B10	104	General
+S	A11	7	General
+S	B11	106	General
+S	A12	8	General
+S	B12	107	General
+S	A13	9	General
+S	B13	116.5	General
+S	A14	10	General
+S	B14	128	General
+S	A15	11	General
+S	B15	134.5	General
+S	A16	12	General
+S	B16	144	General
+O	A1:A16	B1:B16		14		1		7		
+R	A1	T	General	T
+R	B1	V	General	V
+R	C1	Forecast(V)	General	Forecast(V)
+R	D1	Lower Confidence Bound(V)	General	Lower Confidence Bound(V)
+R	E1	Upper Confidence Bound(V)	General	Upper Confidence Bound(V)
+R	A2	1	General	1
+R	B2	232.5	General	232.5
+R	A3	2	General	2
+R	B3	122	General	122
+R	A4	3	General	3
+R	B4	100	General	100
+R	A5	4	General	4
+R	B5	124	General	124
+R	A6	5	General	5
+R	B6	342	General	342
+R	A7	6	General	6
+R	B7	104	General	104
+R	A8	7	General	7
+R	B8	106	General	106
+R	A9	8	General	8
+R	B9	107	General	107
+R	A10	9	General	9
+R	B10	116.5	General	116.5
+R	A11	10	General	10
+R	B11	128	General	128
+R	A12	11	General	11
+R	B12	134.5	General	134.5
+R	A13	12	General	12
+R	B13	144	General	144
+R	C13	144	General	144
+R	D13	144	0.00	144
+R	E13	144	0.00	144
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,1,1)	General	125.170609886796
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	-26.8054415197748
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	277.146661293368
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,1,1)	General	119.896317721017
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	-33.3004420399416
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,1,1)	0.00	273.093077481976
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)
+=== gaps in months
+S	A1	Month	General
+S	B1	Sales	General
+S	A2	45292	m/d/yyyy
+S	B2	100	#,##0.0
+S	A3	45323	m/d/yyyy
+S	B3	111.5	#,##0.0
+S	A4	45352	m/d/yyyy
+S	B4	121	#,##0.0
+S	A5	45383	m/d/yyyy
+S	B5	122	#,##0.0
+S	A6	45413	m/d/yyyy
+S	B6	124	#,##0.0
+S	A7	45444	m/d/yyyy
+S	B7	117.5	#,##0.0
+S	A8	45536	m/d/yyyy
+S	B8	114	#,##0.0
+S	A9	45566	m/d/yyyy
+S	B9	110.5	#,##0.0
+S	A10	45597	m/d/yyyy
+S	B10	104	#,##0.0
+S	A11	45627	m/d/yyyy
+S	B11	106	#,##0.0
+S	A12	45658	m/d/yyyy
+S	B12	107	#,##0.0
+S	A13	45689	m/d/yyyy
+S	B13	116.5	#,##0.0
+S	A14	45717	m/d/yyyy
+S	B14	128	#,##0.0
+S	A15	45748	m/d/yyyy
+S	B15	134.5	#,##0.0
+S	A16	45778	m/d/yyyy
+S	B16	144	#,##0.0
+S	A17	45809	m/d/yyyy
+S	B17	145	#,##0.0
+S	A18	45839	m/d/yyyy
+S	B18	147	#,##0.0
+S	A19	45870	m/d/yyyy
+S	B19	145.5	#,##0.0
+S	A20	45901	m/d/yyyy
+S	B20	137	#,##0.0
+S	A21	45931	m/d/yyyy
+S	B21	133.5	#,##0.0
+S	A22	45962	m/d/yyyy
+S	B22	127	#,##0.0
+S	A23	45992	m/d/yyyy
+S	B23	129	#,##0.0
+O	A1:A23	B1:B23		46100		12				
+R	A1	Month	General	Month
+R	B1	Sales	General	Sales
+R	C1	Forecast(Sales)	General	Forecast(Sales)
+R	D1	Lower Confidence Bound(Sales)	General	Lower Confidence Bound(Sales)
+R	E1	Upper Confidence Bound(Sales)	General	Upper Confidence Bound(Sales)
+R	A2	45292	m/d/yyyy	45292
+R	B2	100	#,##0.0	100
+R	A3	45323	m/d/yyyy	45323
+R	B3	111.5	#,##0.0	111.5
+R	A4	45352	m/d/yyyy	45352
+R	B4	121	#,##0.0	121
+R	A5	45383	m/d/yyyy	45383
+R	B5	122	#,##0.0	122
+R	A6	45413	m/d/yyyy	45413
+R	B6	124	#,##0.0	124
+R	A7	45444	m/d/yyyy	45444
+R	B7	117.5	#,##0.0	117.5
+R	A8	45474	m/d/yyyy	45474
+R	B8	116.333333333333	#,##0.0	116.333333333333
+R	A9	45505	m/d/yyyy	45505
+R	B9	115.166666666667	#,##0.0	115.166666666667
+R	A10	45536	m/d/yyyy	45536
+R	B10	114	#,##0.0	114
+R	A11	45566	m/d/yyyy	45566
+R	B11	110.5	#,##0.0	110.5
+R	A12	45597	m/d/yyyy	45597
+R	B12	104	#,##0.0	104
+R	A13	45627	m/d/yyyy	45627
+R	B13	106	#,##0.0	106
+R	A14	45658	m/d/yyyy	45658
+R	B14	107	#,##0.0	107
+R	A15	45689	m/d/yyyy	45689
+R	B15	116.5	#,##0.0	116.5
+R	A16	45717	m/d/yyyy	45717
+R	B16	128	#,##0.0	128
+R	A17	45748	m/d/yyyy	45748
+R	B17	134.5	#,##0.0	134.5
+R	A18	45778	m/d/yyyy	45778
+R	B18	144	#,##0.0	144
+R	A19	45809	m/d/yyyy	45809
+R	B19	145	#,##0.0	145
+R	A20	45839	m/d/yyyy	45839
+R	B20	147	#,##0.0	147
+R	A21	45870	m/d/yyyy	45870
+R	B21	145.5	#,##0.0	145.5
+R	A22	45901	m/d/yyyy	45901
+R	B22	137	#,##0.0	137
+R	A23	45931	m/d/yyyy	45931
+R	B23	133.5	#,##0.0	133.5
+R	A24	45962	m/d/yyyy	45962
+R	B24	127	#,##0.0	127
+R	A25	45992	m/d/yyyy	45992
+R	B25	129	#,##0.0	129
+R	C25	129	#,##0.0	129
+R	D25	129	#,##0.0	129
+R	E25	129	#,##0.0	129
+R	A26	46023	m/d/yyyy	46023
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	130.097197129648
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	120.157265751027
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	140.03712850827
+R	A27	46054	m/d/yyyy	46054
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	139.937352582981
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	129.686666118423
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	150.18803904754
+R	A28	46082	m/d/yyyy	46082
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	150.967453514403
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	140.412795523413
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	161.522111505392
+R	A29	46100	m/d/yyyy	46100
+R	C29	=FORECAST.ETS(A29,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	154.130108189557
+R	D29	=C29-FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	143.401546948598
+R	E29	=C29+FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	164.858669430515
+T	A1:E29	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$29,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$29,Sheet2!$C$2:$C$29,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$29,Sheet2!$D$2:$D$29,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$29,Sheet2!$E$2:$E$29,4)
+=== month ends
+S	A1	Month	General
+S	B1	Sales	General
+S	A2	45322	m/d/yyyy
+S	B2	100	#,##0.0
+S	A3	45351	m/d/yyyy
+S	B3	111.5	#,##0.0
+S	A4	45382	m/d/yyyy
+S	B4	121	#,##0.0
+S	A5	45412	m/d/yyyy
+S	B5	122	#,##0.0
+S	A6	45443	m/d/yyyy
+S	B6	124	#,##0.0
+S	A7	45473	m/d/yyyy
+S	B7	117.5	#,##0.0
+S	A8	45504	m/d/yyyy
+S	B8	114	#,##0.0
+S	A9	45535	m/d/yyyy
+S	B9	110.5	#,##0.0
+S	A10	45565	m/d/yyyy
+S	B10	104	#,##0.0
+S	A11	45596	m/d/yyyy
+S	B11	106	#,##0.0
+S	A12	45626	m/d/yyyy
+S	B12	107	#,##0.0
+S	A13	45657	m/d/yyyy
+S	B13	116.5	#,##0.0
+S	A14	45688	m/d/yyyy
+S	B14	128	#,##0.0
+S	A15	45716	m/d/yyyy
+S	B15	134.5	#,##0.0
+S	A16	45747	m/d/yyyy
+S	B16	144	#,##0.0
+S	A17	45777	m/d/yyyy
+S	B17	145	#,##0.0
+S	A18	45808	m/d/yyyy
+S	B18	147	#,##0.0
+S	A19	45838	m/d/yyyy
+S	B19	145.5	#,##0.0
+S	A20	45869	m/d/yyyy
+S	B20	137	#,##0.0
+S	A21	45900	m/d/yyyy
+S	B21	133.5	#,##0.0
+S	A22	45930	m/d/yyyy
+S	B22	127	#,##0.0
+S	A23	45961	m/d/yyyy
+S	B23	129	#,##0.0
+S	A24	45991	m/d/yyyy
+S	B24	135	#,##0.0
+S	A25	46022	m/d/yyyy
+S	B25	139.5	#,##0.0
+O	A1:A25	B1:B25		46203		12				
+R	A1	Month	General	Month
+R	B1	Sales	General	Sales
+R	C1	Forecast(Sales)	General	Forecast(Sales)
+R	D1	Lower Confidence Bound(Sales)	General	Lower Confidence Bound(Sales)
+R	E1	Upper Confidence Bound(Sales)	General	Upper Confidence Bound(Sales)
+R	A2	45322	m/d/yyyy	45322
+R	B2	100	#,##0.0	100
+R	A3	45351	m/d/yyyy	45351
+R	B3	111.5	#,##0.0	111.5
+R	A4	45382	m/d/yyyy	45382
+R	B4	121	#,##0.0	121
+R	A5	45412	m/d/yyyy	45412
+R	B5	122	#,##0.0	122
+R	A6	45443	m/d/yyyy	45443
+R	B6	124	#,##0.0	124
+R	A7	45473	m/d/yyyy	45473
+R	B7	117.5	#,##0.0	117.5
+R	A8	45504	m/d/yyyy	45504
+R	B8	114	#,##0.0	114
+R	A9	45535	m/d/yyyy	45535
+R	B9	110.5	#,##0.0	110.5
+R	A10	45565	m/d/yyyy	45565
+R	B10	104	#,##0.0	104
+R	A11	45596	m/d/yyyy	45596
+R	B11	106	#,##0.0	106
+R	A12	45626	m/d/yyyy	45626
+R	B12	107	#,##0.0	107
+R	A13	45657	m/d/yyyy	45657
+R	B13	116.5	#,##0.0	116.5
+R	A14	45688	m/d/yyyy	45688
+R	B14	128	#,##0.0	128
+R	A15	45716	m/d/yyyy	45716
+R	B15	134.5	#,##0.0	134.5
+R	A16	45747	m/d/yyyy	45747
+R	B16	144	#,##0.0	144
+R	A17	45777	m/d/yyyy	45777
+R	B17	145	#,##0.0	145
+R	A18	45808	m/d/yyyy	45808
+R	B18	147	#,##0.0	147
+R	A19	45838	m/d/yyyy	45838
+R	B19	145.5	#,##0.0	145.5
+R	A20	45869	m/d/yyyy	45869
+R	B20	137	#,##0.0	137
+R	A21	45900	m/d/yyyy	45900
+R	B21	133.5	#,##0.0	133.5
+R	A22	45930	m/d/yyyy	45930
+R	B22	127	#,##0.0	127
+R	A23	45961	m/d/yyyy	45961
+R	B23	129	#,##0.0	129
+R	A24	45991	m/d/yyyy	45991
+R	B24	135	#,##0.0	135
+R	A25	46022	m/d/yyyy	46022
+R	B25	139.5	#,##0.0	139.5
+R	C25	139.5	#,##0.0	139.5
+R	D25	139.5	#,##0.0	139.5
+R	E25	139.5	#,##0.0	139.5
+R	A26	46053	m/d/yyyy	46053
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	152.170410287609
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	148.500721156397
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	155.840099418821
+R	A27	46084	m/d/yyyy	46084
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	159.605206248411
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	155.820790514178
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	163.389621982645
+R	A28	46112	m/d/yyyy	46112
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	168.948849748752
+R	D28	=C28-FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	165.052211810537
+R	E28	=C28+FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	172.845487686968
+R	A29	46143	m/d/yyyy	46143
+R	C29	=FORECAST.ETS(A29,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	169.814604283003
+R	D29	=C29-FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	165.808034731747
+R	E29	=C29+FORECAST.ETS.CONFINT(A29,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	173.82117383426
+R	A30	46173	m/d/yyyy	46173
+R	C30	=FORECAST.ETS(A30,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	171.701908619983
+R	D30	=C30-FORECAST.ETS.CONFINT(A30,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	167.587511164061
+R	E30	=C30+FORECAST.ETS.CONFINT(A30,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	175.816306075906
+R	A31	46203	m/d/yyyy	46203
+R	C31	=FORECAST.ETS(A31,$B$2:$B$25,$A$2:$A$25,12,1)	#,##0.0	168.232577153677
+R	D31	=C31-FORECAST.ETS.CONFINT(A31,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	164.015665318748
+R	E31	=C31+FORECAST.ETS.CONFINT(A31,$B$2:$B$25,$A$2:$A$25,0.95,12,1)	#,##0.0	172.449488988605
+T	A1:E31	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$31,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$31,Sheet2!$C$2:$C$31,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$31,Sheet2!$D$2:$D$31,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$31,Sheet2!$E$2:$E$31,4)
+=== quarters
+S	A1	Month	General
+S	B1	Sales	General
+S	A2	43831	m/d/yyyy
+S	B2	100	#,##0.0
+S	A3	43922	m/d/yyyy
+S	B3	111.5	#,##0.0
+S	A4	44013	m/d/yyyy
+S	B4	121	#,##0.0
+S	A5	44105	m/d/yyyy
+S	B5	122	#,##0.0
+S	A6	44197	m/d/yyyy
+S	B6	124	#,##0.0
+S	A7	44287	m/d/yyyy
+S	B7	117.5	#,##0.0
+S	A8	44378	m/d/yyyy
+S	B8	114	#,##0.0
+S	A9	44470	m/d/yyyy
+S	B9	110.5	#,##0.0
+S	A10	44562	m/d/yyyy
+S	B10	104	#,##0.0
+S	A11	44652	m/d/yyyy
+S	B11	106	#,##0.0
+S	A12	44743	m/d/yyyy
+S	B12	107	#,##0.0
+S	A13	44835	m/d/yyyy
+S	B13	116.5	#,##0.0
+S	A14	44927	m/d/yyyy
+S	B14	128	#,##0.0
+S	A15	45017	m/d/yyyy
+S	B15	134.5	#,##0.0
+S	A16	45108	m/d/yyyy
+S	B16	144	#,##0.0
+S	A17	45200	m/d/yyyy
+S	B17	145	#,##0.0
+O	A1:A17	B1:B17		45658		4				
+R	A1	Month	General	Month
+R	B1	Sales	General	Sales
+R	C1	Forecast(Sales)	General	Forecast(Sales)
+R	D1	Lower Confidence Bound(Sales)	General	Lower Confidence Bound(Sales)
+R	E1	Upper Confidence Bound(Sales)	General	Upper Confidence Bound(Sales)
+R	A2	43831	m/d/yyyy	43831
+R	B2	100	#,##0.0	100
+R	A3	43922	m/d/yyyy	43922
+R	B3	111.5	#,##0.0	111.5
+R	A4	44013	m/d/yyyy	44013
+R	B4	121	#,##0.0	121
+R	A5	44105	m/d/yyyy	44105
+R	B5	122	#,##0.0	122
+R	A6	44197	m/d/yyyy	44197
+R	B6	124	#,##0.0	124
+R	A7	44287	m/d/yyyy	44287
+R	B7	117.5	#,##0.0	117.5
+R	A8	44378	m/d/yyyy	44378
+R	B8	114	#,##0.0	114
+R	A9	44470	m/d/yyyy	44470
+R	B9	110.5	#,##0.0	110.5
+R	A10	44562	m/d/yyyy	44562
+R	B10	104	#,##0.0	104
+R	A11	44652	m/d/yyyy	44652
+R	B11	106	#,##0.0	106
+R	A12	44743	m/d/yyyy	44743
+R	B12	107	#,##0.0	107
+R	A13	44835	m/d/yyyy	44835
+R	B13	116.5	#,##0.0	116.5
+R	A14	44927	m/d/yyyy	44927
+R	B14	128	#,##0.0	128
+R	A15	45017	m/d/yyyy	45017
+R	B15	134.5	#,##0.0	134.5
+R	A16	45108	m/d/yyyy	45108
+R	B16	144	#,##0.0	144
+R	A17	45200	m/d/yyyy	45200
+R	B17	145	#,##0.0	145
+R	C17	145	#,##0.0	145
+R	D17	145	#,##0.0	145
+R	E17	145	#,##0.0	145
+R	A18	45292	m/d/yyyy	45292
+R	C18	=FORECAST.ETS(A18,$B$2:$B$17,$A$2:$A$17,4,1)	#,##0.0	130.823988011374
+R	D18	=C18-FORECAST.ETS.CONFINT(A18,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	109.530621018815
+R	E18	=C18+FORECAST.ETS.CONFINT(A18,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	152.117355003933
+R	A19	45383	m/d/yyyy	45383
+R	C19	=FORECAST.ETS(A19,$B$2:$B$17,$A$2:$A$17,4,1)	#,##0.0	135.212072744394
+R	D19	=C19-FORECAST.ETS.CONFINT(A19,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	113.747672284783
+R	E19	=C19+FORECAST.ETS.CONFINT(A19,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	156.676473204004
+R	A20	45474	m/d/yyyy	45474
+R	C20	=FORECAST.ETS(A20,$B$2:$B$17,$A$2:$A$17,4,1)	#,##0.0	139.38594989987
+R	D20	=C20-FORECAST.ETS.CONFINT(A20,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	117.749196095103
+R	E20	=C20+FORECAST.ETS.CONFINT(A20,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	161.022703704637
+R	A21	45566	m/d/yyyy	45566
+R	C21	=FORECAST.ETS(A21,$B$2:$B$17,$A$2:$A$17,4,1)	#,##0.0	139.100538539624
+R	D21	=C21-FORECAST.ETS.CONFINT(A21,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	117.290122013397
+R	E21	=C21+FORECAST.ETS.CONFINT(A21,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	160.910955065851
+R	A22	45658	m/d/yyyy	45658
+R	C22	=FORECAST.ETS(A22,$B$2:$B$17,$A$2:$A$17,4,1)	#,##0.0	137.522716288514
+R	D22	=C22-FORECAST.ETS.CONFINT(A22,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	115.534646914978
+R	E22	=C22+FORECAST.ETS.CONFINT(A22,$B$2:$B$17,$A$2:$A$17,0.95,4,1)	#,##0.0	159.510785662049
+T	A1:E22	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$22,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$22,Sheet2!$C$2:$C$22,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$22,Sheet2!$D$2:$D$22,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$22,Sheet2!$E$2:$E$22,4)
+=== weeks
+S	A1	Month	General
+S	B1	Sales	General
+S	A2	45300	m/d/yyyy
+S	B2	100	#,##0.0
+S	A3	45307	m/d/yyyy
+S	B3	111.5	#,##0.0
+S	A4	45314	m/d/yyyy
+S	B4	121	#,##0.0
+S	A5	45321	m/d/yyyy
+S	B5	122	#,##0.0
+S	A6	45328	m/d/yyyy
+S	B6	124	#,##0.0
+S	A7	45335	m/d/yyyy
+S	B7	117.5	#,##0.0
+S	A8	45342	m/d/yyyy
+S	B8	114	#,##0.0
+S	A9	45349	m/d/yyyy
+S	B9	110.5	#,##0.0
+S	A10	45356	m/d/yyyy
+S	B10	104	#,##0.0
+S	A11	45363	m/d/yyyy
+S	B11	106	#,##0.0
+S	A12	45370	m/d/yyyy
+S	B12	107	#,##0.0
+S	A13	45377	m/d/yyyy
+S	B13	116.5	#,##0.0
+S	A14	45384	m/d/yyyy
+S	B14	128	#,##0.0
+S	A15	45391	m/d/yyyy
+S	B15	134.5	#,##0.0
+S	A16	45398	m/d/yyyy
+S	B16	144	#,##0.0
+S	A17	45405	m/d/yyyy
+S	B17	145	#,##0.0
+S	A18	45412	m/d/yyyy
+S	B18	147	#,##0.0
+S	A19	45419	m/d/yyyy
+S	B19	145.5	#,##0.0
+S	A20	45426	m/d/yyyy
+S	B20	137	#,##0.0
+S	A21	45433	m/d/yyyy
+S	B21	133.5	#,##0.0
+O	A1:A21	B1:B21		45470		4				
+R	A1	Month	General	Month
+R	B1	Sales	General	Sales
+R	C1	Forecast(Sales)	General	Forecast(Sales)
+R	D1	Lower Confidence Bound(Sales)	General	Lower Confidence Bound(Sales)
+R	E1	Upper Confidence Bound(Sales)	General	Upper Confidence Bound(Sales)
+R	A2	45300	m/d/yyyy	45300
+R	B2	100	#,##0.0	100
+R	A3	45307	m/d/yyyy	45307
+R	B3	111.5	#,##0.0	111.5
+R	A4	45314	m/d/yyyy	45314
+R	B4	121	#,##0.0	121
+R	A5	45321	m/d/yyyy	45321
+R	B5	122	#,##0.0	122
+R	A6	45328	m/d/yyyy	45328
+R	B6	124	#,##0.0	124
+R	A7	45335	m/d/yyyy	45335
+R	B7	117.5	#,##0.0	117.5
+R	A8	45342	m/d/yyyy	45342
+R	B8	114	#,##0.0	114
+R	A9	45349	m/d/yyyy	45349
+R	B9	110.5	#,##0.0	110.5
+R	A10	45356	m/d/yyyy	45356
+R	B10	104	#,##0.0	104
+R	A11	45363	m/d/yyyy	45363
+R	B11	106	#,##0.0	106
+R	A12	45370	m/d/yyyy	45370
+R	B12	107	#,##0.0	107
+R	A13	45377	m/d/yyyy	45377
+R	B13	116.5	#,##0.0	116.5
+R	A14	45384	m/d/yyyy	45384
+R	B14	128	#,##0.0	128
+R	A15	45391	m/d/yyyy	45391
+R	B15	134.5	#,##0.0	134.5
+R	A16	45398	m/d/yyyy	45398
+R	B16	144	#,##0.0	144
+R	A17	45405	m/d/yyyy	45405
+R	B17	145	#,##0.0	145
+R	A18	45412	m/d/yyyy	45412
+R	B18	147	#,##0.0	147
+R	A19	45419	m/d/yyyy	45419
+R	B19	145.5	#,##0.0	145.5
+R	A20	45426	m/d/yyyy	45426
+R	B20	137	#,##0.0	137
+R	A21	45433	m/d/yyyy	45433
+R	B21	133.5	#,##0.0	133.5
+R	C21	133.5	#,##0.0	133.5
+R	D21	133.5	#,##0.0	133.5
+R	E21	133.5	#,##0.0	133.5
+R	A22	45440	m/d/yyyy	45440
+R	C22	=FORECAST.ETS(A22,$B$2:$B$21,$A$2:$A$21,4,1)	#,##0.0	135.804897521319
+R	D22	=C22-FORECAST.ETS.CONFINT(A22,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	124.578467128159
+R	E22	=C22+FORECAST.ETS.CONFINT(A22,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	147.031327914478
+R	A23	45447	m/d/yyyy	45447
+R	C23	=FORECAST.ETS(A23,$B$2:$B$21,$A$2:$A$21,4,1)	#,##0.0	136.864863205018
+R	D23	=C23-FORECAST.ETS.CONFINT(A23,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	120.99622938547
+R	E23	=C23+FORECAST.ETS.CONFINT(A23,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	152.733497024566
+R	A24	45454	m/d/yyyy	45454
+R	C24	=FORECAST.ETS(A24,$B$2:$B$21,$A$2:$A$21,4,1)	#,##0.0	138.946179113915
+R	D24	=C24-FORECAST.ETS.CONFINT(A24,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	119.507910706689
+R	E24	=C24+FORECAST.ETS.CONFINT(A24,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	158.384447521141
+R	A25	45461	m/d/yyyy	45461
+R	C25	=FORECAST.ETS(A25,$B$2:$B$21,$A$2:$A$21,4,1)	#,##0.0	141.038972431078
+R	D25	=C25-FORECAST.ETS.CONFINT(A25,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	118.586106031544
+R	E25	=C25+FORECAST.ETS.CONFINT(A25,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	163.491838830611
+R	A26	45468	m/d/yyyy	45468
+R	C26	=FORECAST.ETS(A26,$B$2:$B$21,$A$2:$A$21,4,1)	#,##0.0	143.343869952396
+R	D26	=C26-FORECAST.ETS.CONFINT(A26,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	118.225723530762
+R	E26	=C26+FORECAST.ETS.CONFINT(A26,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	168.46201637403
+R	A27	45470	m/d/yyyy	45470
+R	C27	=FORECAST.ETS(A27,$B$2:$B$21,$A$2:$A$21,4,1)	#,##0.0	143.646717290596
+R	D27	=C27-FORECAST.ETS.CONFINT(A27,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	117.817528105221
+R	E27	=C27+FORECAST.ETS.CONFINT(A27,$B$2:$B$21,$A$2:$A$21,0.95,4,1)	#,##0.0	169.475906475971
+T	A1:E27	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$27,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$27,Sheet2!$C$2:$C$27,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$27,Sheet2!$D$2:$D$27,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$27,Sheet2!$E$2:$E$27,4)
+=== no end
+S	A1	Month	General
+S	B1	Sales	General
+S	A2	45292	m/d/yyyy
+S	B2	100	#,##0.0
+S	A3	45323	m/d/yyyy
+S	B3	111.5	#,##0.0
+S	A4	45352	m/d/yyyy
+S	B4	121	#,##0.0
+S	A5	45383	m/d/yyyy
+S	B5	122	#,##0.0
+S	A6	45413	m/d/yyyy
+S	B6	124	#,##0.0
+S	A7	45444	m/d/yyyy
+S	B7	117.5	#,##0.0
+S	A8	45474	m/d/yyyy
+S	B8	114	#,##0.0
+S	A9	45505	m/d/yyyy
+S	B9	110.5	#,##0.0
+S	A10	45536	m/d/yyyy
+S	B10	104	#,##0.0
+S	A11	45566	m/d/yyyy
+S	B11	106	#,##0.0
+S	A12	45597	m/d/yyyy
+S	B12	107	#,##0.0
+S	A13	45627	m/d/yyyy
+S	B13	116.5	#,##0.0
+S	A14	45658	m/d/yyyy
+S	B14	128	#,##0.0
+S	A15	45689	m/d/yyyy
+S	B15	134.5	#,##0.0
+S	A16	45717	m/d/yyyy
+S	B16	144	#,##0.0
+S	A17	45748	m/d/yyyy
+S	B17	145	#,##0.0
+S	A18	45778	m/d/yyyy
+S	B18	147	#,##0.0
+S	A19	45809	m/d/yyyy
+S	B19	145.5	#,##0.0
+S	A20	45839	m/d/yyyy
+S	B20	137	#,##0.0
+S	A21	45870	m/d/yyyy
+S	B21	133.5	#,##0.0
+S	A22	45901	m/d/yyyy
+S	B22	127	#,##0.0
+S	A23	45931	m/d/yyyy
+S	B23	129	#,##0.0
+S	A24	45962	m/d/yyyy
+S	B24	135	#,##0.0
+S	A25	45992	m/d/yyyy
+S	B25	139.5	#,##0.0
+O	A1:A25	B1:B25				12				
+R	A1	Month	General	Month
+R	B1	Sales	General	Sales
+R	C1	Forecast(Sales)	General	Forecast(Sales)
+R	D1	Lower Confidence Bound(Sales)	General	Lower Confidence Bound(Sales)
+R	E1	Upper Confidence Bound(Sales)	General	Upper Confidence Bound(Sales)
+R	A2	45292	m/d/yyyy	45292
+R	B2	100	#,##0.0	100
+R	A3	45323	m/d/yyyy	45323
+R	B3	111.5	#,##0.0	111.5
+R	A4	45352	m/d/yyyy	45352
+R	B4	121	#,##0.0	121
+R	A5	45383	m/d/yyyy	45383
+R	B5	122	#,##0.0	122
+R	A6	45413	m/d/yyyy	45413
+R	B6	124	#,##0.0	124
+R	A7	45444	m/d/yyyy	45444
+R	B7	117.5	#,##0.0	117.5
+R	A8	45474	m/d/yyyy	45474
+R	B8	114	#,##0.0	114
+R	A9	45505	m/d/yyyy	45505
+R	B9	110.5	#,##0.0	110.5
+R	A10	45536	m/d/yyyy	45536
+R	B10	104	#,##0.0	104
+R	A11	45566	m/d/yyyy	45566
+R	B11	106	#,##0.0	106
+R	A12	45597	m/d/yyyy	45597
+R	B12	107	#,##0.0	107
+R	A13	45627	m/d/yyyy	45627
+R	B13	116.5	#,##0.0	116.5
+R	A14	45658	m/d/yyyy	45658
+R	B14	128	#,##0.0	128
+R	A15	45689	m/d/yyyy	45689
+R	B15	134.5	#,##0.0	134.5
+R	A16	45717	m/d/yyyy	45717
+R	B16	144	#,##0.0	144
+R	A17	45748	m/d/yyyy	45748
+R	B17	145	#,##0.0	145
+R	A18	45778	m/d/yyyy	45778
+R	B18	147	#,##0.0	147
+R	A19	45809	m/d/yyyy	45809
+R	B19	145.5	#,##0.0	145.5
+R	A20	45839	m/d/yyyy	45839
+R	B20	137	#,##0.0	137
+R	A21	45870	m/d/yyyy	45870
+R	B21	133.5	#,##0.0	133.5
+R	A22	45901	m/d/yyyy	45901
+R	B22	127	#,##0.0	127
+R	A23	45931	m/d/yyyy	45931
+R	B23	129	#,##0.0	129
+R	A24	45962	m/d/yyyy	45962
+R	B24	135	#,##0.0	135
+R	A25	45992	m/d/yyyy	45992
+R	B25	139.5	#,##0.0	139.5
+R	C25	139.5	#,##0.0	139.5
+R	D25	139.5	#,##0.0	139.5
+R	E25	139.5	#,##0.0	139.5
+T	A1:E25	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$25,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$25,Sheet2!$C$2:$C$25,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$25,Sheet2!$D$2:$D$25,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$25,Sheet2!$E$2:$E$25,4)
+=== columns to the end
+S	A1	45300	General
+S	B1	100	General
+S	A2	45301	General
+S	B2	111.5	General
+S	A3	45302	General
+S	B3	121	General
+S	A4	45303	General
+S	B4	122	General
+S	A5	45304	General
+S	B5	124	General
+S	A6	45305	General
+S	B6	117.5	General
+S	A7	45306	General
+S	B7	114	General
+S	A8	45307	General
+S	B8	110.5	General
+S	A9	45308	General
+S	B9	104	General
+S	A10	45309	General
+S	B10	106	General
+S	A11	45310	General
+S	B11	107	General
+S	A12	45311	General
+S	B12	116.5	General
+S	A13	45312	General
+S	B13	128	General
+S	A14	45313	General
+S	B14	134.5	General
+S	A15	45314	General
+S	B15	144	General
+S	A16	45315	General
+S	B16	145	General
+S	A17	45316	General
+S	B17	147	General
+S	A18	45317	General
+S	B18	145.5	General
+S	A19	45318	General
+S	B19	137	General
+S	A20	45319	General
+S	B20	133.5	General
+S	A21	45320	General
+S	B21	127	General
+S	A22	45321	General
+S	B22	129	General
+S	A23	45322	General
+S	B23	135	General
+S	A24	45323	General
+S	B24	139.5	General
+O	A1:A24	B1:B24		45326		7			1	
+R	A1	Timeline	General	Timeline
+R	B1	Values	General	Values
+R	C1	Forecast	General	Forecast
+R	D1	Confidence Interval	General	Confidence Interval
+R	A2	45300	General	45300
+R	B2	100	General	100
+R	A3	45301	General	45301
+R	B3	111.5	General	111.5
+R	A4	45302	General	45302
+R	B4	121	General	121
+R	A5	45303	General	45303
+R	B5	122	General	122
+R	A6	45304	General	45304
+R	B6	124	General	124
+R	A7	45305	General	45305
+R	B7	117.5	General	117.5
+R	A8	45306	General	45306
+R	B8	114	General	114
+R	A9	45307	General	45307
+R	B9	110.5	General	110.5
+R	A10	45308	General	45308
+R	B10	104	General	104
+R	A11	45309	General	45309
+R	B11	106	General	106
+R	A12	45310	General	45310
+R	B12	107	General	107
+R	A13	45311	General	45311
+R	B13	116.5	General	116.5
+R	A14	45312	General	45312
+R	B14	128	General	128
+R	A15	45313	General	45313
+R	B15	134.5	General	134.5
+R	A16	45314	General	45314
+R	B16	144	General	144
+R	A17	45315	General	45315
+R	B17	145	General	145
+R	A18	45316	General	45316
+R	B18	147	General	147
+R	A19	45317	General	45317
+R	B19	145.5	General	145.5
+R	A20	45318	General	45318
+R	B20	137	General	137
+R	A21	45319	General	45319
+R	B21	133.5	General	133.5
+R	A22	45320	General	45320
+R	B22	127	General	127
+R	A23	45321	General	45321
+R	B23	129	General	129
+R	A24	45322	General	45322
+R	B24	135	General	135
+R	A25	45323	General	45323
+R	B25	139.5	General	139.5
+R	A26	45324	General	45324
+R	C26	=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,7,1)	General	143.802261935778
+R	D26	=FORECAST.ETS.CONFINT(A26,$B$2:$B$25,$A$2:$A$25,0.95,7,1)	General	22.2956119549809
+R	A27	45325	General	45325
+R	C27	=FORECAST.ETS(A27,$B$2:$B$25,$A$2:$A$25,7,1)	General	148.70505766755
+R	D27	=FORECAST.ETS.CONFINT(A27,$B$2:$B$25,$A$2:$A$25,0.95,7,1)	General	22.9926464258625
+R	A28	45326	General	45326
+R	C28	=FORECAST.ETS(A28,$B$2:$B$25,$A$2:$A$25,7,1)	General	150.546833918817
+R	D28	=FORECAST.ETS.CONFINT(A28,$B$2:$B$25,$A$2:$A$25,0.95,7,1)	General	23.6744651367281
+T	A1:D28	TableStyleMedium2
+C	51	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$28,1)
+C	51	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$28,Sheet2!$C$2:$C$28,2)
+=== an empty value
+S	A1	1	General
+S	B1	5	General
+S	A2	2	General
+S	B2	6	General
+S	A3	3	General
+S	B3	7	General
+S	A4	4	General
+S	A5	5	General
+S	B5	9	General
+S	A6	6	General
+S	B6	10	General
+S	A7	7	General
+S	B7	11	General
+S	A8	8	General
+S	B8	12	General
+S	A9	9	General
+S	B9	13	General
+S	A10	10	General
+S	B10	14	General
+S	A11	11	General
+S	B11	15	General
+S	A12	12	General
+S	B12	16	General
+O	A1:A12	B1:B12		14		0				
+R	A1	Timeline	General	Timeline
+R	B1	Values	General	Values
+R	C1	Forecast	General	Forecast
+R	D1	Lower Confidence Bound	General	Lower Confidence Bound
+R	E1	Upper Confidence Bound	General	Upper Confidence Bound
+R	A2	1	General	1
+R	B2	5	General	5
+R	A3	2	General	2
+R	B3	6	General	6
+R	A4	3	General	3
+R	B4	7	General	7
+R	A5	4	General	4
+R	B5	8	General	8
+R	A6	5	General	5
+R	B6	9	General	9
+R	A7	6	General	6
+R	B7	10	General	10
+R	A8	7	General	7
+R	B8	11	General	11
+R	A9	8	General	8
+R	B9	12	General	12
+R	A10	9	General	9
+R	B10	13	General	13
+R	A11	10	General	10
+R	B11	14	General	14
+R	A12	11	General	11
+R	B12	15	General	15
+R	A13	12	General	12
+R	B13	16	General	16
+R	C13	16	General	16
+R	D13	16	0.00	16
+R	E13	16	0.00	16
+R	A14	13	General	13
+R	C14	=FORECAST.ETS(A14,$B$2:$B$13,$A$2:$A$13,0,1)	General	17
+R	D14	=C14-FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,0,1)	0.00	17
+R	E14	=C14+FORECAST.ETS.CONFINT(A14,$B$2:$B$13,$A$2:$A$13,0.95,0,1)	0.00	17
+R	A15	14	General	14
+R	C15	=FORECAST.ETS(A15,$B$2:$B$13,$A$2:$A$13,0,1)	General	18
+R	D15	=C15-FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,0,1)	0.00	18
+R	E15	=C15+FORECAST.ETS.CONFINT(A15,$B$2:$B$13,$A$2:$A$13,0.95,0,1)	0.00	18
+T	A1:E15	TableStyleMedium2
+C	4	=SERIES(Sheet2!$B$1,,Sheet2!$B$2:$B$15,1)
+C	4	=SERIES(Sheet2!$C$1,Sheet2!$A$2:$A$15,Sheet2!$C$2:$C$15,2)
+C	4	=SERIES(Sheet2!$D$1,Sheet2!$A$2:$A$15,Sheet2!$D$2:$D$15,3)
+C	4	=SERIES(Sheet2!$E$1,Sheet2!$A$2:$A$15,Sheet2!$E$2:$E$15,4)

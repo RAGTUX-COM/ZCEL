@@ -63,6 +63,7 @@ mod derived;
 mod drawings;
 mod duplicates;
 mod filter;
+mod forecast_sheet;
 mod goal_seek;
 mod hidden;
 mod insert_cells;
@@ -132,8 +133,10 @@ pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
 };
+pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
+pub use kept::FileResult;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
@@ -566,6 +569,7 @@ pub struct RemovedSheet {
     /// Where it was in tab order.
     index: usize,
     data: SheetData,
+    tables: Vec<Table>,
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
@@ -1061,7 +1065,7 @@ impl Book {
             }
         }
         self.dependents.forget_sheet(sheet);
-        self.tables.retain(|t| t.sheet != sheet);
+        let tables = self.tables.extract_if(.., |t| t.sheet == sheet).collect();
         self.calc.forget_sheet(sheet);
         self.lookups.invalidate_sheet(sheet);
         let mut data = self.sheets.remove(index);
@@ -1096,6 +1100,7 @@ impl Book {
         Ok(RemovedSheet {
             index,
             data,
+            tables,
             readers,
             charts,
         })
@@ -1111,6 +1116,7 @@ impl Book {
         let RemovedSheet {
             index,
             mut data,
+            tables,
             readers,
             charts,
         } = removed;
@@ -1127,6 +1133,13 @@ impl Book {
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index.min(self.sheets.len()), data);
+        for mut table in tables {
+            // Another may have taken the name meanwhile.
+            if self.table_named(&table.name).is_some() {
+                table.name = self.fresh_table_name();
+            }
+            self.tables.push(table);
+        }
         let mut touched = Vec::with_capacity(cells.len() + readers.len());
         for (at, cell) in cells {
             let addr = Addr { sheet, at };
@@ -1345,7 +1358,15 @@ impl Book {
     /// Checks formula text (without its `=`) against this book's sheets.
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
         let expr = formula::parse_with(src, &|name| self.sheet_by_name(name))?;
-        self.check_tables(&expr)
+        self.check_tables(&expr)?;
+        formula::check_references(&expr)
+    }
+
+    /// Whether zcel can work out `src`, which may be a formula nobody
+    /// could type: a file's.
+    pub fn reads_formula(&self, src: &str) -> bool {
+        formula::parse_with(src, &|name| self.sheet_by_name(name))
+            .is_ok_and(|expr| self.check_tables(&expr).is_ok())
     }
 
     /// Every table a formula names must exist, as Excel insists on entry.
@@ -1479,6 +1500,9 @@ impl Book {
             Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
             None => self.content_of(input)?,
         };
+        if let Some((Content::Formula(f), _)) = &content {
+            formula::check_references(&f.expr)?;
+        }
         self.write(addr, input, content);
         let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
@@ -1793,6 +1817,12 @@ impl Book {
             Some(f) => Some(f),
             None => grid.cells.get(&at)?.implicit.as_ref(),
         }
+    }
+
+    /// The format what is in a cell implies: `0%` for `12%`, or that of
+    /// the cells a formula reads.
+    pub fn implied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
+        self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
     }
 
     /// The format applied to a cell or stored for it from a file, General
@@ -2828,7 +2858,13 @@ impl CellSource for Book {
     }
 
     fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
-        self.calc.spills.active_area(Addr { sheet, at })
+        let addr = Addr { sheet, at };
+        self.calc.spills.active_area(addr).or_else(|| {
+            // A formula kept from a file covers the cells it spilled into
+            // there, whose values are kept with it.
+            let kept = self.cell(addr)?.kept()?;
+            kept.array.filter(|_| kept.dynamic)
+        })
     }
 
     fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {

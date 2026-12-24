@@ -666,7 +666,7 @@ pub const HOME: Tab = Tab {
                             MenuItem::action("Series\u{2026}", ra::FillSeries),
                             // Greyed in a group, as in Excel.
                             MenuItem::action("Justify", ra::FillJustify).disabled(f.grouped),
-                            ra::missing_item("Flash Fill"),
+                            MenuItem::action("Flash Fill", ra::FlashFill).disabled(f.grouped),
                         ]
                     },
                 )

@@ -343,6 +343,7 @@ mod filter;
 mod find;
 mod flyout;
 mod focus_cell;
+mod forecast_sheet;
 mod form_controls;
 mod format_cells;
 mod format_control;
@@ -3764,6 +3765,7 @@ impl Workbook {
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
+        let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
@@ -4057,6 +4059,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-v")), Paste, ctx),
         KeyBinding::new(leak(format!("{m}-d")), FillDown, ctx),
         KeyBinding::new(leak(format!("{m}-r")), FillRight, ctx),
+        KeyBinding::new(leak(format!("{m}-e")), series_dialog::FlashFill, ctx),
         KeyBinding::new(leak(format!("{m}-n")), NewWindow, ctx),
         KeyBinding::new(leak(format!("{m}-o")), Open, ctx),
         KeyBinding::new(leak(format!("{m}-s")), Save, ctx),
@@ -4213,6 +4216,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Fill Up", series_dialog::FillUp),
                 MenuItem::action("Fill Left", series_dialog::FillLeft),
                 MenuItem::action("Fill Series…", series_dialog::FillSeries),
+                MenuItem::action("Flash Fill", series_dialog::FlashFill),
                 MenuItem::submenu(Menu {
                     disabled: false,
                     name: "AutoSum".into(),
