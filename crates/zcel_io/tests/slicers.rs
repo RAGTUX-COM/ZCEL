@@ -178,6 +178,8 @@ fn a_save_leaves_slicers_nobody_changed_as_they_were() {
         for (part, xml) in &was {
             let kept = ["licer", "imeline", "xl/drawings/", "xl/pivot"];
             if kept.iter().any(|k| part.contains(k)) {
+                // These books keep no names, so who refreshed goes too.
+                let xml = &xml.replace("refreshedBy=\"Excel User\"", "refreshedBy=\"Author\"");
                 assert!(now.get(part) == Some(xml), "{part} of {name}");
             }
         }

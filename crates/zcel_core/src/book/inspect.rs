@@ -5,7 +5,7 @@
 //! counted by whoever read it, as [`PackageParts`]. The taking out is the
 //! application's, since each is an undo step where it can be one.
 
-use super::{Book, Drawing};
+use super::{Book, CommentMeta, Drawing, Note};
 use crate::formula::Expr;
 use crate::{Axis, SheetId, SheetVisibility};
 
@@ -171,6 +171,46 @@ fn reads(expr: &Expr, found: &impl Fn(&Expr) -> bool) -> bool {
         }
 }
 
+impl Note {
+    /// Whether the note, or a comment of the thread, says who it is by.
+    fn is_signed(&self) -> bool {
+        let named = |by: &Option<String>| by.as_deref().is_some_and(|a| a != NO_ONE);
+        named(&self.author)
+            || self.meta.names_people()
+            || self
+                .replies
+                .iter()
+                .any(|r| named(&r.author) || r.meta.names_people())
+    }
+
+    /// The note, or thread, by no one, mentioning no one: `None` when it
+    /// was already.
+    pub fn unsigned(&self) -> Option<Self> {
+        if !self.is_signed() {
+            return None;
+        }
+        let mut note = self.clone();
+        note.author = Some(NO_ONE.to_owned());
+        note.meta.forget_people();
+        for reply in &mut note.replies {
+            reply.author = Some(NO_ONE.to_owned());
+            reply.meta.forget_people();
+        }
+        Some(note)
+    }
+}
+
+impl CommentMeta {
+    fn names_people(&self) -> bool {
+        !self.mentions.is_empty()
+    }
+
+    fn forget_people(&mut self) {
+        self.person_id = None;
+        self.mentions.clear();
+    }
+}
+
 impl Drawing {
     /// Whether the file hides the object (Selection Pane, or `Visible` in
     /// VBA). The shape a form control keeps for newer versions is hidden
@@ -193,20 +233,29 @@ impl Drawing {
 }
 
 impl Book {
-    /// The hidden rows, or columns, of `sheet` that are inspected for:
-    /// every hidden row, and the hidden columns up to the last with
-    /// something in it, as Excel counts them.
+    /// The hidden rows, or columns, of `sheet` that are inspected for, as
+    /// Excel counts them: hidden columns up to the last with something in
+    /// it, and every hidden row, but for those under the data when all
+    /// from there to the end of the sheet are hidden, which only shuts
+    /// the sheet off and holds nothing.
     pub fn inspected_lines(&self, sheet: SheetId, axis: Axis) -> Vec<u32> {
-        let end = match axis {
-            Axis::Rows => u32::MAX,
-            Axis::Cols => match self.used_range(sheet) {
-                Some(used) => used.end.col,
-                None => return Vec::new(),
-            },
-        };
-        self.hidden_lines(sheet, axis)
-            .take_while(|line| *line <= end)
-            .collect()
+        let used = self.used_range(sheet).map(|used| match axis {
+            Axis::Rows => used.end.row,
+            Axis::Cols => used.end.col,
+        });
+        let mut lines: Vec<u32> = self.hidden_lines(sheet, axis).collect();
+        let shut = axis == Axis::Cols || lines.last() == Some(&(axis.size() - 1));
+        while shut
+            && let Some(&line) = lines.last()
+            && used.is_none_or(|end| line > end)
+        {
+            lines.pop();
+            // Above a row that shows, hidden rows count again.
+            if axis == Axis::Rows && lines.last().is_none_or(|before| before + 1 != line) {
+                break;
+            }
+        }
+        lines
     }
 
     /// The sheets that are hidden, very hidden ones included.
@@ -267,17 +316,20 @@ impl Book {
                     self.notes(*s)
                         .into_iter()
                         .flat_map(|n| n.values())
-                        .any(|n| n.author.as_deref().is_some_and(|a| a != NO_ONE))
+                        .any(Note::is_signed)
                 });
                 let scenarios = sheets.iter().any(|s| {
                     self.scenarios(*s).is_some_and(|all| {
-                        all.list
-                            .iter()
-                            .any(|s| !s.user.is_empty() || !s.comment.is_empty())
+                        all.list.iter().any(|s| {
+                            !["", NO_ONE].contains(&s.user.as_str()) || !s.comment.is_empty()
+                        })
                     })
                 });
                 vec![
-                    when(texts.iter().any(|t| !t.is_empty()), "Document properties"),
+                    when(
+                        texts.iter().any(|t| !t.is_empty()) || p.custom > 0,
+                        "Document properties",
+                    ),
                     when(
                         !p.author.is_empty() || !p.last_modified_by.is_empty(),
                         "The author, or who saved the workbook last",
@@ -473,6 +525,15 @@ mod tests {
             found(&book, InspectItem::CustomXml),
             ["2 parts of custom XML data"]
         );
+        // Rows shut off under the data, to the end of the sheet, do not
+        // count; those of them the data is in do.
+        let mut shut = Book::new();
+        let s = shut.first_sheet();
+        shut.set_input(s, at("A10"), "1").unwrap();
+        shut.set_lines_hidden(s, Axis::Rows, (7..crate::MAX_ROWS).chain([4]), true);
+        assert_eq!(shut.inspected_lines(s, Axis::Rows), [4, 7, 8, 9]);
+        shut.set_lines_hidden(s, Axis::Rows, [12], false);
+        assert_eq!(shut.inspected_lines(s, Axis::Rows), [4, 7, 8, 9, 10, 11]);
         assert_eq!(
             found(&book, InspectItem::SheetProperties),
             ["1 custom worksheet property"]

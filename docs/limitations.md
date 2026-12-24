@@ -58,10 +58,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   workbooks tried, but the counts differ: zcel counts the cells of the
   ranges it lists, and a whole row as one. Excel cannot undo its
   clearing; zcel can.
-- **Inspect Document.** Excel Surveys are not looked for. People stay on
-  threaded comments after personal information is removed; removing the
-  comments takes them out. More than 2,000 separate groups of hidden rows
-  or columns are not removed at once. Excel offers to save the workbook
+- **Inspect Document.** Excel Surveys are not looked for. More than 2,000
+  separate groups of hidden rows or columns are not removed at once. Excel offers to save the workbook
   before it inspects; zcel does not, and most of its removals can be
   undone.
 - **Check Compatibility.** The checker lists what a sheet uses of the

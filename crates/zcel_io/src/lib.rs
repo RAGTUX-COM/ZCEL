@@ -445,7 +445,12 @@ fn save_over(
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
-            let package = package::properties::apply(package, book, &package::properties::now())?;
+            let package = package::properties::apply(
+                package,
+                book,
+                &package::properties::now(),
+                original.as_deref(),
+            )?;
             match &options.password {
                 Some(password) => encryption::encrypt(&package, password)?,
                 None => package,

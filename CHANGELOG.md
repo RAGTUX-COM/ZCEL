@@ -551,6 +551,19 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Removing document properties and personal information (Inspect
+  Document) takes names out of the whole file, now and at every later
+  save: the people of threaded comments and those they mention, who made
+  a scenario and who refreshed a PivotTable were still in it. Custom
+  document properties go too, and are counted.
+- What is deleted leaves nothing of itself in the saved file. The parts
+  of a deleted sheet, with its pictures, its drawings and the list of
+  people whose comments were all deleted, stayed in the package where no
+  program showed them.
+- Removing headers and footers takes their pictures out of the file, and
+  the headers custom views kept.
+- Inspect Document no longer counts, or deletes, the empty rows hidden
+  from below the data to the end of the sheet, which Excel leaves.
 - Custom XML data removed before a crash stays removed when the workbook
   is recovered and saved.
 - A recovered workbook keeps its recovery copy until its changes are
@@ -570,6 +583,9 @@ ordinary code changes meet the optimised build before a tag.
   cells is reported as a circular reference.
 - Arrays each sized by what the one before spills are all worked out,
   however long the chain; from the ninth on they could show old values.
+- Removing hidden rows and columns with Inspect Document while sheets are
+  grouped takes from each sheet its own; it deleted the rows hidden on
+  one sheet from the others of the group too.
 - A workbook marked as final keeps its gridlines, headings, zeros,
   outline symbols, Show Formulas and view, and Delete Cells no longer
   moves the cells beside or below there.

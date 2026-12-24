@@ -150,7 +150,8 @@ impl Workbook {
     fn remove_inspected(&mut self, item: InspectItem, cx: &mut Context<Self>) {
         let mut removed = Ok(());
         self.apply(cx, |s| removed = s.remove_inspected(item));
-        // Something may be left all the same: people in threads.
+        // Something may be left all the same, such as a sheet that
+        // could not go.
         let left = self.state.book.inspect(item, &self.package_parts());
         let outcome = match removed {
             Err(why) => Outcome::Kept(why),
