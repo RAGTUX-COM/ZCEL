@@ -73,6 +73,23 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Right-to-left sheets. A sheet saved from right to left opens that
+  way, and Page Layout > Sheet Right-to-Left turns the current sheet
+  (zcel shows the command always; Excel only when a right-to-left
+  editing language is installed). Column A is at the right with the
+  row headers and the outline bar past it, the vertical scroll bar is
+  at the left, and the horizontal one runs from the right. The
+  selection, the fill handle, frozen and split panes, merged cells,
+  borders, notes' and errors' marks, filter and list buttons, table
+  handles, drawings, charts, tracer arrows, Page Break Preview and
+  Page Layout view with its rulers all follow. The left and right
+  arrows go the way they point, Tab goes on along the columns, and Home
+  goes to column A, as in Excel. Text that begins with a Hebrew or
+  Arabic letter stands at the right of its cell under the General
+  alignment, on any sheet, and so does text whose reading order is
+  set to right-to-left. The direction is each sheet's own, read from
+  and written to the file (`rightToLeft`); a new sheet runs from left
+  to right.
 - Page Layout view (View > Page Layout, and the button in the status
   bar). The sheet is drawn as the sheets of paper it prints on, each
   with its margins, at the paper's size for the print scale, with empty

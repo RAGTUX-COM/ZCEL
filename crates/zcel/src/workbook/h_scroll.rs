@@ -59,12 +59,25 @@ impl Workbook {
                 let both = (bars_w - SPLIT_BAR).max(0.);
                 let left_w = (both * left / (left + right).max(1.)).round();
                 let right_w = both - left_w;
-                let first = self.band_bar(Some(PaneId::BottomLeft), (start, left_w), cx);
-                let second = self.band_bar(
-                    Some(PaneId::BottomRight),
-                    (start + left_w + SPLIT_BAR, right_w),
-                    cx,
-                );
+                // The band of the first columns is at the right on a
+                // right-to-left sheet.
+                let (first, second) = if self.state.right_to_left() {
+                    let far = self.band_bar(Some(PaneId::BottomRight), (start, right_w), cx);
+                    let near = self.band_bar(
+                        Some(PaneId::BottomLeft),
+                        (start + right_w + SPLIT_BAR, left_w),
+                        cx,
+                    );
+                    (far, near)
+                } else {
+                    let near = self.band_bar(Some(PaneId::BottomLeft), (start, left_w), cx);
+                    let far = self.band_bar(
+                        Some(PaneId::BottomRight),
+                        (start + left_w + SPLIT_BAR, right_w),
+                        cx,
+                    );
+                    (near, far)
+                };
                 row = row
                     .child(first)
                     .child(

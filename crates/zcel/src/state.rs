@@ -46,6 +46,7 @@ mod custom_views;
 mod data;
 mod data_tables;
 mod data_tools;
+pub mod direction;
 mod outline;
 pub use outline::{BarRect, BarShape, OutlineBar};
 

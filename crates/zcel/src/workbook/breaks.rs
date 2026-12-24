@@ -130,7 +130,9 @@ impl Workbook {
         }
         for &col in cols {
             if breaks.cols.contains(&col) || breaks.manual_cols.contains(&col) {
-                let x = self.state.col_offset(col);
+                // The line before a column is at its right on a
+                // right-to-left sheet.
+                let x = self.state.col_near_edge(col);
                 if (0. ..=w).contains(&x) {
                     lines.push(line(breaks.manual_cols.contains(&col), false, x, h));
                 }

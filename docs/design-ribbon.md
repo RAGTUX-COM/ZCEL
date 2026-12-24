@@ -1484,17 +1484,18 @@ KeyTip P.
 | 14 |  | Height | combo | small | P, H | as Width, down the page | yes | none (field) |
 | 15 |  | Scale | spin | small | P, X | typed in: `commands::SetPrintScale`; greyed while fitted to pages; the two arrows missing | yes | none (field) |
 | 16 |  | Page Setup | launcher | small | P, S P | `PageSetupOn { page: Page }` | yes | `launcher` (ours, 16) |
-| 17 | Sheet Options | Gridlines View | checkbox (on) | small | P, Y, V G | `ToggleGridlines` (Gridlines, View) | yes | none (check box) |
-| 18 |  | Gridlines Print | checkbox | small | P, Y, P G | `commands::TogglePrintGridlines` | yes | none (check box) |
-| 19 |  | Headings View | checkbox (on) | small | P, Y, V H | `ToggleHeadings` | yes | none (check box) |
-| 20 |  | Headings Print | checkbox | small | P, Y, P H | `commands::TogglePrintHeadings` | yes | none (check box) |
-| 21 |  | Sheet Options | launcher | small | P, S O | `PageSetupOn { page: Sheet }` | yes | `launcher` (ours, 16) |
-| 22 | Arrange | Bring Forward | split | large | P, A F | menu: Bring to Front (`drawings::BringToFront`); Bring Forward (main half) missing | yes | `arrow_up` 32/16 |
-| 23 |  | Send Backward | split | large | P, A E | menu: Send to Back (`drawings::SendToBack`); Send Backward (main half) missing | yes | `arrow_down` 32/16 |
-| 24 |  | Selection Pane... | toggle | large | P, A P | missing | disabled | `panel_right` 32/16, filled |
-| 25 |  | Align | dropdown | large | P, A A | missing | disabled | `align_left` 32/16 |
-| 26 |  | Group | dropdown | large | P, A G | missing | disabled | `group` 24→32/20→16 |
-| 27 |  | Rotate | dropdown | large | P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 17 | Sheet Options | Sheet Right-to-Left | toggle | large | P, S R | `direction::ToggleRightToLeft`: the sheet from right to left, column A at the right. Excel shows it only when a right-to-left editing language is installed (as "Right-to-Left Document" in its command list); zcel shows it always. The KeyTip is zcel's: Excel's was not seen | yes | `arrow_swap` 28→32/16 |
+| 18 |  | Gridlines View | checkbox (on) | small | P, Y, V G | `ToggleGridlines` (Gridlines, View) | yes | none (check box) |
+| 19 |  | Gridlines Print | checkbox | small | P, Y, P G | `commands::TogglePrintGridlines` | yes | none (check box) |
+| 20 |  | Headings View | checkbox (on) | small | P, Y, V H | `ToggleHeadings` | yes | none (check box) |
+| 21 |  | Headings Print | checkbox | small | P, Y, P H | `commands::TogglePrintHeadings` | yes | none (check box) |
+| 22 |  | Sheet Options | launcher | small | P, S O | `PageSetupOn { page: Sheet }` | yes | `launcher` (ours, 16) |
+| 23 | Arrange | Bring Forward | split | large | P, A F | menu: Bring to Front (`drawings::BringToFront`); Bring Forward (main half) missing | yes | `arrow_up` 32/16 |
+| 24 |  | Send Backward | split | large | P, A E | menu: Send to Back (`drawings::SendToBack`); Send Backward (main half) missing | yes | `arrow_down` 32/16 |
+| 25 |  | Selection Pane... | toggle | large | P, A P | missing | disabled | `panel_right` 32/16, filled |
+| 26 |  | Align | dropdown | large | P, A A | missing | disabled | `align_left` 32/16 |
+| 27 |  | Group | dropdown | large | P, A G | missing | disabled | `group` 24→32/20→16 |
+| 28 |  | Rotate | dropdown | large | P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
 
 ### Formulas
 

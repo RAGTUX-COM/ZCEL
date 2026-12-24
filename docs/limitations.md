@@ -826,6 +826,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   hidden and whether the rulers show belong to the window and are not
   saved (`showWhiteSpace`, `showRuler`). A click in a margin or
   between two pages selects the nearest cell.
+- **Right-to-left sheets.** The window mirrors a right-to-left sheet;
+  the printed page and the PDF do not, and neither does the picture
+  Print Preview shows: they lay the columns out from the left. The
+  sheet tabs and the horizontal scroll bar keep their places at the
+  bottom of the window, where Excel swaps them. Page Layout > Sheet
+  Right-to-Left is always shown, where Excel shows it only when a
+  right-to-left editing language is installed; its KeyTip is zcel's
+  own. There is no option for the direction of new sheets: a new sheet
+  runs from left to right, Excel's default. Which way a text runs is
+  the text system's: zcel has no bidirectional algorithm of its own,
+  and only decides the side a text stands at, from its first letter,
+  where Excel uses the first character with a strong direction, which
+  comes to the same but for marks and rare scripts. An indent is kept
+  at the side the text stands at. The entry box of a cell edited in
+  place grows to the right. Icon sets keep their icon at the cell's
+  left. Sparklines and pictures are not mirrored, as in Excel. The
+  Left Border and Right Border commands set the file's left and right
+  sides, which a right-to-left sheet draws at the other side, as it
+  draws a file's; which side Excel's commands set there was not
+  measured. Ctrl with an arrow was measured in Excel through End and
+  the arrow only. The direction is not read from `.xls` workbooks, and
+  a custom view does not keep it, as Excel's file has no place for it
+  there.
 - **Views.** In Page Break Preview the automatic breaks
   are where zcel's pagination puts them, which can be a column or a
   row from where Excel puts them for a given printer; a break dragged

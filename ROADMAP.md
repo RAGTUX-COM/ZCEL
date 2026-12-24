@@ -6581,11 +6581,50 @@ right to left, zeros and headings) shows as the file has it.
   (within a fortieth: Excel's lines at a zoom are those of a font in
   whole pixels). The percentage in the status bar opens the dialog, as
   Excel's does, and Alt+V, Z too.
-- **L** Right-to-left sheets: column A at the right, headers, scroll
+- **L** ~~Right-to-left sheets: column A at the right, headers, scroll
   bars, selection, the arrow keys and Tab mirrored, drawing and print
   too, Sheet Right-to-Left in Page Layout. Done when Excel's
   right-to-left sheets show mirrored with cells where Excel puts them,
-  and print as Excel prints them.
+  and print as Excel prints them.~~ Done 2026-12-24 on screen; print
+  is left. The layout is not forked: `GridState` keeps its offsets
+  counted the way the sheet runs, and `state/direction.rs` is the one
+  place that turns them into places in the window and back
+  (`mirrored`, `view_x`, `sheet_x`, `col_left`, `cols_left`,
+  `pane_left`), tested without a window; what draws, hit-tests, drags
+  and frames cells for a screen reader goes through it. In the window
+  the grid is moved so that its cell area starts where it always does
+  (`Workbook::direction_shift`), with the vertical scroll bar before
+  it and the headers after. `Book::right_to_left` is each sheet's
+  flag, read and written as `rightToLeft` of the sheet view (and read
+  from `.xlsb`); `crates/zcel_io/tests/views.rs` reads and keeps the
+  book Excel made (`tools/oracle/windows/make-direction.ps1`), and
+  Excel 365 opened what `write_directions_for_excel` writes without
+  repair and reported each sheet's direction
+  (`dump-direction.ps1`). Measured in Excel 365 on a sheet of its own
+  with `DisplayRightToLeft` (no setting of Excel's was changed):
+  where the cells, headers, bars, outline, frozen and split panes
+  lie; that a note's mark is at the cell's top left and an error's at
+  its top right, a filter's button inside the cell at its left and a
+  list's just past it, the fill handle at the bottom left; that a
+  cell's left border is drawn at its right and diagonals are not
+  turned; that a shape keeps its distance from the first column and is
+  not flipped, a sparkline is not mirrored and a data bar without a
+  direction of its own is; that Latin text stands at the left and
+  Hebrew at the right under General, on sheets of either direction;
+  the keys (Right from D5 goes to C5, Left to E5, Tab to E5, Home to
+  A5, End then Right to the entry in C7); that Page Break Preview and
+  Page Layout view are mirrored, with the ruler numbered from the
+  right, the margins unturned (the right margin is the one before
+  column A) and a header's left section still at the left; and that a
+  sheet added beside a right-to-left one runs from left to right, as
+  Excel's default direction says. Decided: the command is always
+  shown, with a KeyTip of zcel's (S R); a new sheet runs from left to
+  right, and there is no option for it; the arrows keep their meaning
+  in a cell edited in place. Left: print and Print Preview (not
+  measured in Excel either); the sheet tabs and the horizontal scroll
+  bar swapped in the tab bar; the direction in `.xls`; icon sets, the
+  indent and the entry box as `docs/limitations.md` has under
+  "Right-to-left sheets".
 - **M** ~~Custom Views: Add, Show and Delete with print settings and
   hidden rows, columns and filters, read from and written to
   `customSheetViews` and its names, and refused in a book with a table

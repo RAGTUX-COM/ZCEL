@@ -171,11 +171,17 @@ impl Workbook {
         }))
     }
 
-    /// Where an arrow meets `cell`: near its left edge, halfway down.
+    /// Where an arrow meets `cell`: near its left edge, halfway down;
+    /// near its right edge on a right-to-left sheet, as in Excel.
     fn trace_point(&self, cell: CellRef) -> Point {
-        let width = self.state.col_right(cell.col) - self.col_x(cell.col);
+        let width = self.state.shown_col_width(cell.col);
         let height = self.state.row_bottom(cell.row) - self.row_y(cell.row);
         let inset = (8. * self.state.zoom()).min(width / 2.);
+        let inset = if self.state.right_to_left() {
+            width - inset
+        } else {
+            inset
+        };
         (
             self.col_x(cell.col) + inset,
             self.row_y(cell.row) + height / 2.,
@@ -208,9 +214,10 @@ impl Workbook {
         let around = match arrow.from {
             TraceEnd::Cells(r) if !r.is_single() => {
                 let (w, h) = area;
-                let x0 = self.col_x(r.start.col).max(-REACH);
+                let (left, width) = self.state.cols_left(r.start.col, r.end.col);
+                let x0 = left.max(-REACH);
                 let y0 = self.row_y(r.start.row).max(-REACH);
-                let x1 = self.state.col_right(r.end.col).min(w + REACH);
+                let x1 = (left + width).min(w + REACH);
                 let y1 = self.state.row_bottom(r.end.row).min(h + REACH);
                 (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
             }

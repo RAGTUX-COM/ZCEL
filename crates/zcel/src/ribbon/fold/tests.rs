@@ -373,6 +373,42 @@ fn whole(id: &str) -> Option<&'static Group> {
     })
 }
 
+/// Controls zcel always shows that the Excel measured did not, each with
+/// its group: Sheet Right-to-Left, which Excel shows only when a
+/// right-to-left editing language is installed. Each is the first part
+/// of its group, with a line after it.
+const OURS: &[(&str, &str)] = &[(
+    "page_layout.sheet_options",
+    "page_layout.sheet_options.right_to_left",
+)];
+
+/// The width of `group` at each of its templates, then folded, as it
+/// would be without the controls Excel did not show when it was
+/// measured: what stands before the first of the group's other parts.
+fn widths_as_measured(group: &Group, metrics: &Metrics) -> Vec<f32> {
+    let mut widths = group_widths(group, metrics, &Segoe);
+    let Some((_, extra)) = OURS.iter().find(|(id, _)| *id == group.id) else {
+        return widths;
+    };
+    for (n, width) in widths.iter_mut().enumerate().take(group.templates.len()) {
+        let layout = layout_group(group, Stage::Template(n as u8), metrics, &Segoe);
+        let ours = layout
+            .controls
+            .iter()
+            .find(|p| group.controls[p.control].id == *extra)
+            .unwrap_or_else(|| panic!("no {extra}"));
+        let next = layout
+            .controls
+            .iter()
+            .filter(|p| group.controls[p.control].id != *extra)
+            .map(|p| p.rect.x)
+            .chain(layout.texts.iter().map(|t| t.1.x))
+            .fold(f32::INFINITY, f32::min);
+        *width -= next - ours.rect.x;
+    }
+    widths
+}
+
 /// How far a width worked out here may be from Excel's, in pixels.
 const TOLERANCE: f32 = 30.;
 /// The step of the sweep: Excel took a step between the width recorded
@@ -399,7 +435,7 @@ fn whole_groups_are_as_wide_as_excels() {
                 continue;
             };
             assert_eq!(group.templates.len(), templates.len(), "{id}");
-            let ours = group_widths(group, &metrics, &Segoe);
+            let ours = widths_as_measured(group, &metrics);
             let theirs = templates.iter().copied().map(Some).chain([*folded]);
             for (n, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
                 let Some(theirs) = theirs else {
@@ -437,7 +473,7 @@ fn each_step_is_taken_at_the_window_width_excel_took_it() {
             .groups
             .iter()
             .map(|(id, templates, folded)| match whole(id) {
-                Some(group) => group_widths(group, &metrics, &Segoe),
+                Some(group) => widths_as_measured(group, &metrics),
                 // A group the sweep never saw folded has no step that
                 // folds it; any width does for the last place.
                 None => templates

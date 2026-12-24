@@ -285,7 +285,8 @@ pub struct DataBar {
 /// Which way a data bar grows from its start (or its axis).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum BarDirection {
-    /// As the sheet reads: left to right, as zcel draws every sheet.
+    /// As the sheet runs: from the left, or from the right on a
+    /// right-to-left sheet (see [`BarLook::on_sheet`]).
     #[default]
     Context,
     LeftToRight,
@@ -936,11 +937,27 @@ pub struct BarLook {
     pub gradient: bool,
     /// The bar grows to the left (its base is at `end`).
     pub leftward: bool,
+    /// The bar grows the way its sheet runs, having no direction of its
+    /// own: it is given here as on a sheet from left to right.
+    pub with_sheet: bool,
     /// Where the axis is drawn across the cell, and its colour.
     pub axis: Option<(f32, Color)>,
 }
 
 impl BarLook {
+    /// The bar as a sheet that runs `right_to_left` or not draws it: one
+    /// that grows the way its sheet runs starts at the cell's right
+    /// there, as Excel 365 draws it.
+    #[must_use]
+    pub fn on_sheet(mut self, right_to_left: bool) -> Self {
+        if self.with_sheet && right_to_left {
+            (self.start, self.end) = (1. - self.end, 1. - self.start);
+            self.leftward = !self.leftward;
+            self.axis = self.axis.map(|(at, color)| (1. - at, color));
+        }
+        self
+    }
+
     /// How much of the cell's width the bar covers.
     pub fn length(&self) -> f32 {
         self.end - self.start

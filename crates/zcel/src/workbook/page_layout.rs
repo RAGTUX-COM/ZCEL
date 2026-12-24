@@ -497,6 +497,7 @@ impl Workbook {
             .then(|| colors::grid_line().into());
         let (header_w, header_h) = self.header_size();
         let paper_bg: Hsla = colors::cell_bg().into();
+        let rtl = self.state.right_to_left();
         let layer = canvas(
             |_, _, _| {},
             move |bounds, (), window, cx| {
@@ -524,6 +525,12 @@ impl Workbook {
                             let across = size(cells.size.width + hairline, hairline);
                             let down = size(hairline, cells.size.height + hairline);
                             window.paint_quad(fill(Bounds::new(at, across), line));
+                            // The line before the first column.
+                            let at = if rtl {
+                                at + point(cells.size.width + hairline, px(0.))
+                            } else {
+                                at
+                            };
                             window.paint_quad(fill(Bounds::new(at, down), line));
                         }
                         if paper.number.is_none() {
@@ -587,8 +594,15 @@ impl Workbook {
         } else {
             "Hide White Space"
         };
+        // The gap after the page, which is at its left on a
+        // right-to-left sheet.
+        let after = if self.state.right_to_left() {
+            x - gap - over
+        } else {
+            x + w - over
+        };
         let strips = [
-            (0, [x + w - over, y, gap + 2. * over, h]),
+            (0, [after, y, gap + 2. * over, h]),
             (1, [x, y + h - over, w, gap + 2. * over]),
         ];
         strips

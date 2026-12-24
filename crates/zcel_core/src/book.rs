@@ -515,6 +515,9 @@ struct Grid {
     /// The sheet shows no row numbers and column letters
     /// (`showRowColHeaders="0"`).
     headings_hidden: bool,
+    /// The sheet runs from right to left: column A at the right
+    /// (`rightToLeft="1"`).
+    right_to_left: bool,
     /// How large the cells are drawn, in percent, when known
     /// (`zoomScale`).
     zoom: Option<u16>,
@@ -2213,6 +2216,18 @@ impl Book {
     pub fn set_show_headings(&mut self, sheet: SheetId, show: bool) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.headings_hidden = !show;
+        }
+    }
+
+    /// Whether `sheet` runs from right to left, its first column at the
+    /// right of the window.
+    pub fn right_to_left(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_some_and(|g| g.right_to_left)
+    }
+
+    pub fn set_right_to_left(&mut self, sheet: SheetId, on: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.right_to_left = on;
         }
     }
 

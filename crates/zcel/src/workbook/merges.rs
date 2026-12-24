@@ -206,7 +206,15 @@ impl Workbook {
                             && y1 > rows.start
                             && y0 < rows.end;
                         shown.then(|| {
-                            let at = (x0 - cols.start, y0 - rows.start);
+                            // Placed the way the sheet runs, and turned
+                            // within its pane for a right-to-left one.
+                            let x = crate::state::direction::mirrored(
+                                self.state.right_to_left(),
+                                cols.end - cols.start,
+                                x0 - cols.start,
+                                x1 - x0,
+                            );
+                            let at = (x, y0 - rows.start);
                             self.merged_cell(*m, at, (x1 - x0, y1 - y0), window)
                         })
                     })
@@ -215,7 +223,7 @@ impl Workbook {
                     panes.push(
                         div()
                             .absolute()
-                            .left(px(cols.start))
+                            .left(px(self.state.view_x(cols.start, cols.end - cols.start)))
                             .top(px(rows.start))
                             .w(px(cols.end - cols.start))
                             .h(px(rows.end - rows.start))
@@ -304,7 +312,11 @@ impl Workbook {
         let gridlines = (!filled && self.state.show_gridlines()).then(|| {
             let line = || div().absolute().bg(colors::grid_line());
             [
-                line().top_0().right_0().w(px(hairline)).h_full(),
+                if self.state.right_to_left() {
+                    line().top_0().left_0().w(px(hairline)).h_full()
+                } else {
+                    line().top_0().right_0().w(px(hairline)).h_full()
+                },
                 line().left_0().bottom_0().h(px(hairline)).w_full(),
             ]
         });
@@ -323,6 +335,7 @@ impl Workbook {
             .into_iter()
             .filter_map(|side| {
                 let border = self.merged_border(m, side)?;
+                let side = super::border_lines::seen(side, self.state.right_to_left());
                 Some(super::border_lines::side_line(border, side, 0., (w, h)))
             })
             .collect();

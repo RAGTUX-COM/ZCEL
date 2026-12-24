@@ -1085,6 +1085,7 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         "showFormulas",
         "showZeros",
         "showRowColHeaders",
+        "rightToLeft",
         "showOutlineSymbols",
         "tabSelected",
         "topLeftCell",

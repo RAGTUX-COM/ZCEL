@@ -367,7 +367,7 @@ impl Workbook {
             let frame = access.apply(div().id(("drawing", id.0)));
             let mut frame = on_press(frame, cx, press)
                 .absolute()
-                .left(px(rect.x - left))
+                .left(px(self.in_pane_x(rect, (left, w))))
                 .top(px(rect.y - top))
                 .w(px(rect.w))
                 .h(px(rect.h))
@@ -411,12 +411,24 @@ impl Workbook {
                 } else {
                     rect.x + rect.w - ELEMENTS_BUTTON - ELEMENTS_GAP
                 };
+                let x = self.in_pane_x(
+                    Rect {
+                        x,
+                        w: ELEMENTS_BUTTON,
+                        ..rect
+                    },
+                    (left, w),
+                );
                 self.chart_elements_button(cx)
                     .absolute()
-                    .left(px(x - left))
+                    .left(px(x))
                     .top(px(rect.y.max(top) - top))
             });
-            out.push(clipped((left, top, w, h)).child(frame).children(elements));
+            out.push(
+                self.pane_clip((left, top, w, h))
+                    .child(frame)
+                    .children(elements),
+            );
         }
         out
     }
@@ -457,13 +469,13 @@ impl Workbook {
         };
         let frame = frame
             .absolute()
-            .left(px(rect.x - left))
+            .left(px(self.in_pane_x(rect, (left, right))))
             .top(px(rect.y - top))
             .w(px(rect.w))
             .h(px(rect.h))
             .children(content)
             .when(selected, |d| d.children(handles(id, rect, cx)));
-        Some(clipped(clip).child(frame))
+        Some(self.pane_clip(clip).child(frame))
     }
 
     /// Selects a drawing and opens its menu at `position`.
@@ -578,6 +590,12 @@ impl Workbook {
             return;
         };
         let from = self.state.anchor_rect(&drawing.anchor);
+        // On a right-to-left sheet the handle at the left of the frame
+        // pulls the side further along the sheet.
+        let handle = handle.map(|h| Handle {
+            dx: self.state.across(i64::from(h.dx)) as i8,
+            ..h
+        });
         // A drag protection would put back does not start.
         if !self.state.may_drag_drawing() {
             self.apply(cx, |_| {});
@@ -612,7 +630,7 @@ impl Workbook {
             return false;
         };
         let delta = (
-            f32::from(position.x) - grab.0,
+            self.state.sheet_dx(f32::from(position.x) - grab.0),
             f32::from(position.y) - grab.1,
         );
         let now = match handle {
@@ -705,17 +723,32 @@ impl Workbook {
     }
 }
 
-/// A box over a pane of the grid (its left, top, right and bottom) that cuts
-/// off what reaches out of it. One for each drawing keeps their order across
-/// panes.
-fn clipped((left, top, right, bottom): (f32, f32, f32, f32)) -> Div {
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .w(px((right - left).max(0.)))
-        .h(px((bottom - top).max(0.)))
-        .overflow_hidden()
+impl Workbook {
+    /// A box over a pane of the grid (its left, top, right and bottom,
+    /// counted the way the sheet runs) that cuts off what reaches out of
+    /// it. One for each drawing keeps their order across panes.
+    fn pane_clip(&self, (left, top, right, bottom): (f32, f32, f32, f32)) -> Div {
+        let width = (right - left).max(0.);
+        div()
+            .absolute()
+            .left(px(self.state.view_x(left, width)))
+            .top(px(top))
+            .w(px(width))
+            .h(px((bottom - top).max(0.)))
+            .overflow_hidden()
+    }
+
+    /// Where `rect` of the cell area starts across such a box that spans
+    /// `left..right`: on a right-to-left sheet a drawing stands as far
+    /// from the right as its place on the sheet says, as in Excel.
+    fn in_pane_x(&self, rect: Rect, (left, right): (f32, f32)) -> f32 {
+        crate::state::direction::mirrored(
+            self.state.right_to_left(),
+            (right - left).max(0.),
+            rect.x - left,
+            rect.w,
+        )
+    }
 }
 
 /// The outline of the selected drawing, `rect` large, and the handles on it.

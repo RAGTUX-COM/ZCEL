@@ -842,8 +842,8 @@ impl Workbook {
         }
         let menu = self.validation.list.as_ref()?;
         let at = menu.at;
-        let (bar_w, bar_h) = self.outline_gutter();
-        let left = bar_w + self.state.header_width() + self.col_x(at.col);
+        let (_, bar_h) = self.outline_gutter();
+        let left = self.grid_left() + self.state.header_width() + self.col_x(at.col);
         let top = self.bar_height()
             + self.conditional.height()
             + bar_h
@@ -1018,13 +1018,12 @@ impl Workbook {
             return out;
         }
         let (x, y) = (self.col_x(active.col), self.row_y(active.row));
-        let right = x + self.state.col_width(active.col);
         let row_h = self.state.row_height(active.row);
         if self.state.has_list_dropdown() {
             // Just right of the cell, over the outer pixel of the
             // selection's border, its bottom a pixel above the gridline.
-            let (left, top, side) =
-                sheet_look::dropdown_place(right, row_h, self.state.zoom(), true);
+            let (left, top, side) = self.dropdown_at(active.col, row_h, true);
+            let left = left - self.state.header_width();
             let button = Access::new(Role::Button, "Show list")
                 .popup(HasPopup::Listbox)
                 .apply(div().id("validation-dropdown"))

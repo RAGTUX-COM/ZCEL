@@ -203,7 +203,7 @@ impl Workbook {
                 div()
                     .absolute()
                     .top_0()
-                    .left(px(header_w + x - hairline))
+                    .left(px(header_w + self.state.view_x(x - hairline, hairline)))
                     .w(px(hairline))
                     .h(px(header_h + h))
                     .bg(split_color()),
@@ -214,7 +214,13 @@ impl Workbook {
             lines.push(
                 div()
                     .absolute()
-                    .left_0()
+                    // The headers are past the cells on a right-to-left
+                    // sheet.
+                    .left(px(if self.state.right_to_left() {
+                        header_w
+                    } else {
+                        0.
+                    }))
                     .top(px(header_h + y - hairline))
                     .h(px(hairline))
                     .w(px(header_w + w))
@@ -268,13 +274,24 @@ impl Workbook {
                     (range.start.col, range.end.col),
                     cols,
                     (left, right),
-                    |col| self.col_x(col),
+                    |col| self.state.col_offset(col),
                     |col| self.state.shown_col_width(col),
                 ) else {
                     continue;
                 };
                 let ([x, y, width, height], border) =
                     outline_box(outline, (x0, x1), (y0, y1), hairline);
+                // Worked out the way the sheet runs, and turned for a
+                // right-to-left one: the pane's place in the cell area,
+                // and the border's in the pane.
+                let clip_w = right - left + over + hairline;
+                let clip_x = self.state.view_x(left - over, clip_w);
+                let x = crate::state::direction::mirrored(
+                    self.state.right_to_left(),
+                    clip_w,
+                    x + over,
+                    width,
+                ) - over;
                 let frame = || {
                     bordered(div(), border)
                         .absolute()
@@ -286,9 +303,9 @@ impl Workbook {
                 out.push(
                     div()
                         .absolute()
-                        .left(px(left - over))
+                        .left(px(clip_x))
                         .top(px(top - over))
-                        .w(px(right - left + over + hairline))
+                        .w(px(clip_w))
                         .h(px(bottom - top + over + hairline))
                         .overflow_hidden()
                         // Dashes show against the sheet's colour, also

@@ -135,6 +135,16 @@ impl GridState {
                 return;
             };
             for (from, to) in self.shown_parts(axis.other(), span.0, span.1) {
+                // As drawn: a line down stands where its column's edge
+                // is, and one across runs from left to right, whichever
+                // way the sheet does.
+                let (at, from, to) = match axis {
+                    Axis::Cols => (self.sheet_x(at), from, to),
+                    Axis::Rows if self.right_to_left() => {
+                        (at, self.sheet_x(to), self.sheet_x(from))
+                    }
+                    Axis::Rows => (at, from, to),
+                };
                 out.push(BreakSegment {
                     grip,
                     at,
@@ -226,7 +236,10 @@ impl GridState {
                 let down = self.page_extent(Axis::Rows, r.start.row, r.end.row)?;
                 Some(PageLabel {
                     number: p.number,
-                    center: ((across.0 + across.1) / 2., (down.0 + down.1) / 2.),
+                    center: (
+                        self.sheet_x((across.0 + across.1) / 2.),
+                        (down.0 + down.1) / 2.,
+                    ),
                     size,
                 })
             })
@@ -245,7 +258,11 @@ impl GridState {
                 self.shown_row_height(line),
                 pointer.1,
             ),
-            Axis::Cols => (self.col_offset(line), self.shown_col_width(line), pointer.0),
+            Axis::Cols => (
+                self.col_offset(line),
+                self.shown_col_width(line),
+                self.sheet_x(pointer.0),
+            ),
         };
         if at > from + size / 2. {
             line + 1
@@ -278,7 +295,11 @@ impl GridState {
     /// Where the line a drag of a grip along `axis` would leave before
     /// `line` is drawn, when on screen.
     pub fn break_guide(&self, axis: Axis, line: u32) -> Option<f32> {
-        self.edge_px(axis, line)
+        let at = self.edge_px(axis, line)?;
+        Some(match axis {
+            Axis::Rows => at,
+            Axis::Cols => self.sheet_x(at),
+        })
     }
 
     /// Lets `grip` go before line `to`: the break moves, or the side of

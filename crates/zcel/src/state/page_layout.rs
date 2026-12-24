@@ -607,7 +607,14 @@ impl GridState {
         let cols = PageAxis::build(
             &AxisSpec {
                 paper: px(paper.0),
-                margins: (inches_px(m.left) / scale, inches_px(m.right) / scale),
+                // The columns start at the paper's right on a
+                // right-to-left sheet, as Excel lays them out: its right
+                // margin is before them and its left one after.
+                margins: if self.right_to_left() {
+                    (inches_px(m.right) / scale, inches_px(m.left) / scale)
+                } else {
+                    (inches_px(m.left) / scale, inches_px(m.right) / scale)
+                },
                 center: setup.center_horizontally,
                 zoom: self.zoom,
                 end: end(Axis::Cols, col_breaks),
@@ -803,6 +810,16 @@ impl GridState {
                 m.top,
                 m.bottom,
             ),
+            // Counted the way the sheet runs: from the paper's right
+            // edge on a right-to-left sheet, where the right margin is
+            // the one before the cells.
+            Axis::Cols if self.right_to_left() => (
+                self.col_offset(page.first),
+                self.col_offset(line),
+                self.shown_col_width(line),
+                m.right,
+                m.left,
+            ),
             Axis::Cols => (
                 self.col_offset(page.first),
                 self.col_offset(line),
@@ -833,9 +850,12 @@ impl GridState {
         } else {
             ruler.paper.1 - pos
         } / ruler.inch;
+        // The margin before the columns is the right one on a
+        // right-to-left sheet.
+        let left = grip.leading != self.right_to_left();
         let (this, other) = match (grip.axis, grip.leading) {
-            (Axis::Cols, true) => (&mut m.left, m.right),
-            (Axis::Cols, false) => (&mut m.right, m.left),
+            (Axis::Cols, _) if left => (&mut m.left, m.right),
+            (Axis::Cols, _) => (&mut m.right, m.left),
             (Axis::Rows, true) => (&mut m.top, m.bottom),
             (Axis::Rows, false) => (&mut m.bottom, m.top),
         };
@@ -888,11 +908,16 @@ impl GridState {
         let mut out = Vec::with_capacity(rows.len() * cols.len());
         for (row, top) in &rows {
             for (col, left) in &cols {
-                let cells = [left + col.margin, top + row.margin, col.used, row.used];
+                // As drawn: from the left of the cell area, whichever way
+                // the sheet runs.
+                let across = |x: f32, width: f32| [self.view_x(x, width), width];
+                let [cells_x, cells_w] = across(left + col.margin, col.used);
+                let cells = [cells_x, top + row.margin, cells_w, row.used];
                 let rect = if hidden {
                     cells
                 } else {
-                    [*left, *top, axes.cols.paper(), axes.rows.paper()]
+                    let [x, width] = across(*left, axes.cols.paper());
+                    [x, *top, width, axes.rows.paper()]
                 };
                 out.push(Paper {
                     down: row.index,

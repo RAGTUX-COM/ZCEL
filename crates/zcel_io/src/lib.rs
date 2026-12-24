@@ -1293,6 +1293,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 book.set_show_formulas(sheet, layout.show_formulas);
                 book.set_show_zeros(sheet, !layout.zeros_hidden);
                 book.set_show_headings(sheet, !layout.headings_hidden);
+                book.set_right_to_left(sheet, layout.right_to_left);
                 book.set_sheet_zoom(sheet, layout.zoom);
                 book.set_view_mode(sheet, layout.view_mode);
                 book.set_view_zoom(sheet, SheetViewMode::PageBreakPreview, layout.zoom_preview);
@@ -2119,6 +2120,9 @@ fn view_flags(book: &Book, sheet: SheetId) -> String {
     }
     if !book.show_zeros(sheet) {
         flags.push("showZeros=\"0\"".to_owned());
+    }
+    if book.right_to_left(sheet) {
+        flags.push("rightToLeft=\"1\"".to_owned());
     }
     if !book.show_outline_symbols(sheet) {
         flags.push("showOutlineSymbols=\"0\"".to_owned());
