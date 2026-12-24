@@ -570,6 +570,23 @@ impl NumberFormat {
         self.render(n, system).text
     }
 
+    /// What text shows as under the format: inside the format's text
+    /// section, which is the fourth section whatever it holds (`"none"`
+    /// alone shows every text as none, an empty one shows nothing) or,
+    /// of fewer, the last when it has an `@`. A format without one shows
+    /// text as it is. Measured in Excel 365 with TEXT and in cells.
+    pub fn format_text(&self, text: &str) -> String {
+        let sections = &self.0.sections;
+        let section = match sections.get(3) {
+            Some(fourth) => Some(fourth),
+            None => sections.last().filter(|s| s.is_text()),
+        };
+        match section {
+            Some(section) => with_literals(section, text).text,
+            None => text.to_owned(),
+        }
+    }
+
     /// Formats a number for display, with where its fill goes and the
     /// colour its section asks for.
     pub fn render(&self, n: f64, system: DateSystem) -> Rendered {
@@ -2354,6 +2371,38 @@ mod tests {
             "a text section alone is not"
         );
         assert!(!NumberFormat::new("General").is_text());
+    }
+
+    #[test]
+    fn text_shows_inside_the_text_section() {
+        let t = |code: &str, text: &str| NumberFormat::new(code).format_text(text);
+        // As Excel 365 gives them (TEXT and a cell agree).
+        assert_eq!(t("@", "abc"), "abc");
+        assert_eq!(t("\"ID \"@", "abc"), "ID abc");
+        assert_eq!(t("\"ID \"@", ""), "ID ");
+        assert_eq!(t("@@", "abc"), "abcabc");
+        assert_eq!(t("@ \"and\" @", " a b "), " a b  and  a b ");
+        assert_eq!(t("_(@_)", "abc"), " abc ");
+        assert_eq!(t("[Red]@", "abc"), "abc");
+        assert_eq!(t("@*-", "abc"), "abc", "a fill is the cell's to draw");
+        // The fourth section is the text's, with an @ or without.
+        assert_eq!(t("0;-0;0;\"t: \"@", "abc"), "t: abc");
+        assert_eq!(t("0;0;0;[Blue]\"<\"@\">\"", "abc"), "<abc>");
+        assert_eq!(t("0;-0;0;\"none\"", "abc"), "none");
+        assert_eq!(t("0;-0;0;", "abc"), "");
+        assert_eq!(t(";;;", "abc"), "");
+        let accounting = "_(* #,##0.00_);_(* \\(#,##0.00\\);_(* \"-\"??_);_(@_)";
+        assert_eq!(t(accounting, "abc"), " abc ");
+        // Of fewer sections the last is the text's when it has an @.
+        assert_eq!(t("0;@", "abc"), "abc");
+        assert_eq!(t("0;-0;\"<\"@", "abc"), "<abc");
+        assert_eq!(t("[>5]0;@", "abc"), "abc");
+        // No text section: the text as it is.
+        for code in [
+            "General", "0.00", "0;-0", "0;-0;", ";;", "\"a\"", "0 \"u\"", "yyyy",
+        ] {
+            assert_eq!(t(code, " a b "), " a b ", "{code}");
+        }
     }
 
     #[test]

@@ -91,7 +91,7 @@ pub const HOME: Tab = Tab {
                     "Font",
                     "FF",
                     Kind::Combo {
-                        menu: |_| ra::font_menu(),
+                        menu: ra::font_menu,
                         widths: &[120., 100.],
                     },
                     Icon::None,

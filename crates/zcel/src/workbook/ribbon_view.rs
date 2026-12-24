@@ -1927,6 +1927,14 @@ impl Workbook {
                     (Kind::Dropdown { menu } | Kind::Combo { menu, .. }, _) => Some(menu),
                     _ => None,
                 };
+                // The theme's lists are galleries, drawn as what they give.
+                if let Some(gallery) = super::book_themes::Gallery::of(control.id) {
+                    if state.enabled && !frame.facts.modal {
+                        self.close_menu(cx);
+                        self.open_theme_gallery(gallery, window, cx);
+                    }
+                    return;
+                }
                 if let Some(menu) = menu {
                     // A split button's arrow opens though its command is missing.
                     let open = state.enabled || matches!(control.kind, Kind::Split { .. });

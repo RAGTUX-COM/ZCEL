@@ -85,6 +85,8 @@ pub(super) enum TextTarget {
     /// The name in the Style dialog.
     CellStyle,
     TableStyle,
+    /// The name in Create New Theme Colors and Create New Theme Fonts.
+    ThemeSet,
     /// The reply box of a card of the Comments pane.
     CommentReply,
     /// The text of a drawing for those who cannot see it.
@@ -214,6 +216,7 @@ impl Workbook {
                 Some(PaneId::AltText | PaneId::Accessibility) => TextTarget::AltText,
                 _ => TextTarget::CommentReply,
             },
+            TextTarget::ThemeSet,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
         ]
@@ -256,6 +259,7 @@ impl Workbook {
             TextTarget::CellStyle => &self.cell_styles.focus,
             TextTarget::TableStyle => &self.table_styles.focus,
             TextTarget::CommentReply | TextTarget::AltText => &self.task_panes.focus,
+            TextTarget::ThemeSet => &self.themes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
         }
@@ -303,6 +307,7 @@ impl Workbook {
             TextTarget::MoreColors => self.more_colors.buffer_ref(),
             TextTarget::CellStyle => self.cell_styles.buffer_ref(),
             TextTarget::TableStyle => self.table_styles.buffer_ref(),
+            TextTarget::ThemeSet => self.themes.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
             TextTarget::AltText => self.alt_buffer_ref(),
@@ -353,6 +358,11 @@ impl Workbook {
             }
             TextTarget::TableStyle => {
                 if let Some(b) = self.table_styles.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::ThemeSet => {
+                if let Some(b) = self.themes.buffer() {
                     f(b);
                 }
             }
