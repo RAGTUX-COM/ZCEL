@@ -74,6 +74,8 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_details;
+mod pivot_filters;
 mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
@@ -84,6 +86,7 @@ mod pivot_styles;
 mod pivots;
 mod print;
 mod runs;
+mod scenarios;
 mod sort;
 mod sparkline_styles;
 mod sparklines;
@@ -135,6 +138,11 @@ pub use notes::{
     comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use pivot_details::{PivotDetails, PivotDrill};
+pub use pivot_filters::{
+    PivotCompare, PivotLabelFilter, PivotLabelTest, PivotSort, PivotSortBy, PivotTopOf,
+    PivotValueFilter, PivotValueTest,
+};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
@@ -142,13 +150,14 @@ pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
-    Aggregate, BaseItem, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout,
-    PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, ShowAs,
+    Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
 };
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
+pub use scenarios::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
 pub use sparklines::{
@@ -437,6 +446,8 @@ struct Grid {
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     /// What Consolidate last did here (see `consolidate.rs`).
     consolidation: Option<Box<consolidate::Consolidation>>,
+    /// The sheet's scenarios (see `scenarios.rs`).
+    scenarios: Option<Box<scenarios::Scenarios>>,
     /// The error-checking rules ignored for ranges of the sheet (see
     /// `error_check.rs`).
     ignored_errors: Vec<error_check::IgnoredError>,
@@ -669,6 +680,7 @@ struct Layout {
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
     ignored_errors: Vec<error_check::IgnoredError>,
+    scenarios: Option<Box<scenarios::Scenarios>>,
     custom_views: BTreeMap<String, SheetCustomView>,
     watches: Vec<CellRef>,
 }
@@ -2214,6 +2226,7 @@ impl Book {
             ignored_errors: grid.ignored_errors.clone(),
             custom_views: grid.custom_views.clone(),
             watches: grid.watches.clone(),
+            scenarios: grid.scenarios.clone(),
         };
         let names = self.names.clone();
         let validations = self.validation_snapshot();
@@ -2309,6 +2322,7 @@ impl Book {
             grid.ignored_errors = layout.ignored_errors;
             grid.custom_views = layout.custom_views;
             grid.watches = layout.watches;
+            grid.scenarios = layout.scenarios;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2433,6 +2447,7 @@ impl Book {
                 data_tables::shift_lines(grid, edit);
                 error_check::shift_lines(grid, edit);
                 watches::shift_lines(grid, edit);
+                scenarios::shift_lines(grid, edit);
                 advanced_filter::shift_lines(grid, edit);
                 filter::shift_lines(grid, edit);
                 grid.frozen = grid.frozen.after(edit);

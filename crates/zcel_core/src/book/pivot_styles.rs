@@ -137,7 +137,7 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
                 parts.push((kind, row(at.row)));
             }
         }
-        Some(PivotLine::Subtotal { level }) => {
+        Some(PivotLine::Subtotal { level, .. }) => {
             if let Some(kind) = nth(
                 *level,
                 [
@@ -151,7 +151,7 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         }
         _ => {}
     }
-    if let Some(PivotLine::Subtotal { level }) = column
+    if let Some(PivotLine::Subtotal { level, .. }) = column
         && let Some(kind) = nth(
             *level,
             [
@@ -181,7 +181,7 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
     // was written.
     if at.col < body_left && at.row >= body_top {
         out.indent = Some(match line {
-            Some(PivotLine::Item { level } | PivotLine::Subtotal { level }) => {
+            Some(PivotLine::Item { level } | PivotLine::Subtotal { level, .. }) => {
                 match pivot.label_place(usize::from(*level)) {
                     Some((col, indent)) if r.start.col + col == at.col => indent,
                     Some(_) => 0,
@@ -195,7 +195,9 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         // Excel sets the labels of the compact form left, numbers and
         // years among them; those of the other forms by what they are.
         let level = match line {
-            Some(PivotLine::Item { level } | PivotLine::Subtotal { level }) => usize::from(*level),
+            Some(PivotLine::Item { level } | PivotLine::Subtotal { level, .. }) => {
+                usize::from(*level)
+            }
             _ => 0,
         };
         if pivot

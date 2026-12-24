@@ -38,10 +38,13 @@ pub(super) struct SettingsDialog {
     pub(super) name: String,
     field: usize,
     pub(super) text: TextBuffer,
-    layout: FieldLayout,
+    pub(super) layout: FieldLayout,
     /// "Display subtotals at the top of each group", kept while there
     /// are none.
     top: bool,
+    /// Subtotals by functions of their own are chosen (Custom), if none
+    /// is ticked yet.
+    pub(super) custom: bool,
     /// On the Layout & Print tab.
     layout_tab: bool,
     pub(super) error: Option<String>,
@@ -237,6 +240,7 @@ impl Workbook {
                 text: selected(f.shown_name()),
                 layout: f.field_layout(),
                 top: f.subtotal_top,
+                custom: f.subtotal && f.functions.contains(&true),
                 layout_tab: false,
                 error: None,
             }),
@@ -250,7 +254,11 @@ impl Workbook {
         let Some(d) = self.pivots.fields.settings.as_ref() else {
             return;
         };
-        let (index, field, layout) = (d.index, d.field, d.layout);
+        let (index, field, mut layout) = (d.index, d.field, d.layout);
+        // Functions left ticked under another choice are not asked for.
+        if !d.custom {
+            layout.functions = Default::default();
+        }
         let name = d.text.text().to_owned();
         let mut result = Ok(());
         self.apply(cx, |s| {
@@ -267,7 +275,11 @@ impl Workbook {
         }
     }
 
-    fn edit_settings(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut SettingsDialog)) {
+    pub(super) fn edit_settings(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut SettingsDialog),
+    ) {
         if let Some(d) = &mut self.pivots.fields.settings {
             f(d);
             d.error = None;
@@ -321,26 +333,61 @@ impl Workbook {
     }
 
     fn settings_subtotals_page(d: &SettingsDialog, cx: &mut Context<Self>) -> Div {
-        let automatic = d.layout.subtotals != PivotSubtotals::Hidden;
-        let mut on = dialog::choice("&Automatic", automatic, cx, |this, _, cx| {
+        let shown = d.layout.subtotals != PivotSubtotals::Hidden;
+        // Automatic, or Custom with the functions ticked under it.
+        let show = |custom: bool| {
+            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.edit_settings(cx, |d| {
+                    d.custom = custom;
+                    d.layout.subtotals = if d.top {
+                        PivotSubtotals::Top
+                    } else {
+                        PivotSubtotals::Bottom
+                    };
+                });
+            }
+        };
+        let mut on = dialog::choice("&Automatic", shown && !d.custom, cx, show(false));
+        let mut off = dialog::choice("Non&e", !shown, cx, |this, _, cx| {
             this.edit_settings(cx, |d| {
-                d.layout.subtotals = if d.top {
-                    PivotSubtotals::Top
-                } else {
-                    PivotSubtotals::Bottom
-                };
+                d.custom = false;
+                d.layout.subtotals = PivotSubtotals::Hidden;
             });
         });
-        let mut off = dialog::choice("Non&e", !automatic, cx, |this, _, cx| {
-            this.edit_settings(cx, |d| d.layout.subtotals = PivotSubtotals::Hidden);
-        });
-        dialog::join([&mut on, &mut off]);
-        let functions = Aggregate::ALL.into_iter().map(|a| {
-            div()
-                .px_1()
-                .text_color(super::colors::fg_disabled())
-                .child(function_name(a))
-        });
+        let mut own = dialog::choice("&Custom", shown && d.custom, cx, show(true));
+        dialog::join([&mut on, &mut off, &mut own]);
+        let list = if shown && d.custom {
+            let functions: Vec<_> = Aggregate::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    let on = d.layout.functions[i];
+                    dialog::plain_checkbox(function_name(a), on, cx, move |this, _, cx| {
+                        this.edit_settings(cx, |d| d.layout.functions[i] ^= true);
+                    })
+                })
+                .collect();
+            column().child("Select one or more functions:").child(
+                widgets::list_box("Select one or more functions", LIST_H)
+                    .w(px(LIST_W))
+                    .px_1()
+                    .children(functions),
+            )
+        } else {
+            let functions = Aggregate::ALL.into_iter().map(|a| {
+                div()
+                    .px_1()
+                    .text_color(super::colors::fg_disabled())
+                    .child(function_name(a))
+            });
+            column()
+                .child(widgets::disabled_label("Select one or more functions:"))
+                .child(
+                    widgets::list_box("Select one or more functions", LIST_H)
+                        .w(px(LIST_W))
+                        .children(functions),
+                )
+        };
         column()
             .gap_1()
             .child(heading("Subtotals"))
@@ -348,21 +395,15 @@ impl Workbook {
                 inset()
                     .child(on)
                     .child(off)
-                    .child(disabled_choice("&Custom", false))
-                    .child(
-                        inset()
-                            .child(widgets::disabled_label("Select one or more functions:"))
-                            .child(
-                                widgets::list_box("Select one or more functions", LIST_H)
-                                    .w(px(LIST_W))
-                                    .children(functions),
-                            ),
-                    ),
+                    .child(own)
+                    .child(inset().child(list)),
             )
             .child(heading("Filter"))
-            .child(inset().child(dialog::disabled_checkbox(
+            .child(inset().child(dialog::checkbox(
                 "&Include new items in manual filter",
-                false,
+                d.layout.new_items,
+                cx,
+                |this, _, cx| this.edit_settings(cx, |d| d.layout.new_items ^= true),
             )))
     }
 
@@ -474,9 +515,12 @@ impl Workbook {
                     )),
             )
             .child(heading("Print"))
-            .child(inset().child(dialog::disabled_checkbox(
+            .child(inset().child(check(
                 "Insert &page break after each item",
-                false,
+                layout.page_break,
+                on_rows,
+                cx,
+                |d| d.layout.page_break ^= true,
             )))
     }
 

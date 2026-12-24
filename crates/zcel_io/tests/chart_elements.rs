@@ -6,11 +6,20 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use zcel_core::chart::{AxisPart, Chart, ChartElement, DataTable, LegendPos, PlotLine};
+use zcel_core::chart::{
+    AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
+    PlotLine, TitlePlace, TrendChoice,
+};
 use zcel_core::{Book, DrawingId, DrawingKind, SheetId};
 
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/excel-oracle")
+        .join(name)
+}
+
 fn source() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/chart-elements.xlsx")
+    fixture("chart-elements.xlsx")
 }
 
 /// The chart part of the `n`th sheet, from 0: Excel numbers them in order.
@@ -36,7 +45,10 @@ fn chart(book: &Book, sheet: SheetId) -> (DrawingId, Chart) {
 /// sheet names, caches, extensions, and what a title says, which Excel
 /// leaves out of one that says "Axis Title".
 fn look(xml: &str, sheet: &str) -> String {
-    let mut out = xml.replace(&format!("{sheet}!"), "");
+    // A name that reads as a cell is in quotes.
+    let mut out = xml
+        .replace(&format!("'{sheet}'!"), "")
+        .replace(&format!("{sheet}!"), "");
     for (open, close) in [
         ("<c:strCache>", "</c:strCache>"),
         ("<c:numCache>", "</c:numCache>"),
@@ -70,7 +82,74 @@ fn same_look(mine: &str, theirs: &str, what: &str) {
 #[test]
 fn elements_picked_are_written_as_excel_writes_them() {
     let (category, value) = (AxisPart::Category, AxisPart::Value);
-    let cases: [(&str, &str, &[ChartElement]); 11] = [
+    let (far_category, far_value) = (AxisPart::SecondaryCategory, AxisPart::SecondaryValue);
+    let labels = |pos| ChartElement::DataLabels(Some(LabelChoice::At(pos)));
+    let shown = ChartElement::DataLabels(Some(LabelChoice::Shown));
+    let errors = |choice| ChartElement::ErrorBars(Some(choice));
+    let trend = |choice| ChartElement::Trendline(Some(choice));
+    let cases: [(&str, &str, &[ChartElement]); 32] = [
+        (
+            "Column",
+            "Overlay",
+            &[ChartElement::Title(Some(TitlePlace::Overlay))],
+        ),
+        (
+            "Column",
+            "Minor",
+            &[
+                ChartElement::MinorGridlines(value),
+                ChartElement::MinorGridlines(category),
+            ],
+        ),
+        ("Column", "Labels", &[shown]),
+        ("Column", "LabelsInEnd", &[labels(LabelPos::InsideEnd)]),
+        ("Line", "LineLabels", &[labels(LabelPos::Above)]),
+        ("Area", "AreaLabels", &[shown]),
+        ("Pie", "PieLabels", &[labels(LabelPos::OutsideEnd)]),
+        ("Stacked", "StackedLabels", &[labels(LabelPos::Center)]),
+        ("Column", "StdError", &[errors(ErrorChoice::StandardError)]),
+        ("Line", "LinePercent", &[errors(ErrorChoice::Percentage)]),
+        (
+            "Scatter",
+            "ScatterStdDev",
+            &[errors(ErrorChoice::StandardDeviation)],
+        ),
+        ("Single", "Linear", &[trend(TrendChoice::Linear)]),
+        ("Single", "Exponential", &[trend(TrendChoice::Exponential)]),
+        ("Single", "Forecast", &[trend(TrendChoice::LinearForecast)]),
+        ("Single", "Average", &[trend(TrendChoice::MovingAverage)]),
+        ("Scatter", "ScatterLinear", &[trend(TrendChoice::Linear)]),
+        ("Combo", "SecondaryNone", &[ChartElement::Axis(far_value)]),
+        (
+            "Combo",
+            "SecondaryCategory",
+            &[ChartElement::Axis(far_category)],
+        ),
+        (
+            "Combo",
+            "SecondaryTitles",
+            &[
+                ChartElement::Axis(far_category),
+                ChartElement::AxisTitle(far_category),
+                ChartElement::AxisTitle(far_value),
+            ],
+        ),
+        (
+            "Combo",
+            "SecondaryGrid",
+            &[
+                ChartElement::Gridlines(far_value),
+                ChartElement::MinorGridlines(far_value),
+            ],
+        ),
+        (
+            "Stacked",
+            "Stacked",
+            &[
+                ChartElement::Lines(PlotLine::Series),
+                ChartElement::Lines(PlotLine::None),
+            ],
+        ),
         (
             "Column",
             "NoAxes",
@@ -200,6 +279,59 @@ fn rows_and_columns_switched_are_written_as_excel_writes_them() {
     assert_eq!(formulas(&again), formulas(&plain));
 }
 
+/// Quick Layout's layouts, against Excel's of the same charts.
+#[test]
+fn layouts_are_written_as_excel_writes_them() {
+    // Another file of charts laid out, for a run beside Excel.
+    let source = std::env::var_os("ZCEL_LAYOUTS")
+        .map_or_else(|| fixture("chart-layouts.xlsx"), PathBuf::from);
+    let dir = tempfile::tempdir().unwrap();
+    let plain = zcel_io::load(&source).unwrap().book;
+    let mut wrong = Vec::new();
+    let names: Vec<(SheetId, String)> = plain
+        .sheet_ids()
+        .into_iter()
+        .map(|s| (s, plain.sheet_name(s).to_owned()))
+        .collect();
+    for (theirs, name) in &names {
+        let kind = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        let Ok(n) = name[kind.len()..].parse::<usize>() else {
+            continue;
+        };
+        // Excel's sixth of columns labels each series' last point with its
+        // name, and its eighth of lines hides the category axis' line.
+        let left = (kind.starts_with("Column") && n == 6) || (kind.starts_with("Line") && n == 8);
+        if n == 0 || left {
+            continue;
+        }
+        let base = names
+            .iter()
+            .find(|(_, name)| name == kind || *name == format!("{kind}0"))
+            .unwrap();
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let (id, mut edited) = chart(&book, base.0);
+        assert!(edited.apply_layout(n), "{name}");
+        assert!(book.set_chart(base.0, id, edited));
+        let path = dir.path().join(format!("{name}.xlsx"));
+        zcel_io::save_as(&book, base.0, &path, Some(&source)).unwrap();
+        let at = |s: SheetId| plain.sheet_index(s).unwrap();
+        let mine = look(&part(&path, at(base.0)), &base.1);
+        let excels = look(&part(&source, at(*theirs)), name);
+        if mine != excels {
+            let at = (0..mine.len().min(excels.len()))
+                .find(|i| mine.as_bytes()[*i] != excels.as_bytes()[*i])
+                .unwrap_or(0);
+            let part = |s: &str| s[at.saturating_sub(120)..(at + 160).min(s.len())].to_owned();
+            wrong.push(format!(
+                "{name}\nzcel:  {}\nExcel: {}",
+                part(&mine),
+                part(&excels)
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
 /// A chart zcel made is written with what was picked for it before it was
 /// first saved, each in the look its style or Excel's default gives it.
 #[test]
@@ -218,10 +350,14 @@ fn a_new_charts_elements_are_written_with_a_look() {
         ChartElement::DataTable(Some(DataTable { keys: true })),
         ChartElement::Gridlines(AxisPart::Category),
         ChartElement::Legend(Some(LegendPos::Right)),
-        ChartElement::Title(true),
+        ChartElement::Title(Some(TitlePlace::Overlay)),
+        ChartElement::MinorGridlines(AxisPart::Value),
+        ChartElement::DataLabels(Some(LabelChoice::At(LabelPos::Above))),
+        ChartElement::ErrorBars(Some(ErrorChoice::Percentage)),
     ] {
         assert!(made.pick_element(element), "{element:?}");
     }
+    assert!(made.add_trendline(1, TrendChoice::MovingAverage));
     book.remove_drawing(sheet, id);
     book.add_drawing(
         sheet,
@@ -244,6 +380,12 @@ fn a_new_charts_elements_are_written_with_a_look() {
     assert_eq!(back.legend, Some(LegendPos::Right));
     assert!(back.category_axis.gridlines);
     assert!(back.plots[0].lines.drop && back.plots[0].lines.up_down.is_some());
+    assert!(back.title_overlay && back.value_axis.minor_gridlines);
+    let above = ChartElement::DataLabels(Some(LabelChoice::At(LabelPos::Above)));
+    assert!(back.shows_element(above));
+    assert!(back.shows_element(ChartElement::ErrorBars(Some(ErrorChoice::Percentage))));
+    let trends: Vec<usize> = back.all_series().map(|s| s.trendlines().len()).collect();
+    assert_eq!(trends, [0, 1, 0]);
     let xml = part(&path, at);
     for bare in [
         "<c:rich><a:bodyPr/>",
@@ -252,7 +394,8 @@ fn a_new_charts_elements_are_written_with_a_look() {
         "<c:majorGridlines/>",
         r#"<c:showKeys val="1"/></c:dTable>"#,
         r#"<c:overlay val="0"/></c:legend>"#,
-        r#"<c:overlay val="0"/></c:title>"#,
+        r#"<c:overlay val="1"/></c:title>"#,
+        "<c:minorGridlines/>",
     ] {
         assert!(!xml.contains(bare), "{bare}");
     }

@@ -4311,6 +4311,7 @@ set C2 in
 set C1 up
 set B7 low
 fmt C2 0.0
+fmt B5 $0
 do B2 Consolidate -4157 true true true Other!A1:C3
 = D1 up
 = D2 Jan
@@ -4329,6 +4330,8 @@ do B2 Consolidate -4157 true true true Other!A1:C3
 = E6 =SUM(E5)
 = B9 low
 ~ D2 0.0
+~ B7 $0
+~ C7 $0
 rows 3:1 5:1
 hidden 3 5
 
@@ -4592,4 +4595,176 @@ do J1:N6 Consolidate -4157 true true true Other!A1:C3,Other!E1:G4
 = O10 =SUM(O9)
 rows 3:1 4:1 6:1 7:1 9:1
 hidden 3 4 6 7 9
+
+case linked formats
+other A1 k
+other B1 Jan
+other C1 Feb
+other A2 North
+other B2 1
+other C2 2
+other A3 South
+other B3 3
+other C3 4
+other E1 k
+other F1 Feb
+other G1 Mar
+other E2 South
+other F2 10
+other G2 20
+other E3 West
+other F3 30
+other G3 40
+other E4 North
+other F4 50
+other G4 60
+fmt B2 0.0
+do B2 Consolidate -4157 true true true Other!A1:C3
+= D2 Jan
+= E2 Feb
+= C3 Book1
+= D3 =Other!$B$2
+= E3 =Other!$C$2
+= B4 North
+= D4 =SUM(D3)
+= E4 =SUM(E3)
+= C5 Book1
+= D5 =Other!$B$3
+= E5 =Other!$C$3
+= B6 South
+= D6 =SUM(D5)
+= E6 =SUM(E5)
+~ B2 0.0
+~ C2 0.0
+~ B3 0.0
+~ C3 0.0
+rows 3:1 5:1
+hidden 3 5
+
+case errors as labels twice
+set A1 #N/A
+set B1 1
+set A2 #N/A
+set B2 2
+set A3 #REF!
+set B3 4
+do J1 Consolidate -4157 false true false A1:B3
+= A1 #N/A
+= B1 1
+= A2 #N/A
+= B2 2
+= A3 #REF!
+= B3 4
+
+case an error alone as a label
+set A1 #N/A
+set B1 1
+do J1 Consolidate -4157 false true false A1:B1
+= A1 #N/A
+= B1 1
+
+case two errors as labels
+set A1 #N/A
+set B1 1
+set A2 #REF!
+set B2 2
+do J1 Consolidate -4157 false true false A1:B2
+= A1 #N/A
+= B1 1
+= A2 #REF!
+= B2 2
+
+case an error label twice and text
+set A1 #N/A
+set B1 1
+set A2 a
+set B2 2
+set A3 #N/A
+set B3 4
+do J1 Consolidate -4157 false true false A1:B3
+= A1 #N/A
+= B1 1
+= J1 #N/A
+= A2 a
+= B2 2
+= J2 a
+= K2 2
+= A3 #N/A
+= B3 4
+= J3 #N/A
+
+case an error label in two sources
+set A1 #N/A
+set B1 1
+set A2 a
+set B2 2
+set D1 #N/A
+set E1 1
+set D2 b
+set E2 2
+do J1 Consolidate -4157 false true false A1:B2,D1:E2
+= A1 #N/A
+= B1 1
+= D1 #N/A
+= E1 1
+= J1 #N/A
+= A2 a
+= B2 2
+= D2 b
+= E2 2
+= J2 a
+= K2 2
+= J3 #N/A
+= J4 b
+= K4 2
+
+case an error label alone in two sources
+set A1 #N/A
+set B1 1
+set D1 #N/A
+set E1 1
+do J1 Consolidate -4157 false true false A1:B1,D1:E1
+= A1 #N/A
+= B1 1
+= D1 #N/A
+= E1 1
+
+case text labels over empty cells
+set A1 a
+set A2 b
+do J1 Consolidate -4157 false true false A1:B2
+= A1 a
+= A2 b
+
+case an error label twice over a filled place
+set A1 #N/A
+set B1 1
+set A2 #N/A
+set B2 2
+set J1 x
+set K2 y
+do J1 Consolidate -4157 false true false A1:B2
+= A1 #N/A
+= B1 1
+= J1 x
+= A2 #N/A
+= B2 2
+= K2 y
+
+case an error label twice and text, linked
+other A1 #N/A
+other B1 1
+other A2 a
+other B2 2
+other A3 #N/A
+other B3 4
+do J1 Consolidate -4157 false true true Other!A1:B3
+= J1 #N/A
+= K2 Book1
+= L2 =Other!$B$2
+= J3 a
+= L3 =SUM(L2)
+= J4 #N/A
+rows 2:1
+hidden 2
 

@@ -17,6 +17,7 @@ use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
 
+use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
 use super::theme::colors;
 use super::{Drag, Workbook};
@@ -59,6 +60,9 @@ pub(super) struct DrawingUi {
     /// The sparklines on screen laid out, by cell and cell size (in
     /// pixels at 100%), for the revision of the book they were made at.
     sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
+    /// Where the Chart Elements button's menu opens: beside it, as last
+    /// drawn.
+    pub(super) elements_at: gpui::Point<gpui::Pixels>,
 }
 
 impl DrawingUi {
@@ -412,6 +416,22 @@ impl Workbook {
                             )
                     }));
             }
+            // Beside the chart, or inside it where the window ends.
+            let elements = (selected == Some(id)
+                && dragged.is_none()
+                && matches!(drawing.kind, DrawingKind::Chart(_)))
+            .then(|| {
+                let beside = rect.x + rect.w + ELEMENTS_GAP;
+                let x = if beside + ELEMENTS_BUTTON <= w {
+                    beside
+                } else {
+                    rect.x + rect.w - ELEMENTS_BUTTON - ELEMENTS_GAP
+                };
+                self.chart_elements_button(cx)
+                    .absolute()
+                    .left(px(x - left))
+                    .top(px(rect.y.max(top) - top))
+            });
             // One clip per drawing keeps the stacking order across panes.
             out.push(
                 div()
@@ -421,7 +441,8 @@ impl Workbook {
                     .w(px((w - left).max(0.)))
                     .h(px((h - top).max(0.)))
                     .overflow_hidden()
-                    .child(frame),
+                    .child(frame)
+                    .children(elements),
             );
         }
         out
@@ -460,7 +481,7 @@ impl Workbook {
     }
 
     /// Selects the drawing and starts dragging it, or one of its handles.
-    fn drawing_mouse_down(
+    pub(super) fn drawing_mouse_down(
         &mut self,
         id: DrawingId,
         handle: Option<Handle>,

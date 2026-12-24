@@ -1,7 +1,7 @@
 //! Switch Row/Column: the cells a chart draws, turned on their side, so
 //! that what were the categories become the series.
 
-use super::{Chart, Plot, PlotKind, Series, Source};
+use super::{Chart, ChartForm, Plot, PlotKind, Series, Source};
 use crate::formula::quote_sheet_name;
 use crate::print::absolute_range;
 use crate::{Book, CellRange, CellRef, SheetId};
@@ -147,10 +147,36 @@ impl Book {
                     }
                 }
             }
-            // A combination becomes one kind, its first.
+            // A combination draws each series as the one in its place was,
+            // and those past the last as its last plot does.
             None => {
-                let kind = kept.first().ok_or("The chart has no series")?.kind.clone();
-                out.plots = vec![Plot::new(kind, made)];
+                let last = kept.len() - 1;
+                let mut places: Vec<(u32, usize)> = kept
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(p, plot)| plot.series.iter().map(move |s| (s.index, p)))
+                    .collect();
+                places.sort_unstable();
+                let mut plots: Vec<Plot> = kept
+                    .iter()
+                    .map(|p| Plot {
+                        series: Vec::new(),
+                        ..p.clone()
+                    })
+                    .collect();
+                for (n, mut s) in made.into_iter().enumerate() {
+                    let p = places.get(n).map_or(last, |(_, p)| *p);
+                    if let Some(form) = ChartForm::of(&kept[p]) {
+                        form.dress(&mut s);
+                    }
+                    plots[p].series.push(s);
+                }
+                plots.retain(|p| !p.series.is_empty());
+                // A chart has its primary axes first.
+                if plots.iter().all(|p| p.secondary) {
+                    plots.iter_mut().for_each(|p| p.secondary = false);
+                }
+                out.plots = plots;
             }
         }
         Ok(out)
@@ -267,11 +293,60 @@ mod tests {
 
     #[test]
     fn a_scatter_charts_x_values_turn_with_the_rest() {
-        let rows = ["X Y Z", "1 2 3", "4 5 6", "7 8 9"];
+        let rows = ["X Y Z", "1 2 3", "4 5 6", "7 8 9", "8 9 1"];
         let [was, turned, back] = switched(&rows, ChartForm::Scatter, None);
-        assert_eq!(was, "B1;A2:A4;B2:B4 | C1;A2:A4;C2:C4");
-        assert_eq!(turned, ";A1:C1;A2:C2 | ;A1:C1;A3:C3 | ;A1:C1;A4:C4");
+        assert_eq!(was, "B1;A2:A5;B2:B5 | C1;A2:A5;C2:C5");
+        assert_eq!(
+            turned,
+            ";A1:C1;A2:C2 | ;A1:C1;A3:C3 | ;A1:C1;A4:C4 | ;A1:C1;A5:C5"
+        );
         assert_eq!(back, was);
+    }
+
+    /// Excel's `PlotBy` over a line on the secondary axes beside columns:
+    /// the series take the kinds of those in their places.
+    #[test]
+    fn a_combination_keeps_its_kinds() {
+        use crate::chart::SeriesForm;
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let rows = ["M N S", "Jan 1 2", "Feb 3 4", "Mar 5 6"];
+        for (r, row) in rows.iter().enumerate() {
+            for (c, text) in row.split(' ').enumerate() {
+                let at = CellRef::new(r as u32, c as u32);
+                book.set_input(sheet, at, text).unwrap();
+            }
+        }
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+        let mut chart = book
+            .chart_from_range(sheet, range, ChartType::Column)
+            .unwrap();
+        chart.set_series_forms(&[
+            SeriesForm {
+                index: 0,
+                form: ChartForm::ClusteredColumn,
+                secondary: false,
+            },
+            SeriesForm {
+                index: 1,
+                form: ChartForm::LineMarkers,
+                secondary: true,
+            },
+        ]);
+        let kinds = |c: &Chart| -> Vec<(bool, bool, usize)> {
+            c.plots
+                .iter()
+                .map(|p| {
+                    let line = matches!(p.kind, PlotKind::Line { .. });
+                    (line, p.secondary, p.series.len())
+                })
+                .collect()
+        };
+        assert_eq!(kinds(&chart), [(false, false, 1), (true, true, 1)]);
+        let turned = book.chart_switched(sheet, &chart).unwrap();
+        assert_eq!(kinds(&turned), [(false, false, 1), (true, true, 2)]);
+        let marks: Vec<_> = turned.all_series().map(|s| s.markers).collect();
+        assert_eq!(marks, [None, Some(true), Some(true)]);
     }
 
     #[test]
