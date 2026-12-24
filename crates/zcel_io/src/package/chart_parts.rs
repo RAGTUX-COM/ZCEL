@@ -72,6 +72,13 @@ impl Data<'_> {
         (points, format)
     }
 
+    /// [`Data::points`] as a chart plots them.
+    fn values(&self, source: &Source, visible_only: bool) -> (Vec<(Option<f64>, String)>, String) {
+        let (points, format) = self.book.chart_values(self.sheet, source, visible_only);
+        let format = format.map_or_else(|| "General".to_owned(), |f| f.code().to_owned());
+        (points, format)
+    }
+
     fn str_cache(points: &[(Option<f64>, String)]) -> String {
         let mut out = format!(r#"<c:ptCount val="{}"/>"#, points.len());
         for (i, (_, text)) in points.iter().enumerate() {
@@ -112,7 +119,7 @@ impl Data<'_> {
 
     /// Numbers (`numRef`, `numLit`), with their cache.
     fn numbers(&self, source: &Source) -> String {
-        let (points, format) = self.points(source, self.visible_only);
+        let (points, format) = self.values(source, self.visible_only);
         match &source.formula {
             Some(f) => format!(
                 "<c:numRef><c:f>{}</c:f><c:numCache>{}</c:numCache></c:numRef>",
@@ -1399,11 +1406,11 @@ fn reconciled(
         };
         // Names and titles read hidden cells too.
         let visible_only = chart.visible_only && !names.contains(&slot);
-        let (points, format) = data.points(source, visible_only);
         Some(if numeric {
+            let (points, format) = data.values(source, visible_only);
             Data::num_cache(&points, &format)
         } else {
-            Data::str_cache(&points)
+            Data::str_cache(&data.points(source, visible_only).0)
         })
     };
     let mut out = crate::charts::with_formulas_cached(xml, &formulas, &cache)
@@ -1537,12 +1544,25 @@ fn restructure(
             (Some(source), Some(i)) => {
                 // The new text in the title as it was, keeping its look.
                 let mut parts = children(&kids[i].xml);
+                // Typed text has its look in its own runs; without any,
+                // it is the title's `txPr`.
+                let typed = parts
+                    .iter()
+                    .filter(|p| local(&p.name) == "tx")
+                    .any(|p| children(&p.xml).iter().any(|k| local(&k.name) == "rich"));
+                let tx = match typed && source.formula.is_none() {
+                    true => {
+                        let rich =
+                            edits::retitled(Some(&kids[i].xml), &source.input(), false, &decls);
+                        declared(&format!("<c:tx>{rich}</c:tx>"), &decls)
+                    }
+                    false => declared(&title_text(source, data), &decls),
+                };
                 parts.retain(|p| local(&p.name) != "tx");
-                parts.insert(
-                    0,
-                    child("c:tx", declared(&title_text(source, data), &decls)),
-                );
-                looks::style_text(&mut parts);
+                parts.insert(0, child("c:tx", tx));
+                if !typed {
+                    looks::style_text(&mut parts);
+                }
                 kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
             }
             (Some(source), None) => {

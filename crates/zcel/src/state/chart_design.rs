@@ -91,6 +91,9 @@ impl GridState {
                     .book
                     .add_chart_sheet(&name, self.sheet, chart)
                     .map_err(|e: SheetError| e.to_string())?;
+                if let Some(made) = self.book.sheet_chart(sheet).map(|d| d.id) {
+                    self.book.carry_drawing((self.sheet, id), (sheet, made));
+                }
                 self.book.remove_drawing(self.sheet, id);
                 self.revision += 1;
                 self.push_change(Change {
@@ -118,6 +121,9 @@ impl GridState {
                 let made =
                     self.book
                         .add_drawing(to, anchor, DrawingKind::Chart(Arc::new(chart)), None);
+                if let Some(made) = made {
+                    self.book.carry_drawing((from, id), (to, made));
+                }
                 let sheet = if whole {
                     let gone = self.book.take_sheet(from).map_err(|e| e.to_string())?;
                     Some(SheetStep::Removed(Box::new(gone)))
@@ -271,13 +277,21 @@ mod tests {
         s.add_sheet();
         let other = s.sheet();
         s.switch_sheet(home);
-        let id = s.book.drawings(home).next().unwrap().id;
+        // A second chart, whose name is not a new one's.
+        s.select_drawing(None);
+        s.insert_chart(ChartType::Pie).unwrap();
+        let (id, name) = {
+            let drawing = s.book.drawings(home).last().unwrap();
+            (drawing.id, drawing.name.clone())
+        };
+        assert_eq!(name, "Chart 2");
         s.select_drawing(Some(id));
         s.move_chart(ChartPlace::ObjectIn(other)).unwrap();
         assert_eq!((s.sheet(), series(&s)), (other, 2));
-        assert_eq!(s.book.drawings(home).count(), 0);
-        s.undo();
+        assert_eq!(s.selected_drawing().unwrap().name, name);
         assert_eq!(s.book.drawings(home).count(), 1);
+        s.undo();
+        assert_eq!(s.book.drawings(home).count(), 2);
         assert_eq!(s.book.drawings(other).count(), 0);
     }
 }

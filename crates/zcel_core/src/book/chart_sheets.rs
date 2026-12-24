@@ -88,6 +88,36 @@ mod tests {
     use crate::chart::ChartType;
     use crate::print::{PrintWhat, print_job};
 
+    /// What Excel 365 does with each; it does not open a file with one of
+    /// those it refuses.
+    #[test]
+    fn no_formula_refers_to_a_chart_sheet() {
+        let mut book = Book::new();
+        let data = book.first_sheet();
+        let at: crate::CellRef = "C1".parse().unwrap();
+        book.set_input(data, "A1".parse().unwrap(), "3").unwrap();
+        let cells = CellRange::single("A1".parse().unwrap());
+        let chart = book.chart_from_range(data, cells, ChartType::Column);
+        book.add_chart_sheet("Chart1", data, chart.unwrap())
+            .unwrap();
+        for refused in [
+            "=Chart1!A1",
+            "=SUM(chart1!A1:B2)",
+            "=SHEET(Chart1!A1)",
+            "=Chart1!Total",
+        ] {
+            assert!(book.set_input(data, at, refused).is_err(), "{refused}");
+            assert!(book.define_name("Total", None, refused).is_err());
+        }
+        let mut shows = |text: &str| {
+            book.set_input(data, at, text).unwrap();
+            book.display(data, at).unwrap()
+        };
+        assert_eq!(shows("=INDIRECT(\"Chart1!A1\")"), "#REF!");
+        assert_eq!(shows("=SHEET(\"Chart1\")"), "1");
+        assert_eq!(shows("=SHEET(\"Sheet1\")"), "2");
+    }
+
     #[test]
     fn a_chart_sheet_goes_before_its_data_and_prints_on_one_page() {
         let mut book = Book::new();

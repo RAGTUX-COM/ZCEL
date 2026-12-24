@@ -610,3 +610,46 @@ fn write_files_for_excel() {
     let path = out.join("chart-ex-changed.xlsx");
     zcel_io::save_as(&book, book.first_sheet(), &path, Some(&fixture())).unwrap();
 }
+
+/// Beside each chart, for programs that do not know its kind, the file has
+/// a shape saying so: it is no drawing of the sheet, nothing left out, and
+/// stays in the file through an edit and in a copy.
+#[test]
+fn the_shape_for_older_programs_is_kept_and_not_shown() {
+    let loaded = zcel_io::load(&fixture()).unwrap();
+    assert_eq!(loaded.report.summary(), None);
+    let mut book = loaded.book;
+    let sheets = book.sheet_ids();
+    let mut charts = 0;
+    for sheet in &sheets {
+        let kinds: Vec<bool> = book
+            .drawings(*sheet)
+            .map(|d| matches!(d.kind, DrawingKind::Chart(_)))
+            .collect();
+        assert!(kinds.len() <= 1 && kinds.iter().all(|chart| *chart));
+        charts += kinds.len();
+    }
+    let sheet = book.sheet_by_name("Funnel").unwrap();
+    let (id, mut edited) = chart(&book, sheet);
+    edited.set_title("Changed");
+    assert!(book.set_chart(sheet, id, edited));
+    book.duplicate_sheet(sheet).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("edited.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&fixture())).unwrap();
+    let drawings: Vec<String> = parts(&out)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("xl/drawings/drawing"))
+        .map(|(_, part)| String::from_utf8(part).unwrap())
+        .collect();
+    assert_eq!(drawings.len(), charts + 1);
+    for part in &drawings {
+        let choice = part.find("<mc:Choice").expect("the chart");
+        let fallback = part.find("<mc:Fallback>").expect("the shape");
+        assert!(part[choice..fallback].contains("cx:chart"));
+        assert!(part[fallback..].contains("<xdr:sp "));
+    }
+    let again = zcel_io::load(&out).unwrap();
+    assert_eq!(again.report.summary(), None);
+}

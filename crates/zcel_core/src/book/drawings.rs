@@ -320,6 +320,10 @@ pub struct Drawing {
     /// element back as it was, moved if the anchor changed, so what zcel
     /// does not model in it is kept.
     pub source: Option<(Arc<str>, Anchor)>,
+    /// For a chart moved here from another sheet: that sheet's number in
+    /// the file and the anchor element it had there, whose part a save
+    /// brings along.
+    pub moved_from: Option<(u32, Arc<str>)>,
 }
 
 /// A drawing as a file has it: what [`Book::load_drawings`] takes.
@@ -400,6 +404,7 @@ impl Book {
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
+                    moved_from: None,
                 }
             })
             .collect();
@@ -439,9 +444,32 @@ impl Book {
             anchor,
             kind,
             source: None,
+            moved_from: None,
         });
         self.next_drawing += 1;
         Some(id)
+    }
+
+    /// Gives the drawing `to`, just made from what `from` shows on another
+    /// sheet, what else belongs to it: its alternative text, the part the
+    /// file has of it and, between worksheets, its name, as Excel's Move
+    /// Chart does.
+    pub fn carry_drawing(&mut self, from: (SheetId, DrawingId), to: (SheetId, DrawingId)) {
+        let Some(old) = self.drawing(from.0, from.1).cloned() else {
+            return;
+        };
+        let moved_from = old.moved_from.or_else(|| {
+            let (xml, _) = old.source?;
+            Some((self.drawings_file_sheet(from.0)?, xml))
+        });
+        let named = !self.is_chart_sheet(from.0) && !self.is_chart_sheet(to.0);
+        if let Some(new) = self.drawing_mut(to.0, to.1) {
+            new.description = old.description;
+            new.moved_from = moved_from;
+            if named {
+                new.name = old.name;
+            }
+        }
     }
 
     /// Moves or resizes a drawing. Says whether it was there.
