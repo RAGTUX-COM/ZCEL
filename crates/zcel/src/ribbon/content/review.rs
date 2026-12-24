@@ -1,5 +1,5 @@
-//! The Review tab. Left out: Spelling and Thesaurus, Language, Changes and Ink (online
-//! services, co-authoring, ink), Unshare Workbook.
+//! The Review tab. Left out: Thesaurus, Language, Changes and Ink
+//! (online services, co-authoring, ink), Unshare Workbook.
 
 use super::*;
 
@@ -14,19 +14,30 @@ pub const REVIEW: Tab = Tab {
             id: "review.proofing",
             label: "Proofing",
             keytip: "ZP",
-            icon: fluent("data_bar_vertical"),
-            controls: &[button(
-                "review.proofing.workbook_statistics",
-                "Workbook Statistics",
-                "B",
-                fluent("data_bar_vertical"),
-                act!(ra::WorkbookStatistics),
-            )
-            .says("Count what the sheet and the workbook hold.")],
+            icon: fluent("text_grammar_checkmark"),
+            controls: &[
+                button(
+                    "review.proofing.spelling",
+                    "Spelling...",
+                    "S",
+                    fluent("text_grammar_checkmark"),
+                    act!(ra::CheckSpelling),
+                )
+                .with(st::data_tool)
+                .says("Check the spelling of the text of the sheet."),
+                button(
+                    "review.proofing.workbook_statistics",
+                    "Workbook Statistics",
+                    "B",
+                    fluent("data_bar_vertical"),
+                    act!(ra::WorkbookStatistics),
+                )
+                .says("Count what the sheet and the workbook hold."),
+            ],
             launcher: None,
             templates: &[
-                Template(&[Large("workbook_statistics")]),
-                Template(&[Stack(3, &[Lab("workbook_statistics")])]),
+                Template(&[Large("spelling"), Large("workbook_statistics")]),
+                Template(&[Stack(3, &[Lab("spelling"), Lab("workbook_statistics")])]),
             ],
         },
         Group {

@@ -5900,7 +5900,12 @@ found") come back from zcel's save with nothing dropped, and
   365 open zcel's files with those passwords and refuse a wrong one;
   `encryption/tests.rs` in both crates. Left: certificates, rights
   management, the password to modify; an `.xls` file with a password
-  opens (see the `.xls` item) but none is written.
+  opens (see the `.xls` item) but none is written. Reviewed 2026-12-24:
+  Excel opens a file whose HMAC is wrong or missing, so zcel opens it
+  too, with a warning, and one under Excel's own password without
+  asking; passwords and hashes are compared in constant time and key
+  material is wiped; a recovery copy is never less protected than the
+  file, and the PDF that printing goes through is deleted.
 - Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
   formatting, widths and heights, merges, notes, hyperlinks,
   conditional formats, validation, names and print settings first;
@@ -5935,11 +5940,27 @@ found") come back from zcel's save with nothing dropped, and
   resaves were alike too, but for what is left. Unit tests cover the
   ciphers, the properties and damaged files. Left: charts, pictures,
   shapes and controls, tables (their cells stay), PivotTables, macros,
-  connections, custom views and phonetic guides, all but the last two of
-  which the message on opening names when the file has them; files older
+  connections, custom views, a remembered sort and phonetic guides, which
+  the message on opening names when the file has them; files older
   than Excel 97, which calamine still reads as cells and formulas.
+  Reviewed 2026-12-24 with files made to do harm, both formats: what a
+  record repeats or points at is read once, formula text and array
+  formulas come out of a fixed room, and data tables no larger than
+  their sheet are worked out. `binary.rs` holds tests that change bytes
+  and rearrange whole records of the fixtures.
+- **S** Damaged `.xls` files from before Excel 97 still end zcel: calamine
+  panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
+  build aborts on any panic, so it cannot be caught. Reading them with
+  `binary/xls.rs` too would end that and calamine's part in `.xls`: the
+  records are nearly the same, with text of one byte a character in the
+  file's code page, no shared strings, and narrower references.
 - **L** `.ods`. Still read through calamine, as cells, formulas, merges
   and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
+  Found 2026-12-24: a file of a kilobyte whose one cell is repeated over
+  32 million takes minutes to open (in a debug build), and one with a value in A1 and
+  another in XFD1048576 is refused as of an unknown format, since
+  calamine keeps every cell between them. A reader of zcel's own is to
+  keep repeats as runs and bound what they come to.
 
 ### 0.4-C. Everyday editing
 
@@ -7312,8 +7333,33 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   want of the keyboard: items and fields shown under names of their own,
   times, days, hours, blank and TRUE items and groups by hand (Excel
   accepts what zcel writes for the names, times and days).
-- **M** Timelines: drawn, filtering by years, quarters, months or days.
-  After slicers. Done as for slicers.
+- **M** ~~Timelines: drawn, filtering by years, quarters, months or days.
+  After slicers. Done as for slicers.~~ Done 2026-12-24
+  (`zcel_core/src/book/timelines.rs` and `timeline_look.rs`,
+  `zcel_io/src/package/timelines.rs`, `state/timelines.rs`,
+  `workbook/timelines.rs`, `workbook/timeline_dialogs.rs`): a timeline
+  has no filter of its own, it shows and sets its field's date filter in
+  every connected PivotTable, as Excel's does, so either side follows the
+  other in one undo step. Two files Excel made
+  (`tools/oracle/windows/make-slicers.ps1`) are read with the days Excel
+  reports, and those zcel writes, changed and new, were opened in Excel,
+  which reported the same days and the same PivotTables (`-Read`);
+  `zcel_io/tests/timelines.rs` holds it. The layout and the colours were
+  measured in Excel's window. Opening a file with a frame zcel keeps and
+  does not draw (a slicer of a data model, a diagram) says so again.
+  Decisions: Enter goes into a timeline, Left and Right choose the period
+  beside, Shift grows the run, Alt+C clears and Tab goes round, since
+  Excel's own keys could not be read; the grips at the ends of the run
+  show under the pointer. Copied, cut, pasted and duplicated within its
+  workbook as in Excel, which was asked over COM: a copy is one more
+  timeline of the same cache with the next number in its name, and one
+  cut and pasted is connected and chosen in as before
+  (`state/copy_drawings.rs`, `Book::paste_timeline`). Excel makes
+  timelines for PivotTables only. Left: the workbook's own timeline
+  styles, drawn as the first built-in one; copying a timeline with its
+  sheet, which waits for PivotTables that are copied so, and as itself
+  into another workbook; saving where it is scrolled to; timelines of a
+  data model.
 - **M** Recommended PivotTables. Done when the first recommendation for
   a set of sources is Excel's.
 - **M** ~~Refresh on open, and refreshing the classic layout. Done when
@@ -7646,13 +7692,25 @@ Themes galleries apply what Excel's do.
 Exit: every row of `docs/excel-gaps.md` is done, struck through or moved
 under "Not planned" with its reason.
 
-- **L** Spelling (F7): cells, notes, text boxes and chart text checked,
+- **L** ~~Spelling (F7): cells, notes, text boxes and chart text checked,
   with Ignore, Change, Add to the custom dictionary and the language.
   Decide the checker and dictionary first: `spellbook` (MPL-2.0, which
   `deny.toml` allows) reads Hunspell dictionaries; a dictionary under a
   permissive licence (SCOWL's en_US) is shipped, others are the
   system's. Done when the words Excel's `CheckSpelling` flags in a
-  sample are flagged.
+  sample are flagged.~~ Done 2026-12-24: the checker is
+  `zcel_core/src/spelling.rs` over `spellbook` and SCOWL's en_US
+  (`assets/dictionaries`), a run over a sheet is
+  `zcel/src/state/spelling.rs`, the dialog `workbook/spelling.rs` and the
+  dictionaries of the system and the user's `workbook/dictionaries.rs`.
+  What Excel's dialog stops at in 244 texts, read by
+  `tools/oracle/windows/spelling.ps1`, is held by
+  `stops_where_excel_does`; that a change is one step to undo by
+  `a_change_is_one_step_to_undo` and
+  `change_all_is_one_step_and_goes_by_capitals`; the dialog by the tests
+  of `workbook/spelling.rs`. Left: captions of form controls, several
+  custom dictionaries, and what Excel does with a word typed over the
+  wrong one that is itself unknown, which was not measured.
 - **L** Workbook links: the Workbook Links pane (update from the source
   file, change source, open source, break link), the prompt to update on
   opening, and references typed to another open book, which zcel cannot
@@ -7721,6 +7779,18 @@ under "Not planned" with its reason.
   `zcel_core/tests/circular_oracle.rs`); a number typed into a percentage
   gets its sign (`state/autocorrect.rs`); and a workbook marked as final
   has Calculate Now and Save disabled and says Read-Only in the title bar.
+- Reviewed 2026-12-24 (branch `04k/backstage-review`), all of the
+  backstage items above and the Office Clipboard. What was wrong is in the
+  changelog. What was decided: removing personal information, and the
+  parts of what was deleted, is done to the finished package
+  (`zcel_io/src/package/privacy.rs`), so that every save goes through it;
+  a command Excel runs on a group runs on every sheet of it
+  (`over_group`), and one it greys is refused; a window restored from a
+  recovery copy takes the copy over (`Workbook::keep_recovered`). Runs of
+  entries over two sheets, with iterations, are held against Excel by
+  `tools/oracle/windows/circular-runs.ps1`, and
+  `nothing_on_the_ribbon_changes_a_final_workbook` tries every kind of
+  command on a final workbook.
 - **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
   backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
   and taken off in `zcel/src/state/final_mark.rs`, with a bar above the

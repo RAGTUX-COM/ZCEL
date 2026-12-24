@@ -72,6 +72,32 @@ fn excels_encrypted_workbooks_open_with_their_passwords() {
     assert!(load_with_password(&other, Some(&password("zcel"))).is_ok());
 }
 
+/// As Excel does with the same file: it reads what is there, though zcel
+/// says it was changed.
+#[test]
+fn a_workbook_whose_check_fails_opens_with_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("changed.xlsx");
+    let key = password("zcel-test-1");
+    let mut bytes = std::fs::read(fixture("encrypted/ascii.xlsx")).unwrap();
+    let name = b"encryptedHmacValue=\"";
+    let at = bytes.windows(name.len()).position(|w| w == name).unwrap() + name.len() + 5;
+    bytes[at] = if bytes[at] == b'A' { b'B' } else { b'A' };
+    std::fs::write(&path, bytes).unwrap();
+    let loaded = load_with_password(&path, Some(&key)).unwrap();
+    assert_eq!(loaded.report.warnings(), [zcel_io::Warning::Changed]);
+    let book = loaded.book;
+    let sheet = book.first_sheet();
+    assert_eq!(
+        book.get(sheet, CellRef::new(0, 0)),
+        Some(&CellValue::Text("locked away".into()))
+    );
+    // Saved again, it is whole.
+    save_with(&book, sheet, &path, None, encrypted_with("zcel-test-1")).unwrap();
+    let again = load_with_password(&path, Some(&key)).unwrap();
+    assert!(again.report.is_empty());
+}
+
 #[test]
 fn a_save_under_a_password_opens_with_it_and_keeps_the_files_parts() {
     let dir = tempfile::tempdir().unwrap();

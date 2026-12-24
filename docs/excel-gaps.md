@@ -238,7 +238,7 @@ on Microsoft's list is in zcel.
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ~~Slicers~~ Done 2026-12-24 | buttons filtering tables and PivotTables, several selected, styled, connected to several tables | kept (the slicer parts and `x14:slicerList`) | drawing, filtering, the Slicer tab, the writer | L | none | Insert > Slicer, Table Design, PivotTable Analyze | 0.4-I |
-| Timelines | a date filter over PivotTables by years, quarters, months or days | kept | drawing and filtering | M | slicers | Insert > Timeline, PivotTable Analyze | 0.4-I |
+| ~~Timelines~~ Done 2026-12-24 | a date filter over PivotTables by years, quarters, months or days | kept | drawing and filtering | M | slicers | Insert > Timeline, PivotTable Analyze | 0.4-I |
 | ~~Drill-down, expand and collapse~~ Done 2026-12-23 | double-click a value for a sheet of its records; +/- buttons; Expand and Collapse Field; field headers shown or not | refresh and layouts, `zcel_core/src/book/pivots.rs` | the commands and the new sheet | M | none | PivotTable Analyze | 0.4-I |
 | ~~Sorting and filtering in the table~~ Done 2026-12-23 | label, value and Top 10 filters and sorts from the table's buttons | report filters by item, from their own button | the dropdowns and filter kinds | M | none | none (the table's buttons) | 0.4-I |
 | PivotTable styles and options | the style gallery and options, the name, the Options dialog (layout, totals, display, printing, data) | the gallery and its options, `book/pivot_styles.rs`; the Options dialog with half its settings | the other options (merged labels, texts for errors and empty cells, printing, alt text) | M | none | PivotTable Design, PivotTable Analyze | 0.4-I |
@@ -263,7 +263,7 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Spelling | F7 checks cells, notes and charts' text against a dictionary and a custom one | none | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
+| ~~Spelling~~ Done 2026-12-24 | F7 checks cells, notes and charts' text against a dictionary and a custom one | all but the captions of form controls and several custom dictionaries | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
 | ~~AutoCorrect and AutoFormat as you type~~ Done 2026-12-24 | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
 | ~~Workbook Statistics~~ Done 2026-12-23 | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
 | ~~Check Accessibility~~ Done 2026-12-24 | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | `zcel_core/src/book/accessibility.rs`, `workbook/access_pane.rs` | none | M | none | Review > Accessibility | 0.4-K |

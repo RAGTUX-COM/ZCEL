@@ -111,9 +111,10 @@ impl GridState {
     }
 
     /// Selects a drawing of the current sheet (ending any entry first), or
-    /// none.
+    /// none. While sheets are grouped Excel lets no drawing be selected,
+    /// so a move or a Delete cannot be for one sheet of several.
     pub fn select_drawing(&mut self, id: Option<DrawingId>) {
-        if id.is_some() && !self.commit() {
+        if id.is_some() && (self.is_grouped() || !self.commit()) {
             return;
         }
         self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
@@ -339,9 +340,11 @@ impl GridState {
         if ids.is_empty() {
             return false;
         }
-        let (slicers, others): (Vec<_>, Vec<_>) = ids
-            .into_iter()
-            .partition(|id| self.book.slicer(self.sheet, *id).is_some());
+        // Slicers and timelines take their filters with them.
+        let (filtering, others): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| {
+            self.book.slicer(self.sheet, *id).is_some()
+                || self.book.timeline(self.sheet, *id).is_some()
+        });
         let take_others = |s: &mut Self| {
             let before = DrawingStep::capture(s);
             for id in others {
@@ -350,13 +353,17 @@ impl GridState {
             s.drawing = None;
             s.record_drawings(before);
         };
-        if slicers.is_empty() {
+        if filtering.is_empty() {
             take_others(self);
             return true;
         }
         self.one_step(|s| {
-            for id in slicers {
-                if let Err(e) = s.remove_slicer(id) {
+            for id in filtering {
+                let taken = match s.book.timeline(s.sheet, id) {
+                    Some(_) => s.remove_timeline(id),
+                    None => s.remove_slicer(id),
+                };
+                if let Err(e) = taken {
                     s.refuse(&e);
                     return false;
                 }

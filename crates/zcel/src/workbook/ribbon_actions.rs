@@ -109,6 +109,7 @@ pub use super::sparkline_edit::{
     SetSparklineKind, SparklineStyles, ToggleSparklinePoint, UngroupSparklines,
 };
 pub use super::special_dialog::{GoToSpecial, SelectSpecial};
+pub use super::spelling::CheckSpelling;
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::statistics::WorkbookStatistics;
 pub use super::status::ZoomActual;
@@ -127,6 +128,10 @@ pub use super::tables::{
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
 pub use super::task_pane::ShowComments;
 pub use super::text_to_columns::TextToColumnsWizard;
+pub use super::timelines::{
+    InsertTimeline, TimelineStyles, ToggleTimelineHeader, ToggleTimelineLabel, ToggleTimelineLevel,
+    ToggleTimelineScrollbar,
+};
 pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,

@@ -12,6 +12,9 @@ pub enum Unsupported {
     Charts,
     Pictures,
     Shapes,
+    /// Slicers, timelines, diagrams and the like: frames of a kind zcel
+    /// does not draw.
+    Objects,
     PivotTables,
     Sparklines,
     ExternalLinks,
@@ -44,6 +47,7 @@ impl Unsupported {
             Self::Charts => noun("chart", "charts"),
             Self::Pictures => noun("picture", "pictures"),
             Self::Shapes => noun("shape", "shapes"),
+            Self::Objects => noun("drawing object", "drawing objects"),
             Self::PivotTables => noun("pivot table", "pivot tables"),
             Self::Sparklines => noun("sparkline group", "sparkline groups"),
             Self::ExternalLinks => noun("link to another workbook", "links to other workbooks"),
@@ -103,6 +107,9 @@ pub enum Warning {
     /// A part of the file could not be read at all, so what it holds is
     /// missing.
     Unreadable(&'static str),
+    /// The hash over an encrypted file's content is not the content's, or
+    /// is not there.
+    Changed,
     /// A format zcel reads but does not write, by extension. Of an .ods
     /// file only the cells and formulas are read.
     ReadOnly(String),
@@ -156,6 +163,9 @@ impl fmt::Display for Warning {
                 )
             }
             Self::Unreadable(what) => write!(f, "{what} could not be read"),
+            Self::Changed => f.write_str(
+                "the file was damaged or changed after it was encrypted, so what it holds may not be what was saved",
+            ),
             Self::ReadOnly(ext) => write!(
                 f,
                 "the .{ext} format is read only in zcel{}; save as .xlsx to keep changes",
@@ -268,6 +278,10 @@ impl LoadReport {
         self.warnings.push(Warning::ReadOnly(extension.to_owned()));
     }
 
+    pub(crate) fn changed(&mut self) {
+        self.warnings.push(Warning::Changed);
+    }
+
     pub(crate) fn unreadable(&mut self, what: &'static str) {
         let warning = Warning::Unreadable(what);
         if !self.warnings.contains(&warning) {
@@ -284,7 +298,8 @@ impl LoadReport {
             Warning::KeptFormulas { .. } => 2,
             Warning::SheetRenamed { .. } => 3,
             Warning::Unreadable(_) => 4,
-            Warning::ReadOnly(_) => 5,
+            Warning::Changed => 5,
+            Warning::ReadOnly(_) => 6,
         });
     }
 

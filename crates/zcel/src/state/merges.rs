@@ -151,6 +151,9 @@ impl GridState {
             self.refuse(super::OVERLAPPING_SELECTIONS);
             return Ok(0);
         }
+        if !self.group_others().is_empty() {
+            return self.merge_in_group(kind);
+        }
         // A merged cell among areas still to be merged stays merged; when
         // each of them is one already, they are all unmerged.
         let merged = |a: &CellRange| self.merge_at(a.start) == Some(*a);
@@ -222,13 +225,45 @@ impl GridState {
         Ok(discarded)
     }
 
+    /// [`GridState::merge_cells`] on every sheet of the group. The sheet
+    /// shown says whether to merge or to unmerge.
+    fn merge_in_group(&mut self, kind: MergeKind) -> Result<usize, MergeError> {
+        let is_merged = |s: &Self| {
+            let areas = s.areas();
+            areas.iter().all(|a| s.merge_at(a.start) == Some(*a))
+        };
+        if kind != MergeKind::Across && is_merged(self) {
+            self.unmerge_cells();
+            return Ok(0);
+        }
+        let (mut lost, mut failed) = (0, None);
+        self.over_group_while(|s| {
+            if kind != MergeKind::Across && is_merged(s) {
+                // As it is to be already, but for where its text goes.
+                if kind == MergeKind::Center {
+                    s.set_style(StylePatch {
+                        h_align: Some(HAlign::Center),
+                        ..StylePatch::default()
+                    });
+                }
+                return true;
+            }
+            match s.merge_cells(kind) {
+                Ok(n) => lost += n,
+                Err(e) => failed = Some(e),
+            }
+            failed.is_none()
+        });
+        failed.map_or(Ok(lost), Err)
+    }
+
     /// Unmerges every merged cell in the selection, as one undoable step.
     /// Each keeps its value in its top-left cell.
     pub fn unmerge_cells(&mut self) {
         if !self.commit() {
             return;
         }
-        if self.over_areas(Self::unmerge_cells) {
+        if self.over_group(Self::unmerge_cells) || self.over_areas(Self::unmerge_cells) {
             return;
         }
         let previous = FormatLayers::capture(&self.book, self.sheet);

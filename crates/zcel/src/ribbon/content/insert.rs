@@ -55,6 +55,7 @@ pub const INSERT: Tab = Tab {
                         ]
                     },
                 )
+                .with(st::data_tool)
                 .says("Summarise the data around the active cell in a PivotTable."),
                 button(
                     "insert.tables.recommended_pivottables",
@@ -370,9 +371,9 @@ pub const INSERT: Tab = Tab {
                     "Timeline",
                     "ST",
                     fluent("calendar_clock"),
-                    Run::Missing,
+                    act!(ra::InsertTimeline),
                 )
-                .missing(),
+                .says("Put a line of dates on the sheet that filters PivotTables by them."),
             ],
             launcher: None,
             templates: &[

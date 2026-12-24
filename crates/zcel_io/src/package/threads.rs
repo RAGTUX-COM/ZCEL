@@ -474,6 +474,7 @@ pub(crate) fn read_threads(xml: &str, persons: &[Person]) -> Vec<(CellRef, Note)
             .iter()
             .find(|p| p.id == id)
             .map(|p| p.display_name.clone())
+            .or_else(|| (id == super::privacy::NOBODY).then(|| zcel_core::NO_ONE.to_owned()))
     };
     let comments: Vec<Read> = doc
         .children_named("threadedComment")

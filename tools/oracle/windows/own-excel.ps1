@@ -76,6 +76,8 @@ function Format-OracleValue($v) {
             -2146826273 { return '#VALUE!' }
             -2146826225 { return '#SPILL!' }
             -2146826224 { return '#CALC!' }
+            -2146826243 { return '#SPILL!' }
+            -2146826238 { return '#CALC!' }
             default { return "#ERR$v" }
         }
     }

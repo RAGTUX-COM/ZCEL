@@ -105,6 +105,8 @@ mod spatial;
 mod special_cells;
 mod spill;
 mod split_lines;
+mod timeline_look;
+mod timelines;
 mod validation;
 mod value_reads;
 mod views;
@@ -211,6 +213,14 @@ pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
 pub use theme::ThemeSnapshot;
+pub use timeline_look::{
+    TIMELINE_STYLES, TimelineBar, TimelineBlock, TimelineLayout, TimelineLook, TimelineSpot,
+    timeline_layout, timeline_look, timeline_marks,
+};
+pub use timelines::{
+    DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
+    TimelineShown, TimelineTies, timeline_days_label,
+};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::{SheetView, SheetViewMode};
 
@@ -785,6 +795,8 @@ pub struct Book {
     pivots: Vec<PivotTable>,
     /// What the book's slicers filter (see `slicers.rs`).
     slicer_caches: Vec<slicers::SlicerCache>,
+    /// What its timelines filter (see `timelines.rs`).
+    timeline_caches: Vec<timelines::TimelineCache>,
     /// Who threaded comments are by (see `notes.rs`).
     persons: Vec<notes::Person>,
     /// Every sheet's notes as the file had them (see `notes.rs`).
@@ -851,6 +863,7 @@ impl Book {
             next_drawing: 0,
             pivots: Vec::new(),
             slicer_caches: Vec::new(),
+            timeline_caches: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
@@ -908,9 +921,13 @@ impl Book {
 
     /// Finds a sheet by name, ignoring case.
     pub fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        let folded = name.to_lowercase();
         self.sheets
             .iter()
-            .find(|s| s.name.to_lowercase() == name.to_lowercase())
+            .find(|s| {
+                s.name.eq_ignore_ascii_case(name)
+                    || !(s.name.is_ascii() && name.is_ascii()) && s.name.to_lowercase() == folded
+            })
             .map(|s| s.id)
     }
 
@@ -934,10 +951,14 @@ impl Book {
                 self.validate_name(name, None)?;
                 name.to_owned()
             }
-            None => (self.sheets.len() + 1..)
-                .map(|n| format!("Sheet{n}"))
-                .find(|n| self.sheet_by_name(n).is_none())
-                .expect("some number is free"),
+            None => {
+                let taken: std::collections::HashSet<String> =
+                    self.sheets.iter().map(|s| s.name.to_lowercase()).collect();
+                (self.sheets.len() + 1..)
+                    .find(|n| !taken.contains(&format!("sheet{n}")))
+                    .map(|n| format!("Sheet{n}"))
+                    .expect("some number is free")
+            }
         };
         let id = SheetId(self.next_id);
         self.next_id += 1;
@@ -2490,9 +2511,17 @@ impl Book {
             .collect();
         self.leave_runs_where(sheet, |at| back.contains(&at));
         let mut rejoin = Vec::new();
+        // With calculation off, a formula comes back with the result it
+        // showed: what it reads may not be computed yet.
+        let mut results = Vec::new();
         for (addr, cell) in before {
             if let Content::Copy(c) = &cell.content {
                 rejoin.push((addr, c.tree.clone(), c.offset));
+            }
+            if !self.settings.automatic
+                && let Some(f) = cell.formula()
+            {
+                results.push((addr, f.value().clone()));
             }
             self.put_cell(addr, cell, false);
             touched.push(addr);
@@ -2505,6 +2534,14 @@ impl Book {
             touched.extend(self.relink_structured());
         }
         self.recalculate(&touched);
+        // One may have waited to be calculated when it went.
+        self.calc.wait_for(results.iter().map(|(addr, _)| *addr));
+        for (addr, value) in results {
+            // A spill's results are its anchor's to fill.
+            if self.calc.spills.active_area(addr).is_none() {
+                self.set_result(addr, value);
+            }
+        }
         (sheet, edits)
     }
 
@@ -3273,6 +3310,73 @@ mod tests {
         assert_eq!(show(&book, "A2"), "50.0%", "stored beats typed");
         book.set_format(S, CellRange::single(at("A1")), NumberFormat::general());
         assert_eq!(show(&book, "A1"), "1234.5", "applied beats stored");
+    }
+
+    /// Excel leaves every value as it was, on deleting and on undoing it.
+    #[test]
+    fn undoing_deleted_lines_with_calculation_off_brings_the_results_back() {
+        // The order the cells come back in is not the order they read
+        // each other in, so a long chain across two sheets.
+        let mut book = Book::new();
+        let second = book.add_sheet(None, None).unwrap();
+        book.set_input(S, at("A1"), "3").unwrap();
+        book.set_input(S, at("D1"), "=A1+4").unwrap();
+        for row in 2..=30 {
+            let input = format!("=D{}+1", row - 1);
+            book.set_input(S, at(&format!("D{row}")), &input).unwrap();
+            let input = format!("=Sheet1!D{row}*2");
+            book.set_input(second, at(&format!("A{row}")), &input)
+                .unwrap();
+        }
+        let mut settings = book.calc_settings();
+        settings.automatic = false;
+        book.set_calc_settings(settings);
+        // A result that waits is shown as it stands.
+        book.set_input(S, at("A1"), "100").unwrap();
+        let shown = |book: &Book| -> Vec<Option<CellValue>> {
+            (1..=30)
+                .flat_map(|row| {
+                    [
+                        book.get(S, at(&format!("D{row}"))).cloned(),
+                        book.get(second, at(&format!("A{row}"))).cloned(),
+                    ]
+                })
+                .collect()
+        };
+        let before = shown(&book);
+        assert_eq!(before[0], Some(CellValue::Number(7.)));
+        let undo = book.edit_lines(S, LineEdit::delete(Axis::Cols, 3, 1));
+        book.undo_lines(undo.unwrap());
+        assert_eq!(shown(&book), before);
+        book.calculate_now();
+        assert_eq!(
+            book.get(second, at("A30")),
+            Some(&CellValue::Number((104. + 29.) * 2.))
+        );
+    }
+
+    /// A formula that waits to be calculated waits where it moved to.
+    #[test]
+    fn a_formula_moved_with_calculation_off_still_waits() {
+        for delete in [true, false] {
+            let mut book = book(&[("A1", "3"), ("E1", "=A1*3")]);
+            let mut settings = book.calc_settings();
+            settings.automatic = false;
+            book.set_calc_settings(settings);
+            book.set_input(S, at("A1"), "100").unwrap();
+            let (edit, moved) = if delete {
+                (LineEdit::delete(Axis::Cols, 2, 1), "D1")
+            } else {
+                (LineEdit::insert(Axis::Cols, 2, 1), "F1")
+            };
+            let undo = book.edit_lines(S, edit).unwrap();
+            let mut there = book.clone();
+            there.calculate_now();
+            assert_eq!(show(&there, moved), "300", "delete: {delete}");
+            book.undo_lines(undo);
+            book.calculate_now();
+            assert_eq!(show(&book, "E1"), "300", "delete: {delete}, undone");
+        }
     }
 
     #[test]

@@ -1,0 +1,11 @@
+en_US.aff and en_US.dic are the American English dictionary for Hunspell
+made from SCOWL (the English Speller Database, https://wordlist.aspell.net),
+version 2026.02.25, from
+https://github.com/en-wl/wordlist/releases/download/rel-2026.02.25/hunspell-en_US-2026.02.25.zip
+(SHA-256 ac8e73310e951d88c52c2cf2ba54ceaca34f8486a81630ac8a75dc5f931179f9).
+
+LICENSE is that archive's README_en_US.txt, which holds the copyright
+notices and terms of both: SCOWL's own permissive licence (Copyright
+2000-2026 Kevin Atkinson, and what it names) for the words, and the BSD
+licence of Geoff Kuenning's Ispell for the affix file. All three files are
+copied unchanged; only the README's name is.

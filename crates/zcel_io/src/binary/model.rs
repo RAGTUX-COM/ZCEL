@@ -126,7 +126,11 @@ impl Font {
         }
         let _ = write!(out, r#"<sz val="{}"/>"#, f64::from(self.size) / 20.);
         out += &self.color.xml("color");
-        let _ = write!(out, r#"<{name} val="{}"/>"#, text_value(&self.name));
+        // Written again for each run of text in the font. Excel's names are
+        // of 31 characters at most.
+        if self.name.len() <= 255 {
+            let _ = write!(out, r#"<{name} val="{}"/>"#, text_value(&self.name));
+        }
         if self.family != 0 {
             let _ = write!(out, r#"<family val="{}"/>"#, self.family);
         }
@@ -447,7 +451,11 @@ impl Rich {
                 t(&String::from_utf16_lossy(&units[..first]))
             );
         }
+        // Each run starts after the last; one that goes back would say the
+        // same text again.
+        let mut done = 0;
         for (i, &(start, font)) in self.runs.iter().enumerate() {
+            let start = start.max(done);
             let end = self
                 .runs
                 .get(i + 1)
@@ -456,6 +464,7 @@ impl Rich {
             if start >= end {
                 continue;
             }
+            done = end;
             out += "<r>";
             if let Some(font) = font.and_then(|f| fonts.get(f)) {
                 out += &font.xml("rPr", "rFont");
@@ -1072,5 +1081,39 @@ impl Page {
             out += &attr("r:id", printer);
         }
         out + "/>"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_that_go_back_do_not_repeat_the_text() {
+        let text = "x".repeat(1000);
+        let rich = Rich {
+            text: text.clone(),
+            runs: [(0, None), (900, None)].repeat(500),
+        };
+        let xml = rich.xml(&[]);
+        assert_eq!(xml.matches('x').count(), 1000);
+        let ordered = Rich {
+            text: "abcd".into(),
+            runs: vec![(1, None), (3, None)],
+        };
+        assert_eq!(
+            ordered.xml(&[]),
+            "<r><t>a</t></r><r><t>bc</t></r><r><t>d</t></r>"
+        );
+    }
+
+    #[test]
+    fn a_fonts_name_out_of_all_proportion_is_left_out() {
+        let font = |len| Font {
+            name: "n".repeat(len),
+            ..Font::default()
+        };
+        assert!(font(255).xml("rPr", "rFont").contains("rFont"));
+        assert!(!font(256).xml("rPr", "rFont").contains("rFont"));
     }
 }

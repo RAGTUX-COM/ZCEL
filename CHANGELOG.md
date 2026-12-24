@@ -26,8 +26,10 @@ and their files can rely on.
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
     `custom-lists` (the lists of the Custom Lists dialog),
+    `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
-    AutoCorrect dialog) and
+    AutoCorrect dialog),
+    `spelling-off` and `spelling-language` (Options > Proofing) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -73,6 +75,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Spelling (Review > Spelling, F7) checks the text of cells, notes, text
+  boxes and shapes, the titles of charts and their axes, and the header
+  and footer, in Excel's dialog and Excel's order. Ignore Once, Ignore
+  All, Add to Dictionary, Change, Change All, Delete for a word said
+  twice, AutoCorrect, the dictionary language, Options and Undo Last are
+  there, and each change is one step to undo. zcel comes with an English
+  (United States) dictionary and uses the Hunspell dictionaries the
+  system has. Options > Proofing says what is passed over and holds the
+  custom dictionary.
 - Right-to-left sheets. A sheet saved from right to left opens that
   way, and Page Layout > Sheet Right-to-Left turns the current sheet
   (zcel shows the command always; Excel only when a right-to-left
@@ -144,6 +155,17 @@ ordinary code changes meet the optimised build before a tag.
   shows it again. Frozen panes are unfrozen on the way in, after
   asking, as in Excel. The view starts at 100%, keeps a zoom of its
   own and is saved in the file.
+- Timelines. Insert > Timeline and Insert Timeline on PivotTable Analyze
+  put a line of dates on the sheet for a field of dates: a click on a
+  year, quarter, month or day shows that period alone, a drag a run of
+  them, and an end of the run can be pulled; the level is chosen on the
+  timeline, and Clear Filter shows every date again. The Timeline tab has
+  its caption, Report Connections (one timeline for several PivotTables),
+  Excel's twelve styles, its size and which of its parts are shown. A
+  copy filters with the first, and one cut and pasted on another sheet
+  goes on filtering its PivotTables.
+  Timelines in Excel's files are drawn and work, and those made or changed
+  in zcel are timelines in Excel.
 - Slicers. Insert > Slicer, Insert Slicer on Table Design and on
   PivotTable Analyze put buttons on the sheet that filter a table by a
   column, or PivotTables by a field. A click chooses one item, Ctrl+click
@@ -605,8 +627,110 @@ ordinary code changes meet the optimised build before a tag.
 - Opening a CSV file month first leaves dates written with points
   (`1.2.2024`) as text, as Excel does.
 
+### Security
+
+- Small crafted `.xls` and `.xlsb` files could make zcel hang or use
+  memory without bound: with formulas nested thousands deep, arrays of
+  billions of empty rows, thousands of sheets, notes or links to other
+  workbooks that share one content, and fonts or number formats repeated
+  for each use. Work and memory now go by the size of the file.
+- In every Excel format, an array formula over a whole sheet, or thousands
+  of sheets that share one content, could use all the memory there is;
+  the first is now kept as the file has it, the second refused. Workbooks
+  of hundreds of sheets also open faster.
+- A data table of a file whose results are out of all proportion to its
+  sheet, or that has no place for its formulas, made zcel hang or crash
+  when the file was opened. Its results are plain values now, and the
+  message on opening says so. Files with thousands of sheets of one name
+  open without a long wait.
+- Setting a password replaces an autosaved copy from before it at once,
+  which stayed readable until the next autosave. After a password is
+  removed the copies stay encrypted until the file is saved without it.
+- A crash log no longer quotes the text a crash was about.
+- On Windows, printing a workbook could run a command written into the
+  name of one of its sheets.
+- The PDF that printing goes through is deleted later; it stayed in the
+  temporary folder, readable, for encrypted workbooks too.
+- Passwords are checked in constant time, and the ciphers' keys are wiped
+  from memory after use.
+
 ### Fixed
 
+- Insert Chart, Text Box, Shapes and Protect Sheet are refused while
+  sheets are grouped from wherever they are given; from a shortcut or a
+  second place in the ribbon they ran on the sheet shown.
+- With calculation set to Manual, formulas entered together (a paste, or
+  an undo of deleted cells) are each computed after those of them they
+  read; some showed 0.
+- Deleting or inserting cells in a workbook marked as final, and showing
+  a table's total row there or on a protected sheet, change nothing: the
+  command was refused, but the table, the conditional formats under it
+  and what charts read had changed already.
+- Undoing a command given to grouped sheets (deleting cells, cutting and
+  pasting) takes back that command only, not steps made before it.
+- With calculation set to Manual, undoing deleted rows or columns brings
+  every formula back with the value it showed; some came back as 0.
+- On a protected sheet the theme, Define Name, Create from Selection and
+  PivotTable are disabled, as in Excel.
+- Removing document properties and personal information (Inspect
+  Document) takes names out of the whole file, now and at every later
+  save: the people of threaded comments and those they mention, who made
+  a scenario and who refreshed a PivotTable were still in it. Custom
+  document properties go too, and are counted.
+- What is deleted leaves nothing of itself in the saved file. The parts
+  of a deleted sheet, with its pictures, its drawings and the list of
+  people whose comments were all deleted, stayed in the package where no
+  program showed them.
+- Removing headers and footers takes their pictures out of the file, and
+  the headers custom views kept.
+- Inspect Document no longer counts, or deletes, the empty rows hidden
+  from below the data to the end of the sheet, which Excel leaves.
+- Custom XML data removed before a crash stays removed when the workbook
+  is recovered and saved.
+- A recovered workbook keeps its recovery copy until its changes are
+  saved or given up; it was deleted as soon as it was opened, and no new
+  one was written before the next change. Changes made while a file is
+  being saved reach the next recovery copy, and one still being written
+  as the workbook is saved or closed no longer comes back at the next
+  start.
+- Options > General has Excel's User name: who new workbooks, notes and
+  comments are by. It was always the name of the Windows account.
+- With iterative calculation on, every calculation takes circular
+  references through their iterations again, F9 among them, as in Excel;
+  before, only a change to a cell they read did. Iterations end when
+  numbers change by less than the maximum change, and at once for
+  text, as Excel's do.
+- An array that spills over cells its own formula reads by way of other
+  cells is reported as a circular reference.
+- Arrays each sized by what the one before spills are all worked out,
+  however long the chain; from the ninth on they could show old values.
+- Removing hidden rows and columns with Inspect Document while sheets are
+  grouped takes from each sheet its own; it deleted the rows hidden on
+  one sheet from the others of the group too.
+- While sheets are grouped, merging cells, showing gridlines, headings,
+  zeros and formulas, page breaks, the page setup, the fill handle, the
+  Format Painter, the default column width and Replace All go to every
+  sheet of the group; they went to the one shown. The page setup goes
+  whole, but for each sheet's print area, titles and breaks. The commands Excel
+  greys then and zcel did not (the Table Design and Sparkline tabs,
+  Checkbox, Show Comments, Allow Edit Ranges, the outline's details,
+  filter menus) are off, and no chart, picture or slicer can be selected, moved or deleted.
+- A workbook marked as final keeps its gridlines, headings, zeros,
+  outline symbols, Show Formulas, direction and view.
+- The Office Clipboard counts all a copy holds towards its limit of
+  memory; long texts counted for a third of what they take.
+- An encrypted workbook that was damaged, or whose integrity check is
+  missing, opens with a warning when it can still be read, as in Excel. It
+  was refused.
+- `.xlsx` and `.xlsb` files Excel encrypted with its own password open
+  without asking, as `.xls` files did.
+- `.xls` files encrypted with RC4 keys of 48 to 120 bits open.
+- A record cut short in an `.xlsb` file, or a sparkline group whose date
+  axis zcel cannot read, no longer costs the rest of its sheet.
+- Opening an `.xls` or `.xlsb` file now says when connections to outside
+  data or phonetic guides are not kept.
+- Exporting an encrypted workbook as PDF says that the file opens without
+  the password.
 - Cells with Excel's own fraction formats, Up to one digit and Up to two
   digits, keep them: a workbook opened with them showed decimals and was
   saved without the format.

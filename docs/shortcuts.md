@@ -118,6 +118,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Hyperlink | <kbd>Ctrl</kbd>+<kbd>K</kbd> |
 | Note | <kbd>Shift</kbd>+<kbd>F2</kbd> |
 | Go To | <kbd>F5</kbd> |
+| Spelling | <kbd>F7</kbd> |
 | Replace | <kbd>Ctrl</kbd>+<kbd>H</kbd> |
 
 ## View

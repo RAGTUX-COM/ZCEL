@@ -500,5 +500,9 @@ mod tests {
         // One past the weight is kept alone.
         copies.add(Held::Text("x".repeat(MOST_WEIGHT + 1).into()));
         assert_eq!(copies.items.len(), 1);
+        // Cells hold their text three times: as copied, as input and as
+        // value.
+        let text = "x".repeat(1000);
+        assert!(Clip::from_text(&text).weight() >= 3000);
     }
 }

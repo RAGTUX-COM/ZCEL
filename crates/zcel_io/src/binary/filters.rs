@@ -9,9 +9,15 @@ use super::reader::Bytes;
 /// The filter as its records come, .xlsb's numbers.
 pub(super) struct Filter {
     out: String,
-    /// The open list of values has its tag closed.
-    listed: bool,
+    /// The ends of the elements begun, the innermost last. A record left
+    /// out for being cut short begins none, and its end is then left out
+    /// too.
+    open: Vec<&'static str>,
 }
+
+const COLUMN: &str = "</filterColumn>";
+const VALUES: &str = "</filters>";
+const CUSTOM: &str = "</customFilters>";
 
 /// The names of the filters by what the values are to the rest or to
 /// today; the third has the number 8.
@@ -56,11 +62,27 @@ impl Filter {
     pub(super) fn new(range: String) -> Self {
         Self {
             out: format!(r#"<autoFilter ref="{range}">"#),
-            listed: false,
+            open: Vec::new(),
+        }
+    }
+
+    /// Ends the element whose end is `end`, and any begun in it.
+    fn end(&mut self, end: &'static str) {
+        if let Some(at) = self.open.iter().rposition(|e| *e == end) {
+            for end in self.open.split_off(at).into_iter().rev() {
+                self.out += end;
+            }
         }
     }
 
     pub(super) fn record(&mut self, kind: u16, mut r: Bytes) {
+        match kind {
+            // One begins where the last was to end.
+            163 | 164 => self.end(COLUMN),
+            166 => self.end(VALUES),
+            173 => self.end(CUSTOM),
+            _ => {}
+        }
         let start = self.out.len();
         if self.read(kind, &mut r).is_none() {
             // A record cut short is left out whole.
@@ -77,20 +99,16 @@ impl Filter {
                 let _ = write!(out, r#"<filterColumn colId="{col}""#);
                 *out += &flag("hiddenButton", flags & 1 != 0);
                 out.push('>');
+                self.open.push(COLUMN);
             }
-            164 => *out += "</filterColumn>",
             165 => {
                 let blank = r.u32()? != 0;
                 *out += "<filters";
                 *out += &flag("blank", blank);
                 out.push('>');
-                self.listed = true;
+                self.open.push(VALUES);
             }
-            166 => {
-                *out += "</filters>";
-                self.listed = false;
-            }
-            167 if self.listed => {
+            167 if self.open.last() == Some(&VALUES) => {
                 let _ = write!(out, r#"<filter val="{}"/>"#, text_value(&r.wide()?));
             }
             168 => {
@@ -153,8 +171,8 @@ impl Filter {
                 *out += "<customFilters";
                 *out += &flag("and", and);
                 out.push('>');
+                self.open.push(CUSTOM);
             }
-            173 => *out += "</customFilters>",
             174 => {
                 let (kind, sign) = (r.u8()?, r.u8()?);
                 let mut value = Bytes(r.take(8)?);
@@ -203,7 +221,10 @@ impl Filter {
         Some(())
     }
 
-    pub(super) fn xml(self) -> String {
+    pub(super) fn xml(mut self) -> String {
+        for end in self.open.iter().rev() {
+            self.out += end;
+        }
         self.out + "</autoFilter>"
     }
 }
@@ -218,5 +239,31 @@ pub(super) fn operator(sign: u8) -> Option<&'static str> {
         5 => Some("notEqual"),
         6 => Some("greaterThanOrEqual"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_record_cut_short_would_begin_is_not_ended() {
+        let mut filter = Filter::new("A1:B9".into());
+        for (kind, data) in [
+            // A column cut short and its end; then a whole one, whose list
+            // of values and which itself are never ended.
+            (163, &[0; 2][..]),
+            (164, &[]),
+            (166, &[]),
+            (163, &[1, 0, 0, 0, 0, 0]),
+            (165, &[0; 4]),
+            (167, &[1, 0, 0, 0, b'a', 0]),
+        ] {
+            filter.record(kind, Bytes(data));
+        }
+        assert_eq!(
+            filter.xml(),
+            r#"<autoFilter ref="A1:B9"><filterColumn colId="1"><filters><filter val="a"/></filters></filterColumn></autoFilter>"#
+        );
     }
 }
