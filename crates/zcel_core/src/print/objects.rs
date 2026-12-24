@@ -182,6 +182,48 @@ fn marks_to_items(
                     clip: Some(clip),
                 });
             }
+            Mark::Turned {
+                x,
+                y,
+                text,
+                size,
+                bold,
+                color,
+                degrees,
+            } => {
+                let font = Font {
+                    family: CHART_FONT.to_owned(),
+                    size: size * k,
+                    bold: *bold,
+                    italic: false,
+                };
+                let width = measure.width(text, &font);
+                let (ascent, descent) = (measure.ascent(&font), measure.descent(&font));
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let (mx, my) = at(*x, *y);
+                // From the middle back to where the line starts, and down
+                // to its baseline.
+                let below = (ascent - descent) / 2.;
+                let (wide, high) = (
+                    width * cos.abs() + (ascent + descent) * sin.abs(),
+                    width * sin.abs() + (ascent + descent) * cos.abs(),
+                );
+                items.push(Item::Turned {
+                    x: mx - cos * width / 2. - sin * below,
+                    baseline: my - sin * width / 2. + cos * below,
+                    text: text.clone(),
+                    font,
+                    color: *color,
+                    clip,
+                    degrees: -degrees,
+                    bounds: Rect {
+                        x: mx - wide / 2.,
+                        y: my - high / 2.,
+                        w: wide,
+                        h: high,
+                    },
+                });
+            }
         }
     }
 }

@@ -3,9 +3,10 @@
 //! combinations of them, a form and an axis for each series. Their
 //! defaults are what Excel 365 gives a chart it makes.
 
+use super::elements::CHART_TITLE;
 use super::{
-    AxisOptions, Chart, ChartType, Grouping, LegendPos, Plot, PlotKind, PlotLines, Series,
-    UpDownBars,
+    AxisOptions, Bins, BoxOptions, Chart, ChartType, DataLabels, Extended, Grouping, LabelPos,
+    LegendPos, Plot, PlotKind, PlotLines, Series, Source, UpDownBars,
 };
 
 /// A chart as Excel's galleries have it: a subtype of a [`ChartType`].
@@ -43,10 +44,17 @@ pub enum ChartForm {
     Radar,
     RadarMarkers,
     FilledRadar,
+    Treemap,
+    Sunburst,
+    Histogram,
+    Pareto,
+    BoxWhisker,
+    Waterfall,
+    Funnel,
 }
 
 impl ChartForm {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 39] = [
         Self::ClusteredColumn,
         Self::StackedColumn,
         Self::PercentColumn,
@@ -79,6 +87,13 @@ impl ChartForm {
         Self::Radar,
         Self::RadarMarkers,
         Self::FilledRadar,
+        Self::Treemap,
+        Self::Sunburst,
+        Self::Histogram,
+        Self::Pareto,
+        Self::BoxWhisker,
+        Self::Waterfall,
+        Self::Funnel,
     ];
 
     /// The forms Excel's combinations can give a series that zcel draws
@@ -133,6 +148,13 @@ impl ChartForm {
             Self::Radar => "Radar",
             Self::RadarMarkers => "Radar with Markers",
             Self::FilledRadar => "Filled Radar",
+            Self::Treemap => "Treemap",
+            Self::Sunburst => "Sunburst",
+            Self::Histogram => "Histogram",
+            Self::Pareto => "Pareto",
+            Self::BoxWhisker => "Box and Whisker",
+            Self::Waterfall => "Waterfall",
+            Self::Funnel => "Funnel",
         }
     }
 
@@ -161,6 +183,12 @@ impl ChartForm {
             | Self::VolumeOpenHighLowClose => ChartType::Stock,
             Self::Contour | Self::WireframeContour => ChartType::Surface,
             Self::Radar | Self::RadarMarkers | Self::FilledRadar => ChartType::Radar,
+            Self::Treemap => ChartType::Treemap,
+            Self::Sunburst => ChartType::Sunburst,
+            Self::Histogram | Self::Pareto => ChartType::Histogram,
+            Self::BoxWhisker => ChartType::BoxWhisker,
+            Self::Waterfall => ChartType::Waterfall,
+            Self::Funnel => ChartType::Funnel,
         }
     }
 
@@ -247,7 +275,36 @@ impl ChartForm {
                 markers: self != Self::FilledRadar,
                 filled: self == Self::FilledRadar,
             },
+            ChartType::Treemap => PlotKind::Extended(Extended::Treemap {
+                parents: Default::default(),
+            }),
+            ChartType::Sunburst => PlotKind::Extended(Extended::Sunburst),
+            ChartType::Histogram => PlotKind::Extended(Extended::Histogram {
+                bins: Bins::default(),
+                pareto: self == Self::Pareto,
+            }),
+            ChartType::BoxWhisker => {
+                PlotKind::Extended(Extended::BoxWhisker(BoxOptions::default()))
+            }
+            ChartType::Waterfall => PlotKind::Extended(Extended::Waterfall {
+                totals: Vec::new(),
+                connectors: true,
+            }),
+            ChartType::Funnel => PlotKind::Extended(Extended::Funnel),
         }
+    }
+
+    /// Whether it is one of the kinds Excel 2016 brought ([`Extended`]).
+    pub const fn is_extended(self) -> bool {
+        matches!(
+            self.chart_type(),
+            ChartType::Treemap
+                | ChartType::Sunburst
+                | ChartType::Histogram
+                | ChartType::BoxWhisker
+                | ChartType::Waterfall
+                | ChartType::Funnel
+        )
     }
 
     /// Whether a stock chart of this form draws its first series as
@@ -279,6 +336,9 @@ impl ChartForm {
     /// the secondary axes.
     pub(super) fn plots(self, mut series: Vec<Series>) -> Vec<Plot> {
         let mut out = Vec::new();
+        if self.is_extended() {
+            return vec![self.extended_plot(series)];
+        }
         if self.has_volume() && !series.is_empty() {
             let mut volume = series.remove(0);
             Self::ClusteredColumn.dress(&mut volume);
@@ -299,6 +359,52 @@ impl ChartForm {
             ..Plot::new(self.plot_kind(), series)
         });
         out
+    }
+
+    /// The plot of one of the extended kinds that draws `series`: all but
+    /// a box and whisker chart show the first alone, labelled as Excel
+    /// labels a new one.
+    fn extended_plot(self, mut series: Vec<Series>) -> Plot {
+        if self != Self::BoxWhisker {
+            series.truncate(1);
+        }
+        let mut kind = self.plot_kind();
+        for s in &mut series {
+            self.dress(s);
+            s.set_labels(self.first_labels());
+            match &mut kind {
+                // Words sort the values of a Pareto chart; a histogram
+                // has no use for them.
+                PlotKind::Extended(Extended::Histogram { bins, pareto: true }) => {
+                    bins.by_category = s.categories.is_some();
+                }
+                PlotKind::Extended(Extended::Histogram { .. }) => s.categories = None,
+                _ => {}
+            }
+        }
+        Plot::new(kind, series)
+    }
+
+    /// The data labels Excel gives a new chart of an extended kind.
+    fn first_labels(self) -> Option<DataLabels> {
+        let mut labels = DataLabels::default();
+        match self {
+            Self::Waterfall => {
+                labels.value = true;
+                labels.position = Some(LabelPos::OutsideEnd);
+            }
+            Self::Funnel => labels.value = true,
+            Self::Treemap => {
+                labels.category = true;
+                labels.position = Some(LabelPos::InsideEnd);
+            }
+            Self::Sunburst => {
+                labels.category = true;
+                labels.position = Some(LabelPos::Center);
+            }
+            _ => return None,
+        }
+        Some(labels)
     }
 
     /// The first form of `kind` that draws `count` series, or its first.
@@ -408,14 +514,25 @@ impl ChartForm {
             PlotKind::Radar { filled: true, .. } => Self::FilledRadar,
             PlotKind::Radar { markers, .. } if marked(markers) => Self::RadarMarkers,
             PlotKind::Radar { .. } => Self::Radar,
+            PlotKind::Extended(ref kind) => match kind {
+                Extended::Waterfall { .. } => Self::Waterfall,
+                Extended::Funnel => Self::Funnel,
+                Extended::Histogram { pareto: false, .. } => Self::Histogram,
+                Extended::Histogram { .. } => Self::Pareto,
+                Extended::BoxWhisker(_) => Self::BoxWhisker,
+                Extended::Treemap { .. } => Self::Treemap,
+                Extended::Sunburst => Self::Sunburst,
+            },
             PlotKind::Other(_) => return None,
         })
     }
 
     /// Whether a series of this form can have trendlines: Excel gives
-    /// none to stacked plots, pies, radars or surfaces.
+    /// none to stacked plots, pies, radars, surfaces or the extended
+    /// kinds.
     pub fn has_trendlines(self) -> bool {
         self.grouping() == Grouping::Standard
+            && !self.is_extended()
             && !matches!(
                 self.chart_type(),
                 ChartType::Pie | ChartType::Radar | ChartType::Surface
@@ -424,19 +541,21 @@ impl ChartForm {
 
     /// Whether a series of this form can have error bars.
     pub const fn has_error_bars(self) -> bool {
-        !matches!(
-            self.chart_type(),
-            ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
-        )
+        !self.is_extended()
+            && !matches!(
+                self.chart_type(),
+                ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
+            )
     }
 
     /// Whether a chart of this form can draw series on secondary axes
     /// that are its own to choose.
     const fn has_secondary_axes(self) -> bool {
-        !matches!(
-            self.chart_type(),
-            ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
-        )
+        !self.is_extended()
+            && !matches!(
+                self.chart_type(),
+                ChartType::Pie | ChartType::Radar | ChartType::Surface | ChartType::Stock
+            )
     }
 
     /// Draws `series` as this form draws them: its line, its markers and
@@ -470,6 +589,12 @@ impl From<ChartType> for ChartForm {
             ChartType::Stock => Self::HighLowClose,
             ChartType::Surface => Self::Contour,
             ChartType::Radar => Self::Radar,
+            ChartType::Treemap => Self::Treemap,
+            ChartType::Sunburst => Self::Sunburst,
+            ChartType::Histogram => Self::Histogram,
+            ChartType::BoxWhisker => Self::BoxWhisker,
+            ChartType::Waterfall => Self::Waterfall,
+            ChartType::Funnel => Self::Funnel,
         }
     }
 }
@@ -776,6 +901,21 @@ impl Chart {
         }
     }
 
+    /// Gives a chart just made one of `form`, an extended kind, what
+    /// Excel gives a new one: a title that is always its own, a legend
+    /// above where there is something to tell apart.
+    pub(super) fn settle_extended(&mut self, form: ChartForm) {
+        if self.title.is_none() && !self.auto_title_deleted {
+            self.title = Some(Source::text(CHART_TITLE));
+        }
+        if matches!(form, ChartForm::Waterfall | ChartForm::Treemap) {
+            self.legend = Some(LegendPos::Top);
+        }
+        self.data_table = None;
+        self.secondary_value_axis = AxisOptions::default();
+        self.secondary_category_axis = AxisOptions::hidden();
+    }
+
     /// Makes the chart a plot of `form` holding all its series, and a
     /// second one of that form for the series on a secondary axis. Formats
     /// the old form implied (a scatter's missing lines, markers) go. Data
@@ -850,6 +990,9 @@ impl Chart {
             primary.sort_by_key(|s| s.index);
         }
         self.plots = form.plots(primary);
+        if form.is_extended() {
+            self.settle_extended(form);
+        }
         // The prices beside a stock chart's volume have gridlines, which go
         // with their axis.
         if form.has_volume() != had_volume {
@@ -865,7 +1008,7 @@ impl Chart {
                     ..p
                 }));
         }
-        if !keeps_formulas {
+        if !keeps_formulas || form.is_extended() {
             self.other_formulas.clear();
         }
         if pie && self.legend.is_none() {

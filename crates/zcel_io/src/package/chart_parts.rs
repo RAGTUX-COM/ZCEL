@@ -477,7 +477,7 @@ fn plot_xml(plot: &Plot, data: &Data<'_>, carried: &Carried) -> Option<String> {
             r#"<c:surfaceChart><c:wireframe val="{}"/>{series}{axes}<c:axId val="{SERIES_AXIS}"/></c:surfaceChart>"#,
             bool_val(*wireframe)
         ),
-        PlotKind::Other(_) => return None,
+        PlotKind::Extended(_) | PlotKind::Other(_) => return None,
     })
 }
 
@@ -1057,6 +1057,7 @@ fn label_positions(kind: &PlotKind) -> &'static [&'static str] {
         | PlotKind::Area { .. }
         | PlotKind::Radar { .. }
         | PlotKind::Surface { .. }
+        | PlotKind::Extended(_)
         | PlotKind::Other(_) => &[],
     }
 }
@@ -2087,8 +2088,9 @@ mod tests {
     fn every_kind_is_written_in_schema_order_and_reads_back() {
         let book = book();
         for kind in ChartType::ALL {
-            // Which the sheet has not the prices for.
-            if kind == ChartType::Stock {
+            // Which the sheet has not the prices for, and those written
+            // by `chart_ex`.
+            if kind == ChartType::Stock || ChartForm::from(kind).is_extended() {
                 continue;
             }
             let mut chart = made(&book, kind);

@@ -901,15 +901,13 @@ fn paint_page(
                         let _ = line.paint(origin, height, gpui::TextAlign::Left, None, window, cx);
                     });
                 }
-                // GPUI 0.2 sets text level only (it can turn paths and
-                // pictures, not glyphs), so turned text is drawn level,
-                // centred where it lies turned; the PDF turns it.
                 Item::Turned {
                     text,
                     font,
                     color,
                     clip,
                     bounds,
+                    degrees,
                     ..
                 } => {
                     if text.is_empty() || font.size * k < 1. {
@@ -923,27 +921,21 @@ fn paint_page(
                                 && f.italic == font.italic
                         })
                         .map_or_else(|| gpui::font(font.family.clone()), |(_, g)| g.clone());
-                    let run = gpui::TextRun {
-                        len: text.len(),
-                        font: gfont,
-                        color: hsla(*color),
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    let line = window.text_system().shape_line(
-                        SharedString::from(text.clone()),
-                        px(font.size * k),
-                        &[run],
-                        None,
-                    );
-                    let height = line.ascent + line.descent;
                     let centre = at(bounds.x + bounds.w / 2., bounds.y + bounds.h / 2.);
-                    let origin = point(centre.x - line.width / 2., centre.y - height / 2.);
                     let mask =
                         Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
                     window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-                        let _ = line.paint(origin, height, gpui::TextAlign::Left, None, window, cx);
+                        // The page counts anticlockwise.
+                        super::drawings::paint_turned(
+                            centre,
+                            text,
+                            &gfont,
+                            font.size * k,
+                            hsla(*color),
+                            -*degrees,
+                            window,
+                            cx,
+                        );
                     });
                 }
             }
