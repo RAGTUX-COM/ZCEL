@@ -786,6 +786,11 @@ impl Calc {
         self.declined.contains(&formula)
     }
 
+    /// Whether `formula` waits for a manual calculation.
+    pub fn is_pending(&self, formula: Addr) -> bool {
+        self.pending.contains(&formula)
+    }
+
     /// Empties the list of formulas waiting for a manual calculation.
     pub fn take_pending(&mut self) -> BTreeSet<Addr> {
         std::mem::take(&mut self.pending)
@@ -1374,12 +1379,13 @@ mod tests {
             ..CalcSettings::default()
         });
         let shown = |book: &Book, at: CellRef| book.get(s, at).cloned();
+        // B2 is out of date when it is pasted over.
+        book.set_input(s, at("A2"), "3").unwrap();
         let ten = shown(&book, at("B1"));
         let copy = book.copied_input("=A2*10".into(), ten.as_ref());
         let undo = book.apply_inputs(&[(s, at("B2"), "".into()), (s, at("B2"), copy)]);
         assert_eq!(show(&book, s, "B2"), "10");
         // Undone and redone, each shows what it did.
-        book.set_input(s, at("A2"), "3").unwrap();
         let redo = book.apply_inputs(&undo);
         assert_eq!(show(&book, s, "B2"), "2");
         book.apply_inputs(&redo);

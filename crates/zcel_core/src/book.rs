@@ -1681,11 +1681,14 @@ impl Book {
     }
 
     /// `input`, which puts back the cell at `addr`, with the value the cell
-    /// shows. An array that spills is computed again instead, for the rest
-    /// of its values.
+    /// shows if it waits to be calculated. Any other is computed again: a
+    /// step undone in parts may show something else in between. So is an
+    /// array that spills, for the rest of its values.
     fn as_shown(&self, addr: Addr, input: CellInput) -> CellInput {
         match input {
-            CellInput::Typed(text) if self.calc.spills.active_area(addr).is_none() => {
+            CellInput::Typed(text)
+                if self.calc.is_pending(addr) && self.calc.spills.active_area(addr).is_none() =>
+            {
                 self.copied_input(text, self.cell(addr).map(Cell::value))
             }
             other => other,
