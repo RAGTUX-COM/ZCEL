@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::accesskit::Role;
+use gpui::accesskit::{Action as A11yAction, Role};
 use gpui::{
     App, Context, Div, ElementId, PathPromptOptions, PromptLevel, SharedString, Stateful, Window,
     WindowHandle, WindowId, actions, div, prelude::*, px,
@@ -52,7 +52,8 @@ enum Status {
 pub(super) struct LinksUi {
     /// By the link's path.
     status: HashMap<String, Status>,
-    /// The link whose commands show.
+    /// The link whose commands show: the first until one is chosen, and
+    /// none for a path no link has.
     expanded: Option<String>,
     /// The workbook opened with links that wait to be updated, which the
     /// message bar says.
@@ -446,7 +447,11 @@ impl Workbook {
         });
         let expanded = match &links[..] {
             [only] => Some(only.path.clone()),
-            _ => self.links_ui.expanded.clone(),
+            [first, ..] => {
+                let chosen = self.links_ui.expanded.clone();
+                Some(chosen.unwrap_or_else(|| first.path.clone()))
+            }
+            [] => None,
         };
         let parts: Vec<gpui::AnyElement> = dialog::scrolled(&scroll, || {
             let mut parts: Vec<gpui::AnyElement> = Vec::new();
@@ -506,18 +511,19 @@ impl Workbook {
     ) -> Stateful<Div> {
         let name = book_file_name(&link.path).to_owned();
         let path = link.path.clone();
+        let toggle = {
+            let path = path.clone();
+            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.links_ui.expanded = Some(if open { String::new() } else { path.clone() });
+                cx.notify();
+            }
+        };
         let head = task_pane::button(
             ("links-head", i),
             Access::new(Role::Button, name.clone()).expanded(open),
             Button::Subtle { on: false },
             cx,
-            {
-                let path = path.clone();
-                move |this, _, cx| {
-                    this.links_ui.expanded = (!open).then(|| path.clone());
-                    cx.notify();
-                }
-            },
+            toggle.clone(),
         )
         .w_full()
         .justify_start()
@@ -528,6 +534,14 @@ impl Workbook {
                 .semibold()
                 .child(SharedString::from(name.clone())),
         );
+        // A screen reader opens and closes it rather than presses it.
+        let by_reader = cx.listener(move |this, _: &(), window, cx| toggle(this, window, cx));
+        let action = if open {
+            A11yAction::Collapse
+        } else {
+            A11yAction::Expand
+        };
+        let head = head.on_a11y_action(action, move |_, window, cx| by_reader(&(), window, cx));
         let card = Access::new(Role::ListItem, name.clone())
             .place(i, count)
             .apply(div().id(("links-card", i)))
