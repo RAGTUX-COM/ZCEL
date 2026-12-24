@@ -240,8 +240,8 @@ impl CellStyle {
 
 /// How the cells of one sheet look, kept to give it back.
 #[derive(Debug, Clone)]
-struct SheetLooks {
-    sheet: SheetId,
+pub(super) struct SheetLooks {
+    pub(super) sheet: SheetId,
     formats: Vec<(CellRange, NumberFormat)>,
     cell_formats: HashMap<CellRef, NumberFormat>,
     styles: Vec<(CellRange, StylePatch)>,
@@ -406,12 +406,9 @@ impl Book {
         for was in snapshot.sheets {
             if let Some(grid) = self.grid_mut(was.sheet) {
                 now.sheets.push(looks_of(was.sheet, grid));
-                grid.formats = was.formats.into();
-                grid.cell_formats = was.cell_formats;
-                grid.styles = was.styles.into();
-                grid.cell_styles = was.cell_styles;
-                grid.col_styles = was.col_styles;
-                grid.row_styles = was.row_styles;
+                grid.formats = was.formats.clone().into();
+                grid.cell_formats = was.cell_formats.clone();
+                was.put_styles(grid);
             }
         }
         self.appearance_changed();
@@ -436,7 +433,17 @@ impl Book {
     }
 }
 
-fn looks_of(sheet: SheetId, grid: &Grid) -> SheetLooks {
+impl SheetLooks {
+    /// Gives `grid` its styles back (not its number formats).
+    pub(super) fn put_styles(self, grid: &mut Grid) {
+        grid.styles = self.styles.into();
+        grid.cell_styles = self.cell_styles;
+        grid.col_styles = self.col_styles;
+        grid.row_styles = self.row_styles;
+    }
+}
+
+pub(super) fn looks_of(sheet: SheetId, grid: &Grid) -> SheetLooks {
     SheetLooks {
         sheet,
         formats: grid.formats.as_slice().to_vec(),

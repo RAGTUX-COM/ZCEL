@@ -24,6 +24,14 @@ fn filtered_facts() -> Facts {
     Facts {
         can_clear_filter: true,
         can_reapply_filter: true,
+        // Two windows side by side, and another hidden.
+        windows: ra::WindowFacts {
+            can_place: true,
+            shown: vec![("One".into(), 1, true), ("Two".into(), 2, false)],
+            hidden: true,
+            paired: true,
+            scrolls: true,
+        },
         ..Facts::default()
     }
 }

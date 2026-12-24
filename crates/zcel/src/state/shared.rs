@@ -113,10 +113,14 @@ impl GridState {
     }
 
     /// Takes up `doc`, which another window changed, keeping this
-    /// window's view of it: a sheet that has gone is left for the nearest
-    /// one there is, and an entry on it is dropped.
+    /// window's view of it, whether it shows gridlines, headings, zeros
+    /// and formulas and what it has frozen included: a sheet that has gone
+    /// is left for the nearest one there is, and an entry on it is
+    /// dropped.
     pub fn adopt(&mut self, doc: Document) {
-        self.book = doc.book;
+        let mut book = doc.book;
+        book.look_as(&self.book);
+        self.book = book;
         self.undo = doc.undo;
         self.redo = doc.redo;
         self.revision = doc.revision;
@@ -132,8 +136,9 @@ impl GridState {
             self.editor = None;
             let next = self.book.first_visible_sheet();
             self.sheet = next;
+            self.take_zoom();
             let a1 = CellRef::new(0, 0);
-            let view = self.views.get(&next).copied();
+            let view = self.views.get(&next);
             self.active = view.map_or(a1, |v| v.active);
             self.anchor = view.map_or(a1, |v| v.anchor);
             self.extent = view.map_or(a1, |v| v.extent);
@@ -147,23 +152,30 @@ impl GridState {
         self.drawing = None;
     }
 
-    /// A second view of this window's document, on the same sheet with
-    /// the same selection, scroll, split and zoom, as Window > New Window
-    /// opens it.
+    /// A second view of this window's document, as Window > New Window
+    /// opens it: on the same sheet but, as in Excel, from A1 at 100%,
+    /// with nothing frozen, split or hidden from view.
     pub fn new_view(&self) -> GridState {
-        let mut other = GridState::new(self.book.clone());
-        other.adopt(self.document());
-        other.zoom = self.zoom;
+        let mut document = self.document();
+        document.book.look_plain();
+        let mut other = GridState::new(document.book.clone());
+        other.adopt(document);
         other.digit_width = self.digit_width;
         other.full_view = self.full_view;
-        other.views = self.views.clone();
-        other.views.insert(self.sheet, self.view());
-        let view = self.view();
-        other.sheet = self.sheet;
-        // `restore` keeps the panes of the sheet already shown; start
-        // from none so the view's own are taken up.
+        other.zooms.clear();
+        other.views.clear();
         other.split = None;
-        other.restore(view);
+        let a1 = CellRef::new(0, 0);
+        other.restore(super::View {
+            sheet: self.sheet,
+            active: a1,
+            anchor: a1,
+            extent: a1,
+            origin: a1,
+            split: None,
+            pane: zcel_core::PaneId::BottomRight,
+            areas: None,
+        });
         other
     }
 }
@@ -183,11 +195,7 @@ mod tests {
         one.set_viewport(400., 600.);
         one.select(at("B2"), false);
         let mut two = one.new_view();
-        assert_eq!(
-            two.active(),
-            at("B2"),
-            "the new window starts where the first is"
-        );
+        assert_eq!(two.active(), at("A1"), "the new window starts at the top");
         two.select(at("D9"), false);
 
         one.type_text("42");
@@ -204,6 +212,29 @@ mod tests {
         one.redo();
         two.adopt(one.document());
         assert_eq!(two.display(at("B2")).as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn a_new_window_starts_plain_and_each_keeps_its_own_look() {
+        let mut one = GridState::new(Book::new());
+        one.set_viewport(400., 600.);
+        one.set_zoom(0.7);
+        one.toggle_gridlines();
+        one.select(at("B3"), false);
+        one.freeze_panes().unwrap();
+        let mut two = one.new_view();
+        assert_eq!(two.zoom(), 1.);
+        assert!(two.show_gridlines());
+        assert!(two.book.frozen(two.sheet()).is_none());
+
+        two.toggle_headings();
+        one.adopt(two.document());
+        assert!(one.show_headings() && !one.show_gridlines());
+        assert_eq!(one.zoom(), 0.7);
+        assert!(!one.book.frozen(one.sheet()).is_none());
+        one.toggle_zeros();
+        two.adopt(one.document());
+        assert!(!two.show_headings() && two.show_gridlines() && two.show_zeros());
     }
 
     #[test]

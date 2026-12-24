@@ -47,6 +47,8 @@ pub(super) enum TextTarget {
     /// A field of the filter menu.
     Filter(filter::FilterField),
     Conditional(conditional::Field),
+    /// The current field of the New Formatting Rule dialog.
+    RuleDialog,
     /// The Page Setup dialog's current field.
     PageSetup,
     /// The table dialog's field.
@@ -84,6 +86,8 @@ pub(super) enum TextTarget {
     CommentReply,
     /// The search box of the PivotTable Fields pane.
     PivotSearch,
+    /// The search box of the Navigation pane.
+    Navigation,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -179,11 +183,7 @@ impl Workbook {
             TextTarget::Filter(filter::FilterField::Count),
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
-            TextTarget::Conditional(conditional::Field::Value(0)),
-            TextTarget::Conditional(conditional::Field::Value(1)),
-            TextTarget::Conditional(conditional::Field::Value(2)),
-            TextTarget::Conditional(conditional::Field::Value(3)),
-            TextTarget::Conditional(conditional::Field::Value(4)),
+            TextTarget::RuleDialog,
             TextTarget::PageSetup,
             TextTarget::Table,
             TextTarget::Protection,
@@ -205,6 +205,7 @@ impl Workbook {
             TextTarget::CellStyle,
             TextTarget::CommentReply,
             TextTarget::PivotSearch,
+            TextTarget::Navigation,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -226,6 +227,7 @@ impl Workbook {
             TextTarget::Names => &self.names.focus,
             TextTarget::Filter(_) => &self.filter_focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
+            TextTarget::RuleDialog => &self.conditional.dialog_focus,
             TextTarget::PageSetup => &self.print_ui.focus,
             TextTarget::Table => &self.tables.focus,
             TextTarget::Protection => &self.protection.focus,
@@ -244,6 +246,7 @@ impl Workbook {
             TextTarget::CellStyle => &self.cell_styles.focus,
             TextTarget::CommentReply => &self.task_panes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
+            TextTarget::Navigation => &self.task_panes.nav.focus,
         }
     }
 
@@ -272,6 +275,7 @@ impl Workbook {
                 .filter(|m| m.field_is(field))
                 .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
+            TextTarget::RuleDialog => self.conditional.dialog_buffer_ref(),
             TextTarget::PageSetup => self.print_ui.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
@@ -290,6 +294,7 @@ impl Workbook {
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
+            TextTarget::Navigation => Some(&self.task_panes.nav.search),
         }
     }
 
@@ -354,6 +359,11 @@ impl Workbook {
                 }
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
+            TextTarget::RuleDialog => {
+                if let Some(b) = self.conditional.dialog_buffer() {
+                    f(b);
+                }
+            }
             TextTarget::PageSetup => {
                 if let Some(b) = self.print_ui.dialog.as_mut().and_then(|d| d.buffer()) {
                     f(b);
@@ -431,6 +441,7 @@ impl Workbook {
                     f(b);
                 }
             }
+            TextTarget::Navigation => f(&mut self.task_panes.nav.search),
             TextTarget::PivotSearch => {
                 if let Some(b) = self.pivots.pane.buffer() {
                     f(b);

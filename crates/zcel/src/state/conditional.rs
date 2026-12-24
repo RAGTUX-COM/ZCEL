@@ -62,8 +62,10 @@ impl GridState {
         stop_if_true: bool,
     ) -> Result<(), String> {
         let mut result = Ok(());
-        self.restyle_if(|book, sheet, range| {
-            let mut rule = ConditionalRule::new(vec![range], rule, format);
+        // One rule over every area selected, as in Excel.
+        let areas = self.areas();
+        self.restyle_if(|book, sheet, _| {
+            let mut rule = ConditionalRule::new(areas, rule, format);
             rule.stop_if_true = stop_if_true && rule.rule.has_format();
             match book.add_conditional_rule(sheet, rule) {
                 Ok(()) => true,
@@ -109,6 +111,19 @@ impl GridState {
         self.restyle_if(|book, sheet, _| book.remove_conditional_rule(sheet, index).is_some());
     }
 
+    /// Copies the rule at `index`, the copy going in just before it as
+    /// Excel's Duplicate Rule puts it, as one undoable step. A pivot
+    /// table's rule is copied as a rule of the cells.
+    pub fn duplicate_conditional_rule(&mut self, index: usize) {
+        self.restyle_if(|book, sheet, _| {
+            let Some(mut copy) = book.conditional_rules(sheet).get(index).cloned() else {
+                return false;
+            };
+            copy.pivot = None;
+            book.insert_conditional_rule(sheet, index, copy).is_ok()
+        });
+    }
+
     /// Raises (or lowers) the rule at `index` past its neighbour, as one
     /// undoable step.
     pub fn move_conditional_rule(&mut self, index: usize, up: bool) {
@@ -133,6 +148,12 @@ impl GridState {
     /// `whole_sheet`, removes every rule of the sheet), as one undoable
     /// step. Returns whether there was anything to clear.
     pub fn clear_conditional_rules(&mut self, whole_sheet: bool) -> bool {
+        if !whole_sheet {
+            let mut cleared = false;
+            if self.over_areas(|s| cleared |= s.clear_conditional_rules(false)) {
+                return cleared;
+            }
+        }
         self.restyle_if(|book, sheet, range| {
             book.clear_conditional_rules(sheet, (!whole_sheet).then_some(range))
         })

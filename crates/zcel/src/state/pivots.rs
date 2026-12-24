@@ -346,6 +346,9 @@ impl GridState {
     /// first of numbers summed, for the tests that need one laid out.
     #[cfg(test)]
     pub fn insert_pivot_table(&mut self) -> Result<(), String> {
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS.to_owned());
+        }
         let source = self.pivot_source_text();
         use zcel_core::{CellValue, DataField};
         let numeric: Vec<bool> = match self.range_named(&source) {
@@ -478,7 +481,15 @@ impl GridState {
     /// Excel's Group Selection and Ungroup work on.
     pub fn selected_pivot_labels(&self) -> Option<(usize, Vec<(usize, String)>)> {
         let index = self.active_pivot()?;
-        let picks = self.book.pivot_labels_in(index, self.selection());
+        // Labels picked with Ctrl+click are several areas.
+        let mut picks = Vec::new();
+        for area in self.areas() {
+            for pick in self.book.pivot_labels_in(index, area) {
+                if !picks.contains(&pick) {
+                    picks.push(pick);
+                }
+            }
+        }
         Some((index, picks))
     }
 
@@ -988,7 +999,7 @@ impl GridState {
         for ((sheet, col), width) in widths {
             // The table may be on another sheet than the one shown, which
             // alone may show formulas.
-            let width = width * self.formula_widening() / self.formula_widening_on(sheet);
+            let width = width * self.formula_widening() / self.book.formula_widening(sheet);
             let chars = self.pixels_to_chars(width.max(super::MIN_COL_WIDTH));
             before.push((sheet, col, self.book.col_width_setting(sheet, col)));
             self.book
@@ -1312,6 +1323,15 @@ mod tests {
             state.selected_pivot_labels(),
             Some((0, vec![(1, "Apples".to_owned()), (1, "Pears".to_owned())]))
         );
+        // Picked one by one with Ctrl+click, they are the same two.
+        state.select(at("A6"), false);
+        state.add_area(at("A5"));
+        assert_eq!(
+            state.selected_pivot_labels(),
+            Some((0, vec![(1, "Pears".to_owned()), (1, "Apples".to_owned())]))
+        );
+        state.select(at("A5"), false);
+        state.select(at("A6"), true);
         assert_eq!(state.group_pivot_selection(), Ok(None));
         assert_eq!(state.book.pivot_tables()[0].fields[3].name, "Product2");
         assert_eq!(

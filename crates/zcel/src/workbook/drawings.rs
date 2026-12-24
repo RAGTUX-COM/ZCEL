@@ -12,7 +12,7 @@ use gpui::{
     Context, CursorStyle, Div, MenuItem, MouseButton, MouseDownEvent, PathPromptOptions, Pixels,
     Point, Window, actions, canvas, div, prelude::*, px,
 };
-use zcel_core::chart::{Align, Mark};
+use zcel_core::chart::{Align, Chart, Mark};
 use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
@@ -313,26 +313,8 @@ impl Workbook {
                 }),
                 DrawingKind::Chart(chart) => {
                     let zoom = self.state.zoom();
-                    let key = (
-                        self.state.revision(),
-                        (rect.w / zoom).round() as u32,
-                        (rect.h / zoom).round() as u32,
-                    );
-                    let marks = match self.drawings.charts.get(&id) {
-                        Some((cached, marks)) if *cached == key => marks.clone(),
-                        _ => {
-                            let data = self.state.book.chart_data(self.state.sheet(), chart);
-                            let measure = |text: &str, size: f32, bold: bool| {
-                                f32::from(chart_line(window, text, size, bold, 0).width)
-                            };
-                            let size = (key.1 as f32, key.2 as f32);
-                            let marks: Rc<[Mark]> =
-                                zcel_core::chart::layout(chart, &data, size, &measure).into();
-                            self.drawings.charts.insert(id, (key, marks.clone()));
-                            marks
-                        }
-                    };
-                    Some(chart_canvas(marks, zoom).into_any_element())
+                    let size = (rect.w / zoom, rect.h / zoom);
+                    Some(self.chart_element(id, chart, size, zoom, window))
                 }
                 DrawingKind::Other(_) => None,
             }
@@ -448,6 +430,38 @@ impl Workbook {
             );
         }
         out
+    }
+
+    /// The chart of drawing `id` laid out `size` pixels large at 100% and
+    /// drawn `zoom` times that. The layout is kept until the book changes.
+    pub(super) fn chart_element(
+        &mut self,
+        id: DrawingId,
+        chart: &Chart,
+        size: (f32, f32),
+        zoom: f32,
+        window: &Window,
+    ) -> gpui::AnyElement {
+        let key = (
+            self.state.revision(),
+            size.0.round() as u32,
+            size.1.round() as u32,
+        );
+        let marks = match self.drawings.charts.get(&id) {
+            Some((cached, marks)) if *cached == key => marks.clone(),
+            _ => {
+                let data = self.state.book.chart_data(self.state.sheet(), chart);
+                let measure = |text: &str, size: f32, bold: bool| {
+                    f32::from(chart_line(window, text, size, bold, 0).width)
+                };
+                let size = (key.1 as f32, key.2 as f32);
+                let marks: Rc<[Mark]> =
+                    zcel_core::chart::layout(chart, &data, size, &measure).into();
+                self.drawings.charts.insert(id, (key, marks.clone()));
+                marks
+            }
+        };
+        chart_canvas(marks, zoom).into_any_element()
     }
 
     /// Selects the drawing and starts dragging it, or one of its handles.
@@ -756,7 +770,7 @@ pub(super) fn is_picture_file(path: &std::path::Path) -> bool {
 
 /// What stands in for an object zcel keeps but cannot draw: an outline
 /// with its name.
-fn placeholder(drawing: &Drawing) -> Div {
+pub(super) fn placeholder(drawing: &Drawing) -> Div {
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",

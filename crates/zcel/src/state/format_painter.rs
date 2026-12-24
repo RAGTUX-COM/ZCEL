@@ -40,7 +40,8 @@ impl GridState {
         if self.painter.take().is_some() && !locked {
             return;
         }
-        if !self.commit() {
+        // Excel picks the formats of one area up.
+        if !self.commit() || self.refuse_several_areas() {
             return;
         }
         self.painter = Some(Painter {

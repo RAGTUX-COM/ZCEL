@@ -397,7 +397,7 @@ impl Workbook {
             Control::Normal | Control::PageLayout | Control::PageBreakPreview => {}
             Control::ZoomOut => window.dispatch_action(Box::new(ZoomOut), cx),
             Control::ZoomIn => window.dispatch_action(Box::new(ZoomIn), cx),
-            Control::ZoomLevel => self.update(cx, |s| s.set_zoom(1.)),
+            Control::ZoomLevel => self.open_zoom(window, cx),
             Control::ZoomSlider => {}
         }
     }
@@ -568,6 +568,7 @@ mod tests {
         vcx.simulate_keystrokes("right right");
         assert_eq!(current(), ["Zoom Level"]);
         vcx.simulate_keystrokes("space");
+        vcx.simulate_keystrokes("alt-1 enter");
         wb.read_with(vcx, |wb, _| assert_eq!(wb.state.zoom(), 1.));
         // The arrows did not move the selection.
         wb.read_with(vcx, |wb, _| {
@@ -575,8 +576,9 @@ mod tests {
         });
 
         // The title bar: Save, and with nothing to undo straight on to
-        // the search box, which takes the keyboard when pressed.
-        vcx.simulate_keystrokes("f6");
+        // the search box, which takes the keyboard when pressed. The
+        // Zoom dialog gave the keyboard back to the grid.
+        vcx.simulate_keystrokes("f6 f6");
         assert_eq!(current(), ["Save"]);
         assert!(find("Undo").disabled && find("Redo").disabled);
         vcx.simulate_keystrokes("tab");

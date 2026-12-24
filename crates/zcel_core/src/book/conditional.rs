@@ -329,6 +329,21 @@ impl Book {
         Ok(())
     }
 
+    /// Puts a conditional format in `sheet` at `index` of its rules (in
+    /// priority order), or last when there are fewer.
+    pub fn insert_conditional_rule(
+        &mut self,
+        sheet: SheetId,
+        index: usize,
+        rule: ConditionalRule,
+    ) -> Result<(), RuleError> {
+        self.check_conditional_rule(&rule)?;
+        let grid = self.grid_mut(sheet).ok_or(RuleError::NoSuchSheet)?;
+        let at = index.min(grid.conditional.len());
+        grid.conditional.insert(at, rule);
+        Ok(())
+    }
+
     /// Replaces the rule at `index` (in priority order).
     pub fn replace_conditional_rule(
         &mut self,

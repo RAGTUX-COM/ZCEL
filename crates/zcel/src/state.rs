@@ -3,10 +3,15 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
+mod areas;
 mod autosum;
+mod chart_design;
+mod chart_sheets;
+pub use chart_design::ChartPlace;
 mod fill;
 mod format_painter;
 mod functions;
+mod justify;
 mod series;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
@@ -14,6 +19,7 @@ pub use series::SeriesRequest;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
@@ -30,6 +36,7 @@ pub use find::Replaced;
 
 mod advanced_filter;
 mod consolidate;
+mod custom_views;
 mod data;
 mod data_tables;
 mod data_tools;
@@ -50,10 +57,18 @@ mod styling;
 
 mod conditional;
 
+mod create_names;
+#[cfg(test)]
+mod cut_over;
 mod names;
+mod navigation;
+#[cfg(test)]
+mod sort_keys;
 
+pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
+pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
 mod hidden;
@@ -77,6 +92,7 @@ mod rich;
 mod shift;
 mod sparklines;
 mod tables;
+mod theme;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 pub use metrics::FontMetrics;
@@ -87,6 +103,7 @@ pub use pivots::{FilterChoice, PivotDesign, ValueSettings, value_field_name};
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
+pub use theme::ThemeChoice;
 mod cell_styles;
 mod clipboard;
 mod formula_aids;
@@ -101,10 +118,13 @@ mod stats;
 mod tracing;
 mod watches;
 mod what_if;
+mod zoom;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
+pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
+pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
@@ -122,7 +142,8 @@ pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
 /// What a cell spends besides its text, in pixels: two of padding on each
 /// side plus the gridline, as in Excel.
 pub const CELL_CHROME: f32 = 5.;
-/// Columns cannot be narrower than this.
+/// Columns cannot be narrower than this at 100% and above; below, the
+/// limit shrinks with the sheet (see [`GridState::min_col_width`]).
 pub const MIN_COL_WIDTH: f32 = 8.;
 /// Height of a row nobody has resized, in pixels, in a book whose default
 /// font is Calibri 11 or a font with its metrics: Excel's 20, which is
@@ -132,7 +153,7 @@ pub const DEFAULT_ROW_H: f32 = 20.;
 /// Rows cannot be shorter than this.
 pub const MIN_ROW_H: f32 = 2.;
 /// The zoom range, as a factor.
-pub const MIN_ZOOM: f32 = 0.25;
+pub const MIN_ZOOM: f32 = 0.1;
 pub const MAX_ZOOM: f32 = 4.;
 /// A width no line of text reaches, for measuring text that does not wrap.
 pub const UNWRAPPED_WIDTH: f32 = 1e6;
@@ -183,6 +204,12 @@ struct Change {
     size: Option<SizeStep>,
     /// A sheet added, taken out or renamed, to reverse.
     sheet: Option<SheetStep>,
+    /// The steps a command took for each of several areas selected, in
+    /// the order taken, when the step is made of them: it then holds
+    /// nothing else.
+    parts: Vec<Change>,
+    /// The custom views, or what showing one changed, to put back.
+    custom_views: Option<custom_views::ViewsStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -211,8 +238,16 @@ impl Change {
             outline: None,
             size: None,
             sheet: None,
+            parts: Vec::new(),
+            custom_views: None,
             view,
         }
+    }
+
+    /// Whether the step, or a part of it, is something `touches` holds
+    /// of.
+    fn any(&self, touches: &impl Fn(&Self) -> bool) -> bool {
+        touches(self) || self.parts.iter().any(|part| part.any(touches))
     }
 }
 
@@ -227,6 +262,8 @@ enum FormatStep {
     Numbers(Vec<zcel_core::SheetFormats>),
     /// The book's named styles, and the sheets a change of them touched.
     Names(zcel_core::StylesSnapshot),
+    /// The book's theme, and everything a change of it restyled.
+    Theme(Box<zcel_core::ThemeSnapshot>),
     /// The steps of a command made of several, the first to be reversed
     /// first.
     Several(Vec<FormatStep>),
@@ -249,7 +286,7 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) => true,
+            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -278,6 +315,7 @@ impl FormatStep {
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
+            Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
             Self::Several(steps) => {
                 let restored = steps.into_iter().map(|s| s.restore(book, sheet));
                 let mut back: Vec<Self> = restored.collect();
@@ -398,12 +436,15 @@ enum LinesStep {
 }
 
 /// Where the user is on a sheet: selection and scroll position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct View {
     sheet: SheetId,
     active: CellRef,
     anchor: CellRef,
     extent: CellRef,
+    /// The areas selected besides the one `anchor` and `extent` give,
+    /// with where that one stands among them, when several are.
+    areas: Option<Rc<(Vec<CellRange>, usize)>>,
     /// The scroll position, of the bottom-right pane when split.
     origin: CellRef,
     split: Option<Split>,
@@ -565,8 +606,12 @@ pub struct GridState {
     entered: Vec<entry_width::Entered>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
-    /// How much larger than their natural size the cells are drawn.
+    /// How much larger than their natural size the cells of the sheet on
+    /// screen are drawn.
     zoom: f32,
+    /// The zoom this window last gave each sheet; the others have the
+    /// file's (see [`GridState::take_zoom`]).
+    zooms: HashMap<SheetId, f32>,
     /// Width of the widest digit of the book's default font, in whole
     /// pixels at 100 %: converts column widths, which files store in
     /// characters, to pixels.
@@ -600,6 +645,10 @@ pub struct GridState {
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
     refusals: u64,
+    /// The areas selected besides the current one (see `areas.rs`).
+    areas: areas::Areas,
+    /// How many steps were ever recorded, to tell how many a command took.
+    pushed: u64,
     /// The data tables as they were before a cut moved them, for the
     /// step the cut is about to push.
     moving_data_tables: Option<data_tables::DataTablesStep>,
@@ -635,6 +684,14 @@ impl GridState {
             .into_iter()
             .filter_map(|s| {
                 let v = book.sheet_view(s)?;
+                // The other areas the file has selected, and where the
+                // view's own stands among them.
+                let mut others = book.selection_areas(s).to_vec();
+                let slot = others.iter().position(|a| *a == v.selection);
+                let areas = slot.map(|slot| {
+                    others.remove(slot);
+                    Rc::new((others, slot))
+                });
                 Some((
                     s,
                     View {
@@ -642,6 +699,7 @@ impl GridState {
                         active: v.active,
                         anchor: v.selection.start,
                         extent: v.selection.end,
+                        areas,
                         origin: v.top_left,
                         split: None,
                         pane: zcel_core::PaneId::BottomRight,
@@ -654,6 +712,7 @@ impl GridState {
             active: a1,
             anchor: a1,
             extent: a1,
+            areas: None,
             origin: a1,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
@@ -685,6 +744,7 @@ impl GridState {
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,
+            zooms: HashMap::new(),
             digit_width: 7.,
             font_row: DEFAULT_ROW_H,
             header_digits: 3,
@@ -699,6 +759,8 @@ impl GridState {
             table_looks: Default::default(),
             refusal: None,
             refusals: 0,
+            areas: areas::Areas::default(),
+            pushed: 0,
             moving_data_tables: None,
             traces: tracing::Traces::default(),
             error_options: zcel_core::ErrorCheckOptions::default(),
@@ -707,21 +769,33 @@ impl GridState {
             unlock_asked: None,
             unlock_then: None,
         };
-        // Splits the file kept, in this view's pixels.
-        for sheet in state.book.sheet_ids() {
-            let Some(file) = state.book.sheet_split(sheet) else {
+        if let Some(areas) = &start.areas {
+            state.keep_areas(areas.as_ref().clone());
+        }
+        state.take_zoom();
+        state.take_file_splits();
+        state.origin = state.clamp_origin(state.origin);
+        state
+    }
+
+    /// Takes up the splits the book has for its sheets, in this view's
+    /// pixels.
+    fn take_file_splits(&mut self) {
+        for sheet in self.book.sheet_ids() {
+            let Some(file) = self.book.sheet_split(sheet) else {
                 continue;
             };
-            if !state.book.frozen(sheet).is_none() {
+            if !self.book.frozen(sheet).is_none() {
                 continue;
             }
-            if sheet == state.sheet {
-                let origin = state.origin;
-                state.split = state.split_from_file(sheet, &file, origin);
-                state.active_pane = file.active;
-            } else if let Some(view) = state.views.get(&sheet).copied() {
-                let split = state.split_from_file(sheet, &file, view.origin);
-                state.views.insert(
+            if sheet == self.sheet {
+                self.split = self.split_from_file(sheet, &file, self.origin);
+                self.active_pane = file.active;
+            } else if let Some(view) = self.views.get(&sheet).cloned() {
+                self.zoom = self.zoom_of(sheet);
+                let split = self.split_from_file(sheet, &file, view.origin);
+                self.take_zoom();
+                self.views.insert(
                     sheet,
                     View {
                         split,
@@ -731,8 +805,6 @@ impl GridState {
                 );
             }
         }
-        state.origin = state.clamp_origin(state.origin);
-        state
     }
 
     /// Hands the book where every sheet was left and which is in front, so
@@ -749,8 +821,22 @@ impl GridState {
                     top_left: v.origin,
                 }),
             );
+            let mut areas = Vec::new();
+            if let Some(held) = &v.areas {
+                let (others, slot) = held.as_ref();
+                areas.clone_from(others);
+                areas.insert((*slot).min(areas.len()), CellRange::new(v.anchor, v.extent));
+            }
+            self.book.set_selection_areas(sheet, areas);
+            // The bars are in the pixels of the sheet's own zoom.
+            self.zoom = self.zoom_of(sheet);
             let split = v.split.map(|s| self.split_to_file(sheet, &s, v.pane));
             self.book.set_sheet_split(sheet, split);
+        }
+        self.take_zoom();
+        for (&sheet, zoom) in &self.zooms {
+            let percent = (zoom * 100.).round() as u16;
+            self.book.set_sheet_zoom(sheet, Some(percent));
         }
         self.book.set_active_sheet(Some(self.sheet));
     }
@@ -816,6 +902,7 @@ impl GridState {
             active: self.active,
             anchor: self.anchor,
             extent: self.extent,
+            areas: self.several_areas().then(|| Rc::new(self.held_areas())),
             origin: split.map_or(self.origin, |s| CellRef::new(s.rows[1], s.cols[1])),
             split,
             pane: self.active_pane,
@@ -826,10 +913,15 @@ impl GridState {
     /// (undo puts back the selection, not the panes).
     fn restore(&mut self, view: View) {
         let keep_panes = view.sheet == self.sheet && self.split.is_some();
+        self.drop_areas();
         self.sheet = view.sheet;
+        self.take_zoom();
         self.active = view.active;
         self.anchor = view.anchor;
         self.extent = view.extent;
+        if let Some(areas) = &view.areas {
+            self.keep_areas(areas.as_ref().clone());
+        }
         if keep_panes {
             self.origin = self.clamp_origin(self.origin);
         } else {
@@ -863,11 +955,12 @@ impl GridState {
         }
         self.views.insert(self.sheet, self.view());
         let a1 = CellRef::new(0, 0);
-        let view = self.views.get(&sheet).copied().unwrap_or(View {
+        let view = self.views.get(&sheet).cloned().unwrap_or(View {
             sheet,
             active: a1,
             anchor: a1,
             extent: a1,
+            areas: None,
             origin: a1,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
@@ -961,7 +1054,7 @@ impl GridState {
         self.book
             .set_sheet_visibility(gone, zcel_core::SheetVisibility::Hidden)?;
         let next = self.neighbour_tab(gone);
-        self.views.insert(gone, view);
+        self.views.insert(gone, view.clone());
         self.leave_sheet(gone, next);
         self.record_sheet(
             SheetStep::Visibility(gone, zcel_core::SheetVisibility::Visible),
@@ -1099,8 +1192,8 @@ impl GridState {
                     None => false,
                 }
         };
-        self.undo.retain(|c| !touches(c));
-        self.redo.retain(|c| !touches(c));
+        self.undo.retain(|c| !c.any(&touches));
+        self.redo.retain(|c| !c.any(&touches));
         self.clip = None;
         self.revision += 1;
     }
@@ -1114,7 +1207,10 @@ impl GridState {
         }
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
-        if let Some(reason) = self.protection_refusal(&change) {
+        let refusal = self
+            .protection_refusal(&change)
+            .or_else(|| self.chart_sheet_refusal(&change));
+        if let Some(reason) = refusal {
             // A locked cell an editable range's password would open: the
             // password is asked for, and the step can be tried again.
             let range = (reason == protection::LOCKED)
@@ -1147,6 +1243,7 @@ impl GridState {
         }
         self.settle_arrows(&change);
         self.undo.push(change);
+        self.pushed += 1;
         if self.undo.len() > MAX_UNDO {
             let excess = self.undo.len() - MAX_UNDO;
             self.undo.drain(..excess);
@@ -1290,6 +1387,10 @@ impl GridState {
 
     pub fn mode_label(&self) -> &'static str {
         match &self.editor {
+            // Shift+F8's mode, as Excel's status bar names it.
+            None if self.adding_to_selection() => "Add or Remove Selection",
+            // F8's mode likewise.
+            None if self.extending_selection() => "Extend Selection",
             None => "Ready",
             Some(e) if e.point.is_some() => "Point",
             Some(e) if e.kind == EditKind::Enter => "Enter",
@@ -1409,8 +1510,13 @@ impl GridState {
     fn chars_to_pixels(&self, chars: f32) -> f32 {
         (metrics::stored_to_px(chars, self.digit_width) * self.zoom)
             .round()
-            .max(MIN_COL_WIDTH)
+            .max(Self::min_col_width(self.zoom))
             * self.formula_widening()
+    }
+
+    /// The narrowest a column is drawn at `zoom`.
+    fn min_col_width(zoom: f32) -> f32 {
+        (MIN_COL_WIDTH * zoom.min(1.)).round().max(1.)
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
@@ -1419,14 +1525,28 @@ impl GridState {
     }
 
     /// Height of the column headers, in pixels: a row of the book's
-    /// default font, as in Excel.
+    /// default font, as in Excel, or nothing on a sheet without headings.
     pub fn header_height(&self) -> f32 {
+        if self.show_headings() {
+            self.header_row_height()
+        } else {
+            0.
+        }
+    }
+
+    /// Height the column headers have where they show, which the outline
+    /// bar's buttons go by.
+    pub(super) fn header_row_height(&self) -> f32 {
         (self.font_row * self.zoom).round().max(MIN_ROW_H)
     }
 
     /// Width of the row headers, in pixels: room for three digits of the
-    /// default font, or for as many as the last row on screen has.
+    /// default font, or for as many as the last row on screen has. A
+    /// sheet without headings has none.
     pub fn header_width(&self) -> f32 {
+        if !self.show_headings() {
+            return 0.;
+        }
         (metrics::header_px(self.header_digits, self.digit_width) * self.zoom).round()
     }
 
@@ -1473,10 +1593,26 @@ impl GridState {
         self.zoom
     }
 
-    /// Draws the cells `zoom` times their natural size, between a quarter
-    /// and four times, keeping the top-left cell where it is.
+    /// Takes up the zoom of the sheet on screen: what this window last
+    /// gave it, else the file's, else 100%.
+    fn take_zoom(&mut self) {
+        self.zoom = self.zoom_of(self.sheet);
+    }
+
+    /// The zoom this window shows `sheet` at.
+    fn zoom_of(&self, sheet: SheetId) -> f32 {
+        let zoom = self.zooms.get(&sheet).copied().unwrap_or_else(|| {
+            let percent = self.book.sheet_zoom(sheet).unwrap_or(100);
+            f32::from(percent) / 100.
+        });
+        zoom.clamp(MIN_ZOOM, MAX_ZOOM)
+    }
+
+    /// Draws the sheet's cells `zoom` times their natural size, between a
+    /// tenth and four times, keeping the top-left cell where it is.
     pub fn set_zoom(&mut self, zoom: f32) {
         let zoom = (zoom.clamp(MIN_ZOOM, MAX_ZOOM) * 100.).round() / 100.;
+        self.zooms.insert(self.sheet, zoom);
         if zoom != self.zoom {
             self.zoom = zoom;
             self.fitted.clear();
@@ -1496,7 +1632,7 @@ impl GridState {
     pub fn default_col_width(&self) -> f32 {
         (self.default_col_px() * self.zoom)
             .round()
-            .max(MIN_COL_WIDTH)
+            .max(Self::min_col_width(self.zoom))
             * self.formula_widening()
     }
 
@@ -1518,6 +1654,15 @@ impl GridState {
             .map_or_else(|| self.default_col_width(), |c| self.chars_to_pixels(c))
     }
 
+    /// The width column `col` would have at `zoom`.
+    fn col_width_at(&self, col: u32, zoom: f32) -> f32 {
+        let natural = match self.book.col_width(self.sheet, col) {
+            Some(chars) => metrics::stored_to_px(chars, self.digit_width),
+            None => self.default_col_px(),
+        };
+        (natural * zoom).round().max(Self::min_col_width(zoom)) * self.formula_widening()
+    }
+
     /// Resizes a column to `width` pixels. The book keeps the width in
     /// characters, so it means the same in other spreadsheets. Dragged
     /// below the minimum width, the column hides instead, keeping its
@@ -1525,7 +1670,7 @@ impl GridState {
     /// without recording an undo step, for the steps of a drag;
     /// [`GridState::record_col_resize`] records the whole drag.
     pub fn set_col_width(&mut self, col: u32, width: f32) {
-        if width < MIN_COL_WIDTH {
+        if width < Self::min_col_width(self.zoom) {
             self.drag_shut(Axis::Cols, col, true);
             return;
         }
@@ -1667,6 +1812,13 @@ impl GridState {
     /// A row's height in pixels, hidden or not.
     pub fn row_height(&self, row: u32) -> f32 {
         self.points_to_pixels(self.book.row_points(self.sheet, row))
+    }
+
+    /// The height row `row` would have at `zoom`.
+    fn row_height_at(&self, row: u32, zoom: f32) -> f32 {
+        (metrics::height_px(self.book.row_points(self.sheet, row)) * zoom)
+            .round()
+            .max(MIN_ROW_H)
     }
 
     /// The space a row takes on screen: its height, or none when hidden.
@@ -2038,6 +2190,12 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        let extend = self.extends(extend);
+        let kept = if extend {
+            Some(self.held_areas())
+        } else {
+            self.areas_before_move()
+        };
         if extend {
             self.anchor.row = 0;
         } else {
@@ -2045,6 +2203,9 @@ impl GridState {
             self.active = self.unmerged_from(CellRef::new(self.top_left_visible().row, col), true);
         }
         self.extent = CellRef::new(MAX_ROWS - 1, col);
+        if let Some(kept) = kept {
+            self.keep_areas(kept);
+        }
         self.tab_origin = None;
         self.reveal(None, Some(col));
     }
@@ -2054,6 +2215,12 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        let extend = self.extends(extend);
+        let kept = if extend {
+            Some(self.held_areas())
+        } else {
+            self.areas_before_move()
+        };
         if extend {
             self.anchor.col = 0;
         } else {
@@ -2061,6 +2228,9 @@ impl GridState {
             self.active = self.unmerged_from(CellRef::new(row, self.top_left_visible().col), false);
         }
         self.extent = CellRef::new(row, MAX_COLS - 1);
+        if let Some(kept) = kept {
+            self.keep_areas(kept);
+        }
         self.tab_origin = None;
         self.reveal(Some(row), None);
     }
@@ -2083,7 +2253,15 @@ impl GridState {
             self.refused(Resume::Select(cell, extend));
             return;
         }
+        let extend = self.extends(extend);
         let previous = self.extent;
+        // A selection made anew drops the other areas, but in Shift+F8's
+        // mode; one extended keeps them.
+        let kept = if extend {
+            None
+        } else {
+            self.areas_before_move()
+        };
         self.extent = cell;
         self.drawing = None;
         if !extend {
@@ -2091,6 +2269,9 @@ impl GridState {
             self.active = anchor;
             self.anchor = anchor;
             self.extent = anchor;
+        }
+        if let Some(kept) = kept {
+            self.keep_areas(kept);
         }
         self.tab_origin = None;
         self.reveal_moved(cell, previous);
@@ -2134,6 +2315,11 @@ impl GridState {
             editor.point_at(anchor, cell, away);
             return;
         }
+        // In Shift+F8's mode a click adds an area, as Ctrl+click does.
+        if self.adding_to_selection() && !extend {
+            self.add_area(cell);
+            return;
+        }
         self.select(cell, extend);
     }
 
@@ -2152,6 +2338,10 @@ impl GridState {
                 _ => false,
             };
         }
+        if self.drag_removal_to(cell) {
+            self.scroll_into_view(cell);
+            return true;
+        }
         if self.extent == cell {
             return false;
         }
@@ -2167,6 +2357,7 @@ impl GridState {
             self.edit_text(TextBuffer::select_all);
             return;
         }
+        self.drop_areas();
         self.anchor = CellRef::new(0, 0);
         self.extent = CellRef::new(MAX_ROWS - 1, MAX_COLS - 1);
     }
@@ -2176,6 +2367,7 @@ impl GridState {
     /// Arrow keys. While typing a formula they point at a reference; in
     /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
+        let extend = self.extends(extend);
         let before = (self.anchor, self.extent, self.active, self.origin);
         let nudging = self.drawing.is_some() && self.editor.is_none();
         self.arrow_unchecked(dir, extend);
@@ -2196,6 +2388,10 @@ impl GridState {
 
     fn arrow_unchecked(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
+        // A chart sheet has no cell to go to or point at.
+        if self.on_chart_sheet() && !self.is_editing_in_place() {
+            return;
+        }
         // A selected drawing is what the arrows move, a pixel a press.
         if self.drawing.is_some() && self.editor.is_none() {
             self.nudge_drawing(dc as f32, dr as f32);
@@ -2300,6 +2496,7 @@ impl GridState {
         if self.select_limit().is_some() {
             return;
         }
+        let extend = self.extends(extend);
         let from = if extend { self.extent } else { self.active };
         let mut to = self.book.jump(self.sheet, from, dir);
         // Landing on a hidden line, settle on the nearest visible one in
@@ -2317,6 +2514,7 @@ impl GridState {
         }
         let rows = i64::from(self.visible_rows()) * if down { 1 } else { -1 };
         self.origin = self.clamp_origin(self.step(self.origin, rows, 0));
+        let extend = self.extends(extend);
         let from = if extend { self.extent } else { self.active };
         self.select(self.step(from, rows, 0), extend);
     }
@@ -2338,6 +2536,7 @@ impl GridState {
                     self.limited_home();
                     return;
                 }
+                let extend = self.extends(extend);
                 let from = if extend { self.extent } else { self.active };
                 self.select(CellRef::new(from.row, 0), extend);
             }
@@ -2448,7 +2647,7 @@ impl GridState {
             self.limited_step(forward, false);
             return;
         }
-        if !self.selection_is_cell() {
+        if !self.selection_is_cell() || self.several_areas() {
             self.cycle_in_selection(forward, true);
         } else if let (true, Some(col)) = (forward, self.tab_origin) {
             let row = self.selection().end.row;
@@ -2471,7 +2670,7 @@ impl GridState {
             self.limited_step(forward, true);
             return;
         }
-        if !self.selection_is_cell() {
+        if !self.selection_is_cell() || self.several_areas() {
             self.cycle_in_selection(forward, false);
             return;
         }
@@ -2518,6 +2717,12 @@ impl GridState {
         } else {
             row * cols + col
         };
+        // Past the area's end, with several selected, lies the next one.
+        let leaves = if forward { ix + 1 == total } else { ix == 0 };
+        if leaves && let Some(next) = self.cycle_area(forward) {
+            self.active = if forward { next.start } else { next.end };
+            return;
+        }
         let ix = if forward {
             (ix + 1) % total
         } else {
@@ -2730,6 +2935,7 @@ impl GridState {
         if self.editor.is_none() {
             self.clip = None;
             self.painter = None;
+            self.stop_adding();
         }
         self.editor = None;
         self.error = None;
@@ -2745,11 +2951,12 @@ impl GridState {
             return;
         }
         self.views.insert(self.sheet, self.view());
-        let mut view = self.views.get(&sheet).copied().unwrap_or(View {
+        let mut view = self.views.get(&sheet).cloned().unwrap_or(View {
             sheet,
             active: cell,
             anchor: cell,
             extent: cell,
+            areas: None,
             origin: CellRef::new(0, 0),
             split: None,
             pane: zcel_core::PaneId::BottomRight,
@@ -2757,6 +2964,7 @@ impl GridState {
         view.active = cell;
         view.anchor = cell;
         view.extent = cell;
+        view.areas = None;
         self.restore(view);
     }
 
@@ -2812,6 +3020,9 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        if self.over_areas(|s| s.set_number_format(format.clone())) {
+            return;
+        }
         let previous = FormatLayers::capture(&self.book, self.sheet);
         self.book.set_format(self.sheet, self.selection(), format);
         self.revision += 1;
@@ -2852,6 +3063,9 @@ impl GridState {
     /// before it, as one undoable step. The selection stays put, so it
     /// covers the new lines.
     pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.lines_of_areas(axis, true) {
+            return result;
+        }
         let (start, count) = self.selected_lines(axis);
         self.edit_lines(LineEdit::insert(axis, start, count))
     }
@@ -2859,8 +3073,41 @@ impl GridState {
     /// Deletes the rows (or columns) the selection spans, as one undoable
     /// step. Formulas that read deleted cells show `#REF!`.
     pub fn delete_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.lines_of_areas(axis, false) {
+            return result;
+        }
         let (start, count) = self.selected_lines(axis);
         self.edit_lines(LineEdit::delete(axis, start, count))
+    }
+
+    /// Inserts or deletes the lines of every area selected, when several
+    /// are, as one undoable step: the last lines first, so each area's
+    /// are where they were when its turn comes. Lines selected twice are
+    /// refused, as in Excel.
+    fn lines_of_areas(&mut self, axis: Axis, insert: bool) -> Option<Result<(), LinesError>> {
+        if !self.spreads() {
+            return None;
+        }
+        let span = |a: &CellRange| match axis {
+            Axis::Rows => (a.start.row, a.end.row),
+            Axis::Cols => (a.start.col, a.end.col),
+        };
+        let mut areas = self.areas();
+        areas.sort_by_key(|a| std::cmp::Reverse(span(a)));
+        if areas.windows(2).any(|w| span(&w[1]).1 >= span(&w[0]).0) {
+            self.refuse(OVERLAPPING_SELECTIONS);
+            return Some(Ok(()));
+        }
+        let mut result = Ok(());
+        self.over_these(areas, |s| {
+            result = if insert {
+                s.insert_lines(axis)
+            } else {
+                s.delete_lines(axis)
+            };
+            result.is_ok()
+        });
+        Some(result)
     }
 
     /// The first row (or column) of the selection and how many it spans.
@@ -2932,7 +3179,25 @@ impl GridState {
     }
 
     /// Applies a change's edits and returns the change that reverses it.
-    fn revert(&mut self, change: Change) -> Change {
+    fn revert(&mut self, mut change: Change) -> Change {
+        // A step made of one for each area: the last taken goes first,
+        // and the selection it was made from comes back at the end.
+        if !change.parts.is_empty() {
+            let parts = std::mem::take(&mut change.parts);
+            let parts: Vec<Change> = parts.into_iter().rev().map(|p| self.revert(p)).collect();
+            let view = change.view;
+            if self.book.contains_sheet(view.sheet) {
+                if view.sheet != self.sheet {
+                    self.views.insert(self.sheet, self.view());
+                }
+                self.restore(view.clone());
+                self.scroll_into_view(view.active);
+            }
+            return Change {
+                parts,
+                ..Change::at(view)
+            };
+        }
         let sheet = change.view.sheet;
         let lines = change.lines.and_then(|step| match step {
             LinesStep::Undo(undo) => {
@@ -2983,9 +3248,14 @@ impl GridState {
         });
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
+        let (custom_views, went) = change
+            .custom_views
+            .map(|step| self.revert_views(step))
+            .unzip();
         self.revision += 1;
         // Show the change where it happened (or stay, if that sheet went).
-        let view = if self.book.contains_sheet(change.view.sheet) {
+        let went = went == Some(true);
+        let view = if self.book.contains_sheet(change.view.sheet) && !went {
             change.view
         } else {
             self.view()
@@ -2993,9 +3263,11 @@ impl GridState {
         if view.sheet != self.sheet {
             self.views.insert(self.sheet, self.view());
         }
-        self.restore(view);
+        self.restore(view.clone());
         self.clip = None;
-        self.scroll_into_view(view.active);
+        if !went {
+            self.scroll_into_view(view.active);
+        }
         // A sheet just put back is shown.
         if let Some(SheetStep::Added(id)) = &sheet_step {
             self.switch_sheet(*id);
@@ -3020,6 +3292,8 @@ impl GridState {
             outline,
             size,
             sheet: sheet_step,
+            parts: Vec::new(),
+            custom_views,
             view,
         }
     }
@@ -3097,6 +3371,10 @@ impl GridState {
                 e.point = None;
             }
             None => {
+                // Every area selected is cleared, as in Excel.
+                if self.over_areas(Self::delete) {
+                    return;
+                }
                 let (sheet, range) = (self.sheet, self.selection());
                 // A Ctrl+Shift+Enter block only clears as a whole.
                 let whole =

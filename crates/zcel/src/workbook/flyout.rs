@@ -17,9 +17,11 @@ use gpui::{
     SharedString, Stateful, StyledText, anchored, deferred, div, point, prelude::*, px,
 };
 use zcel_core::HAlign;
+use zcel_core::chart::{ChartChoice, ChartType};
 
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::controls::{self, Button, Glyph};
+use super::insert_chart::InsertChart;
 use super::{DecreaseDecimal, FormatPercent, IncreaseDecimal, Workbook, colors, merges, styling};
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -60,6 +62,23 @@ pub(super) fn icon_of(action: &str) -> Option<&'static str> {
         .map(|i| ICONS[i].1)
 }
 
+/// [`icon_of`] an action, or of the kind of chart it makes.
+pub(super) fn icon_for(action: &dyn gpui::Action) -> Option<&'static str> {
+    match action.as_any().downcast_ref::<InsertChart>() {
+        Some(InsertChart { choice }) => Some(match choice {
+            ChartChoice::Combo(_) => "chart_multiple",
+            ChartChoice::Form(form) => match form.chart_type() {
+                ChartType::Column | ChartType::Bar => "data_bar_vertical",
+                ChartType::Line | ChartType::Area => "data_line",
+                ChartType::Pie => "data_pie",
+                ChartType::Scatter | ChartType::Bubble => "data_scatter",
+                ChartType::Stock | ChartType::Surface | ChartType::Radar => "data_waterfall",
+            },
+        }),
+        None => icon_of(action.name()),
+    }
+}
+
 /// Action and icon, sorted by action.
 const ICONS: &[(&str, &str)] = &[
     ("AlignCenter", "text_align_center"),
@@ -82,15 +101,9 @@ const ICONS: &[(&str, &str)] = &[
     ("FreezePanes", "table_freeze_column_and_row"),
     ("IncreaseDecimal", "decimal_arrow_right"),
     ("IncreaseFontSize", "font_increase"),
-    ("InsertAreaChart", "data_line"),
-    ("InsertBarChart", "data_bar_vertical"),
-    ("InsertColumnChart", "data_bar_vertical"),
     ("InsertHyperlink", "link"),
-    ("InsertLineChart", "data_line"),
     ("InsertLines", "table_cell_add"),
     ("InsertPicture", "image"),
-    ("InsertPieChart", "data_pie"),
-    ("InsertScatterChart", "data_scatter"),
     ("InsertTable", "table"),
     ("MergeAndCenter", "table_cells_merge"),
     ("NameManager", "tag_multiple"),
@@ -460,9 +473,9 @@ impl Workbook {
             ))
             .child(self.mini_button(
                 "Accounting Number Format",
-                face("money", "$", false, false),
+                face("money", "$", false, true),
                 None,
-                None,
+                act(&super::FormatAccounting),
                 cx,
             ))
             .child(self.mini_button(
@@ -474,9 +487,9 @@ impl Workbook {
             ))
             .child(self.mini_button(
                 "Comma Style",
-                face("comma", ",", false, false),
+                face("comma", ",", false, true),
                 None,
-                None,
+                act(&super::FormatComma),
                 cx,
             ))
             .child(self.mini_button(
@@ -653,8 +666,8 @@ mod tests {
         assert_eq!(find(Role::Button, "Italic").toggled, Some(Toggled::False));
         assert!(!find(Role::Button, "Percent Style").disabled);
         assert!(!find(Role::Button, "Format Painter").disabled);
-        for missing in ["Accounting Number Format", "Comma Style"] {
-            assert!(find(Role::Button, missing).disabled, "{missing}");
+        for runs in ["Accounting Number Format", "Comma Style"] {
+            assert!(!find(Role::Button, runs).disabled, "{runs}");
         }
         for split in ["Fill Color", "Font Color", "Borders"] {
             find(Role::Button, split);

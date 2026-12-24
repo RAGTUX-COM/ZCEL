@@ -23,6 +23,8 @@ zcel_chart_element_add_32_regular.svg: ic_fluent_data_bar_vertical_32_regular.sv
 zcel_chart_element_add_16_regular.svg: ic_fluent_data_bar_vertical_16_regular.svg + ic_fluent_add_12_filled.svg
 zcel_conditional_formatting_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_data_bar_horizontal_20_filled.svg
 zcel_conditional_formatting_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_data_bar_horizontal_20_filled.svg
+zcel_custom_views_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_eye_16_filled.svg
+zcel_custom_views_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_eye_12_filled.svg
 zcel_data_validation_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_checkmark_16_filled.svg
 zcel_data_validation_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_checkmark_12_filled.svg
 zcel_pivot_field_settings_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_settings_16_filled.svg

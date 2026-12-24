@@ -319,6 +319,9 @@ impl EdgeEdits {
     }
 }
 
+/// The most steps Excel indents a cell by.
+const MAX_INDENT: u8 = 250;
+
 impl GridState {
     /// How a cell on the current sheet looks: its own style over its
     /// table's, with what conditional formats lay over it.
@@ -381,6 +384,10 @@ impl GridState {
         if patch.is_empty() || !self.commit() {
             return;
         }
+        // Every area selected takes it, as in Excel.
+        if self.over_areas(|s| s.set_style(patch)) {
+            return;
+        }
         let view = self.view();
         let edit = self.book.set_style(self.sheet, self.selection(), patch);
         self.revision += 1;
@@ -439,8 +446,12 @@ impl GridState {
             FontToggle::Bold => patch.bold = Some(!style.bold),
             FontToggle::Italic => patch.italic = Some(!style.italic),
             FontToggle::Underline => {
+                // Over a double underline the button gives a single one,
+                // as Excel's does.
                 patch.underline = Some(match style.underline {
-                    zcel_core::Underline::None => zcel_core::Underline::Single,
+                    zcel_core::Underline::None | zcel_core::Underline::Double => {
+                        zcel_core::Underline::Single
+                    }
                     _ => zcel_core::Underline::None,
                 });
             }
@@ -460,6 +471,73 @@ impl GridState {
         };
         self.set_style(StylePatch {
             h_align: Some(align),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Top, Middle or Bottom Align: puts the selection's contents there.
+    /// Pressed again it stays, as Excel's does.
+    pub fn align_vertical(&mut self, align: zcel_core::VAlign) {
+        self.set_style(StylePatch {
+            v_align: Some(align),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Increase Indent (`by` 1) and Decrease Indent (-1), as Excel's
+    /// buttons did: a step more or fewer, between none and 250, and for
+    /// more the contents put at the left, but for cells aligned right or
+    /// distributed, which are indented from where they are. The active
+    /// cell's indent and alignment decide for the whole selection.
+    pub fn change_indent(&mut self, by: i8) {
+        let style = self.own_style(self.active);
+        let indent = if by > 0 {
+            style.indent.saturating_add(1).min(MAX_INDENT)
+        } else {
+            style.indent.saturating_sub(1)
+        };
+        let stays = matches!(
+            style.h_align,
+            HAlign::Left | HAlign::Right | HAlign::Distributed
+        );
+        self.set_style(StylePatch {
+            indent: Some(indent),
+            h_align: (by > 0 && !stays).then_some(HAlign::Left),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Double Underline: on, or off when the active cell has it. Over a
+    /// single underline it takes its place, as in Excel.
+    pub fn toggle_double_underline(&mut self) {
+        use zcel_core::Underline;
+        if let Some(font) = self.entry_font() {
+            let on = font.underline != Underline::Double;
+            self.restyle_entry(|f| {
+                f.underline = if on {
+                    Underline::Double
+                } else {
+                    Underline::None
+                };
+            });
+            return;
+        }
+        let underline = match self.own_style(self.active).underline {
+            Underline::Double => Underline::None,
+            _ => Underline::Double,
+        };
+        self.set_style(StylePatch {
+            underline: Some(underline),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Format > Lock Cell: locks the selection, or unlocks it when the
+    /// active cell is locked.
+    pub fn toggle_locked(&mut self) {
+        let unlocked = self.own_style(self.active).unlocked;
+        self.set_style(StylePatch {
+            unlocked: Some(!unlocked),
             ..StylePatch::default()
         });
     }
@@ -577,6 +655,10 @@ impl GridState {
             return;
         }
         let edits = *edits;
+        // Each area selected is outlined and ruled by itself, as in Excel.
+        if self.over_areas(|s| s.set_edges(&edits)) {
+            return;
+        }
         self.restyle(|book, sheet, r| edits.apply(book, sheet, r));
     }
 
@@ -632,6 +714,9 @@ impl GridState {
     /// Removes all formatting from the selection, number formats, merged
     /// cells and conditional formats included, as Clear Formats does in Excel.
     pub fn clear_formatting(&mut self) {
+        if self.over_areas(Self::clear_formatting) {
+            return;
+        }
         self.restyle(|book, sheet, range| {
             book.set_style(sheet, range, StylePatch::clear());
             book.set_format(sheet, range, NumberFormat::general());
@@ -917,5 +1002,88 @@ mod tests {
         s.undo();
         assert_eq!(s.display(at("A1")).as_deref(), Some("12.50%"));
         assert_eq!(s.style_at(at("B2")).font_color, Some(red));
+    }
+
+    #[test]
+    fn the_alignment_and_indent_buttons_do_what_excels_do() {
+        use zcel_core::{Underline, VAlign};
+        // Each as `ExecuteMso` of Excel's button left the cell.
+        let mut s = GridState::new(Book::new());
+        let a1 = CellRef::new(0, 0);
+        s.align_vertical(VAlign::Top);
+        s.align_vertical(VAlign::Top);
+        assert_eq!(
+            s.style_at(a1).v_align,
+            VAlign::Top,
+            "pressed again it stays"
+        );
+        s.align_vertical(VAlign::Center);
+        assert_eq!(s.style_at(a1).v_align, VAlign::Center);
+        s.align_vertical(VAlign::Bottom);
+        assert_eq!(s.style_at(a1).v_align, VAlign::Bottom);
+
+        let look = |s: &GridState| {
+            (
+                s.style_at(s.active()).h_align,
+                s.style_at(s.active()).indent,
+            )
+        };
+        s.change_indent(-1);
+        assert_eq!(look(&s), (HAlign::General, 0), "nothing to take away");
+        s.change_indent(1);
+        s.change_indent(1);
+        assert_eq!(look(&s), (HAlign::Left, 2));
+        s.change_indent(-1);
+        s.change_indent(-1);
+        s.change_indent(-1);
+        assert_eq!(look(&s), (HAlign::Left, 0), "the alignment stays");
+        // What the contents are moved to, by how they were aligned.
+        let cases = [
+            (HAlign::Center, HAlign::Left),
+            (HAlign::Right, HAlign::Right),
+            (HAlign::Fill, HAlign::Left),
+            (HAlign::Justify, HAlign::Left),
+            (HAlign::Distributed, HAlign::Distributed),
+            (HAlign::CenterAcross, HAlign::Left),
+        ];
+        for (row, (from, to)) in cases.into_iter().enumerate() {
+            s.select(CellRef::new(row as u32, 2), false);
+            s.set_style(StylePatch {
+                h_align: Some(from),
+                ..StylePatch::default()
+            });
+            s.change_indent(1);
+            assert_eq!(look(&s), (to, 1), "{from:?}");
+        }
+        s.select(CellRef::new(9, 2), false);
+        s.set_style(StylePatch {
+            indent: Some(250),
+            ..StylePatch::default()
+        });
+        s.change_indent(1);
+        assert_eq!(look(&s).1, 250, "Excel's most");
+
+        // Double Underline goes on, off, and over a single one; the
+        // plain button then makes it single.
+        let line = |s: &GridState| s.style_at(s.active()).underline;
+        s.select(CellRef::new(0, 4), false);
+        s.toggle_double_underline();
+        assert_eq!(line(&s), Underline::Double);
+        s.toggle_double_underline();
+        assert_eq!(line(&s), Underline::None);
+        s.toggle_font(FontToggle::Underline);
+        s.toggle_double_underline();
+        assert_eq!(line(&s), Underline::Double);
+        s.toggle_font(FontToggle::Underline);
+        assert_eq!(line(&s), Underline::Single);
+        s.toggle_font(FontToggle::Underline);
+        assert_eq!(line(&s), Underline::None);
+
+        // Lock Cell unlocks a locked cell and locks it again.
+        assert!(!s.style_at(s.active()).unlocked);
+        s.toggle_locked();
+        assert!(s.style_at(s.active()).unlocked);
+        s.toggle_locked();
+        assert!(!s.style_at(s.active()).unlocked);
     }
 }

@@ -102,6 +102,16 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        // The lines of every area selected, as in Excel.
+        if self.spreads() {
+            let mut result = Ok(());
+            let areas = self.areas();
+            self.over_these(areas, |s| {
+                result = s.hide_lines(axis);
+                result.is_ok()
+            });
+            return result;
+        }
         let (start, count) = self.selected_lines(axis);
         let lines = start..start + count;
         let size = axis.size();
@@ -121,7 +131,7 @@ impl GridState {
         // Groups keep their collapsed marks in step with what is hidden.
         let grouped = self.book.outline_depth(self.sheet, axis) > 0;
         if grouped {
-            self.hide_grouped_lines(axis, start..=start + count - 1, true, view);
+            self.hide_grouped_lines(axis, start..=start + count - 1, true, view.clone());
         } else {
             for (line, _) in &changed {
                 self.book.set_line_hidden(self.sheet, axis, *line, true);
@@ -148,6 +158,9 @@ impl GridState {
     /// undoable step.
     pub fn unhide_lines(&mut self, axis: Axis) {
         if !self.commit() {
+            return;
+        }
+        if self.over_areas(|s| s.unhide_lines(axis)) {
             return;
         }
         let (start, count) = self.selected_lines(axis);

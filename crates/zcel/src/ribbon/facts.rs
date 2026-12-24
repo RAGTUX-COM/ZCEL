@@ -3,11 +3,13 @@
 //! a control. Nothing here knows about a window.
 
 use gpui::SharedString;
-use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
+use zcel_core::chart::{AxisPart, Chart, ChartElement, DataTable, LegendPos, PlotKind, PlotLine};
+use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
-use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption, ThemeChoice};
+use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -25,6 +27,7 @@ pub struct Facts {
     pub italic: bool,
     pub underline: bool,
     pub align: HAlign,
+    pub v_align: VAlign,
     pub wrap: bool,
     /// The active cell is part of a merged cell.
     pub merged: bool,
@@ -37,6 +40,8 @@ pub struct Facts {
     pub objects: Objects,
     /// A picture, a chart or another drawing is selected.
     pub drawing: bool,
+    /// The selected chart, if one is.
+    pub chart: Option<ChartFacts>,
     /// The table the active cell is in.
     pub table: Option<TableFacts>,
     /// The layout choices that hold for the PivotTable the active cell
@@ -67,12 +72,20 @@ pub struct Facts {
     pub frozen: bool,
     pub split: bool,
     pub gridlines: bool,
+    pub headings: bool,
+    /// The formula bar is in the window. The view knows it, not the state.
+    pub formula_bar: bool,
+    /// Focus Cell and its choices, the view's too.
+    pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
     /// The Format Painter holds formats.
     pub painter: bool,
     pub sheet_protected: bool,
     pub workbook_protected: bool,
+    /// The built-in theme, colours and fonts the workbook is in, those
+    /// it is in.
+    pub theme: Vec<ThemeChoice>,
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
@@ -80,9 +93,15 @@ pub struct Facts {
     pub comments_open: bool,
     /// The Watch Window is open in the dock.
     pub watch_open: bool,
+    /// The Navigation pane is.
+    pub navigation_open: bool,
+    /// The other windows, as the view last saw them.
+    pub windows: WindowFacts,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
+    /// The names Use in Formula lists.
+    pub names: Vec<SharedString>,
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -98,6 +117,70 @@ pub struct TableFacts {
     pub filter_buttons: bool,
 }
 
+/// What Add Chart Element's menu shows of a chart.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChartFacts {
+    /// Its bars run sideways: the horizontal axis is the values'.
+    pub sideways: bool,
+    /// The menu's elements the chart's kind can have, and those it shows.
+    pub takes: Vec<ChartElement>,
+    pub shows: Vec<ChartElement>,
+}
+
+impl ChartFacts {
+    fn read(chart: &Chart) -> Self {
+        let mut facts = Self {
+            sideways: chart.plots.iter().any(|p| {
+                matches!(
+                    p.kind,
+                    PlotKind::Bar {
+                        horizontal: true,
+                        ..
+                    }
+                )
+            }),
+            ..Self::default()
+        };
+        for element in CHART_ELEMENTS {
+            if chart.takes_element(element) {
+                facts.takes.push(element);
+                if chart.shows_element(element) {
+                    facts.shows.push(element);
+                }
+            }
+        }
+        facts
+    }
+}
+
+/// Every element of Add Chart Element's menu.
+const CHART_ELEMENTS: [ChartElement; 21] = {
+    use ChartElement::{Axis, AxisTitle, Gridlines, Legend, Lines, Title, UpDownBars};
+    [
+        Axis(AxisPart::Category),
+        Axis(AxisPart::Value),
+        AxisTitle(AxisPart::Category),
+        AxisTitle(AxisPart::Value),
+        Gridlines(AxisPart::Category),
+        Gridlines(AxisPart::Value),
+        Title(false),
+        Title(true),
+        ChartElement::DataTable(None),
+        ChartElement::DataTable(Some(DataTable { keys: true })),
+        ChartElement::DataTable(Some(DataTable { keys: false })),
+        Legend(None),
+        Legend(Some(LegendPos::Right)),
+        Legend(Some(LegendPos::Top)),
+        Legend(Some(LegendPos::Left)),
+        Legend(Some(LegendPos::Bottom)),
+        Lines(PlotLine::None),
+        Lines(PlotLine::Drop),
+        Lines(PlotLine::HighLow),
+        UpDownBars(false),
+        UpDownBars(true),
+    ]
+};
+
 /// A sparkline group's kind and the points it picks out.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SparklineFacts {
@@ -108,6 +191,17 @@ pub struct SparklineFacts {
     pub first: bool,
     pub last: bool,
     pub markers: bool,
+}
+
+/// The places in the Themes, Colors and Fonts lists of what the
+/// workbook's theme is in.
+fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
+    use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+    let themes = (0..THEMES.len()).map(ThemeChoice::Theme);
+    let colors = (0..COLOR_SETS.len()).map(ThemeChoice::Colors);
+    let fonts = (0..FONT_SETS.len()).map(ThemeChoice::Fonts);
+    let all = themes.chain(colors).chain(fonts);
+    all.filter(|c| state.theme_is(*c)).collect()
 }
 
 /// Every layout choice of the PivotTable Design tab's menus.
@@ -260,12 +354,17 @@ impl Facts {
             italic: style.italic,
             underline: style.underline != Underline::None,
             align: style.h_align,
+            v_align: style.v_align,
             wrap: style.wrap,
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
             contexts,
             objects,
             drawing: drawing.is_some(),
+            chart: match drawing {
+                Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
+                _ => None,
+            },
             table,
             pivot_design: PIVOT_DESIGNS
                 .into_iter()
@@ -298,14 +397,21 @@ impl Facts {
             frozen: frozen.rows > 0 || frozen.cols > 0,
             split: state.split().is_some(),
             gridlines: state.show_gridlines(),
+            headings: state.show_headings(),
+            formula_bar: true,
+            focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
+            theme: theme_choices(state),
             field_list_open: false,
             comments_open: false,
             watch_open: false,
+            navigation_open: false,
+            windows: WindowFacts::default(),
             modal: false,
+            names: state.names_to_use().into_iter().map(Into::into).collect(),
         }
     }
 
@@ -398,6 +504,18 @@ pub fn align_right(f: &Facts) -> ControlState {
     idle(f).toggled(f.align == HAlign::Right)
 }
 
+pub fn align_top(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Top)
+}
+
+pub fn align_middle(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Center)
+}
+
+pub fn align_bottom(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Bottom)
+}
+
 pub fn wrap(f: &Facts) -> ControlState {
     idle(f).toggled(f.wrap)
 }
@@ -418,6 +536,35 @@ pub fn painter(f: &Facts) -> ControlState {
     idle(f).toggled(f.painter)
 }
 
+/// The view the sheet is in. zcel has only the normal one, so it shows
+/// it pressed and greyed.
+pub fn normal_view(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
+}
+
+/// Custom Views, which Excel greys in a workbook with a table.
+pub fn custom_views(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.objects.tables == 0)
+}
+
+pub fn headings(f: &Facts) -> ControlState {
+    idle(f).toggled(f.headings)
+}
+
+pub fn formula_bar(f: &Facts) -> ControlState {
+    idle(f).toggled(f.formula_bar)
+}
+
+pub fn focus_cell(f: &Facts) -> ControlState {
+    idle(f).toggled(f.focus_cell.on)
+}
+
+/// The ruler belongs to Page Layout view: in the normal one Excel shows
+/// it ticked and greyed.
+pub fn ruler(_: &Facts) -> ControlState {
+    ControlState::enabled(false).toggled(true)
+}
+
 pub fn formulas(f: &Facts) -> ControlState {
     idle(f).toggled(f.formulas)
 }
@@ -432,6 +579,29 @@ pub fn reapply_filter(f: &Facts) -> ControlState {
 
 pub fn filter(f: &Facts) -> ControlState {
     idle(f).toggled(f.filtered)
+}
+
+/// Arrange All and Hide: where zcel can move and hide its windows.
+pub fn place_windows(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place)
+}
+
+pub fn unhide_window(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place && f.windows.hidden)
+}
+
+/// View Side by Side, which takes two windows.
+pub fn side_by_side(f: &Facts) -> ControlState {
+    let two = f.windows.shown.len() > 1;
+    ControlState::enabled(f.idle() && f.windows.can_place && two).toggled(f.windows.paired)
+}
+
+pub fn scroll_together(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired).toggled(f.windows.scrolls)
+}
+
+pub fn reset_position(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired)
 }
 
 pub fn split(f: &Facts) -> ControlState {
@@ -542,6 +712,11 @@ pub fn show_comments(f: &Facts) -> ControlState {
 /// Formulas > Watch Window: on while the Watch Window is open.
 pub fn watch_window(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.watch_open)
+}
+
+/// View > Navigation: on while the Navigation pane is open.
+pub fn navigation(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.navigation_open)
 }
 
 /// A command on the selected chart.

@@ -13,6 +13,7 @@ mod charts;
 mod compare;
 mod conditional;
 mod consolidate;
+mod custom_views;
 mod data_tables;
 pub mod delimited;
 mod ignored_errors;
@@ -32,6 +33,7 @@ mod shared_formulas;
 mod styles;
 mod survey;
 mod tables;
+mod theme;
 mod validation;
 mod watches;
 
@@ -367,8 +369,10 @@ pub fn save_with(
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
+            let package = package::chart_sheets::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
-            package::pivots::apply(package, book)?
+            let package = package::pivots::apply(package, book)?;
+            theme::with_theme(package, book.theme())?
         }
     };
     replace_file(path, &bytes)
@@ -841,6 +845,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     // the last one stays visible, as the book refuses to hide it.
     for (&sheet, file) in sheets.iter().zip(&file_sheets) {
         let _ = book.set_sheet_visibility(sheet, file.visibility);
+        if file.chart {
+            book.set_chart_sheet(sheet);
+        }
     }
     // Before any value or formula, so dates are read in the file's system.
     book.set_date_system(names::read_date_system(&archive));
@@ -859,7 +866,8 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
             book.set_file_sheet_id(sheet, Some(id));
         }
     }
-    let defined = names::read_defined_names(&archive).unwrap_or_default();
+    let mut defined = names::read_defined_names(&archive).unwrap_or_default();
+    custom_views::leave_out_names(&archive, &mut defined);
     // The list each sheet's filter ran over: an advanced filter's, where
     // the sheet turns out to have no AutoFilter.
     let filter_databases: HashMap<String, zcel_core::CellRange> = defined
@@ -990,6 +998,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     watches::read(&archive, &mut book, &sheet_named);
     let print_names = print::load(&archive, &mut book, &named);
     report.not_understood(NotUnderstood::Names, None, print_names);
+    custom_views::load(&archive, &mut book, &named);
     validation::load(&archive, &mut book, &named, &mut report);
     match package::read_hyperlinks(&archive) {
         Some(links) => {
@@ -1020,6 +1029,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
+        if let Some(theme) = &theme {
+            book.set_theme(theme::read(theme));
+        }
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
         book.set_named_styles(styles::named_styles(&styles, theme.as_deref()));
         let palette = styles::Palette::new(&styles, theme.as_deref());
@@ -1111,6 +1123,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 book.set_frozen(sheet, layout.frozen);
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
+                book.set_show_zeros(sheet, !layout.zeros_hidden);
+                book.set_show_headings(sheet, !layout.headings_hidden);
+                book.set_sheet_zoom(sheet, layout.zoom);
                 book.set_consolidation(sheet, layout.consolidation.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
                 for (at, code) in &layout.formats {
@@ -1166,6 +1181,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 }
                 book.set_tab_color(sheet, layout.tab_color);
                 book.set_sheet_view(sheet, layout.view);
+                book.set_selection_areas(sheet, layout.view_areas.clone());
                 book.set_sheet_split(sheet, layout.split);
                 // CELL reads formats, styles and widths, applied just now.
                 book.calculate_now();
@@ -1445,11 +1461,9 @@ fn write_xlsx(
             })
             .clone()
     };
-    // Package entries of the sheets that show formulas, which the writer
-    // cannot mark; see `patched`.
-    let mut formula_sheets = Vec::new();
-    // Package entries of the sheets whose outline bar is hidden.
-    let mut no_symbol_sheets = Vec::new();
+    // Package entries of the sheets whose views have settings the writer
+    // cannot mark, and those (see `view_flags` and `patched`).
+    let mut flagged_sheets: Vec<(String, String)> = Vec::new();
     // Package entries of the sheets whose columns have a default width of
     // their own, which the writer has no setting for; see `patched`.
     let mut col_default_sheets: Vec<(String, zcel_core::DefaultColWidth)> = Vec::new();
@@ -1468,11 +1482,9 @@ fn write_xlsx(
         if !book.show_gridlines(sheet) {
             worksheet.set_screen_gridlines(false);
         }
-        if book.show_formulas(sheet) {
-            formula_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
-        }
-        if !book.show_outline_symbols(sheet) {
-            no_symbol_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
+        let flags = view_flags(book, sheet);
+        if !flags.is_empty() {
+            flagged_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), flags));
         }
         let col_default = book.default_col_width(sheet);
         if col_default != zcel_core::DefaultColWidth::default() {
@@ -1536,17 +1548,12 @@ fn write_xlsx(
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_row_format(row, &format)?;
         }
-        if let Some(color) = book
-            .tab_color(sheet)
-            .and_then(|c| c.theme().map(|t| (c, t)))
-        {
-            themes.insert(color.0.to_rgb(), color.1);
+        if let Some(color) = book.tab_color(sheet) {
+            note_theme(color, &mut themes);
         }
         for rule in book.conditional_rules(sheet) {
             for color in rule.rule.colors() {
-                if let Some(theme) = color.theme() {
-                    themes.insert(color.to_rgb(), theme);
-                }
+                note_theme(color, &mut themes);
             }
             let mut style = CellStyle::default();
             rule.format.apply(&mut style);
@@ -1718,7 +1725,12 @@ fn write_xlsx(
         .iter()
         .map(|&s| book.sheet_view(s))
         .collect();
-    let bytes = package::with_views(&bytes, &views)?;
+    let areas: Vec<&[zcel_core::CellRange]> = book
+        .sheet_ids()
+        .iter()
+        .map(|&s| book.selection_areas(s))
+        .collect();
+    let bytes = package::with_views(&bytes, &views, &areas)?;
     let bytes = panes::with_splits(&bytes, book)?;
     let filters: Vec<Option<&zcel_core::AutoFilter>> = book
         .sheet_ids()
@@ -1747,6 +1759,7 @@ fn write_xlsx(
         .collect();
     let bytes = package::with_sheet_element(&bytes, "dataConsolidate", &consolidated)?;
     let bytes = print::with_print_settings(&bytes, book)?;
+    let bytes = custom_views::with_custom_views(bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
@@ -1770,8 +1783,10 @@ fn write_xlsx(
                 xml
             });
         }
-        let shows = formula_sheets.iter().any(|s| s == name);
-        let no_symbols = no_symbol_sheets.iter().any(|s| s == name);
+        let flags = flagged_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, f)| f);
         let runs = shared_sheets
             .iter()
             .find(|(s, _)| s == name)
@@ -1790,8 +1805,7 @@ fn write_xlsx(
             .map(|(_, t)| t);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
-            None if shows
-                || no_symbols
+            None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
                 || tables.is_some() =>
@@ -1804,15 +1818,9 @@ fn write_xlsx(
             Some(tables) => data_tables::write(&xml, tables),
             None => xml,
         };
-        let xml = if shows {
-            with_view_flag(&xml, "showFormulas=\"1\"")
-        } else {
-            xml
-        };
-        let xml = if no_symbols {
-            with_view_flag(&xml, "showOutlineSymbols=\"0\"")
-        } else {
-            xml
+        let xml = match flags {
+            Some(flags) => with_view_flags(&xml, flags),
+            None => xml,
         };
         let xml = match marks {
             Some(marks) => marks.write(&xml),
@@ -1904,14 +1912,37 @@ fn with_1904_dates(xml: &str) -> String {
     }
 }
 
-/// A worksheet part with `flag` (an attribute and its value, such as
+/// The attributes of the sheet's `<sheetView>` that the writer has no
+/// setting for: formulas shown, zeros, headings and the outline bar
+/// hidden, and the zoom.
+fn view_flags(book: &Book, sheet: SheetId) -> String {
+    let mut flags = Vec::new();
+    if book.show_formulas(sheet) {
+        flags.push("showFormulas=\"1\"".to_owned());
+    }
+    if !book.show_headings(sheet) {
+        flags.push("showRowColHeaders=\"0\"".to_owned());
+    }
+    if !book.show_zeros(sheet) {
+        flags.push("showZeros=\"0\"".to_owned());
+    }
+    if !book.show_outline_symbols(sheet) {
+        flags.push("showOutlineSymbols=\"0\"".to_owned());
+    }
+    if let Some(zoom) = book.sheet_zoom(sheet) {
+        flags.push(format!("zoomScale=\"{zoom}\" zoomScaleNormal=\"{zoom}\""));
+    }
+    flags.join(" ")
+}
+
+/// A worksheet part with `flags` (attributes and their values, such as
 /// `showFormulas="1"`) on its `<sheetView>`. The writer always writes one
 /// view, with attributes.
-fn with_view_flag(xml: &str, flag: &str) -> String {
+fn with_view_flags(xml: &str, flags: &str) -> String {
     match xml.find("<sheetView ") {
         Some(i) => {
             let (head, tail) = xml.split_at(i + "<sheetView".len());
-            format!("{head} {flag}{tail}")
+            format!("{head} {flags}{tail}")
         }
         None => xml.to_owned(),
     }
@@ -2030,9 +2061,21 @@ fn themed_colors(style: &CellStyle, into: &mut HashMap<u32, (u8, f64)>) {
         )
         .chain(style.borders.diagonal.and_then(|d| d.border.color));
     for color in colors {
-        if let Some(theme) = color.theme() {
-            into.insert(color.to_rgb(), theme);
-        }
+        note_theme(color, into);
+    }
+}
+
+/// Notes the theme colour `color` names, by the rgb it resolved to. Of
+/// two that resolved to one rgb (black, and black darkened) the one less
+/// tinted is kept, whatever order they come in.
+fn note_theme(color: zcel_core::Color, into: &mut HashMap<u32, (u8, f64)>) {
+    let Some(theme) = color.theme() else {
+        return;
+    };
+    let rank = |t: (u8, f64)| (t.1.abs(), t.0);
+    let entry = into.entry(color.to_rgb()).or_insert(theme);
+    if rank(theme) < rank(*entry) {
+        *entry = theme;
     }
 }
 
@@ -2904,6 +2947,47 @@ mod tests {
     }
 
     #[test]
+    fn xlsx_round_trips_zeros_headings_and_zoom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("views.xlsx");
+        let mut book = Book::new();
+        let plain = book.first_sheet();
+        let other = book.add_sheet(None, None).unwrap();
+        book.set_show_zeros(other, false);
+        book.set_show_headings(other, false);
+        book.set_sheet_zoom(other, Some(70));
+        save(&book, plain, &path).unwrap();
+        let settings = |book: &Book| -> Vec<(bool, bool, Option<u16>)> {
+            book.sheet_ids()
+                .into_iter()
+                .map(|s| {
+                    (
+                        book.show_zeros(s),
+                        book.show_headings(s),
+                        book.sheet_zoom(s),
+                    )
+                })
+                .collect()
+        };
+        let mut loaded = load(&path).unwrap().book;
+        assert_eq!(
+            settings(&loaded),
+            [(true, true, None), (false, false, Some(70))]
+        );
+        // Changed and saved over the file it came from, the file says so.
+        let ids = loaded.sheet_ids();
+        loaded.set_show_zeros(ids[0], false);
+        loaded.set_show_zeros(ids[1], true);
+        loaded.set_show_headings(ids[1], true);
+        loaded.set_sheet_zoom(ids[1], Some(100));
+        save(&loaded, ids[0], &path).unwrap();
+        assert_eq!(
+            settings(&load(&path).unwrap().book),
+            [(false, true, None), (true, true, Some(100))]
+        );
+    }
+
+    #[test]
     fn xlsx_round_trips_frozen_panes() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("frozen.xlsx");
@@ -3015,6 +3099,59 @@ mod tests {
             book.hyperlink_at(other, at("A1")).map(|l| l.target.clone()),
             Some(LinkTarget::Location("Sheet1!A1".into()))
         );
+    }
+
+    #[test]
+    fn xlsx_round_trips_a_selection_of_several_areas() {
+        use zcel_core::{CellRange, SheetView};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("areas.xlsx");
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        // What Excel wrote for B2:B3, D2:E3 and G1 selected with D3 active:
+        // `<selection activeCell="D3" activeCellId="1" sqref="B2:B3 D2:E3 G1"/>`.
+        let areas = vec![range("B2", "B3"), range("D2", "E3"), range("G1", "G1")];
+        let view = SheetView {
+            active: at("D3"),
+            selection: areas[1],
+            top_left: at("A1"),
+        };
+        book.set_sheet_view(sheet, Some(view));
+        book.set_selection_areas(sheet, areas.clone());
+        save(&book, sheet, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),
+            &mut xml,
+        )
+        .unwrap();
+        assert!(
+            xml.contains(r#"<selection activeCell="D3" sqref="B2:B3 D2:E3 G1" activeCellId="1"/>"#)
+                || xml.contains(
+                    r#"<selection activeCell="D3" activeCellId="1" sqref="B2:B3 D2:E3 G1"/>"#
+                ),
+            "{xml}"
+        );
+        let loaded = load(&path).unwrap().book;
+        let sheet = loaded.first_sheet();
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert_eq!(loaded.selection_areas(sheet), areas);
+        // Saved again from the loaded book, through the package it kept.
+        let again = dir.path().join("again.xlsx");
+        save(&loaded, sheet, &again).unwrap();
+        let loaded = load(&again).unwrap().book;
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert_eq!(loaded.selection_areas(sheet), areas);
+        // One area again: the others are gone from the file.
+        let mut book = loaded;
+        book.set_selection_areas(sheet, Vec::new());
+        save(&book, sheet, &again).unwrap();
+        let loaded = load(&again).unwrap().book;
+        assert_eq!(loaded.sheet_view(sheet), Some(view));
+        assert!(loaded.selection_areas(sheet).is_empty());
     }
 
     #[test]

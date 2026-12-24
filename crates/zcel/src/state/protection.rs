@@ -216,6 +216,10 @@ impl GridState {
     /// when an editable range's password would open it, asks for that
     /// and does `then` once it is given.
     pub(super) fn refuse_entry(&mut self, then: AfterUnlock) -> bool {
+        if self.on_chart_sheet() {
+            self.refuse(super::chart_sheets::NO_CELLS);
+            return true;
+        }
         if !self.book.cell_locked(self.sheet, self.active) {
             return false;
         }
@@ -553,6 +557,38 @@ mod tests {
         s.paste(None);
         assert_eq!(s.input(at("A5")), None);
         assert_eq!(s.input(at("B1")).as_deref(), Some("z"));
+    }
+
+    #[test]
+    fn sorting_takes_the_sheets_leave_and_unlocked_cells() {
+        // As `Range.Sort` on a protected sheet: refused without
+        // AllowSorting, and with it when any cell sorted is locked.
+        let sorted =
+            |s: &GridState| [s.input(at("B1")), s.input(at("B2"))].map(|i| i.unwrap().into_owned());
+        let mut s = protected();
+        s.select(at("B1"), false);
+        s.select(at("B2"), true);
+        let _ = s.sort_by_active(true);
+        assert_eq!(s.take_refusal().as_deref(), Some(SORT));
+        assert_eq!(sorted(&s), ["x", "y"]);
+        s.unprotect_sheet("pw").unwrap();
+        let allow = SheetProtection {
+            sort: true,
+            ..SheetProtection::default()
+        };
+        s.protect_sheet(allow, "");
+        s.select(at("B1"), false);
+        s.select(at("B2"), true);
+        let _ = s.sort_by_active(true);
+        assert_eq!(s.take_refusal(), None);
+        assert_eq!(sorted(&s), ["y", "x"], "unlocked cells are sorted");
+        // A1:B2 holds locked cells.
+        s.select(at("A1"), false);
+        s.select(at("B2"), true);
+        let _ = s.sort_by_active(true);
+        assert_eq!(s.take_refusal().as_deref(), Some(SORT));
+        assert_eq!(sorted(&s), ["y", "x"]);
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
     }
 
     #[test]

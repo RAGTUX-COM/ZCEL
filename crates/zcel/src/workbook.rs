@@ -295,12 +295,16 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 mod a11y;
 mod a11y_shell;
 mod advanced_filter;
+mod arrange;
 mod autosum;
 mod backstage;
+mod book_themes;
 mod border_lines;
 mod breaks;
 mod calc;
 mod cell_styles;
+mod chart_design;
+mod chart_sheets;
 mod charts;
 mod chrome;
 mod clipboard;
@@ -309,7 +313,9 @@ mod comments_pane;
 mod conditional;
 mod consolidate;
 mod controls;
+mod create_names;
 mod custom_lists;
+mod custom_views;
 mod data_tools;
 mod dialog;
 mod dialog_field;
@@ -323,6 +329,7 @@ mod evaluate;
 mod filter;
 mod find;
 mod flyout;
+mod focus_cell;
 mod format_cells;
 mod format_painter;
 mod forms;
@@ -341,6 +348,7 @@ mod more_colors;
 mod motion;
 mod name_box;
 mod names;
+mod navigation;
 mod notes;
 mod options;
 mod outline;
@@ -392,10 +400,14 @@ mod title_bar;
 mod tokens;
 mod tracing;
 mod validation;
+mod views;
 mod watch_window;
 mod what_if;
 mod widgets;
+#[cfg(windows)]
+mod window_place;
 mod windows;
+mod zoom_dialog;
 
 use formula_aids::ToggleAbsolute;
 use keyboard::Part;
@@ -403,6 +415,7 @@ use text_input::Surface;
 use theme::colors;
 use tokens::TokenStyle;
 
+pub use arrange::window_closed;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -586,6 +599,8 @@ actions!(
         TabPrev,
         Cancel,
         EditCell,
+        AddToSelection,
+        ExtendSelection,
         Backspace,
         Delete,
         PageUp,
@@ -630,6 +645,9 @@ actions!(
         FormatNumber,
         FormatCurrency,
         FormatPercent,
+        FormatComma,
+        FormatAccounting,
+        ClearNotes,
         FormatScientific,
         FormatDate,
         FormatTime,
@@ -680,6 +698,9 @@ pub struct Workbook {
     drag: Drag,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
+    /// A drop of dragged cells that waits for Excel's question, where
+    /// it lands and whether it copies (see `clipboard.rs`).
+    asking_drop: Option<(CellRef, bool)>,
     /// When the Format Painter's button was last pressed, to tell a
     /// double-click (see `format_painter.rs`).
     painter_pressed: Option<std::time::Instant>,
@@ -797,6 +818,11 @@ pub struct Workbook {
     user_lists: Vec<Vec<String>>,
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
+    focus_cell: focus_cell::FocusCell,
+    /// What the ribbon shows of the other windows (`arrange.rs`).
+    window_facts: arrange::WindowFacts,
+    /// Where the last frame was scrolled and zoomed to.
+    scroll_seen: Option<(CellRef, f32)>,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -839,6 +865,12 @@ impl Focusable for Workbook {
     }
 }
 
+/// The number formats Excel's Comma Style and Accounting Number Format
+/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
+/// the dollar an English Excel has).
+const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
+const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
+
 impl Workbook {
     pub fn new(
         book: Book,
@@ -858,6 +890,7 @@ impl Workbook {
             user_lists: settings::custom_lists(),
             focus: cx.focus_handle(),
             drag: Drag::None,
+            asking_drop: None,
             scroll_remainder: (0., 0.),
             painter_pressed: None,
             path,
@@ -934,6 +967,9 @@ impl Workbook {
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
             forms: forms::FormsUi::new(cx),
+            focus_cell: focus_cell::FocusCell::shared(cx),
+            window_facts: arrange::WindowFacts::default(),
+            scroll_seen: None,
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -984,7 +1020,7 @@ impl Workbook {
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.options.dialog.is_some()
-            || self.conditional.managing()
+            || self.conditional.is_modal()
             || self.links.is_modal()
     }
 
@@ -1152,6 +1188,14 @@ impl Workbook {
         }
         let extend = event.modifiers.shift;
         let was_editing = self.state.editor().is_some();
+        // Ctrl+click starts another area of the selection, or on a cell
+        // already selected starts taking cells out of it; a drag from
+        // there carries either on.
+        if event.modifiers.control && !extend && !was_editing && event.click_count == 1 {
+            self.update(cx, |s| s.add_area(cell));
+            self.drag = Drag::Cells;
+            return;
+        }
         // A click in the entry itself places the caret, unless a formula
         // is taking a reference.
         if was_editing && cell == self.state.active() && !self.state.editing_points() {
@@ -1166,6 +1210,7 @@ impl Workbook {
         if !was_editing
             && !extend
             && event.click_count == 1
+            && !self.state.adding_to_selection()
             && self.on_selection_edge(event.position)
         {
             // Moving empties the cells: on a protected sheet, locked ones
@@ -1295,7 +1340,9 @@ impl Workbook {
     /// selection as drawn, where a press picks it up to move.
     fn on_selection_edge(&self, position: gpui::Point<gpui::Pixels>) -> bool {
         let s = self.state.selection();
+        // Several areas are not dragged anywhere, as in Excel.
         if self.state.editor().is_some()
+            || self.state.several_areas()
             || !self.cell_on_screen(s.start)
             || !self.cell_on_screen(s.end)
         {
@@ -1327,15 +1374,18 @@ impl Workbook {
         match std::mem::replace(&mut self.drag, Drag::None) {
             // Cells selected while the Format Painter holds formats are
             // painted.
-            Drag::Cells | Drag::Lines => self.paint_selection(cx),
+            Drag::Cells | Drag::Lines => {
+                // Cells a Ctrl+drag marked leave the selection now.
+                if self.state.removing_range().is_some() {
+                    self.update(cx, GridState::end_selecting);
+                }
+                self.paint_selection(cx);
+            }
             Drag::Fill { target, copy } => {
                 let series = !(copy || control);
                 self.refusable(cx, |s| s.try_fill_to_with(target, series));
             }
-            Drag::Move { target, copy, .. } => {
-                let copy = copy || alt;
-                self.refusable(cx, |s| s.move_selection(target.start, copy));
-            }
+            Drag::Move { target, copy, .. } => self.drop_selection(target.start, copy || alt, cx),
             Drag::TableResize { table, target } => {
                 self.table_command(cx, |s| s.drop_table_handle(table, target));
             }
@@ -1359,7 +1409,11 @@ impl Workbook {
     ) {
         window.focus(&self.focus, cx);
         let extend = event.modifiers.shift;
+        // Ctrl+click adds the line to the selection as another area.
+        let add = event.modifiers.control && !extend;
         self.update(cx, |s| match line {
+            Line::Column(col) if add => s.add_columns(col),
+            Line::Row(row) if add => s.add_rows(row),
             Line::Column(col) => s.select_columns(col, extend),
             Line::Row(row) => s.select_rows(row, extend),
         });
@@ -1981,6 +2035,10 @@ impl Workbook {
             return Some(Cow::Owned(CellValue::Text(input.into_owned())));
         }
         let value = self.state.value(cell)?;
+        if self.state.book.hides_zero(self.state.sheet(), cell) {
+            // Shown empty, though not an empty cell to its neighbours.
+            return Some(Cow::Owned(CellValue::Text(String::new())));
+        }
         match value {
             CellValue::Number(n) if self.state.format_at(cell).is_some_and(|f| f.is_text()) => {
                 Some(Cow::Owned(CellValue::Text(format_general(*n))))
@@ -2082,6 +2140,14 @@ impl Workbook {
         // Columns are counted in the widest digit of the book's default
         // font and rows are as tall as a line of it, as it is drawn here.
         self.state.set_font_metrics(styling::book_font_metrics());
+        if self.state.on_chart_sheet() {
+            let height = f32::from(window.viewport_size().height)
+                - self.grid_top()
+                - STATUS_H
+                - tabs::TAB_BAR_H;
+            let room = (self.sheet_width(window), height);
+            return self.render_chart_sheet(room, window, cx);
+        }
         let viewport = window.viewport_size();
         let grid_h = f32::from(viewport.height)
             - self.formula_bar_top()
@@ -2180,6 +2246,7 @@ impl Workbook {
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
         let cell_nodes = self.grid_nodes(&rows, &cols, window);
+        let focus_layer = self.focus_layer(&rows, &cols);
         // The cells' node ids, known once the tree is built, for the
         // actions a reader asks of them.
         let a11y_ids = a11y::CellIds::default();
@@ -2197,22 +2264,33 @@ impl Workbook {
         );
         let column_headers: Vec<_> = cols
             .iter()
-            .map(|&col| self.line_header(Line::Column(col), selection.contains_col(col), cx))
+            .map(|&col| {
+                // Placed one by one, as the rows are.
+                self.line_header(Line::Column(col), self.state.col_in_selection(col), cx)
+                    .absolute()
+                    .top_0()
+                    .left(px(header_w + self.state.col_offset(col)))
+            })
             .collect();
         // The headers' text is Excel's 10 points, in the window's font.
         let header_font = px(tokens::TYPE_TAB.size * self.state.zoom());
-        let column_headers = div()
-            .flex()
-            .text_size(header_font)
-            .child(corner)
-            .children(column_headers);
+        let headings = self.state.show_headings();
+        let column_headers = headings.then(|| {
+            div()
+                .flex()
+                .relative()
+                .text_size(header_font)
+                .child(corner)
+                .children(column_headers)
+        });
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
         for row in rows {
-            let header = self
-                .line_header(Line::Row(row), selection.contains_row(row), cx)
-                .text_size(header_font);
+            let header = headings.then(|| {
+                self.line_header(Line::Row(row), self.state.row_in_selection(row), cx)
+                    .text_size(header_font)
+            });
             let layout: Vec<_> = col_runs
                 .iter()
                 .flat_map(|run| self.row_layout(row, run, window))
@@ -2279,7 +2357,11 @@ impl Workbook {
                         }
                         painted.push(self.cell_ground(cell, &layout, &shading));
                         cells.push(
-                            self.render_cell(cell, layout, window, cx)
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(header_w + self.state.col_offset(col)))
+                                .child(self.render_cell(cell, layout, window, cx))
                                 .into_any_element(),
                         );
                     }
@@ -2289,10 +2371,18 @@ impl Workbook {
                 cells.push(self.plain_run(row, run, cx).into_any_element());
             }
             body.push(
+                // Each row stands where the state has it: one under the
+                // other, their heights would each be rounded to the
+                // screen's pixels and the rows drift off the gridlines
+                // at zooms where a row is no whole number of them.
                 div()
-                    .relative()
+                    .absolute()
+                    .left_0()
+                    .top(px(header_h + self.state.row_offset(row)))
+                    .w_full()
+                    .h(px(self.state.row_height(row)))
                     .flex()
-                    .child(header)
+                    .children(header)
                     .children(cells)
                     .children(spills)
                     .children(self.border_lines(row, &cols))
@@ -2330,6 +2420,38 @@ impl Workbook {
         // it; while a cell is edited the entry's own border stands for it.
         let frame =
             (self.state.editor().is_none() || self.state.editing_away()).then_some(selection);
+        // Several areas have each a thin line round it in place of the
+        // border, and so has the active cell; the cells a Ctrl+drag is
+        // taking out are outlined as it goes.
+        let several = self.state.several_areas();
+        // Excel's line round an area is the gridline there with the
+        // selection's fill over it (`#AFAFAF` on a white sheet); the
+        // active cell's is the selection's green.
+        let area_look = (
+            colors::selected_over(colors::grid_line()),
+            panes::Outline::Area,
+        );
+        let active_look = (colors::grid_selection(), panes::Outline::Area);
+        let areas: Vec<_> = if several && frame.is_some() {
+            let active = self.state.active();
+            let active = self
+                .state
+                .merge_at(active)
+                .unwrap_or(CellRange::single(active));
+            let all = self.state.areas().into_iter();
+            all.map(|area| (Some(area), area_look))
+                .chain([(Some(active), active_look)])
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let removing = (
+            self.state.removing_range(),
+            (colors::fg3(), panes::Outline::Dashed),
+        );
+        let frame = frame.filter(|_| !several);
+        let clips = self.state.clip_ranges().into_iter().skip(1);
+        let clips = clips.map(|r| (Some(r), (colors::grid_selection(), panes::Outline::Dashed)));
         let outlines = [
             (frame, (colors::grid_selection(), panes::Outline::Frame)),
             (
@@ -2351,10 +2473,16 @@ impl Workbook {
             (fill_target, (colors::fg3(), panes::Outline::Dashed)),
         ]
         .into_iter()
+        .chain(areas)
+        .chain(clips)
+        .chain([removing])
         .chain(references)
         .filter_map(|(range, look)| Some(self.outlines(range?, look, (grid_w, grid_h))))
         .flatten();
-        let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
+        // Several areas have no fill handle, as in Excel.
+        let fill_handle = (!several)
+            .then(|| self.fill_handle(selection, (grid_w, grid_h), cx))
+            .flatten();
         let outline_over = SELECTION_BORDER * styling::hairline();
 
         div()
@@ -2390,10 +2518,32 @@ impl Workbook {
             }))
             .child(a11y_actions)
             .child(plain::plain_layer(painted, (header_w, header_h)))
-            .child(column_headers)
+            .children(column_headers)
+            // Under the row headers, whose heights are rounded to the
+            // screen's pixels and may leave one between them.
+            .when(headings, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(header_h))
+                        .w(px(header_w))
+                        .h_full()
+                        .bg(colors::bg4()),
+                )
+            })
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(header_h))
+                    .left(px(header_w))
+                    .size_full()
+                    .overflow_hidden()
+                    .children(focus_layer),
+            )
             // The outlines lie over the cell area and the headers' edge
             // towards it, where the border of a selection in the first
             // row or column is drawn.
@@ -2874,7 +3024,7 @@ impl Workbook {
     ) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
-        if !self.state.selection().contains(cell) {
+        if !self.state.in_selection(cell) {
             self.update(cx, |s| s.click(cell, false));
         }
         let has_link = self.state.hyperlink_at(self.state.active()).is_some();
@@ -3042,6 +3192,7 @@ impl Render for Workbook {
         }
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
+        self.settle_desk(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
@@ -3256,6 +3407,11 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
+            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
+            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            ClearNotes => |s| {
+                let _ = s.clear_notes();
+            },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
             FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
@@ -3269,6 +3425,7 @@ impl Workbook {
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
+        let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
@@ -3282,6 +3439,12 @@ impl Workbook {
         validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &AddToSelection, _, cx| {
+                this.update(cx, GridState::toggle_adding);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendSelection, _, cx| {
+                this.update(cx, GridState::toggle_extending);
             }))
             .on_action(cx.listener(|this, _: &NewLine, window, cx| {
                 this.edit_active(GridState::insert_newline, window, cx);
@@ -3363,6 +3526,9 @@ impl Workbook {
             )
             .on_action(cx.listener(|this, _: &names::NameManager, window, cx| {
                 this.open_name_manager(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &names::DefineName, window, cx| {
+                this.open_define_name(window, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &calc::CalculationOptions, window, cx| {
@@ -3480,12 +3646,14 @@ impl Workbook {
         let root = Self::on_custom_list_actions(root, cx);
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
+        let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
+        let root = self.theme_actions(root, cx);
         let root = self.status_actions(root, cx);
         let root = self.search_actions(root, cx);
         let root = self.shell_actions(root, cx);
@@ -3498,10 +3666,16 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
+        let root = self.view_actions(root, cx);
+        let root = self.zoom_actions(root, cx);
+        let root = Self::custom_view_actions(root, cx);
+        let root = Self::arrange_actions(root, cx);
+        let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);
         let root = self.insert_chart_actions(root, cx);
@@ -3548,6 +3722,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        self.ask_before_drop(window, cx);
         dialog::scope(|| self.render_validation_popups(window, cx))
             .into_iter()
             .enumerate()
@@ -3570,6 +3745,10 @@ impl Workbook {
         // Before Format Cells, which its Number Format opens over it.
         entering(over, "motion: pivot_dialogs", DIALOG, || {
             dialog::scope(|| self.render_pivot_dialogs(window, cx))
+        });
+        // Under Format Cells, which its Format opens.
+        entering(over, "motion: rule_dialog", DIALOG, || {
+            dialog::scope(|| self.render_rule_dialog(window, cx))
         });
         // Under Format Cells, which the Style dialog opens.
         entering(over, "motion: cell_styles", DIALOG, || {
@@ -3690,6 +3869,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("shift-tab", TabPrev, ctx),
         KeyBinding::new("escape", Cancel, ctx),
         KeyBinding::new("f2", EditCell, ctx),
+        KeyBinding::new("shift-f8", AddToSelection, ctx),
+        KeyBinding::new("f8", ExtendSelection, ctx),
         KeyBinding::new("backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new("pageup", PageUp, ctx),
@@ -3820,6 +4001,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(pivots::key_bindings(ctx));
     bindings.extend(outline::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
+    bindings.push(KeyBinding::new("f11", charts::InsertChartSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
@@ -4419,6 +4601,9 @@ mod scroll_drag_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod areas_tests;
 
 #[cfg(test)]
 mod header_edge_tests {

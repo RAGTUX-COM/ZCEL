@@ -602,6 +602,9 @@ impl Workbook {
         if closed == Some(Purpose::Style) {
             self.format_cell_style_done(None, window, cx);
         }
+        if closed == Some(Purpose::Conditional) {
+            self.rule_format_done(None, window, cx);
+        }
         cx.notify();
     }
 
@@ -1044,7 +1047,7 @@ const DIALOG_W: f32 = 522.;
 const PAGE_H: f32 = 420.;
 const SPIN_W: f32 = 61.;
 
-const BASE_NAMES: [&str; 10] = [
+pub(super) const BASE_NAMES: [&str; 10] = [
     "White, Background 1",
     "Black, Text 1",
     "Light Gray, Background 2",
@@ -1056,7 +1059,7 @@ const BASE_NAMES: [&str; 10] = [
     "Light Blue, Accent 5",
     "Green, Accent 6",
 ];
-const STANDARD_NAMES: [&str; 10] = [
+pub(super) const STANDARD_NAMES: [&str; 10] = [
     "Dark Red",
     "Red",
     "Orange",
@@ -1071,7 +1074,7 @@ const STANDARD_NAMES: [&str; 10] = [
 
 /// The palette by rows of ten, each colour with its name: the base
 /// colours, five rows of their shades, then the standard colours.
-fn palette() -> Vec<(SharedString, u32)> {
+pub(super) fn palette() -> Vec<(SharedString, u32)> {
     let mut all = Vec::with_capacity(70);
     for (name, base) in BASE_NAMES.iter().zip(BASES) {
         all.push((SharedString::from(*name), base));

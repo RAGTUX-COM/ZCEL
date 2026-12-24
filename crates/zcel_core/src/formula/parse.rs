@@ -785,6 +785,18 @@ impl RangeText {
 }
 
 impl RangeText {
+    /// The range written over the cells of `to`, each end keeping its
+    /// `$` markers. A single cell and whole lines stay as they are.
+    fn onto(self, to: CellRange) -> Self {
+        match (self.first, self.second) {
+            (EndText::Cell(a), Some(EndText::Cell(b))) => Self {
+                first: EndText::Cell(RefText { at: to.start, ..a }),
+                second: Some(EndText::Cell(RefText { at: to.end, ..b })),
+            },
+            _ => self,
+        }
+    }
+
     /// The reference with the end whose `axis` line is `from` moved to
     /// line `to` along that axis.
     fn with_across(self, axis: crate::Axis, from: u32, to: u32) -> Self {
@@ -815,29 +827,28 @@ fn parse_cell_ref(s: &str) -> Option<CellRef> {
     RefText::parse(s).map(|r| r.at)
 }
 
-/// Whether `s` reads as a cell reference in either notation: `B2` or
-/// `$B$2` on the sheet, or an R1C1 form such as `R`, `C3` or `R2C3`.
-/// Defined names cannot look like either.
+/// Whether `s` reads as a cell reference in either notation, as Excel
+/// has it when it refuses a defined name: `B2` or `$B$2` on the sheet;
+/// `R`, `C` or `RC` alone; or anything that starts with a row or a
+/// column the sheet has counted in R1C1's way (`R2`, `C3`, `R2C3`, and
+/// `R2X` or `C3PO` too). A row or column past the sheet's last is none,
+/// so `R1048577` and `C0` are names.
 pub(crate) fn looks_like_reference(s: &str) -> bool {
     if RefText::parse(s).is_some() {
         return true;
     }
-    let digits = |s: &str| s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let upper = s.to_ascii_uppercase();
-    let rest = match upper.strip_prefix('R') {
-        Some(after_r) => {
-            let rest = &after_r[after_r.len() - digits(after_r)..];
-            match rest.strip_prefix('C') {
-                Some(after_c) => &after_c[after_c.len() - digits(after_c)..],
-                None => rest,
-            }
-        }
-        None => match upper.strip_prefix('C') {
-            Some(after_c) => &after_c[after_c.len() - digits(after_c)..],
-            None => return false,
-        },
+    if matches!(upper.as_str(), "R" | "C" | "RC") {
+        return true;
+    }
+    let line = |letter: char, most: u32| {
+        upper.strip_prefix(letter).is_some_and(|rest| {
+            let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            let number = rest[..digits].trim_start_matches('0');
+            number.len() <= 7 && number.parse().is_ok_and(|n: u32| (1..=most).contains(&n))
+        })
     };
-    rest.is_empty()
+    line('R', crate::MAX_ROWS) || line('C', crate::MAX_COLS)
 }
 
 /// A sheet name as written in a formula: bare when it reads as a plain
@@ -1733,6 +1744,7 @@ pub fn move_references(
         dest_prefix,
         stay_prefix,
         None,
+        false,
     )
 }
 
@@ -1759,6 +1771,48 @@ pub fn move_series_references(
         Some(dest_prefix),
         None,
         Some((on_dest_sheet, dest)),
+        false,
+    )
+}
+
+/// Rewrites formula text (without its `=`) after cells were cut from
+/// `source` and pasted over `dest`, as Excel rewrites a formula: as
+/// [`move_references`] does, and besides
+///
+/// - a reference that does not move and lies wholly in the cells pasted
+///   over becomes `#REF!`, keeping its sheet prefix;
+/// - a range the pasted cells cut into from outside, across its whole
+///   width, ends where they begin (`B1:B5` with cells pasted over
+///   `B5:B6` is `B1:B4`);
+/// - a range whose first or last rows (or columns) were cut, across its
+///   whole width, follows them along that line: it grows when they move
+///   away from it (`B1:B5` with `B5` moved to `B8` is `B1:B8`), keeps
+///   the rest when they move into it (`B5:B10` is `B6:B10`), and stays
+///   as it is when they go past its other end; cut to another sheet, it
+///   keeps the rest.
+///
+/// `on_dest_sheet` says whether a sheet prefix names the sheet pasted
+/// to. Read from Excel case by case (`tests/oracle/cut-over.txt`).
+#[allow(clippy::too_many_arguments)]
+pub fn move_references_onto(
+    src: &str,
+    on_source_sheet: &dyn Fn(Option<&str>) -> bool,
+    source: CellRange,
+    delta: (i64, i64),
+    dest_prefix: Option<&str>,
+    stay_prefix: Option<&str>,
+    on_dest_sheet: &dyn Fn(Option<&str>) -> bool,
+    dest: CellRange,
+) -> String {
+    move_references_over(
+        src,
+        on_source_sheet,
+        source,
+        delta,
+        dest_prefix,
+        stay_prefix,
+        Some((on_dest_sheet, dest)),
+        true,
     )
 }
 
@@ -1766,8 +1820,176 @@ pub fn move_series_references(
 /// sheet (see [`move_series_references`]).
 type PastedOver<'a> = (&'a dyn Fn(Option<&str>) -> bool, CellRange);
 
+/// What a cut and paste makes of a reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Landing {
+    Same,
+    /// All of it was cut: it follows the cells.
+    Moved,
+    /// All of it was pasted over.
+    Lost,
+    /// A range that now covers these cells.
+    Now(CellRange),
+}
+
+/// What becomes of the lines `range` spans (`(first, last)`) when the
+/// lines `cut` of it move by `by` along their axis, the cut being as
+/// wide as the range: `None` when the range keeps its lines. The rules
+/// are fitted to what Excel did in the cases of
+/// `tests/oracle/cut-over.txt`; it documents none.
+fn edge_moved(range: (u32, u32), cut: (u32, u32), by: i64) -> Option<(u32, u32)> {
+    let (first, last) = (range.0.max(cut.0), range.1.min(cut.1));
+    if first > last || by == 0 {
+        return None;
+    }
+    let (top, bottom) = (first == range.0, last == range.1);
+    // All of it moves with the cells; a cut out of its middle is nothing
+    // to it.
+    if top == bottom {
+        return None;
+    }
+    let to = |line: u32| u32::try_from(i64::from(line) + by).ok();
+    let moved = (to(first)?, to(last)?);
+    let rest = if top {
+        (last + 1, range.1)
+    } else {
+        (range.0, first - 1)
+    };
+    // Cut along with lines beyond the range, its end goes where they go.
+    let beyond = if top {
+        cut.0 < range.0
+    } else {
+        cut.1 > range.1
+    };
+    let followed = if top {
+        (moved.0, range.1)
+    } else {
+        (range.0, moved.1)
+    };
+    if beyond && followed.0 <= followed.1 {
+        return Some(followed);
+    }
+    // Past the other end, and landing clear of what stays: Excel leaves
+    // the range as it was.
+    let landing = (to(cut.0)?, to(cut.1)?);
+    let clear = landing.1 < rest.0 || rest.1 < landing.0;
+    let past = if top {
+        moved.0 > range.1
+    } else {
+        moved.1 < range.0
+    };
+    if past && clear {
+        return None;
+    }
+    Some((rest.0.min(moved.0), rest.1.max(moved.1)))
+}
+
+/// The lines of `range` left when the lines `cut` go to another sheet,
+/// the cut being as wide as the range: `None` unless they are its first
+/// or its last.
+fn edge_left(range: (u32, u32), cut: (u32, u32)) -> Option<(u32, u32)> {
+    let (first, last) = (range.0.max(cut.0), range.1.min(cut.1));
+    if first > last {
+        return None;
+    }
+    match (first == range.0, last == range.1) {
+        (true, false) => Some((last + 1, range.1)),
+        (false, true) => Some((range.0, first - 1)),
+        _ => None,
+    }
+}
+
+/// The lines of `range` left when cells are pasted over the lines
+/// `over`, as wide as the range: those the paste reaches from outside
+/// are lost to it. `None` when the range keeps its lines.
+fn edge_cut(range: (u32, u32), over: (u32, u32)) -> Option<(u32, u32)> {
+    if over.0 < range.0 && range.0 <= over.1 && over.1 < range.1 {
+        Some((over.1 + 1, range.1))
+    } else if range.0 < over.0 && over.0 <= range.1 && range.1 < over.1 {
+        Some((range.0, over.0 - 1))
+    } else {
+        None
+    }
+}
+
+/// What becomes of a reference to `range` when cells are cut from
+/// `source` (given when the reference is to the sheet cut from) and
+/// pasted `delta` away over `dest` (given when it is to the sheet pasted
+/// to). See [`move_references_onto`].
+fn landing(
+    range: CellRange,
+    source: Option<CellRange>,
+    delta: (i64, i64),
+    dest: Option<CellRange>,
+) -> Landing {
+    let within = |outer: CellRange| outer.contains(range.start) && outer.contains(range.end);
+    if source.is_some_and(within) {
+        return Landing::Moved;
+    }
+    let rows = |r: CellRange| (r.start.row, r.end.row);
+    let cols = |r: CellRange| (r.start.col, r.end.col);
+    let spans = |outer: (u32, u32), inner: (u32, u32)| outer.0 <= inner.0 && inner.1 <= outer.1;
+    let with_rows = |(first, last): (u32, u32)| {
+        CellRange::new(
+            CellRef::new(first, range.start.col),
+            CellRef::new(last, range.end.col),
+        )
+    };
+    let with_cols = |(first, last): (u32, u32)| {
+        CellRange::new(
+            CellRef::new(range.start.row, first),
+            CellRef::new(range.end.row, last),
+        )
+    };
+    // One cell moves or is lost whole, and whole lines are not cut into.
+    let edged = range.start != range.end && !range.is_whole_rows() && !range.is_whole_columns();
+    if let (true, Some(source)) = (edged, source) {
+        let down = spans(cols(source), cols(range));
+        let across = spans(rows(source), rows(range));
+        let now = match dest {
+            Some(_) if down && delta.1 == 0 => {
+                edge_moved(rows(range), rows(source), delta.0).map(with_rows)
+            }
+            Some(_) if across && delta.0 == 0 => {
+                edge_moved(cols(range), cols(source), delta.1).map(with_cols)
+            }
+            Some(_) => None,
+            None if down => edge_left(rows(range), rows(source)).map(with_rows),
+            None if across => edge_left(cols(range), cols(source)).map(with_cols),
+            None => None,
+        };
+        if let Some(now) = now {
+            return Landing::Now(now);
+        }
+    }
+    let Some(dest) = dest else {
+        return Landing::Same;
+    };
+    if within(dest) {
+        return Landing::Lost;
+    }
+    // A range some of whose cells were cut is not cut into as well.
+    let cut = source.is_some_and(|s| s.intersection(&range).is_some());
+    if edged && !cut {
+        let now = if spans(cols(dest), cols(range)) {
+            edge_cut(rows(range), rows(dest)).map(with_rows)
+        } else if spans(rows(dest), rows(range)) {
+            edge_cut(cols(range), cols(dest)).map(with_cols)
+        } else {
+            None
+        };
+        if let Some(now) = now {
+            return Landing::Now(now);
+        }
+    }
+    Landing::Same
+}
+
 /// [`move_references`], and with `over`, references wholly in the cells
-/// pasted over become `#REF!` (see [`move_series_references`]).
+/// pasted over become `#REF!` (see [`move_series_references`]); with
+/// `edges`, ranges cut into are rewritten as [`move_references_onto`]
+/// says.
+#[allow(clippy::too_many_arguments)]
 fn move_references_over(
     src: &str,
     on_source_sheet: &dyn Fn(Option<&str>) -> bool,
@@ -1776,6 +1998,7 @@ fn move_references_over(
     dest_prefix: Option<&str>,
     stay_prefix: Option<&str>,
     over: Option<PastedOver<'_>>,
+    edges: bool,
 ) -> String {
     let tokens = rewrite_tokens(src);
     let prefixed = |prefix: Option<&str>, text: String| match prefix {
@@ -1801,11 +2024,29 @@ fn move_references_over(
         let lost = over.is_some_and(|(on_dest, dest)| {
             on_dest(sheet) && dest.contains(range.start) && dest.contains(range.end)
         });
-        let (start, text) = if moved {
+        // As Excel rewrites a formula: ranges cut into at an edge too.
+        let landed = if edges {
+            let source = on_source_sheet(sheet).then_some(source);
+            let dest = over.and_then(|(on_dest, dest)| on_dest(sheet).then_some(dest));
+            landing(range, source, delta, dest)
+        } else if moved {
+            Landing::Moved
+        } else if lost {
+            Landing::Lost
+        } else {
+            Landing::Same
+        };
+        let (start, text) = if landed == Landing::Moved {
             let body = reference.translated(delta.0, delta.1).to_string();
             (start, Some(prefixed(dest_prefix, body)))
-        } else if lost {
+        } else if landed == Landing::Lost {
             (tokens[first_at].1, Some(CellError::Ref.to_string()))
+        } else if let Landing::Now(now) = landed {
+            let body = reference.onto(now).to_string();
+            match (sheet, stay_prefix) {
+                (None, Some(_)) => (start, Some(prefixed(stay_prefix, body))),
+                _ => (tokens[first_at].1, Some(body)),
+            }
         } else if sheet.is_none() && stay_prefix.is_some() {
             let body = src[tokens[first_at].1..end].to_owned();
             (start, Some(prefixed(stay_prefix, body)))
@@ -3032,11 +3273,49 @@ mod tests {
             "RC",
             "r1c1",
             "R2C",
+            // Excel's `Names.Add` refuses these too.
+            "R1048576",
+            "R01",
+            "R001048576",
+            "R1C16385",
+            "R1C0",
+            "R2C3X",
+            "R2X",
+            "C2X",
+            "R1_",
+            "C1R1",
+            "RC16385",
+            "C1048576",
         ] {
             assert!(looks_like_reference(s), "{s}");
         }
         for s in [
-            "Sales", "XFE1", "A0", "RX", "R1C1D", "CR", "Rate", "_A1", "A1.5",
+            "Sales",
+            "XFE1",
+            "A0",
+            "RX",
+            "CR",
+            "Rate",
+            "_A1",
+            "A1.5",
+            // And takes these.
+            "R1048577",
+            "R1048577C1",
+            "R01048577",
+            "R1048576000",
+            "R0",
+            "C0",
+            "R00",
+            "RC0",
+            "R0C1",
+            "C0R0",
+            "C16385X",
+            "C1048577",
+            "C99999999",
+            "R1048577R",
+            "R_1",
+            "XFD1048577",
+            "A1048577",
         ] {
             assert!(!looks_like_reference(s), "{s}");
         }

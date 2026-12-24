@@ -10,91 +10,191 @@
 //! a bar chart and a line chart is the same part. A style formats the
 //! whole chart (fills, lines, effects, text, gridlines, labels, the
 //! legend and which axes show), so zcel writes what Excel writes for
-//! each, from charts Excel made in each. Picked from the gallery, a style
+//! each, from charts Excel made in each. Stacked columns and bars,
+//! doughnuts and combinations have galleries of their own, stacked lines
+//! and areas those of their kind; scatter charts with lines share the
+//! scatter gallery, drawn with their lines. Picked from the gallery, a style
 //! clears colours set by hand (COM's `ChartStyle` keeps them) and keeps
 //! the palette; a change of kind keeps the style. Excel reads a chart's
 //! style only when its formatting is the style's: a chart without it, or
 //! without the style part, reads as style 2 (as Excel's own scatter chart
 //! in style 246 does once saved).
 
-use super::{Chart, ChartType, Grouping, PlotKind};
+use super::{Chart, ChartForm, ChartType, Grouping, PlotKind};
+
+/// One of Excel's galleries of chart styles, by the charts Excel draws
+/// alike in it: two may list the same numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Gallery {
+    Column,
+    Bar,
+    Line,
+    Pie,
+    Scatter,
+    Area,
+    StackedColumn,
+    StackedBar,
+    Doughnut,
+    /// Scatter charts with lines, without markers and with them.
+    ScatterLines,
+    ScatterMarkers,
+    /// Plots of several kinds.
+    Combo,
+    Bubble,
+    /// Stock charts, without opening prices and with them.
+    Stock,
+    StockOpen,
+    Radar,
+    RadarMarkers,
+    FilledRadar,
+}
+
+impl Gallery {
+    pub const ALL: [Self; 18] = [
+        Self::Column,
+        Self::Bar,
+        Self::Line,
+        Self::Pie,
+        Self::Scatter,
+        Self::Area,
+        Self::StackedColumn,
+        Self::StackedBar,
+        Self::Doughnut,
+        Self::ScatterLines,
+        Self::ScatterMarkers,
+        Self::Combo,
+        Self::Bubble,
+        Self::Stock,
+        Self::StockOpen,
+        Self::Radar,
+        Self::RadarMarkers,
+        Self::FilledRadar,
+    ];
+
+    /// Its styles, in its order.
+    pub const fn styles(self) -> &'static [u32] {
+        match self {
+            Self::Column => &[
+                201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 215, 340,
+            ],
+            Self::Bar => &[216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 339, 341],
+            Self::Line => &[
+                227, 228, 230, 231, 232, 233, 234, 235, 236, 237, 239, 332, 342,
+            ],
+            Self::Pie => &[251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 344],
+            Self::Scatter | Self::ScatterLines | Self::ScatterMarkers => {
+                &[240, 241, 242, 243, 244, 245, 246, 248, 249, 250, 343]
+            }
+            Self::Area => &[276, 277, 278, 279, 280, 281, 282, 283, 284, 346],
+            Self::StackedColumn | Self::StackedBar => {
+                &[297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 348]
+            }
+            Self::Doughnut => &[251, 252, 253, 254, 255, 256, 257, 258, 261],
+            Self::Combo => &[322, 323, 325, 326, 221, 328, 225, 352],
+            Self::Bubble => &[269, 270, 271, 272, 246, 242, 273, 248, 274, 275, 343],
+            Self::Stock | Self::StockOpen => {
+                &[322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 352]
+            }
+            Self::Radar | Self::RadarMarkers | Self::FilledRadar => {
+                &[317, 318, 206, 319, 320, 207, 321, 351]
+            }
+        }
+    }
+
+    /// The gallery for charts of `form`. Excel gives a surface chart no
+    /// style part, so it has none.
+    pub fn of_form(form: ChartForm) -> Option<Self> {
+        Some(match form.chart_type() {
+            ChartType::Column if form.grouping() != Grouping::Standard => Self::StackedColumn,
+            ChartType::Bar if form.grouping() != Grouping::Standard => Self::StackedBar,
+            ChartType::Column => Self::Column,
+            ChartType::Bar => Self::Bar,
+            ChartType::Line => Self::Line,
+            ChartType::Pie if form == ChartForm::Doughnut => Self::Doughnut,
+            ChartType::Pie => Self::Pie,
+            ChartType::Area => Self::Area,
+            ChartType::Scatter => match form {
+                ChartForm::Scatter => Self::Scatter,
+                ChartForm::ScatterLines | ChartForm::ScatterSmooth => Self::ScatterLines,
+                _ => Self::ScatterMarkers,
+            },
+            ChartType::Bubble => Self::Bubble,
+            ChartType::Stock => match form {
+                ChartForm::HighLowClose | ChartForm::VolumeHighLowClose => Self::Stock,
+                _ => Self::StockOpen,
+            },
+            ChartType::Radar => match form {
+                ChartForm::FilledRadar => Self::FilledRadar,
+                ChartForm::RadarMarkers => Self::RadarMarkers,
+                _ => Self::Radar,
+            },
+            ChartType::Surface => return None,
+        })
+    }
+
+    /// The gallery for `chart`: its form's, or the combinations'. `None`
+    /// for a chart of one form on both pairs of axes, or of a kind zcel
+    /// has no styles for.
+    pub fn of(chart: &Chart) -> Option<Self> {
+        match chart.plots.as_slice() {
+            [plot] if !plot.secondary => Self::of_form(ChartForm::of(plot)?),
+            [_, _] if chart.chart_type() == Some(ChartType::Stock) => Self::of_form(chart.form()?),
+            [_, _, ..] if chart.is_combo() && !chart.series_forms().is_empty() => Some(Self::Combo),
+            _ => None,
+        }
+    }
+}
 
 /// The styles of the gallery for charts of `kind`, in its order.
 pub const fn gallery(kind: ChartType) -> &'static [u32] {
     match kind {
-        ChartType::Column => &[
-            201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 215, 340,
-        ],
-        ChartType::Bar => &[216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 339, 341],
-        ChartType::Line => &[
-            227, 228, 230, 231, 232, 233, 234, 235, 236, 237, 239, 332, 342,
-        ],
-        ChartType::Pie => &[251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 344],
-        ChartType::Scatter => &[240, 241, 242, 243, 244, 245, 246, 248, 249, 250, 343],
-        ChartType::Area => &[276, 277, 278, 279, 280, 281, 282, 283, 284, 346],
+        ChartType::Column => Gallery::Column,
+        ChartType::Bar => Gallery::Bar,
+        ChartType::Line => Gallery::Line,
+        ChartType::Pie => Gallery::Pie,
+        ChartType::Scatter => Gallery::Scatter,
+        ChartType::Area => Gallery::Area,
+        ChartType::Bubble => Gallery::Bubble,
+        ChartType::Stock => Gallery::Stock,
+        ChartType::Radar => Gallery::Radar,
+        // Excel gives a surface chart no style part.
+        ChartType::Surface => return &[],
     }
+    .styles()
 }
 
-/// The first style of the gallery for charts of `kind`.
-pub const fn gallery_start(kind: ChartType) -> u32 {
-    gallery(kind)[0]
-}
-
-/// The first style of the gallery for a plot of `kind`, which a new chart
-/// of it takes; `None` for a kind zcel has no styles for (stacked plots,
-/// doughnuts and the rest). Lines with markers or without share the
-/// gallery, as some of its styles mark the points.
-pub fn first_style(kind: &PlotKind) -> Option<u32> {
-    let styled = match *kind {
-        PlotKind::Bar { grouping, .. }
-        | PlotKind::Line { grouping, .. }
-        | PlotKind::Area { grouping } => grouping == Grouping::Standard,
-        PlotKind::Pie { hole, .. } => hole == 0.,
-        PlotKind::Scatter { markers, .. } => markers,
-        PlotKind::Other(_) => false,
-    };
-    styled
-        .then(|| ChartType::of(kind).map(gallery_start))
-        .flatten()
-}
+/// The style of the line gallery that Excel makes lines with markers in.
+const MARKED_LINES: u32 = 332;
 
 impl Chart {
-    /// The first style of the chart's gallery: of its one plot's kind, or
-    /// `None` for a chart of several plots (or one on the secondary axes)
-    /// or of a kind zcel has no styles for.
+    /// The style Excel makes a chart of this one's kind in: the first of
+    /// its gallery, but for lines with markers. `None` for a chart without
+    /// a gallery ([`Gallery::of`]).
     pub fn first_style(&self) -> Option<u32> {
-        match self.plots.as_slice() {
-            // A scatter chart's styles mark points without lines.
-            [plot]
-                if !plot.secondary
-                    && (!matches!(plot.kind, PlotKind::Scatter { .. })
-                        || plot.series.iter().all(|s| s.no_line)) =>
-            {
-                first_style(&plot.kind)
-            }
-            _ => None,
-        }
+        let gallery = Gallery::of(self)?;
+        let marked = gallery == Gallery::Line
+            && self
+                .form()
+                .is_some_and(|f| matches!(f.plot_kind(), PlotKind::Line { markers: true, .. }));
+        Some(if marked {
+            MARKED_LINES
+        } else {
+            gallery.styles()[0]
+        })
     }
 
-    /// The styles Edit Chart offers the chart: its kind's gallery.
+    /// The styles Edit Chart offers the chart: its gallery.
     pub fn styles(&self) -> &'static [u32] {
-        match self.first_style() {
-            Some(_) => self
-                .plots
-                .first()
-                .and_then(|p| ChartType::of(&p.kind))
-                .map_or(&[], gallery),
-            None => &[],
-        }
+        Gallery::of(self).map_or(&[], Gallery::styles)
     }
 
     /// The style the chart is drawn in: its own when its gallery offers
-    /// it, else the gallery's first (a chart of a new kind takes it).
+    /// it, else the one Excel makes such a chart in (a chart of a new kind
+    /// takes it).
     pub fn gallery_style(&self) -> Option<u32> {
-        let styles = self.styles();
         self.style
-            .filter(|s| styles.contains(s))
-            .or_else(|| styles.first().copied())
+            .filter(|s| self.styles().contains(s))
+            .or_else(|| self.first_style())
     }
 }
 
@@ -110,6 +210,7 @@ mod tests {
                 series: Vec::new(),
                 vary_colors: false,
                 secondary: false,
+                lines: Default::default(),
             }],
             ..Chart::default()
         }
@@ -121,7 +222,8 @@ mod tests {
             .iter()
             .map(|k| of(k.plot_kind()).first_style())
             .collect();
-        // Column, bar, line, pie, scatter, area.
+        // Column, bar, line, pie, scatter, area, bubble, stock, surface
+        // (which Excel gives no style part), radar.
         assert_eq!(
             firsts,
             [
@@ -130,7 +232,11 @@ mod tests {
                 Some(227),
                 Some(251),
                 Some(240),
-                Some(276)
+                Some(276),
+                Some(269),
+                Some(322),
+                None,
+                Some(317)
             ]
         );
         // Excel's gallery, which skips 204.
@@ -140,23 +246,34 @@ mod tests {
     }
 
     #[test]
-    fn kinds_without_a_gallery_and_combinations_have_no_styles() {
-        let stacked = of(PlotKind::Bar {
-            horizontal: false,
-            grouping: Grouping::Stacked,
-            gap: 1.5,
-        });
-        assert!(stacked.styles().is_empty());
-        let doughnut = of(PlotKind::Pie {
-            hole: 0.5,
-            first_angle: 0.,
-        });
-        assert_eq!(doughnut.first_style(), None);
+    fn stacked_plots_doughnuts_and_combinations_have_galleries_of_their_own() {
+        let first = |form: ChartForm| {
+            let mut chart = of(form.plot_kind());
+            let mut series = crate::chart::Series::default();
+            form.dress(&mut series);
+            chart.plots[0].series.push(series);
+            assert_eq!(chart.form(), Some(form));
+            (chart.first_style(), chart.styles().len())
+        };
+        // As AddChart2 makes each.
+        assert_eq!(first(ChartForm::StackedColumn), (Some(297), 11));
+        assert_eq!(first(ChartForm::PercentBar), (Some(297), 11));
+        assert_eq!(first(ChartForm::PercentLine), (Some(227), 13));
+        assert_eq!(first(ChartForm::StackedLineMarkers), (Some(332), 13));
+        assert_eq!(first(ChartForm::StackedArea), (Some(276), 10));
+        assert_eq!(first(ChartForm::Doughnut), (Some(251), 9));
+        assert_eq!(first(ChartForm::ScatterSmooth), (Some(240), 11));
+        // Columns on both axes have none, columns and lines Excel's
+        // combinations'.
         let mut combo = of(ChartType::Column.plot_kind());
+        combo.plots[0].series.push(crate::chart::Series::default());
         combo.plots.push(combo.plots[0].clone());
         combo.plots[1].secondary = true;
         assert!(combo.styles().is_empty());
         assert_eq!(combo.gallery_style(), None);
+        combo.plots[1].kind = ChartType::Line.plot_kind();
+        assert_eq!(combo.first_style(), Some(322));
+        assert_eq!(combo.styles().len(), 8);
     }
 
     #[test]
