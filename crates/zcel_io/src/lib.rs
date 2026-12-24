@@ -235,7 +235,8 @@ fn delimiter_for(path: &Path) -> char {
 pub struct Loaded {
     pub book: Book,
     pub report: LoadReport,
-    /// The file is encrypted: it opened with the password given.
+    /// The file is encrypted: it opened with the password given. One Excel
+    /// encrypted with its own password, which opens without, is not.
     pub encrypted: bool,
 }
 
@@ -252,8 +253,9 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
 
 /// Like [`load`], opening a workbook that is encrypted with `password`. A
 /// file that is not encrypted opens whatever the password. A wrong one
-/// fails with [`Error::WrongPassword`], and a file whose encrypted
-/// content was damaged or changed with [`Error::Corrupt`].
+/// fails with [`Error::WrongPassword`]. A file whose encrypted content was
+/// damaged or changed opens, as in Excel, if a workbook is left in it, and
+/// the report says so.
 pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
     let format = Format::from_path(path)?;
     let bytes = std::fs::read(path)?;
@@ -284,6 +286,9 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
         _ => read_package(opened.bytes)?,
     };
     loaded.encrypted = opened.encrypted;
+    if opened.changed {
+        loaded.report.changed();
+    }
     Ok(loaded)
 }
 
