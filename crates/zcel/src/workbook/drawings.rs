@@ -506,6 +506,9 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
+        if self.state.is_grouped() {
+            return;
+        }
         if !self.state.selected_drawings().contains(&id) {
             self.update(cx, |s| s.select_drawing(Some(id)));
         }

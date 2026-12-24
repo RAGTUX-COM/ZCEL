@@ -116,7 +116,7 @@ rebuilt on the controls").
 Left for a later pass, because their work was open elsewhere on the
 day: the password dialog of encrypted files, the dialogs of the
 drawings and of the slicers, Page Layout view's header and footer, the
-Office Clipboard and the spelling checker, and Insert Chart with the
+Office Clipboard, and Insert Chart with the
 chart dialogs (Insert Chart still closes on a click outside it).
 
 ## Looked at

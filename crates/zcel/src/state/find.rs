@@ -87,18 +87,25 @@ impl GridState {
 
     /// Replaces every match `within`, as one undoable step. Matches whose
     /// replacement would be a formula that does not parse are left alone.
+    /// In a group, the sheet shown stands for all of its sheets.
     pub fn replace_all(&mut self, search: &Search, within: Within, with: &str) -> Replaced {
         if !self.commit() {
             return Replaced::default();
         }
-        let replacements = search.replacements(&self.book, within, with);
-        let done = Replaced {
-            cells: replacements.edits.len(),
-            invalid: replacements.invalid.len(),
-        };
+        let mut places = vec![within];
+        if matches!(within, Within::Sheet(sheet) if sheet == self.sheet) {
+            places.extend(self.group_others().into_iter().map(Within::Sheet));
+        }
+        let (mut edits, mut done) = (Vec::new(), Replaced::default());
+        for within in places {
+            let mut found = search.replacements(&self.book, within, with);
+            done.invalid += found.invalid.len();
+            edits.append(&mut found.edits);
+        }
+        done.cells = edits.len();
         if done.cells > 0 {
             self.clip = None;
-            self.apply(replacements.edits);
+            self.apply(edits);
         }
         done
     }

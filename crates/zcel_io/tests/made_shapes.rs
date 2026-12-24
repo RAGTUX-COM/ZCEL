@@ -473,3 +473,36 @@ fn write_files_for_excel() {
     let path = out.join("changed-shapes.xlsx");
     zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap();
 }
+
+#[test]
+fn the_text_of_one_shape_of_a_group_changes() {
+    let texts = |object: &Object| {
+        let mut texts = Vec::new();
+        object.visit(&mut |o| {
+            if let ObjectKind::Shape(shape) = &o.kind {
+                texts.push(shape.text.as_ref().map(|t| t.plain()).unwrap_or_default());
+            }
+        });
+        texts
+    };
+    let with = |text: &str| {
+        let made = made(by_label("Oval").unwrap(), 1, 1);
+        edited(&made, &[ShapeEdit::Text(text.into())]).unwrap()
+    };
+    let a = [609_600, 190_500, 762_000, 1_219_200];
+    let b = [3_048_000, 190_500, 1_219_200, 762_000];
+    let all = [609_600, 190_500, 3_657_600, 1_219_200];
+    let (anchor, _) = place(1, 1);
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let group = |parts: &[_], name: &str| grouped(parts, name, 9, anchor, all).unwrap();
+    let inner = group(&[boxed(&with("one"), a), boxed(&with("two"), b)], "Inner");
+    let outer = group(&[boxed(&inner, all), boxed(&with("three"), a)], "Outer");
+    // The group, the group in it, its two shapes, and the last.
+    let outer = edited(&outer, &[ShapeEdit::TextOf(3, "second".into())]).unwrap();
+    let outer = edited(&outer, &[ShapeEdit::TextOf(4, "third".into())]).unwrap();
+    book.replace_drawings(sheet, &[], vec![outer]);
+    let (back, _) = again(&book, None);
+    let drawing = back.drawings(back.first_sheet()).next().unwrap();
+    assert_eq!(texts(object(drawing)), ["one", "second", "third"]);
+}

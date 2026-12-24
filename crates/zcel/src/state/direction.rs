@@ -68,7 +68,7 @@ impl GridState {
             return;
         }
         let on = !self.right_to_left();
-        for sheet in self.sheets_set_together() {
+        for sheet in self.shown_together() {
             self.book.set_right_to_left(sheet, on);
         }
         self.revision += 1;

@@ -41,7 +41,7 @@ impl GridState {
     /// answers for the sheet and the one it has.
     fn set_page_setups(&mut self, make: impl Fn(SheetId, &PageSetup) -> PageSetup) {
         let mut setups = Vec::new();
-        for sheet in self.sheets_set_together() {
+        for sheet in self.shown_together() {
             if sheet != self.sheet && self.book.is_chart_sheet(sheet) {
                 continue;
             }

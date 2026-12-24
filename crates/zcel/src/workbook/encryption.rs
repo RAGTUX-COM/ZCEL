@@ -37,6 +37,16 @@ impl Keys {
             source_password: self.file.clone(),
         }
     }
+
+    /// How a recovery copy is written. Until a save takes the password off
+    /// the file, what is kept of the workbook is not to be read without it
+    /// either.
+    pub(super) fn recovery_options(&self) -> SaveOptions {
+        SaveOptions {
+            password: self.next.clone().or_else(|| self.file.clone()),
+            ..self.save_options(false)
+        }
+    }
 }
 
 /// What a password is asked for, and done with it once given.
@@ -178,6 +188,7 @@ impl Workbook {
         }));
         self.keys.next = password;
         self.state.mark_changed();
+        self.rewrite_recovery(cx);
         self.sync_siblings(cx);
         Ok(())
     }

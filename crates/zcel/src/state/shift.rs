@@ -33,7 +33,9 @@ impl GridState {
     /// sheet, as Excel refuses it, and where Excel refuses it or asks to
     /// unmerge cells. One undoable step.
     pub fn shift_cells(&mut self, insert: bool, axis: Axis) -> Result<(), &'static str> {
-        if !self.commit() {
+        // Moving the cells takes several steps, which put back one by one
+        // would not all go.
+        if !self.commit() || self.refuse_final() {
             return Ok(());
         }
         // Several areas: each one's cells, the last first so that every
@@ -430,7 +432,9 @@ mod tests {
                     s.set_final(true);
                 }
                 let (before, steps) = (summary(&s.book), s.undo_len());
-                assert!(command(&mut s).is_err(), "{name}, protected: {protected}");
+                let result = command(&mut s);
+                let refused = result.is_err() || s.take_refusal().is_some();
+                assert!(refused, "{name}, protected: {protected}");
                 assert_eq!(summary(&s.book), before, "{name}, protected: {protected}");
                 assert_eq!(s.undo_len(), steps, "{name}, protected: {protected}");
             }

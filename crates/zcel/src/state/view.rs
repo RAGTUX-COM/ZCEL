@@ -32,12 +32,14 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        // Excel greys the two views of pages there, and leaves Normal.
-        if mode != SheetViewMode::Normal && self.view_mode() != mode && self.refuse_final() {
+        // Excel keeps a workbook marked as final to the view it has, but
+        // for going back to Normal.
+        if mode != SheetViewMode::Normal && self.refuse_final() {
             return;
         }
+        let sheets = self.shown_together();
         let mut changed = false;
-        for sheet in self.sheets_set_together() {
+        for sheet in sheets {
             if self.book.view_mode(sheet) == mode || self.book.is_chart_sheet(sheet) {
                 continue;
             }
@@ -72,6 +74,16 @@ impl GridState {
         }
     }
 
+    /// The sheet shown and those grouped with it, which Excel shows one
+    /// way.
+    pub(super) fn shown_together(&self) -> Vec<SheetId> {
+        let mut sheets = self.grouped_sheets();
+        if sheets.is_empty() {
+            sheets.push(self.sheet);
+        }
+        sheets
+    }
+
     /// Whether the current sheet draws gridlines between its cells.
     pub fn show_gridlines(&self) -> bool {
         self.book.show_gridlines(self.sheet)
@@ -85,7 +97,7 @@ impl GridState {
             return;
         }
         let show = !self.show_gridlines();
-        for sheet in self.sheets_set_together() {
+        for sheet in self.shown_together() {
             self.book.set_show_gridlines(sheet, show);
         }
         self.revision += 1;
@@ -102,7 +114,7 @@ impl GridState {
             return;
         }
         let show = !self.show_formulas();
-        for sheet in self.sheets_set_together() {
+        for sheet in self.shown_together() {
             self.book.set_show_formulas(sheet, show);
         }
         self.revision += 1;
@@ -129,7 +141,7 @@ impl GridState {
             return;
         }
         let show = !self.show_headings();
-        for sheet in self.sheets_set_together() {
+        for sheet in self.shown_together() {
             self.book.set_show_headings(sheet, show);
         }
         self.revision += 1;
@@ -145,7 +157,9 @@ impl GridState {
             return;
         }
         let show = !self.show_zeros();
-        self.book.set_show_zeros(self.sheet, show);
+        for sheet in self.shown_together() {
+            self.book.set_show_zeros(sheet, show);
+        }
         self.revision += 1;
     }
 }

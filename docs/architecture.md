@@ -18,7 +18,8 @@ crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
 
 - **`zcel_core`** depends on no UI or file crate (only small crates such as
-  `chrono`, `regex` and the hash crates used for protection passwords). It
+  `chrono`, `regex`, `spellbook` for the spelling checker and the hash
+  crates used for protection passwords). It
   owns the `Book` (`crates/zcel_core/src/book.rs` and `book/*`), the formula
   language (`formula/*`), cell values (`value.rs`), number formats
   (`format.rs`), styles (`style.rs`), conditional formats, validation,
@@ -94,6 +95,17 @@ does not model and what was not understood, so the user is told once.
   `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
   readers, and writes the rest as XML itself. `encryption/legacy.rs`
   decrypts the stream first where it is encrypted.
+- Both converters take their files as untrusted: every read is checked
+  (`binary/reader.rs`), what a record repeats or points at is read once,
+  and formula text, which a small file can ask for any amount of, comes
+  out of a fixed room (`Refs::room_for`).
+- **An encrypted workbook** is a compound file round the package.
+  `encryption.rs` opens it before the format's reader sees it and
+  encrypts it after everything else is written, both in memory, so that
+  no plain copy is on disk. A `Password` is wiped when the last copy of it
+  is dropped and prints as `Password(..)`; the window keeps the one for
+  the next save and the one that opens the file (`workbook/encryption.rs`),
+  and recovery copies are written under them (`workbook/recovery.rs`).
 - **ods**, and .xls files older than Excel 97, are read through
   `calamine::open_workbook_auto` (`read_other`). All of these are
   read-only.
@@ -298,8 +310,9 @@ left waiting on itself is a true cycle. `tests/circular_oracle.rs` holds
 the outcome against Excel's. Without iteration,
 each cell on such a cycle shows 0 and is recorded in `Calc.circular`
 (reported by `Book::circular_references`). With iteration on, the cycle
-is evaluated round and round in cell order until no value moves by more
-than `max_change` or `max_iterations` is reached. A formula whose own
+is evaluated round and round in cell order until every number moves by
+less than `max_change` or `max_iterations` is reached, and again at every
+calculation. A formula whose own
 resolved reference points back at itself is treated as a cycle of one.
 
 ### Calculation settings
@@ -363,7 +376,10 @@ and `Book::place` puts it on the sheet:
 
 Cells that start or stop showing spilled values are queued as `moved` and
 feed the next recalculation round, so their readers and any spill that
-was blocked by them are recomputed. Readers of an anchor also include
+was blocked by them are recomputed. Rounds go on until nothing moves; an
+array over a cell that has come and gone for more than eight of them
+reads what it spills into by way of other cells, and is a circular
+reference. Readers of an anchor also include
 readers of every cell in its active area. Merging or unmerging cells calls
 `Book::respill` for spills over the range.
 

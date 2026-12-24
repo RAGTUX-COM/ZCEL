@@ -6,14 +6,18 @@
 
 use std::cell::Cell;
 
-use gpui::{Context, Div, FocusHandle, ScrollHandle, Stateful, Window, div, point, prelude::*, px};
+use gpui::{
+    Context, Div, FocusHandle, ScrollHandle, SharedString, Stateful, Window, div, point,
+    prelude::*, px,
+};
 use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, autocorrect, chart_design, commands,
     create_names, custom_lists, custom_views, dialog, error_checking, forecast_sheet,
-    format_control, function_dialogs, series_dialog, special_dialog, what_if, zoom_dialog,
+    format_control, function_dialogs, series_dialog, special_dialog, spelling, what_if,
+    zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -21,6 +25,8 @@ pub(super) enum Form {
     Series(series_dialog::SeriesDialog),
     CustomLists(custom_lists::CustomListsDialog),
     AutoCorrect(Box<autocorrect::AutoCorrectDialog>),
+    Spelling(Box<spelling::SpellingDialog>),
+    CustomDictionary(spelling::CustomDictionaryDialog),
     InsertFunction(function_dialogs::InsertFunctionDialog),
     Arguments(Box<function_dialogs::ArgumentsDialog>),
     Special(special_dialog::SpecialDialog),
@@ -75,6 +81,8 @@ impl FormsUi {
             Form::MoveChart(d) => d.buffer(),
             Form::CustomLists(d) => d.buffer(),
             Form::AutoCorrect(d) => d.buffer(),
+            Form::Spelling(d) => d.buffer(),
+            Form::CustomDictionary(d) => d.buffer(),
             Form::InsertFunction(d) => d.buffer(),
             Form::Arguments(d) => d.buffer(),
             Form::Zoom(d) => d.buffer(),
@@ -103,6 +111,8 @@ impl FormsUi {
             Form::MoveChart(d) => d.buffer_ref(),
             Form::CustomLists(d) => d.buffer_ref(),
             Form::AutoCorrect(d) => d.buffer_ref(),
+            Form::Spelling(d) => d.buffer_ref(),
+            Form::CustomDictionary(d) => d.buffer_ref(),
             Form::InsertFunction(d) => d.buffer_ref(),
             Form::Arguments(d) => d.buffer_ref(),
             Form::Zoom(d) => d.buffer_ref(),
@@ -198,7 +208,7 @@ impl Workbook {
     /// Down go from line to line, before the form's own keys.
     pub(super) fn form_panel(
         &self,
-        title: &'static str,
+        title: impl Into<SharedString>,
         width: f32,
         window: &Window,
         cx: &mut Context<Self>,
@@ -237,6 +247,8 @@ impl Workbook {
             Form::Series(d) => self.series_panel(d, window, cx),
             Form::CustomLists(d) => self.custom_lists_panel(d, window, cx),
             Form::AutoCorrect(d) => self.autocorrect_panel(d, window, cx),
+            Form::Spelling(d) => self.spelling_panel(d, window, cx),
+            Form::CustomDictionary(d) => self.custom_dictionary_panel(d, window, cx),
             Form::InsertFunction(d) => self.insert_function_panel(d, window, cx),
             Form::Arguments(d) => self.arguments_panel(d, window, cx),
             Form::Special(d) => self.special_panel(d, window, cx),
