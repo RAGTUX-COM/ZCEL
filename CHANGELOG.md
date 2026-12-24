@@ -71,6 +71,21 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- PivotTable Analyze has Clear (all, or the filters), Select (labels,
+  values or the whole table) and Move PivotTable, to other cells or to a
+  new sheet, and Change Data Source, which finds the fields again by
+  their names and gives the table a cache of its own, leaving others of
+  the same data as they were.
+- PivotTable Design has PivotTable Styles, a gallery of Excel's 84
+  built-in styles and the workbook's own, with New PivotTable Style and a
+  style's menu as for tables, and Row Headers, Column Headers, Banded
+  Rows and Banded Columns. A new PivotTable takes the workbook's default
+  style.
+- PivotTables in Excel's classic layout are refreshed and rearranged, and
+  the row "Values" over several value fields stays through a refresh.
+  PivotTable Options chooses both, the expand buttons, the field captions,
+  several filters on one field, and refreshing when the file opens, which
+  zcel now does for the tables of a file that ask for it.
 - Templates. Save As has Excel Template (`.xltx`) and, for a workbook
   with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
   folder Excel keeps them in. New lists the templates there and takes
@@ -104,9 +119,10 @@ ordinary code changes meet the optimised build before a tag.
   Excel's numbers. Where zcel is not sure of the season Excel would find
   by itself they give `#N/A`; giving the season's length gets the forecast.
 - Clicking a PivotTable's value while typing a formula writes
-  GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
-  than a reference. Generate GetPivotData, under PivotTable Options in
-  the ribbon, and Options > Formulas turn it off.
+  GETPIVOTDATA, as Excel writes it, which finds the value wherever a
+  refresh puts it, rather than a reference; so do the arrow keys. Generate
+  GetPivotData, under PivotTable Options in the ribbon, and Options >
+  Formulas turn it off.
 - PivotTable Field Settings: subtotals by one or several functions
   (Custom), new items let into a field filtered by hand, and a page break
   after each item. All three are read from and written to files, where a
@@ -349,6 +365,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A screen reader can open a gallery of the ribbon in full: the button
+  that does it refused UI Automation's Expand.
+- A PivotTable's style is drawn as Excel draws it on the grand total row,
+  which takes the stripes too, and on the headings of groups.
+- A calculated field shows nothing on subtotals by a function chosen for
+  them, as in Excel.
+- GETPIVOTDATA takes months, quarters, days and hours of grouped dates by
+  number, ranges by their start, and items and fields by the names the
+  table shows them under, and is 0 for a value the table shows empty.
+- A workbook whose PivotTable groups items by hand opens in Excel again
+  after its data gained a value: zcel left the value out of the groups it
+  wrote, and Excel refused the file.
 - A colour or a font that only equals the theme's is no longer taken
   for the theme's. A cell filled by value in a colour the theme also
   has, or set by hand to the font the theme uses, keeps it when another

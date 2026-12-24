@@ -90,6 +90,45 @@ pub fn formula_fields(formula: &str, known: &[&str]) -> Vec<String> {
     out
 }
 
+/// `formula` with each of the fields `gone` it names, quoted or not, as
+/// `#NAME?`, which is how Excel keeps a formula whose field went.
+pub(super) fn without_fields(formula: &str, gone: &[&str]) -> String {
+    let is_gone = |name: &str| gone.iter().any(|g| g.eq_ignore_ascii_case(name));
+    let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+    let mut out = String::new();
+    let mut rest = formula;
+    while let Some(c) = rest.chars().next() {
+        let end = match c {
+            // Text, or a quoted name: up to the quote that ends it, one
+            // written twice being part of it.
+            '"' | '\'' => {
+                let mut end = 1;
+                loop {
+                    match rest[end..].find(c) {
+                        Some(at) if rest[end + at + 1..].starts_with(c) => end += at + 2,
+                        Some(at) => break end + at + 1,
+                        None => break rest.len(),
+                    }
+                }
+            }
+            c if in_name(c) => rest.find(|c| !in_name(c)).unwrap_or(rest.len()),
+            c => c.len_utf8(),
+        };
+        let (word, after) = rest.split_at(end);
+        let name = match c {
+            '\'' => Some(word.trim_matches('\'').replace("''", "'")),
+            c if in_name(c) && !after.starts_with('(') => Some(word.to_owned()),
+            _ => None,
+        };
+        out.push_str(match name {
+            Some(name) if is_gone(&name) => "#NAME?",
+            _ => word,
+        });
+        rest = after;
+    }
+    out
+}
+
 /// The fields of `pivot` a calculated field's formula can name: the
 /// data's, and the other calculated fields (`but` aside).
 fn nameable(pivot: &PivotTable, but: Option<usize>) -> Vec<&str> {
@@ -323,6 +362,22 @@ fn checked_formula(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fields_gone_leave_their_names_in_a_formula() {
+        let gone = ["Units", "Unit Price", "It's"];
+        for (formula, left) in [
+            ("Amount/Units", "Amount/#NAME?"),
+            ("'Unit Price'*2+units('Units')", "#NAME?*2+units(#NAME?)"),
+            (
+                "IF(Amount>1,\"Units\",'It''s')",
+                "IF(Amount>1,\"Units\",#NAME?)",
+            ),
+            ("SubUnits+Units2", "SubUnits+Units2"),
+        ] {
+            assert_eq!(without_fields(formula, &gone), left);
+        }
+    }
 
     #[test]
     fn a_formula_is_worked_out_from_the_fields_it_names() {

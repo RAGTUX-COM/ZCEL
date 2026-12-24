@@ -5,7 +5,7 @@
 //! head a group, subtotals and the grand totals.
 
 use super::Book;
-use super::pivots::{PivotLine, PivotTable};
+use super::pivots::{PivotLine, PivotStyleInfo, PivotTable};
 use super::table_styles::{Region, TableElement as E, TableStyleDef, lay, settle_text};
 use crate::{CellRef, HAlign, SheetId, StylePatch};
 
@@ -27,7 +27,31 @@ impl Book {
             .unwrap_or_default();
         Some(pivot_cell_look(pivot, &style, at))
     }
+
+    /// Gives pivot table `index` a style and the options it is shown
+    /// with. Its cells stay as they are; `false` where nothing changes.
+    pub fn set_pivot_style(&mut self, index: usize, style: PivotStyleInfo) -> bool {
+        let Some(pivot) = self.pivots.get_mut(index).filter(|p| p.style != style) else {
+            return false;
+        };
+        pivot.style = style;
+        pivot.restyled = true;
+        true
+    }
 }
+
+/// The built-in styles whose header and grand total rows Excel draws
+/// without the upright lines the rest of the table has, which the list of
+/// styles in ECMA-376 does not say.
+const NO_UPRIGHTS: [&str; 7] = [
+    "PivotStyleMedium15",
+    "PivotStyleMedium16",
+    "PivotStyleMedium17",
+    "PivotStyleMedium18",
+    "PivotStyleMedium19",
+    "PivotStyleMedium20",
+    "PivotStyleMedium21",
+];
 
 /// The look `style` gives the cell `at` of `pivot`.
 pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -> StylePatch {
@@ -63,12 +87,6 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         .col
         .checked_sub(body_left)
         .and_then(|i| pivot.columns.get(i as usize));
-    let grand_row = matches!(pivot.lines.last(), Some(PivotLine::Grand));
-    let body_bottom = if grand_row && r.end.row > body_top {
-        r.end.row - 1
-    } else {
-        r.end.row
-    };
     let nth = |level: u8, kinds: [E; 3]| kinds.get(usize::from(level)).copied();
     let depth = pivot.row_dims().len() as u8;
     // The parts the cell is in, lowest precedence first.
@@ -83,12 +101,11 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
             kind,
             Region {
                 top: body_top,
-                bottom: body_bottom,
                 ..col(at.col)
             },
         ));
     }
-    if pivot.style.row_stripes && at.row >= body_top && at.row <= body_bottom {
+    if pivot.style.row_stripes && at.row >= body_top {
         let kind = if (at.row - body_top).is_multiple_of(2) {
             E::FirstRowStripe
         } else {
@@ -100,7 +117,6 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         parts.push((
             E::FirstColumn,
             Region {
-                top: body_top,
                 right: body_left - 1,
                 ..whole
             },
@@ -124,8 +140,9 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         ));
     }
     match line {
-        // A line that heads the lines under it.
-        Some(PivotLine::Item { level }) if level + 1 < depth => {
+        // A line that heads the lines under it, set apart with the option
+        // Row Headers alone.
+        Some(PivotLine::Item { level }) if level + 1 < depth && pivot.style.row_headers => {
             if let Some(kind) = nth(
                 *level,
                 [
@@ -174,6 +191,11 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         for (_, _, format) in style.elements.iter().filter(|(k, _, _)| *k == kind) {
             lay(&mut out, format, &region, at);
         }
+    }
+    let banner =
+        (pivot.style.col_headers && at.row < body_top) || matches!(line, Some(PivotLine::Grand));
+    if banner && NO_UPRIGHTS.contains(&style.name.as_str()) {
+        (out.left, out.right) = (None, None);
     }
     settle_text(&mut out);
     // A label sits indented by the fields before it in its column: the

@@ -8,7 +8,7 @@ use super::pivots::{PivotDim, PivotLine, PivotTable, is_pivot_item};
 use super::rich::text_input;
 use super::{Book, CellInput, TableError};
 use crate::formula::{PivotBody, pivot_data_formula, quote_sheet_name};
-use crate::{CellRange, CellRef, CellValue, NumberFormat, SheetId};
+use crate::{CellRange, CellRef, CellValue, DateSystem, NumberFormat, SheetId};
 
 /// The room a button takes, measured in Excel at 175 %: 26 device pixels.
 const BUTTON_ROOM: u8 = 15;
@@ -112,8 +112,7 @@ impl Book {
     pub fn pivot_formula_at(&self, sheet: SheetId, at: CellRef, home: SheetId) -> Option<String> {
         let index = self.pivot_at(sheet, at)?;
         let pivot = &self.pivots[index];
-        // A cell left empty has nothing to find.
-        if !pivot.is_value_cell(at) || self.get(sheet, at).is_none() {
+        if !pivot.is_value_cell(at) {
             return None;
         }
         let (line_keys, column_keys) = self.pivot_keys(index)?;
@@ -126,7 +125,10 @@ impl Book {
         let line = (at.row - pivot.range.start.row - pivot.header_rows) as usize;
         let column = (at.col - pivot.range.start.col - pivot.label_cols) as usize;
         let name = (sheet != home).then(|| quote_sheet_name(self.sheet_name(sheet)));
-        pivot_data_formula(pivot, &body, line, column, name.as_deref())
+        // Another system's dates are written as their numbers.
+        let system = self.date_system() == DateSystem::From1900;
+        let dates = |field| system && self.pivot_field_date_format(index, field).is_some();
+        pivot_data_formula(pivot, &body, line, column, name.as_deref(), &dates)
     }
 
     /// The records behind the value at `at` of pivot table `index`, as
