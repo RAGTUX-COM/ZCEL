@@ -45,7 +45,15 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
             .into_iter()
             .map(|(name, color)| Entry {
                 name,
-                key: Key::Box(Surface::solid(color)),
+                // The wires of a sheet in depth have keys that are lines
+                // round nothing.
+                key: Key::Box(match first.kind {
+                    PlotKind::Surface { wireframe: true } if chart.view.is_some() => Surface {
+                        line: Some(Stroke::new(color, 1.)),
+                        ..Surface::NONE
+                    },
+                    _ => Surface::solid(color),
+                }),
             })
             .collect();
     }
@@ -105,6 +113,10 @@ fn key(chart: &Chart, plot: &Plot, series: &super::Series) -> Key {
     let mut body = chart.body(plot, series);
     if matches!(plot.kind, PlotKind::Scatter { lines: false, .. }) {
         body.line = None;
+    }
+    if chart.view.is_some() && plot.kind.is_lined() {
+        // A ribbon.
+        return Key::Box(Surface::solid(chart.drawn_color(plot, series)));
     }
     if !plot.kind.is_lined() {
         return Key::Box(body);

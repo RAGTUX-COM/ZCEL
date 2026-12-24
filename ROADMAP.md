@@ -7151,8 +7151,8 @@ and every chart element Excel can add can be added.
   (`Plot::lines`). The styles come from `chart-kinds.xlsx` as for the
   kinds above, and the same tests compare the parts with Excel's; Excel
   365 opens `chart-forms` and `chart-forms-changed` without repair and
-  reports each kind as made. Left: the 3-D surfaces, which a file's are
-  drawn as their contour, with the 3-D charts.
+  reports each kind as made. The 3-D surfaces followed with the 3-D
+  charts below.
 - **M** ~~Treemap and sunburst, after the `chartex` reader. Done when the
   rectangles and rings lie where Excel's do.~~ Done 2026-12-24 with the
   item above: a selection's leading columns of words are the levels, and
@@ -7189,9 +7189,32 @@ and every chart element Excel can add can be added.
   release build, as at most 14,000 marks where there were up to 300,000;
   a box and whisker chart of as many names has 80,000. Left: charts
   already there take a new theme only when the file is opened again.
-- **L** 3-D charts drawn: column, bar, line, pie, area and surface with
+- **L** ~~3-D charts drawn: column, bar, line, pie, area and surface with
   rotation, perspective and depth. Done when they draw within a few
-  pixels of Excel's pictures.
+  pixels of Excel's pictures.~~ Done 2026-12-24: fourteen kinds, all
+  but 3-D bubbles, are drawn, made from Insert > Charts and Insert Chart, and
+  turned in Edit Chart. The box they stand in, its projection, the light
+  and how many steps an axis has were worked out from over two hundred
+  charts Excel exported, and are written down in `chart/solid.rs`; its
+  tests hold the corners of the walls to within 2.5 pixels of where Excel
+  has them in fifteen charts without axes (half are within 1.2), the height of the box
+  for eighteen sizes of data, the shades of the faces and what is drawn
+  over what. Compared with Excel's pictures of a hundred and fifty charts
+  at different angles, perspectives, depths and sizes, 1.75 times as
+  large, the share of pixels clearly of another colour, with none like
+  them within two, is: pies up to 0.2%, and 2.5% at the widest
+  perspective; areas up to 0.5%; cylinders, cones and pyramids up to
+  0.3%; surfaces up to 1.2%; columns and bars seen in perspective up to
+  1.8%; lines, and columns and bars with right angle axes, up to 2.8%.
+  The comparison was made by hand and is not a test. How a
+  chart is turned, its walls, the depth of its gaps and the shape of its
+  columns are read and written as Excel writes them: a new chart's part
+  is Excel's (`a_new_chart_in_three_dimensions_is_written_as_excels`), a
+  setting changed is written in its place (`tests/chart_3d.rs`). Left:
+  3-D bubbles; the Chart Styles galleries, Quick Layouts and data tables
+  of these kinds; walls, slices pulled out and the axis of the series set
+  in zcel; what shines on cones and surfaces, a wall's thickness; turning
+  a chart by dragging it.
 - **S** ~~A series' ranges picked on any sheet and as whole rows or
   columns. Done when the formulas written are Excel's.~~ Done 2026-12-23:
   while Edit Chart waits for a range, a tab shows its sheet and a header

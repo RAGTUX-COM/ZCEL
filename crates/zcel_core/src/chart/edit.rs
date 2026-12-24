@@ -190,11 +190,14 @@ pub enum ChartInputError {
     NotAboveZero,
     /// Where an axis is crossed is `min`, `max` or a number.
     NotACrossing,
+    /// A setting of 3-D Rotation is a number from one to another.
+    NotWithin(i32, i32),
 }
 
 impl std::fmt::Display for ChartInputError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::NotWithin(from, to) => return write!(f, "Type a number from {from} to {to}"),
             Self::NotARange => "Type a range of cells, like =Sheet1!$B$2:$B$5",
             Self::NoSeries => "The chart has no such series",
             Self::NotANumber => "Type a number, or leave it empty for automatic",
@@ -443,7 +446,10 @@ impl Chart {
         let varies = |p: &Plot| {
             matches!(p.kind, PlotKind::Pie { .. }) || (p.vary_colors && p.series.len() == 1)
         };
+        // Turning a chart keeps its plots; giving it depth does not.
+        let depth = |c: &Self| c.view.map(|v| v.in_depth);
         self.data_table == other.data_table
+            && depth(self) == depth(other)
             && self.plots.len() == other.plots.len()
             && self.plots.iter().zip(&other.plots).all(|(a, b)| {
                 a.kind == b.kind
@@ -694,7 +700,7 @@ impl Chart {
     /// Whether the `n`th series is a line or a scatter series (or a
     /// radar's), which has a line width and markers to set.
     pub fn series_is_lined(&self, n: usize) -> bool {
-        self.plot_of(n).is_some_and(|p| p.kind.is_lined())
+        self.plot_of(n).is_some_and(|p| self.is_lined(p))
     }
 
     /// The colour of the `n`th series as drawn: its own, or its automatic
@@ -1214,6 +1220,7 @@ impl Book {
         };
         let mut chart = Chart {
             plots: form.plots(series),
+            view: form.view(),
             // Excel 2013 on: a legend below when there is more than one
             // thing to tell apart, above on a radar chart.
             legend: (several || kind == ChartType::Pie).then_some(if kind == ChartType::Radar {

@@ -1555,7 +1555,7 @@ KeyTip N.
 | 16 |  | Insert Hierarchy Chart | dropdown | small | N, H I | menu: Treemap, Sunburst (`insert_chart::InsertChart`), More Hierarchy Charts | yes | `data_treemap` 20→16 |
 | 17 |  | Insert Statistic Chart | dropdown | small | N, S A | menu: Histogram, Pareto, Box and Whisker (`insert_chart::InsertChart`), More Statistical Charts | yes | `data_histogram` 16 |
 | 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: the scatter subtypes (`insert_chart::InsertChart`), Bubble, More Scatter Charts | yes | `data_scatter` 20→16 |
-| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: Waterfall, Funnel, the stock charts, contours and radars (`insert_chart::InsertChart`), More Stock Charts; the 3-D surfaces missing | yes | `data_waterfall` 20→16 |
+| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | menu: Waterfall, Funnel, the stock charts, 3-D surfaces, contours and radars (`insert_chart::InsertChart`), More Stock Charts | yes | `data_waterfall` 20→16 |
 | 20 |  | Insert Combo Chart | dropdown | small | N, S D | menu: Excel's three combinations (`insert_chart::InsertChart`), Create Custom Combo Chart | yes | compose: data_bar_vertical + data_line |
 | 21 |  | Maps | dropdown | large | N, M 2 | out of scope (Bing geocoding) | left out | n/a |
 | 22 |  | PivotChart | split | large | N, S Z | `pivot_charts::InsertPivotChart`; menu: PivotChart; PivotChart & PivotTable (on the Data Model) missing | yes | `data_histogram` 32/16 |

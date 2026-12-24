@@ -34,6 +34,7 @@ mod edits;
 mod looks;
 mod pivot;
 pub(crate) mod styles;
+mod views;
 
 pub(crate) const CHART_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -303,8 +304,12 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
     if let Some(name) = &series.name {
         out += &data.series_name(name);
     }
-    let lined = plot.kind.is_lined();
+    let lined = data.chart.is_lined(plot);
     out += &shape(series, lined, data.chart);
+    let pie = matches!(plot.kind, PlotKind::Pie { .. });
+    if pie && series.detail.explosion > 0 {
+        out += &format!(r#"<c:explosion val="{}"/>"#, series.detail.explosion);
+    }
     let bubbles = matches!(plot.kind, PlotKind::Bubble { .. });
     if bubbles || matches!(plot.kind, PlotKind::Bar { .. }) {
         out += r#"<c:invertIfNegative val="0"/>"#;
@@ -318,8 +323,7 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
     }
     // Points of their own colours; in a palette other than the default,
     // every slice of a pie (or point that varies), as Excel writes them.
-    let varies =
-        matches!(plot.kind, PlotKind::Pie { .. }) || (plot.vary_colors && plot.series.len() == 1);
+    let varies = pie || (plot.vary_colors && plot.series.len() == 1);
     let chart = data.chart;
     let count = if varies && chart.palette != zcel_core::chart::palette::DEFAULT_PALETTE {
         series
@@ -340,11 +344,27 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
             points.push((p, format!("<a:solidFill>{tone}</a:solidFill>")));
         }
     }
+    // And slices pulled out by themselves.
+    for (p, _) in series.detail.exploded.iter().filter(|_| pie) {
+        if !points.iter().any(|(i, _)| i == p) {
+            points.push((*p, String::new()));
+        }
+    }
     points.sort_by_key(|(i, _)| *i);
     for (index, fill) in points {
-        out += &format!(r#"<c:dPt><c:idx val="{index}"/><c:spPr>{fill}</c:spPr></c:dPt>"#);
+        let own = series.detail.exploded.iter().find(|(p, _)| *p == index);
+        let pulled = own
+            .filter(|_| pie)
+            .map(|(_, by)| format!(r#"<c:explosion val="{by}"/>"#))
+            .unwrap_or_default();
+        let fill = match fill.is_empty() {
+            true => fill,
+            false => format!("<c:spPr>{fill}</c:spPr>"),
+        };
+        out += &format!(r#"<c:dPt><c:idx val="{index}"/>{pulled}{fill}</c:dPt>"#);
     }
-    let kept = carried.series_parts(series.index, &plot.kind);
+    let solid = chart.view.is_some();
+    let kept = carried.series_parts(series.index, &plot.kind, solid);
     out += &kept.before_data;
     let (cat, val) = if plot.kind.has_x_values() {
         ("xVal", "yVal")
@@ -375,7 +395,7 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
             data.numbers(&sizes)
         );
     }
-    if lined && !matches!(plot.kind, PlotKind::Radar { .. }) {
+    if plot.kind.is_lined() && !matches!(plot.kind, PlotKind::Radar { .. }) {
         out += &format!(r#"<c:smooth val="{}"/>"#, bool_val(series.smooth));
     }
     out + &kept.ext + "</c:ser>"
@@ -442,7 +462,7 @@ fn plot_xml(plot: &Plot, data: &Data<'_>, carried: &Carried) -> Option<String> {
     if let Some(labels) = &carried.labels[usize::from(plot.secondary)]
         && !matches!(plot.kind, PlotKind::Surface { .. })
     {
-        series += &labels_for(labels, &plot.kind);
+        series += &labels_for(labels, &plot.kind, data.chart.view.is_some());
     }
     series += &plot_lines(plot, data.chart);
     let vary = format!(r#"<c:varyColors val="{}"/>"#, bool_val(plot.vary_colors));
@@ -452,6 +472,9 @@ fn plot_xml(plot: &Plot, data: &Data<'_>, carried: &Carried) -> Option<String> {
         (CATEGORY_AXIS, VALUE_AXIS)
     };
     let axes = format!(r#"<c:axId val="{cat_id}"/><c:axId val="{val_id}"/>"#);
+    if let Some(view) = &data.chart.view {
+        return views::plot_xml(plot, view, data.chart, &vary, &series, &axes);
+    }
     Some(match &plot.kind {
         PlotKind::Bar {
             horizontal,
@@ -695,7 +718,8 @@ fn value_axis(
     )
 }
 
-/// The axis of a surface's series ([`SERIES_AXIS`]).
+/// The axis of a surface's series ([`SERIES_AXIS`]), and of the series
+/// of another chart that stand one behind another.
 const SERIES_AXIS_XML: &str = r#"<c:serAx><c:axId val="500000005"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="500000002"/><c:crosses val="autoZero"/></c:serAx>"#;
 
 /// How a surface chart is looked at, from right above, and its walls:
@@ -817,7 +841,7 @@ fn plot_area(
                 between,
                 data,
             )
-            + if surface { SERIES_AXIS_XML } else { "" }
+            + &views::series_axis(chart)
     };
     Some(format!(
         "<c:plotArea>{}{plots}{axes}{secondary}{}{}</c:plotArea>",
@@ -983,11 +1007,9 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
         visible = bool_val(chart.visible_only),
         blanks = blanks(chart.blanks),
         title = title,
-        view = if is_surface(chart) {
-            FROM_ABOVE.map(|(_, xml)| xml).concat()
-        } else {
-            String::new()
-        },
+        view = views::chart_xml(chart)
+            .map(|parts| parts.map(|(_, xml)| xml).concat())
+            .unwrap_or_default(),
         plot_area = plot_area,
         legend = legend,
     ))
@@ -1087,8 +1109,10 @@ impl Carried {
         carried
     }
 
-    /// The parts the series of `index` keeps in a plot of `kind`.
-    fn series_parts(&self, index: u32, kind: &PlotKind) -> SeriesParts {
+    /// The parts the series of `index` keeps in a plot of `kind`, `solid`
+    /// one in three dimensions, where Excel has neither trendlines nor
+    /// error bars.
+    fn series_parts(&self, index: u32, kind: &PlotKind, solid: bool) -> SeriesParts {
         let mut parts = SeriesParts {
             before_data: String::new(),
             ext: String::new(),
@@ -1098,14 +1122,14 @@ impl Carried {
         };
         // Excel has no trendlines on stacked plots.
         let form = ChartForm::of(&Plot::new(kind.clone(), Vec::new()));
-        let trendlines = form.is_none_or(ChartForm::has_trendlines);
-        let bars = form.is_none_or(ChartForm::has_error_bars);
+        let trendlines = !solid && form.is_none_or(ChartForm::has_trendlines);
+        let bars = !solid && form.is_none_or(ChartForm::has_error_bars);
         let mut error_bars = 0;
         for kid in kept {
             match local(&kid.name) {
                 // A surface's points are not labelled.
                 "dLbls" if matches!(kind, PlotKind::Surface { .. }) => {}
-                "dLbls" => parts.before_data += &labels_for(&kid.xml, kind),
+                "dLbls" => parts.before_data += &labels_for(&kid.xml, kind, solid),
                 "trendline" if trendlines => parts.before_data += &kid.xml,
                 "errBars" if bars => {
                     // A bar or line series has error bars along its values
@@ -1126,9 +1150,14 @@ impl Carried {
 }
 
 /// The label positions a plot of `kind` allows (`ST_DLblPos`, as Excel
-/// takes them).
-fn label_positions(kind: &PlotKind) -> &'static [&'static str] {
+/// takes them). Of those in three dimensions (`solid`) only a pie does.
+fn label_positions(kind: &PlotKind, solid: bool) -> &'static [&'static str] {
     match kind {
+        PlotKind::Pie { .. } => match kind {
+            PlotKind::Pie { hole, .. } if *hole > 0. => &[],
+            _ => &["bestFit", "ctr", "inEnd", "outEnd"],
+        },
+        _ if solid => &[],
         PlotKind::Bar {
             grouping: Grouping::Standard,
             ..
@@ -1138,9 +1167,7 @@ fn label_positions(kind: &PlotKind) -> &'static [&'static str] {
         | PlotKind::Scatter { .. }
         | PlotKind::Bubble { .. }
         | PlotKind::Stock => &["ctr", "l", "r", "t", "b"],
-        PlotKind::Pie { hole, .. } if *hole == 0. => &["bestFit", "ctr", "inEnd", "outEnd"],
-        PlotKind::Pie { .. }
-        | PlotKind::Area { .. }
+        PlotKind::Area { .. }
         | PlotKind::Radar { .. }
         | PlotKind::Surface { .. }
         | PlotKind::Extended(_)
@@ -1150,8 +1177,8 @@ fn label_positions(kind: &PlotKind) -> &'static [&'static str] {
 
 /// Data labels (`dLbls`, or one `dLbl`) for a plot of `kind`: a position
 /// it does not allow goes, leaving the kind's own, as Excel does.
-fn labels_for(xml: &str, kind: &PlotKind) -> String {
-    let allowed = label_positions(kind);
+fn labels_for(xml: &str, kind: &PlotKind, solid: bool) -> String {
+    let allowed = label_positions(kind, solid);
     let kids = children(xml);
     let mut changed = false;
     let kept: Vec<super::Child> = kids
@@ -1163,7 +1190,7 @@ fn labels_for(xml: &str, kind: &PlotKind) -> String {
                 ok.then_some(k)
             }
             "dLbl" => {
-                let new = labels_for(&k.xml, kind);
+                let new = labels_for(&k.xml, kind, solid);
                 changed |= new != k.xml;
                 k.xml = new;
                 Some(k)
@@ -1372,6 +1399,7 @@ fn patched_alone(
     let edited = reconciled(xml, chart, book, sheet, palette);
     // Whether points are marked is a style's to change, no other kind.
     let kinds = |c: &Chart| {
+        let depth = c.view.map(|v| v.in_depth);
         c.plots
             .iter()
             .map(|p| {
@@ -1382,6 +1410,7 @@ fn patched_alone(
                     form.map(|f| (f.chart_type(), f.grouping(), f == ChartForm::Doughnut)),
                     lines,
                     p.secondary,
+                    depth,
                 )
             })
             .collect::<Vec<_>>()
@@ -1720,16 +1749,23 @@ fn restructure(
         let carried = Carried::from_plot_area(&old);
         if let Some(area) = plot_area(chart, data, layout.as_deref(), fill.as_deref(), &carried) {
             kids[i].xml = declared(&area, &decls);
-            // Seen from above when it is a surface, flat when not.
-            if !is_surface(chart) {
-                kids.retain(|k| !FROM_ABOVE.iter().any(|(name, _)| *name == local(&k.name)));
-            } else if find(&kids, "view3D").is_none() {
-                kids.splice(
-                    i..i,
-                    FROM_ABOVE
-                        .map(|(name, xml)| child(&format!("c:{name}"), declared(xml, &decls))),
-                );
+            // Turned as it is when it has depth, flat when not; its walls
+            // as they were if it had them.
+            let was = crate::charts::read(xml, chart.accents)?;
+            let turned = was.view == chart.view && is_surface(&was) == is_surface(chart);
+            let parts = views::chart_xml(chart);
+            let mut wanted = Vec::new();
+            for (name, xml) in FROM_ABOVE {
+                let there = find(&kids, name).map(|i| kids.remove(i));
+                let Some(parts) = &parts else { continue };
+                let xml = parts.iter().find(|p| p.0 == name).map_or(xml, |p| &p.1);
+                wanted.push(match there {
+                    Some(there) if name != "view3D" || turned => there,
+                    _ => child(&format!("c:{name}"), declared(xml, &decls)),
+                });
             }
+            let i = find(&kids, "plotArea")?;
+            kids.splice(i..i, wanted);
         }
     }
 
