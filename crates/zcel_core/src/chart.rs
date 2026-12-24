@@ -24,6 +24,7 @@ mod radar;
 pub mod styles;
 mod surface;
 mod switch;
+mod thin;
 
 pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use elements::{
@@ -1092,12 +1093,25 @@ fn nice_step(raw: f64) -> f64 {
         }
 }
 
+/// The largest number an axis is made for: its steps go on beyond it.
+const MOST: f64 = 1e307;
+
 /// [`nice_scale`], with `room` left beyond the values as a share of what
 /// they span, which is none on a radar chart or a surface, and `most`
 /// steps between where the values with their room start and end.
 fn axis_scale(lo: f64, hi: f64, opts: &AxisOptions, room: f64, most: u32) -> (f64, f64, f64) {
+    // Held where what the axis spans, and its room, is still a number: a
+    // cell can hold 9.99E+307 and another its opposite.
+    let held = |v: f64| v.clamp(-MOST, MOST);
+    let bound = |v: Option<f64>| v.filter(|v| !v.is_nan()).map(held);
+    let opts = &AxisOptions {
+        min: bound(opts.min),
+        max: bound(opts.max),
+        major_unit: opts.major_unit.filter(|u| u.is_finite()).map(held),
+        ..AxisOptions::default()
+    };
     let (mut lo, mut hi) = if lo.is_finite() && hi.is_finite() && lo <= hi {
-        (lo, hi)
+        (held(lo), held(hi))
     } else {
         (0., 1.)
     };
@@ -1136,10 +1150,18 @@ fn axis_scale(lo: f64, hi: f64, opts: &AxisOptions, room: f64, most: u32) -> (f6
     let span = if span > 0. { span } else { top - bottom };
     let step = opts
         .major_unit
-        .filter(|u| *u > 0.)
+        // One too small to count in is as none.
+        .filter(|u| *u > 0. && span / *u < 1e12)
         .unwrap_or_else(|| nice_step(span / f64::from(most.max(1))));
     // Whole steps, clear of the dust multiplying leaves.
-    let clean = |v: f64| (v * 1e12).round() / 1e12;
+    let places = (3. - step.log10().floor()).max(12.);
+    let clean = |v: f64| {
+        let power = 10f64.powf(places);
+        match v * power {
+            scaled if scaled.is_finite() && power.is_finite() => scaled.round() / power,
+            _ => v,
+        }
+    };
     let start = opts
         .min
         .unwrap_or_else(|| clean((bottom / step + 1e-9).floor() * step));
@@ -1162,7 +1184,9 @@ fn steps((start, end, step): (f64, f64, f64)) -> Vec<f64> {
 /// own number format, or the data's (`data`).
 fn axis_label(axis: &AxisOptions, data: Option<&NumberFormat>, step: f64, v: f64) -> String {
     // Clear of the dust that adding steps leaves.
-    let v = (v / step).round() * step;
+    let v = Some((v / step).round() * step)
+        .filter(|v| v.is_finite())
+        .unwrap_or(v);
     let own = axis
         .format
         .as_deref()
@@ -1208,7 +1232,7 @@ pub fn layout(
     }
     if extended::of(chart).is_some() {
         extended::layout(chart, data, (w, h), measure, &mut marks);
-        return marks;
+        return thin::thinned(marks);
     }
     let series_count: usize = data.plots.iter().map(Vec::len).sum();
     // A small chart has its margins in proportion.
@@ -1247,7 +1271,7 @@ pub fn layout(
         _ => cartesian,
     };
     draw(chart, data, (left, top, right, bottom), measure, &mut marks);
-    marks
+    thin::thinned(marks)
 }
 
 /// The title of axis `n` ([`Chart::axes`]) as drawn:
@@ -2566,6 +2590,13 @@ mod tests {
         assert_eq!(nice_scale(95., 100., &auto), (92., 101., 1.));
         assert_eq!(nice_scale(7., 7., &auto), (0., 8., 1.));
         assert_eq!(nice_scale(f64::INFINITY, 0., &auto), (0., 1.2, 0.2));
+        // Numbers at the ends of what a cell holds have an axis too.
+        for (lo, hi) in [(-9.99e307, 9.99e307), (1e300, 9.99e307), (0., 6.6e-34)] {
+            let (start, end, step) = nice_scale(lo, hi, &auto);
+            assert!(start.is_finite() && end.is_finite() && step > 0.);
+            assert!((2..=20).contains(&steps((start, end, step)).len()));
+            assert!(end >= hi.min(MOST) && start <= lo.max(-MOST));
+        }
         let set = AxisOptions {
             min: Some(5.),
             max: Some(45.),

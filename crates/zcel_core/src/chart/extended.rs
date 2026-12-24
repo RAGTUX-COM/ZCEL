@@ -8,6 +8,8 @@
 //! Where everything lies was measured on pictures Excel 365 for Windows
 //! exported of the charts `tools/oracle/windows/make-chart-ex.ps1` makes.
 
+use std::collections::HashMap;
+
 use super::look::{self, Lettering, Stroke, Surface};
 use super::{
     Align, AxisOptions, Chart, ChartData, LegendPos, Mark, Plot, PlotKind, Series, SeriesData,
@@ -467,15 +469,19 @@ pub(super) fn binned(data: &SeriesData, options: &Bins, pareto: bool) -> Vec<Bin
     if options.by_category {
         // Sorted by the outermost level where there are several.
         let names = data.levels.first().unwrap_or(&data.categories);
+        let mut places: HashMap<String, usize> = HashMap::new();
         for (n, value) in data.values.iter().enumerate() {
             let Some(value) = value else { continue };
             let name = names.get(n).cloned().unwrap_or_default();
-            match out.iter_mut().find(|b| b.name == name) {
-                Some(bin) => bin.value += value,
-                None => out.push(Bin {
-                    name,
-                    value: *value,
-                }),
+            match places.get(&name) {
+                Some(&at) => out[at].value += value,
+                None => {
+                    places.insert(name.clone(), out.len());
+                    out.push(Bin {
+                        name,
+                        value: *value,
+                    });
+                }
             }
         }
     } else {
@@ -662,6 +668,9 @@ pub(super) fn falls(values: &[Option<f64>], totals: &[u32]) -> Vec<(f64, f64, us
 
 /// `text` cut short to `room`, with dots after it.
 fn shortened(text: &str, room: f32, look: &Lettering, measure: Measure<'_>) -> String {
+    if room <= 0. {
+        return String::new();
+    }
     if look.width(text, measure) <= room {
         return text.to_owned();
     }
@@ -718,30 +727,30 @@ fn upright(
             // The values of a category are wherever its name is, in the
             // order the names are first seen.
             names = Vec::new();
+            let mut places: HashMap<&str, usize> = HashMap::new();
             for name in series.iter().flat_map(|s| &s.categories) {
-                if !names.contains(name) {
+                places.entry(name).or_insert_with(|| {
                     names.push(name.clone());
-                }
+                    names.len() - 1
+                });
             }
             if names.is_empty() {
                 names.push("1".to_owned());
             }
-            let of = |s: &SeriesData, name: &str| {
-                let values: Vec<f64> = s
-                    .values
-                    .iter()
-                    .enumerate()
-                    .filter(|(n, _)| s.categories.get(*n).is_none_or(|c| c == name))
-                    .filter_map(|(_, v)| *v)
-                    .collect();
-                quartiles(&values, options.inclusive)
+            let of = |s: &SeriesData| {
+                let mut values: Vec<Vec<f64>> = vec![Vec::new(); names.len()];
+                for (n, v) in s.values.iter().enumerate() {
+                    let Some(v) = *v else { continue };
+                    match s.categories.get(n).and_then(|c| places.get(c.as_str())) {
+                        Some(&at) => values[at].push(v),
+                        // One without a name is in them all.
+                        None => values.iter_mut().for_each(|of| of.push(v)),
+                    }
+                }
+                let boxed = values.iter().map(|v| quartiles(v, options.inclusive));
+                boxed.collect()
             };
-            Columns::Boxes(
-                series
-                    .iter()
-                    .map(|s| names.iter().map(|name| of(s, name)).collect())
-                    .collect(),
-            )
+            Columns::Boxes(series.iter().map(of).collect())
         }
         _ => return,
     };
@@ -1100,12 +1109,10 @@ fn upright(
             let row = if rows == 2 { 1 - n % 2 } else { 0 };
             let room = band * rows as f32 - 4.;
             let at = b + 16.3 + SECOND_ROW * row as f32;
-            marks.push(centered(
-                text,
-                middle(n),
-                at,
-                &shortened(name, room, text, measure),
-            ));
+            let name = shortened(name, room, text, measure);
+            if !name.is_empty() {
+                marks.push(centered(text, middle(n), at, &name));
+            }
         }
     }
     let pale = Stroke::new(0xD9D9D9, 1.);
@@ -1273,6 +1280,12 @@ fn depth(branches: &[Branch]) -> usize {
         .unwrap_or(0)
 }
 
+/// Where each branch is among `branches`, by its number.
+fn places(branches: &[Branch]) -> HashMap<u32, usize> {
+    let numbered = branches.iter().enumerate();
+    numbered.map(|(n, b)| (b.point, n)).collect()
+}
+
 /// The branches from the largest to the smallest.
 fn by_size(branches: &[Branch]) -> Vec<&Branch> {
     let mut out: Vec<&Branch> = branches.iter().collect();
@@ -1432,8 +1445,11 @@ fn treemap(
             return;
         };
         let line = on.label.size * 1.22;
+        if w < 12. || h < line + 2. {
+            return;
+        }
         let lines = wrapped(&said, w - 8., &on.label, on.measure);
-        if w < 12. || h < line * lines.len() as f32 + 2. {
+        if h < line * lines.len() as f32 + 2. {
             return;
         }
         for (n, text) in lines.iter().enumerate() {
@@ -1453,12 +1469,10 @@ fn treemap(
         measure,
     };
     let sorted = by_size(tree);
+    let places = places(tree);
     let values: Vec<f64> = sorted.iter().map(|b| b.value).collect();
     for (branch, area) in sorted.iter().zip(squares(&values, (l, t, r - l, b - t))) {
-        let n = tree
-            .iter()
-            .position(|b| b.point == branch.point)
-            .unwrap_or(0);
+        let n = places.get(&branch.point).copied().unwrap_or(0);
         let paint = body(chart, spec, Some(branch.point), tone(chart, n, tree.len()));
         let mut inside = area;
         let named = deep && shown && !branch.children.is_empty();
@@ -1535,13 +1549,11 @@ fn sunburst(
     let radius = (r - l).min(b - t) / 2.;
     let thick = radius / (depth(tree) + 1) as f32;
     // Each with its level, where it starts and its group's paint.
+    let places = places(tree);
     let mut queue: Vec<(&Branch, usize, f32, Surface)> = Vec::new();
     let mut at = 0.;
     for branch in around(tree) {
-        let n = tree
-            .iter()
-            .position(|b| b.point == branch.point)
-            .unwrap_or(0);
+        let n = places.get(&branch.point).copied().unwrap_or(0);
         let paint = body(chart, spec, Some(branch.point), tone(chart, n, tree.len()));
         queue.push((branch, 0, at, paint));
         at += (branch.value / whole) as f32;

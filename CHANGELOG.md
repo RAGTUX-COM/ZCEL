@@ -435,6 +435,12 @@ ordinary code changes meet the optimised build before a tag.
 - At zooms where a row or a column is no whole number of the screen's
   pixels, the headings and some cells' contents drifted away from the
   gridlines down and across the sheet.
+- Charts of numbers near the ends of what a cell holds, or with a unit
+  far too small for their axis, are drawn instead of closing zcel, and
+  numbers smaller than a trillionth have an axis. Lines and
+  columns of a hundred thousand points are drawn with the marks their
+  size can show, and treemaps, sunbursts, Paretos and box and whisker
+  charts of many thousands of names no longer hold the window up.
 
 ## [0.2.0] - 2026-12-15
 
