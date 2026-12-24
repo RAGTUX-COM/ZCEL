@@ -113,6 +113,7 @@ pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
+pwsh tools/oracle/windows/make-format-cases.ps1 [-Family name]    # Excel shows the values of format-cases/*.txt under their number formats
 python tools/oracle/windows/make-entry-corpus.py        # writes the cell entries of entry-cases/*.txt
 pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
 pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
@@ -178,6 +179,15 @@ the tests of `eval/tests/oracle.rs` compare zcel with them: numbers as
 the doubles Excel holds, not as cells show them, and spilled results
 cell by cell. A formula Excel refuses is recorded as refused, and zcel
 must refuse it too.
+**make-format-cases** has Excel show each value of
+`format-cases/<family>.txt` under each of its number format codes and
+writes the code Excel kept, the cell's text and `TEXT()`'s answer into
+`crates/zcel_core/src/format/oracle/`, where `format/oracle_tests.rs`
+compares zcel with them: East Asian numerals (`[DBNum1]` to `[DBNum3]`),
+the digits of other scripts, eras and calendars, and the month and day
+names of every language Windows knows. `make-format-corpus.py` writes
+the case files from grids, and `tools/locale_names/generate.py` writes
+`format/locale_names.rs` from the names Excel showed.
 **make-entry-cases** types each entry of `entry-cases/<family>.txt` into
 Excel and writes what it became into `crates/zcel_core/src/entry/oracle/`:
 the value, the number format, the formula bar's text, what VALUE,

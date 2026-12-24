@@ -6758,12 +6758,33 @@ Themes galleries apply what Excel's do.
   messages for a value it refuses, are from memory and not checked
   (`docs/limitations.md`); picking a cell for a value on the sheet; the
   icon gallery; where Excel puts a duplicated rule.
-- **L** Number formats of other languages: `[DBNum1]` to `[DBNum4]`
+- **L** ~~Number formats of other languages: `[DBNum1]` to `[DBNum4]`
   numerals, eras and calendars (`ggg`, `e`, `B1`, `B2`, the Thai
   Buddhist year), the separators of a format's locale, and the locale
   lists of Format Cells. The engine part can start now. Done when the
   text Excel shows (`Range.Text`) for those formats over a set of values
-  is zcel's.
+  is zcel's.~~ Done 2026-12-24, the engine: `zcel_core/src/format.rs`
+  with `format/numerals.rs` (the digits of 31 kinds and the spelling of
+  the East Asian ones), `format/calendar.rs` (Japanese eras, the Hijri
+  rule and the Um al-Qura table, measured day by day) and
+  `format/locale_names.rs` (written by `tools/locale_names/generate.py`
+  from Excel's answers: 430 language ids, their names as tags, and the
+  Hijri names of each). `tools/oracle/windows/make-format-cases.ps1` asks
+  Excel for `Range.Text` and `TEXT()` over the grids of
+  `make-format-corpus.py`; the six families in
+  `zcel_core/src/format/oracle/` hold about 64,000 answers, which
+  `format/oracle_tests.rs` compares. What was measured: `[DBNum1]` to
+  `[DBNum3]` work only with a Japanese, Chinese or Korean language;
+  Excel drops `[DBNum4]` beside a language tag; the first byte of the
+  tag is a kind of digits and overrides `[DBNum]`; a tag changes no
+  separator (so there is nothing to do for "the separators of a format's
+  locale"); a format has one language, the first section's; `b` is the
+  Buddhist year only without a language tag. Known differences are
+  counted in the tests and listed in `docs/limitations.md`. Left: the
+  Locale and Calendar type lists of Format Cells; the calendars zcel
+  does not have (Hebrew, Gregorian with other names, lunar, Saka,
+  Persian), which show Gregorian dates as before; TEXT with a text value
+  under a text section.
 - **L** ~~Themes: the theme in the model; the Themes, Colors and Fonts
   lists with Excel's built-in themes (their colours and font names as
   measured, no Microsoft file copied). Done when applying each theme

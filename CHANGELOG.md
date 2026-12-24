@@ -71,6 +71,22 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Number formats of other languages show what Excel shows. `[DBNum1]`,
+  `[DBNum2]` and `[DBNum3]` with a Japanese, Chinese or Korean language
+  tag write numbers in East Asian numerals: General spells them out with
+  their units (`[DBNum1][$-411]General` shows 2345 as 二千三百四十五),
+  other codes write digit for digit, and dates spell the day, month and
+  hour. The first byte of a language tag chooses the digits of another
+  script (`[$-2000000]0` in Arabic-Indic digits; eighteen scripts as far
+  as Mongolian, and Hangul). The second byte chooses a calendar: Japanese
+  eras, Taiwan, Korean, Thai Buddhist, Hijri and Um al-Qura, with `e`,
+  `g` to `ggg`, `b`, `bb` and the prefixes `B1` and `B2`. Month and day
+  names and the morning and afternoon marks are Excel's for each of the
+  430 language ids Windows knows, by number (`[$-407]`) or by name
+  (`[$-de-DE]`), where 17 languages were known before. Every answer was
+  measured from Excel's `TEXT()` and cells: about 64,000 of them are kept
+  as cases in `zcel_core/src/format/oracle/` and compared in the tests.
+
 - Table styles of your own. The Table Style gallery has New Table
   Style, and a right-click on a style (Shift+F10 from the keyboard)
   gives Apply, Modify, Duplicate, Delete and Set As Default. The dialog
@@ -256,6 +272,10 @@ ordinary code changes meet the optimised build before a tag.
   gives the widths back when it is switched off.
 
 ### Changed
+
+- A few month names follow Excel where zcel's own tables differed:
+  `[$-407]mmm` of a day in March is `Mrz`, and `[$-419]mmmm` is `Март`.
+  `e-m-d` is a year, a month and a day, not an exponent.
 
 - An item new in the source is hidden in a PivotTable field whose items
   are ticked by hand, as in Excel, unless Field Settings lets it in; it
