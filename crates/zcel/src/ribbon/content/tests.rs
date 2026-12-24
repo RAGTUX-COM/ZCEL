@@ -52,6 +52,7 @@ fn full_facts() -> Facts {
         ],
         header_footer: Some(Default::default()),
         drawing: true,
+        has_book_links: true,
         can_group: true,
         pivot_value: true,
         pivot_collapses: true,

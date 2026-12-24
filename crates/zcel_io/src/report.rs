@@ -46,7 +46,7 @@ impl Unsupported {
             Self::Shapes => noun("shape", "shapes"),
             Self::PivotTables => noun("pivot table", "pivot tables"),
             Self::Sparklines => noun("sparkline group", "sparkline groups"),
-            Self::ExternalLinks => noun("link to another workbook", "links to other workbooks"),
+            Self::ExternalLinks => noun("link to another program", "links to other programs"),
             Self::EmbeddedObjects => noun("embedded object", "embedded objects"),
             Self::FormControls => noun("form control", "form controls"),
             Self::PrintSettings => sheets("pictures in headers and footers"),

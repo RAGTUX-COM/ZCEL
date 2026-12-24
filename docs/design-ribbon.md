@@ -1462,8 +1462,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 408 controls: 305 run a zcel command, 78 are missing
-(21 shown disabled, 57 left out with their groups), and 25 are out of
+Counts over the 408 controls: 306 run a zcel command, 77 are missing
+(20 shown disabled, 57 left out with their groups), and 25 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1665,7 +1665,7 @@ KeyTip A.
 | 8 | Queries & Connections | Refresh All | split | large | A, R | `pivots::RefreshAllPivots`; menu: Refresh All, Refresh (`pivots::RefreshPivot`) | yes | `arrow_sync` 24→32/16 |
 | 9 |  | Queries & Connections | toggle | small | A, O | missing | disabled | `panel_right` 16, filled |
 | 10 |  | Properties | button | small | A, P 1 | missing | disabled |  |
-| 11 |  | Workbook Links | button | small | A, K | missing | disabled | `link_multiple` 16 |
+| 11 |  | Workbook Links | toggle | small | A, K | `workbook_links::WorkbookLinks` | yes | `link_multiple` 16 |
 | 12 | Data Types | Data Types | gallery | inline | A, D 1 | out of scope (online data types) | left out | none (gallery of previews) |
 | 13 | Sort & Filter | Sort A to Z | button | small | A, S A | `SortAscending` | yes | `text_sort_ascending` 16 |
 | 14 |  | Sort Z to A | button | small | A, S D | `SortDescending` | yes | `text_sort_descending` 16 |

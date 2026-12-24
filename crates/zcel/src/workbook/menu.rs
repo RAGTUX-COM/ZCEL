@@ -1854,7 +1854,10 @@ mod tests {
                 assert_eq!(got.len(), named, "{name}: no letter twice");
             }
             for item in items {
-                if let OwnedMenuItem::Submenu(sub) = item {
+                // Open Recent has whatever files other tests opened.
+                if let OwnedMenuItem::Submenu(sub) = item
+                    && sub.name != "Open Recent"
+                {
                     check(&sub.name, &sub.items);
                 }
             }

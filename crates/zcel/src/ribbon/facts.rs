@@ -135,6 +135,10 @@ pub struct Facts {
     pub accessibility_open: bool,
     pub alt_text_open: bool,
     pub performance_open: bool,
+    /// So is the Workbook Links pane, and the workbook has links to show
+    /// in it.
+    pub links_open: bool,
+    pub has_book_links: bool,
     /// So is the Clipboard pane.
     pub clipboard_open: bool,
     /// The Navigation pane is.
@@ -616,6 +620,8 @@ impl Facts {
             accessibility_open: false,
             alt_text_open: false,
             performance_open: false,
+            links_open: false,
+            has_book_links: false,
             clipboard_open: false,
             navigation_open: false,
             windows: WindowFacts::default(),
@@ -1123,6 +1129,12 @@ pub fn check_accessibility(f: &Facts) -> ControlState {
 /// Review > Check Performance: on while its pane is open.
 pub fn check_performance(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.performance_open)
+}
+
+/// Data > Workbook Links: on while its pane is open, and for a workbook
+/// that has links alone.
+pub fn workbook_links(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has_book_links).toggled(f.links_open)
 }
 
 /// Home > Clipboard's launcher: on while the pane is open. It pastes

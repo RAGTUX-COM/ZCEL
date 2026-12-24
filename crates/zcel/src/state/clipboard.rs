@@ -688,6 +688,7 @@ impl GridState {
                     };
                     first.validation = first.validation.or(step.validation);
                     first.links = first.links.or(step.links);
+                    first.book_links = first.book_links.or(step.book_links);
                     first.notes = first.notes.or(step.notes);
                     first.sparklines = first.sparklines.or(step.sparklines);
                     first.drawings = first.drawings.or(step.drawings);

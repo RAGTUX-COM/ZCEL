@@ -486,6 +486,7 @@ mod widgets;
 #[cfg(windows)]
 mod window_place;
 mod windows;
+mod workbook_links;
 mod zoom_dialog;
 
 use formula_aids::ToggleAbsolute;
@@ -915,6 +916,8 @@ pub struct Workbook {
     compatibility_ui: compatibility::CompatibilityUi,
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
+    /// The Workbook Links pane and what became of reading each link.
+    links_ui: workbook_links::LinksUi,
     data_ui: data_tools::DataUi,
     /// Where the slicer last drawn is in the window.
     #[cfg(test)]
@@ -1088,6 +1091,7 @@ impl Workbook {
             inspect_ui: inspect::InspectUi::new(cx),
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
+            links_ui: workbook_links::LinksUi::default(),
             data_ui: data_tools::DataUi::new(cx),
             #[cfg(test)]
             slicer_corner: std::rc::Rc::default(),
@@ -3605,6 +3609,7 @@ impl Render for Workbook {
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
         self.settle_desk(window, cx);
+        self.settle_links(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
@@ -4113,6 +4118,7 @@ impl Workbook {
         let root = self.access_actions(root, cx);
         let root = self.office_clipboard_actions(root, cx);
         let root = self.performance_actions(root, cx);
+        let root = self.workbook_links_actions(root, cx);
         let root = self.navigation_actions(root, cx);
         let root = self.selection_pane_actions(root, cx);
         let root = self.table_actions(root, cx);
@@ -4155,6 +4161,7 @@ impl Workbook {
             motion::DIALOG,
             || self.render_find_dialog(window, cx),
         );
+        l.bars.extend(layer(|| self.render_links_bar(cx)));
         l.bars.extend(layer(|| self.render_final_bar(cx)));
         l.bars.extend(layer(|| self.render_note_bar(window, cx)));
         l.bars.extend(layer(|| self.render_rule_bar(window, cx)));

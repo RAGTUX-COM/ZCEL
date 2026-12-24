@@ -1417,10 +1417,13 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
+    let links = book.external_books().iter();
+    let read_links = links.filter(|b| !b.path.is_empty()).count();
     survey::survey(
         &archive,
         drawn_charts,
         read_pivots,
+        read_links,
         drawn_controls,
         &mut report,
     );

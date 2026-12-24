@@ -27,6 +27,23 @@ pub(super) struct NameStep {
     formula: Option<String>,
 }
 
+impl NameStep {
+    /// The step that puts back `formula` as what `name` stands for, or
+    /// removes it.
+    pub(super) fn new(name: String, scope: Option<SheetId>, formula: Option<String>) -> Self {
+        Self {
+            name,
+            scope,
+            formula,
+        }
+    }
+
+    /// What the step's name stands for now.
+    pub(super) fn definition_in<'a>(&self, book: &'a zcel_core::Book) -> Option<&'a str> {
+        book.name_formula(&self.name, self.scope)
+    }
+}
+
 /// A range with `$` on every part, as definitions are written.
 pub(super) fn absolute(range: CellRange) -> String {
     let cell = |at: CellRef| format!("${}${}", column_name(at.col), at.row + 1);
@@ -227,6 +244,7 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        self.type_links(&format!("={formula}"))?;
         let previous = self
             .book
             .define_name(name, scope, formula)
