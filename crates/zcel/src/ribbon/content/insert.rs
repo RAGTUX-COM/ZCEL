@@ -55,6 +55,7 @@ pub const INSERT: Tab = Tab {
                         ]
                     },
                 )
+                .with(st::data_tool)
                 .says("Summarise the data around the active cell in a PivotTable."),
                 button(
                     "insert.tables.recommended_pivottables",

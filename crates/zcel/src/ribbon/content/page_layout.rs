@@ -22,6 +22,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     fluent("paint_brush"),
                     ra::themes_menu,
                 )
+                .with(st::data_tool)
                 .says("Give the workbook another theme: its colors and its fonts."),
                 dropdown(
                     "page_layout.themes.colors",
@@ -30,6 +31,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     fluent("color"),
                     ra::colors_menu,
                 )
+                .with(st::data_tool)
                 .says("Change the colors of the workbook's theme."),
                 dropdown(
                     "page_layout.themes.fonts",
@@ -38,6 +40,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     fluent("text_font"),
                     ra::fonts_menu,
                 )
+                .with(st::data_tool)
                 .says("Change the fonts of the workbook's theme."),
                 dropdown(
                     "page_layout.themes.effects",

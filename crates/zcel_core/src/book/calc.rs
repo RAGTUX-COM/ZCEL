@@ -109,10 +109,10 @@ impl Book {
         self.calc.tables_written.clear();
     }
 
-    /// Manual mode: computes the changed cells themselves and puts off
-    /// what depends on them.
+    /// Manual mode: computes the changed cells themselves, each after
+    /// those of them it reads, and puts off what else depends on them.
     fn recalculate_manually(&mut self, changed: &[Addr]) {
-        for &cell in changed {
+        for cell in self.in_reading_order(changed) {
             self.calc.circular.remove(&cell);
             if let Some(f) = self.cell(cell).and_then(Cell::formula) {
                 let result = f.evaluate(self, cell.sheet, cell.at);
@@ -126,6 +126,44 @@ impl Book {
             let readers = self.readers_of(cell);
             self.calc.pending.extend(readers);
         }
+    }
+
+    /// `cells` once each, a formula after those it reads. Those that read
+    /// each other in a circle come last, as they were.
+    fn in_reading_order(&self, cells: &[Addr]) -> Vec<Addr> {
+        let mut left: FastMap<Addr, usize> = cells.iter().map(|&a| (a, 0)).collect();
+        // Only what a formula shows has yet to be computed.
+        let is_formula = |a: Addr| self.cell(a).and_then(Cell::formula).is_some();
+        for &cell in left.clone().keys().filter(|a| is_formula(**a)) {
+            for reader in self.readers_of(cell) {
+                if let Some(n) = left.get_mut(&reader) {
+                    *n += 1;
+                }
+            }
+        }
+        let mut order = Vec::with_capacity(left.len());
+        let mut ready: Vec<Addr> = (cells.iter().rev().copied())
+            .filter(|a| left[a] == 0)
+            .collect();
+        while let Some(cell) = ready.pop() {
+            // A cell named twice was ready twice.
+            if left.remove(&cell).is_none() {
+                continue;
+            }
+            order.push(cell);
+            if is_formula(cell) {
+                for reader in self.readers_of(cell) {
+                    if let Some(n) = left.get_mut(&reader) {
+                        *n -= 1;
+                        if *n == 0 {
+                            ready.push(reader);
+                        }
+                    }
+                }
+            }
+        }
+        order.extend(cells.iter().filter(|a| left.remove(a).is_some()));
+        order
     }
 
     /// Computes everything that waited while calculation was manual, and
@@ -745,6 +783,11 @@ impl Calc {
         std::mem::take(&mut self.pending)
     }
 
+    /// Puts formulas among those that wait for a calculation.
+    pub fn wait_for(&mut self, formulas: impl IntoIterator<Item = Addr>) {
+        self.pending.extend(formulas);
+    }
+
     pub fn is_array(&self, formula: Addr) -> bool {
         self.arrays.contains(&formula)
     }
@@ -1254,6 +1297,28 @@ mod tests {
         assert_eq!(show(&book, s, "D1"), "0");
         assert_eq!(show(&book, s, "A1"), "0");
         assert_eq!(book.circular_references().len(), 3);
+    }
+
+    #[test]
+    fn formulas_put_in_together_with_calculation_off_read_each_other() {
+        let (mut book, s) = book(&[("A1", "3")]);
+        book.set_calc_settings(CalcSettings {
+            automatic: false,
+            ..CalcSettings::default()
+        });
+        let edits: Vec<_> = [
+            ("D1", "=C1+1"),
+            ("C1", "=B1+1"),
+            ("B1", "=A1*2"),
+            ("F1", "=G1"),
+            ("G1", "=F1"),
+        ]
+        .map(|(cell, input)| (s, at(cell), input.to_owned()))
+        .into();
+        book.apply(&edits);
+        assert_eq!(show(&book, s, "B1"), "6");
+        assert_eq!(show(&book, s, "C1"), "7");
+        assert_eq!(show(&book, s, "D1"), "8");
     }
 
     #[test]

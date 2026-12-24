@@ -722,8 +722,6 @@ pub struct GridState {
     areas: areas::Areas,
     /// The sheets selected with the one shown.
     group: group::Group,
-    /// How many steps were ever recorded, to tell how many a command took.
-    pushed: u64,
     /// The data tables as they were before a cut moved them, for the
     /// step the cut is about to push.
     moving_data_tables: Option<data_tables::DataTablesStep>,
@@ -814,7 +812,6 @@ impl GridState {
             refusals: 0,
             areas: areas::Areas::default(),
             group: group::Group::default(),
-            pushed: 0,
             moving_data_tables: None,
             traces: tracing::Traces::default(),
             error_options: zcel_core::ErrorCheckOptions::default(),
@@ -1347,7 +1344,6 @@ impl GridState {
         }
         self.settle_arrows(&change);
         self.undo.push(change);
-        self.pushed += 1;
         self.trim_undo();
         self.redo.clear();
     }

@@ -267,50 +267,6 @@ impl Default for PageSetup {
 }
 
 impl PageSetup {
-    /// Takes what is different in `now` from `was`, the setup of another
-    /// sheet before and after a change, and leaves the rest. The print
-    /// area and the titles are each sheet's own: Excel changes neither for
-    /// several sheets at once.
-    pub fn take_changes(&mut self, was: &Self, now: &Self) {
-        macro_rules! take {
-            ($($field:ident),+ $(,)?) => {
-                $(if was.$field != now.$field {
-                    self.$field = now.$field.clone();
-                })+
-            };
-        }
-        take!(
-            orientation,
-            paper,
-            scale,
-            fit_to_page,
-            fit_width,
-            fit_height,
-            first_page_number,
-            page_order,
-            black_and_white,
-            draft,
-            comments,
-            errors,
-            margins,
-            center_horizontally,
-            center_vertically,
-            gridlines,
-            headings,
-            header_footer,
-        );
-        let breaks = |own: &mut BTreeSet<u32>, was: &BTreeSet<u32>, now: &BTreeSet<u32>| {
-            if now.is_empty() && !was.is_empty() {
-                // Reset All Page Breaks.
-                own.clear();
-            }
-            own.retain(|line| now.contains(line) || !was.contains(line));
-            own.extend(now.difference(was));
-        };
-        breaks(&mut self.row_breaks, &was.row_breaks, &now.row_breaks);
-        breaks(&mut self.col_breaks, &was.col_breaks, &now.col_breaks);
-    }
-
     pub fn is_default(&self) -> bool {
         self == &Self::default()
     }
