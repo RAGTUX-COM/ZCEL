@@ -14,7 +14,7 @@ use super::a11y_shell::Access;
 use super::text_input::TextTarget;
 use super::{
     Workbook, advanced_filter, consolidate, controls, dialog, duplicates, outline, scenarios,
-    slicer_dialogs, subtotal, text_to_columns,
+    slicer_dialogs, subtotal, text_to_columns, timeline_dialogs,
 };
 
 /// The key context of every dialog here.
@@ -34,6 +34,8 @@ pub(super) enum DataDialog {
     SlicerConnections(slicer_dialogs::ConnectionsForm),
     SlicerSettings(Box<slicer_dialogs::SettingsForm>),
     SlicerStyles,
+    InsertTimelines(timeline_dialogs::InsertTimelinesForm),
+    TimelineStyles,
 }
 
 pub(super) struct DataUi {
@@ -78,7 +80,9 @@ impl DataUi {
             | DataDialog::Duplicates(_)
             | DataDialog::InsertSlicers(_)
             | DataDialog::SlicerConnections(_)
-            | DataDialog::SlicerStyles => None,
+            | DataDialog::SlicerStyles
+            | DataDialog::InsertTimelines(_)
+            | DataDialog::TimelineStyles => None,
             DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
             DataDialog::Consolidate(d) => Some(d.buffer_mut()),
@@ -95,7 +99,9 @@ impl DataUi {
             | DataDialog::Duplicates(_)
             | DataDialog::InsertSlicers(_)
             | DataDialog::SlicerConnections(_)
-            | DataDialog::SlicerStyles => None,
+            | DataDialog::SlicerStyles
+            | DataDialog::InsertTimelines(_)
+            | DataDialog::TimelineStyles => None,
             DataDialog::TextToColumns(d) => Some(d.buffer()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer()),
             DataDialog::Consolidate(d) => Some(d.buffer()),
@@ -111,6 +117,7 @@ impl Workbook {
         let root = Self::on_subtotal_actions(root, cx);
         let root = Self::on_duplicates_actions(root, cx);
         let root = Self::on_slicer_actions(root, cx);
+        let root = Self::on_timeline_actions(root, cx);
         let root = Self::on_advanced_filter_actions(root, cx);
         let root = Self::on_consolidate_actions(root, cx);
         let root = Self::on_scenario_actions(root, cx);
@@ -139,6 +146,8 @@ impl Workbook {
     pub(super) fn close_data_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.data_dialog_home(cx);
         self.data_ui.dialog = None;
+        // The ring left on one of its controls is no pane's to follow.
+        self.dialog_keys.enter_field();
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -243,6 +252,8 @@ impl Workbook {
             DataDialog::SlicerConnections(d) => Some(self.render_connections(d, window, cx)),
             DataDialog::SlicerSettings(d) => Some(self.render_slicer_settings(d, window, cx)),
             DataDialog::SlicerStyles => Some(self.render_slicer_styles(window, cx)),
+            DataDialog::InsertTimelines(d) => Some(self.render_insert_timelines(d, window, cx)),
+            DataDialog::TimelineStyles => Some(self.render_timeline_styles(window, cx)),
             DataDialog::Consolidate(d) => Some(self.render_consolidate(d, window, cx)),
             DataDialog::Scenarios(d) => Some(self.render_scenarios(d, window, cx)),
             DataDialog::AdvancedFilter(d) => Some(self.render_advanced_filter(d, window, cx)),

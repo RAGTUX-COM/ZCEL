@@ -275,13 +275,14 @@ impl Book {
         true
     }
 
-    /// `wanted` when no slicer is called that, or else with the first
+    /// `wanted` when no slicer or timeline is called that, or else with the first
     /// number after it that makes it free ("Region 1"), as Excel names a
     /// second slicer.
     pub fn fresh_slicer_name(&self, wanted: &str) -> String {
         let taken = |name: &str| {
-            self.slicers()
-                .any(|(_, _, s)| s.name.to_lowercase() == name.to_lowercase())
+            let mut names = (self.slicers().map(|(_, _, s)| &s.name))
+                .chain(self.timelines().map(|(_, _, t)| &t.name));
+            names.any(|n| n.to_lowercase() == name.to_lowercase())
         };
         if !taken(wanted) {
             return wanted.to_owned();
@@ -292,9 +293,27 @@ impl Book {
             .expect("some number is free")
     }
 
-    /// The name a new cache of `field` gets: `Slicer_` and the field, what
-    /// a name cannot hold made `_`, and a number where that is taken.
-    fn fresh_slicer_cache_name(&self, field: &str) -> String {
+    /// The name a copy of slicer or timeline `name` gets: its own when that
+    /// is free, or else the word it starts with and the first free number.
+    pub(super) fn fresh_copy_name(&self, name: &str) -> String {
+        if self.fresh_slicer_name(name) == name {
+            return name.to_owned();
+        }
+        let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        let word = match name.rsplit_once(' ') {
+            Some((word, n)) if number(n) => word,
+            _ => name,
+        };
+        (1..)
+            .map(|n| format!("{word} {n}"))
+            .find(|n| self.fresh_slicer_name(n) == *n)
+            .expect("some number is free")
+    }
+
+    /// The name a new cache of `field` gets: `prefix` (`Slicer_`) and the
+    /// field, what a name cannot hold made `_`, and a number where that is
+    /// taken.
+    pub(super) fn fresh_cache_name(&self, prefix: &str, field: &str) -> String {
         let tidy: String = field
             .chars()
             .map(|c| {
@@ -305,10 +324,11 @@ impl Book {
                 }
             })
             .collect();
-        let base = format!("Slicer_{tidy}");
+        let base = format!("{prefix}{tidy}");
         let taken = |name: &str| {
             let same = |n: &str| n.to_lowercase() == name.to_lowercase();
             self.slicer_caches.iter().any(|c| same(&c.name))
+                || self.timeline_caches.iter().any(|c| same(&c.name))
                 || self.names().iter().any(|n| same(n.name()))
                 || self.tables.iter().any(|t| same(&t.name))
         };
@@ -361,7 +381,7 @@ impl Book {
         let name = match had {
             Some(cache) => cache.name.clone(),
             None => {
-                let name = self.fresh_slicer_cache_name(&field);
+                let name = self.fresh_cache_name("Slicer_", &field);
                 self.slicer_caches
                     .push(SlicerCache::new(&name, &field, source));
                 name
@@ -389,7 +409,7 @@ impl Book {
         let name = match had {
             Some(cache) => cache.clone(),
             None => {
-                let name = self.fresh_slicer_cache_name(&field);
+                let name = self.fresh_cache_name("Slicer_", &field);
                 self.slicer_caches
                     .push(SlicerCache::new(&name, &field, SlicerSource::Pivot));
                 self.connect_slicer(&name, index, true);
@@ -514,6 +534,7 @@ impl Book {
     /// Notes what the slicers connected to these PivotTables and no others
     /// show, which they go on showing when the tables go.
     pub(super) fn keep_items_of_slicers(&mut self, going: &[usize]) {
+        self.keep_choice_of_timelines(going);
         let caches: HashSet<String> = going
             .iter()
             .filter_map(|i| self.pivots.get(*i))
@@ -617,7 +638,7 @@ impl Book {
             // A filter by label on the rows or columns shows in the slicer.
             let on_axis = pivot.rows.contains(&field) || pivot.cols.contains(&field);
             let f = &pivot.fields[field];
-            if on_axis && f.label_filter.is_some() {
+            if on_axis && f.label_filter.is_some() && !self.filters_records(pivot, field) {
                 let today = self.today_for_pivots(pivot);
                 let passes = |i: &&String| !f.label_passes(i, today, self.date_system());
                 hidden.extend(f.items.iter().filter(passes).cloned());
@@ -698,6 +719,12 @@ impl Book {
                 !hidden.is_empty() || (on_axis(f) && pivot.fields[*f].label_filter.is_some())
             })
             .collect();
+        // Those that go by the records' own dates.
+        let dated: Vec<(usize, u32)> = (0..pivot.fields.len())
+            .filter(|f| *f != field && self.filters_records(pivot, *f))
+            .filter_map(|f| Some((f, column(f)?)))
+            .collect();
+        let by_items = |f: &usize| on_axis(f) && !dated.iter().any(|(d, _)| d == f);
         let last_row = self
             .used_range(sheet)
             .map_or(source.start.row, |u| u.end.row)
@@ -717,8 +744,11 @@ impl Book {
             let passes = others.iter().all(|(f, col, hidden)| {
                 let item = text(*f, *col);
                 !hidden.contains(&item)
-                    && (!on_axis(f)
+                    && (!by_items(f)
                         || pivot.fields[*f].label_passes(&item, today, self.date_system()))
+            }) && dated.iter().all(|(f, col)| {
+                let value = self.get(sheet, CellRef::new(row, *col));
+                pivot.fields[*f].date_passes(value, today, self.date_system())
             });
             let item = text(field, own);
             match at_item.get(&item) {
@@ -854,7 +884,7 @@ impl Book {
         caches.retain(|c| c.bare || used.contains(&c.name));
         let changed = !gone.is_empty() || caches != before;
         self.slicer_caches = caches;
-        changed
+        self.settle_timelines() || changed
     }
 }
 
@@ -1462,10 +1492,10 @@ mod tests {
         assert!(book.remove_slicer(sheet, id).is_empty());
         assert!(book.slicer_cache(R).is_some(), "the other slicer has it");
         assert_eq!(
-            book.fresh_slicer_cache_name("Unit price ($)"),
+            book.fresh_cache_name("Slicer_", "Unit price ($)"),
             "Slicer_Unit_price____"
         );
-        assert_eq!(book.fresh_slicer_cache_name("region"), "Slicer_region1");
+        assert_eq!(book.fresh_cache_name("Slicer_", "region"), "Slicer_region1");
     }
 
     #[test]

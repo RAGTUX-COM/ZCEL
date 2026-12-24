@@ -177,6 +177,7 @@ impl Book {
             DrawingKind::Shape(_)
             | DrawingKind::Control(_)
             | DrawingKind::Slicer(_)
+            | DrawingKind::Timeline(_)
             | DrawingKind::Other(_) => SheetItemKind::Shape,
         };
         // The drawing's own properties are the first in its element.
