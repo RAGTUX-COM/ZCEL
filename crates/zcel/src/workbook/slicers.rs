@@ -604,7 +604,7 @@ impl Workbook {
 
 /// `el` pressed with the pointer or by a screen reader, without the press
 /// reaching the drawing under it.
-fn pressable(
+pub(super) fn pressable(
     el: Stateful<Div>,
     cx: &mut Context<Workbook>,
     press: impl Fn(&mut Workbook, &mut Context<Workbook>) + Clone + 'static,

@@ -59,6 +59,10 @@ pub use book::{
     SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
 };
 pub use book::{
+    DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
+    TimelineShown, TimelineTies, timeline_days_label,
+};
+pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
     TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
     TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
@@ -68,6 +72,10 @@ pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, Workbo
 pub use book::{
     SLICER_STYLES, SlicerBar, SlicerBox, SlicerButtonLook, SlicerHeader, SlicerLayout, SlicerLook,
     slicer_layout, slicer_look, slicer_marks,
+};
+pub use book::{
+    TIMELINE_STYLES, TimelineBar, TimelineBlock, TimelineLayout, TimelineLook, TimelineSpot,
+    timeline_layout, timeline_look, timeline_marks,
 };
 
 pub use book::ArgumentValue;

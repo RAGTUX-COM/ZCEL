@@ -21,9 +21,9 @@ use zcel_core::{
 
 use super::pivots::{cache_value_text, escape, parsed, set_flag, slicers_id, with_ext};
 use super::{
-    CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_ORDER, WORKBOOK_RELS,
-    WORKSHEET_ORDER, children, local, malformed, merge_children, rels_part, required, rewrite_zip,
-    sheet_entries, split_element, text, zip_error,
+    CONTENT_TYPES, Child, Doc, Rels, SheetEntry, Tag, Types, WORKBOOK, WORKBOOK_ORDER,
+    WORKBOOK_RELS, WORKSHEET_ORDER, children, local, malformed, merge_children, rels_part,
+    required, rewrite_zip, sheet_entries, split_element, text, zip_error,
 };
 use crate::Error;
 use crate::archive::Archive;
@@ -93,7 +93,7 @@ struct FileItem {
     no_data: bool,
 }
 
-fn on(node: &Node, key: &str, default: bool) -> bool {
+pub(super) fn on(node: &Node, key: &str, default: bool) -> bool {
     node.attr(key)
         .map_or(default, |v| matches!(v, "1" | "true"))
 }
@@ -300,7 +300,7 @@ impl FileCache {
     }
 }
 
-fn as_children(xmls: Vec<String>) -> Vec<Child> {
+pub(super) fn as_children(xmls: Vec<String>) -> Vec<Child> {
     xmls.into_iter()
         .map(|xml| Child {
             name: Tag::parse(&xml).map(|t| t.name).unwrap_or_default(),
@@ -379,20 +379,27 @@ fn slicer_xml(slicer: &Slicer, old: Option<&str>) -> Option<String> {
 /// The name of the slicer a drawing element shows, if it shows one: a
 /// frame of its own, not a group with one inside.
 pub(super) fn shown_in(xml: &str) -> Option<String> {
-    let tag = slicer_tag(xml)?;
+    named_by("slicer", xml)
+}
+
+/// The name the `element` of a drawing element gives, if it has one.
+pub(super) fn named_by(element: &str, xml: &str) -> Option<String> {
+    let tag = tag_of(element, xml)?;
     Tag::parse(&xml[tag])?.get("name")
 }
 
-/// Where the tag naming a slicer is in a drawing element.
-fn slicer_tag(xml: &str) -> Option<std::ops::Range<usize>> {
-    let at = xml.find(":slicer ")?;
+/// Where the tag naming a slicer (or, being the `element`, a timeline) is in
+/// a drawing element.
+fn tag_of(element: &str, xml: &str) -> Option<std::ops::Range<usize>> {
+    let at = xml.find(&format!(":{element} "))?;
     let start = xml[..at].rfind('<')?;
     Some(start..at + xml[at..].find('>')? + 1)
 }
 
-/// A slicer's drawing element as the file has it, naming it `name`.
-pub(super) fn renamed(xml: &str, name: &str) -> String {
-    let Some(was) = shown_in(xml).filter(|was| was != name) else {
+/// The drawing element of a slicer or a timeline as the file has it, naming
+/// it `name`; `element` is the one in it that says which it shows.
+pub(super) fn renamed(element: &str, xml: &str, name: &str) -> String {
+    let Some(was) = named_by(element, xml).filter(|was| was != name) else {
         return xml.to_owned();
     };
     let mut out = xml.to_owned();
@@ -403,9 +410,11 @@ pub(super) fn renamed(xml: &str, name: &str) -> String {
             break;
         };
         from = end;
-        let named = ["cNvPr ", "slicer "].iter().any(|n| {
+        let named = ["cNvPr", element].iter().any(|n| {
             let tag = &out[start + 1..end];
-            tag.split_once(':').map_or(tag, |(_, t)| t).starts_with(n)
+            let tag = tag.split_once(':').map_or(tag, |(_, t)| t);
+            tag.strip_prefix(n)
+                .is_some_and(|rest| rest.starts_with(' '))
         });
         if named
             && let Some(mut tag) = Tag::parse(&out[start..end])
@@ -440,7 +449,7 @@ fn cache_is_writable(book: &Book, cache: &SlicerCache) -> bool {
 }
 
 /// The id slicers know a pivot cache by.
-fn pivot_cache_id(definition: &str) -> Option<u32> {
+pub(super) fn pivot_cache_id(definition: &str) -> Option<u32> {
     let ext = slicers_id(&Doc::parse(definition)?)?;
     children(&ext)
         .iter()
@@ -463,15 +472,16 @@ fn listed_values(definition: &str, field: &str) -> Option<Vec<String>> {
     Some(listed.children.iter().map(cache_value_text).collect())
 }
 
-/// The pivot caches that slicers connected to no PivotTable still name:
+/// The pivot caches that slicers and timelines connected to no PivotTable still name:
 /// they stay though no table reads them.
 pub(super) fn wanted_pivot_caches(zip: &mut Zip<'_>, book: &Book, parts: &[&str]) -> Vec<String> {
-    let ids: Vec<u32> = book
+    let mut ids: Vec<u32> = book
         .slicer_caches()
         .iter()
         .filter(|c| c.source == SlicerSource::Pivot && book.slicer_pivots(&c.name).is_empty())
         .filter_map(|c| FileCache::parse(&text(zip, c.part.as_deref()?)?)?.pivot_cache)
         .collect();
+    ids.extend(super::timelines::wanted_numbers(zip, book));
     if ids.is_empty() {
         return Vec::new();
     }
@@ -483,9 +493,9 @@ pub(super) fn wanted_pivot_caches(zip: &mut Zip<'_>, book: &Book, parts: &[&str]
     named.map(|p| (*p).to_owned()).collect()
 }
 
-type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
+pub(super) type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
-fn dir_of(part: &str) -> &str {
+pub(super) fn dir_of(part: &str) -> &str {
     part.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -646,7 +656,7 @@ pub(crate) fn read(
     Some(())
 }
 
-fn is_na(formula: &str) -> bool {
+pub(super) fn is_na(formula: &str) -> bool {
     formula.trim_start_matches('=') == "#N/A"
 }
 
@@ -654,7 +664,7 @@ fn is_na(formula: &str) -> bool {
 
 /// The parts a save has changed, removed and added so far, over a
 /// package.
-struct Package<'a> {
+pub(super) struct Package<'a> {
     zip: Zip<'a>,
     names: HashSet<String>,
     types: Types,
@@ -662,22 +672,49 @@ struct Package<'a> {
     removed: HashSet<String>,
 }
 
-impl Package<'_> {
-    fn read(&mut self, part: &str) -> Option<String> {
+impl<'a> Package<'a> {
+    pub(super) fn over(mut zip: Zip<'a>) -> Result<Self, Error> {
+        let types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
+            .ok_or_else(|| malformed(CONTENT_TYPES))?;
+        let names = (0..zip.len())
+            .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.into_owned()))
+            .collect();
+        Ok(Self {
+            zip,
+            names,
+            types,
+            changed: HashMap::new(),
+            removed: HashSet::new(),
+        })
+    }
+
+    /// The package with the changes made; `None` when there are none.
+    pub(super) fn finish(mut self) -> Result<Option<Vec<u8>>, Error> {
+        if self.changed.is_empty() && self.removed.is_empty() {
+            return Ok(None);
+        }
+        let types = self.types.to_xml();
+        self.write(CONTENT_TYPES, types);
+        let changed = self.changed.into_iter();
+        let changed = changed.map(|(name, xml)| (name, xml.into_bytes()));
+        rewrite_zip(&mut self.zip, changed.collect(), &self.removed, Vec::new()).map(Some)
+    }
+
+    pub(super) fn read(&mut self, part: &str) -> Option<String> {
         match self.changed.get(part) {
             Some(xml) => Some(xml.clone()),
             None => text(&mut self.zip, part),
         }
     }
 
-    fn write(&mut self, part: &str, xml: String) {
+    pub(super) fn write(&mut self, part: &str, xml: String) {
         if self.read(part).as_ref() != Some(&xml) {
             self.changed.insert(part.to_owned(), xml);
         }
     }
 
     /// A new part `{stem}N.xml` of this type.
-    fn add(&mut self, stem: &str, content_type: &str, xml: String) -> String {
+    pub(super) fn add(&mut self, stem: &str, content_type: &str, xml: String) -> String {
         let part = (1..)
             .map(|n| format!("{stem}{n}.xml"))
             .find(|n| !self.names.contains(n))
@@ -688,7 +725,7 @@ impl Package<'_> {
         part
     }
 
-    fn remove(&mut self, part: &str) {
+    pub(super) fn remove(&mut self, part: &str) {
         self.types.remove_part(part);
         self.changed.remove(part);
         self.removed.insert(part.to_owned());
@@ -706,52 +743,26 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     if book.slicer_caches().is_empty() && !rels.all().iter().any(|r| r.kind == CACHE_REL) {
         return Ok(package);
     }
-    let types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
-        .ok_or_else(|| malformed(CONTENT_TYPES))?;
-    let names = (0..zip.len())
-        .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.into_owned()))
-        .collect();
-    let mut out = Package {
-        zip,
-        names,
-        types,
-        changed: HashMap::new(),
-        removed: HashSet::new(),
-    };
+    let mut out = Package::over(zip)?;
     let entries = sheet_entries(&workbook, &rels);
     let sheets = book.sheet_ids();
 
     // What the written tables and PivotTables are known by.
     let mut tables: HashMap<String, (u32, Vec<u32>)> = HashMap::new();
-    let mut pivot_caches: HashMap<(u32, String), String> = HashMap::new();
     for entry in &entries {
         let sheet_rels = out
             .read(&rels_part(&entry.part))
             .and_then(|x| Rels::parse(&x));
         for rel in sheet_rels.iter().flat_map(Rels::all) {
             let part = rel.part(dir_of(&entry.part));
-            if rel.kind.ends_with("/table") {
-                if let Some(table) = out.read(&part).and_then(|x| written_table(&x)) {
-                    tables.insert(table.0, table.1);
-                }
-            } else if rel.kind.ends_with("/pivotTable") {
-                let name = out
-                    .read(&part)
-                    .and_then(|x| parsed(&x))
-                    .and_then(|n| Some(n.child("pivotTableDefinition")?.attr("name")?.to_owned()));
-                let cache = out
-                    .read(&rels_part(&part))
-                    .and_then(|x| Rels::parse(&x))
-                    .and_then(|r| {
-                        let mut all = r.all().into_iter();
-                        all.find(|r| r.kind.ends_with("/pivotCacheDefinition"))
-                    });
-                if let (Some(name), Some(cache)) = (name, cache) {
-                    pivot_caches.insert((entry.sheet_id, name), cache.part(dir_of(&part)));
-                }
+            if rel.kind.ends_with("/table")
+                && let Some(table) = out.read(&part).and_then(|x| written_table(&x))
+            {
+                tables.insert(table.0, table.1);
             }
         }
     }
+    let pivot_caches = written_pivot_caches(&mut out, &entries);
 
     // The caches: the file's that the book has no more go, the others are
     // written over, and new ones added.
@@ -832,10 +843,8 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     for (entry, &sheet) in entries.iter().zip(&sheets) {
         write_sheet(&mut out, book, sheet, &entry.part, &written)?;
     }
-    drop_unnamed_slicers(
-        &mut out,
-        &entries.iter().map(|e| &*e.part).collect::<Vec<_>>(),
-    );
+    let sheet_parts: Vec<&str> = entries.iter().map(|e| &*e.part).collect();
+    drop_unnamed(&mut out, &sheet_parts, SLICERS_REL, "xl/slicers/");
 
     // The workbook's lists of caches, and a name for each.
     let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
@@ -854,7 +863,14 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             0 => ("x15:slicerCaches", X15_NS),
             _ => ("x14:slicerCaches", X14_NS),
         };
-        list_in_ext(&mut exts, uri, (list, ns), "slicerCache", &add, &drop);
+        list_in_ext(
+            &mut exts,
+            uri,
+            (list, ns),
+            ("x14:slicerCache", X14_NS),
+            &add,
+            &drop,
+        );
     }
     let after: Vec<String> = exts.into_iter().map(|e| e.xml).collect();
     if after != before {
@@ -864,6 +880,25 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         };
         replace.insert("extLst", list);
     }
+    let written: Vec<&str> = written.iter().map(|c| c.name.as_str()).collect();
+    name_caches(&workbook, &written, &gone, &mut replace);
+    if !replace.is_empty() {
+        let body = merge_children(&workbook.children, &replace, WORKBOOK_ORDER);
+        workbook.children = as_children(body);
+        out.write(WORKBOOK, workbook.to_xml());
+    }
+    out.write(WORKBOOK_RELS, rels.to_xml());
+    Ok(out.finish()?.unwrap_or(package))
+}
+
+/// Gives each of the caches `written` its name in the workbook, which
+/// stands for nothing, and takes out those of the caches `gone`.
+pub(super) fn name_caches(
+    workbook: &Doc,
+    written: &[&str],
+    gone: &[String],
+    replace: &mut BTreeMap<&str, Vec<String>>,
+) {
     let had: Vec<Child> = workbook
         .child("definedNames")
         .map(|d| children(&d.xml))
@@ -877,18 +912,18 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     for cache in written {
         if names
             .iter()
-            .any(|c| name_of(c).is_some_and(|n| n.eq_ignore_ascii_case(&cache.name)))
+            .any(|c| name_of(c).is_some_and(|n| n.eq_ignore_ascii_case(cache)))
         {
             continue;
         }
-        let key = cache.name.to_lowercase();
+        let key = cache.to_lowercase();
         let at = names
             .iter()
             .position(|c| name_of(c).is_some_and(|n| n.to_lowercase() > key))
             .unwrap_or(names.len());
         let xml = format!(
             r#"<definedName name="{}">#N/A</definedName>"#,
-            escape(&cache.name)
+            escape(cache)
         );
         names.splice(at..at, as_children(vec![xml]));
     }
@@ -900,20 +935,73 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         };
         replace.insert("definedNames", list);
     }
-    if !replace.is_empty() {
-        let body = merge_children(&workbook.children, &replace, WORKBOOK_ORDER);
-        workbook.children = as_children(body);
-        out.write(WORKBOOK, workbook.to_xml());
+}
+
+/// The pivot cache each written PivotTable reads, by the table's sheet id
+/// and name.
+pub(super) fn written_pivot_caches(
+    out: &mut Package<'_>,
+    entries: &[SheetEntry],
+) -> HashMap<(u32, String), String> {
+    let mut found = HashMap::new();
+    for entry in entries {
+        let rels = out
+            .read(&rels_part(&entry.part))
+            .and_then(|x| Rels::parse(&x));
+        for rel in rels.iter().flat_map(Rels::all) {
+            if !rel.kind.ends_with("/pivotTable") {
+                continue;
+            }
+            let part = rel.part(dir_of(&entry.part));
+            let name = out
+                .read(&part)
+                .and_then(|x| parsed(&x))
+                .and_then(|n| Some(n.child("pivotTableDefinition")?.attr("name")?.to_owned()));
+            let cache = out
+                .read(&rels_part(&part))
+                .and_then(|x| Rels::parse(&x))
+                .and_then(|r| {
+                    let mut all = r.all().into_iter();
+                    all.find(|r| r.kind.ends_with("/pivotCacheDefinition"))
+                });
+            if let (Some(name), Some(cache)) = (name, cache) {
+                found.insert((entry.sheet_id, name), cache.part(dir_of(&part)));
+            }
+        }
     }
-    out.write(WORKBOOK_RELS, rels.to_xml());
-    if out.changed.is_empty() && out.removed.is_empty() {
-        return Ok(package);
+    found
+}
+
+/// The id slicers and timelines know the pivot cache in `part` by, given
+/// to it if it has none: one no other of the caches `all` has.
+pub(super) fn cache_number<'c>(
+    out: &mut Package<'_>,
+    part: &str,
+    all: impl Iterator<Item = &'c String>,
+) -> Option<u32> {
+    let definition = out.read(part)?;
+    if let Some(id) = pivot_cache_id(&definition) {
+        return Some(id);
     }
-    let types = out.types.to_xml();
-    out.write(CONTENT_TYPES, types);
-    let changed = out.changed.into_iter();
-    let changed = changed.map(|(name, xml)| (name, xml.into_bytes()));
-    rewrite_zip(&mut out.zip, changed.collect(), &out.removed, Vec::new())
+    let ids: HashSet<u32> = all.filter_map(|p| pivot_cache_id(&out.read(p)?)).collect();
+    let id = (1..).find(|id| !ids.contains(id))?;
+    let ext = format!(
+        r#"<ext uri="{PIVOT_CACHE_EXT}" xmlns:x14="{X14_NS}"><x14:pivotCacheDefinition pivotCacheId="{id}"/></ext>"#
+    );
+    out.write(part, with_ext(&definition, &ext));
+    Some(id)
+}
+
+/// The part of the pivot cache slicers and timelines know by `id`.
+pub(super) fn numbered_cache(out: &mut Package<'_>, rels: &Rels, id: u32) -> Option<String> {
+    let all = rels.all().into_iter();
+    let parts: Vec<String> = all
+        .filter(|r| r.kind.ends_with("/pivotCacheDefinition"))
+        .map(|r| r.part("xl"))
+        .collect();
+    parts
+        .into_iter()
+        .find(|p| out.read(p).and_then(|x| pivot_cache_id(&x)) == Some(id))
 }
 
 /// A written table's name (in small letters), id and columns' ids.
@@ -980,36 +1068,10 @@ fn file_cache(
     }
     let part = match now.tabs.first() {
         Some(tab) => pivot_caches.get(tab)?.clone(),
-        None => {
-            let id = was?.pivot_cache?;
-            let all = rels.all().into_iter();
-            let parts: Vec<String> = all
-                .filter(|r| r.kind.ends_with("/pivotCacheDefinition"))
-                .map(|r| r.part("xl"))
-                .collect();
-            parts
-                .into_iter()
-                .find(|p| out.read(p).and_then(|x| pivot_cache_id(&x)) == Some(id))?
-        }
+        None => numbered_cache(out, rels, was?.pivot_cache?)?,
     };
+    let id = cache_number(out, &part, pivot_caches.values())?;
     let definition = out.read(&part)?;
-    let id = match pivot_cache_id(&definition) {
-        Some(id) => id,
-        None => {
-            // One no other pivot cache has.
-            let all: Vec<String> = pivot_caches.values().cloned().collect();
-            let ids: HashSet<u32> = all
-                .iter()
-                .filter_map(|p| pivot_cache_id(&out.read(p)?))
-                .collect();
-            let id = (1..).find(|id| !ids.contains(id))?;
-            let ext = format!(
-                r#"<ext uri="{PIVOT_CACHE_EXT}" xmlns:x14="{X14_NS}"><x14:pivotCacheDefinition pivotCacheId="{id}"/></ext>"#
-            );
-            out.write(&part, with_ext(&definition, &ext));
-            id
-        }
-    };
     now.pivot_cache = Some(id);
     let values = listed_values(&definition, &cache.field).unwrap_or_default();
     let items = book.every_slicer_item(&cache.name, &[]);
@@ -1094,7 +1156,7 @@ fn write_sheet(
         .filter(|r| r.kind.ends_with("/drawing"))
         .filter_map(|r| Doc::parse(&out.read(&r.part(dir_of(sheet_part)))?))
         .flat_map(|d| d.children)
-        .flat_map(|c| all_shown_in(&c.xml))
+        .flat_map(|c| all_shown_in("slicer", &c.xml))
         .collect();
     let mut kinds: [Option<String>; 2] = [None, None];
     let mut drop: Vec<String> = Vec::new();
@@ -1173,7 +1235,7 @@ fn write_sheet(
             &mut exts,
             uri,
             ("x14:slicerList", ns),
-            "slicer",
+            ("x14:slicer", X14_NS),
             &add,
             &drop,
         );
@@ -1194,25 +1256,25 @@ fn write_sheet(
     Ok(())
 }
 
-/// The names of every slicer a drawing element shows, inside groups too.
-fn all_shown_in(xml: &str) -> Vec<String> {
+/// The names of every slicer (or timeline) a drawing element shows, inside groups too.
+pub(super) fn all_shown_in(element: &str, xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = xml;
-    while let Some(tag) = slicer_tag(rest) {
+    while let Some(tag) = tag_of(element, rest) {
         out.extend(Tag::parse(&rest[tag.clone()]).and_then(|t| t.get("name")));
         rest = &rest[tag.end..];
     }
     out
 }
 
-/// Takes out the slicers parts that no sheet has any more (their sheets
-/// were deleted).
-fn drop_unnamed_slicers(out: &mut Package<'_>, sheets: &[&str]) {
+/// Takes out the slicers or timelines parts, those of relationship `kind`
+/// in `folder`, that no sheet has any more (their sheets were deleted).
+pub(super) fn drop_unnamed(out: &mut Package<'_>, sheets: &[&str], kind: &str, folder: &str) {
     let mut named: HashSet<String> = HashSet::new();
     for sheet in sheets {
         let rels = out.read(&rels_part(sheet)).and_then(|x| Rels::parse(&x));
         for rel in rels.iter().flat_map(Rels::all) {
-            if rel.kind == SLICERS_REL {
+            if rel.kind == kind {
                 named.insert(rel.part(dir_of(sheet)));
             }
         }
@@ -1220,7 +1282,7 @@ fn drop_unnamed_slicers(out: &mut Package<'_>, sheets: &[&str]) {
     let stray: Vec<String> = out
         .names
         .iter()
-        .filter(|n| n.starts_with("xl/slicers/") && n.ends_with(".xml"))
+        .filter(|n| n.starts_with(folder) && n.ends_with(".xml"))
         .filter(|n| !named.contains(*n) && !out.removed.contains(*n))
         .cloned()
         .collect();
@@ -1237,7 +1299,7 @@ fn list_names(ext: &str, rid: &str) -> bool {
         .any(|c| rid_of(&c.xml).as_deref() == Some(rid))
 }
 
-fn rid_of(xml: &str) -> Option<String> {
+pub(super) fn rid_of(xml: &str) -> Option<String> {
     let tag = Tag::parse(xml)?;
     let id = tag.attrs.iter().find(|(k, _)| k.ends_with(":id"))?;
     Some(id.1.clone())
@@ -1245,13 +1307,13 @@ fn rid_of(xml: &str) -> Option<String> {
 
 /// Lists the relationships `add` in the extension `uri` and takes `drop`
 /// out of it: `list` is the name of the element holding the list and the
-/// namespace of its prefix, `item` that of each `x14` element in it. An
+/// namespace of its prefix, `item` those of each element in it. An
 /// extension with nothing left in it goes.
-fn list_in_ext(
+pub(super) fn list_in_ext(
     exts: &mut Vec<Child>,
     uri: &str,
     (list, ns): (&str, &str),
-    item: &str,
+    (item, item_ns): (&str, &str),
     add: &[&str],
     drop: &[&str],
 ) {
@@ -1273,7 +1335,8 @@ fn list_in_ext(
     for rid in add {
         if !had.iter().any(|xml| is_in(&[rid], xml)) {
             now.push(format!(
-                r#"<x14:{item} xmlns:x14="{X14_NS}" xmlns:r="{R_NS}" r:id="{rid}"/>"#
+                r#"<{item} xmlns:{}="{item_ns}" xmlns:r="{R_NS}" r:id="{rid}"/>"#,
+                item.split(':').next().unwrap_or("x14")
             ));
         }
     }
@@ -1385,9 +1448,9 @@ mod tests {
     fn a_drawing_element_follows_its_slicer_s_name() {
         let xml = r#"<a><xdr:cNvPr id="2" name="Region"><a:extLst/></xdr:cNvPr><sle:slicer xmlns:sle="s" name="Region"/><xdr:cNvPr id="0" name=""/></a>"#;
         assert_eq!(shown_in(xml).as_deref(), Some("Region"));
-        assert_eq!(renamed(xml, "Region"), xml);
+        assert_eq!(renamed("slicer", xml, "Region"), xml);
         assert_eq!(
-            renamed(xml, "R&D"),
+            renamed("slicer", xml, "R&D"),
             r#"<a><xdr:cNvPr id="2" name="R&amp;D"><a:extLst/></xdr:cNvPr><sle:slicer xmlns:sle="s" name="R&amp;D"/><xdr:cNvPr id="0" name=""/></a>"#
         );
     }

@@ -10,7 +10,7 @@ use zcel_core::chart::{self, Align};
 use zcel_core::print::{Font, Measure};
 use zcel_core::shape::color::Rgba;
 use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Segment};
-use zcel_core::{Drawing, DrawingId, DrawingKind};
+use zcel_core::{Drawing, DrawingId, DrawingKind, Timeline, TimelineLook, TimelineShown};
 use zcel_io::{FontBook, raster};
 
 use super::Workbook;
@@ -142,7 +142,12 @@ impl Workbook {
         }
         let copied = shared.copied.clone();
         let from = shared.from.clone();
+        let shared_image = shared.image.is_some();
         let here = self.is_of(&from, cx);
+        // What cannot be itself in another book is a picture there.
+        if !here && !copied.goes_anywhere() && shared_image {
+            return false;
+        }
         self.update(cx, |s| {
             s.paste_drawing(&copied, here);
         });
@@ -205,6 +210,17 @@ impl Workbook {
                 )?;
                 Some(ToDraw::Marks(marks))
             }
+            DrawingKind::Timeline(timeline) => {
+                let mut timeline = timeline.as_ref().clone();
+                let view = self.state.timeline_view(drawing.id)?;
+                timeline.scroll = view.first;
+                Some(ToDraw::Timeline {
+                    look: self.timeline_colors(&timeline),
+                    timeline,
+                    shown: view.shown.as_ref().clone(),
+                    size,
+                })
+            }
             _ => None,
         }
     }
@@ -218,22 +234,40 @@ enum ToDraw {
         data: chart::ChartData,
         size: (f32, f32),
     },
+    Timeline {
+        timeline: Timeline,
+        shown: TimelineShown,
+        look: TimelineLook,
+        size: (f32, f32),
+    },
 }
 
 impl ToDraw {
     /// The drawing as a PNG, two pixels to one at 100%.
     fn png(self) -> Option<Vec<u8>> {
         let fonts = FontBook::system();
+        let measure = |text: &str, size: f32, bold: bool| fonts.width(text, &font(size, bold));
+        let mut within = None;
         let marks = match self {
             Self::Marks(marks) => marks,
+            Self::Timeline {
+                timeline,
+                shown,
+                look,
+                size,
+            } => {
+                // What does not fit in its height is cut off, past its border.
+                let (w, h) = (f64::from(size.0), f64::from(size.1));
+                within = Some([-0.5, -0.5, w + 0.5, h + 0.5]);
+                let marks = zcel_core::timeline_marks(&timeline, &shown, &look, size, &measure);
+                marks.iter().flat_map(|m| shape_marks(m, fonts)).collect()
+            }
             Self::Chart { chart, data, size } => {
-                let measure =
-                    |text: &str, size: f32, bold: bool| fonts.width(text, &font(size, bold));
                 let marks = chart::layout(&chart, &data, size, &measure);
                 marks.iter().flat_map(|m| shape_marks(m, fonts)).collect()
             }
         };
-        raster::draw(&marks, 2., None, fonts)?.png()
+        raster::draw(&marks, 2., within, fonts)?.png()
     }
 }
 

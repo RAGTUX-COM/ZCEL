@@ -147,6 +147,17 @@ ordinary code changes meet the optimised build before a tag.
   shows it again. Frozen panes are unfrozen on the way in, after
   asking, as in Excel. The view starts at 100%, keeps a zoom of its
   own and is saved in the file.
+- Timelines. Insert > Timeline and Insert Timeline on PivotTable Analyze
+  put a line of dates on the sheet for a field of dates: a click on a
+  year, quarter, month or day shows that period alone, a drag a run of
+  them, and an end of the run can be pulled; the level is chosen on the
+  timeline, and Clear Filter shows every date again. The Timeline tab has
+  its caption, Report Connections (one timeline for several PivotTables),
+  Excel's twelve styles, its size and which of its parts are shown. A
+  copy filters with the first, and one cut and pasted on another sheet
+  goes on filtering its PivotTables.
+  Timelines in Excel's files are drawn and work, and those made or changed
+  in zcel are timelines in Excel.
 - Slicers. Insert > Slicer, Insert Slicer on Table Design and on
   PivotTable Analyze put buttons on the sheet that filter a table by a
   column, or PivotTables by a field. A click chooses one item, Ctrl+click
