@@ -59,7 +59,10 @@ fn beyond_the_grid(book: &Book) -> Vec<String> {
                 DrawingKind::Slicer(slicer) => format!("slicer {slicer:?}"),
                 DrawingKind::Timeline(timeline) => format!("timeline {timeline:?}"),
                 DrawingKind::Control(control) => format!("control {control:?}"),
-                DrawingKind::Embedded(p) => format!("embedded {} bytes", p.bytes.len()),
+                DrawingKind::Embedded(o) => {
+                    let bytes = o.picture.as_ref().map_or(0, |p| p.bytes.len());
+                    format!("embedded {bytes} bytes")
+                }
                 DrawingKind::Other(what) => format!("other {what}"),
             };
             out.push(format!(

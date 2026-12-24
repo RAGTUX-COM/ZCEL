@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Cursor;
+use std::sync::Arc;
 
 use zip::ZipArchive;
 
@@ -17,9 +18,11 @@ use zcel_core::shape::Fill;
 use zcel_core::shape::color::ColorBase;
 use zcel_core::shape::text::{TextAlign, TextAnchor, TextBody};
 use zcel_core::{
-    Anchor, Book, Drawing, DrawingId, DrawingKind, EMU_PER_PIXEL, Follows, LoadedDrawing, SheetId,
+    Anchor, Book, Drawing, DrawingId, DrawingKind, EMU_PER_PIXEL, Follows, LoadedDrawing, Picture,
+    SheetId,
 };
 
+use super::drawings::{dir_of, relationship_ids, with_dependents};
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER, Zip,
     children, escape, inner_text, local, malformed, rels_part, required, resolve, rewrite_zip,
@@ -28,7 +31,7 @@ use super::{
 use crate::Error;
 use crate::archive::Archive;
 
-const CONTROL_REL: &str =
+pub(super) const CONTROL_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp";
 const CONTROL_TYPE: &str = "application/vnd.ms-excel.controlproperties+xml";
 const VML_REL: &str =
@@ -73,49 +76,6 @@ pub(super) fn read(
             Some((entry.shape, (control, entry.alt)))
         })
         .collect()
-}
-
-fn dir_of(part: &str) -> &str {
-    part.rsplit_once('/').map_or("", |(dir, _)| dir)
-}
-
-/// The pictures other programs left of their objects in a sheet, documents
-/// (`oleObject`) and controls (ActiveX), by the number of the shape that
-/// stands for each: the part each is in. `sheet` is the sheet's part.
-pub(super) fn previews(archive: &Archive, sheet: &str, rels: &Rels) -> HashMap<u32, String> {
-    // Only a sheet with an image has any, and most have none.
-    if !rels.all().iter().any(|r| r.kind.ends_with("/image")) {
-        return HashMap::new();
-    }
-    let Some(xml) = archive.read_entry(sheet) else {
-        return HashMap::new();
-    };
-    let mut out = HashMap::new();
-    for (list, item, look) in [
-        ("oleObjects", "<oleObject ", "<objectPr "),
-        ("controls", "<control ", "<controlPr "),
-    ] {
-        let Some(from) = xml.rfind(&format!("<{list}")) else {
-            continue;
-        };
-        let to = xml[from..]
-            .find(&format!("</{list}>"))
-            .map_or(xml.len(), |end| from + end);
-        for item in xml[from..to].split(item).skip(1) {
-            // Its own picture, and not the next one's: each begins anew.
-            let found = Tag::parse(&format!("<o {item}")).and_then(|tag| {
-                let shape = tag.get("shapeId")?.parse().ok()?;
-                let look = Tag::parse(&item[item.find(look)?..])?;
-                let rel = rels.by_id(&look.get("r:id")?)?;
-                let is_image = !rel.external && rel.kind.ends_with("/image");
-                is_image.then(|| (shape, rel.part(dir_of(sheet))))
-            });
-            if let Some((shape, part)) = found {
-                out.entry(shape).or_insert(part);
-            }
-        }
-    }
-    out
 }
 
 /// The elements of a `controls` element: each a control, or one wrapped
@@ -229,7 +189,7 @@ pub(crate) fn previewed(
 ) -> HashMap<String, HashSet<u32>> {
     let shown = |of: &[LoadedDrawing]| {
         of.iter()
-            .filter(|d| matches!(d.kind, DrawingKind::Embedded(_)))
+            .filter(|d| matches!(&d.kind, DrawingKind::Embedded(e) if e.picture.is_some()))
             .filter_map(|d| stands_for(&d.xml))
             .collect()
     };
@@ -248,19 +208,27 @@ pub(super) fn stands_for(xml: &str) -> Option<u32> {
 
 // ---- Writing -----------------------------------------------------------
 
-/// `package` with each sheet's controls as the book has them, and the
-/// numbers given to the shapes of the ones written anew. Runs before the
+/// `package` with each sheet's controls, and the objects of other programs
+/// (see `objects.rs`), as the book has them, and the numbers given to the shapes of the ones written anew. Runs before the
 /// drawings are written, while the drawing part still says which controls
 /// the file had.
 pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes), Error> {
     let mut numbers = NewShapes::new();
     let sheets = book.sheet_ids();
     let mut zip = ZipArchive::new(Cursor::new(&package[..])).map_err(zip_error)?;
-    let has_parts = zip
-        .file_names()
-        .filter_map(Result::ok)
-        .any(|n| n.starts_with("xl/ctrlProps/"));
-    if !has_parts && sheets.iter().all(|&s| controls(book, s).next().is_none()) {
+    let has_parts = zip.file_names().filter_map(Result::ok).any(|n| {
+        // An object linked and not embedded has a picture alone.
+        [
+            "xl/ctrlProps/",
+            "xl/embeddings/",
+            "xl/activeX/",
+            "xl/media/",
+        ]
+        .iter()
+        .any(|folder| n.starts_with(folder))
+    });
+    let has_any = |&s: &SheetId| controls(book, s).next().is_some();
+    if !has_parts && !sheets.iter().any(has_any) && !super::objects::any(book) {
         return Ok((package, numbers));
     }
     let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
@@ -276,31 +244,45 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
         types,
         taken,
         changed: HashMap::new(),
-        removed: HashSet::new(),
+        added: Vec::new(),
+        media: Vec::new(),
+        dropped: HashSet::new(),
     };
     for (entry, &sheet) in sheet_entries(&workbook, &rels).iter().zip(&sheets) {
         if entry.kind.ends_with("/worksheet") {
             write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
+            super::objects::write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
         }
     }
     let Parts {
-        types,
-        mut changed,
-        removed,
+        mut types,
+        changed,
+        mut added,
+        dropped,
         taken,
         ..
     } = out;
-    if changed.is_empty() && removed.is_empty() {
+    if changed.is_empty() && added.is_empty() {
         return Ok((package, numbers));
     }
-    changed.insert(CONTENT_TYPES.to_owned(), types.to_xml());
-    let (mut replaced, mut added) = (HashMap::new(), Vec::new());
-    for (name, xml) in changed {
-        if taken.contains(&name) {
-            replaced.insert(name, xml.into_bytes());
-        } else {
-            added.push((name, xml.into_bytes()));
-        }
+    let mut replaced: HashMap<String, Vec<u8>> = changed
+        .into_iter()
+        .map(|(name, xml)| (name, xml.into_bytes()))
+        .collect();
+    // What nothing names any more goes, with what only it names.
+    let mut now = replaced.clone();
+    now.extend(added.iter().filter(|(n, _)| n.ends_with(".rels")).cloned());
+    let names = taken.iter().chain(now.keys()).cloned().collect();
+    let removed = with_dependents(&mut zip, dropped, &names, &now);
+    for name in &removed {
+        types.remove_part(name);
+        replaced.remove(name);
+    }
+    replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
+    let is_new = |name: &String| zip.index_for_name(name).is_none();
+    let fresh: Vec<String> = replaced.keys().filter(|n| is_new(n)).cloned().collect();
+    for name in fresh {
+        added.extend(replaced.remove_entry(&name));
     }
     added.sort();
     let bytes = rewrite_zip(&mut zip, replaced, &removed, added)?;
@@ -311,21 +293,34 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
 pub(crate) type NewShapes = HashMap<(SheetId, DrawingId), u32>;
 
 /// The package being written.
-struct Parts<'z, 'b> {
-    zip: &'z mut Zip<'b>,
-    types: Types,
-    /// The parts the package came with.
-    taken: HashSet<String>,
+pub(super) struct Parts<'z, 'b> {
+    pub zip: &'z mut Zip<'b>,
+    pub types: Types,
+    /// The parts the package came with, and those added.
+    pub taken: HashSet<String>,
     /// Parts written, by name.
-    changed: HashMap<String, String>,
-    removed: HashSet<String>,
+    pub changed: HashMap<String, String>,
+    /// Parts brought along by objects written anew.
+    pub added: Vec<(String, Vec<u8>)>,
+    /// The images among them, by the picture they hold.
+    pub media: Vec<(Arc<Picture>, String)>,
+    /// Parts named by what was taken out, which go unless something else
+    /// names them.
+    pub dropped: HashSet<String>,
 }
 
 impl Parts<'_, '_> {
-    fn text(&mut self, name: &str) -> Option<String> {
+    pub fn text(&mut self, name: &str) -> Option<String> {
         match self.changed.get(name) {
             Some(xml) => Some(xml.clone()),
             None => text(self.zip, name),
+        }
+    }
+
+    /// Notes that relationship `id` of `owner` is to go.
+    pub fn drop_target(&mut self, rels: &Rels, id: &str, owner: &str) {
+        if let Some(rel) = rels.by_id(id).filter(|r| !r.external) {
+            self.dropped.insert(rel.part(dir_of(owner)));
         }
     }
 
@@ -360,6 +355,209 @@ impl Parts<'_, '_> {
     }
 }
 
+/// The numbers of the shapes the drawing part of the sheet in `part` has
+/// stand-ins for in the file.
+pub(super) fn stood_for(out: &mut Parts<'_, '_>, part: &str, rels: &Rels) -> HashSet<u32> {
+    rels.all()
+        .iter()
+        .find(|r| r.kind.ends_with("/drawing") && !r.external)
+        .map(|r| r.part(dir_of(part)))
+        .and_then(|name| Doc::parse(&out.text(&name)?))
+        .map(|d| {
+            d.children
+                .iter()
+                .filter_map(|c| stands_for(&c.xml))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A sheet's legacy drawing, which has a shape for each control and each
+/// object, and which a sheet without one is given when it gains the first.
+pub(super) struct VmlPart {
+    name: Option<String>,
+    /// `None` for one that cannot be read, or that is not there yet.
+    shapes: Option<Doc>,
+    pub rels: Rels,
+    changed: bool,
+    /// The number the last shape added got.
+    last: Option<u32>,
+}
+
+impl VmlPart {
+    pub fn read(out: &mut Parts<'_, '_>, sheet: &Doc, rels: &Rels, part: &str) -> Self {
+        let name = sheet
+            .child("legacyDrawing")
+            .and_then(|c| Tag::parse(&c.xml)?.get("r:id"))
+            .and_then(|id| rels.by_id(&id))
+            .map(|r| resolve(dir_of(part), &r.target));
+        let shapes = name.as_deref().and_then(|name| vml::read(&out.text(name)?));
+        let rels = name
+            .as_deref()
+            .and_then(|name| Rels::parse(&out.text(&rels_part(name))?));
+        Self {
+            name,
+            shapes,
+            rels: rels.unwrap_or_else(Rels::empty),
+            changed: false,
+            last: None,
+        }
+    }
+
+    /// Changes the shape `number` to what `new` makes of it, if anything.
+    pub fn change(&mut self, number: u32, new: impl Fn(&str) -> Option<String>) {
+        for shape in self.shapes.iter_mut().flat_map(|d| &mut d.children) {
+            if shape_number(&shape.xml) == Some(number)
+                && let Some(xml) = new(&shape.xml)
+            {
+                self.changed |= xml != shape.xml;
+                shape.xml = xml;
+            }
+        }
+    }
+
+    /// Takes the shape `number` out, with what it alone names.
+    pub fn remove(&mut self, number: u32, out: &mut Parts<'_, '_>) {
+        let (Some(doc), Some(name)) = (&mut self.shapes, &self.name) else {
+            return;
+        };
+        let (gone, kept): (Vec<Child>, Vec<Child>) = std::mem::take(&mut doc.children)
+            .into_iter()
+            .partition(|s| shape_number(&s.xml) == Some(number));
+        doc.children = kept;
+        self.changed |= !gone.is_empty();
+        let used = self.claimed();
+        for id in gone.iter().flat_map(|s| relationship_ids(&s.xml)) {
+            if !used.contains(&id) {
+                out.drop_target(&self.rels, &id, name);
+                self.rels.remove(|r| r.id == id);
+            }
+        }
+    }
+
+    /// The relationships its shapes name.
+    pub fn claimed(&self) -> HashSet<String> {
+        let shapes = self.shapes.iter().flat_map(|d| &d.children);
+        shapes.flat_map(|s| relationship_ids(&s.xml)).collect()
+    }
+
+    /// Its name, given now if it is new.
+    pub fn name(&mut self, out: &Parts<'_, '_>) -> String {
+        self.name
+            .get_or_insert_with(|| out.fresh("xl/drawings/vmlDrawing", "vml"))
+            .clone()
+    }
+
+    /// The number for a new shape, past those it has and those `others`,
+    /// in a block of its own if it has none. The others are those of the
+    /// drawing part and those the book knows its drawings by: with one of
+    /// these the next save would take the new shape for another's.
+    pub fn next_number(&mut self, out: &mut Parts<'_, '_>, others: &HashSet<u32>) -> u32 {
+        let next = match (self.last, &self.shapes) {
+            (Some(last), _) => last,
+            (None, Some(doc)) => doc
+                .children
+                .iter()
+                .filter_map(|s| shape_number(&s.xml))
+                .chain(others.iter().copied())
+                .max()
+                .unwrap_or(1024),
+            (None, None) => {
+                let block = out.free_block();
+                self.shapes = Some(new_drawing(block));
+                others
+                    .iter()
+                    .copied()
+                    .filter(|n| n / 1024 == block)
+                    .fold(block * 1024, u32::max)
+            }
+        } + 1;
+        self.last = Some(next);
+        next
+    }
+
+    /// Puts a shape at the end, with the shape type it is of.
+    pub fn add(&mut self, shape: String, shape_type: Option<&str>) {
+        let Some(doc) = &mut self.shapes else {
+            return;
+        };
+        self.changed = true;
+        let id = |xml: &str| Tag::parse(xml).and_then(|t| t.get("id"));
+        if let Some(kind) = shape_type
+            && !doc
+                .children_named("shapetype")
+                .any(|t| id(&t.xml) == id(kind))
+        {
+            let at = doc
+                .children
+                .iter()
+                .take_while(|c| local(&c.name) == "shapelayout")
+                .count();
+            doc.children.insert(
+                at,
+                Child {
+                    name: "v:shapetype".to_owned(),
+                    xml: kind.to_owned(),
+                },
+            );
+        }
+        doc.children.push(Child {
+            name: "v:shape".to_owned(),
+            xml: shape,
+        });
+    }
+
+    /// Writes it, binding one that is new into its sheet and taking one
+    /// with no shape left out of it, as Excel does.
+    pub fn write(mut self, out: &mut Parts<'_, '_>, sheet: &mut Doc, rels: &mut Rels, part: &str) {
+        if !self.changed {
+            return;
+        }
+        let name = self.name(out);
+        let Some(mut shapes) = self.shapes else {
+            return;
+        };
+        let is_shape = |c: &Child| !matches!(local(&c.name), "shapelayout" | "shapetype");
+        let held = sheet
+            .child("legacyDrawing")
+            .and_then(|c| Tag::parse(&c.xml)?.get("r:id"));
+        if !shapes.children.iter().any(is_shape) {
+            if let Some(id) = held {
+                out.drop_target(rels, &id, part);
+                rels.remove(|r| r.id == id);
+                sheet.children.retain(|c| local(&c.name) != "legacyDrawing");
+            }
+            return;
+        }
+        if let Some(last) = self.last
+            && let Some(layout) = shapes
+                .children
+                .iter_mut()
+                .find(|c| local(&c.name) == "shapelayout")
+        {
+            layout.xml = vml::with_blocks(&layout.xml, &BTreeSet::from([last / 1024]));
+        }
+        out.changed.insert(name.clone(), shapes.to_xml());
+        let rels_name = rels_part(&name);
+        if !self.rels.all().is_empty() || out.text(&rels_name).is_some() {
+            out.changed.insert(rels_name, self.rels.to_xml());
+        }
+        if held.is_none() {
+            if out.types.type_of(&name).is_none() {
+                out.types.add_default("vml", VML_TYPE);
+            }
+            let rid = rels.fresh_id();
+            let file = name.rsplit('/').next().unwrap_or(&name);
+            rels.add(&rid, VML_REL, &format!("../drawings/{file}"));
+            insert(
+                sheet,
+                "legacyDrawing",
+                format!(r#"<legacyDrawing xmlns:r="{R_NS}" r:id="{rid}"/>"#),
+            );
+        }
+    }
+}
+
 fn controls(book: &Book, sheet: SheetId) -> impl Iterator<Item = &Drawing> {
     book.drawings(sheet)
         .filter(|d| matches!(d.kind, DrawingKind::Control(_)))
@@ -386,27 +584,12 @@ fn write_sheet(
     let mut doc = Doc::parse(&sheet_xml).ok_or_else(|| malformed(part))?;
     // The controls the file's drawing part stands in for: one of those the
     // book no longer has was deleted, any other it never read.
-    let stood_for: HashSet<u32> = rels
-        .all()
-        .iter()
-        .find(|r| r.kind.ends_with("/drawing") && !r.external)
-        .map(|r| r.part(dir_of(part)))
-        .and_then(|name| Doc::parse(&out.text(&name)?))
-        .map(|d| {
-            d.children
-                .iter()
-                .filter_map(|c| stands_for(&c.xml))
-                .collect()
-        })
-        .unwrap_or_default();
-    let legacy = doc
-        .child("legacyDrawing")
-        .and_then(|c| Tag::parse(&c.xml)?.get("r:id"))
-        .and_then(|id| rels.by_id(&id))
-        .map(|r| resolve(dir_of(part), &r.target));
-    let mut shapes = legacy
-        .as_deref()
-        .and_then(|name| vml::read(&out.text(name)?));
+    let stood_for = stood_for(out, part, &rels);
+    let still: HashSet<u32> = book
+        .drawings(sheet)
+        .filter_map(|d| stands_for(&d.source.as_ref()?.0))
+        .collect();
+    let mut legacy = VmlPart::read(out, &doc, &rels, part);
     let place = doc
         .children
         .iter()
@@ -424,7 +607,9 @@ fn write_sheet(
 
     let (mut kept, mut changed) = (Vec::new(), false);
     for item in old {
-        let Some(entry) = Entry::parse(&item) else {
+        // An ActiveX control is in the list too (see `objects.rs`).
+        let is_own = |e: &Entry| rels.by_id(&e.rid).is_some_and(|r| r.kind == CONTROL_REL);
+        let Some(entry) = Entry::parse(&item).filter(is_own) else {
             kept.push(item);
             continue;
         };
@@ -454,35 +639,19 @@ fn write_sheet(
                 let is_moved = new != item;
                 changed |= is_moved;
                 kept.push(new);
-                if let Some(shapes) = &mut shapes {
-                    for shape in &mut shapes.children {
-                        if shape_number(&shape.xml) == Some(entry.shape) {
-                            let data = Data {
-                                now: &now,
-                                was: was.as_ref(),
-                                anchor: is_moved.then_some(&drawing.anchor),
-                                first: book.starts_option_group(sheet, drawing.id),
-                            };
-                            if let Some(xml) = with_data(&shape.xml, &data) {
-                                shape.xml = xml;
-                            }
-                        }
-                    }
-                }
+                let data = Data {
+                    now: &now,
+                    was: was.as_ref(),
+                    anchor: is_moved.then_some(&drawing.anchor),
+                    first: book.starts_option_group(sheet, drawing.id),
+                };
+                legacy.change(entry.shape, |shape| with_data(shape, &data));
             }
-            None if stood_for.contains(&entry.shape) => {
+            None if stood_for.contains(&entry.shape) && !still.contains(&entry.shape) => {
                 changed = true;
+                out.drop_target(&rels, &entry.rid, part);
                 rels.remove(|r| r.id == entry.rid);
-                if let Some(name) = props {
-                    out.types.remove_part(&name);
-                    out.changed.remove(&name);
-                    out.removed.insert(name);
-                }
-                if let Some(shapes) = &mut shapes {
-                    shapes
-                        .children
-                        .retain(|s| shape_number(&s.xml) != Some(entry.shape));
-                }
+                legacy.remove(entry.shape, out);
             }
             None => kept.push(item),
         }
@@ -490,40 +659,13 @@ fn write_sheet(
 
     // Controls the sheet has no element for: a copy's, or ones deleted,
     // saved without and then put back.
-    let mut new_legacy = None;
     if !wanted.is_empty() {
         changed = true;
-        let mut next = shapes
-            .iter()
-            .flat_map(|d| &d.children)
-            .filter_map(|s| shape_number(&s.xml))
-            .chain(stood_for.iter().copied())
-            .max();
-        let mut drawing = match shapes.take() {
-            Some(doc) => doc,
-            None => {
-                let block = out.free_block();
-                next = Some(block * 1024);
-                new_drawing(block)
-            }
-        };
-        if !drawing
-            .children_named("shapetype")
-            .any(|t| t.xml.contains("_x0000_t201"))
-        {
-            let at = drawing
-                .children
-                .iter()
-                .take_while(|c| local(&c.name) == "shapelayout")
-                .count();
-            drawing.children.insert(at, shape_type());
-        }
-        let mut next = next.unwrap_or(1024);
         for drawn in wanted {
             let Some(now) = book.control(sheet, drawn.id) else {
                 continue;
             };
-            next += 1;
+            let next = legacy.next_number(out, &(&stood_for | &still));
             numbers.insert((sheet, drawn.id), next);
             let name = out.fresh("xl/ctrlProps/ctrlProp", "xml");
             let mut tag = Tag {
@@ -559,42 +701,10 @@ fn write_sheet(
             let file = name.rsplit('/').next().unwrap_or(&name);
             rels.add(&rid, CONTROL_REL, &format!("../ctrlProps/{file}"));
             kept.push(new_item(drawn, &now, next, &rid));
-            drawing.children.push(Child {
-                name: "v:shape".to_owned(),
-                xml: new_shape(drawn, &now, next, first),
-            });
-        }
-        if let Some(layout) = drawing
-            .children
-            .iter_mut()
-            .find(|c| local(&c.name) == "shapelayout")
-        {
-            layout.xml = vml::with_blocks(&layout.xml, &BTreeSet::from([next / 1024]));
-        }
-        shapes = Some(drawing);
-        if legacy.is_none() {
-            let name = out.fresh("xl/drawings/vmlDrawing", "vml");
-            if out.types.type_of(&name).is_none() {
-                out.types.add_default("vml", VML_TYPE);
-            }
-            let rid = rels.fresh_id();
-            let file = name.rsplit('/').next().unwrap_or(&name);
-            rels.add(&rid, VML_REL, &format!("../drawings/{file}"));
-            insert(
-                &mut doc,
-                "legacyDrawing",
-                format!(r#"<legacyDrawing xmlns:r="{R_NS}" r:id="{rid}"/>"#),
-            );
-            new_legacy = Some(name);
+            legacy.add(new_shape(drawn, &now, next, first), Some(SHAPE_TYPE));
         }
     }
-
-    if let (Some(shapes), Some(name)) = (shapes, legacy.or(new_legacy)) {
-        let xml = shapes.to_xml();
-        if out.text(&name).as_deref() != Some(xml.as_str()) {
-            out.changed.insert(name, xml);
-        }
-    }
+    legacy.write(out, &mut doc, &mut rels, part);
     if !changed {
         return Ok(());
     }
@@ -618,11 +728,7 @@ fn write_sheet(
         _ => insert(
             &mut doc,
             "controls",
-            format!(
-                "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice Requires=\"x14\" \
-                 xmlns:x14=\"{X14_NS}\"><controls>{body}</controls></mc:Choice>\
-                 </mc:AlternateContent>"
-            ),
+            for_newer(&format!("<controls>{body}</controls>")),
         ),
     }
     out.changed.insert(part.to_owned(), doc.to_xml());
@@ -630,21 +736,41 @@ fn write_sheet(
     Ok(())
 }
 
+/// A sheet's list of controls as Excel has it, for readers of the newer
+/// format only.
+pub(super) fn for_newer(list: &str) -> String {
+    format!(
+        "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice Requires=\"x14\" \
+         xmlns:x14=\"{X14_NS}\">{list}</mc:Choice></mc:AlternateContent>"
+    )
+}
+
 /// Puts `xml` in a sheet where its element `name` goes.
-fn insert(sheet: &mut Doc, name: &str, xml: String) {
+pub(super) fn insert(sheet: &mut Doc, name: &str, xml: String) {
     let order = |name: &str| WORKSHEET_ORDER.iter().position(|n| *n == local(name));
     let place = order(name);
+    // Excel refuses a sheet whose elements are out of order, also those
+    // it has in one for newer readers.
+    let order_of = |c: &Child| {
+        let lists = ["oleObjects", "controls"];
+        let within = lists.iter().find(|n| c.xml.contains(&format!("<{n}")));
+        order(
+            within
+                .filter(|_| local(&c.name) == "AlternateContent")
+                .unwrap_or(&c.name.as_str()),
+        )
+    };
     let at = sheet
         .children
         .iter()
-        .position(|c| order(&c.name) > place)
+        .position(|c| order_of(c) > place)
         .unwrap_or(sheet.children.len());
     let name = name.to_owned();
     sheet.children.insert(at, Child { name, xml });
 }
 
 /// The number of a VML shape.
-fn shape_number(xml: &str) -> Option<u32> {
+pub(super) fn shape_number(xml: &str) -> Option<u32> {
     let tag = Tag::parse(xml)?;
     if local(&tag.name) != "shape" {
         return None;
@@ -904,7 +1030,7 @@ fn set_fields(fields: &mut Vec<Child>, data: &Data<'_>) {
 }
 
 /// Whether an anchor moves and sizes with the cells.
-fn follows(anchor: &Anchor) -> (bool, bool) {
+pub(super) fn follows(anchor: &Anchor) -> (bool, bool) {
     match anchor {
         Anchor::TwoCell { follows, .. } => {
             (*follows != Follows::Stay, *follows == Follows::MoveAndSize)
@@ -915,7 +1041,7 @@ fn follows(anchor: &Anchor) -> (bool, bool) {
 }
 
 /// The corners of an anchor as VML has them, in pixels.
-fn vml_anchor(anchor: &Anchor) -> String {
+pub(super) fn vml_anchor(anchor: &Anchor) -> String {
     let Anchor::TwoCell { from, to, .. } = anchor else {
         return String::new();
     };
@@ -933,7 +1059,7 @@ fn vml_anchor(anchor: &Anchor) -> String {
     )
 }
 
-fn anchor_xml(anchor: &Anchor) -> String {
+pub(super) fn anchor_xml(anchor: &Anchor) -> String {
     let Anchor::TwoCell { from, to, .. } = anchor else {
         return String::new();
     };
@@ -1059,16 +1185,10 @@ fn new_drawing(block: u32) -> Doc {
 }
 
 /// The shape type of form controls.
-fn shape_type() -> Child {
-    Child {
-        name: "v:shapetype".to_owned(),
-        xml: "<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" \
-              path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/>\
-              <v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" \
-              o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>"
-            .to_owned(),
-    }
-}
+const SHAPE_TYPE: &str = "<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" \
+     path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/>\
+     <v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" \
+     o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>";
 
 fn new_shape(drawing: &Drawing, now: &Control, number: u32, first: bool) -> String {
     let plain = matches!(now.kind, ControlKind::Check | ControlKind::Option);

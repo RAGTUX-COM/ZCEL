@@ -1411,7 +1411,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the computer does not have is set in another. Flood fills and colour
   profiles are not played. What cannot be read shows as a dashed frame.
 - **Embedded objects** (Insert > Object) show the picture their program
-  left and are kept in the file, but cannot be opened, made or copied.
+  left and are kept in the file, moved, sized and deleted as in Excel,
+  but cannot be opened, made or copied, except with their sheet.
 - **Copying drawings.** Charts, shapes and pictures are copied within and
   between workbooks open in the same zcel, and timelines within their
   workbook; form controls and slicers are not copied. Another application is given an image, not a

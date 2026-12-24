@@ -303,9 +303,8 @@ pub enum DrawingKind {
     Shape(Arc<Object>),
     /// A form control.
     Control(Arc<Control>),
-    /// Another program's document or control in the sheet, with the
-    /// picture it left of itself, which is all that zcel shows of it.
-    Embedded(Arc<Picture>),
+    /// Another program's document or control in the sheet.
+    Embedded(Arc<Embedded>),
     /// Something zcel does not draw: the element's name in the file
     /// (`graphicFrame`, a `pic` without its image, `contentPart`...).
     Other(Box<str>),
@@ -317,7 +316,7 @@ impl DrawingKind {
     pub fn drawn_picture(&self) -> Option<&Arc<Picture>> {
         match self {
             Self::Picture(picture) if picture.format.is_metafile() => Some(picture),
-            Self::Embedded(picture) => Some(picture),
+            Self::Embedded(object) => object.picture.as_ref(),
             _ => None,
         }
     }
@@ -340,9 +339,8 @@ impl DrawingKind {
     /// Whether the two are one and the same object.
     fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Picture(a), Self::Picture(b)) | (Self::Embedded(a), Self::Embedded(b)) => {
-                Arc::ptr_eq(a, b)
-            }
+            (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
+            (Self::Embedded(a), Self::Embedded(b)) => Arc::ptr_eq(a, b),
             (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
             (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
             (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
@@ -418,6 +416,28 @@ pub struct CarriedPart {
     pub content_type: Option<String>,
     pub bytes: Arc<[u8]>,
     pub rels: Vec<CarriedRel>,
+}
+
+/// Another program's document (`oleObject`) or control (ActiveX) in a
+/// sheet. zcel shows the picture it left of itself and keeps the rest as
+/// the file has it, so that one deleted, saved without and put back is
+/// written whole again, as is one on a copy of its sheet.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Embedded {
+    /// `None` when it left none that can be read.
+    pub picture: Option<Arc<Picture>>,
+    /// Whether it is a control, which a sheet lists apart from documents.
+    pub is_control: bool,
+    /// Its element in the sheet.
+    pub element: Arc<str>,
+    /// What that names: the document itself and the picture.
+    pub carried: Carried,
+    /// Its shape in the sheet's legacy drawing, with the shape type that
+    /// is of.
+    pub shape: Option<Arc<str>>,
+    pub shape_type: Option<Arc<str>>,
+    /// What the shape names.
+    pub shape_carried: Carried,
 }
 
 /// Whether an anchor element says of its object, in the first properties

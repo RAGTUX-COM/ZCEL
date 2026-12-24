@@ -926,6 +926,11 @@ ordinary code changes meet the optimised build before a tag.
   their names, what they are, and which one is selected.
 - Quick Layout and Switch Row/Column are greyed for waterfalls, funnels
   and the other kinds of 2016. The first listed layouts that did nothing.
+- An embedded object or an ActiveX control moved, sized or deleted in zcel
+  is so in Excel too: Excel had it back where it was. A deleted one takes
+  the document in it out of the file, and one brought back by undo after a
+  save is written whole again, as are those of a copied sheet. ActiveX
+  controls on a sheet that has form controls as well are no longer lost.
 
 ## [0.2.0] - 2026-12-15
 

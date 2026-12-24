@@ -86,7 +86,6 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
         let part_rels = archive
             .read_entry(&rels_part(&part))
             .and_then(|x| Rels::parse(&x));
-        let previews = super::controls::previews(archive, &sheet.part, &sheet_rels);
         let mut image_in = |name: String| -> Option<Arc<Picture>> {
             images
                 .entry(name.clone())
@@ -99,11 +98,7 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
                 })
                 .clone()
         };
-        // What stands for each object of another program's.
-        let previews: HashMap<u32, Arc<Picture>> = previews
-            .into_iter()
-            .filter_map(|(shape, part)| Some((shape, image_in(part)?)))
-            .collect();
+        let mut objects = super::objects::read(archive, &sheet.part, &sheet_rels, &mut image_in);
         let mut image = |rid: &str| -> Option<Arc<Picture>> {
             let rel = part_rels.as_ref()?.by_id(rid)?;
             if rel.external {
@@ -156,7 +151,7 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
             .children
             .iter()
             .map(|child| {
-                let (name, mut description, anchor, mut kind) =
+                let (name, mut description, mut anchor, mut kind) =
                     read_anchor(child, &mut image, &mut chart);
                 if let DrawingKind::Other(what) = &kind
                     && &**what == "control"
@@ -174,10 +169,13 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
                     kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
                 } else if let DrawingKind::Other(what) = &kind
                     && &**what == "control"
-                    && let Some(picture) =
-                        super::controls::stands_for(&child.xml).and_then(|n| previews.get(&n))
+                    && let Some(found) =
+                        super::controls::stands_for(&child.xml).and_then(|n| objects.remove(&n))
                 {
-                    kind = DrawingKind::Embedded(picture.clone());
+                    // Excel has it where the sheet says, and not here.
+                    anchor = found.anchor.unwrap_or(anchor);
+                    description = found.description;
+                    kind = DrawingKind::Embedded(Arc::new(found.embedded));
                 }
                 LoadedDrawing {
                     name,
@@ -206,7 +204,7 @@ fn is_chart_ex(kind: &str) -> bool {
 }
 
 /// The directory a part is in.
-fn dir_of(part: &str) -> &str {
+pub(super) fn dir_of(part: &str) -> &str {
     part.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -372,7 +370,7 @@ fn embedded(pic: &str) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
-fn marker(element: &Child) -> Marker {
+pub(super) fn marker(element: &Child) -> Marker {
     let mut m = Marker::default();
     for c in children(&element.xml) {
         let value: i64 = split_element(&c.xml)
@@ -398,7 +396,8 @@ fn marker(element: &Child) -> Marker {
 /// be written. A copy of a sheet gets a drawing part of its own, with
 /// copies of the charts (and of what they refer to) of the part the
 /// original's drawings were read from. `controls` has the numbers of the
-/// form controls written anew (see `controls.rs`).
+/// form controls and other programs' objects written anew (see
+/// `controls.rs`).
 pub(crate) fn apply(
     package: Vec<u8>,
     book: &Book,
@@ -654,10 +653,10 @@ pub(crate) fn apply(
                 if let DrawingKind::Shape(object) = &drawing.kind {
                     new = with_links(&new, object);
                 }
+                if let Some(number) = controls.get(&(sheet, drawing.id)) {
+                    new = super::controls::renumbered(&new, *number);
+                }
                 if let DrawingKind::Control(control) = &drawing.kind {
-                    if let Some(number) = controls.get(&(sheet, drawing.id)) {
-                        new = super::controls::renumbered(&new, *number);
-                    }
                     new = super::controls::with_print(&new, control.prints);
                 }
                 anchors.push(Child {
@@ -1043,8 +1042,8 @@ pub(crate) fn apply(
 /// as far as they go, short of any part some other relationship in the
 /// package still names. `replaced` holds relationships parts as this save
 /// rewrites them.
-fn with_dependents(
-    zip: &mut ZipArchive<Cursor<&[u8]>>,
+pub(super) fn with_dependents(
+    zip: &mut Zip<'_>,
     parts: HashSet<String>,
     names: &HashSet<String>,
     replaced: &HashMap<String, Vec<u8>>,
@@ -1327,11 +1326,11 @@ fn can_be_written(book: &Book, drawing: &Drawing) -> bool {
 }
 
 /// Where a save puts the parts it changes and adds.
-struct Out<'a> {
-    replaced: &'a mut HashMap<String, Vec<u8>>,
-    added: &'a mut Vec<(String, Vec<u8>)>,
-    taken: &'a mut HashSet<String>,
-    types: &'a mut Types,
+pub(super) struct Out<'a> {
+    pub(super) replaced: &'a mut HashMap<String, Vec<u8>>,
+    pub(super) added: &'a mut Vec<(String, Vec<u8>)>,
+    pub(super) taken: &'a mut HashSet<String>,
+    pub(super) types: &'a mut Types,
 }
 
 impl Out<'_> {
@@ -1535,12 +1534,18 @@ fn put(
     }
 }
 
-/// The relationship ids an element names (`r:embed`, `r:id`, `r:link`...).
-fn relationship_ids(xml: &str) -> Vec<String> {
+/// Whether an attribute names a relationship: `r:embed`, `r:id`, `r:link`
+/// and, in a legacy drawing, `o:relid`.
+fn names_relationship(key: &str) -> bool {
+    key.starts_with("r:") || key == "o:relid"
+}
+
+/// The relationship ids an element names.
+pub(super) fn relationship_ids(xml: &str) -> Vec<String> {
     xml.match_indices("=\"")
         .filter_map(|(at, _)| {
-            let key = xml[..at].rsplit([' ', '<']).next()?;
-            if !key.starts_with("r:") {
+            let key = xml[..at].rsplit([' ', '<', '\t', '\r', '\n']).next()?;
+            if !names_relationship(key) {
                 return None;
             }
             let value = &xml[at + 2..];
@@ -1776,7 +1781,7 @@ fn with_own_size(xml: &str, size: (i64, i64)) -> String {
 
 /// Where an anchor puts its object on `sheet`, and how large that is, in
 /// the sizes Excel gives the columns and rows.
-fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i64), (i64, i64)) {
+pub(super) fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i64), (i64, i64)) {
     const EMU: f64 = zcel_core::EMU_PER_PIXEL as f64;
     let col = |c: u32| match book.is_col_hidden(sheet, c) {
         true => 0.,
