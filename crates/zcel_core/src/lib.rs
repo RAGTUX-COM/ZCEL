@@ -54,17 +54,27 @@ pub use book::{
     builtin_pivot_styles,
 };
 pub use book::{
+    DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
+    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
+};
+pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
     TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
     TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
     valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
+pub use book::{
+    SLICER_STYLES, SlicerBar, SlicerBox, SlicerButtonLook, SlicerHeader, SlicerLayout, SlicerLook,
+    slicer_layout, slicer_look, slicer_marks,
+};
 
 pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;
 pub use book::FileResult;
 pub use book::ThemeSnapshot;
+pub use book::marked_decorative;
+pub use book::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
 pub use book::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
     AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
@@ -79,8 +89,9 @@ pub use book::{
     pivot_cell_look, under_pivot_look,
 };
 pub use book::{
-    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
-    LoadedDrawing, Marker, Picture, PictureFormat,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
+    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows, LoadedDrawing, Marker, Picture,
+    PictureFormat,
 };
 pub use book::{
     AxisBound, EmptyAs, SPARKLINE_STYLES, Sparkline, SparklineColors, SparklineGroup,
@@ -97,6 +108,7 @@ pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
 pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
+pub use book::{Excess, ExcessCells, SheetLooks};
 pub use book::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{InspectItem, NO_ONE, PackageParts};
@@ -110,8 +122,8 @@ pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
-    IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,
-    ThresholdKind, TimePeriod,
+    IconLook, IconSet, IconStyle, IconThreshold, KeptFormat, Rule, ScalePoint, TextMatch,
+    Threshold, ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
 pub use flash_fill::flash_fill;

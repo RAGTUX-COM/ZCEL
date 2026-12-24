@@ -71,6 +71,228 @@ fn joined(a: &Mark, b: &Mark) -> Option<Mark> {
     })
 }
 
+/// From where to where the slice from `from` to `to` of a whole turn is
+/// drawn, `radius` round its middle: as it is; the whole of the place it
+/// is in, where that is no wider than an eye can tell; and not at all in
+/// the place of the one before, which is in `last`.
+pub(super) fn slice(
+    last: &mut Option<i64>,
+    (from, to): (f64, f64),
+    radius: f32,
+) -> Option<(f64, f64)> {
+    let places = std::f64::consts::TAU * f64::from(radius / PLACE);
+    if (to - from) * places >= 1. || places <= 0. {
+        *last = None;
+        return Some((from, to));
+    }
+    let at = (from * places).floor();
+    if last.replace(at as i64) == Some(at as i64) {
+        return None;
+    }
+    Some((at / places, to.max((at + 1.) / places).min(1.)))
+}
+
+/// Cells to the pixel, each way, in which a shape hides another.
+const CELLS: f32 = 2.;
+/// A shape or a line of more corners hides nothing and is not hidden.
+const OUTLINE: usize = 80;
+/// Pixels in which one text is drawn, of very many.
+const TEXT_PLACE: f32 = 3.;
+
+/// The cells from `a` to `b` have their middles in, or the one between
+/// them where none has.
+fn span(a: f32, b: f32) -> std::ops::Range<i32> {
+    let (a, b) = (a.min(b) * CELLS, a.max(b) * CELLS);
+    let (from, to) = ((a - 0.5).ceil() as i32, (b - 0.5).ceil() as i32);
+    if from < to {
+        from..to
+    } else {
+        let at = ((a + b) / 2.).floor() as i32;
+        at..at + 1
+    }
+}
+
+/// The cells `mark` covers, as runs along rows into `runs`; none for what
+/// does not hide what is under it.
+fn cells(mark: &Mark, runs: &mut Vec<(i32, std::ops::Range<i32>)>) {
+    runs.clear();
+    match mark {
+        Mark::Rect {
+            x,
+            y,
+            w,
+            h,
+            fill: Some(_),
+            ..
+        } => {
+            let along = span(*x, x + w);
+            runs.extend(span(*y, y + h).map(|row| (row, along.clone())));
+        }
+        Mark::Polygon { points, .. } if points.len() <= OUTLINE => {
+            let ends = |of: fn(&(f32, f32)) -> f32| {
+                let least = points.iter().map(of).fold(f32::INFINITY, f32::min);
+                let most = points.iter().map(of).fold(f32::NEG_INFINITY, f32::max);
+                (least, most)
+            };
+            let (top, foot) = ends(|p| p.1);
+            if !(foot - top).is_finite() {
+                return;
+            }
+            // Where each row's middle crosses the sides, side by side.
+            let mut cuts: Vec<(i32, f32)> = Vec::new();
+            for n in 0..points.len() {
+                let (a, b) = (points[n], points[(n + 1) % points.len()]);
+                let (high, low) = if a.1 <= b.1 { (a, b) } else { (b, a) };
+                let from = (high.1 * CELLS - 0.5).ceil() as i32;
+                let to = (low.1 * CELLS - 0.5).ceil() as i32;
+                cuts.extend((from..to).map(|row| {
+                    let y = (row as f32 + 0.5) / CELLS;
+                    let share = (y - high.1) / (low.1 - high.1);
+                    (row, high.0 + (low.0 - high.0) * share)
+                }));
+            }
+            cuts.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            runs.extend(
+                cuts.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|[a, b]| (a.0, span(a.1, b.1))),
+            );
+            if runs.is_empty() {
+                let (left, right) = ends(|p| p.0);
+                let middle = (left + right) / 2.;
+                runs.push((span(top, top).start, span(middle, middle)));
+            }
+        }
+        Mark::Line { points, width, .. } if points.len() <= OUTLINE => {
+            let half = width / 2.;
+            for ends in points.windows(2) {
+                let (a, b) = (ends[0], ends[1]);
+                if a.1 == b.1 {
+                    let along = span(a.0, b.0);
+                    runs.extend(span(a.1 - half, a.1 + half).map(|r| (r, along.clone())));
+                } else if a.0 == b.0 {
+                    let across = span(a.0 - half, a.0 + half);
+                    runs.extend(span(a.1, b.1).map(|r| (r, across.clone())));
+                } else {
+                    let far = (a.0 - b.0).abs().max((a.1 - b.1).abs()) * CELLS;
+                    let steps = far.clamp(1., 1e4).ceil();
+                    runs.extend((0..=steps as usize).map(|n| {
+                        let share = n as f32 / steps;
+                        let at = |a: f32, b: f32| ((a + (b - a) * share) * CELLS).floor() as i32;
+                        let x = at(a.0, b.0);
+                        (at(a.1, b.1), x..x + 1)
+                    }));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The cells of a chart that shapes drawn later cover, a bit each.
+struct Covered {
+    wide: i32,
+    high: i32,
+    words: usize,
+    bits: Vec<u64>,
+}
+
+impl Covered {
+    fn new(wide: i32, high: i32) -> Self {
+        let words = (wide as usize).div_ceil(64);
+        Self {
+            wide,
+            high,
+            words,
+            bits: vec![0; words * high as usize],
+        }
+    }
+
+    /// Does `with` to each word a run lies in, with the bits of the run.
+    fn each(
+        &mut self,
+        (row, along): &(i32, std::ops::Range<i32>),
+        mut with: impl FnMut(&mut u64, u64),
+    ) {
+        let (a, z) = (along.start.max(0), along.end.min(self.wide));
+        if *row < 0 || *row >= self.high || a >= z {
+            return;
+        }
+        let from = *row as usize * self.words;
+        let (a, z) = (a as usize, z as usize);
+        for word in a / 64..=(z - 1) / 64 {
+            let start = a.max(word * 64) - word * 64;
+            let end = z.min(word * 64 + 64) - word * 64;
+            let bits = (u64::MAX >> (64 - (end - start))) << start;
+            with(&mut self.bits[from + word], bits);
+        }
+    }
+
+    /// Whether the run is all on the chart.
+    fn holds(&self, (row, along): &(i32, std::ops::Range<i32>)) -> bool {
+        (0..self.high).contains(row) && along.start >= 0 && along.end <= self.wide
+    }
+}
+
+/// `marks` without those that others drawn after them lie over, and with
+/// one text of those that begin in one place. Of a small shape, a point's
+/// marker, a sliver may show: the next one to show more has it.
+fn seen(marks: Vec<Mark>) -> Vec<Mark> {
+    // As large as a chart gets, and more is not worth its memory.
+    const MOST: f32 = 8192.;
+    const SMALL: i32 = 1024;
+    let mut ends = (0f32, 0f32);
+    let mut texts = 0;
+    for mark in &marks {
+        match mark {
+            Mark::Rect { x, y, w, h, .. } => {
+                ends = (ends.0.max(*x).max(x + w), ends.1.max(*y).max(y + h));
+            }
+            Mark::Polygon { points, .. } | Mark::Line { points, .. } => {
+                for (x, y) in points {
+                    ends = (ends.0.max(*x), ends.1.max(*y));
+                }
+            }
+            Mark::Text { .. } => texts += 1,
+            Mark::Turned { .. } => {}
+        }
+    }
+    let size = |end: f32| (end * CELLS + 4.).min(MOST) as i32;
+    let mut covered = Covered::new(size(ends.0), size(ends.1));
+    let mut runs = Vec::new();
+    let mut said = std::collections::HashSet::new();
+    let mut out: Vec<Mark> = Vec::new();
+    for mark in marks.into_iter().rev() {
+        if let Mark::Text { x, y, .. } = &mark {
+            let at = |v: &f32| (v / TEXT_PLACE).floor() as i32;
+            if texts <= MANY || said.insert((at(x), at(y))) {
+                out.push(mark);
+            }
+            continue;
+        }
+        cells(&mark, &mut runs);
+        let all: i32 = runs.iter().map(|(_, along)| along.end - along.start).sum();
+        let spared = if all <= SMALL { all / 8 } else { 0 };
+        let mut open = 0;
+        let hidden = !runs.is_empty()
+            && runs.iter().all(|run| {
+                covered.each(run, |word, bits| {
+                    open += (bits & !*word).count_ones() as i32
+                });
+                open <= spared && covered.holds(run)
+            });
+        if !hidden {
+            for run in &runs {
+                covered.each(run, |word, bits| *word |= bits);
+            }
+            out.push(mark);
+        }
+    }
+    out.reverse();
+    out
+}
+
 /// `marks` with what no eye can tell apart drawn once.
 pub(super) fn thinned(marks: Vec<Mark>) -> Vec<Mark> {
     let many = marks.len() > MANY;
@@ -107,7 +329,7 @@ pub(super) fn thinned(marks: Vec<Mark>) -> Vec<Mark> {
             },
         }
     }
-    out
+    if out.len() > MANY { seen(out) } else { out }
 }
 
 #[cfg(test)]
@@ -162,6 +384,34 @@ mod tests {
             let marks = drawn(form);
             assert!(marks.len() < 5000, "{form:?}: {}", marks.len());
         }
+    }
+
+    /// Pies, funnels, waterfalls and points marked one by one, too.
+    #[test]
+    fn very_many_points_of_any_kind_are_drawn_as_the_chart_is_large() {
+        for form in [
+            ChartForm::LineMarkers,
+            ChartForm::Scatter,
+            ChartForm::Pie,
+            ChartForm::Doughnut,
+            ChartForm::Waterfall,
+            ChartForm::Funnel,
+            ChartForm::Sunburst,
+        ] {
+            let marks = drawn(form);
+            assert!(marks.len() < 9000, "{form:?}: {}", marks.len());
+        }
+    }
+
+    #[test]
+    fn what_lies_under_others_is_left_out() {
+        let square = |x: f32, color: u32| Mark::Polygon {
+            points: vec![(x, 10.), (x + 7., 10.), (x + 7., 17.), (x, 17.)],
+            fill: color,
+        };
+        let marks = vec![square(3., 1), square(20., 2), square(3., 3), square(5., 4)];
+        // The first is under the third, which the fourth covers in part.
+        assert_eq!(seen(marks.clone()), marks[1..]);
     }
 
     #[test]

@@ -36,6 +36,12 @@ struct Parsed {
     sections: Vec<Section>,
 }
 
+impl std::hash::Hash for NumberFormat {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.code.hash(state);
+    }
+}
+
 impl PartialEq for NumberFormat {
     fn eq(&self, other: &Self) -> bool {
         self.0.code == other.0.code
@@ -129,10 +135,10 @@ enum Token {
     Point,
     Comma,
     Percent,
-    /// `E+` / `E-` followed by this many exponent digits.
+    /// `E+` / `E-` and the placeholders of the exponent.
     Exponent {
         always_sign: bool,
-        digits: usize,
+        places: Vec<char>,
     },
     /// The `/` of a fraction, `# ?/?`.
     Slash,
@@ -418,6 +424,14 @@ impl NumberFormat {
             language = language.or(section.tag.filter(|tag| !is_system_tag(*tag)));
             sections.push(section);
         }
+        // A first section of tags alone stands for General under them:
+        // `[Red]`, `[<100];0`.
+        if let Some(first) = sections.first_mut()
+            && first.tokens.is_empty()
+            && (first.color.is_some() || first.condition.is_some())
+        {
+            first.tokens.push(Token::General);
+        }
         let format = Self(std::sync::Arc::new(Parsed {
             code: code.clone(),
             sections,
@@ -576,15 +590,25 @@ impl NumberFormat {
     /// of fewer, the last when it has an `@`. A format without one shows
     /// text as it is. Measured in Excel 365 with TEXT and in cells.
     pub fn format_text(&self, text: &str) -> String {
+        self.render_text(text)
+            .map_or_else(|| text.to_owned(), |r| r.text)
+    }
+
+    /// [`Self::format_text`] with where the section's fill goes and the
+    /// colour it asks for; `None` when text shows as it is.
+    pub fn render_text(&self, text: &str) -> Option<Rendered> {
         let sections = &self.0.sections;
         let section = match sections.get(3) {
-            Some(fourth) => Some(fourth),
-            None => sections.last().filter(|s| s.is_text()),
+            Some(fourth) => fourth,
+            None => sections.last().filter(|s| s.is_text())?,
         };
-        match section {
-            Some(section) => with_literals(section, text).text,
-            None => text.to_owned(),
+        if section.color.is_none() && matches!(section.tokens.as_slice(), [Token::Text]) {
+            return None;
         }
+        Some(Rendered {
+            color: section.color,
+            ..with_literals(section, text)
+        })
     }
 
     /// Formats a number for display, with where its fill goes and the
@@ -602,29 +626,44 @@ impl NumberFormat {
         // 45000.25 is 45000.25).
         let unconditioned = self.0.sections.iter().filter(|s| !s.is_text()).count() == 1
             && section.condition.is_some_and(|c| !c.matches(n));
+        // General itself with a condition shows no other number, and a
+        // section for text after it (`[>5]0;@`) leaves none either.
+        if unconditioned && (section.is_general() || self.0.sections.len() > 1) {
+            return Rendered {
+                text: "#####".to_owned(),
+                fill: None,
+                color: None,
+            };
+        }
         let mut rendered = if unconditioned {
+            Rendered {
+                text: general_shown(if signed { value } else { value.abs() }),
+                fill: None,
+                color: None,
+            }
+        } else if section.is_text() {
+            // A text section shows a number as typed, with nothing of the
+            // section: `"ID "@` of 42 is 42.
             Rendered {
                 text: general_shown(n),
                 fill: None,
                 color: None,
             }
-        } else if section.is_general() || section.is_text() {
+        } else if section.is_general() {
             let shown = if signed { value } else { value.abs() };
             // A General section puts the sign before all it shows, its
-            // quoted text too (`"n. "General` of -1 is `-n. 1`); text
-            // sections show the number as typed.
-            let general = section.is_general();
-            let size = if general { shown.abs() } else { shown };
+            // quoted text too (`"n. "General` of -1 is `-n. 1`).
+            let size = shown.abs();
             let (numerals, spelled) = match section.numerals {
-                Some((numerals, spelled)) if general => (Some(numerals), spelled),
+                Some((numerals, spelled)) => (Some(numerals), spelled),
                 _ => (None, false),
             };
-            let text = match numerals.is_some() || (general && section.spells_all) {
+            let text = match numerals.is_some() || section.spells_all {
                 true => general_in(section, numerals, spelled, size),
                 false => general_shown(size),
             };
             let mut out = with_literals(section, &text);
-            if general && shown < 0. {
+            if shown < 0. {
                 out.text.insert(0, '-');
                 if let Some((at, _)) = &mut out.fill {
                     *at += 1;
@@ -634,9 +673,8 @@ impl NumberFormat {
         } else if section.is_date() {
             format_date(section, value, system)
         } else {
-            let mut out = format_number(section, value.abs());
-            let negative =
-                signed && value < 0. && out.text.chars().any(|c| c.is_ascii_digit() && c != '0');
+            let (mut out, nothing) = format_number(section, value.abs());
+            let negative = signed && value < 0. && !nothing;
             if let Some((numerals, _)) = section.numerals {
                 // The fill's place is counted in bytes, which the other
                 // digits change.
@@ -775,7 +813,12 @@ impl NumberFormat {
             // others show as General (see `render`).
             let section = numeric[0];
             return Some(match section.condition {
-                Some(c) if c.matches(n) => matched(section, c, n),
+                Some(c)
+                    if !section.is_general()
+                        && (c.matches(n) || (c.op != Cmp::Eq && c.negative_only())) =>
+                {
+                    matched(section, c, n)
+                }
                 _ => (section, n, true),
             });
         }
@@ -795,12 +838,16 @@ impl NumberFormat {
                     }
                     // The second of two takes what the first's condition
                     // leaves, without the sign when that is negative
-                    // numbers alone: `[>=0]0;0` of -5 is 5.
+                    // numbers alone: `[>=0]0;0` of -5 is 5. The first
+                    // being for the lowest numbers does the same:
+                    // `[<-5]0;0` of -3 is 3.
                     None if i == 1 => {
-                        let rest = numeric[0].condition.map(Condition::negated);
-                        return Some(match rest {
-                            Some(c) if c.negative_only() => (section, n.abs(), false),
-                            _ => (section, n, true),
+                        let bare = numeric[0].condition.is_some_and(|c| {
+                            c.negated().negative_only() || (c.op != Cmp::Eq && c.negative_only())
+                        });
+                        return Some(match bare {
+                            true => (section, n.abs(), false),
+                            false => (section, n, true),
                         });
                     }
                     None => return Some((section, n, true)),
@@ -883,19 +930,22 @@ fn parse_section(code: &str, language: Option<u32>) -> Section {
     let (mut tag_calendar, mut tag_numerals, mut dbnum, mut hijri) = (0u8, 0u8, 0u8, false);
     while i < chars.len() {
         let c = chars[i];
-        let rest: String = chars[i..].iter().collect();
-        let rest_lower = rest.to_ascii_lowercase();
-        if rest_lower.starts_with("general") {
+        let starts = |word: &str| {
+            let mut rest = chars[i..].iter();
+            word.chars()
+                .all(|w| rest.next().is_some_and(|c| lower(*c) == w))
+        };
+        if starts("general") {
             tokens.push(Token::General);
             i += 7;
             continue;
         }
-        if rest_lower.starts_with("am/pm") {
+        if starts("am/pm") {
             tokens.push(Token::Date(DatePart::AmPm));
             i += 5;
             continue;
         }
-        if rest_lower.starts_with("a/p") {
+        if starts("a/p") {
             tokens.push(Token::Date(DatePart::AP));
             i += 3;
             continue;
@@ -1003,15 +1053,16 @@ fn parse_section(code: &str, language: Option<u32>) -> Section {
                     && matches!(chars.get(i + 2), Some('0' | '#' | '?')) =>
             {
                 let always_sign = chars[i + 1] == '+';
-                let digits = chars[i + 2..]
+                let places: Vec<char> = chars[i + 2..]
                     .iter()
-                    .take_while(|c| matches!(c, '0' | '#'))
-                    .count();
+                    .copied()
+                    .take_while(|c| matches!(c, '0' | '#' | '?'))
+                    .collect();
+                i += 2 + places.len();
                 tokens.push(Token::Exponent {
                     always_sign,
-                    digits: digits.max(1),
+                    places,
                 });
-                i += 2 + digits;
             }
             '_' => {
                 // `_x` reserves the width of x: render as a space.
@@ -1138,11 +1189,12 @@ fn parse_section(code: &str, language: Option<u32>) -> Section {
     }
     // The system's long date and time, `[$-F800]` and `[$-F400]`, show in
     // the system's own pattern whatever the code's: Excel's
-    // `[$-F800]mmm` is a whole long date. zcel's system is English
+    // `[$-F800]mmm` is a whole long date, and so is `[$-F800]` alone or
+    // before a number's code. zcel's system is English
     // (United States).
     let system = match section.locale {
-        Some(SYSTEM_LONG_DATE) if section.is_date() => Some("dddd, mmmm d, yyyy"),
-        Some(SYSTEM_LONG_TIME) if section.is_date() => Some("h:mm:ss AM/PM"),
+        Some(SYSTEM_LONG_DATE) if !section.is_text() => Some("dddd, mmmm d, yyyy"),
+        Some(SYSTEM_LONG_TIME) if !section.is_text() => Some("h:mm:ss AM/PM"),
         _ => None,
     };
     if let Some(pattern) = system {
@@ -1241,36 +1293,43 @@ const LOCALE_NAMES: [(&str, u32); 4] = [
     ("x-systime", SYSTEM_LONG_TIME),
 ];
 
-/// `m`/`mm` mean minutes right after hours or right before seconds.
+/// `m` and `mm` mean minutes right before seconds, and after hours or
+/// seconds that have no minutes yet, whatever else stands between:
+/// `h d m` ends in minutes and `h:mm:ss m` in the month.
 fn resolve_minutes(tokens: &mut [Token]) {
-    let date_parts: Vec<usize> = tokens
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| matches!(t, Token::Date(_)))
-        .map(|(i, _)| i)
-        .collect();
-    for (k, &i) in date_parts.iter().enumerate() {
-        let Token::Date(part @ (DatePart::Month | DatePart::Month2)) = tokens[i] else {
+    use DatePart::*;
+    // Whether hours or seconds wait for their minutes, and whether the
+    // seconds to come have theirs.
+    let (mut awaited, mut given) = (false, false);
+    // The month just before, which seconds make minutes.
+    let mut before: Option<usize> = None;
+    for i in 0..tokens.len() {
+        let Token::Date(part) = tokens[i] else {
             continue;
         };
-        let prev = k.checked_sub(1).map(|k| &tokens[date_parts[k]]);
-        let next = date_parts.get(k + 1).map(|&j| &tokens[j]);
-        let after_hour = matches!(
-            prev,
-            Some(Token::Date(
-                DatePart::Hour | DatePart::Hour2 | DatePart::ElapsedHours(_)
-            ))
-        );
-        let before_second = matches!(
-            next,
-            Some(Token::Date(DatePart::Second | DatePart::Second2))
-        );
-        if after_hour || before_second {
-            tokens[i] = Token::Date(if part == DatePart::Month {
-                DatePart::Minute
-            } else {
-                DatePart::Minute2
-            });
+        let minutes = |part| match part {
+            Month => Token::Date(Minute),
+            _ => Token::Date(Minute2),
+        };
+        let month = before.take();
+        match part {
+            Hour | Hour2 | ElapsedHours(_) => (awaited, given) = (true, false),
+            Month | Month2 if awaited => {
+                tokens[i] = minutes(part);
+                (awaited, given) = (false, true);
+            }
+            Month | Month2 => before = Some(i),
+            Second | Second2 => match month {
+                Some(at) => {
+                    let Token::Date(part) = tokens[at] else {
+                        continue;
+                    };
+                    tokens[at] = minutes(part);
+                    (awaited, given) = (false, true);
+                }
+                None => awaited |= !given,
+            },
+            _ => {}
         }
     }
 }
@@ -1397,48 +1456,71 @@ fn placeholders(tokens: &[Token], range: std::ops::Range<usize>) -> Vec<char> {
 /// The digits of a whole number laid over its placeholders from the
 /// right, as a block: leading placeholders without a digit show `0` for
 /// `0`, a space for `?`, nothing for `#`; digits beyond the placeholders
-/// come first.
+/// come first. Zero is a digit only to `0`.
 fn lay_integer(digits: &str, placeholders: &[char], grouping: bool) -> String {
-    let mut text = if digits == "0" && !placeholders.contains(&'0') {
-        String::new()
-    } else {
-        digits.to_owned()
+    let digits = match digits == "0" && !placeholders.contains(&'0') {
+        true => "",
+        false => digits,
     };
-    if grouping {
-        text = group_thousands(&text);
+    let missing = placeholders.len().saturating_sub(digits.len());
+    let pad = blanks(&placeholders[..missing]);
+    if !grouping {
+        return pad + digits;
     }
-    let shown = if text.is_empty() { 0 } else { digits.len() };
-    let missing = placeholders.len().saturating_sub(shown);
-    let mut pad = String::new();
-    for p in &placeholders[..missing] {
-        match p {
-            '0' => pad.push('0'),
-            '?' => pad.push(' '),
-            _ => {}
-        }
-    }
-    pad + &text
+    // The zeros before the digits are grouped with them: `0,000` of 5 is
+    // `0,005`.
+    let zeros = pad.trim_start_matches(' ');
+    pad[..pad.len() - zeros.len()].to_owned() + &group_thousands(&format!("{zeros}{digits}"))
 }
 
-/// A fraction's numerator or denominator over its placeholders: `?`
-/// pads with spaces (on the left for a numerator, the right for a
-/// denominator), `0` with zeros.
-fn lay_fraction_part(digits: &str, placeholders: &[char], numerator: bool) -> String {
-    let missing = placeholders.len().saturating_sub(digits.len());
-    let pad: String = placeholders
+/// What placeholders without a digit show.
+fn blanks(placeholders: &[char]) -> String {
+    placeholders
         .iter()
-        .take(missing)
         .filter_map(|p| match p {
             '0' => Some('0'),
             '?' => Some(' '),
             _ => None,
         })
-        .collect();
-    if numerator {
-        pad + digits
-    } else {
-        let spaces: String = pad.chars().map(|_| ' ').collect();
-        digits.to_owned() + &spaces
+        .collect()
+}
+
+/// The digits of a whole number over placeholders with literals between
+/// them (`000-00-0000`), one placeholder at a time from the right, the
+/// first taking the digits that are left.
+fn deal_digits(digits: &str, placeholders: &[char]) -> Vec<String> {
+    let mut rest = match digits == "0" && !placeholders.contains(&'0') {
+        true => "",
+        false => digits,
+    };
+    let mut out: Vec<String> = Vec::with_capacity(placeholders.len());
+    for (k, p) in placeholders.iter().enumerate().rev() {
+        let at = match k {
+            0 => 0,
+            _ => rest.len().saturating_sub(1),
+        };
+        let taken = &rest[at..];
+        out.push(match taken {
+            "" => blanks(&[*p]),
+            digits => digits.to_owned(),
+        });
+        rest = &rest[..at];
+    }
+    out.reverse();
+    out
+}
+
+/// A fraction's denominator over its placeholders: zeros go before the
+/// digits when a `0` comes first; after a `?` what the placeholders left
+/// over show comes behind them, so that `??` of 2 is `2 ` and, as in
+/// Excel, `?0` of 2 is `20`.
+fn lay_denominator(digits: &str, placeholders: &[char]) -> String {
+    let missing = placeholders.len().saturating_sub(digits.len());
+    match placeholders.first() {
+        _ if missing == 0 => digits.to_owned(),
+        Some('0') => "0".repeat(missing) + digits,
+        Some('?') => digits.to_owned() + &blanks(&placeholders[digits.len()..]),
+        _ => lay_denominator(digits, &placeholders[1..]),
     }
 }
 
@@ -1476,18 +1558,23 @@ fn nearest_fraction(x: f64, max: u64) -> (u64, u64) {
     (best_n, best_d)
 }
 
-/// A number in a fraction section, `# ?/?`, `# ??/16` or `?/?`.
-fn format_fraction(section: &Section, value: f64) -> Rendered {
+/// The largest numerator Excel shows of a fraction without a whole part.
+const MAX_NUMERATOR: u64 = i32::MAX as u64;
+
+/// A number in a fraction section, `# ?/?`, `# ??/16` or `?/?`, and
+/// whether it shows as nothing, which has no sign.
+fn format_fraction(section: &Section, value: f64) -> (Rendered, bool) {
     let tokens = &section.tokens;
     let slash = tokens
         .iter()
         .position(|t| *t == Token::Slash)
         .expect("a fraction has a slash");
+    let is_digit = |t: &Token| matches!(t, Token::Digit(_));
     // The numerator is the digit run right before the slash; integer
     // placeholders come before that run.
     let num_start = (0..slash)
         .rev()
-        .take_while(|&i| matches!(tokens[i], Token::Digit(_)))
+        .take_while(|&i| is_digit(&tokens[i]))
         .last()
         .unwrap_or(slash);
     let num_places = placeholders(tokens, num_start..slash);
@@ -1498,16 +1585,21 @@ fn format_fraction(section: &Section, value: f64) -> Rendered {
         }
         _ => {
             let end = (slash + 1..tokens.len())
-                .take_while(|&i| matches!(tokens[i], Token::Digit(_)))
+                .take_while(|&i| is_digit(&tokens[i]))
                 .last()
                 .map_or(slash + 1, |i| i + 1);
             (placeholders(tokens, slash + 1..end), None, end)
         }
     };
-    let (whole, part) = if int_places.is_empty() {
-        (None, value)
-    } else {
-        (Some(value.floor()), value.fract())
+    let percents = tokens.iter().filter(|t| **t == Token::Percent).count();
+    let value = match percents {
+        0 => value,
+        _ => value * 100f64.powi(percents as i32),
+    };
+    let int_first = tokens[..num_start].iter().position(is_digit);
+    let (mut whole, part) = match int_first {
+        Some(_) => (Some(value.floor()), value.fract()),
+        None => (None, value),
     };
     let (mut numerator, denominator) = match fixed {
         Some(d) if d > 0 => ((part * d as f64).round() as u64, d),
@@ -1516,77 +1608,135 @@ fn format_fraction(section: &Section, value: f64) -> Rendered {
             nearest_fraction(part, max)
         }
     };
-    let mut whole = whole;
-    if numerator == denominator && numerator > 0 {
-        // The part rounded up to a whole one.
-        numerator = 0;
-        if let Some(w) = &mut whole {
-            *w += 1.;
-        }
-    }
-    let show_fraction = whole.is_none() || numerator > 0;
-    let whole_text = match whole {
-        // Excel writes this zero in Western digits whatever the
-        // section's are.
-        Some(w) if w == 0. && numerator == 0 && section.numerals.is_some() => {
-            numerals::kept('0').to_string()
-        }
-        Some(w) if w == 0. && numerator == 0 => "0".to_owned(),
-        Some(w) => lay_integer(&format!("{w:.0}"), &int_places, false),
-        None => String::new(),
-    };
-    let (num_text, den_text) = if show_fraction {
-        let den = match fixed {
-            Some(d) => d.to_string(),
-            None => denominator.to_string(),
-        };
-        (
-            lay_fraction_part(&numerator.to_string(), &num_places, true),
-            if fixed.is_some() {
-                den
-            } else {
-                lay_fraction_part(&den, &den_places, false)
-            },
-        )
-    } else {
-        // Blank, as wide as the placeholders.
-        let width = num_places.len() + 1 + fixed.map_or(den_places.len(), |d| d.to_string().len());
-        (" ".repeat(width), String::new())
-    };
     let mut out = Rendered {
         text: String::new(),
         fill: None,
         color: None,
     };
-    let mut whole_done = false;
+    if whole.is_none()
+        && fixed.is_none()
+        && (numerator > MAX_NUMERATOR || value > MAX_NUMERATOR as f64)
+    {
+        out.text = "#####".to_owned();
+        return (out, true);
+    }
+    if let Some(w) = &mut whole
+        && numerator == denominator
+        && numerator > 0
+    {
+        // The part rounded up to a whole one.
+        numerator = 0;
+        *w += 1.;
+    }
+    // A fraction of nothing beside a whole number is left out, unless its
+    // numerator has a `0`: `0 0/0` of 2 is `2 0/1`.
+    let show_fraction = whole.is_none() || numerator > 0 || num_places.contains(&'0');
+    // The whole number, `None` where it is not shown: zero beside a
+    // fraction.
+    let shown_whole = whole.filter(|w| {
+        let beside_zero =
+            show_fraction && num_places.first() == Some(&'0') && !int_places.contains(&'?');
+        *w > 0. || (numerator == 0 && !beside_zero)
+    });
+    let grouping = int_first.is_some_and(|i| tokens[i..num_start].contains(&Token::Comma));
+    let interleaved = int_first.is_some_and(|first| {
+        let last = tokens[..num_start].iter().rposition(is_digit);
+        tokens[first..last.unwrap_or(first)]
+            .iter()
+            .any(|t| matches!(t, Token::Literal(_) | Token::Fill(_)))
+    });
+    let mut wholes = match shown_whole {
+        // Excel writes this zero in Western digits whatever the
+        // section's are.
+        Some(0.) if section.numerals.is_some() && !show_fraction => {
+            vec![numerals::kept('0').to_string()]
+        }
+        Some(w) => {
+            let digits = format!("{w:.0}");
+            if interleaved {
+                deal_digits(&digits, &int_places)
+            } else {
+                // A zero shows here to a `#` too.
+                let missing = int_places.len().saturating_sub(digits.len());
+                let zeros = match int_places.contains(&'0') {
+                    true => lay_integer(&digits, &int_places, grouping),
+                    false => {
+                        let digits = match grouping {
+                            true => group_thousands(&digits),
+                            false => digits,
+                        };
+                        blanks(&int_places[..missing]) + &digits
+                    }
+                };
+                vec![zeros]
+            }
+        }
+        None if interleaved => int_places.iter().map(|p| blanks(&[*p])).collect(),
+        None if int_places.contains(&'0') && grouping => {
+            vec![lay_integer("0", &int_places, true)]
+        }
+        None => vec![blanks(&int_places)],
+    }
+    .into_iter();
+    // Without a digit before it the space between the two is blank, or
+    // left out where no `?` asks for room.
+    let bare = shown_whole.is_none() && !int_places.contains(&'0');
+    let roomy = int_places.contains(&'?') || num_places.first() == Some(&'?');
+    let den_text = match fixed {
+        Some(d) => d.to_string(),
+        None => lay_denominator(&denominator.to_string(), &den_places),
+    };
+    let num_text = {
+        let digits = numerator.to_string();
+        let missing = num_places.len().saturating_sub(digits.len());
+        blanks(&num_places[..missing]) + &digits
+    };
+    let fraction = format!("{num_text}/{den_text}");
+    // One left out is blank, as wide as it would be, when there is a `?`.
+    let blank = !show_fraction;
+    let any_room = [&int_places, &num_places, &den_places]
+        .iter()
+        .any(|places| places.contains(&'?'));
+    let between = int_first.map_or(num_start..num_start, |_| {
+        let last = tokens[..num_start].iter().rposition(is_digit);
+        last.map_or(num_start, |i| i + 1)..num_start
+    });
     for (i, token) in tokens.iter().enumerate() {
         if i == num_start {
-            out.text.push_str(&num_text);
-            if show_fraction {
-                out.text.push('/');
-                out.text.push_str(&den_text);
+            match blank {
+                false => out.text.push_str(&fraction),
+                true if any_room => {
+                    out.text.push_str(&" ".repeat(fraction.chars().count()));
+                }
+                true => {}
             }
         }
         if (num_start..den_end).contains(&i) {
             continue;
         }
         match token {
-            Token::Digit(_) if i < num_start => {
-                if !whole_done {
-                    out.text.push_str(&whole_text);
-                    whole_done = true;
-                }
-            }
+            Token::Digit(_) => out.text.push_str(&wholes.next().unwrap_or_default()),
             Token::Fill(c) => {
                 out.fill.get_or_insert((out.text.len(), *c));
+            }
+            t if between.contains(&i) && (blank || bare) => {
+                let mut text = String::new();
+                push_literal(&mut text, t);
+                let kept = if blank { any_room } else { roomy };
+                if kept {
+                    out.text.push_str(&" ".repeat(text.chars().count()));
+                }
             }
             t => push_literal(&mut out.text, t),
         }
     }
-    out
+    (out, whole.is_none() && numerator == 0)
 }
 
-fn format_number(section: &Section, value: f64) -> Rendered {
+/// A positive number in a section of digits, and whether it shows as
+/// nothing but zeros, which have no sign; a section without digits shows
+/// the sign of every number.
+fn format_number(section: &Section, value: f64) -> (Rendered, bool) {
     if section.is_fraction() {
         return format_fraction(section, value);
     }
@@ -1618,17 +1768,21 @@ fn format_number(section: &Section, value: f64) -> Rendered {
         None => section,
     };
     let tokens = &section.tokens;
-    let first_digit = tokens.iter().position(|t| matches!(t, Token::Digit(_)));
-    let last_digit = tokens.iter().rposition(|t| matches!(t, Token::Digit(_)));
-    let percents = tokens.iter().filter(|t| **t == Token::Percent).count();
-    let value = value * 100f64.powi(percents as i32);
+    let exponent = tokens
+        .iter()
+        .position(|t| matches!(t, Token::Exponent { .. }));
+    // The number is what stands between its first placeholder or point
+    // and its last, before the exponent.
+    let before = &tokens[..exponent.unwrap_or(tokens.len())];
+    let in_number = |t: &Token| matches!(t, Token::Digit(_) | Token::Point);
+    let first = before.iter().position(in_number);
+    let last = before.iter().rposition(in_number);
     let mut out = Rendered {
         text: String::new(),
         fill: None,
         color: None,
     };
-
-    let Some((first, last)) = first_digit.zip(last_digit) else {
+    let Some((first, last)) = first.zip(last) else {
         // No digits: just the literals (and percent signs).
         for token in tokens {
             match token {
@@ -1638,55 +1792,58 @@ fn format_number(section: &Section, value: f64) -> Rendered {
                 t => push_literal(&mut out.text, t),
             }
         }
-        return out;
+        return (out, false);
     };
-
-    let exponent = tokens
-        .iter()
-        .position(|t| matches!(t, Token::Exponent { .. }));
-    let number_end = exponent.unwrap_or(last);
-    let point = tokens[first..=number_end]
+    let point = tokens[first..=last]
         .iter()
         .position(|t| *t == Token::Point)
         .map(|p| first + p);
-    // The integer part ends at the point, or with no point at the
-    // exponent, or else after the last placeholder.
-    let int_end = point.unwrap_or(number_end + usize::from(exponent.is_none()));
+    // The integer part ends at the point.
+    let int_end = point.unwrap_or(last + 1);
     let int_digits = placeholders(tokens, first..int_end);
-    let frac_digits = point.map_or_else(Vec::new, |p| placeholders(tokens, p + 1..number_end + 1));
+    let frac_digits = placeholders(tokens, int_end..last + 1);
     // A comma between integer placeholders groups thousands; commas right
-    // after the last integer placeholder divide by 1000 each.
+    // after the last placeholder, of the decimals (`0.0,,"M"`) or before
+    // the point (`0,.0`), divide by 1000 each.
     let int_last = tokens[first..int_end]
         .iter()
         .rposition(|t| matches!(t, Token::Digit(_)))
         .map_or(first, |p| first + p);
     let grouping = tokens[first..int_last].contains(&Token::Comma);
-    // Scaling commas follow the last placeholder, decimals included
-    // (`0.0,,"M"`).
-    let scale_commas = tokens[number_end + 1..]
-        .iter()
-        .take_while(|t| **t == Token::Comma)
-        .count();
-    let value = value / 1000f64.powi(scale_commas as i32);
+    let is_comma = |t: &&Token| **t == Token::Comma;
+    let scale_commas = tokens[last + 1..].iter().take_while(is_comma).count()
+        + match int_digits.is_empty() || point.is_none() {
+            true => 0,
+            false => tokens[int_last..int_end].iter().filter(is_comma).count(),
+        };
+    // A percent sign beside an exponent is only a sign.
+    let percents = match exponent {
+        Some(_) => 0,
+        None => tokens.iter().filter(|t| **t == Token::Percent).count(),
+    };
+    let value = value * 100f64.powi(percents as i32) / 1000f64.powi(scale_commas as i32);
 
+    let decimals = frac_digits.len();
     let (mantissa, exp_text) = match exponent.map(|i| &tokens[i]) {
         Some(Token::Exponent {
             always_sign,
-            digits,
+            places,
         }) => {
             // Engineering notation: with n integer placeholders the
-            // exponent is a multiple of n.
+            // exponent is a multiple of n. With none the number starts
+            // after the point: `.00E+0` of 5 is `.50E+1`.
             let int_places = int_digits.len().max(1) as i32;
+            let ahead = i32::from(int_digits.is_empty());
             let mut exp = if value == 0. {
                 0
             } else {
-                let e = value.abs().log10().floor() as i32;
+                let e = value.abs().log10().floor() as i32 + ahead;
                 e - e.rem_euclid(int_places)
             };
             let mut mantissa = value / 10f64.powi(exp);
             // Rounding can carry the mantissa up a digit (9.999 -> 10.00).
-            let rounded = round_to(mantissa, frac_digits.len());
-            if rounded >= 10f64.powi(int_places) {
+            let rounded = round_to(mantissa, decimals);
+            if rounded >= 10f64.powi(int_places - ahead) {
                 mantissa /= 10f64.powi(int_places);
                 exp += int_places;
             }
@@ -1695,15 +1852,14 @@ fn format_number(section: &Section, value: f64) -> Rendered {
                 (false, true) => "+",
                 (false, false) => "",
             };
-            (
-                mantissa,
-                Some(format!("E{sign}{:0width$}", exp.abs(), width = *digits)),
-            )
+            let digits = exp.abs().to_string();
+            let missing = places.len().saturating_sub(digits.len());
+            let pad = blanks(&places[..missing]);
+            (mantissa, Some(format!("E{sign}{pad}{digits}")))
         }
         _ => (value, None),
     };
 
-    let decimals = frac_digits.len();
     let fixed = match mantissa.abs() >= 1e15 {
         // A number has fifteen digits; the rest are zeros.
         true => {
@@ -1714,121 +1870,77 @@ fn format_number(section: &Section, value: f64) -> Rendered {
         }
         false => format!("{:.*}", decimals, round_to(mantissa, decimals)),
     };
+    let nothing = !fixed.chars().any(|c| c.is_ascii_digit() && c != '0');
     let (int_part, frac_part) = fixed.split_once('.').unwrap_or((&fixed, ""));
-    // Zero in engineering notation fills every integer placeholder.
-    let int_part = if exponent.is_some() && value == 0. && int_digits.len() > 1 {
-        "0".repeat(int_digits.len())
-    } else {
-        int_part.to_owned()
+    // Zero in scientific notation fills every integer placeholder.
+    let zeros;
+    let (int_part, int_digits) = match exponent.is_some() && value == 0. {
+        true => {
+            zeros = vec!['0'; int_digits.len()];
+            ("0", &zeros)
+        }
+        false => (int_part, &int_digits),
     };
 
-    // Fraction: drop trailing zeros that fall on `#` placeholders; `?`
-    // placeholders become spaces.
-    let mut frac: Vec<char> = frac_part.chars().collect();
-    for (k, placeholder) in frac_digits.iter().enumerate().rev() {
-        if frac[k] != '0' {
+    // Fraction: trailing zeros on `#` placeholders are left out and those
+    // on `?` placeholders are spaces.
+    let mut frac: Vec<Option<char>> = frac_part.chars().map(Some).collect();
+    for (digit, placeholder) in frac.iter_mut().zip(&frac_digits).rev() {
+        if *digit != Some('0') {
             break;
         }
         match placeholder {
-            '#' => {
-                frac.pop();
-            }
-            '?' => frac[k] = ' ',
+            '#' => *digit = None,
+            '?' => *digit = Some(' '),
             _ => break,
         }
     }
-    let frac: String = frac.into_iter().collect();
+    let mut frac = frac.into_iter();
 
     // Literals between integer placeholders (`000-00-0000`) take the
-    // digits one placeholder at a time, from the right; otherwise the
-    // integer is one block at the first placeholder.
+    // digits one placeholder at a time; otherwise the integer is one
+    // block at the first placeholder, or before the point when there is
+    // none.
     let interleaved = tokens[first..int_last]
         .iter()
         .any(|t| matches!(t, Token::Literal(_) | Token::Fill(_)));
-    let mut per_place: Vec<String> = Vec::new();
-    if interleaved {
-        // A zero is no digit to `#` and `?` placeholders: `###-####` of 0
-        // is `-`.
-        let digits: Vec<char> = if int_part == "0" && !int_digits.contains(&'0') {
-            Vec::new()
-        } else {
-            int_part.chars().collect()
-        };
-        let n = int_digits.len();
-        for (k, p) in int_digits.iter().enumerate() {
-            let from_right = n - 1 - k;
-            let text = if from_right < digits.len() {
-                let i = digits.len() - 1 - from_right;
-                if k == 0 {
-                    digits[..=i].iter().collect()
-                } else {
-                    digits[i].to_string()
-                }
-            } else {
-                match p {
-                    '0' => "0".to_owned(),
-                    '?' => " ".to_owned(),
-                    _ => String::new(),
-                }
-            };
-            per_place.push(text);
-        }
+    let mut wholes = match interleaved {
+        true => deal_digits(int_part, int_digits),
+        false => vec![lay_integer(int_part, int_digits, grouping)],
     }
+    .into_iter();
 
-    let mut placed = 0;
     for (i, token) in tokens.iter().enumerate() {
-        if (first..int_end).contains(&i) {
-            if let Token::Digit(_) = token {
-                if interleaved {
-                    out.text.push_str(&per_place[placed]);
-                    placed += 1;
-                } else if placed == 0 {
-                    out.text
-                        .push_str(&lay_integer(&int_part, &int_digits, grouping));
-                    placed += 1;
-                }
-            } else if let Token::Fill(c) = token {
+        let of_number = (first..=last).contains(&i);
+        match token {
+            Token::Fill(c) => {
                 out.fill.get_or_insert((out.text.len(), *c));
-            } else if interleaved {
-                push_literal(&mut out.text, token);
             }
-            continue;
-        }
-        if let Some(p) = point
-            && i == p
-        {
-            // The point always shows: `#.#` of 0 is `.`, as in Excel.
-            out.text.push('.');
-            out.text.push_str(&frac);
-            continue;
-        }
-        if Some(i) == exponent {
-            if let Some(exp_text) = &exp_text {
-                out.text.push_str(exp_text);
+            Token::Digit(_) if of_number && i < int_end => {
+                out.text.push_str(&wholes.next().unwrap_or_default());
             }
-            continue;
-        }
-        if point.is_some_and(|p| i > p) && i <= number_end {
-            // Fraction placeholders were drawn with the point.
-            continue;
-        }
-        if (i > number_end || i < first) && !(exponent.is_some() && i > number_end && i <= last) {
-            match token {
-                Token::Fill(c) => {
-                    out.fill.get_or_insert((out.text.len(), *c));
+            Token::Digit(_) if of_number => out.text.extend(frac.next().flatten()),
+            // The point always shows: `#.#` of 0 is `.`, as in Excel, and
+            // so do the points after it.
+            Token::Point if of_number => {
+                if point == Some(i) {
+                    out.text.extend(wholes.by_ref());
                 }
-                t => push_literal(&mut out.text, t),
+                out.text.push('.');
             }
+            Token::Exponent { .. } if Some(i) == exponent => {
+                out.text.push_str(exp_text.as_deref().unwrap_or_default());
+            }
+            t => push_literal(&mut out.text, t),
         }
     }
-    out
+    (out, nothing)
 }
 
 fn push_literal(out: &mut String, token: &Token) {
     match token {
         Token::Literal(s) => out.push_str(s),
         Token::Percent => out.push('%'),
-        Token::Comma | Token::Point | Token::Slash | Token::Digit(_) => {}
         _ => {}
     }
 }
@@ -2103,7 +2215,11 @@ pub fn serial_to_datetime(serial: f64) -> Option<DateTime> {
         return None;
     }
     // Round to the nearest second, carrying into the next day.
-    let total_seconds = (serial * 86_400.).round() as i64;
+    Some(datetime_of_seconds((serial * 86_400.).round() as i64))
+}
+
+/// The date and time so many seconds after serial 0.
+fn datetime_of_seconds(total_seconds: i64) -> DateTime {
     let (days, secs) = (
         total_seconds.div_euclid(86_400),
         total_seconds.rem_euclid(86_400),
@@ -2114,20 +2230,67 @@ pub fn serial_to_datetime(serial: f64) -> Option<DateTime> {
         d if d < 60 => civil_from_days(d + SERIAL_EPOCH + 1),
         d => civil_from_days(d + SERIAL_EPOCH),
     };
-    Some(DateTime {
+    DateTime {
         year,
         month,
         day,
         hour: (secs / 3600) as u32,
         minute: (secs / 60 % 60) as u32,
         second: (secs % 60) as u32,
-    })
+    }
 }
 
 /// The day of the week of a serial, `0` for Sunday.
 pub(crate) fn weekday(serial: f64) -> usize {
     // Serial 1 (1900-01-01) is shown as a Sunday, matching existing files.
     (serial.floor() as i64 - 1).rem_euclid(7) as usize
+}
+
+/// A span of time alone, `[h]`, `[mm]" min"` or `[s]`: any number shows
+/// in it, negative ones and those past the last date too. `None` for a
+/// section with anything more of a date or time.
+fn format_span(section: &Section, serial: f64) -> Option<Rendered> {
+    let mut parts = section.tokens.iter().filter_map(|t| match t {
+        Token::Date(part) => Some(*part),
+        _ => None,
+    });
+    let (unit, width) = match (parts.next()?, parts.next()) {
+        (DatePart::ElapsedHours(w), None) => (3600., w),
+        (DatePart::ElapsedMinutes(w), None) => (60., w),
+        (DatePart::ElapsedSeconds(w), None) => (1., w),
+        _ => return None,
+    };
+    let plain = |t: &Token| matches!(t, Token::Date(_) | Token::Literal(_) | Token::Fill(_));
+    if !section.tokens.iter().all(plain) {
+        return None;
+    }
+    let count = ((serial.abs() * 86_400.).round() / unit).floor();
+    let mut out = Rendered {
+        text: String::from(if serial < 0. { "-" } else { "" }),
+        fill: None,
+        color: None,
+    };
+    for token in &section.tokens {
+        match token {
+            Token::Literal(s) => out.text.push_str(s),
+            Token::Fill(c) => {
+                out.fill.get_or_insert((out.text.len(), *c));
+            }
+            _ => out.text.push_str(&in_span_digits(section, count, width)),
+        }
+    }
+    Some(out)
+}
+
+/// A whole number of hours, minutes or seconds in the section's digits,
+/// spelled out whole where they are.
+fn in_span_digits(section: &Section, count: f64, width: usize) -> String {
+    let text = format!("{count:0width$.0}");
+    match section.numerals {
+        Some((numerals, true)) if !text.starts_with('0') => numerals.spell(&text),
+        Some((numerals, _)) => numerals.write(&text),
+        None => text,
+    }
 }
 
 /// Formats a date serial in `system`. Elapsed times (`[h]`) are spans, so
@@ -2138,11 +2301,46 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
         fill: None,
         color: None,
     };
-    let day = system.to_1900(serial);
-    let Some(mut dt) = serial_to_datetime(day) else {
+    if let Some(span) = format_span(section, serial) {
+        return span;
+    }
+    let serial_1900 = system.to_1900(serial);
+    // `.0`: tenths of a second, usually after the seconds (`ss.0`). The
+    // time is rounded to that many places rather than to whole seconds.
+    // Excel has three at most.
+    let tokens = &section.tokens;
+    let frac_at = tokens
+        .windows(2)
+        .position(|pair| matches!(pair, [Token::Point, Token::Digit('0')]));
+    let frac_digits = frac_at.map_or(0, |i| {
+        tokens[i + 1..]
+            .iter()
+            .take(3)
+            .take_while(|t| matches!(t, Token::Digit('0')))
+            .count()
+    });
+    let scale = 10f64.powi(frac_digits as i32);
+    let units = (serial_1900 * 86_400. * scale).round();
+    if serial_1900 < 0. || units >= (MAX_DATE_SERIAL + 1.) * 86_400. * scale || units.is_nan() {
         rendered.text = "#####".to_owned();
         return rendered;
+    }
+    let seconds = (units / scale).floor();
+    let dt = datetime_of_seconds(seconds as i64);
+    // The day the time falls in once rounded.
+    let day = (seconds / 86_400.).floor();
+    let fraction = match frac_digits {
+        0 => String::new(),
+        _ => {
+            let text = format!(".{:0frac_digits$}", (units - seconds * scale) as u64);
+            match section.numerals {
+                Some((numerals, _)) => numerals.write(&text),
+                None => text,
+            }
+        }
     };
+    // Spans count the whole seconds of the serial itself.
+    let elapsed = seconds - system.offset() * 86_400.;
     use calendar::Calendar;
     let names = names_for(section);
     let language = section.locale.unwrap_or(0);
@@ -2156,7 +2354,7 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
     // 29th of February 1900, has no date in another calendar.
     let (year, month, day_of_month) = match section.calendar {
         Calendar::Hijri | Calendar::UmAlQura => {
-            let whole = ((day * 86_400.).round() as i64).div_euclid(86_400);
+            let whole = day as i64;
             if whole == 60 {
                 rendered.text = "#####".to_owned();
                 return rendered;
@@ -2195,44 +2393,6 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
         Some((numerals, false)) => numerals.write(&text),
         None => text,
     };
-    let span = |text: String| match section.numerals {
-        Some((numerals, true)) if !text.starts_with('0') => numerals.spell(&text),
-        Some((numerals, true)) => numerals.write(&text),
-        Some((numerals, false)) => numerals.write(&text),
-        None => text,
-    };
-    // `ss.0`: fractions of a second after the seconds, which are then
-    // rounded to that many places rather than to whole seconds.
-    let tokens = &section.tokens;
-    let frac_at = tokens.windows(2).position(|pair| {
-        matches!(
-            pair,
-            [
-                Token::Date(DatePart::Second | DatePart::Second2),
-                Token::Point
-            ]
-        )
-    });
-    let frac_digits = frac_at.map_or(0, |i| {
-        tokens[i + 2..]
-            .iter()
-            .take_while(|t| matches!(t, Token::Digit('0')))
-            .count()
-    });
-    let mut fraction = String::new();
-    if frac_digits > 0 {
-        let scale = 10f64.powi(frac_digits as i32);
-        let seconds = (day.fract() * 86_400. * scale).round() / scale;
-        let whole = seconds.floor();
-        dt.hour = (whole as u32 / 3600) % 24;
-        dt.minute = (whole as u32 / 60) % 60;
-        dt.second = whole as u32 % 60;
-        let tenths = ((seconds - whole) * scale).round() as u64;
-        fraction = match section.numerals {
-            Some((numerals, _)) => numerals.write(&format!(".{tenths:0frac_digits$}")),
-            None => format!(".{tenths:0frac_digits$}"),
-        };
-    }
     let twelve_hour = section
         .tokens
         .iter()
@@ -2246,10 +2406,13 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
         dt.hour
     };
     let out = &mut rendered.text;
-    // The `.0` tokens of a fraction of a second, drawn with the seconds.
-    let frac_tokens = frac_at.map(|i| i + 1..i + 2 + frac_digits);
-    for (i, token) in section.tokens.iter().enumerate() {
-        if frac_tokens.as_ref().is_some_and(|r| r.contains(&i)) {
+    for (i, token) in tokens.iter().enumerate() {
+        if let Some(at) = frac_at
+            && (at..=at + frac_digits).contains(&i)
+        {
+            if i == at {
+                out.push_str(&fraction);
+            }
             continue;
         }
         match token {
@@ -2320,17 +2483,15 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
                     DatePart::Hour2 => part(format!("{hour:02}")),
                     DatePart::Minute => part(dt.minute.to_string()),
                     DatePart::Minute2 => part(format!("{:02}", dt.minute)),
-                    DatePart::Second => part(dt.second.to_string()) + &fraction,
-                    DatePart::Second2 => part(format!("{:02}", dt.second)) + &fraction,
+                    DatePart::Second => part(dt.second.to_string()),
+                    DatePart::Second2 => part(format!("{:02}", dt.second)),
                     DatePart::ElapsedHours(w) => {
-                        span(format!("{:0w$}", (serial * 24.).floor() as i64, w = *w))
+                        in_span_digits(section, (elapsed / 3600.).floor(), *w)
                     }
                     DatePart::ElapsedMinutes(w) => {
-                        span(format!("{:0w$}", (serial * 1440.).floor() as i64, w = *w))
+                        in_span_digits(section, (elapsed / 60.).floor(), *w)
                     }
-                    DatePart::ElapsedSeconds(w) => {
-                        span(format!("{:0w$}", (serial * 86_400.).round() as i64, w = *w))
-                    }
+                    DatePart::ElapsedSeconds(w) => in_span_digits(section, elapsed, *w),
                     DatePart::AmPm => marks[half].to_owned(),
                     // `[$-1]` and `[$-2]` are no languages (the euro's tags).
                     DatePart::AP if language > 2 => marks[half].to_owned(),
@@ -2359,11 +2520,11 @@ mod tests {
 
     #[test]
     fn text_format_shows_numbers_as_typed() {
-        // As Excel 16.114 shows them (checked with the oracle).
+        // As Excel 365 for Windows shows them.
         assert_eq!(f("@", 1234.567), "1234.567");
         assert_eq!(f("@", -1234.567), "-1234.567");
         assert_eq!(f("@", 0.), "0");
-        assert_eq!(f("\"ID \"@", 42.), "ID 42");
+        assert_eq!(f("\"ID \"@", 42.), "42");
         assert!(NumberFormat::new("@").is_text());
         assert!(NumberFormat::new("\"ID \"@").is_text());
         assert!(
@@ -2403,6 +2564,26 @@ mod tests {
         ] {
             assert_eq!(t(code, " a b "), " a b ", "{code}");
         }
+    }
+
+    #[test]
+    fn a_text_section_has_a_colour_and_a_fill() {
+        let render = |code: &str| NumberFormat::new(code).render_text("abc");
+        let red = render("0;0;0;[Red]\"<\"@*.").unwrap();
+        assert_eq!((red.text.as_str(), red.fill), ("<abc", Some((4, '.'))));
+        assert_eq!(red.color, Some(Color::rgb(0xFF0000)));
+        // Nothing to add to the text.
+        for code in ["@", "General", "0.00", "0;0;0;@"] {
+            assert_eq!(render(code), None, "{code}");
+        }
+    }
+
+    #[test]
+    fn a_very_long_code_is_read_in_no_time() {
+        // Was quadratic: minutes for a code of this length.
+        let code = "\\a".repeat(100_000);
+        let shown = NumberFormat::new(code).format_text("abc");
+        assert_eq!(shown, "abc");
     }
 
     #[test]

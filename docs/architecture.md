@@ -297,11 +297,16 @@ cells, and every recalculation seeds them.
 
 ### Circular references and iteration
 
-When Kahn's algorithm stalls, what still waits is on a cycle or
-downstream of one. Links by which a formula only asks where a reference is
-(`ROW(1:3)`, `ISFORMULA(A1)`) are first taken off
-(`book/value_reads.rs`), since no value goes round through them. `source_cycles` finds the strongly connected groups
-not fed by other waiting cells (Tarjan's algorithm). Without iteration,
+When Kahn's algorithm stalls, what still waits is on a circle of
+references or downstream of one. `source_cycles` finds the strongly
+connected groups not fed by other waiting cells (Tarjan's algorithm).
+References are not reads, though: `=IF(FALSE,A1,5)` in A1 never looks at
+A1, and Excel calls no circle there. So `Book::settle`
+(`book/value_reads.rs`) runs the formulas of such a group against a
+`CellSource` that notes the first read to meet a cell not worked out yet
+(`formula::Watch`), runs each again once what it met is done, and what is
+left waiting on itself is a true cycle. `tests/circular_oracle.rs` holds
+the outcome against Excel's. Without iteration,
 each cell on such a cycle shows 0 and is recorded in `Calc.circular`
 (reported by `Book::circular_references`). With iteration on, the cycle
 is evaluated round and round in cell order until no value moves by more
@@ -361,7 +366,7 @@ spilled value. An evaluation returns `Evaluation::spill: Option<Spilled>`
 and `Book::place` puts it on the sheet:
 
 - if the formula reads cells inside its own spill area, the anchor shows
-  `#CIRC!`;
+  0 and is a circular reference;
 - the spill is blocked, and the anchor shows `#SPILL!`, when it would run
   off the sheet, overlap another active spill, cover an occupied cell or
   cover a merged cell;
@@ -439,3 +444,18 @@ text, data bars, icons and links are full elements (`render_cell`). Text
 overflowing into empty neighbours, borders, filter buttons, sparklines
 and drawings are drawn as layers above the cells. `ZCEL_FRAME_STATS=1`
 prints frame timings (`workbook/frames.rs`).
+
+Everything is placed by four functions of `GridState`: `row_offset` and
+`col_offset` (where a line starts in the cell area) and `row_span` and
+`col_span` (the pixels between two lines). Page Layout view is the same
+grid with space in those four: `state/page_layout.rs` lays the sheet's
+rows and columns out in pages (`PageAxis`, one per axis, from the paper,
+margins, print scale and breaks) and adds the margins of a page and the
+gap before it to the span that crosses its first line. Drawing,
+hit-testing, selection, scrolling, drags, drawings and the accessibility
+frames therefore need nothing of their own in that view. What is not
+cells is drawn round them: the paper under the cells and the headers and
+footers over them (`workbook/page_layout.rs`), and the rulers outside the
+headers (`workbook/rulers.rs`). A new layer that places things by adding
+up sizes itself, and not through the four, will be wrong in Page Layout
+view.

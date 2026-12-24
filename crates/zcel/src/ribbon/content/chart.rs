@@ -1,7 +1,7 @@
 //! The Chart Design and Format tabs, shown while a chart is selected.
 //! zcel's chart dialog (`EditChart`) holds what several of Excel's
 //! controls do, so they open it. Left out of Format: every group but
-//! Arrange.
+//! Accessibility, Arrange and Size.
 
 use super::*;
 
@@ -41,7 +41,7 @@ pub const CHART_DESIGN: Tab = Tab {
                     fluent("layout_row_two"),
                     |f| ra::layout_menu(f.chart.as_ref()),
                 )
-                .with(st::chart_of_before_2016)
+                .with(st::chart_with_layouts)
                 .says("Arrange the chart's titles, legend, labels and axes at once."),
             ],
             launcher: None,
@@ -164,5 +164,9 @@ pub const CHART_FORMAT: Tab = Tab {
     keytip: "JA",
     context: Some(Context::Chart),
     steps: steps::CHART_FORMAT,
-    groups: &[arrange!("chart_format")],
+    groups: &[
+        alt_text!("chart_format"),
+        arrange!("chart_format"),
+        size!("chart_format"),
+    ],
 };

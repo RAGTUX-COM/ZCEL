@@ -450,6 +450,68 @@ fn a_new_books_views_are_written_and_read_back() {
     assert_eq!(views_of(&saved), expected);
 }
 
+/// A book as Page Layout view leaves it: the sheet in the view at 90%,
+/// with a header and a footer typed in place (`&[Page]` is what the
+/// view shows for `&P`), the first page with a header of its own, and a
+/// left margin dragged on the ruler.
+fn page_layout_book() -> Book {
+    use zcel_core::print::{join_sections, section_from_edit};
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for row in 0..120 {
+        for col in 0..20 {
+            book.set_input(sheet, CellRef::new(row, col), "1").unwrap();
+        }
+    }
+    let typed = |sections: [&str; 3]| join_sections(&sections.map(section_from_edit));
+    let mut setup = book.page_setup(sheet).clone();
+    setup.header_footer.odd_header = typed(["Left", "Page &[Page] of &[Pages]", "&[Date] &[Time]"]);
+    setup.header_footer.odd_footer = typed(["&[Path]&[File]", "", "&[Tab]\nsecond line"]);
+    setup.header_footer.first_header = typed(["", "Cover", ""]);
+    setup.header_footer.different_first = true;
+    setup.header_footer.align_with_margins = false;
+    setup.header_footer.scale_with_doc = false;
+    setup.margins.left = 1.25;
+    book.set_page_setup(sheet, setup);
+    book.set_view_mode(sheet, SheetViewMode::PageLayout);
+    book.set_view_zoom(sheet, SheetViewMode::PageLayout, Some(90));
+    book
+}
+
+#[test]
+fn a_header_typed_in_page_layout_view_is_written_as_excel_writes_it() {
+    let book = page_layout_book();
+    let first = book.first_sheet();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("layout.xlsx");
+    save(&book, first, &path).unwrap();
+    let xml = part(&path, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"view="pageLayout""#), "{xml}");
+    assert!(xml.contains(r#"zoomScalePageLayoutView="90""#), "{xml}");
+    assert_eq!(
+        element(&xml, "oddHeader"),
+        "<oddHeader>&amp;LLeft&amp;CPage &amp;P of &amp;N&amp;R&amp;D &amp;T</oddHeader>"
+    );
+    assert_eq!(
+        element(&xml, "oddFooter"),
+        "<oddFooter>&amp;L&amp;Z&amp;F&amp;R&amp;A\nsecond line</oddFooter>"
+    );
+    assert_eq!(
+        element(&xml, "firstHeader"),
+        "<firstHeader>&amp;CCover</firstHeader>"
+    );
+    assert!(xml.contains(r#"differentFirst="1""#), "{xml}");
+    assert!(xml.contains(r#"scaleWithDoc="0""#), "{xml}");
+    assert!(xml.contains(r#"alignWithMargins="0""#), "{xml}");
+    assert!(xml.contains(r#"<pageMargins left="1.25""#), "{xml}");
+
+    let saved = load(&path).unwrap().book;
+    let sheet = saved.first_sheet();
+    assert_eq!(saved.page_setup(sheet), book.page_setup(first));
+    assert_eq!(saved.view_mode(sheet), SheetViewMode::PageLayout);
+    assert_eq!(saved.view_zoom(sheet, SheetViewMode::PageLayout), Some(90));
+}
+
 /// Files for Excel to open (`tools/oracle/windows/open-check.ps1`), with
 /// `ZCEL_ORACLE_DIR` set and `--ignored`: a new book with a sheet in
 /// Page Break Preview at its first zoom and one at 100% there, 150% in
@@ -481,4 +543,153 @@ fn write_page_views_for_excel() {
     book.set_view_mode(ids[2], SheetViewMode::PageBreakPreview);
     book.set_view_zoom(ids[1], SheetViewMode::PageBreakPreview, Some(40));
     save(&book, ids[0], &out.join("page-views-changed.xlsx")).unwrap();
+
+    // And a book as Page Layout view leaves it.
+    let book = page_layout_book();
+    save(&book, book.first_sheet(), &out.join("page-layout-new.xlsx")).unwrap();
+
+    // And one without its rulers, and with its white space hidden.
+    let mut book = page_layout_book();
+    let first = book.first_sheet();
+    book.set_show_ruler(first, false);
+    book.set_show_white_space(first, false);
+    save(&book, first, &out.join("page-layout-bare.xlsx")).unwrap();
+}
+
+fn direction() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/direction.xlsx")
+}
+
+/// Each sheet's name and whether it runs from right to left.
+fn directions(book: &Book) -> Vec<(String, bool)> {
+    book.sheet_ids()
+        .into_iter()
+        .map(|s| (book.sheet_name(s).to_owned(), book.right_to_left(s)))
+        .collect()
+}
+
+/// `direction.xlsx`, whose second and third sheets Excel 365 was told to
+/// show from right to left (`tools/oracle/windows/make-direction.ps1`).
+#[test]
+fn excels_sheet_directions_are_read_and_kept() {
+    let expected = vec![
+        ("Ltr".to_owned(), false),
+        ("Rtl".to_owned(), true),
+        ("Frozen".to_owned(), true),
+    ];
+    let book = load(&direction()).unwrap().book;
+    assert_eq!(directions(&book), expected);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("direction.xlsx");
+    save(&book, book.first_sheet(), &path).unwrap();
+    let back = load(&path).unwrap().book;
+    assert_eq!(directions(&back), expected);
+    // The frozen panes of the third come back with its direction.
+    let frozen = back.sheet_ids()[2];
+    assert_eq!(back.frozen(frozen), book.frozen(frozen));
+    assert_eq!((book.frozen(frozen).rows, book.frozen(frozen).cols), (1, 1));
+}
+
+#[test]
+fn a_direction_changed_since_the_file_was_read_is_written_over_the_files() {
+    let mut book = load(&direction()).unwrap().book;
+    let ids = book.sheet_ids();
+    book.set_right_to_left(ids[0], true);
+    book.set_right_to_left(ids[1], false);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("direction.xlsx");
+    save(&book, ids[0], &path).unwrap();
+    for (sheet, flag) in [(1, true), (2, false), (3, true)] {
+        let xml = part(&path, &format!("xl/worksheets/sheet{sheet}.xml"));
+        let views = element(&xml, "sheetViews");
+        assert_eq!(views.contains(r#"rightToLeft="1""#), flag, "{views}");
+    }
+    let back = load(&path).unwrap().book;
+    let flags: Vec<bool> = directions(&back).into_iter().map(|d| d.1).collect();
+    assert_eq!(flags, [true, false, true]);
+}
+
+#[test]
+fn a_new_books_direction_is_written_and_read_back() {
+    let mut book = Book::new();
+    let first = book.first_sheet();
+    assert!(!book.right_to_left(first));
+    let second = book.add_sheet(None, None).unwrap();
+    book.set_right_to_left(second, true);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.xlsx");
+    save(&book, first, &path).unwrap();
+    let back = load(&path).unwrap().book;
+    let flags: Vec<bool> = directions(&back).into_iter().map(|d| d.1).collect();
+    assert_eq!(flags, [false, true]);
+}
+
+/// Files for Excel to open (`tools/oracle/windows/open-check.ps1`, then
+/// `dump-direction.ps1`), with `ZCEL_ORACLE_DIR` set and `--ignored`: a
+/// new book whose second sheet runs from right to left, with a column
+/// frozen; and Excel's own book with the direction of its first two
+/// sheets turned.
+#[test]
+#[ignore = "writes files under ZCEL_ORACLE_DIR"]
+fn write_directions_for_excel() {
+    let out = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
+    std::fs::create_dir_all(&out).unwrap();
+    let mut book = Book::new();
+    let first = book.first_sheet();
+    let second = book.add_sheet(None, None).unwrap();
+    for sheet in [first, second] {
+        book.set_input(sheet, CellRef::new(0, 0), "first").unwrap();
+        book.set_input(sheet, CellRef::new(0, 1), "2").unwrap();
+    }
+    book.set_right_to_left(second, true);
+    book.set_frozen(second, zcel_core::Frozen { rows: 0, cols: 1 });
+    save(&book, first, &out.join("direction-new.xlsx")).unwrap();
+
+    let mut book = load(&direction()).unwrap().book;
+    let ids = book.sheet_ids();
+    book.set_right_to_left(ids[0], true);
+    book.set_right_to_left(ids[1], false);
+    save(&book, ids[0], &out.join("direction-changed.xlsx")).unwrap();
+}
+
+/// Whether a sheet shows its rulers and the white space round its pages
+/// in Page Layout view is the sheet's, written as Excel writes it
+/// (`showRuler="0"`, `showWhiteSpace="0"`) and read back.
+#[test]
+fn the_ruler_and_the_white_space_of_page_layout_view_are_kept() {
+    let mut book = load(&page_views()).unwrap().book;
+    let ids = book.sheet_ids();
+    assert!(
+        ids.iter()
+            .all(|s| book.show_ruler(*s) && book.show_white_space(*s))
+    );
+    book.set_show_ruler(ids[3], false);
+    book.set_show_white_space(ids[2], false);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("page-views.xlsx");
+    save(&book, ids[0], &path).unwrap();
+    let views = |sheet: usize| {
+        let xml = part(&path, &format!("xl/worksheets/sheet{sheet}.xml"));
+        element(&xml, "sheetViews").to_owned()
+    };
+    assert!(views(4).contains(r#"showRuler="0""#), "{}", views(4));
+    assert!(!views(4).contains("showWhiteSpace"));
+    assert!(views(3).contains(r#"showWhiteSpace="0""#), "{}", views(3));
+    assert!(!views(1).contains("showRuler") && !views(1).contains("showWhiteSpace"));
+    let mut back = load(&path).unwrap().book;
+    let shows = |book: &Book| -> Vec<(bool, bool)> {
+        book.sheet_ids()
+            .into_iter()
+            .map(|s| (book.show_ruler(s), book.show_white_space(s)))
+            .collect()
+    };
+    let expected = [(true, true), (true, true), (true, false), (false, true)];
+    assert_eq!(shows(&back), expected);
+    // Shown again, the attributes of the file read are not left behind.
+    let ids = back.sheet_ids();
+    back.set_show_ruler(ids[3], true);
+    back.set_show_white_space(ids[2], true);
+    save(&back, ids[0], &path).unwrap();
+    assert!(!views(4).contains("showRuler") && !views(3).contains("showWhiteSpace"));
+    assert_eq!(shows(&load(&path).unwrap().book), [(true, true); 4]);
 }

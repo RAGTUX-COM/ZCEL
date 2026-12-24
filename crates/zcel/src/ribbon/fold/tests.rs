@@ -194,8 +194,9 @@ fn a_template_draws_each_control_in_a_form_its_kind_has() {
             .collect()
     };
     assert_eq!(forms(0), [Form::Large, Form::Large, Form::Narrow(0)]);
-    assert_eq!(forms(2), [Form::Large, Form::Large, Form::Collapsed]);
-    assert_eq!(forms(3), [Form::Labeled; 3]);
+    assert_eq!(forms(3), [Form::Large, Form::Large, Form::Narrow(3)]);
+    assert_eq!(forms(4), [Form::Large, Form::Large, Form::Collapsed]);
+    assert_eq!(forms(5), [Form::Labeled; 3]);
 }
 
 #[test]
@@ -290,11 +291,13 @@ fn the_groups_fold_in_the_measured_order() {
         [
             "styles 1",
             "styles 2",
+            "styles 3",
+            "styles 4",
             "clipboard 1",
             "editing 1",
             "cells 1",
             "alignment 1",
-            "styles 3",
+            "styles 5",
             "number 1",
             "editing 2",
             "alignment 2",
@@ -305,8 +308,8 @@ fn the_groups_fold_in_the_measured_order() {
             "alignment folds",
             "font folds",
             "clipboard folds",
-            // Excel's sweep stopped here, with Styles still open.
-            "styles folds",
+            // Excel never folds Styles: narrower than this, its band
+            // scrolls (the sweep went on to 307 px of window).
         ]
     );
 }
@@ -322,30 +325,38 @@ const WHOLE: &[&str] = &[
     "home.styles",
     "home.cells",
     "home.editing",
+    "insert.controls",
     "insert.sparklines",
     "insert.links",
     "insert.comments",
     "insert.text",
+    "page_layout.themes",
     "page_layout.page_setup",
     "page_layout.scale_to_fit",
     "page_layout.sheet_options",
     "page_layout.arrange",
+    "formulas.function_library",
     "formulas.defined_names",
     "formulas.formula_auditing",
     "formulas.calculation",
     "data.queries_connections",
     "data.sort_filter",
+    "data.forecast",
+    "data.outline",
     "review.comments",
     "review.notes",
+    "view.workbook_views",
     "view.zoom",
     "view.window",
     "table_design.properties",
     "table_design.tools",
     "table_design.table_style_options",
     "table_design.table_styles",
+    "pivot_analyze.pivottable",
     "pivot_analyze.active_field",
     "pivot_analyze.group",
     "pivot_analyze.data",
+    "pivot_analyze.actions",
     "pivot_analyze.show",
     "pivot_design.layout",
     "pivot_design.pivottable_style_options",
@@ -354,6 +365,7 @@ const WHOLE: &[&str] = &[
     "chart_design.chart_styles",
     "chart_design.data",
     "chart_design.type",
+    "chart_design.location",
     "chart_format.arrange",
     "picture_format.arrange",
     "sparkline.sparkline",
@@ -371,6 +383,42 @@ fn whole(id: &str) -> Option<&'static Group> {
             .find(|g| g.id == id)
             .unwrap_or_else(|| panic!("no group {id}"))
     })
+}
+
+/// Controls zcel always shows that the Excel measured did not, each with
+/// its group: Sheet Right-to-Left, which Excel shows only when a
+/// right-to-left editing language is installed. Each is the first part
+/// of its group, with a line after it.
+const OURS: &[(&str, &str)] = &[(
+    "page_layout.sheet_options",
+    "page_layout.sheet_options.right_to_left",
+)];
+
+/// The width of `group` at each of its templates, then folded, as it
+/// would be without the controls Excel did not show when it was
+/// measured: what stands before the first of the group's other parts.
+fn widths_as_measured(group: &Group, metrics: &Metrics) -> Vec<f32> {
+    let mut widths = group_widths(group, metrics, &Segoe);
+    let Some((_, extra)) = OURS.iter().find(|(id, _)| *id == group.id) else {
+        return widths;
+    };
+    for (n, width) in widths.iter_mut().enumerate().take(group.templates.len()) {
+        let layout = layout_group(group, Stage::Template(n as u8), metrics, &Segoe);
+        let ours = layout
+            .controls
+            .iter()
+            .find(|p| group.controls[p.control].id == *extra)
+            .unwrap_or_else(|| panic!("no {extra}"));
+        let next = layout
+            .controls
+            .iter()
+            .filter(|p| group.controls[p.control].id != *extra)
+            .map(|p| p.rect.x)
+            .chain(layout.texts.iter().map(|t| t.1.x))
+            .fold(f32::INFINITY, f32::min);
+        *width -= next - ours.rect.x;
+    }
+    widths
 }
 
 /// How far a width worked out here may be from Excel's, in pixels.
@@ -399,7 +447,7 @@ fn whole_groups_are_as_wide_as_excels() {
                 continue;
             };
             assert_eq!(group.templates.len(), templates.len(), "{id}");
-            let ours = group_widths(group, &metrics, &Segoe);
+            let ours = widths_as_measured(group, &metrics);
             let theirs = templates.iter().copied().map(Some).chain([*folded]);
             for (n, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
                 let Some(theirs) = theirs else {
@@ -437,7 +485,7 @@ fn each_step_is_taken_at_the_window_width_excel_took_it() {
             .groups
             .iter()
             .map(|(id, templates, folded)| match whole(id) {
-                Some(group) => group_widths(group, &metrics, &Segoe),
+                Some(group) => widths_as_measured(group, &metrics),
                 // A group the sweep never saw folded has no step that
                 // folds it; any width does for the last place.
                 None => templates
@@ -486,4 +534,47 @@ fn each_step_is_taken_at_the_window_width_excel_took_it() {
         }
     }
     assert!(off.is_empty(), "{}", off.join("\n"));
+}
+
+/// Prints every group at every template the way
+/// `tools/excel_ribbon/layouts.py` prints Excel's sweep, in the sweep's
+/// physical pixels at 175%, so the two can be read side by side:
+/// `cargo test -p zcel dump_the_layouts -- --ignored --nocapture`.
+#[test]
+#[ignore = "a tool: prints zcel's layouts for comparing with Excel's"]
+fn dump_the_layouts() {
+    let metrics = Metrics::default();
+    let px = |v: f32| (v * 1.75).round() as i32;
+    for tab in TABS {
+        println!("== {}", tab.id);
+        for group in tab.groups {
+            for n in 0..=group.templates.len() {
+                let stage = if n < group.templates.len() {
+                    Stage::Template(n as u8)
+                } else {
+                    Stage::Folded
+                };
+                let laid = layout_group(group, stage, &metrics, &Segoe);
+                println!("-- {} t{n} w={:.1}", group.label, laid.width);
+                let mut rows: Vec<(i32, i32, String)> = laid
+                    .controls
+                    .iter()
+                    .map(|p| {
+                        let c = &group.controls[p.control];
+                        let r = p.rect;
+                        let line = if p.form == Form::Large || p.form == Form::Collapsed {
+                            format!("L[{}]{}@{}", c.label, px(r.w), px(r.x))
+                        } else {
+                            format!("{}@{},{}:{}", c.label, px(r.x), px(r.y), px(r.w))
+                        };
+                        (px(r.x), px(r.y), line)
+                    })
+                    .collect();
+                rows.sort();
+                for (_, _, line) in rows {
+                    println!("     {line}");
+                }
+            }
+        }
+    }
 }

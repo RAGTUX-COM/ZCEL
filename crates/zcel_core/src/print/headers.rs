@@ -271,9 +271,118 @@ pub fn render_section(section: &str, ctx: &HeaderContext) -> Vec<Vec<HeaderRun>>
     lines
 }
 
+/// The fields a header can hold, by the code a file has for each and
+/// the name Excel shows while a header is edited in place.
+const FIELDS: [(char, &str); 8] = [
+    ('P', "Page"),
+    ('N', "Pages"),
+    ('D', "Date"),
+    ('T', "Time"),
+    ('Z', "Path"),
+    ('F', "File"),
+    ('A', "Tab"),
+    ('G', "Picture"),
+];
+
+/// A section as it is edited in place: its fields by name (`&[Page]`
+/// for `&P`), as Excel shows them, and everything else as the file has
+/// it.
+pub fn section_to_edit(section: &str) -> String {
+    let chars: Vec<char> = section.chars().collect();
+    let mut out = String::with_capacity(section.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let Some(&code) = chars.get(i + 1).filter(|_| c == '&') else {
+            out.push(c);
+            i += 1;
+            continue;
+        };
+        let field = FIELDS.iter().find(|(f, _)| f.eq_ignore_ascii_case(&code));
+        match (field, code) {
+            (Some((_, name)), _) => {
+                out.push_str("&[");
+                out.push_str(name);
+                out.push(']');
+                i += 2;
+            }
+            // A font's name may hold any letter: copied to its end.
+            (None, '"') => {
+                let end = chars[i + 2..]
+                    .iter()
+                    .position(|&c| c == '"')
+                    .map_or(chars.len(), |p| i + 2 + p + 1);
+                out.extend(&chars[i..end]);
+                i = end;
+            }
+            (None, 'K' | 'k') => {
+                let end = (i + 2 + COLOR_CODE).min(chars.len());
+                out.extend(&chars[i..end]);
+                i = end;
+            }
+            (None, _) => {
+                out.push('&');
+                out.push(code);
+                i += 2;
+            }
+        }
+    }
+    out
+}
+
+/// What a file holds for a section edited in place: [`section_to_edit`]
+/// the other way. A name in brackets that is no field's stays as typed.
+pub fn section_from_edit(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("&[") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let field = after.find(']').and_then(|end| {
+            let name = &after[..end];
+            FIELDS
+                .iter()
+                .find(|(_, n)| n.eq_ignore_ascii_case(name))
+                .map(|(code, _)| (*code, end))
+        });
+        match field {
+            Some((code, end)) => {
+                out.push('&');
+                out.push(code);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str("&[");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fields_are_edited_by_name() {
+        let stored = "Page &P of &N, &D &T &Z&F &A&G";
+        let shown = "Page &[Page] of &[Pages], &[Date] &[Time] &[Path]&[File] &[Tab]&[Picture]";
+        assert_eq!(section_to_edit(stored), shown);
+        assert_eq!(section_from_edit(shown), stored);
+        // Formats stay as codes, a font named with a field's letter too.
+        let formatted = "&\"Arial,Bold\"&14&KFF0000Total && &P+1";
+        assert_eq!(
+            section_to_edit(formatted),
+            "&\"Arial,Bold\"&14&KFF0000Total && &[Page]+1"
+        );
+        assert_eq!(section_from_edit(&section_to_edit(formatted)), formatted);
+        assert_eq!(
+            section_from_edit("&[page] &[Nothing] &["),
+            "&P &[Nothing] &["
+        );
+    }
 
     fn ctx() -> HeaderContext {
         HeaderContext {

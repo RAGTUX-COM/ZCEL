@@ -380,6 +380,24 @@ pub fn save_from(
     save_over(book, sheet, path, options, || Some(source.to_vec()))
 }
 
+/// A copy of `drawing`, on `sheet` of `book`, to be pasted on any sheet of
+/// any book: it holds the parts its element names in `package`, the file
+/// the book was read from. Without the file a picture or a chart is what
+/// the book holds of it, and a shape that needs more has no copy.
+pub fn copied_drawing(
+    book: &Book,
+    sheet: SheetId,
+    drawing: &zcel_core::Drawing,
+    package: Option<&[u8]>,
+) -> Option<zcel_core::Drawing> {
+    package::drawings::copies::copied(book, sheet, drawing, package)
+}
+
+/// Making shapes and changing them, whatever the file says of them.
+pub mod shapes {
+    pub use crate::package::drawings::edits::*;
+}
+
 /// Writes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn save_over(
@@ -448,6 +466,7 @@ fn save_over(
             let (package, shapes) = package::controls::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::pivots::apply(package, book)?;
+            let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
             let package = package::properties::apply(package, book, &package::properties::now())?;
             match &options.password {
@@ -1270,6 +1289,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         }
         None => report.unreadable("drawings"),
     }
+    if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
+        report.unreadable("slicers");
+    }
 
     match layout::read_layout(&archive, &mut found) {
         Some(layouts) => {
@@ -1310,6 +1332,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 book.set_show_formulas(sheet, layout.show_formulas);
                 book.set_show_zeros(sheet, !layout.zeros_hidden);
                 book.set_show_headings(sheet, !layout.headings_hidden);
+                book.set_right_to_left(sheet, layout.right_to_left);
+                book.set_show_ruler(sheet, !layout.ruler_hidden);
+                book.set_show_white_space(sheet, !layout.white_space_hidden);
                 book.set_sheet_zoom(sheet, layout.zoom);
                 book.set_view_mode(sheet, layout.view_mode);
                 book.set_view_zoom(sheet, SheetViewMode::PageBreakPreview, layout.zoom_preview);
@@ -1681,6 +1706,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // The colours the writer is given, each as a value of its own, so the
     // package can name by theme again those the book names so.
     let colors = std::cell::RefCell::new(color_marks::ColorMarks::default());
+    let mut rule_formats = styles::RuleFormats::default();
     // The formats in a named style or with a gradient fill, which the
     // writer has no setting for; see `styles::Marks`. Shared by the cells'
     // formats and the rows' and columns'.
@@ -1808,7 +1834,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             ));
         }
         validation::write(book, sheet, worksheet)?;
-        conditional::write_conditional_formats(book, sheet, worksheet, &mut colors.borrow_mut())?;
+        conditional::write_conditional_formats(
+            book,
+            sheet,
+            worksheet,
+            &mut colors.borrow_mut(),
+            &mut rule_formats,
+        )?;
         let frozen = book.frozen(sheet);
         if !frozen.is_none() {
             // Frozen columns are below MAX_COLS, so they fit in a u16.
@@ -1994,6 +2026,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
     let bytes = watches::with_watches(bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, colors.borrow().stands())?;
+    let bytes = rule_formats.apply(&bytes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     let bytes = patched(&bytes, |name, xml| {
@@ -2154,6 +2187,15 @@ fn view_flags(book: &Book, sheet: SheetId) -> String {
     }
     if !book.show_zeros(sheet) {
         flags.push("showZeros=\"0\"".to_owned());
+    }
+    if book.right_to_left(sheet) {
+        flags.push("rightToLeft=\"1\"".to_owned());
+    }
+    if !book.show_ruler(sheet) {
+        flags.push("showRuler=\"0\"".to_owned());
+    }
+    if !book.show_white_space(sheet) {
+        flags.push("showWhiteSpace=\"0\"".to_owned());
     }
     if !book.show_outline_symbols(sheet) {
         flags.push("showOutlineSymbols=\"0\"".to_owned());

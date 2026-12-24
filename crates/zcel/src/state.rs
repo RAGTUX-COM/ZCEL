@@ -46,6 +46,7 @@ mod custom_views;
 mod data;
 mod data_tables;
 mod data_tools;
+pub mod direction;
 mod outline;
 pub use outline::{BarRect, BarShape, OutlineBar};
 
@@ -54,6 +55,9 @@ pub use data::FilterKind;
 
 mod panes;
 mod scroll;
+pub use page_layout::{
+    HeaderElement, HeaderOption, HeaderPlace, MarginGrip, Paper, PaperMargins, Ruler,
+};
 pub use scroll::ScrollBar;
 mod view;
 
@@ -77,6 +81,7 @@ use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
+mod excess;
 mod hidden;
 mod inspect;
 mod links;
@@ -87,6 +92,7 @@ mod merges;
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
+mod copy_drawings;
 mod drawings;
 pub mod metrics;
 mod notes;
@@ -98,12 +104,14 @@ mod properties;
 mod protection;
 mod rich;
 mod shift;
+mod slicers;
 mod sparklines;
 mod table_styles;
 mod tables;
 mod theme;
+pub use copy_drawings::CopiedDrawing;
 use drawings::DrawingStep;
-pub use drawings::{Handle, Rect};
+pub use drawings::{CHART_SIZE, Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub(crate) use notes::account_name;
@@ -111,6 +119,10 @@ pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
+};
+pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
+pub use slicers::{
+    SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,
 };
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
@@ -130,13 +142,15 @@ mod entry_width;
 mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
+pub mod page_layout;
+mod shapes;
 mod shortcuts;
 mod stats;
 mod tracing;
 mod watches;
 mod what_if;
 mod zoom;
-pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
+pub use clipboard::{Clip, Operation, PasteItem, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use break_preview::{BreakGrip, BreakSegment, PageLabel};
@@ -288,6 +302,9 @@ enum FormatStep {
     Numbers(Vec<zcel_core::SheetFormats>),
     /// The book's named styles, and the sheets a change of them touched.
     Names(zcel_core::StylesSnapshot),
+    /// How a sheet's cells and rows looked before formatting nothing needs
+    /// was taken off.
+    Looks(Box<zcel_core::SheetLooks>),
     /// The book's theme, and everything a change of it restyled.
     Theme(Box<zcel_core::ThemeSnapshot>),
     /// The book's own table styles, and the styles its tables were in.
@@ -314,7 +331,11 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) | Self::TableStyles(_) => true,
+            Self::Numbers(_)
+            | Self::Names(_)
+            | Self::Looks(_)
+            | Self::Theme(_)
+            | Self::TableStyles(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -343,6 +364,7 @@ impl FormatStep {
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
+            Self::Looks(was) => Self::Looks(Box::new(book.swap_looks(*was))),
             Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
             Self::TableStyles(was) => Self::TableStyles(Box::new(book.swap_table_styles(*was))),
             Self::Several(steps) => {
@@ -594,6 +616,14 @@ pub struct GridState {
     active: CellRef,
     /// The drawing that is selected, on the sheet on screen.
     drawing: Option<zcel_core::DrawingId>,
+    /// The drawings selected besides one, and which one: they count only
+    /// while that is the drawing selected.
+    also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The shape last typed in, with how many steps there were to undo
+    /// and the revision that made: typing on goes into the same step.
+    typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
+    /// What this window remembers of the slicers it shows.
+    slicing: slicers::SlicerSession,
     /// The fixed corner of the selection.
     anchor: CellRef,
     /// The far corner of the selection, moved by shift-navigation.
@@ -675,6 +705,9 @@ pub struct GridState {
     /// Table styles and stripes of the cells drawn, until the sheet
     /// changes (see `tables.rs`).
     table_looks: std::cell::RefCell<tables::TableLookCache>,
+    /// The pages of the sheet shown in Page Layout view, until the sheet
+    /// or the view changes (see `page_layout.rs`).
+    page_axes: page_layout::AxesCache,
     /// What protection last refused, for the window to say, and how many
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
@@ -732,6 +765,9 @@ impl GridState {
             active: start.active,
             anchor: start.anchor,
             drawing: None,
+            also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            typing_step: None,
+            slicing: slicers::SlicerSession::default(),
             extent: start.extent,
             editor: None,
             tab_origin: None,
@@ -766,6 +802,7 @@ impl GridState {
             active_pane: zcel_core::PaneId::BottomRight,
             full_view: (DEFAULT_ROW_H, 100.),
             table_looks: Default::default(),
+            page_axes: Default::default(),
             refusal: None,
             refusals: 0,
             areas: areas::Areas::default(),
@@ -873,9 +910,18 @@ impl GridState {
         self.book.kept_formula(self.sheet, at)
     }
 
-    /// What a cell shows, with numbers in its format.
+    /// What a cell shows, its value in the number format it shows in.
     pub fn display(&self, at: CellRef) -> Option<String> {
-        self.book.display(self.sheet, at)
+        self.book
+            .shown_in(self.sheet, at, self.shown_format(at).as_ref())
+    }
+
+    /// The number format a cell shows in: one its conditional formats
+    /// give it, else its own.
+    pub fn shown_format(&self, at: CellRef) -> Option<NumberFormat> {
+        self.conditional_look(at)
+            .and_then(|look| look.number_format)
+            .or_else(|| self.format_at(at).cloned())
     }
 
     /// How a cell shows a value other than a number: error values in the
@@ -1194,6 +1240,7 @@ impl GridState {
         self.editor = None;
         self.error = None;
         self.book.remove_sheet(gone)?;
+        self.book.settle_slicers();
         self.leave_sheet(gone, next);
         self.forget_sheet_history(gone);
         Ok(())
@@ -1253,6 +1300,7 @@ impl GridState {
         if let Some(step) = self.moving_data_tables.take() {
             change.data_tables.get_or_insert(step);
         }
+        self.settle_slicers(&mut change);
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
         let refusal = self
@@ -1480,9 +1528,10 @@ impl GridState {
         self.revision += 1;
     }
 
-    /// F9: computes what waits while calculation is manual.
+    /// F9: computes what waits while calculation is manual. As in Excel,
+    /// nothing is calculated on request in a workbook marked as final.
     pub fn calculate_now(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_now();
@@ -1491,7 +1540,7 @@ impl GridState {
 
     /// Shift+F9: computes what waits on the sheet shown.
     pub fn calculate_sheet(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_sheet(self.sheet);
@@ -1500,7 +1549,7 @@ impl GridState {
 
     /// Ctrl+Alt+F9: recomputes every formula.
     pub fn calculate_all(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_all();
@@ -1628,12 +1677,13 @@ impl GridState {
     /// rows skipped, as [`GridState::rows_on_screen`] draws them.
     fn last_row_from(&self, from: u32, height: f32) -> u32 {
         let mut row = self.book.step_visible_rows(self.sheet, from, 0);
-        let mut filled = self.row_height(row);
+        let mut filled = self.page_own_lead(Axis::Rows, row) + self.row_height(row);
         while filled < height {
             let next = self.book.step_visible_rows(self.sheet, row, 1);
             if next == row {
                 break;
             }
+            filled += self.page_leads(Axis::Rows, row, next);
             row = next;
             filled += self.row_height(row);
         }
@@ -1970,7 +2020,9 @@ impl GridState {
     /// The height to store for a row whose wrapped text needs `content`
     /// pixels: none when the default height holds it.
     fn fitted_setting(&self, default: f32, content: Option<f32>) -> Option<RowHeight> {
-        let height = content?.round();
+        let height = content?
+            .round()
+            .min(self.points_to_pixels(sizes::MAX_FITTED_POINTS));
         (height > default).then(|| RowHeight::fitted(self.pixels_to_points(height)))
     }
 
@@ -2109,7 +2161,9 @@ impl GridState {
         if row < self.frozen().rows {
             self.row_span(0, row)
         } else {
-            self.frozen_height() + self.row_span(self.origin.row, row)
+            self.frozen_height()
+                + self.origin_lead(Axis::Rows)
+                + self.row_span(self.origin.row, row)
         }
     }
 
@@ -2134,16 +2188,17 @@ impl GridState {
             .filter(|(row, _)| !self.is_row_hidden(*row))
             .map(|(_, h)| self.points_to_pixels(h.points) - default)
             .sum();
-        sign * (shown as f32 * default + custom)
+        // In Page Layout view the pages' margins and gaps lie between.
+        sign * (shown as f32 * default + custom + self.page_leads(Axis::Rows, lo, hi))
     }
 
     /// Scrolling rows from the origin that fit fully below the frozen
     /// ones (at least one), hidden rows skipped.
     pub fn visible_rows(&self) -> u32 {
         let room = self.scroll_height();
-        let mut height = 0.;
         let mut count = 0;
         let mut row = self.book.step_visible_rows(self.sheet, self.origin.row, 0);
+        let mut height = self.page_own_lead(Axis::Rows, row);
         loop {
             height += self.row_height(row);
             if height > room {
@@ -2154,6 +2209,7 @@ impl GridState {
             if next == row {
                 break;
             }
+            height += self.page_leads(Axis::Rows, row, next);
             row = next;
         }
         count.max(1)
@@ -2166,11 +2222,14 @@ impl GridState {
         let mut height = self.row_height(start);
         while start > first {
             let above = self.book.step_visible_rows(self.sheet, start, -1);
-            if above == start || above < first || height + self.row_height(above) > room {
+            // A page's margin and the gap before it come with its rows.
+            let grown = height + self.row_height(above) + self.page_leads(Axis::Rows, above, start);
+            let lead = self.page_own_lead(Axis::Rows, above);
+            if above == start || above < first || grown + lead > room {
                 break;
             }
             start = above;
-            height += self.row_height(start);
+            height = grown;
         }
         start
     }
@@ -2183,7 +2242,7 @@ impl GridState {
         if col < self.frozen().cols {
             self.col_span(0, col)
         } else {
-            self.frozen_width() + self.col_span(self.origin.col, col)
+            self.frozen_width() + self.origin_lead(Axis::Cols) + self.col_span(self.origin.col, col)
         }
     }
 
@@ -2208,16 +2267,16 @@ impl GridState {
             .filter(|(c, _)| !self.is_col_hidden(*c))
             .map(|(_, chars)| self.chars_to_pixels(chars) - default)
             .sum();
-        sign * (shown as f32 * default + custom)
+        sign * (shown as f32 * default + custom + self.page_leads(Axis::Cols, lo, hi))
     }
 
     /// Scrolling columns from the origin that fit fully beside the frozen
     /// ones (at least one), hidden columns skipped.
     pub fn visible_cols(&self) -> u32 {
         let room = self.scroll_width();
-        let mut width = 0.;
         let mut count = 0;
         let mut col = self.book.step_visible_cols(self.sheet, self.origin.col, 0);
+        let mut width = self.page_own_lead(Axis::Cols, col);
         loop {
             width += self.col_width(col);
             if width > room {
@@ -2228,6 +2287,7 @@ impl GridState {
             if next == col {
                 break;
             }
+            width += self.page_leads(Axis::Cols, col, next);
             col = next;
         }
         count.max(1)
@@ -2240,11 +2300,13 @@ impl GridState {
         let mut width = self.col_width(start);
         while start > first {
             let before = self.book.step_visible_cols(self.sheet, start, -1);
-            if before == start || before < first || width + self.col_width(before) > room {
+            let grown = width + self.col_width(before) + self.page_leads(Axis::Cols, before, start);
+            let lead = self.page_own_lead(Axis::Cols, before);
+            if before == start || before < first || grown + lead > room {
                 break;
             }
             start = before;
-            width += self.col_width(start);
+            width = grown;
         }
         start
     }
@@ -2748,6 +2810,9 @@ impl GridState {
             self.refused(Resume::Tab(forward));
             return;
         }
+        if self.next_drawing(forward) {
+            return;
+        }
         if self.select_limit().is_some() {
             self.limited_step(forward, true);
             return;
@@ -2828,7 +2893,9 @@ impl GridState {
         }
         match &mut self.editor {
             Some(e) => {
-                e.buffer.insert(text);
+                if !e.steps_over_percent(text) {
+                    e.buffer.insert(text);
+                }
                 e.point = None;
             }
             None => {
@@ -2843,6 +2910,7 @@ impl GridState {
                 self.scroll_into_view(self.active);
             }
         }
+        self.enter_percent(text);
         self.autocomplete_from_column();
     }
 
@@ -2991,7 +3059,7 @@ impl GridState {
         if changes {
             let refusals = self.refusal_count();
             // A list hands its format on before the entry is read in it.
-            let mut typed = text.clone();
+            let mut typed = self.percent_fraction(sheet, at, &text);
             let formats = (!text.is_empty())
                 .then(|| self.extend_format(sheet, at, &mut typed))
                 .flatten();
@@ -3658,9 +3726,9 @@ impl GridState {
     /// end of the sheet.
     pub fn rows_on_screen(&self, height: f32) -> Vec<u32> {
         let mut rows = Vec::new();
-        let mut filled = 0.;
         // The top row may have been hidden since the view last moved.
         let mut row = self.book.step_visible_rows(self.sheet, self.origin.row, 0);
+        let mut filled = self.page_own_lead(Axis::Rows, row);
         while filled < height {
             rows.push(row);
             filled += self.row_height(row);
@@ -3668,6 +3736,7 @@ impl GridState {
             if next == row {
                 break;
             }
+            filled += self.page_leads(Axis::Rows, row, next);
             row = next;
         }
         rows
@@ -4473,6 +4542,15 @@ mod tests {
         assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(30.)));
         assert_eq!(s.revision(), revision, "fitting is not a change");
         assert_eq!(s.undo.len(), depth, "nor an undo step");
+        // No row grows past the tallest Excel has.
+        let mut tall = state();
+        tall.set_cell(at("A1"), "a").unwrap();
+        tall.set_style(StylePatch {
+            wrap: Some(true),
+            ..StylePatch::default()
+        });
+        tall.fit_wrapped_rows(|_, _, _| 9000.);
+        assert_eq!(tall.row_height_setting(0), Some(RowHeight::fitted(409.5)));
 
         // Unwrapping lets the rows go back; a row someone resized stays.
         s.select(at("A2"), false);

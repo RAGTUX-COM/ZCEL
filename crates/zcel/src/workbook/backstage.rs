@@ -490,6 +490,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if item == Item::Save && self.final_and_saved() {
+            return;
+        }
         let open = self.backstage.is_open();
         if !open && (self.is_modal() || !self.state.commit()) {
             cx.notify();
@@ -582,6 +585,7 @@ impl Workbook {
     /// An item of the navigation: the selected one is the page shown.
     fn nav_item(&self, index: usize, page: Item, cx: &mut Context<Self>) -> Stateful<Div> {
         let item = Item::NAV[index];
+        let off = item == Item::Save && self.final_and_saved();
         let selected = item == page;
         let press: Press = Rc::new(move |this, window, cx| this.backstage_press(item, window, cx));
         let id = nav_id(index);
@@ -599,9 +603,12 @@ impl Workbook {
             .place(index, Item::NAV.len())
             .access_key(Some(format!("Alt, F, {}", item.keytip())))
             .current(focused)
+            .disabled(off)
             .apply(div().id(id));
         let el = dialog::pressed(el, &stop_id, cx, press);
-        let color = if selected {
+        let color = if off {
+            colors::fg_disabled()
+        } else if selected {
             colors::brand_stroke()
         } else {
             colors::fg1()
@@ -631,7 +638,11 @@ impl Workbook {
                 )
             })
             .children(item.icon().map(|name| {
-                let tint = if selected { color } else { colors::fg2() };
+                let tint = if selected || off {
+                    color
+                } else {
+                    colors::fg2()
+                };
                 icon(name, tokens::ICON, tint)
                     .absolute()
                     .left(px(NAV_ICON_X))

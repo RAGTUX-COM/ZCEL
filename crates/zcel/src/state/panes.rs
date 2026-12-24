@@ -59,6 +59,10 @@ impl GridState {
 
     /// The rows and columns of the current sheet that do not scroll.
     pub fn frozen(&self) -> Frozen {
+        // Nothing is frozen in Page Layout view, as in Excel.
+        if self.in_page_layout() {
+            return Frozen::NONE;
+        }
         self.book.frozen(self.sheet)
     }
 
@@ -134,7 +138,8 @@ impl GridState {
     /// row and a column are left on screen to scroll. The scrolling part
     /// starts at the split, as if just scrolled to the top left.
     fn set_frozen(&mut self, frozen: Frozen) -> Result<(), FreezeError> {
-        if !self.commit() {
+        // Page Layout view has no panes, as in Excel.
+        if !self.commit() || self.in_page_layout() {
             return Ok(());
         }
         if !frozen.is_none() {

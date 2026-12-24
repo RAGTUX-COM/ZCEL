@@ -633,7 +633,8 @@ right and were not opened. The pane's own measurements:
 | Buttons in the body | 24 high, as wide as their text plus 14 each side; background `bg1`, border 1 `stroke_control`, radius 4, `type_body`; 8 apart; first at 10 from the left |
 | Body text | `type_body`, `fg1` |
 
-zcel's right-hand panes use the same values, mirrored. Section 3.17
+zcel's right-hand panes use the same values, mirrored, and its own
+Clipboard pane docks at the right with them. Section 3.17
 has what the right-docked panes themselves measured.
 
 ### 3.15 Backstage view

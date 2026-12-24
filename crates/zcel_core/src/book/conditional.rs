@@ -3,17 +3,17 @@
 //! from the cells' current values.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
 use std::fmt;
 
 use super::Book;
+use super::insert_cells::{coalesce, conditional_after_lines};
 use crate::conditional::{
     BarAxis, BarDirection, BarLook, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet,
     Rule, ScalePoint, Threshold, ThresholdKind, TimePeriod, anchor_of, blend, fill_missing,
     percentile, subtract,
 };
 use crate::format::{serial_to_datetime, weekday};
-use crate::formula::{self, BinaryOp, Expr, RelativeFormula};
+use crate::formula::{self, BinaryOp, EqualCounts, Expr, RelativeFormula};
 use crate::{
     CellRange, CellRef, CellValue, Comparison, FormulaError, LineEdit, SheetId, StylePatch,
 };
@@ -72,38 +72,21 @@ enum Stats {
     /// The bound an average rule compares with.
     Average(Option<f64>),
     /// How often each value occurs.
-    Counts(HashMap<Key, u32>),
+    Counts(EqualCounts),
     /// Resolved thresholds of a scale, bar or icon set, lowest first.
     Points(Option<Vec<f64>>),
     /// Today's serial, for time periods.
     Today(f64),
 }
 
-/// A value as duplicates compare them: text ignoring case.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Key {
-    Number(u64),
-    Text(String),
-    Bool(bool),
-}
-
-impl Key {
-    fn of(value: &CellValue) -> Option<Self> {
-        Some(match value {
-            CellValue::Number(n) => Self::Number((n + 0.).to_bits()),
-            CellValue::Text(t) => Self::Text(t.to_lowercase()),
-            CellValue::Bool(b) => Self::Bool(*b),
-            CellValue::Error(_) => return None,
-        })
-    }
-}
-
-/// A formula's result as a condition: nonzero numbers and TRUE hold.
+/// A formula's result as a condition: nonzero numbers, TRUE and the text
+/// "TRUE" hold.
 fn truthy(value: &CellValue) -> bool {
     match value {
         CellValue::Number(n) => *n != 0.,
         CellValue::Bool(b) => *b,
-        CellValue::Text(_) | CellValue::Error(_) => false,
+        CellValue::Text(t) => t.eq_ignore_ascii_case("true"),
+        CellValue::Error(_) => false,
     }
 }
 
@@ -287,7 +270,9 @@ impl Book {
     /// (see [`crate::paint::images`]), in place of those `dest` had. Each
     /// rule with cells in `source` gives one over their images, its
     /// formulas rewritten for where it lands; a pivot table's rules stay
-    /// its own. Returns whether anything changed.
+    /// its own. As in Excel the copies come ahead of the sheet's rules,
+    /// but one that reads as a rule it touches does grows that rule
+    /// instead, in its place. Returns whether anything changed.
     pub fn copy_conditional_rules(
         &mut self,
         from: SheetId,
@@ -348,8 +333,11 @@ impl Book {
             return cleared;
         };
         let changed = cleared || !copies.is_empty();
+        let mut rules = std::mem::take(&mut grid.conditional).to_vec();
+        copies.retain(|copy| !rules.iter_mut().any(|rule| grow(rule, copy)));
         // Ahead of the sheet's other rules, in their own order.
-        grid.conditional.splice(0..0, copies);
+        rules.splice(0..0, copies);
+        grid.conditional = rules.into();
         changed
     }
 
@@ -382,7 +370,12 @@ impl Book {
             };
             any = true;
             match effect {
-                Effect::Format => fill_missing(&mut look.style, &rule.format),
+                Effect::Format => {
+                    fill_missing(&mut look.style, &rule.format);
+                    if look.number_format.is_none() {
+                        look.number_format.clone_from(&rule.number_format);
+                    }
+                }
                 Effect::Fill(color) => {
                     let fill = StylePatch {
                         fill: Some(Some(color)),
@@ -479,14 +472,16 @@ impl Book {
                 Stats::Average(bound)
             }
             Rule::Duplicates { .. } => {
-                let mut counts: HashMap<Key, u32> = HashMap::new();
+                let mut counts = EqualCounts::default();
+                let (mut cells, mut filled) = (0u64, 0u64);
                 for range in &rule.ranges {
+                    cells += u64::from(range.rows()) * u64::from(range.cols());
                     formula::CellSource::for_each_in(self, sheet, *range, &mut |v| {
-                        if let Some(key) = Key::of(v) {
-                            *counts.entry(key).or_default() += 1;
-                        }
+                        counts.add(v);
+                        filled += 1;
                     });
                 }
+                counts.finish(cells.saturating_sub(filled).try_into().unwrap_or(u32::MAX));
                 Stats::Counts(counts)
             }
             Rule::TimePeriod(_) => {
@@ -498,7 +493,13 @@ impl Book {
             }
             Rule::ColorScale(points) => {
                 let thresholds: Vec<&Threshold> = points.iter().map(|p| &p.threshold).collect();
-                Stats::Points(self.resolve(sheet, rule, &thresholds, &formulas))
+                // The colours are laid along the thresholds from the lowest,
+                // whatever order those are given in.
+                let mut at = self.resolve(sheet, rule, &thresholds, &formulas);
+                if let Some(at) = &mut at {
+                    at.sort_by(f64::total_cmp);
+                }
+                Stats::Points(at)
             }
             Rule::DataBar(bar) => {
                 Stats::Points(self.resolve(sheet, rule, &[&bar.min, &bar.max], &formulas))
@@ -593,10 +594,16 @@ impl Book {
                 };
                 holds(yes)
             }
-            (
-                Rule::Expression(_) | Rule::Text { .. } | Rule::Blanks { .. } | Rule::Errors { .. },
-                _,
-            ) => {
+            (Rule::Blanks { not }, _) => {
+                // Spaces alone are blank; an error is not.
+                let blank = match value {
+                    None => true,
+                    Some(CellValue::Text(t)) => t.bytes().all(|b| b == b' '),
+                    Some(_) => false,
+                };
+                holds(blank != *not)
+            }
+            (Rule::Expression(_) | Rule::Text { .. } | Rule::Errors { .. }, _) => {
                 let result = prepared.formulas.first()?.value(self, sheet, at)?;
                 holds(truthy(&result))
             }
@@ -606,12 +613,15 @@ impl Book {
             }
             (
                 Rule::Average {
-                    below, or_equal, ..
+                    below,
+                    or_equal,
+                    std_dev,
                 },
                 Stats::Average(Some(bound)),
             ) => {
                 let n = number?;
-                holds(match (below, or_equal) {
+                // So many standard deviations away counts as past them.
+                holds(match (below, *or_equal || *std_dev > 0) {
                     (false, false) => n > *bound,
                     (false, true) => n >= *bound,
                     (true, false) => n < *bound,
@@ -619,14 +629,19 @@ impl Book {
                 })
             }
             (Rule::Duplicates { unique }, Stats::Counts(counts)) => {
-                let count = counts.get(&Key::of(value?)?).copied().unwrap_or(0);
-                holds(if *unique { count == 1 } else { count > 1 })
+                let count = counts.count(value?);
+                holds(if *unique { count <= 1 } else { count > 1 })
             }
             (Rule::TimePeriod(period), Stats::Today(today)) => {
                 let system = self.date_system();
+                // Text that reads as a date is one too.
+                let day = match value? {
+                    CellValue::Text(t) => formula::text_as_number(t)?,
+                    _ => number?,
+                };
                 holds(in_period(
                     *period,
-                    system.to_1900(number?.floor()),
+                    system.to_1900(day.floor()),
                     system.to_1900(*today),
                 ))
             }
@@ -647,9 +662,7 @@ impl Book {
     }
 
     /// Moves the conditional formats of `sheet` for an insertion or
-    /// deletion of lines: ranges move, grow and shrink like other ranges,
-    /// rules left with no cells go, and formulas keep reading the same
-    /// cells from each cell they format.
+    /// deletion of lines (see [`conditional_after_lines`]).
     pub(super) fn shift_conditional(&mut self, sheet: SheetId, edit: &LineEdit) {
         let Some(rules) = self.grid(sheet).map(|g| g.conditional.clone()) else {
             return;
@@ -659,69 +672,89 @@ impl Book {
         }
         let on_sheet =
             |name: Option<&str>| name.is_none_or(|n| self.sheet_by_name(n) == Some(sheet));
-        let moved: Vec<ConditionalRule> = rules
+        let moved = rules
             .into_iter()
-            .filter_map(|mut rule| {
-                let old = rule.anchor();
-                rule.ranges = rule
-                    .ranges
-                    .iter()
-                    .filter_map(|r| edit.map_range(*r))
-                    .collect();
-                if rule.ranges.is_empty() {
-                    return None;
-                }
-                let new = rule.anchor();
-                // A cell of the rule's lines that was there before the edit
-                // (`q`, now; `p`, before), from which formulas are carried
-                // over.
-                let (axis, line) = (edit.axis, edit.axis.of(new));
-                let (start, n) = (edit.start, edit.count);
-                let (q, p) = if line < start {
-                    (line, line)
-                } else if !edit.insert {
-                    (line, line + n)
-                } else if line >= start + n {
-                    (line, line - n)
-                } else {
-                    (start + n, start)
-                };
-                let (q, p) = (axis.with(new, q), axis.with(new, p));
-                for f in rule.rule.formulas_mut() {
-                    let at_p = shifted(f, old, p);
-                    let after = formula::adjust_references(&at_p, edit, &on_sheet);
-                    *f = shifted(&after, q, new);
-                }
-                Some(rule)
-            })
+            .flat_map(|rule| conditional_after_lines(rule, edit, &on_sheet))
             .collect();
         self.set_conditional_rules(sheet, moved);
     }
 
-    /// Rewrites the formulas of every sheet's rules for cells cut from
-    /// `source` on `from` and pasted over `dest` on `to`, as Excel does:
-    /// as written for the rule's first cell, by the rules of
-    /// [`formula::move_references_onto`]. Returns the rules of the sheets
-    /// it changed, as they were.
-    pub fn move_conditional_references(
+    /// Moves the conditional formats of cells cut from `source` on `from`
+    /// to `dest` on `to`, in place of those there, and rewrites every
+    /// sheet's rules that read cells cut or pasted over, as Excel does: as
+    /// written for the rule's first cell, by the rules of
+    /// [`formula::move_references_onto`]. The part of a rule that moves
+    /// goes on reading the cells it did. A pivot table's rules stay its
+    /// own. Returns the rules of the sheets it changed, as they were.
+    pub fn move_conditional_formats(
         &mut self,
         from: SheetId,
         source: CellRange,
         to: SheetId,
         dest: CellRange,
     ) -> Vec<(SheetId, Vec<ConditionalRule>)> {
-        let mut before = Vec::new();
-        for sheet in self.sheet_ids() {
-            let was = self.conditional_rules(sheet);
-            if was.is_empty() {
-                continue;
+        let by = (
+            i64::from(dest.start.row) - i64::from(source.start.row),
+            i64::from(dest.start.col) - i64::from(source.start.col),
+        );
+        let follow = |rule: &mut ConditionalRule, on: SheetId| {
+            for f in rule.rule.formulas_mut() {
+                *f = self.formula_after_cut(f, on, (from, source), (to, dest));
             }
-            let mut now = was.to_vec();
-            for rule in &mut now {
-                for f in rule.rule.formulas_mut() {
-                    *f = self.formula_after_cut(f, sheet, (from, source), (to, dest));
+        };
+        let part = |rule: &ConditionalRule, ranges: Vec<CellRange>| {
+            let mut part = rule.clone();
+            if ranges != rule.ranges {
+                rebase(&mut part, rule.anchor(), anchor_of(&ranges));
+                part.ranges = ranges;
+            }
+            part
+        };
+        // For each sheet, its rules after the move.
+        let mut after: Vec<(SheetId, Vec<ConditionalRule>)> = Vec::new();
+        let mut landed = Vec::new();
+        for sheet in self.sheet_ids() {
+            let mut now = Vec::new();
+            for rule in self.conditional_rules(sheet) {
+                let own = rule.pivot.is_some();
+                let mut stay = rule.ranges.clone();
+                let mut moving = Vec::new();
+                if sheet == from && !own {
+                    moving.extend(stay.iter().filter_map(|r| r.intersection(&source)));
+                    stay = stay.iter().flat_map(|r| subtract(*r, source)).collect();
+                }
+                if sheet == to && !own {
+                    stay = stay.iter().flat_map(|r| subtract(*r, dest)).collect();
+                }
+                if !stay.is_empty() {
+                    let mut stays = part(rule, stay);
+                    follow(&mut stays, sheet);
+                    now.push(stays);
+                }
+                if !moving.is_empty() {
+                    let mut moved = part(rule, moving);
+                    for f in moved.rule.formulas_mut() {
+                        *f = self.formula_moved_along(f, (from, source), (to, dest));
+                    }
+                    for r in &mut moved.ranges {
+                        *r = CellRange::new(r.start.offset(by.0, by.1), r.end.offset(by.0, by.1));
+                    }
+                    if to == from {
+                        now.push(moved);
+                    } else {
+                        landed.push(moved);
+                    }
                 }
             }
+            after.push((sheet, now));
+        }
+        // From another sheet, ahead of the rules there, as a copy's are.
+        if let Some((_, rules)) = after.iter_mut().find(|(s, _)| *s == to) {
+            rules.splice(0..0, landed);
+        }
+        let mut before = Vec::new();
+        for (sheet, now) in after {
+            let was = self.conditional_rules(sheet);
             if now != was {
                 before.push((sheet, was.to_vec()));
                 self.set_conditional_rules(sheet, now);
@@ -750,7 +783,8 @@ fn shifted(text: &str, from: CellRef, to: CellRef) -> String {
     if (dr, dc) == (0, 0) {
         text.to_owned()
     } else {
-        formula::shift_references(text, dr, dc)
+        // Past the sheet's edge references go round it, as in Excel.
+        formula::shift_references_wrapping(text, dr, dc)
     }
 }
 
@@ -775,6 +809,37 @@ pub(crate) fn transposed_rule(
     rebase(&mut turned, corner, corner.transposed(source.start));
     turned.ranges = parts.iter().map(|r| r.transposed(source.start)).collect();
     Some(turned)
+}
+
+/// Gives `rule` the cells of `copy` too, when the two say the same of
+/// their cells and lie side by side. Returns whether it did.
+fn grow(rule: &mut ConditionalRule, copy: &ConditionalRule) -> bool {
+    let beside = |a: &CellRange, b: &CellRange| {
+        let meet = |a0: u32, a1: u32, b0: u32, b1: u32| a0 <= b1 && b0 <= a1;
+        let next = |a0: u32, a1: u32, b0: u32, b1: u32| a1 + 1 == b0 || b1 + 1 == a0;
+        let rows = (a.start.row, a.end.row, b.start.row, b.end.row);
+        let cols = (a.start.col, a.end.col, b.start.col, b.end.col);
+        let along =
+            |f: &dyn Fn(u32, u32, u32, u32) -> bool, s: (u32, u32, u32, u32)| f(s.0, s.1, s.2, s.3);
+        (along(&next, rows) && along(&meet, cols)) || (along(&meet, rows) && along(&next, cols))
+    };
+    let apart = |r: &CellRange| copy.ranges.iter().all(|c| c.intersection(r).is_none());
+    let touches = |r: &CellRange| copy.ranges.iter().any(|c| beside(c, r));
+    if !rule.ranges.iter().all(apart) || !rule.ranges.iter().any(touches) {
+        return false;
+    }
+    let mut same = copy.clone();
+    rebase(&mut same, copy.anchor(), rule.anchor());
+    same.ranges.clone_from(&rule.ranges);
+    if same != *rule {
+        return false;
+    }
+    let from = rule.anchor();
+    rule.ranges.extend(&copy.ranges);
+    rule.ranges = coalesce(std::mem::take(&mut rule.ranges));
+    let to = rule.anchor();
+    rebase(rule, from, to);
+    true
 }
 
 /// Rewrites a rule's formulas, written for `from`, for `to`.
@@ -809,9 +874,13 @@ fn in_period(period: TimePeriod, day: f64, today: f64) -> bool {
 
 /// The colour of `n` on a scale whose colours sit at `at`.
 fn scale_color(points: &[ScalePoint], at: &[f64], n: f64) -> crate::Color {
-    let first = (at[0], points[0].color);
-    if n <= first.0 {
-        return first.1;
+    // At the last colour's place or past it, even when that is also the
+    // first's.
+    if at.last().is_some_and(|last| n >= *last) {
+        return points[points.len() - 1].color;
+    }
+    if n <= at[0] {
+        return points[0].color;
     }
     for (i, pair) in at.windows(2).enumerate() {
         let (lo, hi) = (pair[0], pair[1]);
@@ -905,6 +974,7 @@ fn bar_look(bar: &DataBar, n: f64, lo: f64, hi: f64) -> BarLook {
         border,
         gradient: bar.gradient,
         leftward,
+        with_sheet: bar.direction == BarDirection::Context,
         axis: axis.map(|a| (a, bar.axis_color.unwrap_or(crate::Color::rgb(0)))),
     }
 }
@@ -1160,7 +1230,11 @@ mod tests {
             "numbers as text"
         );
         assert_eq!(check(Rule::Blanks { not: false }), ["A4", "A7"]);
-        assert_eq!(check(Rule::Blanks { not: true }), ["A1", "A2", "A3", "A6"]);
+        assert_eq!(
+            check(Rule::Blanks { not: true }),
+            ["A1", "A2", "A3", "A5", "A6"],
+            "an error is not blank, as in Excel"
+        );
         assert_eq!(check(Rule::Errors { not: false }), ["A5"]);
         assert_eq!(
             check(Rule::Errors { not: true }),
@@ -1481,6 +1555,298 @@ mod tests {
         assert_eq!(rules[0].ranges, [column]);
         assert_eq!(rules[0].rule, Rule::Expression("A1>5".into()));
         assert_eq!(matching(&book, "A1:A4"), ["A3"]);
+    }
+
+    /// As Excel 365 rewrites `=SUM(D1:D3)>SUM($A$4:$A$6)` on D2:D9, and a
+    /// rule that ends just before the new row.
+    #[test]
+    fn rules_reading_across_new_and_deleted_lines_split() {
+        let sums = Rule::Expression("SUM(D1:D3)>SUM($A$4:$A$6)".into());
+        let after = |edit: LineEdit| {
+            let mut book = Book::new();
+            book.add_conditional_rule(S, rule("D2:D9", sums.clone()))
+                .unwrap();
+            book.edit_lines(S, edit).unwrap();
+            let rules = book.conditional_rules(S).iter();
+            rules
+                .map(|r| {
+                    let ranges: Vec<String> = r.ranges.iter().map(ToString::to_string).collect();
+                    let Rule::Expression(f) = &r.rule else {
+                        panic!("still a formula")
+                    };
+                    format!("{}: {f}", ranges.join(" "))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            after(LineEdit::insert(Axis::Rows, 2, 1)),
+            [
+                "D2:D3: SUM(D1:D4)>SUM($A$5:$A$7)",
+                "D4: SUM(D2:D5)>SUM($A$5:$A$7)",
+                "D5:D10: SUM(D4:D6)>SUM($A$5:$A$7)",
+            ]
+        );
+        assert_eq!(
+            after(LineEdit::insert(Axis::Rows, 4, 2)),
+            [
+                "D2:D3 D8:D11: SUM(D1:D3)>SUM($A$4:$A$8)",
+                "D4:D6: SUM(D3:D7)>SUM($A$4:$A$8)",
+                "D7: SUM(D4:D8)>SUM($A$4:$A$8)",
+            ]
+        );
+        assert_eq!(
+            after(LineEdit::delete(Axis::Rows, 2, 1)),
+            [
+                "D2: SUM(D1:D2)>SUM($A$3:$A$5)",
+                "D3: SUM(D3:D4)>SUM($A$3:$A$5)",
+                "D4:D8: SUM(D3:D5)>SUM($A$3:$A$5)",
+            ]
+        );
+
+        let mut book = Book::new();
+        book.add_conditional_rule(S, rule("B3:B8", Rule::Expression("B3>A3".into())))
+            .unwrap();
+        book.edit_lines(S, LineEdit::insert(Axis::Rows, 8, 1))
+            .unwrap();
+        assert_eq!(book.conditional_rules(S)[0].ranges, [range("B3:B9")]);
+    }
+
+    /// ROW() and COLUMN() give the cell the rule is worked out for, and
+    /// references go round the sheet's edges.
+    #[test]
+    fn formulas_know_their_cell() {
+        let mut book = ten();
+        book.add_conditional_rule(S, rule("A1:B6", Rule::Expression("MOD(ROW(),3)=0".into())))
+            .unwrap();
+        assert_eq!(matching(&book, "A1:B9"), ["A3", "B3", "A6", "B6"]);
+        book.clear_conditional_rules(S, None);
+        let own = Rule::Expression("INDEX($A$1:$A$9,ROW())=COLUMN()+1".into());
+        book.add_conditional_rule(S, rule("A1:B6", own)).unwrap();
+        assert_eq!(matching(&book, "A1:B9"), ["A2", "B3"]);
+
+        // `=B1>A1` copied one column left reads the last column.
+        book.clear_conditional_rules(S, None);
+        book.add_conditional_rule(S, rule("B1:B3", Rule::Expression("A1>B1".into())))
+            .unwrap();
+        book.copy_conditional_rules(S, range("B1:B3"), S, range("A1:A3"));
+        let rules = book.conditional_rules(S);
+        assert_eq!(rules[0].rule, Rule::Expression("XFD1>A1".into()));
+        book.set_input(S, at("XFD2"), "9").unwrap();
+        assert_eq!(matching(&book, "A1:B3"), ["B1", "A2", "B2", "B3"]);
+    }
+
+    /// What Excel 365 marks, cell by cell.
+    #[test]
+    fn duplicates_are_what_countif_finds() {
+        let marked = |inputs: &[&str]| {
+            let mut book = Book::new();
+            for (i, input) in inputs.iter().enumerate() {
+                book.set_input(S, CellRef::new(i as u32, 0), input).unwrap();
+            }
+            let last = CellRef::new(inputs.len() as u32 - 1, 0);
+            let all = CellRange::new(CellRef::new(0, 0), last);
+            let twice = Rule::Duplicates { unique: false };
+            book.add_conditional_rule(S, ConditionalRule::new(vec![all], twice, bold()))
+                .unwrap();
+            matching(&book, &all.to_string()).join(" ")
+        };
+        // Text that reads as a number equals it.
+        assert_eq!(marked(&["2", "'2", "'02", "'$2", "3"]), "A1 A2 A3 A4");
+        assert_eq!(marked(&["50%", "'50%", "0.5"]), "A1 A2 A3");
+        // Numbers agree to 15 digits.
+        assert_eq!(marked(&["=0.1+0.2", "0.3"]), "A1 A2");
+        // Text is a pattern for the others, but not the other way round.
+        assert_eq!(marked(&["b*", "bcd"]), "A1");
+        assert_eq!(marked(&["abc", "a~?c"]), "");
+        assert_eq!(marked(&["'>1", "2"]), "");
+        // Errors of a kind are alike; text naming one, or TRUE, is text.
+        assert_eq!(marked(&["=NA()", "=1/0", "=1/0", "'#N/A"]), "A2 A3");
+        assert_eq!(marked(&["TRUE", "'TRUE"]), "");
+        // Empty text equals a blank cell, which is not marked itself.
+        assert_eq!(marked(&["=\"\"", ""]), "A1");
+        assert_eq!(marked(&["=\"\"", "x"]), "");
+    }
+
+    #[test]
+    fn averages_blanks_and_true_as_excel_has_them() {
+        // Exactly one deviation from the average is past it.
+        let mut book = book(&[("A1", "0"), ("A2", "2")]);
+        for below in [false, true] {
+            let one = Rule::Average {
+                below,
+                or_equal: false,
+                std_dev: 1,
+            };
+            book.add_conditional_rule(S, rule("A1:A2", one)).unwrap();
+            let cell = if below { "A1" } else { "A2" };
+            assert_eq!(matching(&book, "A1:A2"), [cell]);
+            book.clear_conditional_rules(S, None);
+        }
+
+        let blanks = [
+            ("B1", "' "),
+            ("B2", "=CHAR(160)"),
+            ("B3", "=CHAR(9)"),
+            ("B4", "=\"\""),
+            ("B5", "=NA()"),
+        ];
+        for (cell, input) in blanks {
+            book.set_input(S, at(cell), input).unwrap();
+        }
+        book.add_conditional_rule(S, rule("B1:B6", Rule::Blanks { not: false }))
+            .unwrap();
+        assert_eq!(matching(&book, "B1:B6"), ["B1", "B4", "B6"]);
+        book.clear_conditional_rules(S, None);
+        book.add_conditional_rule(S, rule("B1:B6", Rule::Blanks { not: true }))
+            .unwrap();
+        assert_eq!(matching(&book, "B1:B6"), ["B2", "B3", "B5"]);
+        book.clear_conditional_rules(S, None);
+
+        for (formula, holds) in [("\"true\"", true), ("\"1\"", false), ("\" TRUE\"", false)] {
+            book.add_conditional_rule(S, rule("D1", Rule::Expression(formula.into())))
+                .unwrap();
+            assert_eq!(!matching(&book, "D1").is_empty(), holds, "{formula}");
+            book.clear_conditional_rules(S, None);
+        }
+    }
+
+    /// Rules give a cell a number format, the first that has one winning,
+    /// and take its fill whole from one rule.
+    #[test]
+    fn rules_give_number_formats_and_whole_fills() {
+        use crate::{FillPattern, NumberFormat};
+        let mut book = book(&[("A1", "5")]);
+        let holds = || Rule::Expression("A1>1".into());
+        let mut lines = rule("A1", holds());
+        lines.format.fill_pattern = Some(FillPattern::LightUp);
+        lines.format.fill_background = Some(Some(RED));
+        lines.number_format = Some(NumberFormat::new("0.0"));
+        book.add_conditional_rule(S, lines.clone()).unwrap();
+        let look = book.conditional_at(S, at("A1")).unwrap();
+        assert_eq!(look.style, lines.format);
+        assert_eq!(look.number_format, lines.number_format);
+        book.add_conditional_rule(S, rule("A1", holds())).unwrap();
+        let mut other = ConditionalRule::new(vec![range("A1")], holds(), bold());
+        other.number_format = Some(NumberFormat::new("0.00"));
+        book.add_conditional_rule(S, other.clone()).unwrap();
+        let look = book.conditional_at(S, at("A1")).unwrap();
+        assert_eq!(
+            (look.style.fill, look.style.fill_pattern),
+            (Some(Some(RED)), None)
+        );
+        assert_eq!(look.number_format, other.number_format);
+    }
+
+    #[test]
+    fn dates_written_as_text_fall_in_periods() {
+        let mut book = book(&[("A1", "=TODAY()"), ("A2", "=TEXT(TODAY(),\"yyyy-mm-dd\")")]);
+        book.set_input(S, at("A3"), "=\"x\"&A2").unwrap();
+        book.add_conditional_rule(S, rule("A1:A3", Rule::TimePeriod(TimePeriod::Today)))
+            .unwrap();
+        assert_eq!(matching(&book, "A1:A3"), ["A1", "A2"]);
+    }
+
+    /// Thresholds out of order are sorted, the colours staying as given;
+    /// where they are all alike the last colour shows.
+    #[test]
+    fn scales_with_thresholds_out_of_order() {
+        let mut book = ten();
+        let number = |n: &str| Threshold::new(ThresholdKind::Number, n);
+        let points = [(number("9"), 0xC80000), (number("1"), 0x00C800)];
+        book.add_conditional_rule(S, rule("A1:A10", scale(&points)))
+            .unwrap();
+        assert_eq!(fill_at(&book, "A1"), Some(Color::rgb(0xC80000)));
+        assert_eq!(fill_at(&book, "A5"), Some(Color::rgb(0x646400)));
+        assert_eq!(fill_at(&book, "A9"), Some(Color::rgb(0x00C800)));
+        book.clear_conditional_rules(S, None);
+        let ends = [(Threshold::min(), 0xC80000), (Threshold::max(), 0x00C800)];
+        book.add_conditional_rule(S, rule("A3", scale(&ends)))
+            .unwrap();
+        assert_eq!(fill_at(&book, "A3"), Some(Color::rgb(0x00C800)));
+    }
+
+    /// Excel's answers, over COM.
+    #[test]
+    fn a_copied_rule_grows_the_one_it_touches() {
+        let mut b = book(&[]);
+        let s = b.first_sheet();
+        let scale = scale(&[(Threshold::min(), 0xFF0000), (Threshold::max(), 0x00FF00)]);
+        b.set_conditional_rules(
+            s,
+            vec![
+                rule("B2:B9", scale),
+                rule("E2:E9", Rule::Expression("E2>$A2".into())),
+            ],
+        );
+        let ranges = |b: &Book| -> Vec<String> {
+            let rules = b.conditional_rules(s).iter();
+            rules.map(ConditionalRule::ranges_text).collect()
+        };
+        // Below: one scale over both, not two.
+        b.copy_conditional_rules(s, range("B2:E9"), s, range("B10:E17"));
+        assert_eq!(ranges(&b), ["B2:B17", "E2:E17"]);
+        // Into itself it changes nothing.
+        b.copy_conditional_rules(s, range("B2:E2"), s, range("B4:E6"));
+        assert_eq!(ranges(&b), ["B2:B17", "E2:E17"]);
+        // Above, the formula is the new corner's.
+        b.copy_conditional_rules(s, range("B2:E2"), s, range("B1:E1"));
+        assert_eq!(ranges(&b), ["B1:B17", "E1:E17"]);
+        assert_eq!(*b.conditional_rules(s)[1].rule.formulas()[0], "E1>$A1");
+        // Away from them, rules of their own, ahead.
+        b.copy_conditional_rules(s, range("B2:E9"), s, range("J2:M9"));
+        assert_eq!(ranges(&b), ["J2:J9", "M2:M9", "B1:B17", "E1:E17"]);
+    }
+
+    /// Excel's answers, over COM.
+    #[test]
+    fn rules_go_with_cells_cut() {
+        let rules = |book: &Book, sheet| -> Vec<String> {
+            let rules = book.conditional_rules(sheet).iter();
+            rules
+                .map(|r| format!("{}: {}", r.ranges_text(), r.rule.formulas()[0]))
+                .collect()
+        };
+        let made = || {
+            let mut book = book(&[]);
+            let sheet = book.first_sheet();
+            for (at, f) in [("B3:D8", "B3>A3"), ("C2:C12", "C2>$F$4")] {
+                book.add_conditional_rule(sheet, rule(at, Rule::Expression(f.into())))
+                    .unwrap();
+            }
+            let mut all = book.conditional_rules(sheet).to_vec();
+            all.sort_by_key(|r| r.ranges[0].start);
+            book.set_conditional_rules(sheet, all);
+            (book, sheet)
+        };
+        // The whole of one and part of the other.
+        let (mut b, s) = made();
+        let was = rules(&b, s);
+        let before = b.move_conditional_formats(s, range("B3:D8"), s, range("H5:J10"));
+        assert_eq!(
+            rules(&b, s),
+            ["C2 C9:C12: C2>$F$4", "I5:I10: I5>$F$4", "H5:J10: H5>A3"]
+        );
+        for (sheet, rules) in before {
+            b.set_conditional_rules(sheet, rules);
+        }
+        assert_eq!(rules(&b, s), was);
+        // Over cells with a rule, which gives way.
+        let (mut b, s) = made();
+        b.move_conditional_formats(s, range("H1:H2"), s, range("C4:C5"));
+        assert_eq!(rules(&b, s)[1], "B3:D3 B4:B5 D4:D5 B6:D8: B3>A3");
+        // To another sheet, reading the one it left.
+        let (mut b, s) = made();
+        let other = b.add_sheet(Some("Other"), None).unwrap();
+        b.move_conditional_formats(s, range("B3:D8"), other, range("A1:C6"));
+        assert_eq!(rules(&b, s), ["C2 C9:C12: C2>$F$4"]);
+        let name = b.sheet_name(s).to_owned();
+        assert_eq!(
+            rules(&b, other),
+            [
+                format!("B1:B6: B1>{name}!$F$4"),
+                format!("A1:C6: A1>{name}!A3")
+            ]
+        );
     }
 
     #[test]

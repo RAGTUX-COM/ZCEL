@@ -698,6 +698,15 @@ impl Painter<'_> {
         }
     }
 
+    /// The number format a cell shows in: one its conditional formats give
+    /// it, else its own.
+    fn format(&self, at: CellRef) -> Option<NumberFormat> {
+        self.book
+            .conditional_look(&self.conditional, at)
+            .and_then(|look| look.number_format)
+            .or_else(|| self.book.format_at(self.sheet, at).cloned())
+    }
+
     /// What a cell prints: its value as the sheet shows it.
     fn shown(&self, at: CellRef) -> Option<CellValue> {
         if self.book.show_formulas(self.sheet) {
@@ -712,14 +721,14 @@ impl Painter<'_> {
         }
         let value = self.book.get(self.sheet, at)?;
         Some(match value {
-            CellValue::Number(n)
-                if self
-                    .book
-                    .format_at(self.sheet, at)
-                    .is_some_and(NumberFormat::is_text) =>
-            {
+            CellValue::Number(n) if self.format(at).is_some_and(|f| f.is_text()) => {
                 CellValue::Text(format_general(*n))
             }
+            // Text shows inside its format's text section.
+            CellValue::Text(t) => match self.format(at) {
+                Some(format) => CellValue::Text(format.format_text(t)),
+                None => value.clone(),
+            },
             CellValue::Error(_) => match self.setup.errors {
                 PrintErrors::Displayed => value.clone(),
                 PrintErrors::Blank => return None,
@@ -920,9 +929,15 @@ impl Painter<'_> {
             font.size *= SCRIPT_SCALE;
         }
         let system = self.book.date_system();
-        let format = self.book.format_at(self.sheet, at);
-        let rendered = match &value {
-            CellValue::Number(n) => format.map(|f| f.render(*n, system)),
+        let format = self.format(at);
+        let format = format.as_ref();
+        let rendered = match (&value, self.book.get(self.sheet, at)) {
+            (CellValue::Number(n), _) => format.map(|f| f.render(*n, system)),
+            (CellValue::Text(_), Some(CellValue::Text(t)))
+                if !self.book.show_formulas(self.sheet) =>
+            {
+                format.and_then(|f| f.render_text(t))
+            }
             _ => None,
         };
         let mut text = match &value {
@@ -938,10 +953,16 @@ impl Painter<'_> {
             .as_ref()
             .filter(|r| r.text == text)
             .and_then(|r| r.fill);
+        let ruled = || {
+            let look = self.book.conditional_look(&self.conditional, at);
+            look.is_some_and(|look| look.colors_text())
+        };
         let color = self.color(
-            style
-                .font_color
-                .or_else(|| rendered.as_ref().and_then(|r| r.color))
+            rendered
+                .as_ref()
+                .and_then(|r| r.color)
+                .filter(|_| !ruled())
+                .or(style.font_color)
                 .map_or(0, |c| c.to_rgb()),
         );
         let is_text = matches!(value, CellValue::Text(_));
@@ -2231,6 +2252,26 @@ mod tests {
         assert_eq!(fit(45.), "123456789");
         assert_eq!(fit(30.), "1E+08");
         assert_eq!(fit(12.), "##");
+    }
+
+    #[test]
+    fn a_sections_colour_prints_over_the_cells() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.apply(&[(s, CellRef::new(0, 0), "5".to_owned())]);
+        let all = CellRange::single(CellRef::new(0, 0));
+        book.set_format(s, all, crate::NumberFormat::new("[Red]0"));
+        let blue = crate::StylePatch {
+            font_color: Some(Some(Color::rgb(0x0000FF))),
+            ..crate::StylePatch::default()
+        };
+        book.set_style(s, all, blue);
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let color = layout.items.iter().find_map(|i| match i {
+            Item::Text { text, color, .. } if text == "5" => Some(*color),
+            _ => None,
+        });
+        assert_eq!(color, Some(0xFF0000));
     }
 
     #[test]

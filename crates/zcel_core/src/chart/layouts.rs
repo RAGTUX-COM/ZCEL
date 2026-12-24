@@ -4,13 +4,14 @@
 //! show: error bars, trendlines, drop lines and the rest.
 
 use super::{
-    AxisOptions, Chart, ChartElement, DataLabels, DataTable, Grouping, LabelPos, LegendPos,
-    PlotKind, PlotLine, Source, TickMark, TitlePlace, TrendChoice, UpDownBars,
+    AxisOptions, Chart, ChartElement, DataLabels, DataTable, Extended, Grouping, LabelPos,
+    LegendPos, ParentLabels, PlotKind, PlotLine, Source, TickMark, TitlePlace, TrendChoice,
+    UpDownBars,
 };
 
 /// One of Quick Layout's layouts. An axis is written as what it has: `T`
 /// a title, `G` gridlines, `g` minor ones, `o` tick marks outside, and `-`
-/// for an axis that is not shown.
+/// first for an axis that is not shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Layout {
     title: bool,
@@ -26,6 +27,13 @@ struct Layout {
     line: PlotLine,
     /// A linear trendline, and whether it says its equation and R².
     trend: Option<bool>,
+    /// The gap between the bars of a kind of 2016, a hundredth of a bar's
+    /// width each.
+    gap: Option<u16>,
+    /// Whether a waterfall's bars are joined by lines.
+    joined: bool,
+    /// Whether a treemap's outermost names are in banners.
+    banner: bool,
 }
 
 /// The data labels of a layout.
@@ -55,6 +63,9 @@ const BASE: Layout = Layout {
     hole: None,
     line: PlotLine::None,
     trend: None,
+    gap: None,
+    joined: false,
+    banner: false,
 };
 
 const RIGHT: Option<LegendPos> = Some(LegendPos::Right);
@@ -197,6 +208,74 @@ const SURFACE: [Layout; 5] = [
     Layout { title: false, legend: RIGHT, category: "o", value: "Go", ..BASE },
 ];
 
+const BOTTOM: Option<LegendPos> = Some(LegendPos::Bottom);
+/// The kinds of 2016 have no legend in most.
+const BARE: Layout = Layout {
+    legend: None,
+    ..BASE
+};
+
+#[rustfmt::skip]
+const WATERFALL: [Layout; 5] = [
+    Layout { legend: TOP, value: "", labels: Labels::Values, joined: true, gap: Some(50), ..BASE },
+    Layout { legend: TOP, category: "T", value: "TG", joined: true, gap: Some(50), ..BASE },
+    Layout { value: "-", labels: Labels::Values, gap: Some(50), ..BARE },
+    Layout { legend: BOTTOM, category: "o", value: "o", joined: true, gap: Some(50), ..BASE },
+    Layout { title: false, legend: TOP, category: "T", value: "T", labels: Labels::Values, gap: Some(20), ..BASE },
+];
+
+#[rustfmt::skip]
+const FUNNEL: [Layout; 4] = [
+    Layout { labels: Labels::Values, gap: Some(6), ..BARE },
+    Layout { category: "T", gap: Some(6), ..BARE },
+    Layout { category: "-", labels: Labels::Values, gap: Some(6), ..BARE },
+    Layout { category: "-T", gap: Some(30), ..BARE },
+];
+
+#[rustfmt::skip]
+const HISTOGRAM: [Layout; 3] = [
+    BARE,
+    Layout { category: "o", value: "-", labels: Labels::ValuesAt(LabelPos::OutsideEnd), ..BARE },
+    Layout { category: "o", value: "o", labels: Labels::ValuesAt(LabelPos::InsideEnd), ..BARE },
+];
+
+#[rustfmt::skip]
+const PARETO: [Layout; 3] = [
+    BARE,
+    Layout { category: "T", value: "", labels: Labels::ValuesAt(LabelPos::InsideBase), ..BARE },
+    Layout { category: "o", value: "o", labels: Labels::ValuesAt(LabelPos::OutsideEnd), ..BARE },
+];
+
+#[rustfmt::skip]
+const BOXES: [Layout; 5] = [
+    Layout { gap: Some(100), ..BARE },
+    Layout { title: false, value: "", labels: Labels::ValuesAt(LabelPos::Right), gap: Some(150), ..BARE },
+    Layout { value: "-G", gap: Some(150), ..BARE },
+    Layout { category: "T", value: "TGgo", gap: Some(150), ..BARE },
+    Layout { title: false, legend: RIGHT, value: "Go", gap: Some(150), ..BASE },
+];
+
+#[rustfmt::skip]
+const TREEMAP: [Layout; 7] = [
+    Layout { legend: TOP, labels: Labels::Names, ..BASE },
+    Layout { labels: Labels::Names, banner: true, ..BARE },
+    Layout { title: false, ..BASE },
+    Layout { title: false, labels: Labels::Names, ..BARE },
+    Layout { labels: Labels::Names, ..BARE },
+    Layout { legend: RIGHT, labels: Labels::Names, banner: true, ..BASE },
+    Layout { title: false, legend: RIGHT, ..BASE },
+];
+
+#[rustfmt::skip]
+const SUNBURST: [Layout; 6] = [
+    Layout { labels: Labels::Names, ..BARE },
+    Layout { labels: Labels::Both(None), ..BARE },
+    Layout { legend: TOP, labels: Labels::Both(None), ..BASE },
+    Layout { title: false, ..BASE },
+    Layout { title: false, labels: Labels::Both(None), ..BARE },
+    Layout { legend: RIGHT, labels: Labels::Names, ..BASE },
+];
+
 impl Chart {
     /// Excel's layouts for the chart's kind; a combination has those of
     /// columns.
@@ -210,7 +289,7 @@ impl Chart {
         if self.plots.iter().any(|p| p.kind == PlotKind::Stock) {
             return &STOCK;
         }
-        match first.kind {
+        match &first.kind {
             PlotKind::Bar {
                 horizontal,
                 grouping,
@@ -228,7 +307,16 @@ impl Chart {
             PlotKind::Radar { .. } => &RADAR,
             PlotKind::Surface { .. } => &SURFACE,
             PlotKind::Stock => &STOCK,
-            PlotKind::Extended(_) | PlotKind::Other(_) => &[],
+            PlotKind::Extended(kind) => match kind {
+                Extended::Waterfall { .. } => &WATERFALL,
+                Extended::Funnel => &FUNNEL,
+                Extended::Histogram { pareto: false, .. } => &HISTOGRAM,
+                Extended::Histogram { pareto: true, .. } => &PARETO,
+                Extended::BoxWhisker(_) => &BOXES,
+                Extended::Treemap { .. } => &TREEMAP,
+                Extended::Sunburst => &SUNBURST,
+            },
+            PlotKind::Other(_) => &[],
         }
     }
 
@@ -290,6 +378,9 @@ impl Chart {
                 plot.lines.up_down = None::<UpDownBars>;
             }
         }
+        if let Some(gap) = layout.gap {
+            self.category_axis.gap = Some(f32::from(gap) / 100.);
+        }
         let count = self.all_series().count();
         let mut place = 0;
         for plot in &mut self.plots {
@@ -300,6 +391,15 @@ impl Chart {
                     }
                 }
                 PlotKind::Pie { hole, .. } if *hole > 0. => *hole = layout.hole.unwrap_or(*hole),
+                PlotKind::Extended(Extended::Waterfall { connectors, .. }) => {
+                    *connectors = layout.joined;
+                }
+                PlotKind::Extended(Extended::Treemap { parents }) => {
+                    *parents = match layout.banner {
+                        true => ParentLabels::Banner,
+                        false => ParentLabels::Overlapping,
+                    };
+                }
                 _ => {}
             }
             for s in &mut plot.series {
@@ -325,7 +425,7 @@ impl Chart {
 }
 
 fn lay_axis(axis: &mut AxisOptions, has: &str) {
-    axis.deleted = has == "-";
+    axis.deleted = has.starts_with('-');
     axis.gridlines = has.contains('G');
     axis.minor_gridlines = has.contains('g');
     axis.ticks = Some(if has.contains('o') {
@@ -354,7 +454,9 @@ fn labels(choice: Labels, kind: &PlotKind, last: bool) -> Option<DataLabels> {
         Labels::Shares => out.percent = true,
         Labels::NamesAndShares => (out.category, out.percent) = (true, true),
     }
-    out.position = position.filter(|p| super::decor::label_position(kind, Some(*p)) == *p);
+    out.position = position.filter(|p| {
+        matches!(kind, PlotKind::Extended(_)) || super::decor::label_position(kind, Some(*p)) == *p
+    });
     Some(out)
 }
 
@@ -399,6 +501,13 @@ mod tests {
             (ChartForm::Radar, 4),
             (ChartForm::HighLowClose, 7),
             (ChartForm::Contour, 5),
+            (ChartForm::Waterfall, 5),
+            (ChartForm::Funnel, 4),
+            (ChartForm::Histogram, 3),
+            (ChartForm::Pareto, 3),
+            (ChartForm::BoxWhisker, 5),
+            (ChartForm::Treemap, 7),
+            (ChartForm::Sunburst, 6),
         ] {
             let mut c = chart(form);
             assert_eq!(c.layout_count(), count, "{form:?}");
@@ -428,6 +537,34 @@ mod tests {
         assert_eq!(c.plots[0].lines, Default::default());
         assert!(c.all_series().all(|s| s.error_bars().next().is_none()));
         assert!(c.all_series().all(|s| s.trendlines().is_empty()));
+    }
+
+    #[test]
+    fn a_layout_of_a_kind_of_2016_sets_what_is_its_own() {
+        let mut c = chart(ChartForm::Waterfall);
+        assert!(c.apply_layout(5));
+        assert_eq!(c.category_axis.gap, Some(0.2));
+        let joined = |c: &Chart| {
+            matches!(&c.plots[0].kind,
+                PlotKind::Extended(Extended::Waterfall { connectors, .. }) if *connectors)
+        };
+        assert!(!joined(&c) && c.apply_layout(4) && joined(&c));
+        assert_eq!(c.value_axis.ticks, Some(TickMark::Outside));
+        let mut c = chart(ChartForm::Treemap);
+        assert!(c.apply_layout(6));
+        let parents = ParentLabels::Banner;
+        let banner = PlotKind::Extended(Extended::Treemap { parents });
+        assert_eq!(c.plots[0].kind, banner);
+        // An axis out of sight with its title or its gridlines there.
+        let mut c = chart(ChartForm::Funnel);
+        assert!(c.apply_layout(4));
+        assert!(c.category_axis.deleted && c.category_axis.title.is_some());
+        let mut c = chart(ChartForm::BoxWhisker);
+        assert!(c.apply_layout(3));
+        assert!(c.value_axis.deleted && c.value_axis.gridlines);
+        assert!(c.apply_layout(2));
+        let labels = c.plots[0].series[0].labels().unwrap();
+        assert_eq!(labels.position, Some(LabelPos::Right));
     }
 
     #[test]

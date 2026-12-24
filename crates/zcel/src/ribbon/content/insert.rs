@@ -1,4 +1,4 @@
-//! The Insert tab. Left out: Filters and Symbols (zcel has
+//! The Insert tab. Left out: Symbols (zcel has
 //! none of their commands), Forms, Icons, 3D Models and Maps (online
 //! services).
 
@@ -99,9 +99,9 @@ pub const INSERT: Tab = Tab {
                     "Shapes",
                     "SH",
                     fluent("shapes"),
-                    no_menu,
+                    |_| vec![MenuItem::action("Shapes\u{2026}", ra::ShapesGallery)],
                 )
-                .missing(),
+                .says("Draw a line, a rectangle, an arrow or another shape."),
                 button(
                     "insert.illustrations.smartart",
                     "SmartArt...",
@@ -354,6 +354,35 @@ pub const INSERT: Tab = Tab {
             ],
         },
         Group {
+            id: "insert.filters",
+            label: "Filters",
+            keytip: "ZF",
+            icon: zcel("slicer"),
+            controls: &[
+                button(
+                    "insert.filters.slicer",
+                    "Slicer...",
+                    "SF",
+                    zcel("slicer"),
+                    act!(ra::InsertSlicer),
+                )
+                .says("Put buttons on the sheet that filter a table or PivotTables."),
+                button(
+                    "insert.filters.timeline",
+                    "Timeline",
+                    "ST",
+                    fluent("calendar_clock"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("slicer"), Large("timeline")]),
+                Template(&[Stack(3, &[Lab("slicer"), Lab("timeline")])]),
+            ],
+        },
+        Group {
             id: "insert.links",
             label: "Links",
             keytip: "ZL",
@@ -403,19 +432,19 @@ pub const INSERT: Tab = Tab {
                     "Text Box",
                     "X",
                     fluent("textbox"),
-                    Run::Missing,
+                    act!(ra::DrawTextBox),
                 )
-                .missing(),
+                .with(st::drawing_text_box)
+                .says("Draw a box to type in, anywhere on the sheet."),
                 button(
                     "insert.text.header_footer",
                     "Header & Footer...",
                     "H1",
                     fluent("document_header_footer"),
-                    act!(ra::PageSetupOn {
-                        page: ra::PageSetupPage::HeaderFooter
-                    }),
+                    act!(ra::InsertHeaderFooter),
                 )
-                .says("Set what is printed at the top and the bottom of each page."),
+                .with(st::cells_sheet)
+                .says("Type what is printed at the top and the bottom of each page."),
                 dropdown(
                     "insert.text.wordart",
                     "WordArt",

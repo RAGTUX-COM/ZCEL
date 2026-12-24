@@ -5,6 +5,7 @@
 //! and moving the references of a cut along with its cells.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{
@@ -13,7 +14,7 @@ use zcel_core::formula::{
 use zcel_core::paint::{CopiedFormats, PaintConditional, PaintOptions, painted_range};
 use zcel_core::print::absolute_range;
 use zcel_core::{
-    CellError, CellInput, CellRange, CellRef, CellValue, ColWidth, Hyperlink, KeptFormula,
+    Anchor, CellError, CellInput, CellRange, CellRef, CellValue, ColWidth, Hyperlink, KeptFormula,
     MAX_COLS, MAX_ROWS, MergeError, Note, SheetId, SparklineGroup, ValidationRule, delimited,
 };
 
@@ -22,7 +23,7 @@ use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
-use super::{Change, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
+use super::{Change, CopiedDrawing, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
 
 /// What Excel says of a paste onto several areas that are not each a
 /// whole number of copies.
@@ -81,6 +82,13 @@ pub struct Clip {
     /// and right of this one's first cell its own lands in a paste,
     /// where the areas close up into one block.
     pub(super) rest: Vec<(Clip, (u32, u32))>,
+}
+
+/// One of several things pasted together ([`GridState::paste_items`]).
+pub enum PasteItem {
+    Cells(Box<Clip>),
+    /// A copied drawing, and whether it was copied in this book.
+    Drawing(Arc<CopiedDrawing>, bool),
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -157,6 +165,24 @@ impl Clip {
         let rest = std::mem::take(&mut self.rest);
         self.rest = rest.into_iter().map(|(c, at)| (c.foreign(), at)).collect();
         self
+    }
+
+    /// This copy to paste once more: cut cells were moved by the first
+    /// paste, and from then on are copied.
+    pub fn again(mut self) -> Self {
+        self.cut = false;
+        self.verbatim &= self.sheet.is_none();
+        let rest = std::mem::take(&mut self.rest);
+        self.rest = rest.into_iter().map(|(c, at)| (c.again(), at)).collect();
+        self
+    }
+
+    /// About how many bytes the copy takes.
+    pub fn weight(&self) -> usize {
+        // A cell is held as its input and its value, each with its place
+        // and a string.
+        let own = self.text.len() + self.cells.len() * 96;
+        own + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
     }
 
     /// The copy with rows and columns swapped.
@@ -483,13 +509,11 @@ impl GridState {
             lines(&rows, occupied(&|at| at.row)),
             lines(&cols, occupied(&|at| at.col)),
         );
-        let (book, sheet) = (&self.book, self.sheet);
+        let shown = &*self;
         let text = delimited::write(
             rows.iter().map(|&row| {
-                cols.iter().map(move |&col| {
-                    book.display(sheet, CellRef::new(row, col))
-                        .unwrap_or_default()
-                })
+                cols.iter()
+                    .map(move |&col| shown.display(CellRef::new(row, col)).unwrap_or_default())
             }),
             '\t',
             "\n",
@@ -522,12 +546,11 @@ impl GridState {
             .map(|(at, _)| at.col)
             .max()
             .unwrap_or(source.start.col);
+        let shown = &*self;
         let text = delimited::write(
             (source.start.row..=last_row).map(|row| {
-                (source.start.col..=last_col).map(move |col| {
-                    book.display(sheet, CellRef::new(row, col))
-                        .unwrap_or_default()
-                })
+                (source.start.col..=last_col)
+                    .map(move |col| shown.display(CellRef::new(row, col)).unwrap_or_default())
             }),
             '\t',
             "\n",
@@ -752,6 +775,55 @@ impl GridState {
             self.after_table_paste(dest);
         }
         Ok(())
+    }
+
+    /// Whether the sheet `clip` was copied from is still in the book.
+    pub fn has_source(&self, clip: &Clip) -> bool {
+        clip.sheet.is_some_and(|s| self.book.contains_sheet(s))
+    }
+
+    /// Pastes `items` from the selection's first cell down, each under
+    /// the one before, as one undoable step. Nothing is pasted when one
+    /// of them cannot be, or would go past the last row.
+    pub fn paste_items(&mut self, items: Vec<PasteItem>) -> Result<(), MergeError> {
+        if items.is_empty() || !self.commit() {
+            return Ok(());
+        }
+        let first = self.selection().start;
+        let mut result = Ok(());
+        self.one_step(|s| {
+            let mut row = first.row;
+            for item in items {
+                if row >= MAX_ROWS {
+                    s.refuse(PASTE_SIZES_DIFFER);
+                    return false;
+                }
+                s.select(CellRef::new(row, first.col), false);
+                match item {
+                    PasteItem::Cells(clip) => {
+                        result = s.try_paste_from(Some(*clip), None, &PasteSpecial::default());
+                        if result.is_err() {
+                            return false;
+                        }
+                        row = s.selection().end.row + 1;
+                    }
+                    PasteItem::Drawing(copied, here) => {
+                        s.select_drawing(None);
+                        if !s.paste_drawing(&copied, here) {
+                            return false;
+                        }
+                        let to = s.selected_drawing().and_then(|d| match d.anchor {
+                            Anchor::TwoCell { to, .. } => Some(to.row),
+                            _ => None,
+                        });
+                        row = to.unwrap_or(row) + 1;
+                        s.select_drawing(None);
+                    }
+                }
+            }
+            true
+        });
+        result
     }
 
     /// Pastes onto several areas, as one undoable step: each takes the
@@ -1017,8 +1089,9 @@ impl GridState {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }
         if moving && clip.follow && landed {
-            // Conditional formats that read the cells go on reading them.
-            let rules = self.book.move_conditional_references(
+            // Conditional formats go with the cells, and those that read
+            // them go on reading them.
+            let rules = self.book.move_conditional_formats(
                 clip.sheet.expect("moving"),
                 clip.source,
                 sheet,

@@ -842,13 +842,9 @@ impl Workbook {
         }
         let menu = self.validation.list.as_ref()?;
         let at = menu.at;
-        let (bar_w, bar_h) = self.outline_gutter();
-        let left = bar_w + self.state.header_width() + self.col_x(at.col);
-        let top = self.bar_height()
-            + self.conditional.height()
-            + bar_h
-            + self.state.header_height()
-            + self.row_y(at.row + 1);
+        let (dx, dy) = self.pane_shift();
+        let left = dx + self.grid_left() + self.state.header_width() + self.col_x(at.col);
+        let top = dy + self.grid_top() + self.state.header_height() + self.row_y(at.row + 1);
         let width = self.state.col_width(at.col).max(LIST_MIN_W);
         let list = uniform_list(
             "validation-list",
@@ -898,6 +894,7 @@ impl Workbook {
         let panel =
             super::a11y_shell::Access::new(gpui::accesskit::Role::ListBox, "Allowed Values")
                 .apply(div().id("validation-list-box"))
+                .debug_selector(|| "validation-list".to_owned())
                 .key_context(LIST_CONTEXT)
                 .track_focus(&self.validation.list_focus)
                 .absolute()
@@ -1018,13 +1015,12 @@ impl Workbook {
             return out;
         }
         let (x, y) = (self.col_x(active.col), self.row_y(active.row));
-        let right = x + self.state.col_width(active.col);
         let row_h = self.state.row_height(active.row);
         if self.state.has_list_dropdown() {
             // Just right of the cell, over the outer pixel of the
             // selection's border, its bottom a pixel above the gridline.
-            let (left, top, side) =
-                sheet_look::dropdown_place(right, row_h, self.state.zoom(), true);
+            let (left, top, side) = self.dropdown_at(active.col, row_h, true);
+            let left = left - self.state.header_width();
             let button = Access::new(Role::Button, "Show list")
                 .popup(HasPopup::Listbox)
                 .apply(div().id("validation-dropdown"))
@@ -1159,6 +1155,38 @@ mod tests {
             vcx.dispatch_action(ValidateData);
             vcx.run_until_parked();
             (wb, vcx)
+        }
+
+        /// The list opens under its cell whatever is above the grid: the
+        /// ribbon, a tall formula bar, the panes of a split.
+        #[gpui::test]
+        fn the_list_opens_under_its_cell(cx: &mut TestAppContext) {
+            let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+            // Not on its way into place.
+            vcx.update(|_, cx| cx.set_reduce_motion(true));
+            let check = |vcx: &mut VisualTestContext| {
+                vcx.run_until_parked();
+                let list = vcx.debug_bounds("validation-list").expect("the list");
+                let below = wb.read_with(vcx, |wb, _| {
+                    let at = wb.state.active();
+                    let (dx, dy) = wb.pane_shift();
+                    let (header_w, header_h) = wb.header_size();
+                    let x = dx + wb.grid_left() + header_w + wb.col_x(at.col);
+                    let y = dy + wb.formula_bar_top() + wb.bar_height() + header_h;
+                    (x, y + wb.row_y(at.row) + wb.state.row_height(at.row))
+                });
+                assert_eq!((f32::from(list.left()), f32::from(list.top())), below);
+            };
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.state.select("C4".parse().unwrap(), false);
+                wb.state
+                    .set_validation(DataValidation::list(&["a", "b"]))
+                    .unwrap();
+                wb.open_validation_list(window, cx);
+            });
+            check(vcx);
+            vcx.dispatch_action(crate::workbook::formula_bar::ExpandFormulaBar);
+            check(vcx);
         }
 
         fn of(role: Role, name: &str) -> Access {

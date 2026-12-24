@@ -8,7 +8,22 @@ use zcel_core::{CellRange, CellRef, Hyperlink, NumberFormat, SheetId, StylePatch
 
 use super::links::LinkStep;
 use super::styling::FormatLayers;
-use super::{FormatStep, GridState};
+use super::{EditKind, Editor, FormatStep, GridState};
+
+impl Editor {
+    /// Whether `typed` is the `%` an entry of a percentage already has
+    /// ahead of the caret, which then only moves past it.
+    pub(super) fn steps_over_percent(&mut self, typed: &str) -> bool {
+        let steps = typed == "%"
+            && self.kind == EditKind::Enter
+            && self.buffer.selection().is_none()
+            && self.buffer.split_at_cursor().1 == "%";
+        if steps {
+            self.buffer.move_end();
+        }
+        steps
+    }
+}
 
 impl GridState {
     /// What is corrected and done as entries are typed.
@@ -66,6 +81,68 @@ impl GridState {
     /// need its own.
     fn alone_and_free(&self, sheet: SheetId) -> bool {
         self.book.active_protection(sheet).is_none() && !self.is_grouped()
+    }
+
+    /// After `typed` went into the entry: a number begun in a cell that
+    /// shows percentages gets its `%`, ahead of the caret, as Excel's
+    /// automatic percent entry gives it. The first digit brings it, alone
+    /// or after a sign, so `9` is 9% and `0.5` is 0.5%, while `.5`, a
+    /// formula and an entry begun with F2 are left as they are typed.
+    pub(super) fn enter_percent(&mut self, typed: &str) {
+        let Some(e) = self.editor.as_ref().filter(|e| e.kind == EditKind::Enter) else {
+            return;
+        };
+        let (sheet, at) = e.home;
+        let begun = e.buffer.text().strip_suffix(typed);
+        if !matches!(begun, Some("" | "+" | "-"))
+            || typed.ends_with('%')
+            || !e
+                .buffer
+                .text()
+                .trim_start_matches(['+', '-'])
+                .starts_with(|c: char| c.is_ascii_digit())
+            || !self
+                .book
+                .format_at(sheet, at)
+                .is_some_and(NumberFormat::is_percent)
+        {
+            return;
+        }
+        if let Some(e) = &mut self.editor {
+            let caret = e.buffer.cursor();
+            e.buffer.insert("%");
+            e.buffer.move_to(caret, false);
+        }
+    }
+
+    /// `text` typed into the cell `at`, where a fraction with a `%`
+    /// (`1/2%`, which elsewhere is text) is a percentage if the cell
+    /// shows one: it is given the whole number a fraction is entered with.
+    pub(super) fn percent_fraction(&self, sheet: SheetId, at: CellRef, text: &str) -> String {
+        /// The most a part of a fraction may be, as in Excel.
+        const MOST: u32 = 32_767;
+        let part = |s: &str| {
+            let digits = !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+            digits && s.parse::<u32>().is_ok_and(|n| n <= MOST)
+        };
+        let unsigned = text.trim().trim_start_matches(['+', '-']);
+        let fraction = unsigned.strip_suffix('%').map(str::trim_end);
+        let is_one = fraction
+            .and_then(|f| f.split_once('/'))
+            .is_some_and(|(n, d)| part(n) && part(d) && d.bytes().any(|b| b != b'0'));
+        let percent = |sheet, at| {
+            let format = self.book.format_at(sheet, at);
+            format.is_some_and(NumberFormat::is_percent)
+        };
+        if !is_one || !percent(sheet, at) {
+            return text.to_owned();
+        }
+        let sign = if text.trim().starts_with('-') {
+            "-"
+        } else {
+            ""
+        };
+        format!("{sign}0 {unsigned}")
     }
 
     /// Gives the cell `at`, about to take `text`, the format of the list
@@ -298,6 +375,65 @@ mod tests {
             assert_eq!(s.format_at(at("A6")).map(|f| f.code()), format, "{text}");
             assert!(s.style_at(at("A6")).bold);
         }
+    }
+
+    /// What Excel 365 made of each key typed into an empty cell with the
+    /// format 0%, with "Enable automatic percent entry" on, as it is
+    /// (keys posted to its window, 2026-12-24). `<` is Backspace, and an
+    /// entry that begins with `F` is begun with F2.
+    #[test]
+    fn a_number_typed_into_a_percentage_gets_its_sign() {
+        for (keys, bar, entered) in [
+            ("9", "9%", "9%"),
+            ("95", "95%", "95%"),
+            (".5", ".5", "50%"),
+            ("0.5", "0.5%", "0.5%"),
+            ("0", "0%", "0%"),
+            ("-3", "-3%", "-3%"),
+            ("-.5", "-.5", "-50%"),
+            ("+5", "+5%", "5%"),
+            ("(3)", "(3)", "-300%"),
+            ("1,000", "1,000%", "1000%"),
+            ("1/2", "1/2%", "0.5%"),
+            ("-1/8", "-1/8%", "-0.125%"),
+            ("1/0", "1/0%", "1/0%"),
+            ("1/40000", "1/40000%", "1/40000%"),
+            ("1 1/2", "1 1/2%", "1.5%"),
+            ("12:30", "12:30%", "12:30%"),
+            ("5 a", "5 a%", "5 a%"),
+            ("a5", "a5", "a5"),
+            ("5%", "5%", "5%"),
+            (" 5", " 5", "500%"),
+            ("=5", "=5", "=5"),
+            ("5<", "%", "%"),
+            ("5<6", "6%", "6%"),
+            ("F7", "7", "700%"),
+        ] {
+            let mut s = GridState::new(Book::new());
+            s.select(at("B2"), false);
+            s.set_number_format(NumberFormat::new("0%"));
+            for key in keys.chars() {
+                match key {
+                    'F' => s.toggle_edit(),
+                    '<' => s.backspace(),
+                    c => s.type_text(&c.to_string()),
+                }
+            }
+            assert_eq!(s.editor().unwrap().buffer.text(), bar, "{keys}");
+            s.confirm(true);
+            assert_eq!(input(&s, "B2"), entered, "{keys}");
+        }
+        // One keystroke of an input method may bring it all.
+        let mut s = GridState::new(Book::new());
+        s.set_number_format(NumberFormat::new("0.00%"));
+        s.type_text("12.5");
+        s.confirm(true);
+        assert_eq!(s.display(at("A1")).as_deref(), Some("12.50%"));
+        // A format that shows no percentage leaves the number alone.
+        s.select(at("C1"), false);
+        s.type_text("9");
+        s.confirm(true);
+        assert_eq!(s.display(at("C1")).as_deref(), Some("9"));
     }
 
     #[test]

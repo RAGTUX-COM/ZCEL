@@ -1,197 +1,441 @@
-//! What a formula reads the values of, as against the references it only
-//! asks the place, size or formula of: `ROW(A1:A3)`, `COLUMNS(1:1)`,
-//! `ISFORMULA(A1)`.
+//! What a formula reads the values of when it runs, as against the
+//! references in its text: `IF(FALSE,A1,5)`, `INDEX(A1:A5,3)`,
+//! `ROW(A1:A3)` and `LET(r,A1:A3,ROWS(r))` name A1 and never look at it.
 //!
 //! Every reference in a formula's text links it to the cells it names
-//! ([`Book::dependencies`]), which line edits, tracing and formulas that
-//! ask about other formulas need. A formula goes round in a circle only
-//! through values, though: Excel gives `=ROW(1:3)` in C1 its answer. So
-//! when a calculation finds cells waiting on one another, the links that
-//! carry no value are taken off before what is left is called a cycle.
+//! ([`Book::dependencies`]), which is the order a calculation goes by, and
+//! which line edits and tracing need. A formula goes round in a circle only
+//! through the values it uses, though, and Excel finds that out by running
+//! it: a circular reference is a cell met while it is still being worked
+//! out, so `=IF(B1,A1,5)` in A1 is one while B1 is TRUE and none while it
+//! is FALSE. So when a calculation finds cells waiting on one another,
+//! [`Book::settle`] runs their formulas and watches what they read. The
+//! first read that meets a cell not worked out yet is what a formula waits
+//! for; what it does after that rests on a value that may change, and is
+//! not looked at.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell as Slot, RefCell};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use super::calc::source_cycles;
+use super::deps::{FastMap, FastSet};
 use super::spill::intersection;
-use super::{Addr, Book, Cell, deps::FastMap};
-use crate::formula::{Expr, is_function};
-use crate::{CellRange, CellRef, SheetId};
+use super::{Addr, Book, Cell};
+use crate::formula::{self, CellSource, Expr, Watch};
+use crate::{CellRange, CellRef, CellValue, SheetId};
 
-/// What [`Book::collect_values_read`] gathers.
+/// The cells a calculation has yet to work out.
 #[derive(Default)]
-struct Found {
-    reads: Vec<(SheetId, CellRange)>,
-    /// The names followed, by where they are looked up and whether their
-    /// values are used, so that one defined by itself ends.
-    names: HashSet<(SheetId, String, bool)>,
+pub(super) struct Unsettled {
+    /// The rows of them in each column, so that a range is looked up by
+    /// what it holds and not by what is beside it.
+    rows: BTreeMap<(SheetId, u32), BTreeSet<u32>>,
+    /// The cells that show in more than themselves, and where: the arrays
+    /// that spill and the data tables.
+    areas: BTreeMap<Addr, CellRange>,
+}
+
+impl Unsettled {
+    pub(super) fn contains(&self, cell: Addr) -> bool {
+        self.rows
+            .get(&(cell.sheet, cell.at.col))
+            .is_some_and(|rows| rows.contains(&cell.at.row))
+    }
+
+    fn settle(&mut self, cell: Addr) {
+        if let Some(rows) = self.rows.get_mut(&(cell.sheet, cell.at.col)) {
+            rows.remove(&cell.at.row);
+        }
+        self.areas.remove(&cell);
+    }
+
+    /// Those that show in `range`, up to `most` of them.
+    fn within(&self, sheet: SheetId, range: CellRange, most: usize) -> Vec<Addr> {
+        let mut out: Vec<Addr> = self
+            .rows
+            .range((sheet, range.start.col)..=(sheet, range.end.col))
+            .flat_map(|(&(sheet, col), rows)| {
+                rows.range(range.start.row..=range.end.row)
+                    .map(move |&row| Addr {
+                        sheet,
+                        at: CellRef::new(row, col),
+                    })
+            })
+            .take(most)
+            .collect();
+        for (cell, area) in &self.areas {
+            if out.len() < most
+                && cell.sheet == sheet
+                && !range.contains(cell.at)
+                && intersection(*area, range).is_some()
+            {
+                out.push(*cell);
+            }
+        }
+        out
+    }
+}
+
+/// The book as a formula being watched reads it.
+struct Watched<'a, F> {
+    book: &'a Book,
+    /// Which of the cells a read is watched for are in a range, up to so
+    /// many of them.
+    within: F,
+    /// The cells the first such read met.
+    met: RefCell<Vec<Addr>>,
+    /// Reads are not looked at: that first one is past, or the function
+    /// running has said what it uses.
+    paused: Slot<bool>,
+}
+
+impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> Watched<'_, F> {
+    fn read(&self, sheet: SheetId, range: CellRange) {
+        if !self.paused.get() {
+            self.note((self.within)(sheet, range, usize::MAX));
+        }
+    }
+
+    fn note(&self, met: Vec<Addr>) {
+        if !met.is_empty() {
+            self.paused.set(true);
+            *self.met.borrow_mut() = met;
+        }
+    }
+}
+
+impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> Watch for Watched<'_, F> {
+    fn waits_in(&self, sheet: SheetId, range: CellRange) -> bool {
+        !self.paused.get() && !(self.within)(sheet, range, 1).is_empty()
+    }
+
+    fn uses(&self, sheet: SheetId, range: CellRange) {
+        self.read(sheet, range);
+    }
+
+    fn uses_cells(&self, sheet: SheetId, cells: &[CellRef]) {
+        if !self.paused.get() {
+            let met = cells
+                .iter()
+                .flat_map(|at| (self.within)(sheet, CellRange::single(*at), usize::MAX))
+                .collect();
+            self.note(met);
+        }
+    }
+
+    fn filled(&self, sheet: SheetId, range: CellRange, f: &mut dyn FnMut(CellRef)) {
+        self.book.for_each_cell(sheet, range, &mut |at, _| f(at));
+    }
+
+    fn pause(&self, paused: bool) {
+        self.paused.set(paused || !self.met.borrow().is_empty());
+    }
+}
+
+impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> CellSource for Watched<'_, F> {
+    fn value(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue> {
+        self.read(sheet, CellRange::single(at));
+        self.book.value(sheet, at)
+    }
+
+    fn for_each_cell(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        f: &mut dyn FnMut(CellRef, &CellValue),
+    ) {
+        self.read(sheet, range);
+        self.book.for_each_cell(sheet, range, f);
+    }
+
+    /// The size of a spill is the value of its formula.
+    fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
+        self.read(sheet, CellRange::single(at));
+        self.book.spill_range(sheet, at)
+    }
+
+    fn watch(&self) -> Option<&dyn Watch> {
+        Some(self)
+    }
+
+    fn date_system(&self) -> crate::format::DateSystem {
+        CellSource::date_system(self.book)
+    }
+
+    fn lookup_cache(&self) -> Option<&formula::LookupCache> {
+        CellSource::lookup_cache(self.book)
+    }
+
+    fn name(
+        &self,
+        sheet: SheetId,
+        name: &str,
+        origin: Option<CellRef>,
+    ) -> Option<std::borrow::Cow<'_, Expr>> {
+        CellSource::name(self.book, sheet, name, origin)
+    }
+
+    fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        CellSource::sheet_by_name(self.book, name)
+    }
+
+    fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
+        CellSource::is_formula(self.book, sheet, at)
+    }
+
+    fn pivot_tables(&self) -> &[crate::PivotTable] {
+        CellSource::pivot_tables(self.book)
+    }
+
+    fn pivot_worked(&self, index: usize) -> Option<crate::PivotOutput> {
+        CellSource::pivot_worked(self.book, index)
+    }
+
+    fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {
+        CellSource::sheets_between(self.book, first, last)
+    }
+
+    fn formula_text(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        CellSource::formula_text(self.book, sheet, at)
+    }
+
+    fn sheet_index(&self, sheet: SheetId) -> Option<u32> {
+        CellSource::sheet_index(self.book, sheet)
+    }
+
+    fn sheet_count(&self) -> u32 {
+        CellSource::sheet_count(self.book)
+    }
+
+    fn is_row_hidden(&self, sheet: SheetId, row: u32) -> bool {
+        CellSource::is_row_hidden(self.book, sheet, row)
+    }
+
+    fn number_format_code(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        CellSource::number_format_code(self.book, sheet, at)
+    }
+
+    fn h_align(&self, sheet: SheetId, at: CellRef) -> crate::style::HAlign {
+        CellSource::h_align(self.book, sheet, at)
+    }
+
+    fn is_unlocked(&self, sheet: SheetId, at: CellRef) -> bool {
+        CellSource::is_unlocked(self.book, sheet, at)
+    }
+
+    fn col_width(&self, sheet: SheetId, col: u32) -> Option<f32> {
+        CellSource::col_width(self.book, sheet, col)
+    }
+
+    fn sheet_name(&self, sheet: SheetId) -> Option<String> {
+        CellSource::sheet_name(self.book, sheet)
+    }
+
+    fn calc_automatic(&self) -> bool {
+        CellSource::calc_automatic(self.book)
+    }
+
+    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
+        CellSource::external_value(self.book, book, sheet, at)
+    }
+
+    fn table_range(
+        &self,
+        sref: &formula::StructuredRef,
+        sheet: SheetId,
+        origin: Option<CellRef>,
+    ) -> std::result::Result<(SheetId, CellRange), crate::CellError> {
+        CellSource::table_range(self.book, sref, sheet, origin)
+    }
 }
 
 impl Book {
-    /// The cells whose values the formula in `addr` uses.
-    pub(super) fn values_read(&self, addr: Addr) -> Vec<(SheetId, CellRange)> {
-        let Some(formula) = self.cell(addr).and_then(Cell::formula) else {
-            return Vec::new();
-        };
-        let mut found = Found::default();
-        self.collect_values_read(addr.sheet, addr.at, &formula.expr(), true, &mut found);
-        // What OFFSET and INDIRECT found when the formula last ran.
-        found.reads.extend(self.calc.reads_of(addr));
-        found.reads
+    /// The cells of a stalled calculation, those `waiting`, as
+    /// [`Book::settle`] takes them.
+    pub(super) fn unsettled(&self, waiting: &FastMap<Addr, usize>) -> Unsettled {
+        let mut out = Unsettled::default();
+        for &cell in waiting.keys() {
+            let column = out.rows.entry((cell.sheet, cell.at.col)).or_default();
+            column.insert(cell.at.row);
+            let table = self.data_table_standing(cell).map(|t| t.range);
+            if let Some(area) = table.or_else(|| self.calc.spills.active_area(cell)) {
+                out.areas.insert(cell, area);
+            }
+        }
+        out
     }
 
-    /// Takes the readers in `cycle` that use no value of what they read
-    /// off its `edges`, and returns the cells that then wait for nothing;
-    /// `None` when every link carries a value.
-    pub(super) fn take_off_positions(
+    /// Runs the formula in `cell`; with what it gives, the cells the first
+    /// of its reads that `within` answers for met.
+    fn watch(
         &self,
-        cycle: &[Addr],
-        waiting: &mut FastMap<Addr, usize>,
-        edges: &mut FastMap<Addr, Vec<Addr>>,
-    ) -> Option<Vec<Addr>> {
-        let members: HashSet<Addr> = cycle.iter().copied().collect();
-        let mut read: HashMap<Addr, Vec<(SheetId, CellRange)>> = HashMap::new();
-        let mut taken = false;
-        let mut ready = Vec::new();
-        for &cell in cycle {
-            // Data tables read and are read without a formula's text.
-            if self.is_data_table_anchor(cell) {
-                continue;
+        cell: Addr,
+        within: impl Fn(SheetId, CellRange, usize) -> Vec<Addr>,
+    ) -> Option<(formula::Evaluation, Vec<Addr>)> {
+        let formula = self.cell(cell).and_then(Cell::formula)?;
+        let watched = Watched {
+            book: self,
+            within,
+            met: RefCell::default(),
+            paused: Slot::new(false),
+        };
+        let result = formula.evaluate(&watched, cell.sheet, cell.at);
+        let mut met = watched.met.into_inner();
+        met.sort_unstable();
+        met.dedup();
+        Some((result, met))
+    }
+
+    /// Whether the formula in `cell` uses the value of a cell of `area`,
+    /// itself not counted unless `area` is that cell alone.
+    pub(super) fn uses_values_in(&self, cell: Addr, area: CellRange) -> bool {
+        let own = CellRange::single(cell.at);
+        self.watch(cell, |sheet, range, _| {
+            let hit = (sheet == cell.sheet)
+                .then(|| intersection(range, area))
+                .flatten();
+            match hit {
+                Some(hit) if hit != own || area == own => vec![cell],
+                _ => Vec::new(),
             }
-            let Some(readers) = edges.get_mut(&cell) else {
-                continue;
-            };
-            let shown = self
-                .calc
-                .spills
-                .active_area(cell)
-                .unwrap_or(CellRange::single(cell.at));
-            readers.retain(|reader| {
-                if !members.contains(reader) || self.is_data_table_anchor(*reader) {
-                    return true;
-                }
-                let uses = read
-                    .entry(*reader)
-                    .or_insert_with(|| self.values_read(*reader))
-                    .iter()
-                    .any(|(s, r)| {
-                        *s == cell.sheet
-                            && (r.contains(cell.at) || intersection(shown, *r).is_some())
+        })
+        .is_some_and(|(_, met)| !met.is_empty())
+    }
+
+    /// Works out the cells of `cycle`, which wait on one another by the
+    /// references in their formulas (`edges`, from a cell to its readers),
+    /// and returns the cells that are done, some of which may be from
+    /// elsewhere among the `unsettled`. Those that turn out to use one
+    /// another's values in a circle show 0 and are listed as circular
+    /// references, or are iterated when the settings say so.
+    pub(super) fn settle(
+        &mut self,
+        cycle: &[Addr],
+        unsettled: &mut Unsettled,
+        edges: &FastMap<Addr, Vec<Addr>>,
+    ) -> Vec<Addr> {
+        let mut known: FastSet<Addr> = cycle.iter().copied().collect();
+        let mut queue: VecDeque<Addr> = cycle.iter().copied().collect();
+        queue.make_contiguous().sort_unstable();
+        // How many cells each formula met that it waits for, and which
+        // formulas wait for a cell.
+        let mut waiting: FastMap<Addr, usize> = FastMap::default();
+        let mut readers: FastMap<Addr, Vec<Addr>> = FastMap::default();
+        let mut settled = Vec::new();
+        loop {
+            while let Some(cell) = queue.pop_front() {
+                let met = if self.is_table_only(cell) {
+                    // A data table has no formula to run: it waits for all
+                    // that feed it.
+                    let mut feeders: Vec<Addr> = known
+                        .iter()
+                        .filter(|c| unsettled.contains(**c) && **c != cell)
+                        .filter(|c| edges.get(*c).is_some_and(|r| r.contains(&cell)))
+                        .copied()
+                        .collect();
+                    feeders.sort_unstable();
+                    if feeders.is_empty() {
+                        self.compute_data_table_when_due(cell);
+                    }
+                    feeders
+                } else {
+                    let watched = self.watch(cell, |sheet, range, most| {
+                        unsettled.within(sheet, range, most)
                     });
-                if !uses {
-                    taken = true;
-                    if let Some(n) = waiting.get_mut(reader) {
-                        *n = n.saturating_sub(1);
-                        if *n == 0 {
-                            waiting.remove(reader);
-                            ready.push(*reader);
+                    match watched {
+                        Some((result, met)) if met.is_empty() => {
+                            self.calc.record(cell, &result);
+                            let shown = self.place(cell, result.value, result.spill);
+                            self.set_result(cell, shown);
+                            met
                         }
+                        Some((_, met)) => met,
+                        None => Vec::new(),
+                    }
+                };
+                if met.is_empty() {
+                    finish(cell, unsettled, &mut waiting, &mut readers, &mut queue);
+                    settled.push(cell);
+                    continue;
+                }
+                waiting.insert(cell, met.len());
+                for m in met {
+                    readers.entry(m).or_default().push(cell);
+                    if known.insert(m) {
+                        queue.push_back(m);
                     }
                 }
-                uses
-            });
-        }
-        taken.then_some(ready)
-    }
-
-    /// Adds the cells whose values `expr` uses, in a formula in `origin`
-    /// on `sheet`; `used` is whether the value of `expr` itself is, rather
-    /// than only the place it refers to.
-    fn collect_values_read(
-        &self,
-        sheet: SheetId,
-        origin: CellRef,
-        expr: &Expr,
-        used: bool,
-        found: &mut Found,
-    ) {
-        let mut each =
-            |e: &Expr, used: bool| self.collect_values_read(sheet, origin, e, used, found);
-        match expr {
-            // The size of a spill is the value of its formula.
-            Expr::Spill(on, at) => found
-                .reads
-                .push((on.unwrap_or(sheet), CellRange::single(*at))),
-            Expr::Ref(_)
-            | Expr::Range(_)
-            | Expr::SheetRef(..)
-            | Expr::SheetSpan(..)
-            | Expr::Structured(_) => {
-                if used {
-                    found
-                        .reads
-                        .extend(self.dependencies(sheet, Some(origin), expr));
+            }
+            if waiting.is_empty() {
+                return settled;
+            }
+            // A data table whose formulas read its own results is not a
+            // circular reference: as in Excel it is worked out from the
+            // results as they stand, and the formulas then read the new
+            // ones.
+            let mut stuck: Vec<Addr> = waiting.keys().copied().collect();
+            stuck.sort_unstable();
+            let tables: Vec<Addr> = stuck
+                .iter()
+                .filter(|c| self.is_table_only(**c))
+                .copied()
+                .collect();
+            let through = if !tables.is_empty() {
+                for &cell in &tables {
+                    self.compute_data_table_when_due(cell);
                 }
-            }
-            Expr::Name(name) => self.collect_name_values(sheet, origin, name, used, found),
-            Expr::SheetName(on, name) => self.collect_name_values(*on, origin, name, used, found),
-            Expr::Intersect(l, r) | Expr::RangeOf(l, r) => {
-                each(l, used);
-                each(r, used);
-            }
-            Expr::Union(args) => args.iter().for_each(|e| each(e, used)),
-            Expr::Unary(_, e) => each(e, true),
-            Expr::Binary(_, l, r) => {
-                each(l, true);
-                each(r, true);
-            }
-            Expr::Call(name, args) => {
-                for (i, e) in args.iter().enumerate() {
-                    each(e, argument_used(name, args, i, used));
+                tables
+            } else if self.settings.iterative {
+                self.iterate_cycle(&stuck);
+                stuck
+            } else {
+                let circular: Vec<Addr> = source_cycles(&waiting, &readers)
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                for &cell in &circular {
+                    self.calc.spills.clear(cell);
+                    self.set_result(cell, CellValue::Number(0.));
+                    self.calc.circular.insert(cell);
                 }
-                // A name standing for a LAMBDA; one may be spelt as a
-                // function is and is not called by it.
-                if !is_function(name) {
-                    self.collect_name_values(sheet, origin, name, true, found);
-                }
+                circular
+            };
+            // Every member settles before any reader is released, so no
+            // member is computed again from the others' new values.
+            for cell in &through {
+                waiting.remove(cell);
             }
-            Expr::Apply(callee, args) => {
-                each(callee, true);
-                args.iter().for_each(|e| each(e, true));
+            for &cell in &through {
+                finish(cell, unsettled, &mut waiting, &mut readers, &mut queue);
             }
-            Expr::External { .. }
-            | Expr::Number(_)
-            | Expr::Text(_)
-            | Expr::Bool(_)
-            | Expr::Error(_)
-            | Expr::Array(_)
-            | Expr::Optional(_)
-            | Expr::Empty => {}
+            settled.extend(through);
         }
     }
 
-    fn collect_name_values(
-        &self,
-        sheet: SheetId,
-        origin: CellRef,
-        name: &str,
-        used: bool,
-        found: &mut Found,
-    ) {
-        if let Some(definition) = self.name_expr_at(sheet, name, Some(origin))
-            && found.names.insert((sheet, name.to_owned(), used))
-        {
-            self.collect_values_read(sheet, origin, &definition, used, found);
-        }
+    /// Whether `cell` stands for a data table and holds no formula.
+    fn is_table_only(&self, cell: Addr) -> bool {
+        self.is_data_table_anchor(cell) && self.cell(cell).is_none_or(|c| c.formula().is_none())
     }
 }
 
-/// Whether the function `name` uses the value of its argument `i`, given
-/// whether its own is used. Functions that hand a reference on ask of it
-/// what is asked of them.
-fn argument_used(name: &str, args: &[Expr], i: usize, used: bool) -> bool {
-    match name {
-        "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "AREAS" | "ISREF" | "SHEET" | "SHEETS"
-        | "ISFORMULA" | "FORMULATEXT" => false,
-        // The cells it lands on are known once it has run.
-        "OFFSET" => i != 0,
-        "INDEX" => i != 0 || used,
-        "IF" | "CHOOSE" => i == 0 || used,
-        "CELL" if i == 1 => !matches!(
-            args.first(),
-            Some(Expr::Text(kind)) if ["address", "col", "row", "format", "width"]
-                .iter()
-                .any(|k| k.eq_ignore_ascii_case(kind))
-        ),
-        _ => true,
+/// Marks `cell` as worked out and queues the formulas that waited for it
+/// alone.
+fn finish(
+    cell: Addr,
+    unsettled: &mut Unsettled,
+    waiting: &mut FastMap<Addr, usize>,
+    readers: &mut FastMap<Addr, Vec<Addr>>,
+    queue: &mut VecDeque<Addr>,
+) {
+    unsettled.settle(cell);
+    for reader in readers.remove(&cell).unwrap_or_default() {
+        if let Some(n) = waiting.get_mut(&reader) {
+            *n -= 1;
+            if *n == 0 {
+                waiting.remove(&reader);
+                queue.push_back(reader);
+            }
+        }
     }
 }
 
@@ -267,6 +511,27 @@ mod tests {
             let (book, s) = with(&[("A1", formula)]);
             assert_eq!(book.circular_references(), [(s, at("A1"))], "{formula}");
         }
+    }
+
+    /// A column that sums itself by a key, row upon row, has every row
+    /// waiting on every other by its references. Each is run about once.
+    #[test]
+    fn a_long_column_that_sums_itself_by_a_key_settles() {
+        const ROWS: u32 = 1000;
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let mut edits = Vec::new();
+        for r in 0..ROWS {
+            // The keys run down, so each row waits for the one below it.
+            edits.push((s, CellRef::new(r, 0), (ROWS - r).to_string()));
+            let n = r + 1;
+            edits.push((s, CellRef::new(r, 1), format!("=SUMIFS(B:B,A:A,A{n}-1)+1")));
+        }
+        let started = std::time::Instant::now();
+        book.apply(&edits);
+        assert_eq!(book.display(s, at("B1")).as_deref(), Some("1000"));
+        assert!(book.circular_references().is_empty());
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
     }
 
     #[test]

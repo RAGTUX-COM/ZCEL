@@ -254,6 +254,9 @@ pub struct PivotField {
     /// It is a column of the source (`databaseField`), not a group of
     /// another field's values or a calculated field.
     pub database: bool,
+    /// A slicer filters by it, so that the file lists its items though it
+    /// is in no area. Only set while a file is written.
+    pub sliced: bool,
 }
 
 impl Default for PivotField {
@@ -285,6 +288,7 @@ impl Default for PivotField {
             formula: None,
             calculated_items: Vec::new(),
             database: true,
+            sliced: false,
         }
     }
 }
@@ -791,6 +795,8 @@ pub struct PivotTable {
     pub col_header_caption: Option<String>,
     /// Formatting applied to parts of the table, in the file's order.
     pub formats: Vec<PivotFormat>,
+    /// The caches of the slicers connected to it, by name.
+    pub slicers: Vec<String>,
 }
 
 impl PivotTable {
@@ -849,6 +855,7 @@ impl PivotTable {
             row_header_caption: None,
             col_header_caption: None,
             formats: Vec::new(),
+            slicers: Vec::new(),
         }
     }
 
@@ -1920,6 +1927,15 @@ impl Book {
             .iter()
             .map(|(f, item)| Ok((column(*f)?, item, *f)))
             .collect::<Result<_, PivotError>>()?;
+        let sliced: Vec<(usize, u32)> = pivot
+            .sliced_fields(&self.slicer_caches)
+            .into_iter()
+            .filter(|f| {
+                let placed = pivot.rows.contains(f) || pivot.cols.contains(f);
+                !placed && !pivot.filters.iter().any(|(at, _)| at == f)
+            })
+            .map(|f| Ok((f, column(f)?)))
+            .collect::<Result<_, PivotError>>()?;
 
         // Each field's items: the ones it had, then new ones as met.
         let mut items: Vec<Vec<String>> = pivot.fields.iter().map(|f| f.items.clone()).collect();
@@ -1949,15 +1965,7 @@ impl Book {
             // A field's item for the record: its value, or the group its
             // value goes in.
             let text = |field: usize, col: u32| {
-                let value = self.get(source_sheet, CellRef::new(row, col));
-                let f = &pivot.fields[field];
-                f.group
-                    .as_ref()
-                    .and_then(|g| {
-                        let base = &pivot.fields.get(g.base)?.cache_items;
-                        f.cache_items.get(g.by.index(value, base)?).cloned()
-                    })
-                    .unwrap_or_else(|| item_text(value))
+                pivot.item_of(field, self.get(source_sheet, CellRef::new(row, col)))
             };
             let keys = |fields: &[usize], cols: &[u32]| -> Vec<String> {
                 fields.iter().zip(cols).map(|(f, c)| text(*f, *c)).collect()
@@ -1982,6 +1990,12 @@ impl Book {
                     Some(i) => *i == value,
                     None => !hides(*field, &value),
                 };
+            }
+            // A slicer's field filters the table from off its areas too.
+            for (field, col) in &sliced {
+                let value = text(*field, *col);
+                note(*field, &value);
+                passes &= !hides(*field, &value);
             }
             let hidden = |fields: &[usize], keys: &[String]| {
                 fields.iter().zip(keys).any(|(f, k)| hides(*f, k))
@@ -3211,6 +3225,7 @@ impl Book {
     /// Takes a pivot table out of the book, leaving its cells as plain
     /// cells.
     pub fn remove_pivot_table(&mut self, index: usize) -> Option<PivotTable> {
+        self.keep_items_of_slicers(&[index]);
         let pivot = (index < self.pivots.len()).then(|| self.pivots.remove(index))?;
         if pivot.has_no_fields() {
             self.unframe(pivot.sheet, pivot.range);
@@ -3236,6 +3251,11 @@ impl Book {
     pub(super) fn edit_lines_in_pivots(&mut self, sheet: SheetId, edit: &LineEdit) {
         let names: Vec<(SheetId, String)> =
             self.sheets.iter().map(|s| (s.id, s.name.clone())).collect();
+        let goes = |p: &PivotTable| p.sheet == sheet && edit.map_range(p.range).is_none();
+        let going: Vec<usize> = (0..self.pivots.len())
+            .filter(|i| goes(&self.pivots[*i]))
+            .collect();
+        self.keep_items_of_slicers(&going);
         self.pivots.retain_mut(|pivot| {
             let source_sheet = match &pivot.source.sheet {
                 Some(name) => names

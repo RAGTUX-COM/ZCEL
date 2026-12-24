@@ -40,8 +40,8 @@ impl Workbook {
     /// Where the active pane's cell area is, from the whole cell area's
     /// top-left corner, for turning window positions into cells.
     pub(super) fn pane_shift(&self) -> (f32, f32) {
-        let b = self.state.pane_bounds(self.state.active_pane());
-        (b.left, b.top)
+        let pane = self.state.active_pane();
+        (self.state.pane_left(pane), self.state.pane_bounds(pane).top)
     }
 
     /// The grid cut into panes. Each pane draws a whole grid, headers and
@@ -65,7 +65,15 @@ impl Workbook {
             // their cells; the horizontal ones are in the sheet-tab bar.
             let bar_w = if pane.is_right() { SCROLL_BAR } else { 0. };
             let bar_h = 0.;
-            let (left, width, shift_x) = if b.left > 0. {
+            let (left, width, shift_x) = if self.state.right_to_left() {
+                // A pane's grid has the scroll bar at its left, then the
+                // cells, then the row headers: the pane shows the bar
+                // when it is the last across, and the headers when it is
+                // the first.
+                let cells = SCROLL_BAR + self.state.pane_left(pane);
+                let headers = if b.left > 0. { 0. } else { header_w };
+                (cells - bar_w, bar_w + b.width + headers, bar_w - SCROLL_BAR)
+            } else if b.left > 0. {
                 (header_w + b.left, b.width + bar_w, -header_w)
             } else {
                 (0., header_w + b.width + bar_w, 0.)
@@ -113,7 +121,14 @@ impl Workbook {
         [(true, split.x, header_w), (false, split.y, header_h)]
             .into_iter()
             .filter(|(_, at, _)| *at > 0)
-            .map(|(down, at, header)| Self::split_bar(down, header + at as f32, cx))
+            .map(|(down, at, header)| {
+                let at = if down && self.state.right_to_left() {
+                    SCROLL_BAR + self.state.whole_x(at as f32) - SPLIT_BAR
+                } else {
+                    header + at as f32
+                };
+                Self::split_bar(down, at, cx)
+            })
             .collect()
     }
 
@@ -180,7 +195,8 @@ impl Workbook {
             return true;
         }
         let (header_w, header_h) = self.header_size();
-        let x = f32::from(event.position.x) - self.grid_left() - header_w - SPLIT_BAR / 2.;
+        let x = f32::from(event.position.x) - self.grid_left() - header_w;
+        let x = self.state.whole_x(x) - SPLIT_BAR / 2.;
         let y = f32::from(event.position.y) - self.grid_top() - header_h - SPLIT_BAR / 2.;
         if down {
             self.state.move_split(Some(x), None);

@@ -47,6 +47,7 @@ mod pivot_formats;
 pub(crate) mod pivots;
 pub(crate) mod properties;
 pub(crate) mod shapes;
+pub(crate) mod slicers;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
 mod vml;
@@ -1086,6 +1087,9 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         "showFormulas",
         "showZeros",
         "showRowColHeaders",
+        "rightToLeft",
+        "showRuler",
+        "showWhiteSpace",
         "showOutlineSymbols",
         "tabSelected",
         "topLeftCell",

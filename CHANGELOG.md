@@ -73,6 +73,83 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Right-to-left sheets. A sheet saved from right to left opens that
+  way, and Page Layout > Sheet Right-to-Left turns the current sheet
+  (zcel shows the command always; Excel only when a right-to-left
+  editing language is installed). Column A is at the right with the
+  row headers and the outline bar past it, the vertical scroll bar is
+  at the left, and the horizontal one runs from the right. The
+  selection, the fill handle, frozen and split panes, merged cells,
+  borders, notes' and errors' marks, filter and list buttons, table
+  handles, drawings, charts, tracer arrows, Page Break Preview and
+  Page Layout view with its rulers all follow. The left and right
+  arrows go the way they point, Tab goes on along the columns, and Home
+  goes to column A, as in Excel. Text that begins with a Hebrew or
+  Arabic letter stands at the right of its cell under the General
+  alignment, on any sheet, and so does text whose reading order is
+  set to right-to-left. The direction is each sheet's own, read from
+  and written to the file (`rightToLeft`); a new sheet runs from left
+  to right.
+- Insert > Recommended Charts offers charts drawn from the selection, in
+  the order Excel recommends them; every kind is on the All Charts page
+  beside it.
+- Charts draw logarithmic axes, axes that cross where the file says,
+  axis labels along either side of the plot, tick marks on value axes,
+  and blank cells as gaps, as zeros or passed over by the line. Edit
+  Chart sets the log base, the crossing and the empty cells.
+- Quick Layout for waterfall, funnel, histogram, Pareto, box and whisker,
+  treemap and sunburst charts, with Excel's layouts for each.
+- Shapes and text boxes are made: Insert > Shapes is a gallery of Excel's
+  157 shapes, drawn by a drag (Shift for a square or a level line), by a
+  click, or with Enter at the active cell. Text is typed in a shape as it
+  will stay; the handles size it, turn it and change its form, turned with
+  it; the Shape Format tab has the theme's styles, fill, outline with
+  weights, dashes and arrows, Change Shape and the size in inches. The
+  Font and Alignment groups work on a selected shape.
+- Several objects are selected with Shift or Ctrl and a click, and moved,
+  sized, lined up, spaced, grouped and ungrouped, turned, flipped and put
+  a step forward or backward together. The Selection pane lists the
+  objects of the sheet, front to back, to select, name, order, hide and
+  show them.
+- Charts, shapes and pictures are copied, cut and pasted, on their sheet,
+  on another and in another workbook, with all that their file says of
+  them; Ctrl+D and dragging with Ctrl held duplicate one. Each is one step
+  to undo, and other applications are given an image of it.
+- Tab and Shift+Tab go round the drawings of a sheet once one is selected,
+  and screen readers are told the name and the alternative text of charts
+  and pictures.
+- Page Layout view (View > Page Layout, and the button in the status
+  bar). The sheet is drawn as the sheets of paper it prints on, each
+  with its margins, at the paper's size for the print scale, with empty
+  pages after the last that say "Click to add data". Cells are selected,
+  typed in and scrolled as in the normal view. A header or footer is
+  typed in place: a click in one of its three sections opens it, as
+  does Insert > Header & Footer (which used to open Page Setup), with
+  the Header & Footer tab for the page number, the number of pages, the
+  date, the time, the file's path and name and the sheet's name, the
+  ready-made headers and footers, Go to Header and Go to Footer, and
+  the options for a different first page, different odd and even pages,
+  scaling with the document and aligning with the margins. Rulers
+  across the top and down the left measure the page of the active cell
+  in inches or centimetres, by the system's region, and a margin is
+  dragged where it ends on a ruler; View > Ruler hides them. A click
+  between two pages hides the white space round them, and another
+  shows it again. Frozen panes are unfrozen on the way in, after
+  asking, as in Excel. The view starts at 100%, keeps a zoom of its
+  own and is saved in the file.
+- Slicers. Insert > Slicer, Insert Slicer on Table Design and on
+  PivotTable Analyze put buttons on the sheet that filter a table by a
+  column, or PivotTables by a field. A click chooses one item, Ctrl+click
+  adds or takes one, Shift+click and a drag choose a run, and the header
+  has Multi-Select (Alt+S) and Clear Filter (Alt+C); items the other
+  filters leave no data for are dimmed and come last. A slicer is moved
+  and sized as a picture is, and Enter takes the keyboard into it. The
+  Slicer tab has its caption, Slicer Settings (its name, the order of
+  its items, those with no data), Report Connections (one slicer for
+  several PivotTables), Excel's fourteen styles, the columns and size of
+  its buttons, and its own size. Every choice is one step to undo.
+  Slicers in Excel's files are drawn and work, and those made or changed
+  in zcel are slicers in Excel.
 - Workbooks encrypted with a password open once it is typed, and File >
   Info > Encrypt with Password sets, changes or removes a workbook's
   password. The files are encrypted as Excel 365 encrypts them, and
@@ -427,8 +504,45 @@ ordinary code changes meet the optimised build before a tag.
 - Show Formulas draws every column twice as wide, as Excel does, and
   gives the widths back when it is switched off.
 
+- Review > Check Accessibility: a pane of what makes the workbook hard
+  to read for some people, by Excel's rules: text that is hard to tell
+  from its background, negative numbers told by red alone, pictures and
+  charts without alternative text, tables without a header, merged cells
+  and default sheet names. Each is shown on its sheet with what puts it
+  right.
+- Alternative text can be read and changed for every picture, chart and
+  shape, or the object marked as decorative: in a pane, from the object's
+  menu and the Alt Text button of its Format tab.
+- Review > Check Performance finds formatting on empty cells away from
+  the data, sheet by sheet, and clears it from a sheet or from all. One
+  undo brings it back.
+- The Office Clipboard, from the corner button of Home > Clipboard: a
+  pane of the last 24 things copied in zcel, to paste any of them again,
+  or all, one under the other. They are kept in memory only.
+
 ### Changed
 
+- A new chart has a title, as Excel gives it: the name of its only
+  series, or Chart Title.
+- Charts of very many points with markers, and pies, doughnuts,
+  waterfalls, funnels and sunbursts of very many values, draw much
+  faster.
+- The ribbon folds by measurements of Excel taken again on
+  2026-12-24, wider and narrower than before. In a wide window Home's
+  Cell Styles gallery shows five and four columns and Data > Outline
+  shows Show Detail and Hide Detail with their names. Formulas >
+  Function Library keeps AutoSum large when its lists become small, as
+  Excel does. The groups Excel never folds (Home's Styles, Page
+  Layout's Page Setup, Formulas' Calculation and others) stay open in a
+  narrow window, and the band scrolls under an arrow drawn as Excel's:
+  a box with a line round it, as high as the band.
+- PivotTable Analyze > Data shows Auto Refresh, which Excel added in
+  December 2026, disabled: zcel refreshes a PivotTable when asked or
+  when the workbook opens.
+- A number typed into a cell formatted as a percentage gets its `%` as
+  it is typed, as in Excel: `9` is 9%. It used to be 900%.
+- In a workbook marked as final, Calculate Now, Calculate Sheet and Save
+  are disabled, and the title bar says Read-Only.
 - Rows nobody sized are as tall as Excel makes them in the workbook's
   font, for every font whose file is installed: Arial, Trebuchet MS,
   Verdana, Gill Sans MT, Franklin Gothic Book, Century Gothic, Segoe UI
@@ -520,11 +634,79 @@ ordinary code changes meet the optimised build before a tag.
   data or phonetic guides are not kept.
 - Exporting an encrypted workbook as PDF says that the file opens without
   the password.
-
+- Cells with Excel's own fraction formats, Up to one digit and Up to two
+  digits, keep them: a workbook opened with them showed decimals and was
+  saved without the format.
+- Text shows inside its format's text section in cells and on paper, as
+  in Excel: `abc` under `"ID "@` is ID abc, in the section's colour, and
+  `;;;` hides it.
+- More number formats show what Excel shows: `.00` (which lost its
+  decimals), fractions with zeros, thousands separators or a percent
+  sign (`0 0/0`, `#,##0 ?/?`, `# ?/?%`), minutes after seconds or a day,
+  `[h]` alone for negative and very large numbers, times within half a
+  second of the next hour, the day's name just before midnight,
+  `[$-F800]` with no date after it, quoted text before an exponent, the
+  sign of a negative number that shows only text, and conditions that
+  take all numbers below one.
+- Conditional formats follow Excel where they did not: ROW() and COLUMN()
+  in a rule's formula are the cell's; duplicate values are those COUNTIF
+  finds equal (1 and the text "1", any case, wildcards); rules for
+  blanks take text of spaces and leave errors out; standard deviations
+  include the limit; dates typed as text fall in their periods; a
+  colour scale whose thresholds are out of order puts them in order;
+  a rule's number format shows; and references of a rule run round the
+  edge of the sheet.
+- Inserting or deleting rows or columns inside the range of a rule or a
+  data validation whose formula reads other rows gives each cell the
+  formula Excel gives it, splitting the rule where it must.
+- Text in the automatic colour is black on a dark fill too, as Excel
+  shows it, and the colour of a number format's section (`[Red]`) goes
+  before the cell's font colour, on screen and on paper, in merged cells
+  and in text running over its neighbours as well.
+- Cutting cells moves their conditional formats with them, which stayed
+  behind reading the wrong cells, and filling carries them along. A copy
+  beside the rule it came from joins it, so a colour scale filled down
+  stays one scale.
+- Conditional formats can be changed on a protected sheet that allows
+  formatting cells, as in Excel, and those a file gives for whole
+  columns written short (`A:C`) are read.
+- Rows fitted to their text are no taller than Excel allows, 409.5
+  points.
+- Saving keeps all of a conditional format: number format, patterns and
+  gradients, bold or a fill turned off were dropped.
+- TRIM takes only spaces off, not tabs and non-breaking spaces.
+- In Page Layout view a merged cell is drawn over its cells: it stood
+  a margin above and before them. Whether a sheet shows its rulers and
+  the white space round its pages there is kept in the file, as Excel
+  keeps it, each sheet with its own.
+- Text among the values of a waterfall, treemap, sunburst, histogram,
+  Pareto, box and whisker or funnel chart counts as zero, as in Excel,
+  rather than as a gap.
+- The box that older programs show in place of such a chart is resized
+  with the chart.
+- A formula naming a chart sheet is refused with the reason, that a chart
+  sheet has no cells to refer to.
+- In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
+  OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
+- Go To, Add Watch and Options stay open on a click outside them, as
+  Excel's dialogs do.
+- The list of a validated cell opens under the cell whatever is above the
+  sheet; it stood too high by the height of the ribbon and the title bar.
+- A file read again after another program changed it (or in place of an
+  empty workbook) no longer shows charts, sparklines, page breaks and
+  found cells worked out for the workbook before it.
+- A drawing whose anchor was made one of another kind (to a cell and a
+  size, or to a place on the sheet) is saved with that anchor; the file
+  kept the old one.
+- Circular references are those Excel reports. A formula is circular when
+  working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
+  `=SUMIFS(...)` down a column it also adds from, and the like now give
+  their values.
 - TEXT shows text inside the format's text section, as Excel does:
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
   text is none. A number under a format that is a text section alone
-  comes back as the number, without what the section adds.
+  comes back as the number, without what the section adds, and a cell
+  shows it so too.
 - A PivotTable in the tabular form shows its style as Excel does: the
   labels of outer fields are set apart down their column, and a subtotal
   is filled from its own label.

@@ -57,6 +57,9 @@ enum Drag {
         track: (f32, f32),
         grab: f32,
     },
+    /// Dragging over a slicer's items, or by its scroll bar.
+    Slicer(slicers::SlicerRun),
+    SlicerScroll(slicers::SlicerScroll),
     /// Dragging over the text of an entry or a field to select it.
     Text(text_input::Surface),
     /// Dragging a sheet tab; `target` is the tab position it would land
@@ -75,6 +78,27 @@ enum Drag {
         from: crate::state::Rect,
         now: crate::state::Rect,
     },
+    /// Drawing a new shape, from one place of the sheet to another;
+    /// `even` (Shift held) makes it as wide as it is high.
+    NewShape {
+        shape: zcel_core::shape::gallery::GalleryShape,
+        from: (f32, f32),
+        to: (f32, f32),
+        even: bool,
+    },
+    /// Turning a shape by the handle over it, which was taken hold of
+    /// `from` degrees round its middle.
+    Turn {
+        id: zcel_core::DrawingId,
+        from: f64,
+    },
+    /// Changing a shape's form by the `index`th of its yellow handles.
+    Grip {
+        id: zcel_core::DrawingId,
+        index: usize,
+    },
+    /// Selecting in the text of a shape.
+    ShapeText,
     /// Holding a form control down.
     Control(form_controls::Held),
     /// Dragging the box of a note that is shown, or one of its handles,
@@ -97,6 +121,12 @@ enum Drag {
     PageBreak {
         grip: crate::state::BreakGrip,
         to: u32,
+    },
+    /// Dragging a margin on a ruler of Page Layout view; `to` is where
+    /// the pointer is along the ruler, in pixels of the cell area.
+    Margin {
+        grip: crate::state::MarginGrip,
+        to: f32,
     },
     /// Dragging the grip between the sheet tabs and the horizontal
     /// scroll bar.
@@ -312,6 +342,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod access_pane;
 mod advanced_filter;
 mod arrange;
 mod autocorrect;
@@ -336,6 +367,7 @@ mod compatibility;
 mod conditional;
 mod consolidate;
 mod controls;
+mod copy_drawings;
 mod create_names;
 mod custom_lists;
 mod custom_views;
@@ -343,6 +375,7 @@ mod data_tools;
 mod dialog;
 mod dialog_field;
 mod dialog_keys;
+mod direction;
 mod document;
 mod drawings;
 mod duplicates;
@@ -379,10 +412,13 @@ mod name_box;
 mod names;
 mod navigation;
 mod notes;
+mod office_clipboard;
 mod options;
 mod outline;
 mod outline_bar;
+mod page_layout;
 mod panes;
+mod performance_pane;
 mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
@@ -402,9 +438,13 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
+mod rulers;
 mod scenarios;
+mod selection_pane;
 mod series_dialog;
 mod settings;
+mod shape_text;
+mod shape_tools;
 mod shapes;
 mod sheet_group;
 mod sheet_look;
@@ -412,6 +452,8 @@ mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
 mod sizes;
+mod slicer_dialogs;
+mod slicers;
 mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
@@ -590,6 +632,14 @@ where
 /// measured on Windows 11.
 const REPEAT_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 const REPEAT_EVERY: std::time::Duration = std::time::Duration::from_millis(62);
+
+/// How far along its lane (which starts `lane.0` across the window and
+/// is `lane.1` long) a pointer at `pointer` is, counted the way the bar
+/// scrolls: from the lane's right end when it is `turned` for a
+/// right-to-left sheet.
+fn lane_along(turned: bool, lane: (f32, f32), pointer: f32) -> f32 {
+    crate::state::direction::mirrored(turned, lane.1, pointer - lane.0, 0.)
+}
 
 /// The lines a press `at` pixels into a lane `len` long pages by, back
 /// (negative) when before the thumb and on when after it; none on the
@@ -819,6 +869,7 @@ pub struct Workbook {
     /// View > Page Breaks, and the breaks it shows (see `breaks.rs`).
     page_breaks: breaks::PageBreaks,
     break_preview: break_preview::Preview,
+    page_layout: page_layout::Ui,
     /// The other windows on this book, when there are any (see
     /// `windows.rs`), and what this window last handed them.
     siblings: Option<windows::Siblings>,
@@ -850,6 +901,7 @@ pub struct Workbook {
     tables: tables::TablesUi,
     table_styles: table_styles::TableStylesUi,
     themes: book_themes::ThemesUi,
+    shape_tools: shape_tools::ShapeTools,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
@@ -865,6 +917,9 @@ pub struct Workbook {
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
     data_ui: data_tools::DataUi,
+    /// Where the slicer last drawn is in the window.
+    #[cfg(test)]
+    slicer_corner: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     go_to_ui: go_to::GoToUi,
     /// The cell active before the last press on the cells, which a
     /// double-click on a trace arrow follows the arrow from.
@@ -1005,6 +1060,7 @@ impl Workbook {
             keyboard: Default::default(),
             page_breaks: Default::default(),
             break_preview: Default::default(),
+            page_layout: page_layout::Ui::new(cx),
             siblings: None,
             synced: (0, 0, 0, false),
             synced_saved: None,
@@ -1023,6 +1079,7 @@ impl Workbook {
             tables: tables::TablesUi::new(cx),
             table_styles: table_styles::TableStylesUi::new(cx),
             themes: book_themes::ThemesUi::new(cx),
+            shape_tools: shape_tools::ShapeTools::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
@@ -1033,6 +1090,8 @@ impl Workbook {
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
             data_ui: data_tools::DataUi::new(cx),
+            #[cfg(test)]
+            slicer_corner: std::rc::Rc::default(),
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
             forms: forms::FormsUi::new(cx),
@@ -1080,6 +1139,7 @@ impl Workbook {
             || self.tables.is_modal()
             || self.table_styles.is_modal()
             || self.themes.is_modal()
+            || self.shape_tools.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
@@ -1208,7 +1268,10 @@ impl Workbook {
         let (cols, rows) = ((rx / col_w).trunc(), (ry / row_h).trunc());
         self.scroll_remainder = (rx - cols * col_w, ry - rows * row_h);
         if rows != 0. || cols != 0. {
-            let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
+            // Across the window, which on a right-to-left sheet is back
+            // along its columns.
+            let cols = self.state.across(cols as i64);
+            let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols);
             // A range being picked for a chart may lie further on.
             if self.charts.picking()
                 || self.arguments_open()
@@ -1249,6 +1312,10 @@ impl Workbook {
         if self.data_takes_cells() {
             self.point_data_dialog(cell, event.modifiers.shift, window, cx);
             self.drag = Drag::Cells;
+            return;
+        }
+        if self.begin_shape(event, cx) {
+            window.focus(&self.focus, cx);
             return;
         }
         // A shape lets a press through where it draws nothing.
@@ -1445,8 +1512,8 @@ impl Workbook {
         let x = f32::from(position.x) - dx - self.grid_left();
         let y = f32::from(position.y) - dy;
         let (header_w, header_h) = self.header_size();
-        let left = header_w + self.col_x(s.start.col);
-        let right = header_w + self.col_x(s.end.col) + self.state.col_width(s.end.col);
+        let (left, width) = self.state.cols_left(s.start.col, s.end.col);
+        let (left, right) = (header_w + left, header_w + left + width);
         let top = self.grid_top() + header_h + self.row_y(s.start.row);
         let bottom =
             self.grid_top() + header_h + self.row_y(s.end.row) + self.state.row_height(s.end.row);
@@ -1496,13 +1563,39 @@ impl Workbook {
                 self.table_command(cx, |s| s.drop_table_handle(table, target));
             }
             Drag::PageBreak { grip, to } => self.drop_break(grip, to, cx),
+            Drag::Margin { grip, to } => self.drop_margin(grip, to, cx),
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
+            // Ctrl held at the end of a move leaves the drawing where it
+            // was and drops a copy, as in Excel.
+            Drag::Drawing {
+                id,
+                handle: None,
+                from,
+                now,
+                ..
+            } if now != from && control && self.state.copies_drawing() => {
+                self.drop_drawing_copy(id, now, cx);
+            }
+            Drag::Drawing {
+                handle: None,
+                from,
+                now,
+                ..
+            } if now != from && self.state.selected_drawings().len() > 1 => {
+                self.update(cx, |s| {
+                    s.move_drawings(now.x - from.x, now.y - from.y);
+                });
+            }
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
+            drag @ (Drag::NewShape { .. } | Drag::Turn { .. } | Drag::Grip { .. }) => {
+                self.drop_shape(drag, cx);
+            }
             Drag::Note {
                 cell, from, now, ..
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
+            Drag::Slicer(run) => self.drop_slicer_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
-            Drag::Drawing { .. } => cx.notify(),
+            Drag::Drawing { .. } => self.released_drawing(cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -1619,10 +1712,15 @@ impl Workbook {
                     | Drag::Move { .. }
                     | Drag::TableResize { .. }
                     | Drag::PageBreak { .. }
+                    | Drag::NewShape { .. }
+                    | Drag::Turn { .. }
+                    | Drag::Grip { .. }
+                    | Drag::Margin { .. }
             ) {
                 cx.notify();
             }
             self.drag = Drag::None;
+            self.shape_tools.let_go();
             let on_edge =
                 self.on_selection_edge(event.position) || self.drawing_at(event.position).is_some();
             if on_edge != self.on_move_edge {
@@ -1635,7 +1733,7 @@ impl Workbook {
             self.text_drag_to(surface, event.position, window, cx);
             return;
         }
-        if self.drag_split(event, window, cx) {
+        if self.drag_split(event, window, cx) || self.drag_margin(event, cx) {
             return;
         }
         if self.drag_tab_split(event, window, cx) {
@@ -1647,7 +1745,9 @@ impl Workbook {
         if self.drag_control(event.position, cx) {
             return;
         }
-        if self.drag_drawing(event.position, event.modifiers.shift, cx)
+        if self.drag_shape(event.position, event.modifiers.shift, cx)
+            || self.drag_drawing(event.position, event.modifiers.shift, cx)
+            || self.drag_slicer(event.position, cx)
             || self.drag_note(event.position, cx)
         {
             return;
@@ -1661,7 +1761,8 @@ impl Workbook {
         {
             match line {
                 Line::Column(col) => {
-                    let width = start_size + f32::from(event.position.x) - start;
+                    let dx = f32::from(event.position.x) - start;
+                    let width = start_size + self.state.sheet_dx(dx);
                     self.state.set_col_width(col, width);
                 }
                 Line::Row(row) => {
@@ -1690,7 +1791,12 @@ impl Workbook {
             Axis::Rows => f32::from(position.y),
             Axis::Cols => f32::from(position.x),
         };
-        let line = bar.line_at(track.1, THUMB_MIN, pointer - track.0 - grab);
+        let turned = axis == Axis::Cols && self.state.right_to_left();
+        let line = bar.line_at(
+            track.1,
+            THUMB_MIN,
+            lane_along(turned, track, pointer) - grab,
+        );
         if line != self.state.scroll_bar(axis).origin {
             self.update(cx, |s| s.scroll_to(axis, line));
         }
@@ -1820,6 +1926,7 @@ impl Workbook {
         (width, height): (f32, f32),
         active: bool,
         across: bool,
+        right_to_left: bool,
     ) -> Div {
         let hairline = styling::hairline();
         // Between column headers the line fades in from the top; beside
@@ -1837,8 +1944,17 @@ impl Workbook {
                 ))
             }
         };
+        // On a right-to-left sheet the next column is at the left, and
+        // so are the cells of a row.
+        let far = |d: Div| {
+            if right_to_left {
+                d.left_0()
+            } else {
+                d.right_0()
+            }
+        };
         let between = if across {
-            between.top_0().right_0().w(px(hairline)).h_full()
+            far(between.top_0()).w(px(hairline)).h_full()
         } else {
             between.left_0().bottom_0().h(px(hairline)).w_full()
         };
@@ -1855,7 +1971,7 @@ impl Workbook {
         let edge = if across {
             edge.left_0().bottom_0().h(px(thickness)).w_full()
         } else {
-            edge.top_0().right_0().w(px(thickness)).h_full()
+            far(edge.top_0()).w(px(thickness)).h_full()
         };
         div()
             .w(px(width))
@@ -1891,14 +2007,21 @@ impl Workbook {
             .min(width - 4.)
             .min(height - 4.);
         let color = colors::grid_corner();
+        // The triangle's upright side is towards the cells.
+        let rtl = self.state.right_to_left();
         let mark = gpui::canvas(
             |_, _, _| (),
             move |b, _, window, _| {
                 let (right, bottom) = (b.origin.x + b.size.width, b.origin.y + b.size.height);
+                let (near, far) = if rtl {
+                    (right, b.origin.x)
+                } else {
+                    (b.origin.x, right)
+                };
                 let mut path = gpui::PathBuilder::fill();
-                path.move_to(gpui::point(right, b.origin.y));
-                path.line_to(gpui::point(right, bottom));
-                path.line_to(gpui::point(b.origin.x, bottom));
+                path.move_to(gpui::point(far, b.origin.y));
+                path.line_to(gpui::point(far, bottom));
+                path.line_to(gpui::point(near, bottom));
                 path.close();
                 if let Ok(path) = path.build() {
                     window.paint_path(path, color);
@@ -1906,9 +2029,13 @@ impl Workbook {
             },
         )
         .absolute()
-        .right(px(3.))
         .bottom(px(3.))
         .size(px(side.max(0.)));
+        let mark = if rtl {
+            mark.left(px(3.))
+        } else {
+            mark.right(px(3.))
+        };
         // It ends the row headers' line to the cells as well as the
         // column headers'.
         let line = || div().absolute().bg(colors::grid_header_line());
@@ -1918,7 +2045,11 @@ impl Workbook {
             .flex_none()
             .relative()
             .bg(colors::bg4())
-            .child(line().top_0().right_0().w(px(hairline)).h_full())
+            .child(if rtl {
+                line().top_0().left_0().w(px(hairline)).h_full()
+            } else {
+                line().top_0().right_0().w(px(hairline)).h_full()
+            })
             .child(line().left_0().bottom_0().h(px(hairline)).w_full())
             .child(mark)
     }
@@ -1943,16 +2074,23 @@ impl Workbook {
             ),
         };
         let (hidden_before, hidden_after) = self.state.hidden_beside(axis, index);
+        // A column's edge towards the one before it is its right one on
+        // a right-to-left sheet.
+        let rtl = self.state.right_to_left();
         let mark = |before: bool| {
             let mark = div().absolute().bg(colors::fg4());
-            match (line, before) {
+            let near = match line {
+                Line::Column(_) => before != rtl,
+                Line::Row(_) => before,
+            };
+            match (line, near) {
                 (Line::Column(_), true) => mark.top_0().left_0().w(px(HIDDEN_MARK_W)).h_full(),
                 (Line::Column(_), false) => mark.top_0().right_0().w(px(HIDDEN_MARK_W)).h_full(),
                 (Line::Row(_), true) => mark.left_0().top_0().h(px(HIDDEN_MARK_W)).w_full(),
                 (Line::Row(_), false) => mark.left_0().bottom_0().h(px(HIDDEN_MARK_W)).w_full(),
             }
         };
-        let header = Self::header(label, size, active, matches!(line, Line::Column(_)))
+        let header = Self::header(label, size, active, matches!(line, Line::Column(_)), rtl)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {
@@ -1982,7 +2120,7 @@ impl Workbook {
             let half = px(RESIZE_HANDLE_W / 2.);
             match line {
                 Line::Column(_) => {
-                    let handle = if leading {
+                    let handle = if leading != rtl {
                         handle.left_0()
                     } else {
                         handle.right_0()
@@ -2028,7 +2166,7 @@ impl Workbook {
         let at = cell;
         let is_active = cell == self.state.active();
         let linked = self.state.link_target(cell).is_some();
-        let style = links::link_look(self.state.style_at(cell), linked);
+        let style = self.sided(cell, links::link_look(self.state.style_at(cell), linked));
         // A merged cell is drawn over its cells (see `merge_layer`); they
         // pass clicks on to it. Data bars and icons are not drawn under it.
         let merge = self.state.merge_at(cell);
@@ -2086,19 +2224,15 @@ impl Workbook {
         }
         let room = self.state.col_width(cell.col) - crate::state::CELL_CHROME;
         let system = self.state.book.date_system();
-        // What the number format adds beyond the text: a `*x` fill and a
-        // `[Red]`-style colour.
-        let rendered = match value {
-            CellValue::Number(n) => self.state.format_at(cell).map(|f| f.render(*n, system)),
-            _ => None,
-        };
+        let format = self.state.shown_format(cell);
+        let rendered = self.rendered(cell, value, format.as_ref());
         let text = match value {
             // A number that does not fit shows as `###`, unless the cell
             // shrinks its text to fit instead.
             CellValue::Number(n) if !style.shrink => {
-                fit_number(*n, self.state.format_at(cell), system, &style, room, window)
+                fit_number(*n, format.as_ref(), system, &style, room, window)
             }
-            CellValue::Number(n) => match self.state.format_at(cell) {
+            CellValue::Number(n) => match &format {
                 Some(format) => format.format_in(*n, system),
                 None => format_general(*n),
             },
@@ -2108,18 +2242,14 @@ impl Workbook {
             .as_ref()
             .filter(|r| r.text == text)
             .and_then(|r| r.fill);
-        let format_color = rendered.as_ref().and_then(|r| r.color);
+        let style = self.inked(cell, style, rendered.as_ref());
         let wraps = style.wraps() && matches!(value, CellValue::Text(_));
         let shrunk = (style.shrink && !wraps)
             .then(|| styling::shrunk_font_size(window, &text, &style, room))
             .flatten();
         let cell = styling::styled_text(styling::aligned(base, &style, value), &style)
             .overflow_hidden()
-            .when_some(shrunk, |d, size| d.text_size(px(size)))
-            .when_some(
-                format_color.filter(|_| style.font_color.is_none()),
-                |d, c| d.text_color(styling::color(c)),
-            );
+            .when_some(shrunk, |d, size| d.text_size(px(size)));
         if let Some((at, fill_char)) = fill
             && !wraps
         {
@@ -2184,12 +2314,48 @@ impl Workbook {
             // Shown empty, though not an empty cell to its neighbours.
             return Some(Cow::Owned(CellValue::Text(String::new())));
         }
-        match value {
-            CellValue::Number(n) if self.state.format_at(cell).is_some_and(|f| f.is_text()) => {
-                Some(Cow::Owned(CellValue::Text(format_general(*n))))
+        Some(match (value, self.state.shown_format(cell)) {
+            (CellValue::Number(n), Some(f)) if f.is_text() => {
+                Cow::Owned(CellValue::Text(format_general(*n)))
             }
-            _ => Some(Cow::Borrowed(value)),
+            // Text shows inside its format's text section.
+            (CellValue::Text(t), Some(f)) => match f.render_text(t) {
+                Some(rendered) => Cow::Owned(CellValue::Text(rendered.text)),
+                None => Cow::Borrowed(value),
+            },
+            _ => Cow::Borrowed(value),
+        })
+    }
+
+    /// What the number format a cell shows in makes of its value, for what
+    /// it adds beyond the text: a `*x` fill and a `[Red]`-style colour.
+    /// `shown` is the value as [`Self::shown_value`] gives it.
+    pub(crate) fn rendered(
+        &self,
+        cell: CellRef,
+        shown: &CellValue,
+        format: Option<&NumberFormat>,
+    ) -> Option<zcel_core::Rendered> {
+        match (shown, self.state.value(cell)?) {
+            (CellValue::Number(n), _) => Some(format?.render(*n, self.state.book.date_system())),
+            (CellValue::Text(_), CellValue::Text(t)) if !self.state.show_formulas() => {
+                format?.render_text(t)
+            }
+            _ => None,
         }
+    }
+
+    /// `style` with the text in the colour of its number format's section,
+    /// where that shows.
+    pub(crate) fn inked(
+        &self,
+        cell: CellRef,
+        mut style: CellStyle,
+        rendered: Option<&zcel_core::Rendered>,
+    ) -> CellStyle {
+        let section = rendered.and_then(|r| r.color);
+        style.font_color = self.state.text_color(cell, style.font_color, section);
+        style
     }
 
     /// What a cell drawn over its neighbours shows, its home `home_width`
@@ -2205,7 +2371,7 @@ impl Workbook {
         match value {
             CellValue::Number(n) => fit_number(
                 *n,
-                self.state.format_at(cell),
+                self.state.shown_format(cell).as_ref(),
                 self.state.book.date_system(),
                 style,
                 home_width - crate::state::CELL_CHROME,
@@ -2230,7 +2396,7 @@ impl Workbook {
             let Some(value) = shown.as_deref() else {
                 continue;
             };
-            let style = self.state.style_at(cell);
+            let style = self.sided(cell, self.state.style_at(cell));
             let across = style.h_align == HAlign::CenterAcross;
             // Text runs over its neighbours; Center Across Selection
             // centres whatever the cell holds.
@@ -2258,7 +2424,18 @@ impl Workbook {
             let text = self.spilled_text(cell, value, &style, home_width, window);
             let text_width = styling::styled_text_width(window, &text, &style);
             let needed = text_width + crate::state::CELL_CHROME + styling::indent_px(&style);
-            let (start, end) = spill_span((i, last), &widths, needed, style.h_align, free);
+            // Text aligned left runs on to its right, which on a
+            // right-to-left sheet is towards the columns before it.
+            let towards = match style.h_align {
+                HAlign::Right if self.state.right_to_left() => HAlign::Left,
+                HAlign::General | HAlign::Left | HAlign::Justify | HAlign::Fill
+                    if self.state.right_to_left() =>
+                {
+                    HAlign::Right
+                }
+                align => align,
+            };
+            let (start, end) = spill_span((i, last), &widths, needed, towards, free);
             if start < i || end > i {
                 layout[i].spill = Some(Spill {
                     from: cols[start],
@@ -2343,6 +2520,7 @@ impl Workbook {
             },
         );
         self.refresh_break_preview();
+        self.refresh_page_layout(window, cx);
         let grid = match self.state.split() {
             None => self
                 .render_grid_area(None, window, cx)
@@ -2350,6 +2528,7 @@ impl Workbook {
                 .into_any_element(),
             Some(split) => self.render_split(split, window, cx).into_any_element(),
         };
+        let grid = self.with_rulers(grid, cx);
         self.with_outline_bars(grid, cx)
     }
 
@@ -2389,7 +2568,15 @@ impl Workbook {
             self.state
                 .cols_on_screen(grid_w - self.state.frozen_width()),
         ];
+        // In Page Layout view a page's columns are a run of their own.
+        let col_runs: Vec<Vec<u32>> = col_runs
+            .into_iter()
+            .flat_map(|run| self.state.page_runs(Axis::Cols, run))
+            .collect();
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
+        let paper_layer = self.paper_layer((grid_w, grid_h));
+        let page_overlay = self.page_overlay(window, cx);
+        let on_paper = paper_layer.is_some();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
         let page_numbers = self.page_numbers(&rows, &cols);
         let preview_layer = self.break_preview_layer((grid_w, grid_h), cx);
@@ -2402,6 +2589,10 @@ impl Workbook {
         let selection = self.state.selection();
         let (header_w, header_h) = self.header_size();
         let shading = self.shading();
+        // On a right-to-left sheet the headers of the rows are past the
+        // cells, and the scroll bar before them.
+        let rtl = self.state.right_to_left();
+        let headers_x = if rtl { header_w + grid_w } else { 0. };
 
         let corner = self.corner_header().on_mouse_down(
             MouseButton::Left,
@@ -2417,7 +2608,7 @@ impl Workbook {
                 self.line_header(Line::Column(col), self.state.col_in_selection(col), cx)
                     .absolute()
                     .top_0()
-                    .left(px(header_w + self.state.col_offset(col)))
+                    .left(px(header_w + self.state.col_left(col)))
             })
             .collect();
         // The headers' text is Excel's 10 points, in the window's font.
@@ -2428,7 +2619,8 @@ impl Workbook {
                 .flex()
                 .relative()
                 .text_size(header_font)
-                .child(corner)
+                .when(rtl, |d| d.h(px(header_h)))
+                .child(corner.when(rtl, |d| d.absolute().top_0().left(px(headers_x))))
                 .children(column_headers)
         });
 
@@ -2438,6 +2630,7 @@ impl Workbook {
             let header = headings.then(|| {
                 self.line_header(Line::Row(row), self.state.row_in_selection(row), cx)
                     .text_size(header_font)
+                    .when(rtl, |d| d.absolute().top_0().left(px(headers_x)))
             });
             let layout: Vec<_> = col_runs
                 .iter()
@@ -2458,7 +2651,20 @@ impl Workbook {
                     let text_of = self
                         .shown_value(cell)
                         .map(|value| self.spilled_text(cell, &value, &style, spill.home.1, window));
-                    let x = spill.home.0 + styling::text_x(&style, spill.home.1, spill.text_width);
+                    let format = self.state.shown_format(cell);
+                    let rendered = self
+                        .shown_value(cell)
+                        .and_then(|value| self.rendered(cell, &value, format.as_ref()));
+                    let style = self.inked(cell, style, rendered.as_ref());
+                    // The cells the text is placed in start from the far
+                    // side of what it covers on a right-to-left sheet.
+                    let home = crate::state::direction::mirrored(
+                        rtl,
+                        spill.width,
+                        spill.home.0,
+                        spill.home.1,
+                    );
+                    let x = home + styling::text_x(&style, spill.home.1, spill.text_width);
                     let text = div()
                         .absolute()
                         .top_0()
@@ -2476,7 +2682,10 @@ impl Workbook {
                     div()
                         .absolute()
                         .top_0()
-                        .left(px(header_w + self.state.col_offset(spill.from)))
+                        .left(px(header_w
+                            + self
+                                .state
+                                .view_x(self.state.col_offset(spill.from), spill.width)))
                         .w(px(spill.width))
                         .h(px(self.state.row_height(row)))
                         .overflow_hidden()
@@ -2508,7 +2717,7 @@ impl Workbook {
                             div()
                                 .absolute()
                                 .top_0()
-                                .left(px(header_w + self.state.col_offset(col)))
+                                .left(px(header_w + self.state.col_left(col)))
                                 .child(self.render_cell(cell, layout, window, cx))
                                 .into_any_element(),
                         );
@@ -2626,46 +2835,38 @@ impl Workbook {
         .chain(clips)
         .chain([removing])
         .chain(references)
-        .filter_map(|(range, look)| Some(self.outlines(range?, look, (grid_w, grid_h))))
-        .flatten();
+        .filter_map(|(range, look)| Some((range?, look)))
+        // In Page Layout view a range is outlined page by page.
+        .flat_map(|(range, look)| {
+            let parts = self.state.page_parts(range).into_iter();
+            parts.map(move |part| (part, look))
+        })
+        .flat_map(|(range, look)| self.outlines(range, look, (grid_w, grid_h)));
         // Several areas have no fill handle, as in Excel.
         let fill_handle = (!several)
             .then(|| self.fill_handle(selection, (grid_w, grid_h), cx))
             .flatten();
         let outline_over = SELECTION_BORDER * styling::hairline();
-
-        div()
-            // The grid in the accessibility tree, its cells pushed as
-            // nodes of their own (see `a11y.rs`).
-            .id(("grid", pane.map_or(0, |p| p as usize + 1)))
-            // The sheet has its own colours and its own text size, not
-            // the interface's.
-            .bg(colors::cell_bg())
-            .text_color(colors::cell_text())
-            .text_size(px(styling::font_px(&CellStyle::default())))
-            .line_height(px(styling::line_px(&CellStyle::default())))
-            .role(gpui::Role::Grid)
-            .aria_label(self.state.book.sheet_name(sheet).to_string())
-            // While the grid holds the keyboard (`keyboard.rs`).
-            .when(active && keyboard::claim(), |d| d.aria_active_descendant())
-            .a11y_synthetic_children(move |builder| {
-                *a11y_ids.borrow_mut() = cell_nodes.push(builder)
-            })
-            .relative()
+        let on_scroll = cx.listener(move |this, event, window, cx| match pane {
+            // The wheel scrolls the pane under the pointer.
+            Some(pane) => {
+                let was = this.state.entered_pane();
+                this.state.enter_pane(pane);
+                this.on_scroll(event, window, cx);
+                this.state.enter_pane(was);
+            }
+            None => this.on_scroll(event, window, cx),
+        });
+        // Everything but the scroll bar, placed so that the cell area
+        // starts the row headers' width in (see `direction_shift`).
+        let inner = div()
+            .absolute()
+            .top_0()
+            .left(px(self.direction_shift()))
+            .size_full()
             .flex()
             .flex_col()
-            .overflow_hidden()
-            .on_scroll(cx.listener(move |this, event, window, cx| match pane {
-                // The wheel scrolls the pane under the pointer.
-                Some(pane) => {
-                    let was = this.state.entered_pane();
-                    this.state.enter_pane(pane);
-                    this.on_scroll(event, window, cx);
-                    this.state.enter_pane(was);
-                }
-                None => this.on_scroll(event, window, cx),
-            }))
-            .child(a11y_actions)
+            .children(paper_layer)
             .child(plain::plain_layer(
                 painted,
                 (header_w, header_h),
@@ -2680,7 +2881,7 @@ impl Workbook {
                 d.child(
                     div()
                         .absolute()
-                        .left_0()
+                        .left(px(headers_x))
                         .top(px(header_h))
                         .w(px(header_w))
                         .h_full()
@@ -2729,8 +2930,11 @@ impl Workbook {
                     .children(checkbox_layer)
                     .children(sparkline_layer)
                     .children(drawing_layer)
+                    .children(self.new_shape_layer())
                     .children(break_lines)
                     .children(preview_layer)
+                    .children(page_overlay)
+                    .children(self.margin_guide())
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.error_marks((grid_w, grid_h)))
@@ -2740,7 +2944,36 @@ impl Workbook {
                     .children(self.error_button((grid_w, grid_h), cx))
                     .children(self.table_handles((grid_w, grid_h), cx))
                     .children(fill_handle),
-            )
+            );
+
+        div()
+            // The grid in the accessibility tree, its cells pushed as
+            // nodes of their own (see `a11y.rs`).
+            .id(("grid", pane.map_or(0, |p| p as usize + 1)))
+            // The sheet has its own colours and its own text size, not
+            // the interface's.
+            .bg(if on_paper {
+                colors::bg4()
+            } else {
+                colors::cell_bg()
+            })
+            .text_color(colors::cell_text())
+            .text_size(px(styling::font_px(&CellStyle::default())))
+            .line_height(px(styling::line_px(&CellStyle::default())))
+            .role(gpui::Role::Grid)
+            .aria_label(self.state.book.sheet_name(sheet).to_string())
+            // While the grid holds the keyboard (`keyboard.rs`).
+            .when(active && keyboard::claim(), |d| d.aria_active_descendant())
+            .a11y_synthetic_children(move |builder| {
+                *a11y_ids.borrow_mut() = cell_nodes.push(builder)
+            })
+            .relative()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .on_scroll(on_scroll)
+            .child(a11y_actions)
+            .child(inner)
             // Beside the cells, over what of the last column and row
             // runs under them. Panes side by side share the right one's
             // vertical bar, panes one above the other the bottom one's
@@ -2752,7 +2985,8 @@ impl Workbook {
                     self.scroll_bar(Axis::Rows, (top, len), cx)
                         .absolute()
                         .top_0()
-                        .left(px(header_w + grid_w)),
+                        // Before the cells on a right-to-left sheet.
+                        .left(px(if rtl { 0. } else { header_w + grid_w })),
                 )
             })
     }
@@ -2778,6 +3012,10 @@ impl Workbook {
         let (offset, len) = bar.thumb(lane_track.1, THUMB_MIN);
         let inset = (SCROLL_BAR - SCROLL_THUMB) / 2.;
         let down = axis == Axis::Rows;
+        // On a right-to-left sheet the bar across runs that way too: its
+        // thumb starts at the right, as Excel's does.
+        let turned = !down && self.state.right_to_left();
+        let along = move |pointer: f32| lane_along(turned, lane_track, pointer);
         let thumb = div()
             .absolute()
             .radius_circular()
@@ -2797,7 +3035,7 @@ impl Workbook {
                         pane: this.state.entered_pane(),
                         bar,
                         track: lane_track,
-                        grab: pointer - lane_track.0 - offset,
+                        grab: along(pointer) - offset,
                     };
                     cx.notify();
                 }),
@@ -2809,8 +3047,9 @@ impl Workbook {
                 .w(px(SCROLL_THUMB))
                 .h(px(len))
         } else {
+            let left = crate::state::direction::mirrored(turned, lane_track.1, offset, len);
             thumb
-                .left(px(offset))
+                .left(px(left))
                 .top(px(inset))
                 .h(px(SCROLL_THUMB))
                 .w(px(len))
@@ -2837,8 +3076,8 @@ impl Workbook {
                         Axis::Rows => f32::from(event.position.y),
                         Axis::Cols => f32::from(event.position.x),
                     };
-                    if let Some(by) = lane_page(bar, lane_track.1, pointer - lane_track.0) {
-                        let lane = Some((lane_track.0, lane_track.1, pointer));
+                    if let Some(by) = lane_page(bar, lane_track.1, along(pointer)) {
+                        let lane = Some((0., lane_track.1, along(pointer)));
                         this.start_scroll_repeat(axis, by, lane, window, cx);
                     }
                 }),
@@ -2859,6 +3098,8 @@ impl Workbook {
         };
         let (name, back, forth) = if down {
             ("Vertical scroll bar", "Scroll up", "Scroll down")
+        } else if turned {
+            ("Horizontal scroll bar", "Scroll right", "Scroll left")
         } else {
             ("Horizontal scroll bar", "Scroll left", "Scroll right")
         };
@@ -2880,6 +3121,7 @@ impl Workbook {
                     this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
                 }),
             )
+            .when(turned, |d| d.flex_row_reverse())
             .child(self.scroll_arrow(axis, false, back, at_start, cx))
             .child(lane)
             .child(self.scroll_arrow(axis, true, forth, false, cx));
@@ -2927,6 +3169,8 @@ impl Workbook {
     ) -> Stateful<Div> {
         let color = colors::scroll_thumb();
         let down = axis == Axis::Rows;
+        // The arrow points the way its button is from the lane.
+        let points_forth = forth != (!down && self.state.right_to_left());
         let mark = gpui::canvas(
             |_, _, _| (),
             move |b, _, window, _| {
@@ -2934,7 +3178,7 @@ impl Workbook {
                 // half of that, as a scroll bar's arrow is drawn.
                 let (x0, y0) = (b.origin.x, b.origin.y);
                 let (w, h) = (b.size.width, b.size.height);
-                let points = match (down, forth) {
+                let points = match (down, points_forth) {
                     (true, false) => [(w / 2., h / 4.), (w, h * 0.75), (px(0.), h * 0.75)],
                     (true, true) => [(px(0.), h / 4.), (w, h / 4.), (w / 2., h * 0.75)],
                     (false, false) => [(w / 4., h / 2.), (w * 0.75, px(0.)), (w * 0.75, h)],
@@ -3030,7 +3274,9 @@ impl Workbook {
         let (corner, origin, frozen) = (selection.end, self.state.origin(), self.state.frozen());
         let under_split = (corner.row >= frozen.rows && corner.row < origin.row)
             || (corner.col >= frozen.cols && corner.col < origin.col);
-        let (x, y) = (self.col_x(corner.col + 1), self.row_y(corner.row + 1));
+        // The corner past the selection's last column and row.
+        let x = self.state.col_far_edge(corner.col);
+        let y = self.row_y(corner.row) + self.state.shown_row_height(corner.row);
         if self.state.editor().is_some()
             || under_split
             || !(0. ..=w).contains(&x)
@@ -3079,9 +3325,10 @@ impl Workbook {
     }
 
     /// Left edge of `col` on screen, relative to the cell area (see
-    /// [`GridState::col_offset`]).
+    /// [`GridState::col_left`]): on a right-to-left sheet the columns
+    /// after it lie to its left.
     fn col_x(&self, col: u32) -> f32 {
-        self.state.col_offset(col)
+        self.state.col_left(col)
     }
 
     /// Top edge of `row` on screen, relative to the cell area: frozen rows
@@ -3114,6 +3361,11 @@ impl Workbook {
                 self.state.row_height(active.row),
             ),
         };
+        // The left edge of the cell, or of the cells merged into it.
+        let left = match self.state.merge_at(active) {
+            Some(m) => self.state.cols_left(m.start.col, m.end.col).0,
+            None => self.col_x(active.col),
+        };
         let style = self.state.style_at(active);
         // Text in runs draws each run in its own font, on lines as tall as
         // their tallest run; plain text in the cell's.
@@ -3143,7 +3395,7 @@ impl Workbook {
         Some(
             panes::bordered(styling::v_aligned(div().flex(), &style), border)
                 .absolute()
-                .left(px(self.col_x(active.col) - border))
+                .left(px(left - border))
                 .top(px(self.row_y(active.row) - border))
                 .min_w(px(w + 1.5 * border))
                 .min_h(px(h + 1.5 * border))
@@ -3374,6 +3626,7 @@ impl Render for Workbook {
         // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
         let root = self.root_el(window, cx);
         let root = Self::group_refusals(root, cx);
+        let root = Self::shape_keys(root, cx);
         let root = Self::grid_handlers(root, cx);
         let root = Self::early_handlers(root, cx);
         let root = Self::command_handlers(root, cx);
@@ -3504,15 +3757,17 @@ impl Workbook {
             .when(self.state.format_painter().is_some(), |d| {
                 d.cursor(CursorStyle::Crosshair)
             })
-            .when(matches!(self.drag, Drag::Fill { .. }), |d| {
-                d.cursor(CursorStyle::Crosshair)
-            })
+            .when(
+                matches!(self.drag, Drag::Fill { .. }) || self.shape_tools.draws.is_some(),
+                |d| d.cursor(CursorStyle::Crosshair),
+            )
             .when(matches!(self.drag, Drag::TableResize { .. }), |d| {
                 d.cursor(CursorStyle::ResizeUpLeftDownRight)
             })
             .when_some(
                 match self.drag {
                     Drag::PageBreak { grip, .. } => Some(grip.axis()),
+                    Drag::Margin { grip, .. } => Some(grip.axis),
                     _ => None,
                 },
                 |d, axis| {
@@ -3535,12 +3790,12 @@ impl Workbook {
 
     fn grid_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         handlers!(root, cx, {
-            MoveLeft => |s| s.arrow(Direction::Left, false),
-            MoveRight => |s| s.arrow(Direction::Right, false),
+            MoveLeft => |s| s.key_arrow(Direction::Left, false),
+            MoveRight => |s| s.key_arrow(Direction::Right, false),
             SelectUp => |s| s.arrow(Direction::Up, true),
             SelectDown => |s| s.arrow(Direction::Down, true),
-            SelectLeft => |s| s.arrow(Direction::Left, true),
-            SelectRight => |s| s.arrow(Direction::Right, true),
+            SelectLeft => |s| s.key_arrow(Direction::Left, true),
+            SelectRight => |s| s.key_arrow(Direction::Right, true),
             JumpUp => |s| text_input::jump(s, Direction::Up, false),
             JumpDown => |s| text_input::jump(s, Direction::Down, false),
             JumpLeft => |s| text_input::jump(s, Direction::Left, false),
@@ -3598,6 +3853,7 @@ impl Workbook {
 
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
+        let root = Self::shape_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
@@ -3748,7 +4004,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
-                this.save(false, window, cx).detach();
+                if !this.final_and_saved() {
+                    this.save(false, window, cx).detach();
+                }
             }))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
                 this.save(true, window, cx).detach();
@@ -3817,10 +4075,12 @@ impl Workbook {
 
     fn late_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_freeze_actions(root, cx);
+        let root = Self::on_direction_actions(root, cx);
         let root = Self::on_split_actions(root, cx);
         let root = Self::on_window_actions(root, cx);
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_view_mode_actions(root, cx);
+        let root = Self::on_page_layout_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
         let root = Self::on_autosum_actions(root, cx);
         let root = Self::on_format_painter_actions(root, cx);
@@ -3851,7 +4111,11 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.access_actions(root, cx);
+        let root = self.office_clipboard_actions(root, cx);
+        let root = self.performance_actions(root, cx);
         let root = self.navigation_actions(root, cx);
+        let root = self.selection_pane_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.table_styles_actions(root, cx);
@@ -3951,6 +4215,9 @@ impl Workbook {
         });
         entering(over, "motion: themes", DIALOG, || {
             dialog::scope(|| self.render_themes(window, cx))
+        });
+        entering(over, "motion: shape_tools", DIALOG, || {
+            dialog::scope(|| self.render_shape_tools(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))

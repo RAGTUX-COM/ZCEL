@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use zcel_core::chart::{Chart, ChartChoice, ChartType, SeriesForm};
 use zcel_core::{
-    Anchor, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows,
-    LineEdit, Marker, Picture,
+    Anchor, Axis, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL,
+    Follows, LineEdit, Marker, Picture,
 };
 
 use super::{Change, GridState};
@@ -90,7 +90,7 @@ const MAX_INSERTED: f32 = 640.;
 
 /// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
 /// inches.
-pub(super) const CHART_SIZE: (f32, f32) = (480., 288.);
+pub const CHART_SIZE: (f32, f32) = (480., 288.);
 /// What Insert Chart says of several areas it cannot chart: ones that
 /// do not close up into a block, or whose series would read cells that
 /// are apart (`docs/limitations.md`).
@@ -117,13 +117,35 @@ impl GridState {
             return;
         }
         self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        self.also_drawings.1.clear();
     }
 
-    fn emu_to_pixels(&self, emu: i64) -> f32 {
+    /// Selects the drawing in front of the selected one (or behind it), as
+    /// Tab does, going round at the ends. Says whether one was selected.
+    pub(super) fn next_drawing(&mut self, forward: bool) -> bool {
+        if self.on_chart_sheet() {
+            return false;
+        }
+        let Some(now) = self.selected_drawing().map(|d| d.id) else {
+            return false;
+        };
+        let ids: Vec<DrawingId> = self
+            .drawings()
+            .filter(|d| d.id == now || !d.hidden)
+            .map(|d| d.id)
+            .collect();
+        let at = ids.iter().position(|id| *id == now).unwrap_or(0);
+        let step = if forward { 1 } else { ids.len() - 1 };
+        self.drawing = Some(ids[(at + step) % ids.len()]);
+        self.also_drawings.1.clear();
+        true
+    }
+
+    pub(super) fn emu_to_pixels(&self, emu: i64) -> f32 {
         emu as f32 / EMU_PER_PIXEL as f32 * self.zoom()
     }
 
-    fn pixels_to_emu(&self, pixels: f32) -> i64 {
+    pub(super) fn pixels_to_emu(&self, pixels: f32) -> i64 {
         (f64::from(pixels / self.zoom()) * EMU_PER_PIXEL as f64).round() as i64
     }
 
@@ -157,8 +179,19 @@ impl GridState {
 
     /// The point in the cells at a position on the sheet, in pixels.
     fn marker_at(&self, x: f32, y: f32) -> Marker {
-        let (col, col_off) = line_at(x.max(0.), zcel_core::MAX_COLS, |c| self.shown_col_width(c));
-        let (row, row_off) = line_at(y.max(0.), zcel_core::MAX_ROWS, |r| self.shown_row_height(r));
+        // In Page Layout view a page's first line has the page's margin
+        // and the gap before it, which no drawing is anchored in.
+        let paged = self.in_page_layout();
+        let lead = |axis: Axis, line: u32| match line.checked_sub(1) {
+            Some(before) if paged => self.page_leads(axis, before, line),
+            _ => 0.,
+        };
+        let (col, col_off) = line_at(x.max(0.), zcel_core::MAX_COLS, |c| {
+            (lead(Axis::Cols, c), self.shown_col_width(c))
+        });
+        let (row, row_off) = line_at(y.max(0.), zcel_core::MAX_ROWS, |r| {
+            (lead(Axis::Rows, r), self.shown_row_height(r))
+        });
         let (w, h) = self.excel_size(col, row);
         let emu = |off: f32, shown: f32, of: f32| {
             (f64::from(off / shown.max(f32::EPSILON) * of) * EMU_PER_PIXEL as f64).round() as i64
@@ -241,9 +274,11 @@ impl GridState {
     /// what to take off a sheet position to get one in the cell area.
     pub fn scrolled(&self) -> (f32, f32) {
         let frozen = self.frozen();
+        // In Page Layout view the first line shown may have its page's
+        // margin before it, which is part of the sheet's extent there.
         (
-            self.col_span(frozen.cols, self.origin.col),
-            self.row_span(frozen.rows, self.origin.row),
+            self.col_span(frozen.cols, self.origin.col) - self.origin_lead(Axis::Cols),
+            self.row_span(frozen.rows, self.origin.row) - self.origin_lead(Axis::Rows),
         )
     }
 
@@ -270,6 +305,10 @@ impl GridState {
         let Some(drawing) = self.book.drawing(self.sheet, id) else {
             return;
         };
+        // A slicer set not to be moved or sized stays.
+        if matches!(&drawing.kind, DrawingKind::Slicer(s) if s.locked) {
+            return;
+        }
         let rect = Rect {
             x: rect.x.max(0.),
             y: rect.y.max(0.),
@@ -284,46 +323,61 @@ impl GridState {
         self.record_drawings(before);
     }
 
-    /// Moves the selected drawing by a pixel step (arrow keys).
+    /// Moves the selected drawings by a pixel step (arrow keys).
     pub fn nudge_drawing(&mut self, dx: f32, dy: f32) {
-        if let Some(drawing) = self.selected_drawing() {
-            let (id, rect) = (drawing.id, self.anchor_rect(&drawing.anchor));
-            self.place_drawing(
-                id,
-                Rect {
-                    x: rect.x + dx,
-                    y: rect.y + dy,
-                    ..rect
-                },
-            );
-        }
+        self.move_drawings(dx, dy);
     }
 
-    /// Takes the selected drawing off the sheet, as one undoable step.
+    /// Takes the selected drawings off the sheet, as one undoable step.
     /// Says whether there was one.
     pub fn delete_drawing(&mut self) -> bool {
         // A chart sheet's chart goes with its sheet.
         if self.on_chart_sheet() {
             return false;
         }
-        let Some(id) = self.selected_drawing().map(|d| d.id) else {
+        let ids = self.selected_drawings();
+        if ids.is_empty() {
             return false;
+        }
+        let (slicers, others): (Vec<_>, Vec<_>) = ids
+            .into_iter()
+            .partition(|id| self.book.slicer(self.sheet, *id).is_some());
+        let take_others = |s: &mut Self| {
+            let before = DrawingStep::capture(s);
+            for id in others {
+                s.book.remove_drawing(s.sheet, id);
+            }
+            s.drawing = None;
+            s.record_drawings(before);
         };
-        let before = DrawingStep::capture(self);
-        self.book.remove_drawing(self.sheet, id);
-        self.drawing = None;
-        self.record_drawings(before);
+        if slicers.is_empty() {
+            take_others(self);
+            return true;
+        }
+        self.one_step(|s| {
+            for id in slicers {
+                if let Err(e) = s.remove_slicer(id) {
+                    s.refuse(&e);
+                    return false;
+                }
+            }
+            take_others(s);
+            true
+        });
         true
     }
 
-    /// Brings the selected drawing in front of the others, or sends it
-    /// behind them, as one undoable step.
+    /// Brings the selected drawings in front of the others, or sends them
+    /// behind, as one undoable step.
     pub fn reorder_drawing(&mut self, to_front: bool) {
-        let Some(id) = self.selected_drawing().map(|d| d.id) else {
-            return;
-        };
+        let mut ids = self.selected_drawings();
+        if !to_front {
+            ids.reverse();
+        }
         let before = DrawingStep::capture(self);
-        self.book.reorder_drawing(self.sheet, id, to_front);
+        for id in ids {
+            self.book.reorder_drawing(self.sheet, id, to_front);
+        }
         self.record_drawings(before);
     }
 
@@ -425,6 +479,16 @@ impl GridState {
         Ok(())
     }
 
+    /// Puts `chart`, one recommended for the selection, beside it. One
+    /// undoable step.
+    pub fn insert_made_chart(&mut self, chart: Chart) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Err("Finish the entry first");
+        }
+        self.place_chart(chart);
+        Ok(())
+    }
+
     /// Several areas are charted as the block they close up into, as
     /// Excel charts them; ones that make no block, or whose series would
     /// read cells that are apart, are refused (`docs/limitations.md`).
@@ -493,6 +557,20 @@ impl GridState {
         true
     }
 
+    /// Gives a drawing of this sheet its alternative text, or marks it as
+    /// decorative, which has none, as one undoable step.
+    pub fn set_alt_text(&mut self, id: DrawingId, text: Option<String>, decorative: bool) -> bool {
+        if !self.commit() || self.refuse_final() {
+            return false;
+        }
+        let before = DrawingStep::capture(self);
+        if !self.book.set_alt_text(self.sheet, id, text, decorative) {
+            return false;
+        }
+        self.record_drawings(before);
+        true
+    }
+
     /// Moves the ranges charts read for cells inserted or deleted on this
     /// sheet as `edit` in `lanes` (see [`zcel_core::Book::shift_cells_in_charts`]),
     /// from the drawings as they were before (`before`), as part of the
@@ -528,7 +606,7 @@ impl GridState {
 
     /// Makes a change to drawings (from `before`) an undoable step. Does
     /// nothing if they did not change.
-    fn record_drawings(&mut self, before: DrawingStep) {
+    pub(super) fn record_drawings(&mut self, before: DrawingStep) {
         if self.book.drawing_snapshot() == before.0 {
             return;
         }
@@ -543,14 +621,14 @@ impl GridState {
 /// The line holding position `at` along an axis of `count` lines whose
 /// sizes `size` gives, and how far into it the position is. Lines of no
 /// size (hidden ones) are passed over.
-fn line_at(at: f32, count: u32, size: impl Fn(u32) -> f32) -> (u32, f32) {
+fn line_at(at: f32, count: u32, size: impl Fn(u32) -> (f32, f32)) -> (u32, f32) {
     let mut start = 0.;
     for line in 0..count {
-        let len = size(line);
-        if at < start + len {
-            return (line, at - start);
+        let (lead, len) = size(line);
+        if at < start + lead + len {
+            return (line, (at - start - lead).max(0.));
         }
-        start += len;
+        start += lead + len;
     }
     (count - 1, 0.)
 }

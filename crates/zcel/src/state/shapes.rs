@@ -1,0 +1,831 @@
+//! Making shapes and changing them, and what is done to several drawings
+//! at once: selecting, ordering, lining up, grouping, naming and hiding.
+//! Each is one undoable step.
+
+use std::sync::Arc;
+
+use zcel_core::shape::gallery::GalleryShape;
+use zcel_core::shape::geometry::Geometry;
+use zcel_core::shape::text::{RunLook, TextAlign, TextAnchor, Underline};
+use zcel_core::shape::{Fill, ObjectKind, Shape};
+use zcel_core::{Anchor, Drawing, DrawingId, DrawingKind, Follows, Marker};
+use zcel_io::shapes::{self, LetterEdit, NewShape, ShapeEdit};
+
+use super::GridState;
+use super::drawings::{DrawingStep, Rect};
+
+/// The size a shape is made at by a click, in pixels at 100%: Excel's inch.
+pub const SHAPE_SIDE: f32 = 96.;
+
+/// Where Align puts the selected drawings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlignWay {
+    Left,
+    Center,
+    Right,
+    Top,
+    Middle,
+    Bottom,
+    /// With the same gaps between them.
+    Across,
+    Down,
+}
+
+impl GridState {
+    /// The drawings that are selected, back to front.
+    pub fn selected_drawings(&self) -> Vec<DrawingId> {
+        let Some(first) = self.selected_drawing().map(|d| d.id) else {
+            return Vec::new();
+        };
+        let also: &[DrawingId] = match &self.also_drawings {
+            (with, also) if *with == first => also,
+            _ => &[],
+        };
+        self.drawings()
+            .map(|d| d.id)
+            .filter(|id| *id == first || also.contains(id))
+            .collect()
+    }
+
+    /// Selects a drawing besides those selected, or takes it out of them.
+    pub fn toggle_drawing(&mut self, id: DrawingId) {
+        let mut now = self.selected_drawings();
+        match now.iter().position(|d| *d == id) {
+            Some(at) => {
+                now.remove(at);
+            }
+            None => now.push(id),
+        }
+        self.select_drawings(&now);
+    }
+
+    /// Selects several drawings, the last of them the one that commands on
+    /// one drawing are for.
+    pub fn select_drawings(&mut self, ids: &[DrawingId]) {
+        let last = ids.last().copied();
+        self.select_drawing(last);
+        if let Some(last) = last.filter(|l| self.drawing == Some(*l)) {
+            let also = ids.iter().copied().filter(|id| *id != last).collect();
+            self.also_drawings = (last, also);
+        }
+    }
+
+    /// Makes a change to drawings one undoable step. Says whether it
+    /// changed any.
+    fn drawing_step(&mut self, change: impl FnOnce(&mut Self)) -> bool {
+        if self.on_chart_sheet() || !self.may_drag_drawing() {
+            return false;
+        }
+        let before = DrawingStep::capture(self);
+        let revision = self.revision();
+        change(self);
+        self.record_drawings(before);
+        self.revision() != revision
+    }
+
+    /// The rectangles of `ids` on the sheet.
+    fn rects_of(&self, ids: &[DrawingId]) -> Vec<(DrawingId, Rect)> {
+        self.drawings()
+            .filter(|d| ids.contains(&d.id))
+            .map(|d| (d.id, self.anchor_rect(&d.anchor)))
+            .collect()
+    }
+
+    fn put_at(&mut self, id: DrawingId, rect: Rect) {
+        let rect = Rect {
+            x: rect.x.max(0.),
+            y: rect.y.max(0.),
+            ..rect
+        };
+        let drawing = self.book.drawing(self.sheet, id);
+        // A slicer set not to be moved or sized stays.
+        let free =
+            drawing.filter(|d| !matches!(&d.kind, DrawingKind::Slicer(slicer) if slicer.locked));
+        if let Some(like) = free.map(|d| d.anchor) {
+            let anchor = self.anchor_at(&like, rect);
+            self.book.set_drawing_anchor(self.sheet, id, anchor);
+        }
+    }
+
+    /// Moves the selected drawings together, by pixels.
+    pub fn move_drawings(&mut self, dx: f32, dy: f32) -> bool {
+        let rects = self.rects_of(&self.selected_drawings());
+        let least =
+            |of: fn(&Rect) -> f32| rects.iter().map(|(_, r)| of(r)).fold(f32::MAX, f32::min);
+        // None of them passes the sheet's corner.
+        let (dx, dy) = (dx.max(-least(|r| r.x)), dy.max(-least(|r| r.y)));
+        self.drawing_step(|s| {
+            for (id, rect) in rects {
+                let rect = Rect {
+                    x: rect.x + dx,
+                    y: rect.y + dy,
+                    ..rect
+                };
+                s.put_at(id, rect);
+            }
+        })
+    }
+
+    /// The width and the height of the selected drawing, in pixels at 100%.
+    pub fn object_size(&self) -> Option<(f32, f32)> {
+        let drawing = self.selected_drawing()?;
+        let (rect, zoom) = (self.anchor_rect(&drawing.anchor), self.zoom());
+        let (w, h) = (rect.w / zoom, rect.h / zoom);
+        Some(if self.is_sideways(drawing.id) {
+            (h, w)
+        } else {
+            (w, h)
+        })
+    }
+
+    /// Gives the selected drawings a width or a height, in pixels at 100%.
+    pub fn size_drawings(&mut self, width: Option<f32>, height: Option<f32>) -> bool {
+        let zoom = self.zoom();
+        let rects = self.rects_of(&self.selected_drawings());
+        self.drawing_step(|s| {
+            for (id, rect) in rects {
+                let side = |new: Option<f32>, old: f32| new.map_or(old, |v| v * zoom);
+                // A shape on its side is as wide as its box is high.
+                let sideways = s.is_sideways(id);
+                let (w, h) = if sideways {
+                    (height, width)
+                } else {
+                    (width, height)
+                };
+                let (mut w, mut h) = (side(w, rect.w), side(h, rect.h));
+                // A picture keeps its proportions.
+                let picture = matches!(
+                    s.book.drawing(s.sheet, id).map(|d| &d.kind),
+                    Some(DrawingKind::Picture(_))
+                );
+                if picture && rect.w > 0. && rect.h > 0. {
+                    match width {
+                        Some(_) => h = rect.h * w / rect.w,
+                        None => w = rect.w * h / rect.h,
+                    }
+                }
+                let at = match sideways {
+                    true => (rect.x - (w - rect.w) / 2., rect.y - (h - rect.h) / 2.),
+                    false => (rect.x, rect.y),
+                };
+                s.put_at(
+                    id,
+                    Rect {
+                        x: at.0,
+                        y: at.1,
+                        w,
+                        h,
+                    },
+                );
+            }
+        })
+    }
+
+    fn is_sideways(&self, id: DrawingId) -> bool {
+        let drawing = self.book.drawing(self.sheet, id);
+        matches!(drawing.map(|d| &d.kind), Some(DrawingKind::Shape(o)) if o.place.is_sideways())
+    }
+
+    /// A rectangle on the sheet in EMU.
+    fn emu_rect(&self, rect: Rect) -> [i64; 4] {
+        [rect.x, rect.y, rect.w, rect.h].map(|v| self.pixels_to_emu(v))
+    }
+
+    fn pixel_rect(&self, at: [i64; 4]) -> Rect {
+        let [x, y, w, h] = at.map(|v| self.emu_to_pixels(v));
+        Rect { x, y, w, h }
+    }
+
+    /// The anchor of a new shape at `rect`: it moves and sizes with cells.
+    fn shape_anchor(&self, rect: Rect) -> Anchor {
+        let like = Anchor::TwoCell {
+            from: Marker::default(),
+            to: Marker::default(),
+            follows: Follows::MoveAndSize,
+            size: Some((0, 0)),
+        };
+        self.anchor_at(&like, rect)
+    }
+
+    /// Puts a new shape at `rect` on the sheet and selects it. `flips` are
+    /// for a line drawn from the right or from below.
+    pub fn insert_shape(&mut self, shape: GalleryShape, rect: Rect, flips: (bool, bool)) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let new = shapes::new_shape(&NewShape {
+            preset: shape.preset,
+            name: format!("{} 0", shape.word()),
+            text_box: shape.text_box,
+            heads: shape.heads,
+            flips,
+            anchor: self.shape_anchor(rect),
+            at: self.emu_rect(rect),
+        });
+        self.drawing_step(|s| {
+            let id = s.book.paste_drawing(s.sheet, new);
+            s.select_drawing(id);
+        })
+    }
+
+    /// The shape with `edits` made, for a drag to show before it ends.
+    pub fn shape_with(&self, id: DrawingId, edits: &[ShapeEdit]) -> Option<Drawing> {
+        shapes::edited(self.book.drawing(self.sheet, id)?, edits)
+    }
+
+    /// Makes `edits` to the selected shapes.
+    pub fn edit_shapes(&mut self, edits: &[ShapeEdit]) -> bool {
+        let ids = self.selected_drawings();
+        self.edit_each(&ids, &|_| edits.to_vec())
+    }
+
+    fn edit_each(&mut self, ids: &[DrawingId], edits: &dyn Fn(&Drawing) -> Vec<ShapeEdit>) -> bool {
+        let new: Vec<(Drawing, bool)> = self
+            .drawings()
+            .filter(|d| ids.contains(&d.id))
+            .filter_map(|d| {
+                let was = self.is_sideways(d.id);
+                let new = shapes::edited(d, &edits(d))?;
+                let now = matches!(&new.kind, DrawingKind::Shape(o) if o.place.is_sideways());
+                Some((new, was != now))
+            })
+            .collect();
+        self.drawing_step(|s| {
+            for (mut new, tips) in new {
+                if tips {
+                    // The box around it turns about its middle.
+                    let r = s.anchor_rect(&new.anchor);
+                    let rect = Rect {
+                        x: (r.x + (r.w - r.h) / 2.).max(0.),
+                        y: (r.y + (r.h - r.w) / 2.).max(0.),
+                        w: r.h,
+                        h: r.w,
+                    };
+                    new.anchor = s.anchor_at(&new.anchor, rect);
+                }
+                s.book.set_drawing(s.sheet, new);
+            }
+        })
+    }
+
+    /// Turns the selected shapes by `degrees`, clockwise.
+    pub fn turn_shapes(&mut self, degrees: f64) -> bool {
+        let ids = self.selected_drawings();
+        self.edit_each(&ids, &|d| match &d.kind {
+            DrawingKind::Shape(o) => vec![ShapeEdit::Turn(o.place.turn + degrees)],
+            _ => Vec::new(),
+        })
+    }
+
+    /// Mirrors the selected shapes as they show, left to right or (`down`)
+    /// top to bottom.
+    pub fn flip_shapes(&mut self, down: bool) -> bool {
+        let ids = self.selected_drawings();
+        self.edit_each(&ids, &|d| match &d.kind {
+            // Mirrored, a turned shape leans the other way.
+            DrawingKind::Shape(o) => vec![
+                ShapeEdit::Turn(-o.place.turn),
+                match down {
+                    true => ShapeEdit::FlipDown,
+                    false => ShapeEdit::FlipAcross,
+                },
+            ],
+            _ => Vec::new(),
+        })
+    }
+
+    /// Puts each selected drawing in front of the next, or behind the one
+    /// before; those side by side go together.
+    pub fn step_drawings(&mut self, forward: bool) -> bool {
+        let mut ids = self.selected_drawings();
+        if forward {
+            ids.reverse();
+        }
+        self.drawing_step(|s| {
+            let mut stuck: Vec<DrawingId> = Vec::new();
+            for id in ids {
+                // One already at the end keeps those behind it there.
+                let all: Vec<DrawingId> = s.drawings().map(|d| d.id).collect();
+                let at = all.iter().position(|d| *d == id).unwrap_or(0);
+                let next = match forward {
+                    true => all.get(at + 1),
+                    false => at.checked_sub(1).and_then(|at| all.get(at)),
+                };
+                match next {
+                    Some(next) if !stuck.contains(next) => {
+                        s.book.step_drawing(s.sheet, id, forward);
+                    }
+                    _ => stuck.push(id),
+                }
+            }
+        })
+    }
+
+    /// Lines the selected drawings up with each other.
+    pub fn align_drawings(&mut self, way: AlignWay) -> bool {
+        let mut rects = self.rects_of(&self.selected_drawings());
+        let least = if matches!(way, AlignWay::Across | AlignWay::Down) {
+            3
+        } else {
+            2
+        };
+        if rects.len() < least {
+            return false;
+        }
+        let low =
+            |of: &dyn Fn(&Rect) -> f32| rects.iter().map(|(_, r)| of(r)).fold(f32::MAX, f32::min);
+        let high = |of: &dyn Fn(&Rect) -> f32| rects.iter().map(|(_, r)| of(r)).fold(0., f32::max);
+        let (left, right) = (low(&|r| r.x), high(&|r| r.x + r.w));
+        let (top, bottom) = (low(&|r| r.y), high(&|r| r.y + r.h));
+        match way {
+            AlignWay::Left => rects.iter_mut().for_each(|(_, r)| r.x = left),
+            AlignWay::Center => rects
+                .iter_mut()
+                .for_each(|(_, r)| r.x = (left + right - r.w) / 2.),
+            AlignWay::Right => rects.iter_mut().for_each(|(_, r)| r.x = right - r.w),
+            AlignWay::Top => rects.iter_mut().for_each(|(_, r)| r.y = top),
+            AlignWay::Middle => rects
+                .iter_mut()
+                .for_each(|(_, r)| r.y = (top + bottom - r.h) / 2.),
+            AlignWay::Bottom => rects.iter_mut().for_each(|(_, r)| r.y = bottom - r.h),
+            AlignWay::Across => {
+                rects.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+                let filled: f32 = rects.iter().map(|(_, r)| r.w).sum();
+                let gap = (right - left - filled) / (rects.len() - 1) as f32;
+                let mut at = left;
+                for (_, r) in &mut rects {
+                    r.x = at;
+                    at += r.w + gap;
+                }
+            }
+            AlignWay::Down => {
+                rects.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+                let filled: f32 = rects.iter().map(|(_, r)| r.h).sum();
+                let gap = (bottom - top - filled) / (rects.len() - 1) as f32;
+                let mut at = top;
+                for (_, r) in &mut rects {
+                    r.y = at;
+                    at += r.h + gap;
+                }
+            }
+        }
+        self.drawing_step(|s| {
+            for (id, rect) in rects {
+                s.put_at(id, rect);
+            }
+        })
+    }
+
+    /// Whether Group has something to group: two selected drawings or more,
+    /// each a shape or a picture.
+    pub fn can_group(&self) -> bool {
+        let ids = self.selected_drawings();
+        let kinds = |d: &&Drawing| {
+            matches!(d.kind, DrawingKind::Shape(_) | DrawingKind::Picture(_)) && ids.contains(&d.id)
+        };
+        ids.len() > 1 && self.drawings().filter(kinds).count() == ids.len()
+    }
+
+    /// Whether a selected drawing is a group.
+    pub fn can_ungroup(&self) -> bool {
+        let ids = self.selected_drawings();
+        self.drawings()
+            .any(|d| ids.contains(&d.id) && group_of(d).is_some())
+    }
+
+    /// Makes one group of the selected drawings, where the front one is.
+    /// `package` is the file the book was read from.
+    pub fn group_drawings(&mut self, package: Option<&[u8]>) -> bool {
+        if !self.can_group() {
+            return false;
+        }
+        let ids = self.selected_drawings();
+        let mut members: Vec<Drawing> = self
+            .drawings()
+            .filter(|d| ids.contains(&d.id))
+            .cloned()
+            .collect();
+        // What is in the file can stay there as it is when all of it is.
+        let in_file = |d: &Drawing| d.source.is_some() && d.carried.is_none();
+        if !members.iter().all(in_file) {
+            for member in &mut members {
+                match zcel_io::copied_drawing(&self.book, self.sheet, member, package) {
+                    Some(copy) => *member = copy,
+                    None => return false,
+                }
+            }
+        }
+        let rects: Vec<Rect> = members
+            .iter()
+            .map(|d| self.anchor_rect(&d.anchor))
+            .collect();
+        let edge = |of: &dyn Fn(&Rect) -> f32, from: f32, pick: fn(f32, f32) -> f32| {
+            rects.iter().map(of).fold(from, pick)
+        };
+        let (x, y) = (
+            edge(&|r| r.x, f32::MAX, f32::min),
+            edge(&|r| r.y, f32::MAX, f32::min),
+        );
+        let whole = Rect {
+            x,
+            y,
+            w: edge(&|r| r.x + r.w, 0., f32::max) - x,
+            h: edge(&|r| r.y + r.h, 0., f32::max) - y,
+        };
+        let members: Vec<(Drawing, [i64; 4])> = members
+            .into_iter()
+            .zip(rects.iter().map(|r| self.emu_rect(*r)))
+            .collect();
+        let group = shapes::grouped(
+            &members,
+            &self.book.free_drawing_name(self.sheet, "Group"),
+            shapes::free_number(&self.book, self.sheet),
+            self.shape_anchor(whole),
+            self.emu_rect(whole),
+        );
+        let Some(group) = group else {
+            return false;
+        };
+        self.drawing_step(|s| {
+            let new = s.book.replace_drawings(s.sheet, &ids, vec![group]);
+            s.select_drawings(&new);
+        })
+    }
+
+    /// Takes the selected groups apart, their members selected then.
+    pub fn ungroup_drawings(&mut self) -> bool {
+        let ids = self.selected_drawings();
+        let parts: Vec<(DrawingId, Vec<Drawing>)> = self
+            .drawings()
+            .filter(|d| ids.contains(&d.id) && group_of(d).is_some())
+            .filter_map(|d| {
+                let at = self.emu_rect(self.anchor_rect(&d.anchor));
+                let anchor = |at| self.shape_anchor(self.pixel_rect(at));
+                Some((d.id, shapes::ungrouped(d, at, &anchor)?))
+            })
+            .collect();
+        self.drawing_step(|s| {
+            let mut all = Vec::new();
+            for (id, parts) in parts {
+                all.extend(s.book.replace_drawings(s.sheet, &[id], parts));
+            }
+            if !all.is_empty() {
+                s.select_drawings(&all);
+            }
+        })
+    }
+
+    /// Changes what the Selection Pane and Alt Text say of a drawing.
+    fn describe(&mut self, id: DrawingId, change: impl FnOnce(&mut Drawing)) -> bool {
+        let Some(mut drawing) = self.book.drawing(self.sheet, id).cloned() else {
+            return false;
+        };
+        change(&mut drawing);
+        // A shape's object says the same, and draws nothing while hidden.
+        if let DrawingKind::Shape(object) = &mut drawing.kind {
+            let object = Arc::make_mut(object);
+            object.name.clone_from(&drawing.name);
+            object.hidden = drawing.hidden;
+        }
+        self.drawing_step(|s| {
+            s.book.set_drawing(s.sheet, drawing);
+        })
+    }
+
+    /// Names a drawing; nothing typed leaves its name.
+    pub fn name_drawing(&mut self, id: DrawingId, name: &str) -> bool {
+        let name = name.trim().to_owned();
+        !name.is_empty() && self.describe(id, |d| d.name = name)
+    }
+
+    /// Shows a drawing or hides it. A form control's visibility is not the
+    /// drawing's to say (docs/limitations.md).
+    pub fn show_drawing(&mut self, id: DrawingId, shown: bool) -> bool {
+        !self.is_control(id) && self.describe(id, |d| d.hidden = !shown)
+    }
+
+    /// Shows every drawing of the sheet, or hides them all.
+    pub fn show_drawings(&mut self, shown: bool) -> bool {
+        let all: Vec<Drawing> = self.drawings().cloned().collect();
+        self.drawing_step(|s| {
+            for mut drawing in all {
+                if matches!(drawing.kind, DrawingKind::Control(_)) {
+                    continue;
+                }
+                drawing.hidden = !shown;
+                if let DrawingKind::Shape(object) = &mut drawing.kind {
+                    Arc::make_mut(object).hidden = !shown;
+                }
+                s.book.set_drawing(s.sheet, drawing);
+            }
+        })
+    }
+}
+
+/// A switch or a step of the Font group, for the text of shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LetterStyle {
+    Bold,
+    Italic,
+    Underline,
+}
+
+impl GridState {
+    /// The shape drawing `id` is, if it is one shape.
+    fn shape_of(&self, id: DrawingId) -> Option<&Shape> {
+        match &self.book.drawing(self.sheet, id)?.kind {
+            DrawingKind::Shape(object) => match &object.kind {
+                ObjectKind::Shape(shape) => Some(shape),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether text can be typed in a drawing: a shape that is no line.
+    pub fn takes_text(&self, id: DrawingId) -> bool {
+        self.shape_of(id).is_some_and(|s| {
+            let line =
+                matches!(&s.geometry, Geometry::Preset { name, .. } if shapes::is_line(name));
+            !line && s.link.is_none() && !matches!(s.fill, Some(Fill::Picture(_)))
+        })
+    }
+
+    /// The text of a shape, empty when it has none.
+    pub fn shape_text(&self, id: DrawingId) -> Option<String> {
+        let shape = self.shape_of(id)?;
+        Some(shape.text.as_ref().map_or_else(String::new, |t| t.plain()))
+    }
+
+    /// Makes `text` a shape's. What is typed without anything else between
+    /// is one step.
+    pub fn type_in_shape(&mut self, id: DrawingId, text: &str) -> bool {
+        if !self.takes_text(id) {
+            return false;
+        }
+        let edits = [ShapeEdit::Text(text.to_owned())];
+        let Some(new) = self.shape_with(id, &edits) else {
+            return false;
+        };
+        if self.typing_step == Some((id, self.undo.len(), self.revision)) {
+            self.book.set_drawing(self.sheet, new);
+            self.revision += 1;
+        } else if !self.drawing_step(|s| {
+            s.book.set_drawing(s.sheet, new);
+        }) {
+            return false;
+        }
+        self.typing_step = Some((id, self.undo.len(), self.revision));
+        true
+    }
+
+    /// How the text of the selected shape begins to look.
+    pub fn shape_look(&self) -> Option<RunLook> {
+        let shape = self.shape_of(self.selected_drawing()?.id)?;
+        let paragraphs = shape.text.as_ref().map(|t| &t.paragraphs[..]);
+        let first = paragraphs.and_then(|p| p.first());
+        Some(first.map_or_else(
+            || RunLook {
+                size: 11.,
+                ..RunLook::default()
+            },
+            |p| p.runs.first().map_or(&p.end, |r| &r.look).clone(),
+        ))
+    }
+
+    /// How the text of the selected shape lies: across and down.
+    pub fn shape_lay(&self) -> Option<(TextAlign, TextAnchor)> {
+        let text = self.shape_of(self.selected_drawing()?.id)?.text.as_ref()?;
+        let across = text.paragraphs.first().map_or(TextAlign::Left, |p| p.align);
+        Some((across, text.anchor))
+    }
+
+    /// Whether the commands for cells' text are for shapes now: one is
+    /// selected.
+    fn on_shapes(&self) -> bool {
+        self.editor.is_none()
+            && self
+                .selected_drawing()
+                .is_some_and(|d| matches!(d.kind, DrawingKind::Shape(_)))
+    }
+
+    /// Does `edit` to the text of the selected shapes. Says whether shapes
+    /// are selected; if not, the command is for the cells.
+    pub(super) fn restyle_shapes(&mut self, edit: ShapeEdit) -> bool {
+        let shapes = self.on_shapes();
+        if shapes {
+            self.edit_shapes(&[edit]);
+        }
+        shapes
+    }
+
+    /// Switches a look of the text of the selected shapes, if any are.
+    pub(super) fn style_letters(&mut self, style: LetterStyle) -> bool {
+        let look = self.shape_look().unwrap_or_default();
+        self.restyle_shapes(ShapeEdit::Letters(match style {
+            LetterStyle::Bold => LetterEdit::Bold(!look.bold),
+            LetterStyle::Italic => LetterEdit::Italic(!look.italic),
+            LetterStyle::Underline => LetterEdit::Underline(look.underline == Underline::None),
+        }))
+    }
+}
+
+/// The members of a group.
+pub fn group_of(drawing: &Drawing) -> Option<&[zcel_core::shape::Object]> {
+    match &drawing.kind {
+        DrawingKind::Shape(object) => match &object.kind {
+            ObjectKind::Group { members, .. } => Some(members),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zcel_core::Book;
+    use zcel_core::shape::color::ShapeColor;
+    use zcel_core::shape::gallery::by_label;
+
+    use super::*;
+
+    fn state(shapes: &[(&str, [f32; 4])]) -> GridState {
+        let mut state = GridState::new(Book::new());
+        for (label, [x, y, w, h]) in shapes {
+            let rect = Rect {
+                x: *x,
+                y: *y,
+                w: *w,
+                h: *h,
+            };
+            assert!(state.insert_shape(by_label(label).unwrap(), rect, (false, false)));
+        }
+        state
+    }
+
+    fn rects(state: &GridState) -> Vec<[i32; 4]> {
+        let at = |d: &Drawing| state.anchor_rect(&d.anchor);
+        state
+            .drawings()
+            .map(at)
+            .map(|r| [r.x, r.y, r.w, r.h].map(|v| v.round() as i32))
+            .collect()
+    }
+
+    fn names(state: &GridState) -> Vec<String> {
+        state.drawings().map(|d| d.name.clone()).collect()
+    }
+
+    fn select_all(state: &mut GridState) {
+        let ids: Vec<_> = state.drawings().map(|d| d.id).collect();
+        state.select_drawings(&ids);
+    }
+
+    const THREE: [(&str, [f32; 4]); 3] = [
+        ("Oval", [10., 10., 50., 40.]),
+        ("Rectangle", [100., 60., 80., 20.]),
+        ("Diamond", [300., 200., 40., 40.]),
+    ];
+
+    #[test]
+    fn a_shape_is_made_changed_and_turned_a_step_at_a_time() {
+        let mut s = state(&[("Oval", [100., 100., 120., 60.])]);
+        assert_eq!(names(&s), ["Oval 1"]);
+        assert_eq!(rects(&s), [[100, 100, 120, 60]]);
+        assert!(s.edit_shapes(&[ShapeEdit::Fill(Some(ShapeColor::rgb(0xff_0000)))]));
+        assert!(s.turn_shapes(90.));
+        // The box around it is as wide as it was high.
+        assert_eq!(rects(&s), [[130, 70, 60, 120]]);
+        assert!(s.turn_shapes(-90.));
+        assert_eq!(rects(&s), [[100, 100, 120, 60]]);
+        assert!(s.size_drawings(Some(200.), None));
+        assert_eq!(rects(&s), [[100, 100, 200, 60]]);
+        for _ in 0..5 {
+            s.undo();
+        }
+        assert_eq!(s.drawings().count(), 0);
+        s.redo();
+        assert_eq!(names(&s), ["Oval 1"]);
+    }
+
+    #[test]
+    fn several_are_moved_lined_up_and_spread() {
+        let mut s = state(&THREE);
+        select_all(&mut s);
+        s.move_drawings(-40., 5.);
+        assert_eq!(rects(&s)[0], [0, 15, 50, 40], "no further than the edge");
+        assert_eq!(rects(&s)[1], [90, 65, 80, 20]);
+        s.undo();
+        select_all(&mut s);
+        s.align_drawings(AlignWay::Right);
+        assert_eq!(rects(&s).map_x(), [290, 260, 300]);
+        s.undo();
+        select_all(&mut s);
+        s.align_drawings(AlignWay::Middle);
+        assert_eq!(rects(&s).map_y(), [105, 115, 105]);
+        s.undo();
+        select_all(&mut s);
+        s.align_drawings(AlignWay::Across);
+        assert_eq!(rects(&s).map_x(), [10, 140, 300]);
+        s.undo();
+        select_all(&mut s);
+        let all = s.selected_drawings();
+        s.toggle_drawing(all[1]);
+        assert_eq!(s.selected_drawings(), [all[0], all[2]]);
+        assert!(!s.align_drawings(AlignWay::Down), "it takes three");
+        assert!(s.delete_drawing());
+        assert_eq!(names(&s), ["Rectangle 1"]);
+        s.undo();
+        assert_eq!(s.drawings().count(), 3);
+    }
+
+    trait Sides {
+        fn map_x(&self) -> Vec<i32>;
+        fn map_y(&self) -> Vec<i32>;
+    }
+
+    impl Sides for Vec<[i32; 4]> {
+        fn map_x(&self) -> Vec<i32> {
+            self.iter().map(|r| r[0]).collect()
+        }
+
+        fn map_y(&self) -> Vec<i32> {
+            self.iter().map(|r| r[1]).collect()
+        }
+    }
+
+    #[test]
+    fn order_names_and_visibility_are_steps() {
+        let mut s = state(&THREE);
+        let ids: Vec<_> = s.drawings().map(|d| d.id).collect();
+        s.select_drawing(Some(ids[0]));
+        assert!(s.step_drawings(true));
+        assert_eq!(names(&s), ["Rectangle 1", "Oval 1", "Diamond 1"]);
+        s.select_drawings(&[ids[2], ids[0]]);
+        assert!(!s.step_drawings(true), "both are in front already");
+        assert!(s.step_drawings(false));
+        assert_eq!(names(&s), ["Oval 1", "Diamond 1", "Rectangle 1"]);
+        assert!(s.name_drawing(ids[1], " Box "));
+        assert!(!s.name_drawing(ids[1], "  "));
+        assert!(s.show_drawing(ids[1], false));
+        let shown = |s: &GridState| s.drawings().filter(|d| !d.hidden).count();
+        assert_eq!((names(&s)[2].as_str(), shown(&s)), ("Box", 2));
+        assert!(s.show_drawings(false));
+        assert_eq!(shown(&s), 0);
+        s.undo();
+        s.undo();
+        assert_eq!(shown(&s), 3);
+    }
+
+    #[test]
+    fn what_is_typed_in_a_shape_is_one_step() {
+        let mut s = state(&[("Oval", [100., 100., 120., 60.])]);
+        let id = s.selected_drawing().unwrap().id;
+        assert!(s.takes_text(id));
+        for text in ["o", "on", "one", "one\ntwo"] {
+            assert!(s.type_in_shape(id, text));
+        }
+        assert_eq!(s.shape_text(id).as_deref(), Some("one\ntwo"));
+        // The Font group's commands are the shape's while it is selected.
+        assert!(s.style_letters(LetterStyle::Bold));
+        assert!(s.shape_look().unwrap().bold);
+        let cell = s.style_at(s.active());
+        s.toggle_font(crate::state::FontToggle::Bold);
+        assert!(!s.shape_look().unwrap().bold);
+        assert_eq!(s.style_at(s.active()), cell);
+        s.undo();
+        s.undo();
+        s.undo();
+        assert_eq!(s.shape_text(id).as_deref(), Some(""));
+        assert_eq!(s.drawings().count(), 1);
+        // A line has no text.
+        let mut s = state(&[("Line", [100., 100., 120., 60.])]);
+        let id = s.selected_drawing().unwrap().id;
+        assert!(!s.takes_text(id) && !s.type_in_shape(id, "x"));
+    }
+
+    #[test]
+    fn a_group_and_its_members_are_where_they_were() {
+        let mut s = state(&THREE);
+        let was = rects(&s);
+        assert!(!s.can_group());
+        select_all(&mut s);
+        assert!(s.can_group() && s.group_drawings(None));
+        assert_eq!(names(&s), ["Group 1"]);
+        assert_eq!(rects(&s), [[10, 10, 330, 230]]);
+        assert!(s.can_ungroup());
+        s.move_drawings(20., 0.);
+        assert!(s.ungroup_drawings());
+        assert_eq!(names(&s), ["Oval 1", "Rectangle 1", "Diamond 1"]);
+        let moved: Vec<_> = was
+            .iter()
+            .map(|[x, y, w, h]| [x + 20, *y, *w, *h])
+            .collect();
+        assert_eq!(rects(&s), moved);
+        assert_eq!(s.selected_drawings().len(), 3);
+        for _ in 0..3 {
+            s.undo();
+        }
+        assert_eq!(rects(&s), was);
+    }
+}

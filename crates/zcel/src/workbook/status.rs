@@ -290,17 +290,18 @@ impl Workbook {
                 }),
             );
         let preview = self.state.in_break_preview();
+        let layout = self.state.in_page_layout();
         div()
             .flex()
             .flex_none()
             .items_center()
             .child(stats_el)
-            .child(self.view_button(Control::Normal, "Normal", "grid", !preview, cx))
+            .child(self.view_button(Control::Normal, "Normal", "grid", !preview && !layout, cx))
             .child(self.view_button(
                 Control::PageLayout,
                 "Page Layout",
                 "document_one_page",
-                false,
+                layout,
                 cx,
             ))
             .child(self.view_button(
@@ -319,8 +320,7 @@ impl Workbook {
     }
 
     /// One of the three view buttons, pressed in while the sheet is in
-    /// its view. zcel has no Page Layout view, so that one is there,
-    /// disabled.
+    /// its view.
     fn view_button(
         &self,
         control: Control,
@@ -334,6 +334,8 @@ impl Workbook {
             window.focus(&this.focus, cx);
             let mode = match control {
                 Control::PageBreakPreview => zcel_core::SheetViewMode::PageBreakPreview,
+                // Page Layout asks before it unfreezes panes.
+                Control::PageLayout => return this.view_page_layout(false, window, cx),
                 _ => zcel_core::SheetViewMode::Normal,
             };
             this.update(cx, |s| s.set_view_mode(mode));
@@ -587,7 +589,7 @@ mod tests {
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
         vcx.run_until_parked();
 
-        // Normal is the view shown; zcel has no Page Layout view.
+        // Normal is the view shown.
         let view = |name: &str| {
             // (The ribbon has a Page Layout tab.)
             seen::last_frame()
@@ -597,7 +599,7 @@ mod tests {
         };
         let pressed = |name: &str| view(name).toggled == Some(gpui::Toggled::True);
         assert!(pressed("Normal") && !view("Normal").disabled);
-        assert!(view("Page Layout").disabled);
+        assert!(!pressed("Page Layout") && !view("Page Layout").disabled);
         assert!(!pressed("Page Break Preview") && !view("Page Break Preview").disabled);
         for name in ["Zoom Out", "Zoom In", "Zoom Level"] {
             let button = find(name);

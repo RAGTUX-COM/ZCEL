@@ -41,7 +41,7 @@ actions!(
 );
 
 /// Side of a resize handle, in pixels.
-const HANDLE: f32 = 7.;
+pub(super) const HANDLE: f32 = 7.;
 /// The smallest a drawing can be dragged to, in pixels.
 const MIN_SIDE: f32 = 8.;
 
@@ -81,6 +81,12 @@ impl DrawingUi {
         self.images.push((picture.clone(), image.clone()));
         Some(image)
     }
+
+    /// What the sparklines on screen are drawn with.
+    #[cfg(test)]
+    pub(super) fn sparkline_marks(&self) -> Vec<Rc<[Mark]>> {
+        self.sparklines.1.values().cloned().collect()
+    }
 }
 
 pub(super) fn menu_items() -> Vec<MenuItem> {
@@ -88,6 +94,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         super::checkboxes::menu_item(),
         MenuItem::action("Picture…", InsertPicture),
+        MenuItem::action("Slicer…", super::slicers::InsertSlicer),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
             name: "Sparklines".into(),
@@ -274,33 +281,51 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
+        self.sync_shape_text(window, cx);
         self.drop_other_shapes(window, cx);
         if self.state.drawings().next().is_none() {
             self.drawings.charts.clear();
             return Vec::new();
         }
         let (fw, fh) = (self.state.frozen_width(), self.state.frozen_height());
-        let selected = self.state.selected_drawing().map(|d| d.id);
+        let selected = self.state.selected_drawings();
         let dragged = match self.drag {
-            Drag::Drawing { id, now, .. } => Some((id, now)),
+            Drag::Drawing {
+                id,
+                handle,
+                from,
+                now,
+                ..
+            } => Some((id, handle, from, now)),
             _ => None,
         };
         let drawings: Vec<Drawing> = self.state.drawings().cloned().collect();
         let mut out = Vec::new();
         for drawing in drawings {
             let rect = match dragged {
-                Some((id, now)) if id == drawing.id => self.on_screen(&drawing, now),
-                _ => self.state.drawing_rect(&drawing.anchor),
+                Some((id, _, _, now)) if id == drawing.id => self.on_screen(&drawing, now),
+                // The others selected go along with one that is moved.
+                Some((_, None, from, now)) if selected.contains(&drawing.id) => {
+                    let rect = self.state.drawing_rect(&drawing.anchor);
+                    Rect {
+                        x: rect.x + now.x - from.x,
+                        y: rect.y + now.y - from.y,
+                        ..rect
+                    }
+                }
+                _ => self
+                    .turning_rect(&drawing)
+                    .unwrap_or_else(|| self.state.drawing_rect(&drawing.anchor)),
             };
             let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
             let (left, top) = (if still_x { 0. } else { fw }, if still_y { 0. } else { fh });
             let id = drawing.id;
-            let (hidden, drawn) = match &drawing.kind {
-                DrawingKind::Shape(object) => (object.hidden, object.is_drawn()),
-                DrawingKind::Control(_) => (false, true),
-                _ => (false, false),
+            let drawn = match &drawing.kind {
+                DrawingKind::Shape(object) => object.is_drawn(),
+                DrawingKind::Control(_) => true,
+                _ => false,
             };
-            if hidden {
+            if drawing.hidden {
                 continue;
             }
             if drawn {
@@ -340,34 +365,20 @@ impl Workbook {
                     let size = (rect.w / zoom, rect.h / zoom);
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
+                DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
                 DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
-            // Named as Excel names it, with its alternative text, or what
-            // it is.
-            let role = match &drawing.kind {
-                DrawingKind::Picture(_) => Role::Image,
-                _ => Role::Group,
-            };
-            let what = match (&drawing.description, &drawing.kind) {
-                (Some(text), _) if !text.is_empty() => text.clone(),
-                (_, DrawingKind::Chart(chart)) => match chart.title_input() {
-                    title if title.is_empty() => "Chart".to_owned(),
-                    title => format!("Chart: {title}"),
-                },
-                (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
-                (_, _) => "Shape".to_owned(),
-            };
-            let access = Access::new(role, drawing.name.clone())
-                .description(what)
-                .selected(selected == Some(id));
+            let is_selected = selected.contains(&id);
+            let alone = is_selected && selected.len() == 1;
             let press: super::a11y_shell::Press = Rc::new(move |this, _, cx| {
                 this.update(cx, |s| s.select_drawing(Some(id)));
             });
-            let frame = access.apply(div().id(("drawing", id.0)));
+            let frame =
+                drawing_access(&drawing, is_selected).apply(div().id(("drawing", u64::from(id.0))));
             let mut frame = on_press(frame, cx, press)
                 .absolute()
-                .left(px(rect.x - left))
+                .left(px(self.in_pane_x(rect, (left, w))))
                 .top(px(rect.y - top))
                 .w(px(rect.w))
                 .h(px(rect.h))
@@ -397,11 +408,11 @@ impl Workbook {
                     }),
                 )
                 .child(content);
-            if selected == Some(id) {
+            if is_selected {
                 frame = frame.children(handles(id, rect, cx));
             }
             // Beside the chart, or inside it where the window ends.
-            let elements = (selected == Some(id)
+            let elements = (alone
                 && dragged.is_none()
                 && matches!(drawing.kind, DrawingKind::Chart(_)))
             .then(|| {
@@ -411,12 +422,24 @@ impl Workbook {
                 } else {
                     rect.x + rect.w - ELEMENTS_BUTTON - ELEMENTS_GAP
                 };
+                let x = self.in_pane_x(
+                    Rect {
+                        x,
+                        w: ELEMENTS_BUTTON,
+                        ..rect
+                    },
+                    (left, w),
+                );
                 self.chart_elements_button(cx)
                     .absolute()
-                    .left(px(x - left))
+                    .left(px(x))
                     .top(px(rect.y.max(top) - top))
             });
-            out.push(clipped((left, top, w, h)).child(frame).children(elements));
+            out.push(
+                self.pane_clip((left, top, w, h))
+                    .child(frame)
+                    .children(elements),
+            );
         }
         out
     }
@@ -430,7 +453,7 @@ impl Workbook {
         drawing: &Drawing,
         rect: Rect,
         clip: (f32, f32, f32, f32),
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let zoom = self.state.zoom();
@@ -443,27 +466,32 @@ impl Workbook {
             return None;
         }
         let content = self.shape_element(id, zoom, window, cx);
-        let selected = self.state.selected_drawing().is_some_and(|d| d.id == id);
+        let all = self.state.selected_drawings();
+        let (selected, alone) = (all.contains(&id), all.len() == 1);
         let frame = div().id(("shape", u64::from(id.0)));
         let frame = if self.state.is_control(id) {
             self.control_access(drawing, frame, cx)
         } else {
-            let access = Access::new(Role::GraphicsObject, drawing.name.clone()).selected(selected);
-            match &drawing.description {
-                Some(description) => access.description(description.clone()),
-                None => access,
-            }
-            .apply(frame)
+            let press: super::a11y_shell::Press = Rc::new(move |this, _, cx| {
+                this.update(cx, |s| s.select_drawing(Some(id)));
+            });
+            on_press(drawing_access(drawing, selected).apply(frame), cx, press)
         };
         let frame = frame
             .absolute()
-            .left(px(rect.x - left))
+            .left(px(self.in_pane_x(rect, (left, right))))
             .top(px(rect.y - top))
             .w(px(rect.w))
             .h(px(rect.h))
             .children(content)
-            .when(selected, |d| d.children(handles(id, rect, cx)));
-        Some(clipped(clip).child(frame))
+            .children(self.shape_text_layer(drawing, rect, window, cx));
+        let handles = match drawing.kind {
+            _ if !selected => Vec::new(),
+            DrawingKind::Shape(_) => self.shape_handles(drawing, rect, alone, cx),
+            _ => handles(id, rect, cx),
+        };
+        let frame = frame.children(handles);
+        Some(self.pane_clip(clip).child(frame))
     }
 
     /// Selects a drawing and opens its menu at `position`.
@@ -474,7 +502,29 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        self.update(cx, |s| s.select_drawing(Some(id)));
+        if !self.state.selected_drawings().contains(&id) {
+            self.update(cx, |s| s.select_drawing(Some(id)));
+        }
+        let several = self.state.selected_drawings().len() > 1;
+        let text = (!several && self.state.takes_text(id)).then(|| {
+            [
+                MenuItem::action("Edit Text", super::shape_tools::EditShapeText),
+                MenuItem::separator(),
+            ]
+        });
+        let group = match (self.state.can_group(), self.state.can_ungroup()) {
+            (true, _) => vec![MenuItem::action("Group", super::shape_tools::GroupDrawings)],
+            (_, true) => vec![MenuItem::action(
+                "Ungroup",
+                super::shape_tools::UngroupDrawings,
+            )],
+            _ => Vec::new(),
+        };
+        if let Some((_, slicer)) = self.state.selected_slicer().filter(|_| !several) {
+            let items = self.slicer_menu(&slicer);
+            self.open_menu(items, position, cx);
+            return;
+        }
         let edit = self.state.selected_chart().map(|_| {
             [
                 MenuItem::action("Edit Chart\u{2026}", super::charts::EditChart),
@@ -490,13 +540,28 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let copies = self.state.copies_drawing().then(|| {
+            [
+                MenuItem::action("Cut", super::Cut),
+                MenuItem::action("Copy", super::Copy),
+                MenuItem::action("Paste", super::Paste),
+                MenuItem::separator(),
+            ]
+        });
         self.open_menu(
             edit.into_iter()
                 .chain(format)
                 .flatten()
+                .chain(copies.into_iter().flatten())
+                .chain(text.into_iter().flatten())
+                .chain(group)
                 .chain([
                     MenuItem::action("Bring to Front", BringToFront),
+                    MenuItem::action("Bring Forward", super::shape_tools::BringForward),
                     MenuItem::action("Send to Back", SendToBack),
+                    MenuItem::action("Send Backward", super::shape_tools::SendBackward),
+                    MenuItem::separator(),
+                    MenuItem::action("View Alt Text\u{2026}", super::access_pane::AltText),
                     MenuItem::separator(),
                     MenuItem::action("Delete", DeleteDrawing),
                 ])
@@ -553,6 +618,9 @@ impl Workbook {
         }
         window.focus(&self.focus, cx);
         self.close_menu(cx);
+        if handle.is_none() && self.begin_shape(event, cx) {
+            return;
+        }
         // A shape in front of a picture is pressed where it is drawn.
         let id = match handle {
             None => self.drawing_at(event.position).unwrap_or(id),
@@ -561,7 +629,8 @@ impl Workbook {
         if handle.is_none() && self.control_mouse_down(id, event, window, cx) {
             return;
         }
-        self.update(cx, |s| s.select_drawing(Some(id)));
+        let keys = event.modifiers;
+        self.press_drawing(id, handle.is_some(), keys.shift || keys.control, cx);
         // A double click selects the chart's or the picture's first tab
         // of the ribbon, as Excel does.
         if handle.is_none() && event.click_count == 2 {
@@ -572,10 +641,21 @@ impl Workbook {
             self.open_chart_dialog(window, cx);
             return;
         }
-        let Some(drawing) = self.state.selected_drawing() else {
+        // On a shape that has or takes text, it goes in the text.
+        if handle.is_none() && event.click_count == 2 && self.type_in_shape(id, None, window, cx) {
+            self.point_shape_text(event.position, 1, false, cx);
+            return;
+        }
+        let Some(drawing) = self.state.book.drawing(self.state.sheet(), id) else {
             return;
         };
         let from = self.state.anchor_rect(&drawing.anchor);
+        // On a right-to-left sheet the handle at the left of the frame
+        // pulls the side further along the sheet.
+        let handle = handle.map(|h| Handle {
+            dx: self.state.across(i64::from(h.dx)) as i8,
+            ..h
+        });
         // A drag protection would put back does not start.
         if !self.state.may_drag_drawing() {
             self.apply(cx, |_| {});
@@ -610,25 +690,28 @@ impl Workbook {
             return false;
         };
         let delta = (
-            f32::from(position.x) - grab.0,
+            self.state.sheet_dx(f32::from(position.x) - grab.0),
             f32::from(position.y) - grab.1,
         );
         let now = match handle {
             // A picture keeps its proportions from a corner unless Shift
             // is held; anything else keeps them only while it is.
             Some(handle) => {
-                let kind = self
-                    .state
-                    .book
-                    .drawing(self.state.sheet(), id)
-                    .map(|d| &d.kind);
+                let drawing = self.state.book.drawing(self.state.sheet(), id);
+                let kind = drawing.map(|d| &d.kind);
                 let picture = matches!(kind, Some(DrawingKind::Picture(_)));
                 // A line across or down has no height or no width.
                 let least = match kind {
                     Some(DrawingKind::Shape(_)) => 0.,
                     _ => MIN_SIDE,
                 };
-                handle.pull(from, delta, picture != shift, least)
+                match kind {
+                    Some(DrawingKind::Shape(object)) => {
+                        let place = &object.place;
+                        super::shape_tools::pull_turned(handle, from, place, delta, shift, least)
+                    }
+                    _ => handle.pull(from, delta, picture != shift, least),
+                }
             }
             None => Rect {
                 x: (from.x + delta.0).max(0.),
@@ -703,17 +786,60 @@ impl Workbook {
     }
 }
 
-/// A box over a pane of the grid (its left, top, right and bottom) that cuts
-/// off what reaches out of it. One for each drawing keeps their order across
-/// panes.
-fn clipped((left, top, right, bottom): (f32, f32, f32, f32)) -> Div {
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .w(px((right - left).max(0.)))
-        .h(px((bottom - top).max(0.)))
-        .overflow_hidden()
+impl Workbook {
+    /// A box over a pane of the grid (its left, top, right and bottom,
+    /// counted the way the sheet runs) that cuts off what reaches out of
+    /// it. One for each drawing keeps their order across panes.
+    fn pane_clip(&self, (left, top, right, bottom): (f32, f32, f32, f32)) -> Div {
+        let width = (right - left).max(0.);
+        div()
+            .absolute()
+            .left(px(self.state.view_x(left, width)))
+            .top(px(top))
+            .w(px(width))
+            .h(px((bottom - top).max(0.)))
+            .overflow_hidden()
+    }
+
+    /// Where `rect` of the cell area starts across such a box that spans
+    /// `left..right`: on a right-to-left sheet a drawing stands as far
+    /// from the right as its place on the sheet says, as in Excel.
+    fn in_pane_x(&self, rect: Rect, (left, right): (f32, f32)) -> f32 {
+        crate::state::direction::mirrored(
+            self.state.right_to_left(),
+            (right - left).max(0.),
+            rect.x - left,
+            rect.w,
+        )
+    }
+}
+
+/// What a screen reader is told of a drawing: its name and its alternative
+/// text, and that the keyboard is on it while it is selected.
+fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
+    let role = match &drawing.kind {
+        DrawingKind::Picture(_) => Role::Image,
+        _ => Role::Group,
+    };
+    // Its alternative text, or what it is.
+    let what = match (&drawing.description, &drawing.kind) {
+        (Some(text), _) if !text.is_empty() => text.clone(),
+        (_, DrawingKind::Chart(chart)) => match chart.title_input() {
+            title if title.is_empty() => "Chart".to_owned(),
+            title => format!("Chart: {title}"),
+        },
+        (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
+        (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
+        _ => "Shape".to_owned(),
+    };
+    let name = match &drawing.kind {
+        DrawingKind::Slicer(slicer) => slicer.caption.clone(),
+        _ => drawing.name.clone(),
+    };
+    Access::new(role, name)
+        .description(what)
+        .selected(selected)
+        .current(selected)
 }
 
 /// The outline of the selected drawing, `rect` large, and the handles on it.
@@ -1013,6 +1139,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
+        DrawingKind::Slicer(_) => "Slicer",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",

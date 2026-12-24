@@ -138,6 +138,7 @@ pub const FORMULAS: Tab = Tab {
             templates: &[
                 Template(&[
                     Large("insert_function"),
+                    Separator,
                     Large("autosum"),
                     Large("recently_used"),
                     Large("financial"),
@@ -148,22 +149,24 @@ pub const FORMULAS: Tab = Tab {
                     Large("math_trig"),
                     Large("more_functions"),
                 ]),
+                // Excel keeps AutoSum large and sets the last two apart
+                // on two rows.
                 Template(&[
                     Large("insert_function"),
+                    Separator,
+                    Large("autosum"),
                     Stack(
                         3,
                         &[
-                            Lab("autosum"),
                             Lab("recently_used"),
                             Lab("financial"),
                             Lab("logical"),
                             Lab("text"),
                             Lab("date_time"),
                             Lab("lookup_reference"),
-                            Lab("math_trig"),
-                            Lab("more_functions"),
                         ],
                     ),
+                    Stack(2, &[Lab("math_trig"), Lab("more_functions")]),
                 ]),
             ],
         },
@@ -348,6 +351,7 @@ pub const FORMULAS: Tab = Tab {
                     fluent("calculator_arrow_clockwise"),
                     act!(ra::CalculateNow),
                 )
+                .with(st::calculates)
                 .says("Work out every formula that is out of date."),
                 button(
                     "formulas.calculation.calculate_sheet",
@@ -356,6 +360,7 @@ pub const FORMULAS: Tab = Tab {
                     zcel("calculate_sheet"),
                     act!(ra::CalculateSheet),
                 )
+                .with(st::calculates)
                 .says("Work out the formulas of this sheet."),
             ],
             launcher: None,

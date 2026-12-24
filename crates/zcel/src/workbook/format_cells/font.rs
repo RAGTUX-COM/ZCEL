@@ -484,6 +484,13 @@ impl Workbook {
         // Excel's order: the effects come before the row over them.
         let effects = Self::fc_font_effects(d, cx).w(px(FONT_W)).flex_none();
         let line = Self::fc_font_line(d, cx);
+        // The sample stands on the dialog, not on the cell's fill, and its
+        // automatic text is the dialog's.
+        let sample = zcel_core::CellStyle {
+            fill: None,
+            gradient: None,
+            ..d.style
+        };
         let preview = div()
             .h(px(PREVIEW_H))
             .flex()
@@ -491,7 +498,7 @@ impl Workbook {
             .justify_center()
             .overflow_hidden()
             .whitespace_nowrap()
-            .child(super::super::styling::styled_text(div(), &d.style).child("AaBbCcYyZz"));
+            .child(super::super::styling::styled_text(div(), &sample).child("AaBbCcYyZz"));
         let preview = framed("Preview", preview).flex_1().min_w_0();
         stack()
             .gap_2()

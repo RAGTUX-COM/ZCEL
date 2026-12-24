@@ -60,7 +60,8 @@ struct Band {
 
 impl Workbook {
     /// How wide the rows' outline bar is and how high the columns'; 0
-    /// for a bar the sheet does not show.
+    /// for a bar the sheet does not show. Page Layout view's rulers lie
+    /// between the bars and the headers and are counted in.
     pub(super) fn outline_gutter(&self) -> (f32, f32) {
         let hairline = styling::hairline();
         let thickness = |axis| {
@@ -68,13 +69,25 @@ impl Workbook {
                 .outline_bar(axis, hairline)
                 .map_or(0., |bar| bar.thickness())
         };
-        (thickness(Axis::Rows), thickness(Axis::Cols))
+        let (ruler_w, ruler_h) = self.ruler_gutter();
+        (
+            thickness(Axis::Rows) + ruler_w,
+            thickness(Axis::Cols) + ruler_h,
+        )
     }
 
     /// Where the row headers start, from the left of the sheet: past the
     /// rows' outline bar.
+    ///
+    /// On a right-to-left sheet the bar is at the right, past the row
+    /// headers, and this is how far the grid's origin is moved for the
+    /// scroll bar before its cells (see `Workbook::direction_shift`).
     pub(super) fn grid_left(&self) -> f32 {
-        self.outline_gutter().0
+        if self.state.right_to_left() {
+            self.direction_shift()
+        } else {
+            self.outline_gutter().0
+        }
     }
 
     /// The lines of the pane entered that are on screen along `axis`,
@@ -165,21 +178,29 @@ impl Workbook {
             Axis::Cols => header_w,
         };
         // A rectangle of the band as an element, the band's rows running
-        // down and its columns across.
-        let place = |el: Div, r: BarRect| match axis {
+        // down and its columns across, in what is `extent` long. On a
+        // right-to-left sheet both bands are mirrored, as Excel's are:
+        // the columns' with the columns, and the rows' levels counted
+        // from the right.
+        let rtl = self.state.right_to_left();
+        let thickness = bar.thickness();
+        let mirrored = crate::state::direction::mirrored;
+        let place = move |el: Div, r: BarRect, extent: f32| match axis {
             Axis::Rows => el
                 .absolute()
                 .top(px(r.along))
-                .left(px(r.across))
+                .left(px(mirrored(rtl, thickness, r.across, r.breadth)))
                 .h(px(r.length))
                 .w(px(r.breadth)),
             Axis::Cols => el
                 .absolute()
-                .left(px(r.along))
+                .left(px(mirrored(rtl, extent, r.along, r.length)))
                 .top(px(r.across))
                 .w(px(r.length))
                 .h(px(r.breadth)),
         };
+        // The band of the columns is as long as the grid under it.
+        let whole = header_w + self.state.full_width() + super::SCROLL_BAR;
         let band = div().relative().flex_none().bg(ground()).overflow_hidden();
         let band = match axis {
             Axis::Rows => band.w(px(bar.thickness())).h_full(),
@@ -218,7 +239,7 @@ impl Workbook {
                 .text_color(measured(0x646464, colors::fg2))
                 .child(level.to_string());
             let button = outline_button(id, name, press, digit, cx);
-            place(div(), at).child(button)
+            place(div(), at, whole).child(button)
         });
         let levels: Vec<Div> = levels.collect();
         let split_at = self.state.split().and_then(|split| {
@@ -239,7 +260,9 @@ impl Workbook {
                 .collect();
             let shapes = bar.shapes(&lines, before);
             let shapes = shapes.into_iter().map(|shape| match shape {
-                BarShape::Mark(r) => place(div(), r).bg(mark_color()).into_any_element(),
+                BarShape::Mark(r) => place(div(), r, part.length)
+                    .bg(mark_color())
+                    .into_any_element(),
                 BarShape::Button {
                     at,
                     line,
@@ -271,7 +294,9 @@ impl Workbook {
                     )
                     .size_full();
                     let button = outline_button(id, name, press, sign, cx);
-                    place(div(), at).child(button).into_any_element()
+                    place(div(), at, part.length)
+                        .child(button)
+                        .into_any_element()
                 }
             });
             let clip = BarRect {
@@ -281,17 +306,23 @@ impl Workbook {
                 breadth: bar.thickness(),
             };
             let shapes: Vec<AnyElement> = shapes.collect();
-            clips.push(place(div(), clip).overflow_hidden().children(shapes));
+            clips.push(place(div(), clip, whole).overflow_hidden().children(shapes));
         }
         band.children(levels)
             .children(clips)
-            .children(self.frozen_line_over(axis, header, bar))
+            .children(self.frozen_line_over(axis, header, bar, whole))
             .children(split_at.map(|at| Self::split_bar(axis == Axis::Cols, at, cx)))
     }
 
     /// The line under the frozen rows, or right of the frozen columns,
     /// across their outline bar, as Excel runs it.
-    fn frozen_line_over(&self, axis: Axis, header: f32, bar: OutlineBar) -> Option<Div> {
+    fn frozen_line_over(
+        &self,
+        axis: Axis,
+        header: f32,
+        bar: OutlineBar,
+        whole: f32,
+    ) -> Option<Div> {
         let s = &self.state;
         let (count, end, view) = match axis {
             Axis::Rows => (s.frozen().rows, s.frozen_height(), s.viewport_height()),
@@ -300,7 +331,13 @@ impl Workbook {
         if count == 0 || end >= view {
             return None;
         }
-        let at = px(header + end - bar.hairline);
+        let at = header + end - bar.hairline;
+        let at = px(match axis {
+            Axis::Rows => at,
+            Axis::Cols => {
+                crate::state::direction::mirrored(s.right_to_left(), whole, at, bar.hairline)
+            }
+        });
         let (thin, across) = (px(bar.hairline), px(bar.thickness()));
         let line = div().absolute().bg(colors::grid_freeze_line());
         Some(match axis {
@@ -323,15 +360,21 @@ impl Workbook {
             return grid;
         }
         let left = rows.map_or(0., |bar| bar.thickness());
+        // The rows' bar is past the row headers, which are at the right
+        // on a right-to-left sheet.
+        let rtl = self.state.right_to_left();
         let top = cols.map(|bar| {
-            div()
-                .flex()
-                .flex_none()
-                .h(px(bar.thickness()))
-                .child(div().flex_none().w(px(left)).h_full().bg(ground()))
-                .child(self.outline_band(Axis::Cols, bar, cx))
+            let corner = div().flex_none().w(px(left)).h_full().bg(ground());
+            let band = self.outline_band(Axis::Cols, bar, cx);
+            let row = div().flex().flex_none().h(px(bar.thickness()));
+            if rtl {
+                row.child(band).child(corner)
+            } else {
+                row.child(corner).child(band)
+            }
         });
         let rows = rows.map(|bar| self.outline_band(Axis::Rows, bar, cx));
+        let (before, after) = if rtl { (None, rows) } else { (rows, None) };
         div()
             .flex_1()
             .min_h_0()
@@ -343,8 +386,9 @@ impl Workbook {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .children(rows)
-                    .child(div().flex_1().min_w_0().flex().flex_col().child(grid)),
+                    .children(before)
+                    .child(div().flex_1().min_w_0().flex().flex_col().child(grid))
+                    .children(after),
             )
             .into_any_element()
     }

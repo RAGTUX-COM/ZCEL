@@ -465,32 +465,41 @@ impl Workbook {
         if !self.cell_on_screen(corner) {
             return None;
         }
-        let (x, y) = (self.col_x(corner.col + 1), self.row_y(corner.row + 1));
-        if x > w || y > h {
+        // The corner past the table's last column, which is its left
+        // one on a right-to-left sheet.
+        let rtl = self.state.right_to_left();
+        let x = self.state.col_far_edge(corner.col);
+        let y = self.row_y(corner.row) + self.state.shown_row_height(corner.row);
+        if x > w || x < 0. || y > h {
             return None;
         }
-        Some(
-            div()
-                .absolute()
+        let handle = div()
+            .absolute()
+            .top(px(y - TABLE_HANDLE - 1.))
+            .size(px(TABLE_HANDLE))
+            .border_b_2();
+        let handle = if rtl {
+            handle
+                .left(px(x + 1.))
+                .border_l_2()
+                .cursor(CursorStyle::ResizeUpRightDownLeft)
+        } else {
+            handle
                 .left(px(x - TABLE_HANDLE - 1.))
-                .top(px(y - TABLE_HANDLE - 1.))
-                .size(px(TABLE_HANDLE))
                 .border_r_2()
-                .border_b_2()
-                .border_color(colors::grid_selection())
                 .cursor(CursorStyle::ResizeUpLeftDownRight)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        window.focus(&this.focus, cx);
-                        if let Some(target) = this.state.table_resize_target(table, corner) {
-                            this.drag = super::Drag::TableResize { table, target };
-                            cx.notify();
-                        }
-                    }),
-                ),
-        )
+        };
+        Some(handle.border_color(colors::grid_selection()).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                window.focus(&this.focus, cx);
+                if let Some(target) = this.state.table_resize_target(table, corner) {
+                    this.drag = super::Drag::TableResize { table, target };
+                    cx.notify();
+                }
+            }),
+        ))
     }
 
     pub(super) fn totals_button(&self, (w, h): (f32, f32), cx: &mut Context<Self>) -> Option<Div> {
@@ -505,10 +514,16 @@ impl Workbook {
         if right > w || y > h {
             return None;
         }
+        // Past the cell the way the sheet runs.
+        let left = if self.state.right_to_left() {
+            x - ARROW_W - 1.
+        } else {
+            right + 1.
+        };
         Some(
             div()
                 .absolute()
-                .left(px(right + 1.))
+                .left(px(left))
                 .top(px(y + (row_h - ARROW_W) / 2.))
                 .size(px(ARROW_W))
                 .flex()
