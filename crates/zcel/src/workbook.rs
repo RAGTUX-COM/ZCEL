@@ -843,6 +843,7 @@ pub struct Workbook {
     /// The table dialogs and style gallery.
     tables: tables::TablesUi,
     table_styles: table_styles::TableStylesUi,
+    themes: book_themes::ThemesUi,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
@@ -1013,6 +1014,7 @@ impl Workbook {
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
             table_styles: table_styles::TableStylesUi::new(cx),
+            themes: book_themes::ThemesUi::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
@@ -1069,6 +1071,7 @@ impl Workbook {
                 && (self.print_ui.dialog.is_some() || !self.backstage_open()))
             || self.tables.is_modal()
             || self.table_styles.is_modal()
+            || self.themes.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
@@ -3937,6 +3940,9 @@ impl Workbook {
         });
         entering(over, "motion: table_style", DIALOG, || {
             dialog::scope(|| self.render_table_style_popup(window, cx))
+        });
+        entering(over, "motion: themes", DIALOG, || {
+            dialog::scope(|| self.render_themes(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))

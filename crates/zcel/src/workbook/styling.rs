@@ -97,13 +97,33 @@ impl Fonts {
             .filter_map(|c| system.advance(id, em, c).ok())
             .map(|advance| share(advance.width))
             .fold(0., f32::max);
-        FontMetrics {
-            ascent: share(system.ascent(id, em)),
-            descent: share(system.descent(id, em)),
-            digit: if digit > 0. {
-                digit
-            } else {
-                FontMetrics::CALIBRI.digit
+        let digit = if digit > 0. {
+            digit
+        } else {
+            FontMetrics::CALIBRI.digit
+        };
+        // The font's own tables, where its file is found: what GDI and
+        // so Excel size a line by. Tests measure with their own fonts.
+        let tables = if cfg!(test) {
+            None
+        } else {
+            zcel_io::FontBook::system().line_tables(shown)
+        };
+        match tables {
+            Some(t) => FontMetrics::from_tables(
+                t.units_per_em,
+                (t.win_ascent, t.win_descent),
+                (t.ascender, t.descender, t.line_gap),
+                // Kept for as long as the app runs: once per family.
+                Vec::leak(t.device),
+                digit,
+            ),
+            None => FontMetrics {
+                ascent: share(system.ascent(id, em)),
+                descent: share(system.descent(id, em)),
+                leading: 0.,
+                digit,
+                device: &[],
             },
         }
     }
@@ -193,6 +213,12 @@ pub(super) fn shown_family(style: &CellStyle) -> SharedString {
     FONTS.with_borrow_mut(|fonts| fonts.shown(named_family(style)))
 }
 
+/// The family text in the font called `name` is drawn in: itself when it
+/// is installed.
+pub(super) fn shown_name(name: &str) -> SharedString {
+    FONTS.with_borrow_mut(|fonts| fonts.shown(FontFamily::named(name)))
+}
+
 /// The metrics of the font the book's default font is drawn in, which
 /// the grid's columns and rows are sized by.
 pub(super) fn book_font_metrics() -> FontMetrics {
@@ -242,6 +268,10 @@ actions!(
         ClearFormatting,
         ToggleWrap,
         FontDefault,
+        /// The theme's heading font and its body font, as the theme
+        /// names them.
+        FontThemeHeadings,
+        FontThemeBody,
         FontArial,
         FontCalibri,
         FontCourierNew,
@@ -340,6 +370,8 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
         ClearFormatting => |s| s.clear_formatting(),
         ToggleWrap => |s| s.toggle_wrap(),
         FontDefault => |s| s.set_font_family(None),
+        FontThemeHeadings => |s| s.set_theme_font(zcel_core::ThemeFont::Major),
+        FontThemeBody => |s| s.set_theme_font(zcel_core::ThemeFont::Minor),
         FontArial => |s| s.set_font_family(family("Arial")),
         FontCalibri => |s| s.set_font_family(family("Calibri")),
         FontCourierNew => |s| s.set_font_family(family("Courier New")),
