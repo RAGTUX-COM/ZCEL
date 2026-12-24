@@ -25,7 +25,7 @@ actions!(zcel, [CheckSpelling]);
 const DIALOG_W: f32 = 486.;
 const BUTTONS_W: f32 = 103.;
 const LIST_H: f32 = 88.;
-const LANGUAGE_W: f32 = 238.;
+const LANGUAGE_W: f32 = 225.;
 /// The rows' ids start here, apart from other dialogs'.
 const ROW_IDS: usize = 3000;
 
