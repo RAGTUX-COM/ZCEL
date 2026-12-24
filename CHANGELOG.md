@@ -231,6 +231,13 @@ ordinary code changes meet the optimised build before a tag.
   Those with a password to open, or a protected structure, open too.
   Charts, pictures, shapes, tables, PivotTables and macros are still left
   out, which the message on opening says.
+- `.ods` workbooks (OpenDocument, as LibreOffice and Excel save them) are
+  read with their formats and styles, widths and heights, notes,
+  hyperlinks, conditional formats, validation, filters, protection, frozen
+  panes, print settings, document properties, pictures and charts, where
+  only their cells, formulas, names and merges were. Saving one as `.xlsx`
+  keeps them. Shapes, form controls, PivotTables, macros and links to
+  other files are still left out, which the message on opening says.
 - Page Layout > Themes, Colors and Fonts are galleries: each theme as a
   picture in its colours and heading font, each colour set as a row of
   its swatches, each pair of fonts in the fonts themselves, with the
@@ -669,6 +676,9 @@ ordinary code changes meet the optimised build before a tag.
   billions of empty rows, thousands of sheets, notes or links to other
   workbooks that share one content, and fonts or number formats repeated
   for each use. Work and memory now go by the size of the file.
+- An `.ods` file of a kilobyte that repeats one cell over millions of
+  others took minutes to open, or was refused as of an unknown format. It
+  is now read up to a limit, which the message on opening says.
 - In every Excel format, an array formula over a whole sheet, or thousands
   of sheets that share one content, could use all the memory there is;
   the first is now kept as the file has it, the second refused. Workbooks

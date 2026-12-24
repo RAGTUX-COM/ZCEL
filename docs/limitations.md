@@ -79,11 +79,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
-- **Data-loss risk: converting `.ods` to `.xlsx`.** This format is read
-  as cells, formulas, merges, defined names and sheet visibility only.
-  Formatting, column widths, charts, pictures, comments and everything
-  else in the original file are not read, so the `.xlsx` you save does not
-  contain them. The same goes for an `.xls` file older than Excel 97.
+- **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
+  read much like the `.xlsx` Excel saves of it, except for these, which the
+  `.xlsx` you save does not contain: shapes, text boxes and form controls,
+  PivotTables and what-if tables (their cells stay, as plain values), links
+  to other files (the last values stay), macros, tracked changes and the
+  passwords of protected sheets, which are then protected without one. The
+  message shown on opening names those the file has. Cells past Excel's
+  last row or column are left out, and of cells that a file only repeats,
+  those past about three million. An `.ods` file with a password to open
+  is refused.
+- **Data-loss risk: converting old `.xls` files.** An `.xls` file older
+  than Excel 97 is read as cells, formulas, merges, defined names and
+  sheet visibility only.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,

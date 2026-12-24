@@ -203,7 +203,7 @@ const WORKSHEET: &[&str] = &["FILTER", "SORT"];
 /// functions. Names are matched as the writer matches them: upper-case
 /// runs of letters, digits and dots followed by `(`, outside text, sheet
 /// names in quotes and brackets.
-fn future_prefixes(src: &str) -> String {
+pub(crate) fn future_prefixes(src: &str) -> String {
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len() + 16);
     let mut copied = 0;
