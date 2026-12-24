@@ -358,6 +358,7 @@ mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
+mod pivot_manage;
 mod pivot_settings;
 mod pivot_sort;
 mod pivots;

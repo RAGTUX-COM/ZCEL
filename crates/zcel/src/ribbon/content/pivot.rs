@@ -1,5 +1,5 @@
 //! The PivotTable Analyze and Design tabs, shown while the active cell
-//! is in a PivotTable. Left out of Analyze: Filter, Actions
+//! is in a PivotTable. Left out of Analyze: Filter
 //! and Tools (zcel has none of their commands) and OLAP Tools; of
 //! Design: PivotTable Style Options and PivotTable Styles.
 
@@ -219,13 +219,66 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "Change Data Source...",
                     "I",
                     fluent("database_arrow_right"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::ChangePivotSource),
+                    |_| {
+                        vec![
+                            MenuItem::action("Change Data Source...", ra::ChangePivotSource),
+                            ra::missing_item("Connection Properties..."),
+                        ]
+                    },
                 )
-                .missing(),
+                .with(st::pivot)
+                .says("Have the PivotTable read another range or table."),
             ],
             launcher: None,
             templates: &[Template(&[Large("refresh"), Large("change_data_source")])],
+        },
+        Group {
+            id: "pivot_analyze.actions",
+            label: "Actions",
+            keytip: "ZC",
+            icon: fluent("arrow_move"),
+            controls: &[
+                dropdown(
+                    "pivot_analyze.actions.clear",
+                    "Clear",
+                    "E",
+                    fluent("eraser"),
+                    |_| ra::pivot_clear_items(),
+                )
+                .with(st::pivot)
+                .says("Take the PivotTable's fields or its filters off."),
+                dropdown(
+                    "pivot_analyze.actions.select",
+                    "Select",
+                    "W",
+                    fluent("select_all_on"),
+                    |_| {
+                        let mut items = ra::pivot_select_items();
+                        items.push(ra::missing_item("Enable Selection"));
+                        items
+                    },
+                )
+                .with(st::pivot)
+                .says("Select the PivotTable, its labels or its values."),
+                button(
+                    "pivot_analyze.actions.move_pivottable",
+                    "Move PivotTable",
+                    "V",
+                    fluent("arrow_move"),
+                    act!(ra::MovePivot),
+                )
+                .with(st::pivot)
+                .says("Move the PivotTable to other cells or to a new sheet."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("clear"), Large("select"), Large("move_pivottable")]),
+                Template(&[Stack(
+                    3,
+                    &[Lab("clear"), Lab("select"), Lab("move_pivottable")],
+                )]),
+            ],
         },
         Group {
             id: "pivot_analyze.calculations",

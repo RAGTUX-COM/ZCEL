@@ -721,6 +721,17 @@ pub struct PivotTable {
     /// "Row Labels", "Column Labels" and the fields' names are shown over
     /// the labels, with their filter buttons (`showHeaders`).
     pub show_headers: bool,
+    /// Over several value fields side by side, a row says "Values" (Show
+    /// the Values Row; `hideValuesRow` when not). With column fields that
+    /// row is always there, saying their names too.
+    pub values_row: bool,
+    /// The classic layout, with drop zones in the grid
+    /// (`gridDropZones`): the value field is named over the row labels,
+    /// "Total" heads its values, and areas without a field have room.
+    pub classic: bool,
+    /// The table is worked out again when the file opens
+    /// (`refreshOnLoad`, which is its cache's).
+    pub refresh_on_open: bool,
     /// A field may have a label filter, a value filter and items hidden
     /// by hand at once (`multipleFieldFilters`); else setting one takes
     /// the others off.
@@ -754,6 +765,8 @@ pub struct PivotTable {
     pub refreshed: bool,
     /// Which fields go where has changed since the file was read.
     pub rearranged: bool,
+    /// Its cells are elsewhere than the file has them, as it had them.
+    pub moved: bool,
     /// The value fields' summaries were last shown in number formats of
     /// their own, which a refresh puts back to General when none has one.
     pub value_formats_shown: bool,
@@ -802,6 +815,9 @@ impl PivotTable {
             autofit: true,
             show_buttons: true,
             show_headers: true,
+            values_row: false,
+            classic: false,
+            refresh_on_open: false,
             several_filters: false,
             compact: true,
             outline: true,
@@ -817,6 +833,7 @@ impl PivotTable {
             cache_part: None,
             refreshed: false,
             rearranged: false,
+            moved: false,
             value_formats_shown: false,
             unsupported: None,
             grand_total_caption: None,
@@ -1109,6 +1126,9 @@ impl PivotTable {
         out.autofit = other.autofit;
         out.show_buttons = other.show_buttons;
         out.show_headers = other.show_headers;
+        out.values_row = other.values_row;
+        out.classic = other.classic;
+        out.refresh_on_open = other.refresh_on_open;
         out.several_filters = other.several_filters;
         // Which item a filter lets through is the filter's own setting.
         for ((field, item), (other_field, other_item)) in out.filters.iter_mut().zip(&other.filters)
@@ -1591,6 +1611,10 @@ impl std::fmt::Display for PivotError {
 /// The room a table with no fields on it keeps, as Excel's does.
 const EMPTY_ROWS: u64 = 18;
 const EMPTY_COLS: u64 = 3;
+/// The room the classic layout keeps for values with no row field, and
+/// with no column nor value field.
+const ZONE_ROWS: u64 = 13;
+const ZONE_COLS: u64 = 6;
 
 /// What a line's key holds for a field inside a collapsed item, where a
 /// value field further in follows it: no item's text.
@@ -1637,7 +1661,7 @@ pub struct PivotOutput {
 /// The cells above a table at `range` that `rows` filters take: a line
 /// each, their names and their items side by side, and a line left blank
 /// under them.
-fn page_area(range: CellRange, rows: u32) -> Option<CellRange> {
+pub(super) fn page_area(range: CellRange, rows: u32) -> Option<CellRange> {
     let top = range.start.row.checked_sub(rows + 1)?;
     (rows > 0).then(|| {
         CellRange::new(
@@ -2402,9 +2426,15 @@ impl Book {
         // field to name.
         let value_named = values_row.is_none()
             && values_col.is_none()
-            && !row_dims.is_empty()
+            && (!row_dims.is_empty() || pivot.classic)
             && !names.is_empty();
-        let captioned = pivot.show_headers || value_named;
+        let captioned = pivot.show_headers || value_named || pivot.classic;
+        // Over several value fields alone, the row saying "Values"; the
+        // classic layout has the row of the captions there always, but
+        // where the values, or their lines, are all there is.
+        let values_named = pivot.cols.is_empty()
+            && values_col.is_some()
+            && (pivot.classic || (pivot.show_headers && pivot.values_row));
         // Last, the function of a subtotal that has its own.
         type Column = (
             Vec<String>,
@@ -2417,22 +2447,25 @@ impl Book {
         if pivot.cols.is_empty() {
             // Nothing across the top but perhaps the value fields, side
             // by side, each headed with its name.
-            header_rows = 1;
+            let zoned = pivot.classic && values_row.is_none() && !row_dims.is_empty();
+            header_rows = 1 + u32::from(values_named || zoned);
+            let headed = |text: &str| {
+                let mut heading = vec![None; header_rows as usize];
+                heading[header_rows as usize - 1] = Some(CellValue::Text(text.to_owned()));
+                heading
+            };
             if pivot.data.is_empty() {
                 // No value fields: the labels alone, as Excel shows them.
             } else if col_dims.is_empty() {
-                let heading = values_row
-                    .is_none()
-                    .then(|| CellValue::Text(names[0].clone()));
-                columns.push((Vec::new(), None, vec![heading], None));
+                let heading = match values_row {
+                    _ if pivot.classic => headed("Total"),
+                    None => headed(&names[0]),
+                    Some(_) => vec![None],
+                };
+                columns.push((Vec::new(), None, heading, None));
             } else {
                 for (d, name) in names.iter().enumerate() {
-                    columns.push((
-                        vec![d.to_string()],
-                        None,
-                        vec![Some(CellValue::Text(name.clone()))],
-                        None,
-                    ));
+                    columns.push((vec![d.to_string()], None, headed(name), None));
                 }
             }
         } else {
@@ -2551,9 +2584,11 @@ impl Book {
         // With nothing down the side Excel shows one line of summaries
         // (none without value fields) and no grand total under it. The
         // line is labelled with the value field's name where there are
-        // columns and the one value field heads none of them.
+        // columns and the one value field heads none of them; in the
+        // classic layout it is always labelled, "Total".
         let lone = row_dims.is_empty();
-        let lone_label = lone && !pivot.cols.is_empty() && pivot.data.len() == 1;
+        let lone_label =
+            lone && (pivot.classic || (!pivot.cols.is_empty() && pivot.data.len() == 1));
         let label_cols = if lone {
             u32::from(lone_label)
         } else {
@@ -2572,7 +2607,8 @@ impl Book {
         } else if !pivot.data.is_empty() {
             let mut labels = BTreeMap::new();
             if lone_label {
-                labels.insert(0, CellValue::Text(names[0].clone()));
+                let label = if pivot.classic { "Total" } else { &names[0] };
+                labels.insert(0, CellValue::Text(label.to_owned()));
             }
             lines.push(BodyLine {
                 key: Vec::new(),
@@ -2620,13 +2656,25 @@ impl Book {
         // A table with no fields on it yet keeps the room Excel keeps for
         // one, three columns by eighteen rows; with filters alone, the
         // one cell under them.
-        let bare = label_cols == 0 && columns.is_empty();
-        let header_rows = if bare && page_rows > 0 {
+        // The classic layout keeps its zones' room wherever one is empty.
+        let bare = lone && columns.is_empty() && lines.is_empty();
+        let header_rows = if bare && page_rows > 0 && !pivot.classic {
             0
         } else {
             header_rows
         };
         let (height, width) = match (bare, page_rows) {
+            _ if pivot.classic => {
+                let cols = match columns.len() as u64 {
+                    0 => ZONE_COLS,
+                    n => n,
+                };
+                let rows = match lines.len() as u64 {
+                    0 => ZONE_ROWS,
+                    n => n,
+                };
+                (header_rows as u64 + rows, u64::from(label_cols) + cols)
+            }
             (true, 0) => (EMPTY_ROWS, EMPTY_COLS),
             (true, _) => (1, 1),
             _ => (
@@ -2693,6 +2741,12 @@ impl Book {
             };
             // A column shared by several levels goes by the first.
             label_heads.insert(form.cols[level], head);
+        }
+        if pivot.classic && pivot.cols.is_empty() && value_named {
+            cells.push((at(0, 0), text(&names[0])));
+        }
+        if values_named && pivot.show_headers {
+            cells.push((at(0, label_cols), text(&pivot.dim_name(PivotDim::Values))));
         }
         if !pivot.cols.is_empty() {
             if value_named {
@@ -2850,14 +2904,14 @@ impl Book {
         for cell in stale {
             value_formats.push((CellRange::single(cell), NumberFormat::general()));
         }
-        let line_kinds: Vec<PivotLine> = lines.iter().map(|l| l.kind).collect();
-        let line_keys: Vec<Vec<String>> = lines.iter().map(|l| l.key.clone()).collect();
-        let column_keys: Vec<Vec<String>> = columns.iter().map(|c| c.0.clone()).collect();
+        let mut line_kinds: Vec<PivotLine> = lines.iter().map(|l| l.kind).collect();
+        let mut line_keys: Vec<Vec<String>> = lines.iter().map(|l| l.key.clone()).collect();
+        let mut column_keys: Vec<Vec<String>> = columns.iter().map(|c| c.0.clone()).collect();
         // A column is an item's, an outer item's total, or the grand
         // total, going by which column items it sums.
         let col_depth = col_dims.len();
         let collapsed_cols = pivot.collapsed_in(&col_dims);
-        let column_kinds = columns
+        let mut column_kinds: Vec<PivotLine> = columns
             .iter()
             .map(|(key, _, _, function)| {
                 if function.is_some() {
@@ -2889,6 +2943,17 @@ impl Book {
                 }
             })
             .collect();
+        // The classic layout's zone for values, empty beside the labels of
+        // an axis, counts as the one line or column it would have.
+        if pivot.classic && line_kinds.is_empty() != column_kinds.is_empty() {
+            let (kinds, keys): (&mut Vec<PivotLine>, _) = if line_kinds.is_empty() {
+                (&mut line_kinds, &mut line_keys)
+            } else {
+                (&mut column_kinds, &mut column_keys)
+            };
+            kinds.push(PivotLine::Item { level: 0 });
+            keys.push(Vec::new());
+        }
         Ok(PivotOutput {
             range,
             cells,
@@ -2913,7 +2978,18 @@ impl Book {
         &mut self,
         index: usize,
     ) -> Result<Vec<(SheetId, CellRef, CellInput)>, PivotError> {
-        let output = self.pivot_output(index)?;
+        // Groups of dates and numbers follow the data's first and last.
+        let ungrouped = self.pivots.get(index).cloned();
+        self.renew_pivot_groups(index);
+        let output = match (self.pivot_output(index), ungrouped) {
+            (Ok(output), _) => output,
+            (Err(e), before) => {
+                if let Some(before) = before {
+                    self.pivots[index] = before;
+                }
+                return Err(e);
+            }
+        };
         let (sheet, old, old_page) = {
             let pivot = &self.pivots[index];
             (
@@ -3108,6 +3184,7 @@ impl Book {
             }
             match edit.map_range(pivot.range) {
                 Some(range) => {
+                    pivot.moved |= range != pivot.range;
                     pivot.range = range;
                     true
                 }
@@ -3145,6 +3222,21 @@ impl Book {
             self.pivot_sheet_formats(),
             self.pivot_format_state(),
         )
+    }
+
+    /// [`Self::pivot_snapshot`] with how the cells of `sheet` look too, to
+    /// which a table is to be moved.
+    pub fn pivot_snapshot_with(&self, sheet: SheetId) -> PivotSnapshot {
+        let mut out = self.pivot_snapshot();
+        if !out.1.iter().any(|(s, _)| *s == sheet) {
+            out.1.push((sheet, self.format_layers(sheet).to_vec()));
+            out.2.push((
+                sheet,
+                self.style_layers(sheet).to_vec(),
+                self.conditional_rules(sheet).to_vec(),
+            ));
+        }
+        out
     }
 
     /// The number format layers of each sheet with a pivot table, which

@@ -235,7 +235,9 @@ fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
 /// by hand, once, twice, again above, renamed and ungrouped, with dates
 /// and numbers grouped from a start typed in
 /// (`make-pivot-hand-groups.ps1`), and both tables of each file where two
-/// read one cache that one of them changed (`make-pivot-shared-cache.ps1`).
+/// read one cache that one of them changed (`make-pivot-shared-cache.ps1`),
+/// tables moved, cleared and given other data (`make-pivot-manage.ps1`), and
+/// the classic layout and the row "Values" (`make-pivot-classic.ps1`).
 #[test]
 fn pivot_layouts_match_excel() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
@@ -250,7 +252,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 258);
+    assert_eq!(paths.len(), 303);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();

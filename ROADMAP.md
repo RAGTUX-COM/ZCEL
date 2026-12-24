@@ -91,7 +91,7 @@ layouts cell for cell, charts and threads as Excel reads them back, and
 the bond functions over 1,928 cases. Locale-aware entry needs an Excel
 with another display language, and has not been compared.
 
-Not done: the classic pivot layout, an accessibility tree, pinch to
+Not done: an accessibility tree, pinch to
 zoom and file-type filters (all three waiting on GPUI), code signing,
 and localised function names beyond six languages.
 
@@ -6610,9 +6610,18 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   setting is written as Excel writes it. The Options dialog is there
   (2026-12-14) with the name and the grand totals. Left: its other
   settings, and the styles.
-- **M** Move, Clear and Select PivotTable, and Change Data Source (a
+- **M** ~~Move, Clear and Select PivotTable, and Change Data Source (a
   cache of its own where the cache is shared, as Excel does). Done when
-  each gives Excel's result.
+  each gives Excel's result.~~ Done 2026-12-23
+  (`zcel_core/src/book/pivot_manage.rs`): the Actions group, Change Data
+  Source and their two dialogs; eight files Excel made of the same steps
+  (`tools/oracle/windows/make-pivot-manage.ps1`) are equal in cells,
+  fields, items, filters and source. Decisions: a move onto cells that
+  hold something is refused, as a refresh is, where Excel asks to replace
+  them; Select always takes the whole table's labels or values, not one
+  item's; Refresh works out every table of the cache, as Excel does, and
+  grouped dates and numbers that start or end by the data follow it.
+  Left: Enable Selection, and pointing at cells from the dialogs.
 - **M** ~~The PivotTable Fields pane as Excel's: a field list with check
   boxes and a search box, four areas with a chip for each field, changes
   made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields
@@ -6658,8 +6667,18 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   After slicers. Done as for slicers.
 - **M** Recommended PivotTables. Done when the first recommendation for
   a set of sources is Excel's.
-- **M** Refresh on open, and refreshing the classic layout. Done when
-  Excel's classic tables refresh to Excel's cells.
+- **M** ~~Refresh on open, and refreshing the classic layout. Done when
+  Excel's classic tables refresh to Excel's cells.~~ Done 2026-12-23: 29
+  classic tables and 8 with the row "Values" shown or not
+  (`tools/oracle/windows/make-pivot-classic.ps1`) refresh to Excel's
+  cells, and PivotTable Options sets both, refreshing on open, the
+  buttons, the captions and several filters on a field. Decisions: a
+  refresh on open is no step to undo and leaves the book as saved, as in
+  Excel. zcel marks every cache it saves for Excel to refresh, its
+  records being behind, so an extension of zcel's own says in the cache
+  when that is not the user's option. Choosing the classic layout for a
+  compact table makes it tabular (not compared with Excel). Left:
+  dragging fields in the grid.
 
 ### 0.4-J. Formatting, styles and themes
 

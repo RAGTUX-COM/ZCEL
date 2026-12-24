@@ -71,6 +71,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- PivotTable Analyze has Clear (all, or the filters), Select (labels,
+  values or the whole table) and Move PivotTable, to other cells or to a
+  new sheet, and Change Data Source, which finds the fields again by
+  their names and gives the table a cache of its own, leaving others of
+  the same data as they were.
+- PivotTables in Excel's classic layout are refreshed and rearranged, and
+  the row "Values" over several value fields stays through a refresh.
+  PivotTable Options chooses both, the expand buttons, the field captions,
+  several filters on one field, and refreshing when the file opens, which
+  zcel now does for the tables of a file that ask for it.
 - Clicking a PivotTable's value while typing a formula writes
   GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
   than a reference. Generate GetPivotData, under PivotTable Options in
@@ -271,6 +281,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook whose PivotTable groups items by hand opens in Excel again
+  after its data gained a value: zcel left the value out of the groups it
+  wrote, and Excel refused the file.
 - GETPIVOTDATA is right at once after its PivotTable is refreshed,
   rearranged or undone; it could show `#REF!` or an old value until the
   next change.

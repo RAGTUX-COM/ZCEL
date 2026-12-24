@@ -1146,7 +1146,7 @@ icon of each group, drawn when it is folded into one button, is:
 | Review | Comments, Notes, Protect | `comment_multiple` 32, `note` 28→32, `lock_closed` 32 |
 | View | Workbook Views, Show, Zoom, Window | `table` 32, `eye` 32, `zoom_in` 32, `window_multiple` 24→32 |
 | Table Design | Properties, Tools, Table Style Options, Table Styles | `table_edit` 28→32, `table_settings` 28→32, `checkbox_checked` 24→32, `paint_brush` 32 |
-| PivotTable Analyze | PivotTable, Active Field, Group, Filter, Data, Calculations, Tools, Show | `pivot_table` 32, `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
+| PivotTable Analyze | PivotTable, Active Field, Group, Filter, Data, Actions, Calculations, Tools, Show | `pivot_table` 32, `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `arrow_move` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
 | PivotTable Design | Layout, PivotTable Style Options, PivotTable Styles | `table_simple` 32, `checkbox_checked` 24→32, `paint_brush` 32 |
 | Chart Design | Chart Layouts, Chart Styles, Data, Type, Location | `data_bar_vertical` 32, `color` 32, `table` 32, `data_pie` 32, `arrow_move` 24→32 |
 | Chart Format, Picture Format | Arrange | `layer` 24→32 |
@@ -1679,10 +1679,10 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | 12 |  | Insert Timeline... | button | large | J T, S T | missing | left out | compose: calendar + filter (Insert's Timeline) |
 | 13 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
 | 14 | Data | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
-| 15 |  | Change Data Source... | split | large | J T, I | missing | disabled | compose: database + arrow_swap |
-| 16 | Actions | Clear | dropdown | large | J T, E | missing | left out | `eraser` 24→32/20→16 |
-| 17 |  | Select | dropdown | large | J T, W | missing | left out | `select_all_on` 24→32/16 |
-| 18 |  | Move PivotTable | button | large | J T, V | missing | left out | `arrow_move` 24→32/20→16 |
+| 15 |  | Change Data Source... | split | large | J T, I | `pivot_manage::ChangePivotSource` | yes | compose: database + arrow_swap |
+| 16 | Actions | Clear | dropdown | large | J T, E | menu: Clear All (`pivot_manage::ClearPivot`), Clear Filters (`ClearPivotFilters`) | yes | `eraser` 24→32/20→16 |
+| 17 |  | Select | dropdown | large | J T, W | menu: the four `pivot_manage::SelectPivot { part }` items | yes | `select_all_on` 24→32/16 |
+| 18 |  | Move PivotTable | button | large | J T, V | `pivot_manage::MovePivot` | yes | `arrow_move` 24→32/20→16 |
 | 19 | Calculations | Fields, Items, & Sets | dropdown | large | J T, J | menu: Calculated Field (`pivot_dialogs::PivotCalculatedField`), Calculated Item (`PivotCalculatedItem`) | yes | `calculator` 24→32/16 |
 | 20 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
 | 21 |  | Relationships | button | large | J T, A | missing | disabled | draw our own |

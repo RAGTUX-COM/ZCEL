@@ -1,8 +1,8 @@
 //! Pivot tables in the window: the PivotTable menu and the cell menu's
 //! PivotTable items (among them the layout: Report Layout, Subtotals,
 //! Grand Totals, repeated labels and blank lines). The PivotTable Fields
-//! pane is in `pivot_fields.rs`, the dialogs in `pivot_dialogs.rs` and
-//! `pivot_settings.rs`, a report filter's list in `pivot_filter.rs`.
+//! pane is in `pivot_fields.rs`, the dialogs in `pivot_dialogs.rs`,
+//! `pivot_settings.rs` and `pivot_manage.rs`, a report filter's list in `pivot_filter.rs`.
 
 use gpui::{
     Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, Window, actions, prelude::*,
@@ -153,6 +153,10 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
         MenuItem::action("Value Field Settings…", PivotValueSettings),
         MenuItem::action("PivotTable Options…", PivotOptions),
         MenuItem::separator(),
+    ]);
+    items.extend(super::pivot_manage::menu_items());
+    items.extend([
+        MenuItem::separator(),
         MenuItem::action("Group…", PivotGroup),
         MenuItem::action("Ungroup", PivotUngroup),
         MenuItem::action("Insert Calculated Field…", PivotCalculatedField),
@@ -206,6 +210,8 @@ pub(super) fn menu() -> Menu {
         MenuItem::separator(),
     ];
     items.extend(design_items(None));
+    items.extend([MenuItem::separator()]);
+    items.extend(super::pivot_manage::menu_items());
     items.extend([
         MenuItem::separator(),
         MenuItem::action("Refresh", RefreshPivot),
@@ -233,6 +239,7 @@ pub(super) fn key_bindings(ctx: Option<&'static str>) -> Vec<KeyBinding> {
 
 impl Workbook {
     pub(super) fn on_pivot_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        let root = Self::on_pivot_manage_actions(root, cx);
         root.on_action(cx.listener(|this, _: &InsertPivotTable, window, cx| {
             this.open_create_pivot(window, cx);
         }))
@@ -274,7 +281,11 @@ impl Workbook {
     }
 
     /// Says how a pivot command went, when there is something to say.
-    fn pivot_notice(&mut self, result: Result<Option<String>, String>, cx: &mut Context<Self>) {
+    pub(super) fn pivot_notice(
+        &mut self,
+        result: Result<Option<String>, String>,
+        cx: &mut Context<Self>,
+    ) {
         match result {
             Ok(Some(text)) => self.notice = Some(Notice::info(text)),
             Ok(None) => {}

@@ -815,8 +815,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
     Model (PivotTable from table or range); and in
-    PivotTable Options everything but the name, the two grand totals
-    and Autofit column widths on update. A range
+    PivotTable Options merged labels, the indent, the place of the
+    filters, texts for errors and empty cells, items with no data,
+    tooltips, custom lists, printing, retained items and alt text.
+    Connection Properties and Enable Selection are disabled too. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
     units are check boxes, not a list, and a field that is neither dates
     nor numbers opens it with its items to tick. Calculated fields and
@@ -1033,8 +1035,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; the tables of 258 files Excel for Windows made
-  are compared cell for cell. The classic layout and external sources are shown and
+  and calculated items, in the classic layout too (without dragging
+  fields in the grid); the tables of 303 files Excel for Windows made
+  are compared cell for cell. A table of an external source is shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
@@ -1048,9 +1051,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ranges are not grouped by hand on top of it, nor those of a field with
   calculated items, which Excel groups (each calculated item a group of
   its own). Where two tables read one cache, a field added to it or
-  taken from it in one is put in the other as Excel does, but Change
-  Data Source on one changes the source of both (Excel gives that table
-  a cache of its own), and Refresh refreshes only the table it is on.
+  taken from it in one is put in the other as Excel does. Move
+  PivotTable will not put a table over cells that hold something, where
+  Excel asks whether to replace them, and Select takes all the table's
+  labels or values, not those of one item. Every cache zcel saves asks
+  Excel to refresh it when the file opens, since its records are behind,
+  so Excel shows Refresh data when opening the file ticked for it.
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming
@@ -1060,9 +1066,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   fields: on a field above one that does not show its own, it changes
   nothing until Excel refreshes the table. Subtotals by functions chosen
   in Field Settings leave a calculated field's value as it is, whatever
-  the function, which was not compared with Excel. The row "Values" Excel
-  writes over several value fields when nothing else is across the top
-  (its option "Show the Values row") goes on a refresh. Show Details lists the
+  the function, which was not compared with Excel. Show Details lists the
   records as the source has them now, where Excel lists those of the last
   refresh, and always in the table style new tables get (Excel uses the
   book's default table style); it does not follow the option of a file's
@@ -1073,7 +1077,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
   wrote (AutoShow) is kept and not followed. There are no slicers or pivot
-  charts, and refreshing does not happen automatically. Typing into a
+  charts, and a table is refreshed by command or when its file opens, not
+  as its data changes. Typing into a
   pivot table is refused.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through

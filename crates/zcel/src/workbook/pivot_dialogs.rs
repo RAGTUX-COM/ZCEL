@@ -13,6 +13,7 @@ use zcel_core::{
 
 use super::dialog_field::{self, column, heading, labelled, row};
 use super::pivot_filter::FilterDialog;
+use super::pivot_manage::ManageDialog;
 use super::pivot_settings::{CreateDialog, OptionsDialog, SettingsDialog, function_name};
 use super::pivot_sort::HeadingDialog;
 use super::text_input::TextTarget;
@@ -193,6 +194,7 @@ pub(super) struct FieldDialogs {
     pub(super) options: Option<OptionsDialog>,
     pub(super) filter: Option<FilterDialog>,
     pub(super) heading: Option<HeadingDialog>,
+    pub(super) manage: Option<ManageDialog>,
 }
 
 impl FieldDialogs {
@@ -211,6 +213,7 @@ impl FieldDialogs {
             .or_else(|| self.options.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.filter.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.heading.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.manage.as_ref().map(|d| (d.index, &d.name)))
             .map(|(index, name)| (index, name.as_str()))
     }
 
@@ -250,6 +253,7 @@ impl FieldDialogs {
             .or_else(|| self.options.as_mut().map(|d| &mut d.text))
             .or_else(|| self.filter.as_mut().map(|d| &mut d.search))
             .or_else(|| self.heading.as_mut().map(HeadingDialog::buffer))
+            .or_else(|| self.manage.as_mut().map(|d| &mut d.text))
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
@@ -262,6 +266,7 @@ impl FieldDialogs {
             .or_else(|| self.options.as_ref().map(|d| &d.text))
             .or_else(|| self.filter.as_ref().map(|d| &d.search))
             .or_else(|| self.heading.as_ref().map(HeadingDialog::buffer_ref))
+            .or_else(|| self.manage.as_ref().map(|d| &d.text))
     }
 }
 
@@ -960,6 +965,8 @@ impl Workbook {
             self.filter_panel(window, cx)
         } else if d.heading.is_some() {
             self.heading_panel(window, cx)
+        } else if d.manage.is_some() {
+            self.manage_panel(window, cx)
         } else if d.value.is_some() {
             self.value_panel(window, cx)
         } else if d.group.is_some() {

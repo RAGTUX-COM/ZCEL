@@ -58,6 +58,10 @@ pub use super::pivot_dialogs::{
 pub use super::pivot_drill::{
     PivotCollapseField, PivotExpandField, PivotShowDetails, TogglePivotButtons, TogglePivotHeaders,
 };
+pub use super::pivot_manage::{
+    ChangePivotSource, MovePivot, clear_items as pivot_clear_items,
+    select_items as pivot_select_items,
+};
 pub use super::pivots::{
     InsertPivotTable, PivotFieldSettings, PivotFields, PivotGetPivotData, PivotOptions,
     RefreshAllPivots, RefreshPivot,
