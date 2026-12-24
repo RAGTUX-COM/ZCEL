@@ -1,15 +1,16 @@
-//! The workbooks Excel stores in binary formats, .xlsb and .xls, read by
-//! turning them into the .xlsx package that says the same, which the
-//! package readers then read. So formats, widths, notes, rules and the
-//! rest go one way into the book whatever the file, and saving such a
-//! book as .xlsx has a package to save into, with the file's charts and
-//! pictures.
+//! The workbooks Excel stores in binary formats, .xlsb and .xls, and those
+//! of OpenDocument, .ods, read by turning them into the .xlsx package that
+//! says the same, which the package readers then read. So formats, widths,
+//! notes, rules and the rest go one way into the book whatever the file, and
+//! saving such a book as .xlsx has a package to save into, with the file's
+//! charts and pictures.
 
 mod extended;
 mod filters;
 mod formula;
 mod functions;
 mod model;
+mod ods;
 mod reader;
 mod summary;
 mod xls;
@@ -19,7 +20,7 @@ use std::io::Write;
 
 use crate::Error;
 
-/// A binary workbook as an .xlsx package.
+/// A workbook of another format as an .xlsx package.
 pub(crate) struct Converted {
     pub bytes: Vec<u8>,
     /// What of the file could not be read, as the load report says it.
@@ -29,12 +30,15 @@ pub(crate) struct Converted {
     pub controls: usize,
 }
 
-/// The package that says what the binary workbook `bytes` does; `None`
-/// when they are not one.
+/// The package that says what the workbook `bytes` does; `None` when they
+/// are none of these formats'.
 pub(crate) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
-    match xls::convert(bytes)? {
+    if let Some(converted) = xls::convert(bytes)? {
+        return Ok(Some(converted));
+    }
+    match xlsb::convert(bytes)? {
         Some(converted) => Ok(Some(converted)),
-        None => xlsb::convert(bytes),
+        None => ods::convert(bytes),
     }
 }
 
@@ -116,6 +120,66 @@ mod tests {
                     let _ = crate::read_package(package.bytes);
                 }
             }
+        }
+    }
+
+    /// The same of the text in an .ods file, with a word of it put
+    /// somewhere else now and then.
+    #[test]
+    fn damaged_ods_parts_are_read_as_far_as_they_go() {
+        let mut random = randoms();
+        for name in [
+            "looks",
+            "rules",
+            "formulas",
+            "objects",
+            "rules-libreoffice",
+            "objects-libreoffice",
+        ] {
+            let path = format!(
+                "{}/tests/fixtures/twins/{name}.ods",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let whole = parts(&std::fs::read(path).unwrap());
+            let mut read = 0;
+            for round in 0..80 {
+                let mut parts = whole.clone();
+                for (name, data) in &mut parts {
+                    if !name.ends_with(".xml") || data.is_empty() {
+                        continue;
+                    }
+                    for _ in 0..=random(6) {
+                        let at = random(data.len());
+                        match random(4) {
+                            0 => data[at] = b"<>\"'&;:.[]09-"[random(13)],
+                            1 => data[at] = random(256) as u8,
+                            2 => {
+                                let end = (at + random(40)).min(data.len());
+                                data.drain(at..end);
+                            }
+                            _ => {
+                                let end = (at + random(200)).min(data.len());
+                                let piece = data[at..end].to_vec();
+                                let to = random(data.len());
+                                data.splice(to..to, piece);
+                            }
+                        }
+                        if data.is_empty() {
+                            break;
+                        }
+                    }
+                    if round % 5 == 0 {
+                        data.truncate(random(data.len()));
+                    }
+                }
+                let bytes = zip_parts(parts.into_iter()).unwrap();
+                if let Ok(Some(package)) = convert(&bytes) {
+                    // What is made of it is always a workbook.
+                    crate::read_package(package.bytes).unwrap();
+                    read += 1;
+                }
+            }
+            assert!(read > 25, "{name}: {read}");
         }
     }
 

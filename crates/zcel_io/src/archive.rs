@@ -149,6 +149,14 @@ impl Archive {
         }
     }
 
+    /// The names of all entries.
+    pub(crate) fn names(&self) -> Vec<String> {
+        let zip = self.zip.borrow();
+        zip.file_names()
+            .filter_map(|name| Some(name.ok()?.into_owned()))
+            .collect()
+    }
+
     fn index_of(&self, name: &str) -> Option<usize> {
         self.zip
             .borrow()

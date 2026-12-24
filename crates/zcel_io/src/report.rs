@@ -110,8 +110,7 @@ pub enum Warning {
     /// The hash over an encrypted file's content is not the content's, or
     /// is not there.
     Changed,
-    /// A format zcel reads but does not write, by extension. Of an .ods
-    /// file only the cells and formulas are read.
+    /// A format zcel reads but does not write, by extension.
     ReadOnly(String),
 }
 
@@ -168,12 +167,7 @@ impl fmt::Display for Warning {
             ),
             Self::ReadOnly(ext) => write!(
                 f,
-                "the .{ext} format is read only in zcel{}; save as .xlsx to keep changes",
-                if ext == "ods" {
-                    ": cells and formulas were read"
-                } else {
-                    ""
-                }
+                "the .{ext} format is read only in zcel; save as .xlsx to keep changes"
             ),
         }
     }
