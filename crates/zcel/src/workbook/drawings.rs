@@ -84,6 +84,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
         MenuItem::action("Picture…", InsertPicture),
+        MenuItem::action("Slicer…", super::slicers::InsertSlicer),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
             name: "Sparklines".into(),
@@ -320,6 +321,7 @@ impl Workbook {
                     let size = (rect.w / zoom, rect.h / zoom);
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
+                DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
                 DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
@@ -352,6 +354,11 @@ impl Workbook {
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         this.update(cx, |s| s.select_drawing(Some(id)));
+                        if let Some((_, slicer)) = this.state.selected_slicer() {
+                            let items = this.slicer_menu(&slicer);
+                            this.open_menu(items, event.position, cx);
+                            return;
+                        }
                         let edit = this.state.selected_chart().map(|_| {
                             [
                                 MenuItem::action("Edit Chart\u{2026}", super::charts::EditChart),
@@ -884,6 +891,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
+        DrawingKind::Slicer(_) => "Slicer",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
             "pic" => "Linked picture",

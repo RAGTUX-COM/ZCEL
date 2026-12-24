@@ -193,6 +193,11 @@ pub(super) fn shown_family(style: &CellStyle) -> SharedString {
     FONTS.with_borrow_mut(|fonts| fonts.shown(named_family(style)))
 }
 
+/// The family text that names `family` is drawn in.
+pub(super) fn shown_name(family: &str) -> SharedString {
+    FONTS.with_borrow_mut(|fonts| fonts.shown(FontFamily::named(family)))
+}
+
 /// The metrics of the font the book's default font is drawn in, which
 /// the grid's columns and rows are sized by.
 pub(super) fn book_font_metrics() -> FontMetrics {

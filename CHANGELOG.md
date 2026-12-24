@@ -73,6 +73,19 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Slicers. Insert > Slicer, Insert Slicer on Table Design and on
+  PivotTable Analyze put buttons on the sheet that filter a table by a
+  column, or PivotTables by a field. A click chooses one item, Ctrl+click
+  adds or takes one, Shift+click and a drag choose a run, and the header
+  has Multi-Select (Alt+S) and Clear Filter (Alt+C); items the other
+  filters leave no data for are dimmed and come last. A slicer is moved
+  and sized as a picture is, and Enter takes the keyboard into it. The
+  Slicer tab has its caption, Slicer Settings (its name, the order of
+  its items, those with no data), Report Connections (one slicer for
+  several PivotTables), Excel's fourteen styles, the columns and size of
+  its buttons, and its own size. Every choice is one step to undo.
+  Slicers in Excel's files are drawn and work, and those made or changed
+  in zcel are slicers in Excel.
 - Page Break Preview (View > Page Break Preview, and the button in the
   status bar). The sheet is drawn as the pages it prints on: what does
   not print is grey, each page has its number behind its cells, the

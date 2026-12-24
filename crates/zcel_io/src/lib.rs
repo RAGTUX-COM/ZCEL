@@ -417,6 +417,7 @@ fn save_over(
             let package = package::chart_sheets::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
             let package = package::pivots::apply(package, book)?;
+            let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
             package::properties::apply(package, book, &package::properties::now())?
         }
@@ -1173,6 +1174,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("drawings"),
     }
+    if package::slicers::read(&archive, &mut book, &sheet_named).is_none() {
+        report.unreadable("slicers");
+    }
 
     match layout::read_layout(&archive, &mut found) {
         Some(layouts) => {
@@ -1298,7 +1302,14 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    survey::survey(&archive, drawn_charts, read_pivots, &mut report);
+    let drawn_slicers = book.slicers().count();
+    survey::survey(
+        &archive,
+        drawn_charts,
+        read_pivots,
+        drawn_slicers,
+        &mut report,
+    );
     archive.check()?;
     report.finish();
     Ok(Loaded { book, report })

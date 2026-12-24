@@ -14,12 +14,14 @@ use crate::layout::attributes;
 use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `drawn_charts`
-/// is how many charts were read into the book and can be drawn, and
-/// `read_pivots` how many pivot tables were read into it.
+/// is how many charts were read into the book and can be drawn,
+/// `read_pivots` how many pivot tables were read into it and
+/// `drawn_slicers` how many slicers.
 pub(crate) fn survey(
     archive: &Archive,
     drawn_charts: usize,
     read_pivots: usize,
+    drawn_slicers: usize,
     report: &mut LoadReport,
 ) {
     // Parts counted by their content type.
@@ -70,9 +72,9 @@ pub(crate) fn survey(
     for name in part_names("xl/drawings/") {
         shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
     }
-    // Beside each chart of a newer kind is a shape for programs that do
-    // not know it.
-    let stand_ins = count(&["ms-office.chartex+xml"]);
+    // Beside each chart of a newer kind, and each slicer, is a shape for
+    // programs that do not know it.
+    let stand_ins = count(&["ms-office.chartex+xml"]) + drawn_slicers;
     report.unsupported(Unsupported::Shapes, shapes.saturating_sub(stand_ins));
 
     // Print settings are the book's; pictures in headers are not.

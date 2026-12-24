@@ -270,6 +270,10 @@ impl GridState {
         let Some(drawing) = self.book.drawing(self.sheet, id) else {
             return;
         };
+        // A slicer set not to be moved or sized stays.
+        if matches!(&drawing.kind, DrawingKind::Slicer(s) if s.locked) {
+            return;
+        }
         let rect = Rect {
             x: rect.x.max(0.),
             y: rect.y.max(0.),
@@ -309,6 +313,12 @@ impl GridState {
         let Some(id) = self.selected_drawing().map(|d| d.id) else {
             return false;
         };
+        if self.book.slicer(self.sheet, id).is_some() {
+            if let Err(e) = self.remove_slicer(id) {
+                self.refuse(&e);
+            }
+            return true;
+        }
         let before = DrawingStep::capture(self);
         self.book.remove_drawing(self.sheet, id);
         self.drawing = None;

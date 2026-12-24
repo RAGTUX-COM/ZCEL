@@ -14,7 +14,7 @@ use super::a11y_shell::Access;
 use super::text_input::TextTarget;
 use super::{
     Workbook, advanced_filter, consolidate, controls, dialog, duplicates, outline, scenarios,
-    subtotal, text_to_columns,
+    slicer_dialogs, subtotal, text_to_columns,
 };
 
 /// The key context of every dialog here.
@@ -30,6 +30,10 @@ pub(super) enum DataDialog {
     AdvancedFilter(Box<advanced_filter::AdvancedForm>),
     Consolidate(Box<consolidate::ConsolidateForm>),
     Scenarios(Box<scenarios::ScenarioForm>),
+    InsertSlicers(slicer_dialogs::InsertSlicersForm),
+    SlicerConnections(slicer_dialogs::ConnectionsForm),
+    SlicerSettings(Box<slicer_dialogs::SettingsForm>),
+    SlicerStyles,
 }
 
 pub(super) struct DataUi {
@@ -71,11 +75,15 @@ impl DataUi {
             DataDialog::Group(_)
             | DataDialog::OutlineSettings(_)
             | DataDialog::Subtotal(_)
-            | DataDialog::Duplicates(_) => None,
+            | DataDialog::Duplicates(_)
+            | DataDialog::InsertSlicers(_)
+            | DataDialog::SlicerConnections(_)
+            | DataDialog::SlicerStyles => None,
             DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
             DataDialog::Consolidate(d) => Some(d.buffer_mut()),
             DataDialog::Scenarios(d) => d.buffer_mut(),
+            DataDialog::SlicerSettings(d) => Some(d.buffer_mut()),
         }
     }
 
@@ -84,11 +92,15 @@ impl DataUi {
             DataDialog::Group(_)
             | DataDialog::OutlineSettings(_)
             | DataDialog::Subtotal(_)
-            | DataDialog::Duplicates(_) => None,
+            | DataDialog::Duplicates(_)
+            | DataDialog::InsertSlicers(_)
+            | DataDialog::SlicerConnections(_)
+            | DataDialog::SlicerStyles => None,
             DataDialog::TextToColumns(d) => Some(d.buffer()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer()),
             DataDialog::Consolidate(d) => Some(d.buffer()),
             DataDialog::Scenarios(d) => d.buffer(),
+            DataDialog::SlicerSettings(d) => Some(d.buffer()),
         }
     }
 }
@@ -98,6 +110,7 @@ impl Workbook {
         let root = Self::on_outline_actions(root, cx);
         let root = Self::on_subtotal_actions(root, cx);
         let root = Self::on_duplicates_actions(root, cx);
+        let root = Self::on_slicer_actions(root, cx);
         let root = Self::on_advanced_filter_actions(root, cx);
         let root = Self::on_consolidate_actions(root, cx);
         let root = Self::on_scenario_actions(root, cx);
@@ -226,6 +239,10 @@ impl Workbook {
             DataDialog::OutlineSettings(d) => Some(self.render_outline_settings(*d, window, cx)),
             DataDialog::Subtotal(d) => Some(self.render_subtotal(d, window, cx)),
             DataDialog::Duplicates(d) => Some(self.render_duplicates(d, window, cx)),
+            DataDialog::InsertSlicers(d) => Some(self.render_insert_slicers(d, window, cx)),
+            DataDialog::SlicerConnections(d) => Some(self.render_connections(d, window, cx)),
+            DataDialog::SlicerSettings(d) => Some(self.render_slicer_settings(d, window, cx)),
+            DataDialog::SlicerStyles => Some(self.render_slicer_styles(window, cx)),
             DataDialog::Consolidate(d) => Some(self.render_consolidate(d, window, cx)),
             DataDialog::Scenarios(d) => Some(self.render_scenarios(d, window, cx)),
             DataDialog::AdvancedFilter(d) => Some(self.render_advanced_filter(d, window, cx)),

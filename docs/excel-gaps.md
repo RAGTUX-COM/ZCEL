@@ -237,7 +237,7 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Slicers | buttons filtering tables and PivotTables, several selected, styled, connected to several tables | kept (the slicer parts and `x14:slicerList`) | drawing, filtering, the Slicer tab, the writer | L | none | Insert > Slicer, Table Design, PivotTable Analyze | 0.4-I |
+| ~~Slicers~~ Done 2026-12-24 | buttons filtering tables and PivotTables, several selected, styled, connected to several tables | kept (the slicer parts and `x14:slicerList`) | drawing, filtering, the Slicer tab, the writer | L | none | Insert > Slicer, Table Design, PivotTable Analyze | 0.4-I |
 | Timelines | a date filter over PivotTables by years, quarters, months or days | kept | drawing and filtering | M | slicers | Insert > Timeline, PivotTable Analyze | 0.4-I |
 | ~~Drill-down, expand and collapse~~ Done 2026-12-23 | double-click a value for a sheet of its records; +/- buttons; Expand and Collapse Field; field headers shown or not | refresh and layouts, `zcel_core/src/book/pivots.rs` | the commands and the new sheet | M | none | PivotTable Analyze | 0.4-I |
 | ~~Sorting and filtering in the table~~ Done 2026-12-23 | label, value and Top 10 filters and sorts from the table's buttons | report filters by item, from their own button | the dropdowns and filter kinds | M | none | none (the table's buttons) | 0.4-I |

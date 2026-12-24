@@ -264,6 +264,8 @@ impl Picture {
 pub enum DrawingKind {
     Picture(Arc<Picture>),
     Chart(Arc<Chart>),
+    /// Buttons that filter a table or PivotTables (see `slicers.rs`).
+    Slicer(Arc<super::slicers::Slicer>),
     /// Something zcel does not draw: the element's name in the file
     /// (`sp`, `grpSp`, `cxnSp`, `graphicFrame`...).
     Other(Box<str>),
@@ -318,7 +320,11 @@ impl Drawings {
 
 /// Every sheet's drawings, kept to undo a change to them.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct DrawingSnapshot(Vec<(SheetId, Drawings)>);
+pub struct DrawingSnapshot(
+    Vec<(SheetId, Drawings)>,
+    /// What the slicers among them filter.
+    Vec<super::slicers::SlicerCache>,
+);
 
 impl DrawingSnapshot {
     /// The drawings `sheet` had, back to front.
@@ -385,6 +391,7 @@ impl Book {
         let word = match &kind {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
+            DrawingKind::Slicer(_) => "Slicer",
             DrawingKind::Other(_) => "Shape",
         };
         let number = (1..)
@@ -403,6 +410,27 @@ impl Book {
         });
         self.next_drawing += 1;
         Some(id)
+    }
+
+    /// Puts a new drawing called `name` in front of a sheet's others.
+    pub(super) fn push_drawing(
+        &mut self,
+        sheet: SheetId,
+        name: String,
+        anchor: Anchor,
+        kind: DrawingKind,
+    ) -> Option<DrawingId> {
+        let id = self.add_drawing(sheet, anchor, kind, None)?;
+        self.drawing_mut(sheet, id)?.name = name;
+        Some(id)
+    }
+
+    /// Says what a drawing read from a file is, once the parts it names
+    /// are read.
+    pub fn set_drawing_kind(&mut self, sheet: SheetId, id: DrawingId, kind: DrawingKind) {
+        if let Some(drawing) = self.drawing_mut(sheet, id) {
+            drawing.kind = kind;
+        }
     }
 
     /// Moves or resizes a drawing. Says whether it was there.
@@ -459,7 +487,7 @@ impl Book {
         true
     }
 
-    fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {
+    pub(super) fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {
         self.grid_mut(sheet)?
             .drawings
             .items
@@ -609,6 +637,7 @@ impl Book {
                 .iter()
                 .map(|s| (s.id, s.grid.drawings.clone()))
                 .collect(),
+            self.slicer_caches.clone(),
         )
     }
 
@@ -621,6 +650,7 @@ impl Book {
                 grid.drawings = drawings;
             }
         }
+        self.slicer_caches = snapshot.1;
         current
     }
 }
@@ -637,6 +667,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 /// they read elsewhere stays. Each keeps the element it was read from,
 /// which a save writes into the copy's own drawing part.
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
+    super::slicers::leave_behind(&mut grid.drawings.items);
     for drawing in &mut grid.drawings.items {
         if let DrawingKind::Chart(chart) = &drawing.kind
             && let Some(chart) =

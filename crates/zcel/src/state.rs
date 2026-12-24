@@ -98,6 +98,7 @@ mod properties;
 mod protection;
 mod rich;
 mod shift;
+mod slicers;
 mod sparklines;
 mod table_styles;
 mod tables;
@@ -111,6 +112,9 @@ pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
+};
+pub use slicers::{
+    SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,
 };
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
@@ -592,6 +596,8 @@ pub struct GridState {
     active: CellRef,
     /// The drawing that is selected, on the sheet on screen.
     drawing: Option<zcel_core::DrawingId>,
+    /// What this window remembers of the slicers it shows.
+    slicing: slicers::SlicerSession,
     /// The fixed corner of the selection.
     anchor: CellRef,
     /// The far corner of the selection, moved by shift-navigation.
@@ -730,6 +736,7 @@ impl GridState {
             active: start.active,
             anchor: start.anchor,
             drawing: None,
+            slicing: slicers::SlicerSession::default(),
             extent: start.extent,
             editor: None,
             tab_origin: None,
@@ -1192,6 +1199,7 @@ impl GridState {
         self.editor = None;
         self.error = None;
         self.book.remove_sheet(gone)?;
+        self.book.settle_slicers();
         self.leave_sheet(gone, next);
         self.forget_sheet_history(gone);
         Ok(())
@@ -1251,6 +1259,7 @@ impl GridState {
         if let Some(step) = self.moving_data_tables.take() {
             change.data_tables.get_or_insert(step);
         }
+        self.settle_slicers(&mut change);
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
         let refusal = self

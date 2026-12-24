@@ -1256,10 +1256,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   values keep their field's order, where Excel leaves them in one that
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
-  wrote (AutoShow) is kept and not followed. There are no slicers or pivot
-  charts, and a table is refreshed by command or when its file opens, not
+  wrote (AutoShow) is kept and not followed. There are no timelines
+  or pivot charts, and a table is refreshed by command or when its file opens, not
   as its data changes. Typing into a
   pivot table is refused.
+- Slicers: those of tables and PivotTables are drawn, filter and are
+  saved. Those of a data model (an OLAP source) are kept in the file and
+  shown as a frame with their name, as timelines are. A slicer style of
+  the workbook's own is kept, and drawn as Slicer Style Light 1. Slicers
+  are not copied, by themselves or with their sheet, where Excel copies
+  both. A slicer whose table has no filter buttons turns them on when it
+  is clicked; Excel filters without them. Position and layout, and the
+  lock against moving, have no dialog: a locked slicer read from a file
+  stays put. A slicer that filters no PivotTable any more keeps its items
+  while the workbook is open, and is saved only if the file already had
+  it. The lengths on the Slicer tab are in inches on every system.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
   rearranging and refreshing, and goes with a field or value field taken

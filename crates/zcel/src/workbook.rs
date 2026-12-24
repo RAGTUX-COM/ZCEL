@@ -57,6 +57,9 @@ enum Drag {
         track: (f32, f32),
         grab: f32,
     },
+    /// Dragging over a slicer's items, or by its scroll bar.
+    Slicer(slicers::SlicerRun),
+    SlicerScroll(slicers::SlicerScroll),
     /// Dragging over the text of an entry or a field to select it.
     Text(text_input::Surface),
     /// Dragging a sheet tab; `target` is the tab position it would land
@@ -405,6 +408,8 @@ mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
 mod sizes;
+mod slicer_dialogs;
+mod slicers;
 mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
@@ -852,6 +857,9 @@ pub struct Workbook {
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
     data_ui: data_tools::DataUi,
+    /// Where the slicer last drawn is in the window.
+    #[cfg(test)]
+    slicer_corner: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     go_to_ui: go_to::GoToUi,
     /// The cell active before the last press on the cells, which a
     /// double-click on a trace arrow follows the arrow from.
@@ -1015,6 +1023,8 @@ impl Workbook {
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
             data_ui: data_tools::DataUi::new(cx),
+            #[cfg(test)]
+            slicer_corner: std::rc::Rc::default(),
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
             forms: forms::FormsUi::new(cx),
@@ -1470,6 +1480,7 @@ impl Workbook {
             Drag::Note {
                 cell, from, now, ..
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
+            Drag::Slicer(run) => self.drop_slicer_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => cx.notify(),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
@@ -1613,6 +1624,7 @@ impl Workbook {
             return;
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx)
+            || self.drag_slicer(event.position, cx)
             || self.drag_note(event.position, cx)
         {
             return;

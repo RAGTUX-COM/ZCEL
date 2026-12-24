@@ -291,12 +291,14 @@ impl Book {
             InspectItem::TaskPanes => vec![count(parts.task_panes, "add-in")],
             InspectItem::Pivots => {
                 let slicers = total(&|s| {
-                    self.drawings(s)
-                        .filter_map(|d| d.source.as_ref())
-                        .filter(|(xml, _)| {
+                    let of = |d: &&crate::Drawing| match (&d.kind, &d.source) {
+                        (crate::DrawingKind::Slicer(_), _) => true,
+                        (_, Some((xml, _))) => {
                             xml.contains("/slicer\"") || xml.contains("/timeslicer\"")
-                        })
-                        .count()
+                        }
+                        _ => false,
+                    };
+                    self.drawings(s).filter(of).count()
                 });
                 vec![
                     count(self.pivot_tables().len(), "PivotTable"),

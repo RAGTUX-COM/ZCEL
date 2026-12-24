@@ -12,7 +12,8 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Unde
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{
-    GridState, PivotDesign, PivotStyleOption, SparklinePoint, TableOption, ThemeChoice,
+    GridState, PivotDesign, PivotStyleOption, SlicerMeasure, SparklinePoint, TableOption,
+    ThemeChoice,
 };
 use crate::workbook::ribbon_actions::{CalcMode, FocusCell, PageFacts, WindowFacts};
 
@@ -49,6 +50,8 @@ pub struct Facts {
     pub drawing: bool,
     /// The selected chart, if one is.
     pub chart: Option<ChartFacts>,
+    /// The selected slicer, if one is.
+    pub slicer: Option<SlicerFacts>,
     /// The table the active cell is in.
     pub table: Option<TableFacts>,
     /// The layout choices that hold for the PivotTable the active cell
@@ -123,6 +126,40 @@ pub struct Facts {
     pub all_notes_shown: bool,
     /// Whether sheets are grouped, which Fill > Across Worksheets needs.
     pub grouped: bool,
+}
+
+/// What the Slicer tab shows of the selected slicer, its lengths in
+/// inches.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SlicerFacts {
+    pub caption: SharedString,
+    pub columns: SharedString,
+    pub button: (SharedString, SharedString),
+    pub size: (SharedString, SharedString),
+    /// It filters PivotTables, which it can be connected to.
+    pub of_pivot: bool,
+}
+
+impl SlicerFacts {
+    fn read(state: &GridState) -> Option<Self> {
+        let (id, slicer) = state.selected_slicer()?;
+        let value = |what| -> SharedString {
+            let value = state.slicer_measure(id, what).unwrap_or_default();
+            what.show(value).into()
+        };
+        Some(Self {
+            caption: slicer.caption.clone().into(),
+            columns: value(SlicerMeasure::Columns),
+            button: (
+                value(SlicerMeasure::ButtonHeight),
+                value(SlicerMeasure::ButtonWidth),
+            ),
+            size: (value(SlicerMeasure::Height), value(SlicerMeasure::Width)),
+            of_pivot: state
+                .slicer_cache_of(id)
+                .is_some_and(|c| c.source == zcel_core::SlicerSource::Pivot),
+        })
+    }
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -383,6 +420,7 @@ impl Facts {
         match drawing {
             Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
+            Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
             Some(DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
@@ -397,11 +435,12 @@ impl Facts {
             }
         }
 
-        let (mut charts, mut pictures) = (0, 0);
+        let (mut charts, mut pictures, mut slicers) = (0, 0, 0);
         for d in state.drawings() {
             match d.kind {
                 DrawingKind::Chart(_) => charts += 1,
                 DrawingKind::Picture(_) => pictures += 1,
+                DrawingKind::Slicer(_) => slicers += 1,
                 DrawingKind::Other(_) => {}
             }
         }
@@ -411,6 +450,7 @@ impl Facts {
             pivots: state.book.pivot_tables().len(),
             charts,
             pictures,
+            slicers,
             sparklines: state
                 .book
                 .sparklines(state.sheet())
@@ -438,6 +478,7 @@ impl Facts {
                 Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
                 _ => None,
             },
+            slicer: SlicerFacts::read(state),
             table,
             pivot_design: PIVOT_DESIGNS
                 .into_iter()
@@ -735,6 +776,45 @@ pub fn protect_workbook(f: &Facts) -> ControlState {
 /// A command on the selected picture, chart or other drawing.
 pub fn drawing(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.drawing)
+}
+
+/// A command on the selected slicer.
+pub fn slicer(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.slicer.is_some())
+}
+
+fn slicer_value(f: &Facts, value: fn(&SlicerFacts) -> &SharedString) -> ControlState {
+    slicer(f).value(f.slicer.as_ref().map(value).cloned().unwrap_or_default())
+}
+
+pub fn slicer_caption(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.caption)
+}
+
+pub fn slicer_columns(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.columns)
+}
+
+pub fn slicer_button_height(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.button.0)
+}
+
+pub fn slicer_button_width(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.button.1)
+}
+
+pub fn slicer_height(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.size.0)
+}
+
+pub fn slicer_width(f: &Facts) -> ControlState {
+    slicer_value(f, |s| &s.size.1)
+}
+
+/// Report Connections, which a table's slicer has none of.
+pub fn slicer_connections(f: &Facts) -> ControlState {
+    let of_pivot = f.slicer.as_ref().is_some_and(|s| s.of_pivot);
+    ControlState::enabled(f.idle() && of_pivot)
 }
 
 /// A command on the table of the active cell.

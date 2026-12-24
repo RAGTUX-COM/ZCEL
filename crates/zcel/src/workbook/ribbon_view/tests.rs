@@ -1150,7 +1150,14 @@ fn draw_everything(cx: &mut TestAppContext) {
         content::TABS.iter().map(|t| (t.id, t.label)).collect();
     wb.update(vcx, |wb, cx| {
         use crate::ribbon::model::Context as C;
-        wb.ribbon.forced = vec![C::Table, C::PivotTable, C::Chart, C::Picture, C::Sparkline];
+        wb.ribbon.forced = vec![
+            C::Table,
+            C::PivotTable,
+            C::Chart,
+            C::Picture,
+            C::Sparkline,
+            C::Slicer,
+        ];
         cx.notify();
     });
     vcx.run_until_parked();
