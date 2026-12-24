@@ -193,9 +193,10 @@ pub const VIEW: Tab = Tab {
                     "Arrange All",
                     "A",
                     fluent("window_multiple"),
-                    Run::Missing,
+                    act!(ra::ArrangeAll),
                 )
-                .missing(),
+                .with(st::place_windows)
+                .says("Place the open windows next to each other or in a cascade."),
                 dropdown(
                     "view.window.freeze_panes",
                     "Freeze Panes",
@@ -234,47 +235,52 @@ pub const VIEW: Tab = Tab {
                     "Hide",
                     "H",
                     fluent("eye_off"),
-                    Run::Missing,
+                    act!(ra::HideWindow),
                 )
-                .missing(),
+                .with(st::place_windows)
+                .says("Take this window off the screen, still open."),
                 button(
                     "view.window.unhide",
                     "Unhide...",
                     "U",
                     fluent("eye"),
-                    Run::Missing,
+                    act!(ra::UnhideWindow),
                 )
-                .missing(),
+                .with(st::unhide_window)
+                .says("Show a window that was hidden."),
                 toggle(
                     "view.window.view_side_by_side",
                     "View Side by Side",
                     "B",
                     fluent("layout_column_two"),
-                    Run::Missing,
+                    act!(ra::ViewSideBySide),
                 )
-                .missing(),
+                .with(st::side_by_side)
+                .says("Compare two windows, one above the other."),
                 toggle(
                     "view.window.synchronous_scrolling",
                     "Synchronous Scrolling",
                     "VS",
                     fluent("arrow_sync"),
-                    Run::Missing,
+                    act!(ra::SynchronousScrolling),
                 )
-                .missing(),
+                .with(st::scroll_together)
+                .says("Scroll the two windows side by side together."),
                 button(
                     "view.window.reset_window_position",
                     "Reset Window Position",
                     "T",
                     fluent("arrow_reset"),
-                    Run::Missing,
+                    act!(ra::ResetWindowPosition),
                 )
-                .missing(),
+                .with(st::reset_position)
+                .says("Give the two windows side by side the same room again."),
                 dropdown(
                     "view.window.switch_windows",
                     "Switch Windows",
                     "W",
                     fluent("window_multiple"),
-                    |_| ra::window_menu(),
+                    |f| ra::switch_menu(&f.windows),
                 )
                 .with(st::always)
                 .says("Go to another window."),

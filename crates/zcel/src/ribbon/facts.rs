@@ -8,7 +8,7 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
-use crate::workbook::ribbon_actions::FocusCell;
+use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -77,6 +77,8 @@ pub struct Facts {
     pub watch_open: bool,
     /// The Navigation pane is.
     pub navigation_open: bool,
+    /// The other windows, as the view last saw them.
+    pub windows: WindowFacts,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -293,6 +295,7 @@ impl Facts {
             comments_open: false,
             watch_open: false,
             navigation_open: false,
+            windows: WindowFacts::default(),
             modal: false,
         }
     }
@@ -449,6 +452,29 @@ pub fn reapply_filter(f: &Facts) -> ControlState {
 
 pub fn filter(f: &Facts) -> ControlState {
     idle(f).toggled(f.filtered)
+}
+
+/// Arrange All and Hide: where zcel can move and hide its windows.
+pub fn place_windows(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place)
+}
+
+pub fn unhide_window(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place && f.windows.hidden)
+}
+
+/// View Side by Side, which takes two windows.
+pub fn side_by_side(f: &Facts) -> ControlState {
+    let two = f.windows.shown.len() > 1;
+    ControlState::enabled(f.idle() && f.windows.can_place && two).toggled(f.windows.paired)
+}
+
+pub fn scroll_together(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired).toggled(f.windows.scrolls)
+}
+
+pub fn reset_position(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired)
 }
 
 pub fn split(f: &Facts) -> ControlState {

@@ -87,6 +87,11 @@ ordinary code changes meet the optimised build before a tag.
 - View > Navigation opens a pane listing the sheets with their tables,
   PivotTables, names, charts, pictures, shapes and blocks of cells, with
   a box to search them. A click or Enter goes to one.
+- On Windows, View > Arrange All tiles, stacks or cascades the open
+  windows, Hide and Unhide take one off the screen and bring it back, and
+  View Side by Side puts two one above the other, scrolling together
+  while Synchronous Scrolling is on; Reset Window Position gives them the
+  same room again. Switch Windows lists the open windows.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
 - Data > Advanced: a list filtered by a range of criteria (computed ones
@@ -121,6 +126,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Two windows on one workbook each have their own gridlines, headings,
+  zeros, Show Formulas and frozen panes. New Window opens at A1 and 100%,
+  a step below the window it came from, and the titles are numbered
+  `Budget.xlsx  -  2`, as in Excel. A save keeps the view of the first
+  window.
 - Text to Columns reads a day and month without a year (`1/2`) in the
   order chosen for the column, and leaves a date with a time to General,
   as Excel does.

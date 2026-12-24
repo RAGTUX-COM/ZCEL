@@ -1621,15 +1621,15 @@ KeyTip W.
 | 18 |  | 100% | button | large | W, J | `status::ZoomActual` | yes | text: 100, our own SVG |
 | 19 |  | Zoom to Selection | toggle | large | W, G | `ZoomToSelection` | yes | `zoom_fit` 24→32/16, filled |
 | 20 | Window | New Window | button | large | W, N | `windows::NewWindowOnBook` | yes | `window_new` 32/16 |
-| 21 |  | Arrange All | button | large | W, A | missing | disabled | compose: window_multiple |
+| 21 |  | Arrange All | button | large | W, A | `arrange::ArrangeAll` | yes | compose: window_multiple |
 | 22 |  | Freeze Panes | dropdown | large | W, F | menu: Freeze Panes or Unfreeze Panes (`FreezePanes`, `UnfreezePanes`), Freeze Top Row (`FreezeTopRow`), Freeze First Column (`FreezeFirstColumn`) | yes | `table_freeze_column_and_row` 28→32/16 |
 | 23 |  | Split | toggle | small | W, S | `split::SplitPanes`, or `split::RemoveSplit` while split; toggled while split | yes | `split_horizontal` 16, filled |
-| 24 |  | Hide | button | small | W, H | missing | disabled | `eye_off` 16 |
-| 25 |  | Unhide... | button | small | W, U | missing | disabled | `eye` 16 |
-| 26 |  | View Side by Side | toggle | small | W, B | missing | disabled | compose: window_multiple + split_vertical |
-| 27 |  | Synchronous Scrolling | toggle | small | W, V S | missing | disabled | draw our own |
-| 28 |  | Reset Window Position | button | small | W, T | missing | disabled | draw our own |
-| 29 |  | Switch Windows | dropdown | large | W, W | menu: the windows of `windows::window_menu()` | yes | `window_multiple` 24→32/16 |
+| 24 |  | Hide | button | small | W, H | `arrange::HideWindow` | yes | `eye_off` 16 |
+| 25 |  | Unhide... | button | small | W, U | `arrange::UnhideWindow` | yes | `eye` 16 |
+| 26 |  | View Side by Side | toggle | small | W, B | `arrange::ViewSideBySide` | yes | compose: window_multiple + split_vertical |
+| 27 |  | Synchronous Scrolling | toggle | small | W, V S | `arrange::SynchronousScrolling` | yes | draw our own |
+| 28 |  | Reset Window Position | button | small | W, T | `arrange::ResetWindowPosition` | yes | draw our own |
+| 29 |  | Switch Windows | dropdown | large | W, W | menu: the open windows (`arrange::switch_menu`) | yes | `window_multiple` 24→32/16 |
 | 30 | Macros | Macros | split | large | W, M | missing | left out | compose: document + play |
 
 ### Table Design (contextual)

@@ -6134,11 +6134,22 @@ right to left, zeros and headings) shows as the file has it.
   adding and deleting are each a step to undo. Of a protected sheet the
   hidden rows, columns and filter stay, and of a protected workbook the
   sheets it shows, and zcel says so; that was not compared with Excel.
-- **M** Window commands: Arrange All (tiled, horizontal, vertical,
+- **M** ~~Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
   windowing. Done when each arranges zcel's windows as Excel does its
-  own.
+  own.~~ Done 2026-12-23 on Windows: `workbook/arrange.rs` has the
+  commands and where the windows go (`windows_go_where_excel_puts_them`
+  has the places Excel 365 gave its own, for one to five windows), and
+  `workbook/window_place.rs` moves and hides them. Switch Windows lists
+  the windows. Two windows on one book now each have their own
+  gridlines, headings, zeros, formulas and frozen panes
+  (`Book::look_as`), and New Window starts at A1 and 100% with none of
+  the first one's, a step below it, as Excel's does. Decided: hiding the
+  last window opens an empty workbook, since zcel has no window without
+  one; a file has the view of the first window. Left: macOS and Linux,
+  where GPUI cannot move or hide a window and the commands are disabled;
+  a file with the views of several windows, or a hidden one.
 - **M** ~~Navigation pane: a task pane listing sheets with their tables,
   charts, pictures and names, going to each. After F2's panes.~~ Done
   2026-12-23: `Book::sheet_contents` (`book/contents.rs`) decides what a
