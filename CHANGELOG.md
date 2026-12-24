@@ -446,6 +446,14 @@ ordinary code changes meet the optimised build before a tag.
 - A formula, a name or a validation rule that refers to a chart sheet is
   refused, as in Excel. zcel took it for a sheet of blank cells and saved
   a workbook Excel could not open.
+- A chart title typed over keeps the size, colour and font it had.
+- Waterfalls, treemaps and the other kinds of 2016 keep the chart style
+  Excel gave them when the workbook is saved, and an edit in zcel leaves
+  what it did not touch as it was in the file.
+- A chart moved with Move Chart keeps its name between worksheets, its
+  alternative text and everything the file says of it that zcel does not
+  show, and so does a copied chart sheet. A copied chart given other
+  colours before the first save has them in the file.
 
 ## [0.2.0] - 2026-12-15
 

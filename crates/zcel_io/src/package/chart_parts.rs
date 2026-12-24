@@ -1544,12 +1544,25 @@ fn restructure(
             (Some(source), Some(i)) => {
                 // The new text in the title as it was, keeping its look.
                 let mut parts = children(&kids[i].xml);
+                // Typed text has its look in its own runs; without any,
+                // it is the title's `txPr`.
+                let typed = parts
+                    .iter()
+                    .filter(|p| local(&p.name) == "tx")
+                    .any(|p| children(&p.xml).iter().any(|k| local(&k.name) == "rich"));
+                let tx = match typed && source.formula.is_none() {
+                    true => {
+                        let rich =
+                            edits::retitled(Some(&kids[i].xml), &source.input(), false, &decls);
+                        declared(&format!("<c:tx>{rich}</c:tx>"), &decls)
+                    }
+                    false => declared(&title_text(source, data), &decls),
+                };
                 parts.retain(|p| local(&p.name) != "tx");
-                parts.insert(
-                    0,
-                    child("c:tx", declared(&title_text(source, data), &decls)),
-                );
-                looks::style_text(&mut parts);
+                parts.insert(0, child("c:tx", tx));
+                if !typed {
+                    looks::style_text(&mut parts);
+                }
                 kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
             }
             (Some(source), None) => {

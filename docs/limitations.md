@@ -1049,9 +1049,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   file says, and a blank cell is always a gap, though the file may ask
   for a zero or a line across it; all three stay in the file. A chart of
   very many points with markers, or of very many slices, is slow to
-  draw. A copied sheet's
-  chart given another palette before the copy is first saved keeps its
-  series' old colours in the file. A chart of Excel 2007's (no
+  draw. A chart of Excel 2007's (no
   style) stays without one when its kind changes, so Excel reports its
   palette and style as 2. Removing a series whose error bars read cells leaves the chart's other
   formulas outside series not following moved cells until the file is
