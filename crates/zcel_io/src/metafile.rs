@@ -9,9 +9,12 @@
 //! its newer records, and so does zcel where it knows them all.
 //!
 //! A file comes from anybody, so every length and place in it is checked
-//! against what is there, bitmaps and paths have a largest size, and a
-//! page is given up after so much work (`Canvas::spend`), showing what was
-//! drawn by then.
+//! against what is there, and bitmaps and paths have a largest size. A page
+//! is given up after so much work (`Canvas::spend`), or when bitmaps and
+//! clips take so much memory together (`Canvas::hold`), showing what was
+//! drawn by then. All that takes longer than reading a record is counted,
+//! before it is done and whether or not it shows: a record of a few bytes
+//! can draw a path of a million steps again, or one far off the page.
 
 mod canvas;
 mod dib;

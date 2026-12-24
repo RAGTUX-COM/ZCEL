@@ -5,6 +5,7 @@
 //! colours and no pictures cut to an outline; the PDF writer paints with
 //! it only what PDF has no plain way to say.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use tiny_skia::{
@@ -153,6 +154,124 @@ pub(crate) fn path(segments: &[Segment]) -> Option<Path> {
     out.finish()
 }
 
+/// How far from the page tiny-skia is let follow a path, in pixels. It cuts
+/// longer lines to the page itself, but reckons in so few digits that far
+/// enough out the pieces do not meet, and it then writes outside its image
+/// and ends the program.
+const REACH: f32 = 32_768.;
+
+/// Whether `path`, placed by `to`, goes further than [`REACH`].
+pub(crate) fn is_far(path: &Path, to: Transform) -> bool {
+    let near = |v: f32| v.abs() <= REACH;
+    let bounds = path.bounds().transform(to);
+    !bounds.is_some_and(|b| [b.left(), b.top(), b.right(), b.bottom()].map(near) == [true; 4])
+}
+
+/// A path and its place as they can be given to tiny-skia for an image of
+/// this size: every path from a file goes through here. One that goes far
+/// is cut to the image and a little around it. `None` if nothing is left.
+pub(crate) fn fillable(
+    path: &Path,
+    to: Transform,
+    (width, height): (u32, u32),
+) -> Option<(Cow<'_, Path>, Transform)> {
+    if !is_far(path, to) {
+        return Some((Cow::Borrowed(path), to));
+    }
+    let map = Affine {
+        a: to.sx.into(),
+        b: to.ky.into(),
+        c: to.kx.into(),
+        d: to.sy.into(),
+        e: to.tx.into(),
+        f: to.ty.into(),
+    };
+    const AROUND: f64 = 16.;
+    let (right, foot) = (f64::from(width) + AROUND, f64::from(height) + AROUND);
+    let mut out = PathBuilder::new();
+    let mut finish = |figure: &mut Vec<Point>| {
+        // Cut at one side after another; what lies past a side runs along
+        // it, so that inside the image all is as it was.
+        for (across, at, keep) in [
+            (true, -AROUND, 1.),
+            (true, right, -1.),
+            (false, -AROUND, 1.),
+            (false, foot, -1.),
+        ] {
+            let past = |p: Point| ((if across { p.0 } else { p.1 }) - at) * keep;
+            let mut cut = Vec::with_capacity(figure.len() + 4);
+            let mut from = figure.last().copied().unwrap_or_default();
+            for &p in figure.iter() {
+                let (a, b) = (past(from), past(p));
+                if (a < 0.) != (b < 0.) {
+                    let part = a / (a - b);
+                    let on = |from: f64, to: f64| from + (to - from) * part;
+                    cut.push(if across {
+                        (at, on(from.1, p.1))
+                    } else {
+                        (on(from.0, p.0), at)
+                    });
+                }
+                if b >= 0. {
+                    cut.push(p);
+                }
+                from = p;
+            }
+            *figure = cut;
+        }
+        for (i, p) in figure.drain(..).enumerate() {
+            let (x, y) = (p.0 as f32, p.1 as f32);
+            if i == 0 {
+                out.move_to(x, y);
+            } else {
+                out.line_to(x, y);
+            }
+        }
+        out.close();
+    };
+    let mut figure: Vec<Point> = Vec::new();
+    for segment in segments(path) {
+        match segment {
+            Segment::Move(p) => {
+                finish(&mut figure);
+                figure.push(map.apply(p));
+            }
+            Segment::Line(p) => figure.push(map.apply(p)),
+            Segment::Cubic(p, q, r) => {
+                let from = figure.last().copied().unwrap_or_default();
+                let (p, q, r) = (map.apply(p), map.apply(q), map.apply(r));
+                // Enough chords to stay within a tenth of a pixel, but
+                // for curves of a size nobody draws.
+                let bend = |a: Point, b: Point, c: Point| {
+                    (a.0 - 2. * b.0 + c.0).hypot(a.1 - 2. * b.1 + c.1)
+                };
+                let bend = bend(from, p, q).max(bend(p, q, r));
+                let chords = (8. * bend).sqrt().ceil().clamp(1., f64::from(CHORDS)) as u32;
+                for i in 1..=chords {
+                    let t = f64::from(i) / f64::from(chords);
+                    let s = 1. - t;
+                    let on = |a: f64, b: f64, c: f64, d: f64| {
+                        s * s * s * a + 3. * s * s * t * b + 3. * s * t * t * c + t * t * t * d
+                    };
+                    figure.push((on(from.0, p.0, q.0, r.0), on(from.1, p.1, q.1, r.1)));
+                }
+            }
+            // A figure is filled as if closed, and the next one starts
+            // where this did.
+            Segment::Close => {
+                let start = figure.first().copied();
+                finish(&mut figure);
+                figure.extend(start);
+            }
+        }
+    }
+    finish(&mut figure);
+    Some((Cow::Owned(out.finish()?), Transform::identity()))
+}
+
+/// The most lines a curve that goes far is drawn as.
+pub(crate) const CHORDS: u32 = 1024;
+
 /// A path of tiny-skia's as ours.
 pub(crate) fn segments(path: &tiny_skia::Path) -> Vec<Segment> {
     use tiny_skia::PathSegment;
@@ -183,6 +302,32 @@ pub(crate) fn segments(path: &tiny_skia::Path) -> Vec<Segment> {
         .collect()
 }
 
+/// How long a path is, or a little more where it bends.
+pub(crate) fn length_of(segments: &[Segment]) -> f64 {
+    let mut now = (0., 0.);
+    let mut sum = 0.;
+    let far = |a: Point, b: Point| (a.0 - b.0).hypot(a.1 - b.1);
+    for s in segments {
+        match *s {
+            Segment::Move(p) => now = p,
+            Segment::Line(p) => {
+                sum += far(now, p);
+                now = p;
+            }
+            Segment::Cubic(p, q, r) => {
+                sum += far(now, p) + far(p, q) + far(q, r);
+                now = r;
+            }
+            Segment::Close => {}
+        }
+    }
+    sum
+}
+
+/// The most dashes and gaps of one line; with more it is drawn whole. A line
+/// all round the largest image has a twentieth of them.
+const DASHES: f64 = 100_000.;
+
 /// The outline of the line a stroke draws along `segments`.
 pub(crate) fn outline(
     segments: &[Segment],
@@ -205,7 +350,8 @@ pub(crate) fn outline_from(
     scale: f64,
 ) -> Option<Path> {
     let mut path = path(segments)?;
-    if !dash.is_empty() {
+    let pattern: f64 = dash.iter().map(|d| d.max(0.01)).sum();
+    if !dash.is_empty() && length_of(segments) * dash.len() as f64 / pattern <= DASHES {
         // A dash of no length still has its round ends.
         let lengths = dash.iter().map(|d| d.max(0.01) as f32).collect();
         if let Some(dash) = StrokeDash::new(lengths, start as f32) {
@@ -280,16 +426,19 @@ impl Canvas<'_> {
 
     fn fill(&mut self, path: &Path, paint: &Paint) {
         let to_image = transform(self.to_image);
+        let (width, height) = (self.pixels.width(), self.pixels.height());
+        let Some((path, to_image)) = fillable(path, to_image, (width, height)) else {
+            return;
+        };
         if let Paint::Solid(color) = paint {
             self.pixels
-                .fill_path(path, &solid(*color), FillRule::Winding, to_image, None);
+                .fill_path(&path, &solid(*color), FillRule::Winding, to_image, None);
             return;
         }
-        let (width, height) = (self.pixels.width(), self.pixels.height());
         let Some(mut mask) = Mask::new(width, height) else {
             return;
         };
-        mask.fill_path(path, FillRule::Winding, true, to_image);
+        mask.fill_path(&path, FillRule::Winding, true, to_image);
         let Some(back) = self.to_image.inverse() else {
             return;
         };
@@ -358,15 +507,13 @@ impl Canvas<'_> {
             let mut frame: Vec<Segment> = square.map(Segment::Line).to_vec();
             frame[0] = Segment::Move(square[0]);
             frame.push(Segment::Close);
-            if let Some(line) = outline(&frame, 1., &[4., 3.], Cap::Flat, Join::Miter, 1.) {
+            if let Some(line) = outline(&frame, 1., &[4., 3.], Cap::Flat, Join::Miter, 1.)
+                && let Some((line, to_image)) =
+                    fillable(&line, Transform::identity(), (width, height))
+            {
                 let paint = solid(Rgba::solid(0x80_8080));
-                self.pixels.fill_path(
-                    &line,
-                    &paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                self.pixels
+                    .fill_path(&line, &paint, FillRule::Winding, to_image, None);
             }
             return;
         };
@@ -413,7 +560,8 @@ impl Canvas<'_> {
         clip: Option<&[Point; 4]>,
     ) {
         let mask = clip.and_then(|corners| {
-            let mut mask = Mask::new(self.pixels.width(), self.pixels.height())?;
+            let size = (self.pixels.width(), self.pixels.height());
+            let mut mask = Mask::new(size.0, size.1)?;
             let mut around = PathBuilder::new();
             for (i, p) in corners.iter().enumerate() {
                 if i == 0 {
@@ -423,24 +571,20 @@ impl Canvas<'_> {
                 }
             }
             around.close();
-            mask.fill_path(
-                &around.finish()?,
-                FillRule::Winding,
-                true,
-                transform(self.to_image),
-            );
+            let around = around.finish()?;
+            if let Some((around, to)) = fillable(&around, transform(self.to_image), size) {
+                mask.fill_path(&around, FillRule::Winding, true, to);
+            }
             Some(mask)
         });
         let paint = solid(color);
         for glyph in glyphs(self.fonts, text, font, spacing) {
-            let to_image = glyph.place.then(place).then(self.to_image);
-            self.pixels.fill_path(
-                &glyph.path,
-                &paint,
-                FillRule::Winding,
-                transform(to_image),
-                mask.as_ref(),
-            );
+            let to_image = transform(glyph.place.then(place).then(self.to_image));
+            let size = (self.pixels.width(), self.pixels.height());
+            if let Some((path, to)) = fillable(&glyph.path, to_image, size) {
+                self.pixels
+                    .fill_path(&path, &paint, FillRule::Winding, to, mask.as_ref());
+            }
         }
     }
 }
@@ -668,6 +812,114 @@ mod tests {
             ],
             paint,
         }
+    }
+
+    #[test]
+    fn an_image_is_never_larger_than_it_may_be() {
+        for (size, scale) in [(1e3, 1e6), (1e7, 300. / 72.), (1e15, 1.), (1e-9, 1.)] {
+            let path = vec![
+                Segment::Move((0., 0.)),
+                Segment::Line((size, 0.)),
+                Segment::Line((size, size)),
+                Segment::Close,
+            ];
+            let mark = Mark::Fill { path, paint: RED };
+            let made = draw(&[mark], scale, None, FontBook::system()).unwrap();
+            let most = LONGEST as u32 + 2;
+            assert!(made.width <= most && made.height <= most, "{size} {scale}");
+        }
+    }
+
+    #[test]
+    fn a_line_too_long_for_its_dashes_is_drawn_whole() {
+        let line = |length: f64| {
+            let path = [Segment::Move((0., 5.)), Segment::Line((length, 5.))];
+            outline(&path, 1., &[4., 3.], Cap::Flat, Join::Miter, 1.)
+        };
+        assert!(line(700.).unwrap().len() > 400, "a hundred dashes");
+        assert!(line(1e6).unwrap().len() < 20);
+    }
+
+    /// Lines as a damaged picture had them, which ended the program.
+    #[test]
+    fn a_path_that_goes_far_off_the_page_is_cut_to_it() {
+        let far = [
+            (-155716020.0, -646313100.0),
+            (-154716000.0, -647313150.0),
+            (175737310.0, 624803800.0),
+            (-302603620.0, 1179194600.0),
+            (-373788860.0, -428229660.0),
+        ];
+        let through = [
+            (155716020.0, 646313200.0),
+            (0.82088155, 48.21408),
+            (351959420.0, -64696824.0),
+            (351966100.0, -64545644.0),
+            (6695.797, 151226.48),
+            (-174730620.0, -625652540.0),
+            (-173737310.0, -626803800.0),
+            (1000000.0, -1000000.0),
+            (156716020.0, 645313150.0),
+        ];
+        let mut marks = Vec::new();
+        for figure in [&far[..], &through[..]] {
+            for (i, &p) in figure.iter().enumerate() {
+                marks.push(match i {
+                    0 => Segment::Move(p),
+                    _ => Segment::Line(p),
+                });
+            }
+            marks.push(Segment::Close);
+        }
+        let made = path(&marks).unwrap();
+        assert!(is_far(&made, Transform::identity()));
+        let (cut, to) = fillable(&made, Transform::identity(), (202, 152)).unwrap();
+        assert!(!is_far(&cut, to));
+        let mut mask = Mask::new(202, 152).unwrap();
+        mask.fill_path(&cut, FillRule::Winding, true, to);
+        // And as a shape of a workbook's.
+        let mark = Mark::Fill {
+            path: marks,
+            paint: RED,
+        };
+        draw(&[mark], 1., Some([0., 0., 200., 150.]), FontBook::system()).unwrap();
+    }
+
+    #[test]
+    fn what_shows_of_a_far_path_is_what_showed_of_it() {
+        let size = (100, 80);
+        let covered = |p: &Path| {
+            let (p, to) = fillable(p, Transform::identity(), size).unwrap();
+            let mut mask = Mask::new(size.0, size.1).unwrap();
+            mask.fill_path(&p, FillRule::EvenOdd, true, to);
+            mask.data().to_vec()
+        };
+        // A ring round a hole, with one more figure that only goes far.
+        let ring = |mut out: Vec<Segment>| {
+            for r in [30., 15.] {
+                let k = r * 0.5523;
+                out.extend([
+                    Segment::Move((50. + r, 40.)),
+                    Segment::Cubic((50. + r, 40. + k), (50. + k, 40. + r), (50., 40. + r)),
+                    Segment::Cubic((50. - k, 40. + r), (50. - r, 40. + k), (50. - r, 40.)),
+                    Segment::Cubic((50. - r, 40. - k), (50. - k, 40. - r), (50., 40. - r)),
+                    Segment::Cubic((50. + k, 40. - r), (50. + r, 40. - k), (50. + r, 40.)),
+                    Segment::Close,
+                ]);
+            }
+            path(&out).unwrap()
+        };
+        let near = covered(&ring(Vec::new()));
+        let far = covered(&ring(vec![
+            Segment::Move((-1e6, -50.)),
+            Segment::Line((1e6, -50.)),
+            Segment::Line((0., -1e6)),
+            Segment::Close,
+        ]));
+        assert_eq!(near[40 * 100 + 50], 0, "the hole");
+        assert_eq!(near[40 * 100 + 72], 255);
+        let apart = near.iter().zip(&far).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(apart.unwrap() <= 40, "{apart:?}");
     }
 
     fn pixel(raster: &Raster, x: f64, y: f64) -> [u8; 4] {

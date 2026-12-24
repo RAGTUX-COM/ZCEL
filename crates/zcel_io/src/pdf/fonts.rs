@@ -274,6 +274,18 @@ impl FontBook {
             .unwrap_or(false)
     }
 
+    /// Whether `family`, or one that measures the same, is installed.
+    pub(crate) fn has_family(&self, family: &str) -> bool {
+        let mut state = self.lock();
+        let aliases = ALIASES
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(family))
+            .map_or(&[][..], |(_, a)| *a);
+        std::iter::once(family)
+            .chain(aliases.iter().copied())
+            .any(|family| self.family_face(&mut state, family, false, false).is_some())
+    }
+
     /// The face `font` draws with.
     fn primary(&self, state: &mut State, font: &Font) -> Option<usize> {
         let key = (font.family.clone(), font.bold, font.italic);

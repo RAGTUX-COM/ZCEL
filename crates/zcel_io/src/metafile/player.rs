@@ -244,27 +244,6 @@ fn det(map: &Affine) -> f64 {
     map.a * map.d - map.b * map.c
 }
 
-fn dash_length(segments: &[Segment]) -> f64 {
-    let mut now = (0., 0.);
-    let mut sum = 0.;
-    let far = |a: Point, b: Point| (a.0 - b.0).hypot(a.1 - b.1);
-    for s in segments {
-        match *s {
-            Segment::Move(p) => now = p,
-            Segment::Line(p) => {
-                sum += far(now, p);
-                now = p;
-            }
-            Segment::Cubic(p, q, r) => {
-                sum += far(now, p) + far(p, q) + far(q, r);
-                now = r;
-            }
-            Segment::Close => {}
-        }
-    }
-    sum
-}
-
 /// The box of a path whose sides run with the page's, if it is one.
 fn as_box(path: &[Segment]) -> Option<[f64; 4]> {
     let mut p = Vec::with_capacity(5);
@@ -559,9 +538,13 @@ impl<'a> Player<'a> {
 
     pub(super) fn widen_path(&mut self) {
         let pen = self.state.pen.clone();
-        if let Some(outline) = self.outline(&self.made, &pen) {
-            self.made = raster::segments(&outline);
-        }
+        let made = std::mem::take(&mut self.made);
+        let outline = self.outline(&made, &pen);
+        // Each time makes it longer, by several times.
+        self.made = match outline {
+            Some(outline) if outline.len() <= LONGEST => raster::segments(&outline),
+            _ => made,
+        };
     }
 
     pub(super) fn clip_path(&mut self, how: Combine) {
@@ -626,6 +609,9 @@ impl<'a> Player<'a> {
 
     /// Joins the boxes of a region, in the device's units.
     pub(super) fn clip_region(&mut self, region: &[[f64; 4]], how: Combine) {
+        if !self.canvas.spend(16 * region.len() as u64 + 64) {
+            return;
+        }
         let boxes = boxes_in(region, &self.to_canvas);
         let cover = self.canvas.cover_boxes(&boxes);
         self.join_clip(cover, how);
@@ -649,6 +635,9 @@ impl<'a> Player<'a> {
         rule: FillRule,
         within: Box4,
     ) -> Option<Cover> {
+        if !self.canvas.spend(8 * path.len() as u64) {
+            return None;
+        }
         if let Some(rect) = as_box(path) {
             return self.canvas.cover_box(snapped(rect), within);
         }
@@ -693,25 +682,26 @@ impl<'a> Player<'a> {
     pub(super) fn paint(&mut self, cover: &Cover, brush: &Brush, mix: u32) {
         let clip = self.state.shown.clone();
         if let (Brush::Solid(color), COPY_PEN) = (brush, mix) {
-            self.canvas.paint(cover, &clip, &Ink::Solid(*color));
+            self.canvas.paint(cover, &clip, &Ink::Solid(*color), 0);
             return;
         }
         let at = self.brush_at(brush);
         if mix == COPY_PEN {
-            self.canvas.paint(cover, &clip, &Ink::Each(&at));
+            self.canvas.paint(cover, &clip, &Ink::Each(&at), 6);
         } else {
             let mixed = |x: i32, y: i32, under: [u8; 3]| match at(x, y) {
                 [.., 0] => under,
                 pen => mix2(mix, pen, under),
             };
-            self.canvas.paint(cover, &clip, &Ink::Mixed(&mixed));
+            self.canvas.paint(cover, &clip, &Ink::Mixed(&mixed), 12);
         }
     }
 
     /// Paints what is covered with a colour for each pixel.
-    pub(super) fn paint_each(&mut self, cover: &Cover, at: &dyn Fn(i32, i32) -> Color) {
+    /// `each` is what one costs (`Canvas::paint`).
+    pub(super) fn paint_each(&mut self, cover: &Cover, at: &dyn Fn(i32, i32) -> Color, each: u64) {
         let clip = self.state.shown.clone();
-        self.canvas.paint(cover, &clip, &Ink::Each(at));
+        self.canvas.paint(cover, &clip, &Ink::Each(at), each);
     }
 
     /// The colour of a brush at a pixel, clear where it has none.
@@ -754,13 +744,16 @@ impl<'a> Player<'a> {
     }
 
     /// The outline of the line a pen draws along a path in pixels.
-    fn outline(&self, path: &[Segment], pen: &Pen) -> Option<Path> {
+    fn outline(&mut self, path: &[Segment], pen: &Pen) -> Option<Path> {
         let map = linear(self.map());
         self.outline_by(path, pen, map)
     }
 
     /// The same for a pen whose units `map` takes to pixels.
-    pub(super) fn outline_by(&self, path: &[Segment], pen: &Pen, map: Affine) -> Option<Path> {
+    pub(super) fn outline_by(&mut self, path: &[Segment], pen: &Pen, map: Affine) -> Option<Path> {
+        if !self.canvas.spend(200 * path.len() as u64 + 256) {
+            return None;
+        }
         let scale = det(&map).abs().sqrt();
         let thin = pen.width * scale < self.dot;
         let (map, back, width) = match map.inverse() {
@@ -792,8 +785,18 @@ impl<'a> Player<'a> {
         // Dashes nobody could tell apart are a line.
         let whole: f64 = lengths.iter().sum();
         let each = whole / (lengths.len().max(1) as f64);
-        if each * scale < 0.3 || dash_length(&path) / each > 50_000. {
+        let length = raster::length_of(&path);
+        // A curve is followed in steps by its length in pixels.
+        let is_curve = |s: &&Segment| matches!(s, Segment::Cubic(..));
+        let curves = path.iter().filter(is_curve).count() as f64;
+        let mut work = 200. * (curves * length * scale).sqrt();
+        if each * scale < 0.3 || length / each > 50_000. {
             lengths.clear();
+        } else {
+            work += 400. * length / each;
+        }
+        if !self.canvas.spend(work as u64) {
+            return None;
         }
         // Around a closed figure Excel starts the dashes of GDI+'s pens half
         // a pen's width early.
@@ -1022,6 +1025,9 @@ impl<'a> Player<'a> {
         if self.quiet {
             return;
         }
+        if !self.canvas.spend(16 * region.len() as u64 + 64) {
+            return;
+        }
         let map = self.map();
         let boxes = boxes_in(region, &map);
         let Some(mut cover) = self.canvas.cover_boxes(&boxes) else {
@@ -1089,7 +1095,7 @@ impl<'a> Player<'a> {
                     };
                     blend(&[1. - share, share])
                 };
-                self.canvas.paint(&cover, &clip, &Ink::Each(&ink));
+                self.canvas.paint(&cover, &clip, &Ink::Each(&ink), 20);
             }
             (None, &[a, b, c], _) => {
                 let path = [
@@ -1117,7 +1123,7 @@ impl<'a> Player<'a> {
                     let (u, v) = (part(side(b, c)), part(side(c, a)));
                     blend(&[u, v, (1. - u - v).max(0.)])
                 };
-                self.canvas.paint(&cover, &clip, &Ink::Each(&ink));
+                self.canvas.paint(&cover, &clip, &Ink::Each(&ink), 20);
             }
             _ => {}
         }
@@ -1157,6 +1163,9 @@ impl<'a> Player<'a> {
             },
             None => None,
         };
+        let each = sampler
+            .as_ref()
+            .map_or(0, |s| 4 + 6 * u64::from(s.across * s.down));
         let look = |x: i32, y: i32| sampler.as_ref().map_or(BLACK, |s| s.at(x, y));
         let clip = self.state.shown.clone();
         match *put {
@@ -1170,12 +1179,12 @@ impl<'a> Player<'a> {
                     let [r, g, b, _] = look(x, y);
                     [r, g, b, 255]
                 };
-                self.canvas.paint(&cover, &clip, &Ink::Each(&ink));
+                self.canvas.paint(&cover, &clip, &Ink::Each(&ink), each);
             }
             // Black and white, whatever is there.
             Put::Rop(rop @ (0 | 0xff)) => {
                 self.canvas
-                    .paint(&cover, &clip, &Ink::Solid([rop, rop, rop, 255]));
+                    .paint(&cover, &clip, &Ink::Solid([rop, rop, rop, 255]), 0);
             }
             Put::Rop(rop) => {
                 let brush = self.brush_at(&self.state.brush);
@@ -1184,7 +1193,8 @@ impl<'a> Player<'a> {
                     let [r, g, b, _] = look(x, y);
                     mix3(rop, [pr, pg, pb], [r, g, b], under)
                 };
-                self.canvas.paint(&cover, &clip, &Ink::Mixed(&ink));
+                self.canvas
+                    .paint(&cover, &clip, &Ink::Mixed(&ink), each + 30);
             }
             Put::Blend { alpha, own } => {
                 let ink = |x: i32, y: i32| {
@@ -1192,14 +1202,14 @@ impl<'a> Player<'a> {
                     let a = if own { a } else { 255 };
                     [r, g, b, (u32::from(a) * u32::from(alpha) / 255) as u8]
                 };
-                self.canvas.paint(&cover, &clip, &Ink::Each(&ink));
+                self.canvas.paint(&cover, &clip, &Ink::Each(&ink), each);
             }
             Put::But(key) => {
                 let ink = |x: i32, y: i32| {
                     let [r, g, b, _] = look(x, y);
                     [r, g, b, if [r, g, b] == key { 0 } else { 255 }]
                 };
-                self.canvas.paint(&cover, &clip, &Ink::Each(&ink));
+                self.canvas.paint(&cover, &clip, &Ink::Each(&ink), each);
             }
         }
     }
@@ -1211,6 +1221,14 @@ impl<'a> Player<'a> {
     /// letter.
     pub(super) fn text(&mut self, line: &Line) {
         if self.quiet && self.open.is_none() && self.state.align & 1 == 0 {
+            return;
+        }
+        let count = match &line.text {
+            Text::Chars(text) => text.len(),
+            Text::Ids(ids) => ids.len(),
+        };
+        // The fonts are asked for it first.
+        if !self.canvas.spend(200 * count as u64 + 4000) {
             return;
         }
         let font = self.state.font.clone();
@@ -1357,6 +1375,9 @@ impl<'a> Player<'a> {
         let Some(outline) = self.letters.outline(letter) else {
             return;
         };
+        if !self.canvas.spend(8 * outline.len() as u64 + 64) {
+            return;
+        }
         let lean = Affine {
             c: if letter.italic { -0.2 } else { 0. },
             ..Affine::IDENTITY
@@ -1514,6 +1535,59 @@ pub(super) fn arc_path([l, t, r, b]: [f64; 4], start: f64, sweep: f64) -> Vec<Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A page with a little work left, and how many times `draw` can be
+    /// done on it.
+    fn times(size: u32, draw: &dyn Fn(&mut Player)) -> usize {
+        let canvas = Canvas::new(size, size).unwrap();
+        let mut player = Player::new(canvas, Affine::IDENTITY, 1., FontBook::system());
+        player.canvas.leave(20_000_000);
+        (0..100_000)
+            .take_while(|_| {
+                draw(&mut player);
+                !player.canvas.is_spent()
+            })
+            .count()
+    }
+
+    #[test]
+    fn what_costs_much_is_counted_where_nothing_shows() {
+        let far = 1e9;
+        let curve = times(50, &|p| p.ellipse([-far, -far, far, far]));
+        assert!(curve < 200, "{curve}");
+        // Off the page.
+        let points: Vec<Point> = (0..50_000).map(|i| (far, f64::from(i))).collect();
+        let long = times(50, &|p| p.polyline(&points, false));
+        assert!(long < 10, "{long}");
+        let boxes = vec![[far, far, far + 1., far + 1.]; 10_000];
+        let region = times(50, &|p| {
+            p.region(&boxes, &Brush::Solid(BLACK), None, false);
+        });
+        assert!(region < 200, "{region}");
+        // Lines that cross all the others, again and again.
+        let cross: Vec<Point> = (0..5_000)
+            .map(|i| (f64::from(i * 7919 % 500), f64::from(i % 2 * 500)))
+            .collect();
+        let crossed = times(500, &|p| p.figures(&[&cross], false, true));
+        assert!(crossed < 10, "{crossed}");
+        // And what is ordinary is drawn many times over.
+        let line = times(500, &|p| p.polyline(&[(10., 10.), (60., 40.)], false));
+        assert!(line > 1_000, "{line}");
+    }
+
+    #[test]
+    fn a_path_widened_over_and_over_does_not_grow_without_end() {
+        let canvas = Canvas::new(50, 50).unwrap();
+        let mut player = Player::new(canvas, Affine::IDENTITY, 1., FontBook::system());
+        player.begin_path();
+        player.polyline(&[(5., 5.), (30., 40.), (9., 12.)], false);
+        player.end_path();
+        for _ in 0..200 {
+            player.widen_path();
+        }
+        assert!(player.made.len() <= 2 * LONGEST, "{}", player.made.len());
+        assert!(player.canvas.is_spent());
+    }
 
     #[test]
     fn raster_operations_are_gdis() {

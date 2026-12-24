@@ -698,9 +698,33 @@ ordinary code changes meet the optimised build before a tag.
   temporary folder, readable, for encrypted workbooks too.
 - Passwords are checked in constant time, and the ciphers' keys are wiped
   from memory after use.
+- Updating a workbook's links, or opening a source, no longer connects to
+  another computer without asking. The path is the workbook's author's to
+  choose, and Windows signs you in to the computer it names. zcel now asks
+  first, gives that computer's name, and leaves the path alone until you
+  answer; so does the second place a link may give, which was tried
+  without being shown. A link to a device or a pipe is refused, and a
+  relative path cannot climb from one server to another.
+- Agreeing to update one workbook's links could update those of another
+  opened in the same window before the answer.
+- A linked source is read up to 1 GB, one source at a time, and reading can
+  be stopped, from the pane or the bar over the sheet. Small files with
+  many links, or formulas over whole sheets of a source, no longer hang
+  zcel.
+- A small EMF or WMF picture could make zcel use gigabytes of memory, or
+  draw for minutes, with bitmaps, clips, paths and gradients made or drawn
+  over and over. Their memory is now limited together, and all that
+  drawing costs is counted. A picture that asks for too much shows what
+  was drawn by then.
+- An EMF or WMF picture, or a shape, with lines that go millions of pixels
+  off the page could end zcel when it was shown. Such lines are cut to the
+  page first.
 
 ### Fixed
 
+- Text of an EMF or WMF picture in a font the computer does not have is set
+  in Times New Roman or Courier New where the file says the font is of
+  that kind, as Windows does, and not always in Arial.
 - A cell that reads another program (a DDE or OLE link) shows the value the
   file has for it, and is saved as it was; it showed `#REF!`.
 - A formula with a name that stands for one cell of another workbook is
