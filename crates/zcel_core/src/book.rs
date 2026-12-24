@@ -1489,6 +1489,7 @@ impl Book {
         let many = |on: Option<SheetId>, name: &str| {
             match self.name_expr(on.unwrap_or(sheet), name) {
                 Some(Expr::Range(r) | Expr::SheetRef(_, r)) => !r.is_single(),
+                Some(Expr::External(e)) => !e.range.is_single(),
                 Some(
                     Expr::Number(_)
                     | Expr::Text(_)
