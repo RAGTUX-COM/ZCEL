@@ -283,9 +283,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   compared: binary searches (approximate VLOOKUP, MATCH, LOOKUP and
   XLOOKUP's binary modes) over unsorted data with empty cells among it,
   where zcel searches the filled cells and Excel may land elsewhere.
-  The database functions are checked against 638 more. Excel refuses to
-  enter one whose first argument is not a reference; zcel takes the
-  formula and gives `#VALUE!`.
+  The database functions are checked against 638 more.
 - **Odd-period bonds.** ODDFYIELD with a negative yield returns the
   exact root, where Excel's iteration can stop a little short of it or
   land on a value that is not a root (Excel's own ODDFPRICE then rejects
@@ -318,8 +316,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (0 for none, or a length). Excel does not document how it finds a
   season itself (seasonality 1 or left out, and always
   FORECAST.ETS.SEASONALITY); zcel knows its answer only for series with a
-  clear one and gives `#N/A` for the others, half to four fifths of the
-  made series tried, rather than a forecast that may differ from Excel's.
+  clear one and gives `#N/A` for the others rather than a forecast that
+  may differ from Excel's. Of 12,000 made series shaped like sales and
+  counts it answered 58%; fewest where the season is a short one of four
+  or five. The rule was worked out from Excel's answers, not from a
+  description, and in that trial 5 of some 7,000 answers were not Excel's.
   Give the length to get the forecast. `#N/A` too for a timeline whose
   dates do not follow one constant step (a step missing here and there is
   fine), for steps of four months and of two years or more, for steps in
@@ -327,7 +328,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   182 to 184 days over fewer than six dates, and more than 345 days), and
   for more than 10,000 points with the season to be found. For a series
   that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
-  differ from Excel's by rounding.
+  differ from Excel's by rounding. A formula zcel gives `#N/A` for in a
+  file Excel saved is kept with the value Excel stored, as one zcel cannot
+  read is: it is shown and saved, and is not worked out again when its
+  data change, until it is entered again or Excel opens the file.
+- **Forecast Sheet.** The dialog shows no preview of the chart, and the
+  column chart has no error bars for the confidence interval, whose column
+  is in the table. Where zcel does not know the season Excel would find
+  (see FORECAST.ETS above) the forecast shows `#N/A` until the seasonality
+  is set; the dialog says so. The end it offers, a season or a quarter of
+  the series ahead, is zcel's own choice. Dates that are neither evenly
+  spaced nor months apart are refused.
+- **Formats an entry keeps.** A number typed over `12%` keeps the
+  percentage, and so does the cell once cleared; Replace, Paste and the
+  other commands that write cells do not keep a format that came with
+  an entry in this way.
+- **Flash Fill** runs when asked (Ctrl+E); it does not offer to fill while
+  a column is typed. It takes the text cells show and learns words,
+  numbers, what stands between punctuation, first letters, fixed places
+  and changes of case; it does not calculate, reformat dates or numbers,
+  or cut a word's last letters. Of 327 columns filled by Excel it fills
+  294 the same, leaves 24 alone, and fills nine as the example meant where
+  Excel's fill goes wrong further down (`one; two;three` for a list that
+  should read `one; two; three`).
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables. A subtotal by one of
   several functions is `#REF!`, and the older form that names it
@@ -463,8 +486,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   areas and others) are greyed in the ribbon and refused with a notice
   from a shortcut or a menu; the cell menu still lists them as
   available, and Excel says nothing where zcel shows the notice. The
-  Notes menu, Allow Edit Ranges and Flash Fill were not read from
-  Excel and stay on. Hiding a group's sheets is one step to undo,
+  Notes menu and Allow Edit Ranges were not read from Excel and stay
+  on; nor were Flash Fill and Forecast Sheet, which are greyed. The
+  number format an entry keeps (`5` typed over `12%`) is kept on the
+  sheet shown only. Hiding a group's sheets is one step to undo,
   where Excel brings them back one at a time. Move or Copy and Rename
   act on the sheet shown. A column fitted by a
   double-click on its edge takes the same width on every sheet; Excel

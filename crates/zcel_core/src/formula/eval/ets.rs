@@ -9,7 +9,9 @@
 //! Two things are known only in part, and give `#N/A` rather than a
 //! number that may differ from Excel's: the season Excel detects, which
 //! [`detect`] answers only where the answer is clear, and a timeline
-//! without a constant step ([`Axis::new`]).
+//! without a constant step ([`Axis::new`]). The evaluation is marked
+//! declined then, so a file's own value for the formula is kept (see
+//! [`crate::Book::keep_declined`]).
 
 use super::distributions::normal_inv;
 use super::{Arg, Eval, Result, Value};
@@ -417,6 +419,16 @@ fn majority(diffs: &[f64]) -> Option<f64> {
     })
 }
 
+/// The date `months` after another; a day the month does not have runs on
+/// into the next.
+fn month_after(from: &crate::format::DateTime, months: i64) -> f64 {
+    date_serial(
+        from.year,
+        i64::from(from.month) + months,
+        i64::from(from.day),
+    )
+}
+
 impl Axis {
     /// The timeline of dates in order, none twice, as 1900 serials.
     /// `#N/A` when they do not lie on a constant step.
@@ -515,18 +527,23 @@ impl Axis {
         };
         let from = serial_to_datetime(self.last).ok_or(CellError::Num)?;
         let to = serial_to_datetime(date).ok_or(CellError::Num)?;
-        // The date `k` steps from the last one; a day the month does not
-        // have runs on into the next.
-        let at = |k: i64| {
-            let month = i64::from(from.month) + k * months;
-            date_serial(from.year, month, i64::from(from.day))
-        };
+        let at = |k: i64| month_after(&from, k * months);
         let apart = (to.year - from.year) * 12 + i64::from(to.month) - i64::from(from.month);
         let mut k = apart.div_euclid(months);
         while at(k) > date {
             k -= 1;
         }
         Ok(k as f64 + (date - at(k)) / (at(k + 1) - at(k)))
+    }
+
+    /// The date `k` steps after the last one.
+    fn date(&self, k: i64) -> Result<f64> {
+        match self.step {
+            Step::Even(d) => Ok(self.last + k as f64 * d),
+            Step::Months(m) => serial_to_datetime(self.last)
+                .map(|from| month_after(&from, k * m))
+                .ok_or(CellError::Num),
+        }
     }
 
     /// The values of every place, those of missing ones on the line
@@ -568,9 +585,21 @@ fn aggregated(kind: usize, v: &mut [f64]) -> f64 {
     }
 }
 
+/// The likeness of a series to itself at which a lag may be its season.
+const ALIKE: f64 = 0.45;
+
+/// A frequency with more power than the mean, by the whole period nearest
+/// it, a half going down.
+struct Hint {
+    frequency: usize,
+    power: f64,
+    period: usize,
+}
+
 /// What a season is looked for in: the power of the series at each
 /// frequency and how it goes with itself at each lag.
 struct Spectrum {
+    n: usize,
     power: Vec<f64>,
     alike: Vec<f64>,
 }
@@ -617,104 +646,209 @@ impl Spectrum {
             let sum: f64 = rest[lag..].iter().zip(&rest).map(|(a, b)| a * b).sum();
             alike.push(sum * n as f64 / (n - lag) as f64 / size);
         }
-        Some(Self { power, alike })
+        Some(Self { n, power, alike })
     }
 
-    /// The highest likeness over lags `from..=to`.
-    fn highest(&self, from: usize, to: usize) -> f64 {
-        self.alike[from..=to]
-            .iter()
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max)
-    }
-
-    /// The period the series is most like itself at, where a
-    /// shorter one has more power: the season of a pattern whose parts
-    /// are stronger than the whole.
-    fn long_season(&self, n: usize, average: f64) -> Option<usize> {
-        let u = &self.alike;
-        let q = (2..=n / 2).fold(2, |b, q| if u[q] > u[b] { q } else { b });
-        if !(6..=13).contains(&q) || 4 * q > n || u[q] < 0.5 {
+    /// The lags looked at for a season of `period`, and `None` where they
+    /// go past the series.
+    fn window(&self, period: usize) -> Option<(usize, usize)> {
+        let (n, p) = (self.n as f64, period as f64);
+        let round = |x: f64| (x + 0.5).floor() as usize;
+        if period >= self.n {
             return None;
         }
-        let (mut hinted, mut shorter) = (0f64, f64::NEG_INFINITY);
-        for (k, power) in self.power.iter().enumerate().skip(1) {
-            if *power <= 0.95 * average {
-                continue;
-            }
-            let period = (2 * n + k) / (2 * k);
-            if period == q {
-                hinted = hinted.max(*power);
-            } else if period < q && (q - period) as f64 > (q as f64 / 4.).max(1.) {
-                let from = (period - 1).max(2);
-                shorter = shorter.max(self.highest(from, (period + 1).max(from)));
-            }
-        }
-        (hinted >= 1.5 * average && shorter < 0.3 && self.hill(n, q, -0.02)).then_some(q)
+        let from = round((n * p / (n + p) - 1.).max(1.));
+        let to = round(n * p / (n - p) + 1.);
+        (to <= self.n - 2).then_some((from, to))
     }
 
-    /// Whether the likeness rises to lag `p` and falls after it, by at
-    /// least `fall` a lag, against its trend over the lags around.
-    fn hill(&self, n: usize, p: usize, fall: f64) -> bool {
-        // Sum of squares about the line through lags `from..=to` over
-        // their number, and the line's slope.
+    /// How far the likeness is from not being a hill over lags
+    /// `from..=to`: the lesser of its rise to the top and its fall after
+    /// it, a lag, against its trend over the lags at both ends. `None`
+    /// when there are too few lags for two lines.
+    fn hill(&self, from: usize, to: usize) -> Option<f64> {
+        if to > self.n - 2 || to < from + 4 {
+            return None;
+        }
+        // The slope of the line through lags, and its mean squared miss.
         let line = |from: usize, to: usize| {
             let y = &self.alike[from..=to];
             let (rise, level) = (slope(y), mean(y));
             let middle = (y.len() as f64 - 1.) / 2.;
-            let miss = y
-                .iter()
-                .enumerate()
-                .map(|(i, y)| (y - level - rise * (i as f64 - middle)).powi(2))
-                .sum::<f64>()
-                / y.len() as f64;
-            (rise, miss)
+            let miss = |(i, y): (usize, &f64)| (y - level - rise * (i as f64 - middle)).powi(2);
+            let sum: f64 = y.iter().enumerate().map(miss).sum();
+            (rise, sum / y.len() as f64)
         };
-        let (count, period) = (n as f64, p as f64);
-        let round = |x: f64| (x + 0.5).floor() as usize;
-        let from = round(count * period / (count + period) - 1.).max(2);
-        let to = round(count * period / (count - period) + 1.).min(n - 2);
-        if to < from + 4 {
-            return false;
-        }
-        let Some((_, top)) = (from + 2..to - 1)
+        let (_, top) = (from + 2..to - 1)
             .map(|t| (line(from, t).1 + line(t, to).1, t))
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-        else {
-            return false;
-        };
-        let around: Vec<f64> = (2..from)
-            .chain((to - 1..=to + 1).filter(|q| *q <= n - 2))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))?;
+        let around: Vec<f64> = (from.saturating_sub(3)..from)
+            .chain(to - 1..=to + 1)
+            .filter(|q| (2..=self.n - 2).contains(q))
             .map(|q| q as f64)
             .collect();
-        let trend = if around.len() > 1 {
-            let middle = mean(&around);
-            let (mut xy, mut xx) = (0., 0.);
-            for q in &around {
-                xy += (q - middle) * self.alike[*q as usize];
-                xx += (q - middle).powi(2);
+        let middle = mean(&around);
+        let (mut xy, mut xx) = (0., 0.);
+        for q in &around {
+            xy += (q - middle) * self.alike[*q as usize];
+            xx += (q - middle).powi(2);
+        }
+        let trend = if around.len() > 1 { xy / xx } else { 0. };
+        Some((line(from, top).0 - trend).min(trend - line(top, to).0))
+    }
+
+    /// Whether the likeness is higher at `lag` than on both its sides.
+    fn peak(&self, lag: usize) -> bool {
+        self.alike[lag] > self.alike[lag - 1].max(self.alike[lag + 1])
+    }
+
+    /// The lags of the windows of `hints` that a season fits in three
+    /// times.
+    fn hinted<'a>(&'a self, hints: impl Iterator<Item = &'a Hint>) -> impl Iterator<Item = usize> {
+        hints
+            .filter(|h| h.period >= 3 && 3 * h.period <= self.n)
+            .filter_map(|h| self.window(h.period))
+            .flat_map(|(from, to)| from.max(3)..=to)
+    }
+
+    /// Whether a hint longer than `period` is as alike.
+    fn longer(&self, hints: &[Hint], period: usize) -> bool {
+        hints
+            .iter()
+            .filter(|h| h.period > period && 2 * h.period <= self.n)
+            .filter_map(|h| self.window(h.period))
+            .flat_map(|(from, to)| from.max(period + 2)..=to)
+            .any(|q| self.peak(q) && self.alike[q] > self.alike[period] - 0.08)
+    }
+
+    /// The first hint whose period is the top of a hill, as its place
+    /// among `hints` and the lag of the top. `Err` when it cannot be told
+    /// whether Excel takes one.
+    fn on_hill(&self, hints: &[Hint]) -> std::result::Result<Option<(usize, usize)>, ()> {
+        let mut periods: Vec<usize> = Vec::new();
+        for (place, hint) in hints.iter().enumerate() {
+            let p = hint.period;
+            if !periods.contains(&p) {
+                periods.push(p);
             }
-            xy / xx
-        } else {
-            0.
-        };
-        let highest = self.highest(from, to);
-        line(from, top).0 - trend > 0.02
-            && line(top, to).0 - trend < fall
-            && self.alike[p] == highest
+            // Excel never takes a season of two or three this way.
+            if p < 4 {
+                continue;
+            }
+            let Some((from, to)) = self.window(p) else {
+                continue;
+            };
+            let top = (from..=to).fold(
+                from,
+                |b, q| {
+                    if self.alike[q] > self.alike[b] { q } else { b }
+                },
+            );
+            let height = self.alike[top];
+            if height <= ALIKE - 0.02 || top == from || top == to || 5 * top > 2 * self.n {
+                continue;
+            }
+            // The hill may be the one at twice the period.
+            let hills = [1, 2, 3].map(|m| self.hill(m * from, m * to));
+            let taken = hills[..2].iter().flatten().any(|h| *h > 0.);
+            if p < 6 {
+                if hills[1].is_none() || hills.iter().flatten().any(|h| *h > -0.02) {
+                    // Only the strongest hint is sure to be taken.
+                    let sure = taken
+                        && place == 0
+                        && top == p
+                        && 2 * self.n >= 7 * p
+                        && (hills[1].is_some() || hills[0].is_some_and(|h| h > 0.));
+                    return if sure { Ok(Some((0, top))) } else { Err(()) };
+                }
+                continue;
+            }
+            if !taken {
+                if hills[..2].iter().all(Option::is_none)
+                    || hills[..2].iter().flatten().any(|h| *h > -1e-3)
+                {
+                    return Err(());
+                }
+                continue;
+            }
+            // Excel looks no further than some five periods.
+            let sure = periods.len() <= 5
+                && hills[..2].iter().flatten().any(|h| *h > 0.005)
+                && height >= ALIKE + 0.02
+                && (hills[1].is_some() || self.n >= 3 * p);
+            return if sure {
+                Ok(Some((place, top)))
+            } else {
+                Err(())
+            };
+        }
+        Ok(None)
+    }
+
+    /// Whether `season`, the top of a hill at the hint at `place`, is
+    /// clear of what makes Excel give another.
+    fn is_clear(&self, hints: &[Hint], place: usize, season: usize, stands_out: bool) -> bool {
+        let (hint, first) = (&hints[place], &hints[0]);
+        let (n, height) = (self.n, self.alike[season]);
+        // The strongest of the hints of two and three.
+        let short = hints
+            .iter()
+            .find(|h| h.period < 4)
+            .map_or(0., |h| h.power / hint.power);
+        // How high the likeness stands at other hinted lags, those in
+        // step with the season and those not.
+        let (mut in_step, mut apart) = (0f64, false);
+        for q in self.hinted(hints.iter()).filter(|q| self.peak(*q)) {
+            let off = (q % season).min(season - q % season);
+            if off > 1 {
+                apart |= self.alike[q] > ALIKE - 0.02;
+            } else if q != season && (q % season == 0 || season.is_multiple_of(q)) {
+                in_step = in_step.max(self.alike[q]);
+            }
+        }
+        if apart {
+            return false;
+        }
+        if hint.period < 6 {
+            return height > 0.6 && short < 0.5 && in_step <= height;
+        }
+        if stands_out && first.period < 6 {
+            return height > 0.8
+                && first.frequency.is_multiple_of(hint.frequency)
+                && n < 90
+                && season == hint.period
+                && place <= 2
+                && first.power < 5. * hints[1].power;
+        }
+        let off = season.abs_diff(hint.period);
+        off <= 1
+            && (off == 0
+                || (height >= self.alike[hint.period] + 0.05
+                    && height >= 0.6
+                    && place == 0
+                    && season < 14))
+            && (n > 30 || short < 0.5)
+            && (height >= 0.85 || in_step <= height)
+            && (place < 3 || hints[..place].iter().all(|h| h.period < 6))
+            && (place < 4 || height >= 0.8)
+            && (place < 2 || hint.power >= 2.5)
+            && !(place > 0 && stands_out && first.period >= n / 2 && hint.power < 6.)
     }
 }
 
 /// The season Excel finds in a series, 0 for none; `None` when it cannot
 /// be told.
 ///
-/// Excel takes frequencies with more power than the mean as hints, and
-/// keeps one whose period is a peak of the likeness of the series to
-/// itself moved by that much; failing that, a frequency that stands out
-/// from the next. Which of several it keeps is not worked out, so this
-/// answers only for series well inside one of the cases. Its margins were
-/// set on some 80,000 made series and then held on 24,000 new ones: a
-/// fifth to a half of them answered, none differently from Excel.
+/// Excel takes the frequencies with more power than the mean as hints,
+/// the strongest first, and keeps the first whose period is the top of a
+/// hill in the likeness of the series to itself moved by that much. With
+/// none, it takes the strongest frequency if it is well above the next, or
+/// if it is of six or more and stands out from them all. What it does when
+/// hints compete is known only in part, so this answers where that does
+/// not matter. The margins were set on some 85,000 series made for it;
+/// on 12,000 new ones, half of them shaped like sales by month and quarter
+/// and counts by day and hour, it answered 58%, five of those (0.07%) not
+/// as Excel does, and the margins were then drawn in once more.
 fn detect(v: &[f64]) -> Option<usize> {
     let n = v.len();
     if n < 5 {
@@ -726,20 +860,19 @@ fn detect(v: &[f64]) -> Option<usize> {
     let Some(s) = Spectrum::new(v) else {
         return Some(0);
     };
-    let count = n as f64;
     let average = s.power.iter().sum::<f64>() / (n / 2) as f64;
-    let top = (1..=n / 2).fold(1, |b, k| if s.power[k] > s.power[b] { k } else { b });
-    let second = (1..=n / 2)
-        .filter(|k| *k != top)
-        .map(|k| s.power[k])
-        .fold(0., f64::max);
-    let ratio = s.power[top] / second;
-    let needed = 2. - 3. / count;
+    let mut all: Vec<Hint> = (1..=n / 2)
+        .map(|k| Hint {
+            frequency: k,
+            power: s.power[k] / average,
+            period: (2 * n + k - 1) / (2 * k),
+        })
+        .collect();
+    all.sort_by(|a, b| b.power.total_cmp(&a.power));
+    let (top, period) = (all[0].frequency, all[0].period);
+    let ratio = all[0].power / all[1].power;
+    let needed = 2. - 3. / n as f64;
     let stands_out = ratio > needed;
-    // The nearest whole period, a half going down.
-    let halved = (2 * n / top) % 2 == 1 && (2 * n).is_multiple_of(top);
-    let period = (count / top as f64 - 0.5).ceil() as usize;
-
     if n <= 10 {
         if (ratio / needed - 1.).abs() <= 1e-9 {
             return None;
@@ -747,67 +880,133 @@ fn detect(v: &[f64]) -> Option<usize> {
         let kept = stands_out && (top >= 3 || (n == 5 && top == 2));
         return Some(if kept { period } else { 0 });
     }
-    if (ratio - needed).abs() < 0.03 {
+    let hints = &all[..all.iter().take_while(|h| h.power > 1.).count()];
+    // The strongest frequency, when it is well above the next and its
+    // period a clear likeness: the same season by either way.
+    let both = || {
+        let likeness = |q: usize| s.alike[q];
+        let highest = (2..=n / 2).map(likeness).fold(0., f64::max);
+        let clear = ratio > needed + 0.03
+            && top >= 4
+            && (4..=n - 3).contains(&period)
+            && s.peak(period)
+            && likeness(period) >= 0.5
+            && highest <= likeness(period) + 0.02
+            && !s.longer(hints, period);
+        clear.then_some(period)
+    };
+    match s.on_hill(hints) {
+        Err(()) => return both(),
+        Ok(Some((place, season))) if s.is_clear(hints, place, season, stands_out) => {
+            return Some(season);
+        }
+        Ok(Some(_)) => return both(),
+        Ok(None) => {}
+    }
+    if (ratio - needed).abs() < 0.01 {
         return None;
     }
-    let u = &s.alike;
-    let quiet = s.highest(2, n - 3);
-    if quiet < 0.44 {
-        return if top >= 5 && quiet < 0.4 && ratio > 1.15 * needed {
-            Some(period)
-        } else if !stands_out && s.power[top] < 2.6 * average {
-            Some(0)
-        } else {
-            None
+    // Whether a hinted lag other than those of `skip` is a bump.
+    let bumpy = |skip: usize| {
+        let u = &s.alike;
+        s.hinted(hints.iter().skip(skip))
+            .any(|q| u[q] > ALIKE - 0.02 && 2. * u[q] > u[q - 1] + u[q + 1])
+    };
+    if top >= 3 && stands_out {
+        // Few points, or a stronger likeness at another lag.
+        let apart = |q: usize| (q % period).min(period - q % period) > 1;
+        let other = |q: usize| {
+            s.peak(q)
+                && ((apart(q) && s.alike[q] > ALIKE - 0.02)
+                    || (period < 6
+                        && q != period
+                        && (q.is_multiple_of(period) || period.is_multiple_of(q)))
+                    || s.alike[q] > s.alike[period].max(ALIKE - 0.02))
         };
+        let near = (period == 4 && all[1].period == 3) || (period < 4 && s.alike[period] < 0.4);
+        return (n > 26 && !near && !s.hinted(hints.iter()).any(other)).then_some(period);
     }
-    // A strong top hint of six or more is at times kept on its own.
-    if !stands_out
-        && (period < 6 || s.power[top] < 3. * average)
-        && let Some(q) = s.long_season(n, average)
-        && q != period
-    {
-        return Some(q);
+    let spread = all.iter().map(|h| h.power * h.power).sum::<f64>() / ((n / 2) as f64 - 1.) - 1.;
+    let score = (all[0].power - 1.) / spread.sqrt();
+    if top >= 3 && period >= 6 && score > 2.48 {
+        return (score > 2.52 && !bumpy(1)).then_some(period);
     }
-    if top < 4 || period < 2 || halved {
-        return None;
+    (!bumpy(0)).then_some(0)
+}
+
+/// The dates of points in order, each once, and the values, those of a
+/// repeated date made one.
+fn in_order(points: &mut [(f64, f64)], aggregation: usize) -> (Vec<f64>, Vec<f64>) {
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|same| {
+            let mut of: Vec<f64> = same.iter().map(|p| p.1).collect();
+            (same[0].0, aggregated(aggregation, &mut of))
+        })
+        .unzip()
+}
+
+/// Points laid out on their timeline: a date and value for every step,
+/// the missing ones filled in as the functions do.
+pub(crate) struct Laid {
+    pub points: Vec<(f64, f64)>,
+    axis: Axis,
+}
+
+impl Laid {
+    /// Of points by date (1900 serials); see [`Axis::new`] for the errors.
+    pub(crate) fn new(
+        mut points: Vec<(f64, f64)>,
+        aggregation: usize,
+        complete: bool,
+    ) -> Result<Self> {
+        let (dates, values) = in_order(&mut points, aggregation);
+        if dates.len() < 2 {
+            return Err(CellError::Num);
+        }
+        let axis = Axis::new(&dates)?;
+        let filled = axis.fill(&values, complete);
+        let last = axis.places[axis.places.len() - 1];
+        let mut points = Vec::with_capacity(filled.len());
+        for (place, value) in filled.into_iter().enumerate() {
+            let date = match axis.places.binary_search(&place) {
+                Ok(given) => dates[given],
+                Err(_) => axis.date(place as i64 - last as i64)?,
+            };
+            points.push((date, value));
+        }
+        Ok(Self { points, axis })
     }
-    // A longer period that could be the one kept.
-    for (k, power) in s.power.iter().enumerate().take(top).skip(1) {
-        let long = count / k as f64;
-        if *power > 0.95 * average && long > period as f64 + 0.5 {
-            if period == 2 {
-                return None;
+
+    /// The dates of the steps after the last point as far as `end`, which
+    /// is one itself whether or not a step falls on it.
+    pub(crate) fn after(&self, end: f64, most: usize) -> Result<Vec<f64>> {
+        let mut out = Vec::new();
+        if end <= self.axis.last {
+            return Ok(out);
+        }
+        loop {
+            let date = self.axis.date(out.len() as i64 + 1)?;
+            if date >= end || out.len() >= most {
+                out.push(end);
+                return Ok(out);
             }
-            let from = (period + 1).max((long * 0.7) as usize);
-            let to = (n - 2).min((long * 1.35) as usize + 2);
-            if to >= from && s.highest(from, to) > u[period] - 0.08 {
-                return None;
-            }
+            out.push(date);
         }
     }
-    let highest = s.highest(2, n / 2);
-    if u[period] < 0.5 {
-        return None;
+
+    /// The date `steps` after the last point.
+    pub(crate) fn ahead(&self, steps: usize) -> Option<f64> {
+        self.axis.date(steps as i64).ok()
     }
-    if stands_out {
-        let peak = period < 3 || (u[period] > u[period - 1] && u[period] > u[period + 1]);
-        return (peak && highest <= u[period] + 0.15).then_some(period);
+
+    /// The season found, 0 for none; `None` when it is not known what
+    /// Excel finds.
+    pub(crate) fn season(&self) -> Option<usize> {
+        let values: Vec<f64> = self.points.iter().map(|p| p.1).collect();
+        detect(&values)
     }
-    if n < 16
-        || period < 4
-        || u[period] <= u[period - 1] + 0.03
-        || u[period] <= u[period + 1] + 0.03
-        || 4 * period > n
-    {
-        return None;
-    }
-    let falls = match period {
-        4 => u[6] < u[5] - 0.03,
-        5 => slope(&u[6..=9]) < -0.01,
-        _ => s.hill(n, period, -0.005),
-    };
-    (falls && highest <= u[period] + 0.1).then_some(period)
 }
 
 /// The series a call is given, ready to fit.
@@ -850,20 +1049,21 @@ impl Eval<'_> {
             .map(|d| self.to_1900(d))
             .zip(values)
             .collect();
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let (mut dates, mut values) = (Vec::new(), Vec::new());
-        for same in points.chunk_by(|a, b| a.0 == b.0) {
-            let mut of: Vec<f64> = same.iter().map(|p| p.1).collect();
-            dates.push(same[0].0);
-            values.push(aggregated(aggregation as usize, &mut of));
-        }
+        let (dates, values) = in_order(&mut points, aggregation as usize);
         if dates.len() < 2 {
             return Err(CellError::Num);
         }
-        let axis = Axis::new(&dates)?;
+        // `#N/A` from these two is zcel's own, not Excel's.
+        let declined = |e: CellError| {
+            if e == CellError::NA {
+                self.declined.set(true);
+            }
+            e
+        };
+        let axis = Axis::new(&dates).map_err(declined)?;
         let values = axis.fill(&values, completion == 1.);
         let season = match season as usize {
-            1 => detect(&values).ok_or(CellError::NA)?,
+            1 => detect(&values).ok_or_else(|| declined(CellError::NA))?,
             m => m,
         };
         Ok(Series {
