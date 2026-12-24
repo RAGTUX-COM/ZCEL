@@ -382,11 +382,35 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   leaves a white line inside it on every side, and draws the active
   cell's green line a pixel inside the cell.
 - **Indent, Comma Style and Accounting.** Increase Indent and Decrease
-  Indent give every cell selected the active cell's indent and one step
-  more or fewer; Excel steps each cell from its own. Comma Style and
-  Accounting Number Format set the number format alone, where Excel
-  gives the cell its `Comma` or `Currency` style; Accounting's list
-  offers the dollar and not Excel's other currencies.
+  Indent step each cell from its own indent, as Excel's do, while the
+  selection's cells differ in no more than 4,096 blocks; past that
+  every cell takes the active cell's indent and a step. A selection
+  that mixes right-aligned and distributed cells is put at the left, as
+  other mixtures are in Excel; that one was not asked of Excel.
+  Accounting's list offers the dollar and not Excel's other currencies.
+- **Orientation.** Home > Orientation sets the angle, toggles it off
+  when chosen again and writes it to the file, but the grid still draws
+  turned and stacked text level (see Text drawing below).
+- **AutoFit, Default Width, Move or Copy.** AutoFit Column Width
+  measures with zcel's own text shaping, so a column may come out a
+  pixel or two from Excel's. Default Width refuses 0, where Excel hides
+  every column without a width of its own. Move or Copy Sheet moves or
+  copies within the book: there is no "To book" list, since a sheet
+  cannot yet be carried to another workbook.
+- **Page Layout's lists.** Size lists twelve common papers where Excel
+  lists those of the printer. Margins has Normal, Wide and Narrow and no
+  Last Custom Setting; the three presets' inches (0.7/0.75/0.3,
+  1/1/0.5, 0.25/0.75/0.3) are Excel's as documented and were not read
+  from a running Excel, whose page setup cannot be read without a
+  printer. The Scale box is typed in and has no arrows.
+- **Notes shown and stepped through.** Show All Notes shows or hides
+  each note's box, as an undo step saved with the notes; in Excel it is
+  a setting of the application that the file does not carry and Undo
+  does not take back. Next Note and Previous Note select the cell and
+  show its note; Excel puts the caret in the note's box. Previous and
+  Next Comment go through the threaded comments in the same order, row
+  by row and on to the next sheet; Excel's order among threads was not
+  measured beyond that.
 - **Fill > Justify.** A line may break a word earlier or later than
   Excel's when it comes within a few pixels of the selection's width:
   zcel measures the text with its own shaping, in the font of the first

@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use zcel_core::{Axis, ColWidth, MAX_COLS, MAX_ROWS, RowHeight};
+use zcel_core::{Axis, CellRef, ColWidth, MAX_COLS, MAX_ROWS, RowHeight};
 
 use super::{GridState, SizeStep, metrics};
 
@@ -20,6 +20,8 @@ pub const MAX_COL_CHARS: f32 = 255.;
 pub enum SizeError {
     NotANumber,
     OutOfRange(Axis),
+    /// A standard width of no characters.
+    NoStandardWidth,
 }
 
 impl fmt::Display for SizeError {
@@ -30,6 +32,7 @@ impl fmt::Display for SizeError {
             }
             Self::OutOfRange(Axis::Rows) => "Row height must be between 0 and 409.",
             Self::OutOfRange(Axis::Cols) => "Column width must be between 0 and 255 characters.",
+            Self::NoStandardWidth => "The standard width must be more than 0 characters.",
         })
     }
 }
@@ -235,6 +238,107 @@ impl GridState {
         self.size_changed(steps, view);
     }
 
+    /// The width of the sheet's columns that have none of their own, in
+    /// characters, as Excel's Standard Width dialog offers it.
+    pub fn default_col_chars(&self) -> f32 {
+        stored_to_chars(self.default_col_stored(), self.digit_width)
+    }
+
+    /// Format > Default Width: the columns nobody has sized are `chars`
+    /// characters wide, as one undoable step. Those with a width of
+    /// their own keep it, as in Excel.
+    pub fn set_default_col_chars(&mut self, chars: f32) -> Result<(), SizeError> {
+        if chars <= 0. {
+            // Excel hides every column without a width; a sheet here
+            // keeps its columns in sight.
+            return Err(SizeError::NoStandardWidth);
+        }
+        if !self.commit() || !self.may_resize(Axis::Cols) {
+            return Ok(());
+        }
+        let before = self.book.default_col_width(self.sheet);
+        let stored = chars_to_stored(chars, self.digit_width);
+        let now = zcel_core::DefaultColWidth {
+            width: Some(stored),
+            ..before
+        };
+        if now == before {
+            return Ok(());
+        }
+        let view = self.view();
+        self.book.set_default_col_width(self.sheet, now);
+        self.size_changed(vec![SizeStep::DefaultWidth(before)], view);
+        Ok(())
+    }
+
+    /// Format > AutoFit Column Width: each column the selection has
+    /// cells in becomes as wide as the widest of those cells needs
+    /// (`measure` says how wide a cell's contents are, in pixels, cell
+    /// padding included), as one undoable step. As in Excel, the cells
+    /// selected decide, not the whole column, and a column with nothing
+    /// in them keeps its width.
+    pub fn fit_selected_cols(&mut self, mut measure: impl FnMut(&Self, CellRef) -> Option<f32>) {
+        if !self.commit() || !self.may_resize(Axis::Cols) {
+            return;
+        }
+        let mut widths: std::collections::BTreeMap<u32, f32> = std::collections::BTreeMap::new();
+        for area in self.areas() {
+            let cells: Vec<CellRef> = self.values_in(area).map(|(at, _)| at).collect();
+            for at in cells {
+                if self.is_row_hidden(at.row) {
+                    continue;
+                }
+                if let Some(width) = measure(self, at) {
+                    let widest = widths.entry(at.col).or_insert(width);
+                    *widest = widest.max(width);
+                }
+            }
+        }
+        let view = self.view();
+        let mut before = Vec::new();
+        for (col, width) in widths {
+            let was = self.col_width_setting(col);
+            self.set_col_width(col, width);
+            let fitted = self.book.col_width(self.sheet, col);
+            self.book
+                .put_col_width(self.sheet, col, fitted.map(ColWidth::fitted));
+            if self.col_width_setting(col) != was {
+                before.push((col, was));
+            }
+        }
+        if !before.is_empty() {
+            self.size_changed(vec![SizeStep::Cols(before)], view);
+        }
+    }
+
+    /// Format > AutoFit Row Height: the selection's rows give up the
+    /// height someone set, as one undoable step, and are as tall as
+    /// their contents again (the window fits them, as it does every row
+    /// nobody sized).
+    pub fn fit_selected_rows(&mut self) {
+        if !self.commit() || !self.may_resize(Axis::Rows) {
+            return;
+        }
+        let mut before = Vec::new();
+        for area in self.areas() {
+            let rows = area.start.row..area.end.row + 1;
+            let set: Vec<(u32, RowHeight)> = self.book.row_heights_in(self.sheet, rows).collect();
+            for (row, height) in set {
+                if !before.iter().any(|(r, _)| *r == row) {
+                    before.push((row, Some(height)));
+                }
+            }
+        }
+        if before.is_empty() {
+            return;
+        }
+        let view = self.view();
+        for (row, _) in &before {
+            self.book.set_row_height(self.sheet, *row, None);
+        }
+        self.size_changed(vec![SizeStep::Rows(before, None)], view);
+    }
+
     /// A size of 0: hides the lines, keeping their size.
     fn hide_for_size(&mut self, axis: Axis, lines: std::ops::Range<u32>) {
         let size = match axis {
@@ -317,10 +421,85 @@ mod tests {
         s.set_digit_width(7.);
         s
     }
-    use zcel_core::{CellRef, SheetProtection};
+    use zcel_core::SheetProtection;
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn autofit_fits_the_columns_to_the_cells_selected() {
+        // As `ExecuteMso("ColumnWidthAutoFit")` did: the cells selected
+        // decide, a column with none of them filled keeps its width.
+        let mut s = state();
+        s.set_cell(at("F1"), "ab").unwrap();
+        s.set_cell(at("F2"), "a much longer piece of text").unwrap();
+        s.set_cell(at("G1"), "wwwwwwwwwwwwwwwwwwwwwwww").unwrap();
+        let default = s.default_col_width();
+        // Ten pixels a character.
+        let measure = |s: &GridState, at: CellRef| {
+            let text = s.display(at)?;
+            Some(10. * text.chars().count() as f32)
+        };
+        s.select(at("F1"), false);
+        s.fit_selected_cols(measure);
+        assert_eq!((s.col_width(5), s.col_width(6)), (20., default));
+        s.select(at("F2"), true);
+        s.fit_selected_cols(measure);
+        assert_eq!(s.col_width(5), 270.);
+        s.select(at("F5"), false);
+        s.add_area(at("G1"));
+        s.add_area(at("H9"));
+        s.fit_selected_cols(measure);
+        assert_eq!(
+            (s.col_width(5), s.col_width(6), s.col_width(7)),
+            (270., 240., default)
+        );
+        s.undo();
+        assert_eq!((s.col_width(5), s.col_width(6)), (270., default));
+    }
+
+    #[test]
+    fn autofit_row_height_lets_go_of_a_set_height() {
+        let mut s = state();
+        let default = s.default_row_height();
+        s.select(at("A2"), false);
+        s.select(at("A3"), true);
+        s.set_selected_row_points(40.);
+        assert_ne!(s.row_height(1), default);
+        s.select(at("C2"), false);
+        s.fit_selected_rows();
+        assert_eq!(s.row_height(1), default);
+        assert_ne!(s.row_height(2), default, "the row not selected keeps it");
+        s.undo();
+        assert_ne!(s.row_height(1), default);
+        // Nothing set, nothing to undo.
+        s.select(at("C9"), false);
+        let revision = s.revision();
+        s.fit_selected_rows();
+        assert_eq!(s.revision(), revision);
+    }
+
+    #[test]
+    fn the_default_width_sizes_the_columns_nobody_sized() {
+        // As `Worksheet.StandardWidth = 15` did in Excel.
+        let mut s = state();
+        assert_eq!(s.default_col_chars(), 8.43);
+        s.select(at("B1"), false);
+        s.set_selected_col_chars(12.);
+        s.set_default_col_chars(15.).unwrap();
+        assert_eq!(s.default_col_chars(), 15.);
+        assert_eq!(s.col_width(0), 110.);
+        assert_eq!(s.col_width(1), 89., "its own width stays");
+        s.undo();
+        assert_eq!(s.col_width(0), 64.);
+        s.redo();
+        assert_eq!(s.col_width(0), 110.);
+        assert!(s.set_default_col_chars(0.).is_err());
+        // A protected sheet keeps its widths.
+        s.protect_sheet(SheetProtection::default(), "");
+        s.set_default_col_chars(20.).unwrap();
+        assert_eq!(s.col_width(0), 110.);
     }
 
     #[test]

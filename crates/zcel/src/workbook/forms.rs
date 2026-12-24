@@ -11,9 +11,9 @@ use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, chart_design, create_names, custom_lists,
-    custom_views, dialog, error_checking, function_dialogs, series_dialog, special_dialog, what_if,
-    zoom_dialog,
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, chart_design, commands, create_names,
+    custom_lists, custom_views, dialog, error_checking, function_dialogs, series_dialog,
+    special_dialog, what_if, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -35,6 +35,7 @@ pub(super) enum Form {
     AddView(custom_views::AddViewDialog),
     ArrangeWindows(arrange::ArrangeDialog),
     PickWindow(arrange::PickWindow),
+    MoveOrCopy(commands::MoveOrCopyDialog),
 }
 
 pub(super) struct FormsUi {
@@ -81,7 +82,8 @@ impl FormsUi {
             | Form::Error(_)
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
-            | Form::PickWindow(_) => None,
+            | Form::PickWindow(_)
+            | Form::MoveOrCopy(_) => None,
         }
     }
 
@@ -103,7 +105,8 @@ impl FormsUi {
             | Form::Error(_)
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
-            | Form::PickWindow(_) => None,
+            | Form::PickWindow(_)
+            | Form::MoveOrCopy(_) => None,
         }
     }
 
@@ -233,6 +236,7 @@ impl Workbook {
             Form::AddView(d) => self.add_view_panel(d, window, cx),
             Form::ArrangeWindows(d) => self.arrange_panel(d, window, cx),
             Form::PickWindow(d) => self.pick_window_panel(d, window, cx),
+            Form::MoveOrCopy(d) => self.move_or_copy_panel(d, window, cx),
         };
         let panel = self.text_keys(panel, TextTarget::Form, cx);
         // Function Arguments and the What-If dialogs leave the grid in

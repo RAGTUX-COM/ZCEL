@@ -75,7 +75,7 @@ mod hidden;
 mod links;
 pub use edit_ranges::{EditRange, NewPassword, PROTECTED as EDIT_RANGES_PROTECTED, RangeAccess};
 mod sizes;
-pub use sizes::format_size;
+pub use sizes::{format_size, parse_size};
 mod merges;
 mod validation;
 pub use links::Followed;
@@ -365,6 +365,8 @@ pub(crate) enum SizeStep {
     Hidden(Axis, Vec<(u32, bool)>),
     /// The panes frozen before.
     Frozen(Frozen),
+    /// The width the sheet's columns without one of their own had.
+    DefaultWidth(zcel_core::DefaultColWidth),
 }
 
 impl SizeStep {
@@ -373,7 +375,9 @@ impl SizeStep {
     fn axes(&self) -> Vec<Axis> {
         match self {
             Self::Row(..) | Self::Rows(..) | Self::Hidden(Axis::Rows, _) => vec![Axis::Rows],
-            Self::Col(..) | Self::Cols(_) | Self::Hidden(Axis::Cols, _) => vec![Axis::Cols],
+            Self::Col(..) | Self::Cols(_) | Self::Hidden(Axis::Cols, _) | Self::DefaultWidth(_) => {
+                vec![Axis::Cols]
+            }
             Self::Steps(steps) => steps.iter().flat_map(Self::axes).collect(),
             Self::Frozen(_) => Vec::new(),
         }
@@ -996,6 +1000,33 @@ impl GridState {
         self.record_sheet(SheetStep::Added(copy), view);
         self.switch_sheet(copy);
         Ok(())
+    }
+
+    /// Move or Copy with "Create a copy": copies the current sheet to
+    /// position `index` in tab order (past the last tab is the end) and
+    /// shows the copy, as one undoable step.
+    pub fn copy_sheet_to(&mut self, index: usize) -> Result<(), SheetError> {
+        if self.refuse_structure() || !self.commit() {
+            return Ok(());
+        }
+        let view = self.view();
+        let copy = self.book.duplicate_sheet(self.sheet)?;
+        let last = self.book.sheet_ids().len() - 1;
+        self.book.move_sheet(copy, index.min(last));
+        self.record_sheet(SheetStep::Added(copy), view);
+        self.switch_sheet(copy);
+        Ok(())
+    }
+
+    /// Move or Copy: moves the current sheet before the one now at
+    /// position `before` in tab order (past the last tab is the end), as
+    /// one undoable step.
+    pub fn move_sheet_before(&mut self, before: usize) {
+        let Some(from) = self.book.sheet_index(self.sheet) else {
+            return;
+        };
+        let index = if before > from { before - 1 } else { before };
+        self.move_sheet(self.sheet, index);
     }
 
     /// Moves `sheet` to position `index` in tab order, as one undoable
@@ -1762,6 +1793,11 @@ impl GridState {
                 let now = self.book.frozen(sheet);
                 self.book.set_frozen(sheet, before);
                 SizeStep::Frozen(now)
+            }
+            SizeStep::DefaultWidth(before) => {
+                let now = self.book.default_col_width(sheet);
+                self.book.set_default_col_width(sheet, before);
+                SizeStep::DefaultWidth(now)
             }
         }
     }
@@ -4745,6 +4781,46 @@ mod tests {
         assert_eq!(s.zoom(), MIN_ZOOM);
         s.set_zoom(1.);
         assert_eq!(s.row_height(0), row);
+    }
+
+    #[test]
+    fn move_or_copy_puts_the_sheet_or_a_copy_before_another() {
+        let mut book = Book::new();
+        book.add_sheet(Some("Two"), None).unwrap();
+        book.add_sheet(Some("Three"), None).unwrap();
+        let mut s = GridState::new(book);
+        let names = |s: &GridState| -> Vec<String> {
+            let ids = s.book.sheet_ids();
+            ids.iter()
+                .map(|i| s.book.sheet_name(*i).to_owned())
+                .collect()
+        };
+        // The first sheet before the third, and to the end.
+        s.move_sheet_before(2);
+        assert_eq!(names(&s), ["Two", "Sheet1", "Three"]);
+        s.move_sheet_before(3);
+        assert_eq!(names(&s), ["Two", "Three", "Sheet1"]);
+        s.move_sheet_before(0);
+        assert_eq!(names(&s), ["Sheet1", "Two", "Three"]);
+        s.move_sheet_before(1);
+        assert_eq!(
+            names(&s),
+            ["Sheet1", "Two", "Three"],
+            "before the next: as it is"
+        );
+        // A copy before the third, shown, and one at the end.
+        s.set_cell(CellRef::new(0, 0), "kept").unwrap();
+        s.copy_sheet_to(2).unwrap();
+        assert_eq!(names(&s), ["Sheet1", "Two", "Sheet1 (2)", "Three"]);
+        assert_eq!(s.book.sheet_name(s.sheet()), "Sheet1 (2)");
+        assert_eq!(s.display(CellRef::new(0, 0)).as_deref(), Some("kept"));
+        s.copy_sheet_to(9).unwrap();
+        assert_eq!(names(&s).last().map(String::as_str), Some("Sheet1 (2) (2)"));
+        s.undo();
+        s.undo();
+        assert_eq!(names(&s), ["Sheet1", "Two", "Three"]);
+        s.redo();
+        assert_eq!(names(&s), ["Sheet1", "Two", "Sheet1 (2)", "Three"]);
     }
 
     #[test]

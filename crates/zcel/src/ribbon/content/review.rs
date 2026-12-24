@@ -38,17 +38,17 @@ pub const REVIEW: Tab = Tab {
                     "Previous Comment",
                     "V",
                     fluent("comment_arrow_left"),
-                    Run::Missing,
+                    act!(ra::PreviousComment),
                 )
-                .missing(),
+                .says("Go to the comment before this cell."),
                 button(
                     "review.comments.next_comment",
                     "Next Comment",
                     "N",
                     fluent("comment_arrow_right"),
-                    Run::Missing,
+                    act!(ra::NextComment),
                 )
-                .missing(),
+                .says("Go to the comment after this cell."),
                 toggle(
                     "review.comments.show_comments",
                     "Show Comments",
@@ -100,16 +100,17 @@ pub const REVIEW: Tab = Tab {
             keytip: "Z3",
             icon: fluent("note"),
             controls: &[
-                dropdown("review.notes.notes", "Notes", "T", fluent("note"), |_| {
+                dropdown("review.notes.notes", "Notes", "T", fluent("note"), |f| {
                     vec![
                         MenuItem::action("New Note", ra::EditNote),
                         MenuItem::action("Edit Note", ra::EditNote),
                         MenuItem::action("Delete Note", ra::DeleteNote),
                         MenuItem::separator(),
-                        ra::missing_item("Previous Note"),
-                        ra::missing_item("Next Note"),
-                        ra::missing_item("Show/Hide Note"),
-                        ra::missing_item("Show All Notes"),
+                        MenuItem::action("Previous Note", ra::PreviousNote),
+                        MenuItem::action("Next Note", ra::NextNote),
+                        MenuItem::action("Show/Hide Note", ra::ToggleNoteShown),
+                        MenuItem::action("Show All Notes", ra::ShowAllNotes)
+                            .checked(f.all_notes_shown),
                         ra::missing_item("Convert to Comments"),
                     ]
                 })

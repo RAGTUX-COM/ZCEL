@@ -3,7 +3,8 @@
 //! deleting a thread there, each as an undoable step.
 
 use zcel_core::{
-    Anchor, Book, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteSnapshot, SheetId,
+    Anchor, Book, BoxCorner, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteBox, NoteSnapshot,
+    SheetId,
 };
 
 use super::{Change, GridState, Rect};
@@ -36,6 +37,22 @@ fn author() -> Option<String> {
 /// in as "Author" when it has none.
 pub(crate) fn comment_author() -> String {
     author().unwrap_or_else(|| "Author".to_owned())
+}
+
+/// The box Excel gives a new note on `at`: beside the cell, two columns
+/// wide and four rows high.
+fn new_box(at: CellRef) -> NoteBox {
+    let span = NoteBox {
+        from: BoxCorner::default(),
+        to: BoxCorner {
+            col: 2,
+            dx: 20,
+            row: 4,
+            dy: 17,
+        },
+        visible: false,
+    };
+    span.beside(at)
 }
 
 const THREADED: &str = "This cell has a threaded comment; use the comment commands";
@@ -157,6 +174,142 @@ impl GridState {
         }
         self.record_notes(before, undo_len);
         Ok(())
+    }
+
+    /// Next Note and Previous Note (`threaded` false), Next Comment and
+    /// Previous Comment: the cell of the one after the active cell, or
+    /// before it, as Excel goes through them: along each row and down
+    /// the sheet, then on through the sheets that are shown, and round
+    /// to the first again. `None` when the book has none.
+    pub fn note_beside(&self, forward: bool, threaded: bool) -> Option<(SheetId, CellRef)> {
+        let sheets: Vec<SheetId> = self
+            .book
+            .sheet_ids()
+            .into_iter()
+            .filter(|s| {
+                *s == self.sheet
+                    || self.book.sheet_visibility(*s) == zcel_core::SheetVisibility::Visible
+            })
+            .collect();
+        let here = sheets.iter().position(|s| *s == self.sheet)?;
+        let on = |sheet: SheetId| {
+            let notes = self.book.notes(sheet).into_iter().flatten();
+            notes
+                .filter(|(_, note)| note.threaded == threaded)
+                .map(|(at, _)| *at)
+                .collect::<Vec<CellRef>>()
+        };
+        // On this sheet past the active cell, else on the sheets after
+        // (before) it, and last this sheet again from its other end.
+        let own = on(self.sheet);
+        let near = if forward {
+            own.iter().copied().find(|at| *at > self.active)
+        } else {
+            own.iter().rev().copied().find(|at| *at < self.active)
+        };
+        if let Some(at) = near {
+            return Some((self.sheet, at));
+        }
+        let count = sheets.len();
+        (1..=count).find_map(|step| {
+            let index = if forward {
+                (here + step) % count
+            } else {
+                (here + count - step) % count
+            };
+            let cells = on(sheets[index]);
+            let at = if forward { cells.first() } else { cells.last() };
+            at.map(|at| (sheets[index], *at))
+        })
+    }
+
+    /// Goes to the note or comment [`GridState::note_beside`] finds, on
+    /// its sheet. Says whether there was one.
+    pub fn go_to_note(&mut self, forward: bool, threaded: bool) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let Some((sheet, at)) = self.note_beside(forward, threaded) else {
+            return false;
+        };
+        if sheet != self.sheet {
+            self.switch_sheet(sheet);
+        }
+        self.select(at, false);
+        true
+    }
+
+    /// Whether every note of the book is shown all the time: what Show
+    /// All Notes is pressed by.
+    pub fn all_notes_shown(&self) -> bool {
+        let mut notes = self
+            .book
+            .sheet_ids()
+            .into_iter()
+            .filter_map(|s| self.book.notes(s))
+            .flatten()
+            .filter(|(_, note)| !note.threaded)
+            .peekable();
+        notes.peek().is_some() && notes.all(|(_, note)| note.shape.is_some_and(|b| b.visible))
+    }
+
+    /// Show/Hide Note: keeps the active cell's note in sight, or shows
+    /// it only under the pointer again, as one undoable step. Says
+    /// whether the cell has a note.
+    pub fn toggle_note_shown(&mut self) -> Result<bool, String> {
+        self.finish_entry()?;
+        let Some(note) = self.note_at(self.active).filter(|n| !n.threaded) else {
+            return Ok(false);
+        };
+        let shown = note.shape.is_some_and(|b| b.visible);
+        let cells = vec![(self.sheet, self.active)];
+        self.show_notes(&cells, !shown);
+        Ok(true)
+    }
+
+    /// Show All Notes: keeps every note of the book in sight, or none
+    /// when they all are, as one undoable step.
+    pub fn toggle_all_notes_shown(&mut self) -> Result<(), String> {
+        self.finish_entry()?;
+        let show = !self.all_notes_shown();
+        let mut cells = Vec::new();
+        for sheet in self.book.sheet_ids() {
+            let notes = self.book.notes(sheet).into_iter().flatten();
+            cells.extend(notes.map(|(at, _)| (sheet, *at)));
+        }
+        self.show_notes(&cells, show);
+        Ok(())
+    }
+
+    /// Shows the notes on `cells` all the time, or not. A note the file
+    /// gave no box gets the one a new note has beside its cell.
+    fn show_notes(&mut self, cells: &[(SheetId, CellRef)], show: bool) {
+        let before = NoteStep::capture(self);
+        let undo_len = self.undo.len();
+        for &(sheet, at) in cells {
+            let Some(mut note) = self.book.note_at(sheet, at).cloned() else {
+                continue;
+            };
+            if note.threaded {
+                continue;
+            }
+            let shape = match note.shape {
+                Some(shape) => Some(NoteBox {
+                    visible: show,
+                    ..shape
+                }),
+                None if show => Some(NoteBox {
+                    visible: true,
+                    ..new_box(at)
+                }),
+                None => None,
+            };
+            if shape != note.shape {
+                note.shape = shape;
+                self.book.set_note(sheet, at, Some(note));
+            }
+        }
+        self.record_notes(before, undo_len);
     }
 
     /// Starts a thread mentioning no one.
@@ -431,6 +584,93 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn next_and_previous_go_through_the_notes_as_excels_do() {
+        // The order `ExecuteMso("ReviewNextComment")` took over two
+        // sheets: along the rows, on to the next sheet, and round.
+        let mut state = GridState::new(Book::new());
+        let first = state.sheet();
+        for cell in ["B2", "D2", "A5", "C1"] {
+            state.select(at(cell), false);
+            state.set_note(cell).unwrap();
+        }
+        state.select(at("D4"), false);
+        state.start_thread("a thread is no note").unwrap();
+        state.add_sheet();
+        let second = state.sheet();
+        state.select(at("B3"), false);
+        state.set_note("on the second").unwrap();
+        state.switch_sheet(first);
+        state.select(at("A1"), false);
+        let mut seen = Vec::new();
+        for _ in 0..7 {
+            assert!(state.go_to_note(true, false));
+            seen.push((state.sheet() == second, state.active().to_string()));
+        }
+        let on = |cells: &[(bool, &str)]| -> Vec<(bool, String)> {
+            cells.iter().map(|(s, c)| (*s, (*c).to_owned())).collect()
+        };
+        assert_eq!(
+            seen,
+            on(&[
+                (false, "C1"),
+                (false, "B2"),
+                (false, "D2"),
+                (false, "A5"),
+                (true, "B3"),
+                (false, "C1"),
+                (false, "B2"),
+            ])
+        );
+        seen.clear();
+        for _ in 0..4 {
+            assert!(state.go_to_note(false, false));
+            seen.push((state.sheet() == second, state.active().to_string()));
+        }
+        assert_eq!(
+            seen,
+            on(&[(false, "C1"), (true, "B3"), (false, "A5"), (false, "D2")])
+        );
+        // From a cell without one: the one after it, or before it.
+        state.select(at("C3"), false);
+        assert_eq!(state.note_beside(true, false), Some((first, at("A5"))));
+        assert_eq!(state.note_beside(false, false), Some((first, at("D2"))));
+        // Comments are gone through by themselves.
+        assert_eq!(state.note_beside(true, true), Some((first, at("D4"))));
+        state.select(at("D4"), false);
+        assert_eq!(state.note_beside(true, true), Some((first, at("D4"))));
+        assert!(!GridState::new(Book::new()).go_to_note(true, false));
+    }
+
+    #[test]
+    fn notes_are_kept_in_sight_one_or_all() {
+        let mut state = GridState::new(Book::new());
+        for cell in ["B2", "D2"] {
+            state.select(at(cell), false);
+            state.set_note(cell).unwrap();
+        }
+        let shown = |state: &GridState, cell: &str| {
+            let note = state.note_at(at(cell)).unwrap();
+            note.shape.is_some_and(|b| b.visible)
+        };
+        // Show/Hide Note is the active cell's.
+        assert_eq!(state.toggle_note_shown(), Ok(true));
+        assert!(shown(&state, "D2") && !shown(&state, "B2"));
+        assert!(state.note_box_rect(at("D2")).is_some(), "it has a box now");
+        assert!(!state.all_notes_shown());
+        // Show All Notes shows the rest, and pressed again hides all,
+        // the one shown by itself too, as Excel's does.
+        state.toggle_all_notes_shown().unwrap();
+        assert!(shown(&state, "D2") && shown(&state, "B2"));
+        assert!(state.all_notes_shown());
+        state.toggle_all_notes_shown().unwrap();
+        assert!(!shown(&state, "D2") && !shown(&state, "B2"));
+        state.undo();
+        assert!(shown(&state, "D2") && shown(&state, "B2"), "one step");
+        state.select(at("A1"), false);
+        assert_eq!(state.toggle_note_shown(), Ok(false), "no note here");
     }
 
     #[test]

@@ -52,6 +52,18 @@ impl GridState {
         });
     }
 
+    /// Comma Style and Accounting Number Format: puts the selection in
+    /// the book's style called `name` (`Comma`, `Currency`), which gives
+    /// the cells its number format and leaves the rest of their look, as
+    /// Excel's buttons do. In a book that has deleted the style the cells
+    /// take `format` alone.
+    pub fn apply_number_style(&mut self, name: &str, format: &str) {
+        match self.book.named_style(name) {
+            Some(style) => self.apply_cell_style(Some(&style)),
+            None => self.set_number_format(NumberFormat::new(format)),
+        }
+    }
+
     /// Puts `new` in the place of the style `old` and on its cells, on
     /// every sheet; without an `old` one adds it to the book.
     pub fn change_cell_style(&mut self, old: Option<&NamedStyle>, new: NamedStyle) {
@@ -137,6 +149,45 @@ mod tests {
     fn code(s: &GridState, cell: &str) -> String {
         s.format_at(at(cell))
             .map_or_else(|| "General".to_owned(), |f| f.code().to_owned())
+    }
+
+    #[test]
+    fn comma_and_accounting_put_the_cells_in_excels_styles() {
+        // As `ExecuteMso("CommaStyle")` and `AccountingFormat` left a
+        // bold, filled, centred cell: in the style, its look kept.
+        const COMMA: &str = "#,##0.00";
+        let mut s = state();
+        s.set_style(StylePatch {
+            bold: Some(true),
+            fill: Some(Some(Color::rgb(0xFF0000))),
+            h_align: Some(HAlign::Center),
+            ..StylePatch::default()
+        });
+        s.apply_number_style("Comma", COMMA);
+        let name = |s: &GridState| s.active_cell_style().map(|n| n.name().to_owned());
+        assert_eq!(name(&s).as_deref(), Some("Comma"));
+        let comma = s.book.named_style("Comma").unwrap();
+        assert_eq!(code(&s, "A1"), comma.format.code());
+        let shown = look(&s, "A1");
+        assert!(shown.bold && shown.fill.is_some() && shown.h_align == HAlign::Center);
+        s.apply_number_style("Currency", COMMA);
+        assert_eq!(name(&s).as_deref(), Some("Currency"));
+        assert!(code(&s, "A1").contains('$'));
+        s.undo();
+        assert_eq!(name(&s).as_deref(), Some("Comma"), "one step");
+        // The style as the book has changed it is the one given.
+        let mut own = comma.clone();
+        own.format = NumberFormat::new("#,##0.0");
+        s.change_cell_style(Some(&comma), own.clone());
+        s.select(at("C1"), false);
+        s.apply_number_style("Comma", COMMA);
+        assert_eq!(code(&s, "C1"), "#,##0.0");
+        // A book without the style gives the format alone.
+        s.delete_cell_style(&own);
+        s.select(at("D1"), false);
+        s.apply_number_style("Comma", COMMA);
+        assert_eq!(code(&s, "D1"), COMMA);
+        assert_eq!(name(&s), None);
     }
 
     #[test]

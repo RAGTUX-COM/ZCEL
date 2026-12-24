@@ -116,6 +116,19 @@ ordinary code changes meet the optimised build before a tag.
   Increase Indent, Comma Style and Accounting Number Format, Underline >
   Double Underline, Clear > Clear Comments and Notes and Format > Lock
   Cell run; they were shown disabled.
+- More of the ribbon runs that was shown disabled. Home: Orientation's
+  five angles, the Borders button itself (Bottom Border until another
+  border is chosen), and Format > AutoFit Row Height, AutoFit Column
+  Width (fitted to the cells selected, as Excel fits them), Default
+  Width and Move or Copy Sheet, with Excel's dialog. Page Layout: the
+  Margins presets, Portrait and Landscape, the paper sizes, Scale to
+  Fit's Width, Height and Scale, and Print under Gridlines and
+  Headings. Formulas: Calculation Options' Automatic, Automatic Except
+  for Data Tables and Manual. Review: Previous and Next Comment, and
+  Notes > Previous Note, Next Note, Show/Hide Note and Show All Notes.
+- Comma Style and Accounting Number Format give the cells the book's
+  `Comma` and `Currency` cell styles, as Excel does, so a change to
+  either style reaches them.
 - Home > Fill > Justify: the text down the first column of the
   selection is joined and broken again into lines as wide as the
   selection, one line to a cell, as Excel's does. It asks before lines
@@ -205,6 +218,11 @@ ordinary code changes meet the optimised build before a tag.
   onto `E1:G1` fill `E1:G2`), as in Excel; it was pasted once.
 - The Underline button over a double underline gives a single one, as
   in Excel; it took the underline off.
+- Increase Indent and Decrease Indent step each selected cell from its
+  own indent, and do nothing when one of them is at the end already, as
+  in Excel; every cell took the active cell's indent and a step.
+- Top Align and Middle Align pressed again put the cell back at the
+  bottom, as in Excel; they stayed.
 - The line round each of several areas selected is grey, as in Excel;
   only the active cell's is green.
 - A defined name may read as a row or column past the sheet's last

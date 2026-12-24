@@ -18,11 +18,17 @@ pub use super::arrange::{
     ViewSideBySide, WindowFacts, switch_menu,
 };
 pub use super::autosum::AutoSum;
-pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
+pub use super::calc::{CalculateNow, CalculateSheet};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu};
 pub use super::charts::EditChart;
 pub use super::clipboard::PasteSpecialDialog;
+pub use super::commands::{
+    AutoFitColumnWidth, AutoFitRowHeight, CalcMode, MoveOrCopySheet, NextComment, NextNote,
+    PageFacts, PreviousComment, PreviousNote, ShowAllNotes, ToggleNoteShown, TogglePrintGridlines,
+    TogglePrintHeadings, calculation_menu, fit_menu, margins_menu, orientation_menu,
+    page_orientation_menu, paper_menu,
+};
 pub use super::consolidate::ConsolidateDialog;
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
@@ -59,7 +65,7 @@ pub use super::pivots::{
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp};
-pub use super::sizes::{ColumnWidthDialog, RowHeightDialog};
+pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;
 pub use super::sparkline_edit::{
@@ -70,9 +76,10 @@ pub use super::special_dialog::{GoToSpecial, SelectSpecial};
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::status::ZoomActual;
 pub use super::styling::{
-    AlignBottom, AlignCenter, AlignLeft, AlignMiddle, AlignRight, AlignTop, ClearFormatting,
-    DecreaseFontSize, DecreaseIndent, FillYellow, FontColorRed, IncreaseFontSize, IncreaseIndent,
-    ToggleBold, ToggleDoubleUnderline, ToggleItalic, ToggleLocked, ToggleUnderline, ToggleWrap,
+    AlignBottom, AlignCenter, AlignLeft, AlignMiddle, AlignRight, AlignTop, BorderBottom,
+    ClearFormatting, DecreaseFontSize, DecreaseIndent, FillYellow, FontColorRed, IncreaseFontSize,
+    IncreaseIndent, ToggleBold, ToggleDoubleUnderline, ToggleItalic, ToggleLocked, ToggleUnderline,
+    ToggleWrap,
 };
 pub use super::subtotal::SubtotalDialog;
 pub use super::tables::{

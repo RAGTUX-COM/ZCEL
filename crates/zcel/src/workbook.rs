@@ -308,6 +308,7 @@ mod charts;
 mod chrome;
 mod clipboard;
 mod command_search;
+mod commands;
 mod comments_pane;
 mod conditional;
 mod consolidate;
@@ -863,8 +864,8 @@ impl Focusable for Workbook {
 }
 
 /// The number formats Excel's Comma Style and Accounting Number Format
-/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
-/// the dollar an English Excel has).
+/// buttons give a cell in a book that has deleted its `Comma` and
+/// `Currency` styles, which the buttons otherwise apply.
 const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
 const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
 
@@ -3401,8 +3402,8 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
-            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
-            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            FormatComma => |s| s.apply_number_style("Comma", COMMA_STYLE),
+            FormatAccounting => |s| s.apply_number_style("Currency", ACCOUNTING_STYLE),
             ClearNotes => |s| {
                 let _ = s.clear_notes();
             },
@@ -3422,6 +3423,7 @@ impl Workbook {
         let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
+        let root = Self::command_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);

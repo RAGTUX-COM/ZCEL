@@ -5854,12 +5854,12 @@ Names groups runs; none is shown disabled.
   none).
 - **M** Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
-  (~~Top, Middle and Bottom Align,~~ Orientation, ~~indents, Accounting
-  and Comma Style,~~ the Bottom Border half, ~~Double Underline, Clear
-  Comments and Notes,~~ Clear and Reapply filter, AutoFit, Default Width,
-  Move or Copy, ~~Lock Cell,~~ Gridlines and Headings Print, Scale to
+  (~~Top, Middle and Bottom Align, Orientation, indents, Accounting
+  and Comma Style, the Bottom Border half, Double Underline, Clear
+  Comments and Notes, Clear and Reapply filter, AutoFit, Default Width,
+  Move or Copy, Lock Cell, Gridlines and Headings Print, Scale to
   Fit, the Margins, Orientation and Size lists, the Calculation Options
-  items, Previous and Next Comment and Note, Show All Notes, one-step
+  items, Previous and Next Comment and Note, Show All Notes,~~ one-step
   Bring Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
   `docs/design-ribbon.md` reads "yes".
@@ -5885,6 +5885,58 @@ Names groups runs; none is shown disabled.
   does to a selection of locked and unlocked cells, and Clear Comments
   and Notes, were not asked of Excel (no `ExecuteMso` name was found for
   them).
+  Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
+  model holds, each read from Excel through `ExecuteMso` or COM first:
+  Orientation (`GridState::toggle_rotation`: an angle chosen again goes
+  back to level, one replaces another), the Borders button's own half
+  (`set_bottom_border`: a thin line under the selection's last row),
+  AutoFit Row Height and Column Width (`fit_selected_rows`,
+  `fit_selected_cols`: Excel fits a column to the cells selected, not
+  to the column, and leaves one whose selected cells are empty),
+  Default Width (`set_default_col_chars`, the Standard Width dialog:
+  columns with a width of their own keep it), Move or Copy Sheet
+  (`workbook/commands.rs`, Excel's dialog less its "To book" list),
+  Page Layout's Margins presets, Portrait and Landscape, paper sizes,
+  Width, Height and Scale and the two Print boxes (page setup, so no
+  undo step, as in Excel), Calculation Options' three modes, Previous
+  and Next Comment, Previous and Next Note, Show/Hide Note and Show All
+  Notes (`state/notes.rs`: row by row, then the next sheet, round to
+  the first). Corrected from the note above: Top Align and Middle Align
+  pressed again do go back to Bottom in Excel; the earlier reading was
+  of a hidden Excel's ribbon state, which is stale until the selection
+  changes. The three differences are closed but for the currencies:
+  indent steps each cell from its own (`Book::style_pieces` cuts the
+  selection where its cells differ; nothing happens when a cell is at
+  0 or 250 already; one undo step), and Comma Style and Accounting
+  apply the book's `Comma` and `Currency` cell styles
+  (`apply_number_style`).
+  Left, each wanting something zcel lacks or another lane's work:
+  one-step Bring Forward and Send Backward (the model has to-front and
+  to-back only; the drawings lane's), Change Data Source (the pivots
+  lane's), Notes > Convert to Comments, the Office Clipboard launcher,
+  Margins > Last Custom Setting, the Scale box's arrows, Accounting's
+  other currencies (their format codes could not be read through
+  `ExecuteMso`, which does not run gallery items), and the grid drawing
+  turned text (Orientation sets and saves the angle; the cell is still
+  drawn level). The margin presets' inches were not read from a running
+  Excel: `PageSetup` reads zeros on a machine without a printer.
+  The default column at 175% (120 device pixels in Excel, 112 in zcel)
+  was traced: Excel does the arithmetic of decision 13 in the pixels of
+  the screen, with the default font's digit as GDI gives it at that
+  size, where zcel does it at 100% and multiplies. For Calibri 11 the
+  digit is 7, 9, 11, 13 and 15 pixels at 100%, 125%, 150%, 175% and
+  200% (`GetCharWidth32` at 96 to 192 dpi), which makes a default
+  column of 64, 80, 96, 120 and 136 device pixels (eight digits, the
+  padding `2 x ceil(digit / 4) + 1`, up to a multiple of eight), and
+  `Worksheet.StandardWidth` 8.54 at 175% ((120 - 9) / 13). zcel's 64
+  logical pixels are 64, 80, 96, 112 and 128: the same up to 150% and
+  one step of eight short above it. Only the 175% figure was measured
+  in Excel (the screen here); the others follow from the rule. It is
+  not changed: every stored width, not the default alone, is counted
+  in the screen's digit in Excel (13 pixels for a character at 175%
+  where zcel has 12.25), so matching it means the grid's sizes are
+  worked out per screen scale, which decision 12 of
+  `docs/design.md` set aside.
 - **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series and Justify, and
   custom lists: the Series dialog (rows or columns, linear, growth, dates
   by day, weekday, month or year, trend, step and stop value), Justify
