@@ -6972,12 +6972,33 @@ Themes galleries apply what Excel's do.
   messages for a value it refuses, are from memory and not checked
   (`docs/limitations.md`); picking a cell for a value on the sheet; the
   icon gallery; where Excel puts a duplicated rule.
-- **L** Number formats of other languages: `[DBNum1]` to `[DBNum4]`
+- **L** ~~Number formats of other languages: `[DBNum1]` to `[DBNum4]`
   numerals, eras and calendars (`ggg`, `e`, `B1`, `B2`, the Thai
   Buddhist year), the separators of a format's locale, and the locale
   lists of Format Cells. The engine part can start now. Done when the
   text Excel shows (`Range.Text`) for those formats over a set of values
-  is zcel's.
+  is zcel's.~~ Done 2026-12-24, the engine: `zcel_core/src/format.rs`
+  with `format/numerals.rs` (the digits of 31 kinds and the spelling of
+  the East Asian ones), `format/calendar.rs` (Japanese eras, the Hijri
+  rule and the Um al-Qura table, measured day by day) and
+  `format/locale_names.rs` (written by `tools/locale_names/generate.py`
+  from Excel's answers: 430 language ids, their names as tags, and the
+  Hijri names of each). `tools/oracle/windows/make-format-cases.ps1` asks
+  Excel for `Range.Text` and `TEXT()` over the grids of
+  `make-format-corpus.py`; the six families in
+  `zcel_core/src/format/oracle/` hold about 64,000 answers, which
+  `format/oracle_tests.rs` compares. What was measured: `[DBNum1]` to
+  `[DBNum3]` work only with a Japanese, Chinese or Korean language;
+  Excel drops `[DBNum4]` beside a language tag; the first byte of the
+  tag is a kind of digits and overrides `[DBNum]`; a tag changes no
+  separator (so there is nothing to do for "the separators of a format's
+  locale"); a format has one language, the first section's; `b` is the
+  Buddhist year only without a language tag. Known differences are
+  counted in the tests and listed in `docs/limitations.md`. Left: the
+  Locale and Calendar type lists of Format Cells; the calendars zcel
+  does not have (Hebrew, Gregorian with other names, lunar, Saka,
+  Persian), which show Gregorian dates as before; TEXT with a text value
+  under a text section.
 - **L** ~~Themes: the theme in the model; the Themes, Colors and Fonts
   lists with Excel's built-in themes (their colours and font names as
   measured, no Microsoft file copied). Done when applying each theme
@@ -7042,6 +7063,26 @@ Themes galleries apply what Excel's do.
   by a theme; a colour written by a step after the writer that is not
   a colour filter's (none known) would be read as the theme colour
   standing at its value.
+  Measured 2026-12-24, the default row height: Excel's height of a row
+  nobody resized under the body font of each of its 11 themes and 26
+  font pairs, and under eight fonts at nine sizes
+  (`tools/oracle/windows/measure-row-heights.ps1` into
+  `tools/themes/row-heights.tsv`, on a screen of 168 dots per inch,
+  where Calibri 11 is 34 pixels, 14.6 points). The running app already
+  sizes such rows by the default font as it is drawn, at every render
+  (`State::set_font_metrics`, `metrics::row_px`), so a theme's body font
+  changes them; what `Book::apply_theme` leaves is the height in the
+  model until a window draws. The rule (the em or the ascent, the
+  descent, one pixel) gives Excel's pixels for 12 of the 19 measured
+  body fonts whose metrics Windows gave (Arial, Calibri, Cambria,
+  Candara, Constantia, Corbel, Garamond, Georgia, Rockwell, Times New
+  Roman, Tw Cen MT, Century Schoolbook) and is short for the other
+  seven: one pixel for Trebuchet MS, Century Gothic, Goudy Old Style and
+  Palatino Linotype, two for Verdana and Franklin Gothic Book, four for
+  Gill Sans MT; and at other sizes for Times New Roman and Trebuchet MS.
+  Excel takes the height GDI gives the font at that pixel size, which
+  for these fonts is not the design ascent and descent scaled. Not
+  fixed: it needs GDI's text metrics, which the app does not read.
 - **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
@@ -7088,6 +7129,23 @@ Themes galleries apply what Excel's do.
   the lines between an element's cells; the ribbon's strip of styles
   shows the built-in ones and has no menu, which the gallery under it
   (Table Design > Table Styles, with a cell of a table selected) has.
+  Fixed 2026-12-24: Format Cells opened on an element and closed with OK
+  handed back the format as its pages told it from an empty one, which
+  was never the format it was given: a fill by colour came back with a
+  pattern and a second colour named, a font that said it was not bold
+  lost that, and every line on the element's edges was lost, changed or
+  not. So an element looked at and not changed stopped being "the one
+  read from the file" and its pattern or gradient was saved as a plain
+  fill. Format Cells now hands a table style what was changed and
+  nothing else (`open_format_for_element`, `StylePatch::changed_by`),
+  and OK with no change leaves the element and the file's text of it
+  (`format_cells_closed_with_ok_and_nothing_changed_leaves_the_element`,
+  `a_change_in_format_cells_keeps_what_was_not_changed`). The rule
+  dialog of conditional formats lost a format's lines the same way and
+  keeps them now
+  (`format_cells_closed_with_ok_keeps_the_lines_of_a_rules_format`).
+  Still not done: the dialog has not been compared with Excel's in the
+  running app.
 
 ### 0.4-K. Less often met
 

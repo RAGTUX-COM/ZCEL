@@ -211,7 +211,7 @@ impl Workbook {
     }
 
     /// Format…: Format Cells over the dialog, on the rule's format.
-    fn format_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn format_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let held = self.dialog_keys.held();
         let Some(d) = &mut self.conditional.dialog else {
             return;
