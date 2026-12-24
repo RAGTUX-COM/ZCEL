@@ -843,6 +843,38 @@ impl Book {
         self.set_conditional_rules(sheet, moved);
     }
 
+    /// Rewrites the formulas of every sheet's rules for cells cut from
+    /// `source` on `from` and pasted over `dest` on `to`, as Excel does:
+    /// as written for the rule's first cell, by the rules of
+    /// [`formula::move_references_onto`]. Returns the rules of the sheets
+    /// it changed, as they were.
+    pub fn move_conditional_references(
+        &mut self,
+        from: SheetId,
+        source: CellRange,
+        to: SheetId,
+        dest: CellRange,
+    ) -> Vec<(SheetId, Vec<ConditionalRule>)> {
+        let mut before = Vec::new();
+        for sheet in self.sheet_ids() {
+            let was = self.conditional_rules(sheet);
+            if was.is_empty() {
+                continue;
+            }
+            let mut now = was.to_vec();
+            for rule in &mut now {
+                for f in rule.rule.formulas_mut() {
+                    *f = self.formula_after_cut(f, sheet, (from, source), (to, dest));
+                }
+            }
+            if now != was {
+                before.push((sheet, was.to_vec()));
+                self.set_conditional_rules(sheet, now);
+            }
+        }
+        before
+    }
+
     /// Rewrites references to sheet `old` in every rule's formulas (see
     /// [`formula::rename_sheet_references`]).
     pub(super) fn rename_sheet_in_conditional(&mut self, old: &str, new: Option<&str>) {

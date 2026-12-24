@@ -177,6 +177,8 @@ struct Change {
     names: Vec<NameStep>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
+    /// Sheets' conditional formats a cut rewrote, to put back.
+    rules: Vec<(SheetId, Vec<zcel_core::ConditionalRule>)>,
     /// Hyperlinks, to put back.
     links: Option<LinkStep>,
     /// Notes, to put back.
@@ -225,6 +227,7 @@ impl Change {
             data: None,
             names: Vec::new(),
             validation: None,
+            rules: Vec::new(),
             links: None,
             notes: None,
             drawings: None,
@@ -1244,14 +1247,16 @@ impl GridState {
         self.settle_arrows(&change);
         self.undo.push(change);
         self.pushed += 1;
-        if self.undo.len() > MAX_UNDO {
-            let excess = self.undo.len() - MAX_UNDO;
-            self.undo.drain(..excess);
-            for entered in &mut self.entered {
-                entered.steps_dropped(excess);
-            }
-        }
+        self.trim_undo();
         self.redo.clear();
+    }
+
+    /// Keeps the last [`MAX_UNDO`] steps, but waits while a command takes
+    /// steps that are to be one.
+    fn trim_undo(&mut self) {
+        if !self.areas.taking_steps() {
+            self.undo.trim(MAX_UNDO);
+        }
     }
 
     pub fn active(&self) -> CellRef {
@@ -2191,6 +2196,10 @@ impl GridState {
             return;
         }
         let extend = self.extends(extend);
+        // A Ctrl+drag along the headers that began on a selected one.
+        if extend && self.drag_removal_to(CellRef::new(MAX_ROWS - 1, col)) {
+            return;
+        }
         let kept = if extend {
             Some(self.held_areas())
         } else {
@@ -2216,6 +2225,9 @@ impl GridState {
             return;
         }
         let extend = self.extends(extend);
+        if extend && self.drag_removal_to(CellRef::new(row, MAX_COLS - 1)) {
+            return;
+        }
         let kept = if extend {
             Some(self.held_areas())
         } else {
@@ -3220,9 +3232,18 @@ impl GridState {
             .map(|step| self.revert_name(step))
             .collect();
         let edits = self.book.apply_inputs(&change.edits);
+        // Read before the layers go back, which hold a sheet's
+        // conditional formats too.
+        let rules = change.rules.iter();
+        let rules = rules
+            .map(|(sheet, _)| (*sheet, self.book.conditional_rules(*sheet).to_vec()))
+            .collect();
         let formats = change
             .formats
             .map(|step| step.restore(&mut self.book, sheet));
+        for (sheet, before) in change.rules {
+            self.book.set_conditional_rules(sheet, before);
+        }
         let validation = change.validation.map(|step| step.restore(&mut self.book));
         let links = change.links.map(|step| step.restore(&mut self.book));
         let notes = change.notes.map(|step| step.restore(&mut self.book));
@@ -3279,6 +3300,7 @@ impl GridState {
             data,
             names,
             validation,
+            rules,
             links,
             notes,
             drawings,
@@ -4592,7 +4614,7 @@ mod tests {
             s.type_text(&i.to_string());
             s.confirm(true);
         }
-        assert_eq!(s.undo.len(), 100);
+        assert_eq!(s.undo.kept(), 100);
         for _ in 0..100 {
             s.undo();
         }

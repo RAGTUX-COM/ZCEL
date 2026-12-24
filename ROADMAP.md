@@ -6039,9 +6039,8 @@ Names groups runs; none is shown disabled.
   apart, are not charted (Excel writes a reference of several areas into
   the series); a block of as many rows as columns is charted by
   columns where Excel charts it by rows, for one area too (the charts'
-  owner's rule in `chart_from_areas`, found here, not changed); notes,
-  the sparkline commands, Clear Outline and Auto Outline take the active
-  cell's area, unchecked against Excel; the refusals of ribbon commands
+  owner's rule in `chart_from_areas`, found here, not changed); notes
+  take the active cell's area, unchecked against Excel; the refusals of ribbon commands
   were read from `Range` methods, whose words differ from the ribbon's
   ("This can't be done on a multiple range selection"), so each says the
   sentence the item names; Ctrl+click while a formula is typed does not
@@ -6113,8 +6112,8 @@ Names groups runs; none is shown disabled.
   `a_drop_on_cells_that_hold_something_asks_first`); its wording is from
   Excel's box, which COM cannot raise, so it was not checked against a
   running Excel. Left: a range cut into from two sides, references of
-  several areas, references in conditional formats, validation and charts
-  to cells pasted over, the Insert Options button, and the question's
+  several areas, references in charts to cells pasted over, moving a cut
+  cell's conditional formats with it, the Insert Options button, and the question's
   "don't show again".
 - **M** Office Clipboard: the pane of the last 24 items copied in zcel,
   pasted from it, Paste All, Clear All. After F2's task panes. Done when

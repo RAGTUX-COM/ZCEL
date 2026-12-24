@@ -208,7 +208,7 @@ impl GridState {
                 return Err(TableError::NoRoom.message());
             }
             let (anchor, extent, active) = (self.anchor, self.extent, self.active);
-            self.select(range.start, false);
+            self.select_alone(range.start);
             self.select(CellRef::new(range.start.row, range.end.col), true);
             let shifted = self.shift_cells(true, Axis::Rows);
             (self.anchor, self.extent, self.active) = (anchor, extent, active);
@@ -365,7 +365,7 @@ impl GridState {
         });
         self.merge_changes_since(undo_len);
         if let (Ok(()), Some(at)) = (&result, cell) {
-            self.select(at, false);
+            self.select_alone(at);
         }
         result
     }
@@ -433,7 +433,7 @@ impl GridState {
         if self.add_table_row(&name).is_err() {
             return false;
         }
-        self.select(first, false);
+        self.select_alone(first);
         true
     }
 
