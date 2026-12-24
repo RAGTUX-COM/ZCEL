@@ -82,8 +82,8 @@ ordinary code changes meet the optimised build before a tag.
   several filters on one field, and refreshing when the file opens, which
   zcel now does for the tables of a file that ask for it.
 - Clicking a PivotTable's value while typing a formula writes
-  GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
-  than a reference. Generate GetPivotData, under PivotTable Options in
+  GETPIVOTDATA, as Excel writes it, which finds the value wherever a
+  refresh puts it, rather than a reference; so do the arrow keys. Generate GetPivotData, under PivotTable Options in
   the ribbon, and Options > Formulas turn it off.
 - PivotTable Field Settings: subtotals by one or several functions
   (Custom), new items let into a field filtered by hand, and a page break
@@ -281,6 +281,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- GETPIVOTDATA takes months, quarters, days and hours of grouped dates by
+  number, ranges by their start, and items and fields by the names the
+  table shows them under, and is 0 for a value the table shows empty.
 - A workbook whose PivotTable groups items by hand opens in Excel again
   after its data gained a value: zcel left the value out of the groups it
   wrote, and Excel refused the file.

@@ -2425,9 +2425,20 @@ impl GridState {
                     });
                 let extent = p.extent.offset(dr, dc);
                 let anchor = if extend { p.anchor } else { extent };
-                let away = (editor.home.0 != self.sheet)
-                    .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-                editor.point_at(anchor, extent, away);
+                // A PivotTable's value come to is written as one clicked.
+                if self.pivot_formulas
+                    && !extend
+                    && let Some(formula) =
+                        self.book
+                            .pivot_formula_at(self.sheet, extent, editor.home.0)
+                {
+                    let formula = self.formula_locale.localize(&formula);
+                    editor.point_with(extent, extent, self.sheet, &formula);
+                } else {
+                    let away = (editor.home.0 != self.sheet)
+                        .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
+                    editor.point_at(anchor, extent, away);
+                }
                 self.scroll_into_view(extent);
                 return;
             }

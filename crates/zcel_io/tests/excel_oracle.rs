@@ -252,7 +252,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 303);
+    assert_eq!(paths.len(), 319);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -6101,4 +6101,47 @@ fn a_theme_applied_gives_the_colours_fonts_and_theme_part_excel_gives() {
         let styles = part_text(&into, "xl/styles.xml");
         assert!(styles.contains(r#"<fgColor theme="5"/>"#), "{name}");
     }
+}
+
+/// A cell of a PivotTable picked while a formula is typed writes what
+/// Excel writes, and the formula finds the value Excel shows.
+/// Subtotals by functions of their own are left as references: Excel
+/// writes a form for them that it answers with `#REF!`.
+#[test]
+fn pivot_cells_picked_in_a_formula_match_excel() {
+    let text = std::fs::read_to_string(fixtures().join("pivot-click.txt")).unwrap();
+    let mut failed = Vec::new();
+    let mut cases = 0;
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let [name, cell, excel, shown] = line.split('\t').collect::<Vec<_>>()[..] else {
+            panic!("{line}");
+        };
+        let mut book = zcel_io::load(&fixtures().join(format!("{name}.xlsx")))
+            .unwrap()
+            .book;
+        let sheet = book.sheet_by_name("Pivot").unwrap();
+        for refreshed in [false, true] {
+            if refreshed {
+                book.refresh_pivot(0).unwrap();
+            }
+            cases += 1;
+            let ours = book.pivot_formula_at(sheet, at(cell), sheet);
+            let ours = ours.map_or_else(|| format!("={cell}"), |f| format!("={f}"));
+            let excel = match shown {
+                "#REF!" => format!("={cell}"),
+                _ => excel.to_owned(),
+            };
+            if ours != excel {
+                failed.push(format!("{name} {cell} {refreshed}: {ours}, Excel {excel}"));
+                continue;
+            }
+            book.set_input(sheet, at("L20"), &ours).unwrap();
+            let value = book.display(sheet, at("L20")).unwrap_or_default();
+            if shown != "#REF!" && value != shown {
+                failed.push(format!("{name} {ours}: {value}, Excel {shown}"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    assert!(cases > 100, "{cases}");
 }

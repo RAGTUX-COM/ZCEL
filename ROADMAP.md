@@ -6654,15 +6654,22 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   it), since telling them apart reads the whole source.
 - **S** ~~GETPIVOTDATA written by clicking a value while typing a formula,
   with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.~~ Done
-  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click
-  writes the formula, on another sheet with the sheet's name; a drag, a
-  Shift+click, the arrow keys and a label write a reference. Generate
+  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click or
+  an arrow key writes the formula, on another sheet with the sheet's
+  name; a drag, a Shift+click and a label write a reference. Generate
   GetPivotData (PivotTable > Options) and Options > Formulas turn it off,
-  for every window, kept as `getpivotdata` in `settings.txt`. Decision:
-  an empty value cell gives a reference. GETPIVOTDATA is now worked out
+  for every window, kept as `getpivotdata` in `settings.txt`. GETPIVOTDATA is now worked out
   after a refresh or an undo has put the table's lines in place; it read
-  the old ones until the next change. What Excel writes for each kind
-  of click was not compared, a click having no automation.
+  the old ones until the next change. The text is Excel's for 71 cells of
+  16 tables, picked by keys (`tools/oracle/windows/make-pivot-click.ps1`):
+  the pairs in the order of the data's fields, dates by `DATE`, months
+  and quarters by number, a range by its start, one value field by its
+  column and several by their captions, an empty value by a formula that
+  gives 0. Decision: a subtotal by functions of its own is a reference,
+  since Excel writes a form it answers with `#REF!`. Not compared, for
+  want of the keyboard: items and fields shown under names of their own,
+  times, days, hours, blank and TRUE items and groups by hand (Excel
+  accepts what zcel writes for the names, times and days).
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
   After slicers. Done as for slicers.
 - **M** Recommended PivotTables. Done when the first recommendation for

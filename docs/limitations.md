@@ -295,14 +295,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   how it chooses the smoothing parameters, and zcel does not ship a
   forecast that differs from Excel's; the roadmap records what is known.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
-  so it has the limits of zcel's PivotTables: a table with fields only
-  across the top, or with no field at all, is not refreshed and gives
-  `#REF!`. A subtotal by one of several functions is `#REF!` too, and the
-  older form that names it (`"Region[North;Sum]"`) is not read; a click on such a subtotal while typing a formula writes a
-  plain reference, and so do a click on a value cell that is empty and
-  one with a file's table that no longer matches its source. Grouped fields, calculated items and values shown as a share
-  were not compared with Excel. It is recalculated with every change, as
-  NOW is, rather than only when its table changes.
+  so it has the limits of zcel's PivotTables. A subtotal by one of
+  several functions is `#REF!`, and the older form that names it
+  (`"Region[North;Data,Sum]"`) is not read. Clicking such a subtotal
+  while typing a formula writes a plain reference, where Excel writes
+  that form and shows `#REF!`; so does clicking a table of a file that no
+  longer matches its source. Values shown as a share were not compared
+  with Excel, nor were the formulas Excel writes for items under names of
+  their own, times, and dates grouped by days or hours. It is
+  recalculated with every change, as NOW is, rather than only when its
+  table changes.
 - **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which
   only one built to be slow reaches.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
