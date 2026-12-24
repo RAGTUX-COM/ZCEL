@@ -774,7 +774,10 @@ pub(crate) fn label_position(kind: &PlotKind, given: Option<LabelPos>) -> LabelP
         PlotKind::Radar { .. } => (&[], Above),
         PlotKind::Pie { hole, .. } if *hole > 0. => (&[], Center),
         PlotKind::Pie { .. } => (&[Center, InsideEnd, OutsideEnd, BestFit], BestFit),
-        PlotKind::Area { .. } | PlotKind::Surface { .. } | PlotKind::Other(_) => (&[], Center),
+        PlotKind::Area { .. }
+        | PlotKind::Surface { .. }
+        | PlotKind::Extended(_)
+        | PlotKind::Other(_) => (&[], Center),
     };
     given.filter(|p| allowed.contains(p)).unwrap_or(default)
 }

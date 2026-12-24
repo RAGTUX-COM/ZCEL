@@ -157,11 +157,12 @@ fn add_chart(book: &mut Book, kind: impl Into<ChartChoice>) -> Chart {
     let range = CellRange::new(CellRef::new(0, 0), CellRef::new(rows, columns as u32));
     let chart = book.chart_from_range(sheet, range, kind).unwrap();
     assert_eq!(chart.all_series().last().unwrap().index as usize + 1, {
-        // Bubbles take their columns in pairs.
-        if kind == ChartForm::Bubble.into() {
-            1
-        } else {
-            columns
+        match kind {
+            // Bubbles take their columns in pairs, and the kinds of 2016
+            // but one the first alone.
+            ChartChoice::Form(ChartForm::Bubble) => 1,
+            ChartChoice::Form(form) if form.is_extended() && form != ChartForm::BoxWhisker => 1,
+            _ => columns,
         }
     });
     book.add_drawing(

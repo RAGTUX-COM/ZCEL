@@ -997,9 +997,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   start or step otherwise than Excel's. Error bars on percent-stacked
   plots are not drawn, and tick marks are drawn on category axes only.
   3-D depth is not
-  drawn: a 3-D surface is drawn as its contour, seen from above. The
-  newer kinds (waterfall, treemap and so on) show a frame saying so.
+  drawn: a 3-D surface is drawn as its contour, seen from above.
   Text uses the window font.
+- **Waterfalls, funnels, histograms, Paretos, box and whisker charts,
+  treemaps and sunbursts** are drawn and made, and their title, legend,
+  labels, ranges and colours edited. Their own options (which points are
+  totals, the bins, how quartiles are counted, how a treemap names its
+  groups) are drawn and kept from a file and cannot be set in zcel. They
+  have no Chart Styles gallery, Quick Layout or Switch Row/Column, and
+  Change Chart Type makes them of the first column of numbers (a box and
+  whisker chart of all). A map chart shows a frame saying what it is.
+  Only a series' plain colour, its text and its lines are drawn of a look
+  set by hand. A chart written by zcel names its cells where Excel's
+  reads them through hidden names; Excel opens both. Programs that do not
+  know these kinds show a box that says so.
 - **Chart elements.** There are no data callouts and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text

@@ -120,6 +120,7 @@ pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with label
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
+pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme

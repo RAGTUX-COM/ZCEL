@@ -128,7 +128,9 @@ impl Gallery {
                 ChartForm::RadarMarkers => Self::RadarMarkers,
                 _ => Self::Radar,
             },
-            ChartType::Surface => return None,
+            // The extended kinds are drawn in the one style Excel makes
+            // them in ([`super::Extended::style`]).
+            _ => return None,
         })
     }
 
@@ -158,7 +160,7 @@ pub const fn gallery(kind: ChartType) -> &'static [u32] {
         ChartType::Stock => Gallery::Stock,
         ChartType::Radar => Gallery::Radar,
         // Excel gives a surface chart no style part.
-        ChartType::Surface => return &[],
+        _ => return &[],
     }
     .styles()
 }
@@ -171,6 +173,9 @@ impl Chart {
     /// its gallery, but for lines with markers. `None` for a chart without
     /// a gallery ([`Gallery::of`]).
     pub fn first_style(&self) -> Option<u32> {
+        if let Some(kind) = super::extended::of(self) {
+            return Some(kind.style());
+        }
         let gallery = Gallery::of(self)?;
         let marked = gallery == Gallery::Line
             && self
@@ -223,7 +228,8 @@ mod tests {
             .map(|k| of(k.plot_kind()).first_style())
             .collect();
         // Column, bar, line, pie, scatter, area, bubble, stock, surface
-        // (which Excel gives no style part), radar.
+        // (which Excel gives no style part), radar, treemap, sunburst,
+        // histogram, box and whisker, waterfall, funnel.
         assert_eq!(
             firsts,
             [
@@ -236,7 +242,13 @@ mod tests {
                 Some(269),
                 Some(322),
                 None,
-                Some(317)
+                Some(317),
+                Some(410),
+                Some(381),
+                Some(366),
+                Some(406),
+                Some(395),
+                Some(419)
             ]
         );
         // Excel's gallery, which skips 204.

@@ -173,6 +173,35 @@ pub(crate) fn style_part(id: u32) -> Option<&'static str> {
         .map(|t| t.style.as_str())
 }
 
+/// Excel's charts of the kinds it brought in 2016, one of each, from
+/// `make-chart-ex.ps1`.
+static EXTENDED: &[u8] = include_bytes!("chart-ex.xlsx");
+
+/// The number and the part of the style Excel makes a chart of one of
+/// the extended kinds in; `None` for the other kinds.
+pub(crate) fn extended_style(chart: &Chart) -> Option<(u32, &'static str)> {
+    static PARTS: OnceLock<Vec<(u32, String)>> = OnceLock::new();
+    let PlotKind::Extended(kind) = &chart.plots.first()?.kind else {
+        return None;
+    };
+    let parts = PARTS.get_or_init(|| {
+        let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(EXTENDED)) else {
+            return Vec::new();
+        };
+        (1..)
+            .map_while(|n| {
+                let mut xml = String::new();
+                let mut part = zip.by_name(&format!("xl/charts/style{n}.xml")).ok()?;
+                part.read_to_string(&mut xml).ok()?;
+                Some((style_id(&xml)?, xml))
+            })
+            .collect()
+    });
+    let id = kind.style();
+    let (_, xml) = parts.iter().find(|(n, _)| *n == id)?;
+    Some((id, xml))
+}
+
 /// Whether zcel can write `chart` in style `id`.
 pub(crate) fn has_style(chart: &Chart, id: u32) -> bool {
     template(chart, id).is_some()

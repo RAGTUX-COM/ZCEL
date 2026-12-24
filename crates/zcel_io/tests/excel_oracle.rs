@@ -2515,6 +2515,11 @@ fn extras_as(kind: ChartType, path: &Path) {
 fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
     let dir = tempfile::tempdir().unwrap();
     for kind in ChartType::ALL {
+        // The kinds of 2016 have none of these but labels: see
+        // `chart_ex.rs`.
+        if ChartForm::from(kind).is_extended() {
+            continue;
+        }
         let path = dir.path().join(format!("{}.xlsx", kind.name()));
         extras_as(kind, &path);
         let xml = String::from_utf8(zip_part(&path, "xl/charts/chart1.xml").unwrap()).unwrap();

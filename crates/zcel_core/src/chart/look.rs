@@ -251,6 +251,21 @@ impl Lettering {
     }
 }
 
+impl Lettering {
+    /// `text` turned `degrees` clockwise about its middle at (`x`, `y`).
+    pub(super) fn turned(&self, x: f32, y: f32, text: &str, degrees: f32) -> Mark {
+        Mark::Turned {
+            x,
+            y,
+            text: self.cased(text),
+            size: self.size,
+            bold: self.bold,
+            color: self.color,
+            degrees,
+        }
+    }
+}
+
 /// The shape of a marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Symbol {
