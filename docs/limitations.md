@@ -550,7 +550,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   changes that cell alone; Excel gives the whole column the new formula.
   Where a table is to move down for its header row and a
   merged cell lies across its columns below, zcel refuses where Excel
-  unmerges it. Custom table styles cannot be edited.
+  unmerges it. A table style's element takes a font style and colour, borders and a
+  solid fill. What else a file's element has (a pattern or gradient
+  fill, a border set to none over another element's) is saved as the
+  file had it, to the letter, until that element's format is changed
+  in zcel, which then writes only what it models; it is not drawn. The
+  lines between an element's cells can be read and kept, not set in
+  the dialog. The New
+  Table Style dialog's words and the messages for a name refused are
+  from memory, not read from Excel. PivotTable styles of the workbook
+  are kept, written and can be the default, but there is no New
+  PivotTable Style dialog, and a new PivotTable does not yet take the
+  workbook's default PivotTable style.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
   cells take the format of the cell above them or to their left without
@@ -877,17 +888,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lists of names, not Excel's galleries of pictures, and list what is
   installed with Excel: the themes it fetches online (Banded to Wood
   Type) are not there. Effects, Customize Colors, Customize Fonts and
-  `.thmx` files are missing. A theme's fonts go to the cells whose font
-  has the name of the old theme's heading or body font, so a cell set by
-  hand to that same font follows too, where Excel leaves it; rows keep
+  `.thmx` files are missing. The font lists have no Theme Fonts
+  section: a font chosen by name is the cell's own, as one from Excel's
+  All Fonts is, and only a file or a cell style puts a cell in the
+  theme's heading font. Rows keep
   their height, where Excel fits the default height to the new font.
   Charts already there, shapes, and characters of a cell with a font of
   their own are not restyled.
   Saved, the theme part has the theme's name, colours and two fonts as
   Excel writes them, and for the rest (the effects, the fonts of other
-  scripts, `panose` numbers) what the file had. Two colours that come
-  out the same (black, and black made darker) are saved as one theme
-  colour.
+  scripts, `panose` numbers) what the file had. The characters of a cell with a font of their own
+  keep the theme font a file named, and are not moved by a new theme.
 - **Contrast themes.** Only Windows' contrast themes are followed, read
   from the registry; nobody has turned one on to compare zcel with
   Excel (the mapping is `docs/design.md` section 7, and
