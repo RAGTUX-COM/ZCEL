@@ -6320,10 +6320,22 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   dialog, which adds a field under an innermost item double-clicked;
   Collapse to and Expand to a named field in the cell menu; the
   PivotTable option that forbids Show Details.
-- **M** Sorting and filtering in the table: the buttons on the table's
+- **M** ~~Sorting and filtering in the table: the buttons on the table's
   headings with label, value and Top 10 filters, sorting by labels and
   values, more sort options. Done when Excel's filtered and sorted
-  tables (`PivotFilters.Add2`, `AutoSort`) are zcel's.
+  tables (`PivotFilters.Add2`, `AutoSort`) are zcel's.~~ Done 2026-12-23
+  (`book/pivot_filters.rs`, `package/pivot_filters.rs`,
+  `state/pivot_sort.rs`, `workbook/pivot_sort.rs`): 77 tables Excel
+  sorted and filtered (`tools/oracle/windows/make-pivot-filters.ps1`)
+  refresh to Excel's cells, and their sorts and filters taken off and set
+  again in zcel are saved as Excel wrote them. Data > Sort in a table
+  orders the field at the cell once, as Excel's does. Decisions: items
+  with equal values keep their field's order (Excel's sort leaves them in
+  no order that follows a rule); More Sort Options has Excel's More
+  Options in the one dialog. Left: sorting by custom lists, filtering
+  grouped dates by date, Excel's Filter and Sort submenus in the cell
+  menu, dragging items by hand, and the PivotTable option that allows
+  several filters on a field (followed and kept, not settable).
 - **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.

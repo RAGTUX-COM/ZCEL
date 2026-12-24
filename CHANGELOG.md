@@ -70,6 +70,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- PivotTables sort and filter from the buttons on their headings: up or
+  down by labels or by a value field (its totals or one line's values),
+  label, date, value and Top 10 filters, and items ticked from a list with
+  a search box. A field keeps its sort and filters through a refresh, and
+  both are read from and written to files as Excel writes them; a refresh
+  used to undo Excel's. Data > Sort in a PivotTable sorts the field at the
+  cell.
 - PivotTables expand and collapse: + and - buttons beside the labels, a
   double-click on a label, Expand Field and Collapse Field, and
   Expand/Collapse in the cell menu. Double-clicking a value (or Show
@@ -111,6 +118,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- A field put in a PivotTable made in zcel lists its items A to Z
+  (numbers up, blanks last), as Excel does, rather than in the order of
+  the data.
 - Text to Columns reads a day and month without a year (`1/2`) in the
   order chosen for the column, and leaves a date with a time to General,
   as Excel does.

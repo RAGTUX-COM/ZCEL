@@ -351,6 +351,7 @@ mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_settings;
+mod pivot_sort;
 mod pivots;
 mod plain;
 mod preview;
@@ -2296,6 +2297,7 @@ impl Workbook {
                     .children(self.border_lines(row, &cols))
                     .children(self.filter_buttons(row, &cols, cx))
                     .children(self.pivot_filter_buttons(row, &cols, cx))
+                    .children(self.pivot_heading_buttons(row, &cols, cx))
                     .children(self.pivot_drill_buttons(row, &cols, cx)),
             );
         }

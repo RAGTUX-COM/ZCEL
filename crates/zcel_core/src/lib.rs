@@ -54,10 +54,12 @@ pub use book::{
 };
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
-    GroupBy, Grouping, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotDetails, PivotDim,
-    PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind, PivotLayout, PivotLine,
-    PivotNumFmt, PivotOutput, PivotReference, PivotSnapshot, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, ShowAs, pivot_cell_look, under_pivot_look,
+    GroupBy, Grouping, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
+    PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
+    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput,
+    PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
+    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, ShowAs,
+    pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,

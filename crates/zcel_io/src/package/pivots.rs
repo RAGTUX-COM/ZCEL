@@ -20,12 +20,12 @@ use zcel_core::{
     SheetId, ShowAs,
 };
 
-use super::pivot_formats;
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, STYLES, STYLES_ORDER, Tag, Types, WORKBOOK, WORKBOOK_ORDER,
     WORKBOOK_RELS, children, escape, local, malformed, merge_children, rels_part, required,
     rewrite_zip, sheet_entries, split_element, text, zip_error,
 };
+use super::{pivot_filters, pivot_formats};
 use crate::Error;
 use crate::archive::Archive;
 use crate::charts::Node;
@@ -370,6 +370,25 @@ fn read_table_in(
         if target.items.is_empty() {
             target.items = shared[index].clone();
         }
+    }
+    // How each is sorted, by a line of the table perhaps, whose items are
+    // now known; and filtered.
+    let item_at = |field: usize, at: usize| {
+        let item = listed.get(field)?.get(at)?.clone()?;
+        Some((pivot.fields.get(field)?.name.clone(), item))
+    };
+    let sorts: Vec<_> = def
+        .child("pivotFields")
+        .into_iter()
+        .flat_map(|f| f.all("pivotField"))
+        .map(|field| pivot_filters::read_sort(field, &item_at))
+        .collect();
+    for (field, sort) in pivot.fields.iter_mut().zip(sorts) {
+        field.sort = sort;
+    }
+    pivot.several_filters = flag(def, "multipleFieldFilters", true);
+    if !pivot_filters::read_filters(def, &mut pivot) {
+        pivot.unsupported = Some("it is filtered in a way zcel does not know");
     }
     let on_axis = |name: &str| -> Vec<i64> {
         def.child(name)
@@ -1428,7 +1447,7 @@ fn tag_flag(tag: &Tag, key: &str, default: bool) -> bool {
 }
 
 /// Sets a flag of `tag` to `want`, touching nothing when it already is.
-fn set_flag(tag: &mut Tag, key: &str, want: bool, default: bool) {
+pub(super) fn set_flag(tag: &mut Tag, key: &str, want: bool, default: bool) {
     if tag_flag(tag, key, default) == want {
         return;
     }
@@ -1688,6 +1707,18 @@ fn with_other_attrs(mut tag: Tag, from: &Tag, keys: &[&str]) -> Tag {
     tag
 }
 
+/// Puts the attributes of a `pivotField` in the schema's order, as Excel
+/// writes them.
+pub(super) fn in_field_order(tag: &mut Tag) {
+    let place = |key: &str| {
+        FIELD_ATTR_ORDER
+            .iter()
+            .position(|k| *k == local(key))
+            .unwrap_or(FIELD_ATTR_ORDER.len())
+    };
+    tag.attrs.sort_by_key(|(key, _)| place(key));
+}
+
 /// A `pivotField` written afresh (`ours`) with what the file's own
 /// (`theirs`) says that zcel does not model: its other attributes (its
 /// sorting, its number format), its items' other attributes (collapsed,
@@ -1697,14 +1728,7 @@ fn field_kept(ours: &str, theirs: &str) -> Option<String> {
     let (tag, _) = split_element(ours)?;
     let (their_tag, _) = split_element(theirs)?;
     let mut tag = with_other_attrs(tag, &their_tag, FIELD_KEYS);
-    // In the schema's order, as Excel writes them.
-    let place = |key: &str| {
-        FIELD_ATTR_ORDER
-            .iter()
-            .position(|k| *k == local(key))
-            .unwrap_or(FIELD_ATTR_ORDER.len())
-    };
-    tag.attrs.sort_by_key(|(key, _)| place(key));
+    in_field_order(&mut tag);
     let their_parts = children(theirs);
     let their_items: Vec<Tag> = their_parts
         .iter()
@@ -1834,7 +1858,7 @@ fn table_kept(ours: &str, theirs: &str) -> Option<String> {
 const FOLDED_X: usize = 1_048_832;
 
 /// The order the schema gives a table definition's children.
-const TABLE_ORDER: &[&str] = &[
+pub(super) const TABLE_ORDER: &[&str] = &[
     "location",
     "pivotFields",
     "rowFields",
@@ -2190,6 +2214,17 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
             .collect();
     }
     Some(doc.to_xml())
+}
+
+/// A definition with its fields sorted and filtered as the table has
+/// them; `fresh` for a table with no part of its own yet.
+fn sorted_table(book: &Book, xml: &str, pivot: &PivotTable, fresh: bool) -> String {
+    let lists = |field: usize| match pivot.fields.get(field) {
+        Some(_) => cache_list(pivot, field, fresh),
+        None => Vec::new(),
+    };
+    let today = book.today_for_pivots(pivot);
+    pivot_filters::with_sorting(xml, pivot, &lists, today).unwrap_or_else(|| xml.to_owned())
 }
 
 /// A definition written afresh (`ours`) with the formats the table keeps
@@ -2661,6 +2696,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                             .map(|new| pivot_formats::with_priorities(&new, written).unwrap_or(new))
                     };
                     if let Some(new) = new {
+                        let new = sorted_table(book, &new, &pivot, false);
                         replaced.insert(part.clone(), new.into_bytes());
                     }
                     if let Some((cache_part, xml)) = cache
@@ -2705,7 +2741,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         }
                     }
                     added.push((cache_part.clone(), cache_xml(pivot, &dates).into_bytes()));
-                    added.push((part.clone(), table_xml(pivot, cache_id, true).into_bytes()));
+                    let table = table_xml(pivot, cache_id, true);
+                    let table = sorted_table(book, &table, pivot, true);
+                    added.push((part.clone(), table.into_bytes()));
                     let file = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
                     let mut table_rels = Rels::empty();
                     table_rels.add(

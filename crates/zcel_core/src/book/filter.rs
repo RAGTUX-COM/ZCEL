@@ -278,7 +278,7 @@ impl DynamicKind {
 
     /// Whether the day `day` falls in the period, today being `today`,
     /// both as 1900 serials. Weeks start on Sunday.
-    fn in_period(self, day: f64, today: f64) -> bool {
+    pub(super) fn in_period(self, day: f64, today: f64) -> bool {
         let Some(d) = serial_to_datetime(day) else {
             return false;
         };

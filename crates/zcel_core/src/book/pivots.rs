@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Book;
+use super::pivot_filters::{PivotLabelFilter, PivotSort, PivotValueFilter, kept_by_value};
 use super::pivot_formats::{FormatUndo, PivotFormat};
 use super::pivot_groups::FieldGroup;
 use super::pivot_items::{self, CalculatedItem, Finest};
@@ -175,6 +176,13 @@ pub struct PivotField {
     /// Items whose details are hidden (`sd="0"`): where a field is inside
     /// this one, their line shows their total and nothing under it.
     pub collapsed: Vec<String>,
+    /// The order its items are kept in; as they stand without one
+    /// (`sortType`, `autoSortScope`).
+    pub sort: Option<PivotSort>,
+    /// The labels or dates it shows alone, and the items with values it
+    /// shows alone (`filters`).
+    pub label_filter: Option<PivotLabelFilter>,
+    pub value_filter: Option<PivotValueFilter>,
     /// Items the table shows under a name of their own (an item's `n`):
     /// the item, then what it shows.
     pub item_names: Vec<(String, String)>,
@@ -229,6 +237,9 @@ impl Default for PivotField {
             items: Vec::new(),
             hidden: Vec::new(),
             collapsed: Vec::new(),
+            sort: None,
+            label_filter: None,
+            value_filter: None,
             item_names: Vec::new(),
             show_all: false,
             cache_items: Vec::new(),
@@ -656,6 +667,10 @@ pub struct PivotTable {
     /// "Row Labels", "Column Labels" and the fields' names are shown over
     /// the labels, with their filter buttons (`showHeaders`).
     pub show_headers: bool,
+    /// A field may have a label filter, a value filter and items hidden
+    /// by hand at once (`multipleFieldFilters`); else setting one takes
+    /// the others off.
+    pub several_filters: bool,
     /// The form new fields get (`compact`, `outline`), and whether the
     /// value fields' labels follow the compact and outline forms
     /// (`compactData`, `outlineData`): kept to write back. The layout
@@ -733,6 +748,7 @@ impl PivotTable {
             autofit: true,
             show_buttons: true,
             show_headers: true,
+            several_filters: false,
             compact: true,
             outline: true,
             compact_data: true,
@@ -1022,7 +1038,7 @@ impl PivotTable {
         self.filters
             .iter()
             .any(|(f, item)| *f == field && item.is_some())
-            || self.fields.get(field).is_some_and(|f| !f.hidden.is_empty())
+            || self.fields.get(field).is_some_and(PivotField::is_filtered)
     }
 
     /// This table with the layout of `other`: its form, subtotals,
@@ -1039,6 +1055,7 @@ impl PivotTable {
         out.autofit = other.autofit;
         out.show_buttons = other.show_buttons;
         out.show_headers = other.show_headers;
+        out.several_filters = other.several_filters;
         // Which item a filter lets through is the filter's own setting.
         for ((field, item), (other_field, other_item)) in out.filters.iter_mut().zip(&other.filters)
         {
@@ -1055,6 +1072,9 @@ impl PivotTable {
             field.repeat_labels = from.repeat_labels;
             field.show_all = from.show_all;
             field.collapsed.clone_from(&from.collapsed);
+            field.sort.clone_from(&from.sort);
+            field.label_filter.clone_from(&from.label_filter);
+            field.value_filter.clone_from(&from.value_filter);
         }
         out
     }
@@ -1549,10 +1569,11 @@ pub(super) fn item_text(value: Option<&CellValue>) -> String {
 }
 
 /// The order Excel first sorts a field's items in: numbers up, then text
-/// A to Z (case aside), then the blank.
+/// A to Z (case aside), then FALSE and TRUE, then the blank.
 pub(super) fn item_order(a: &str, b: &str) -> std::cmp::Ordering {
     let rank = |text: &str| match item_value(text) {
-        _ if text == "(blank)" => (2, 0.0),
+        _ if text == "(blank)" => (3, 0.0),
+        _ if matches!(text, "TRUE" | "FALSE") => (2, 0.0),
         CellValue::Number(n) => (0, n),
         _ => (1, 0.0),
     };
@@ -1788,16 +1809,41 @@ impl Book {
                 note(*field, &calc.name);
             }
         }
-        // A field of a file's table whose cache listed no values for it (a
-        // column of numbers no table had used as a field) takes them in
-        // the order Excel gives them when it first puts the field on an
-        // axis: numbers up, then text A to Z, then the blank.
+        // A field first put on an axis, whose values nothing listed yet,
+        // takes them in the order Excel gives them then: numbers up, then
+        // text A to Z, then the blank.
         for (field, list) in items.iter_mut().enumerate() {
             let f = &pivot.fields[field];
-            if pivot.part.is_some() && f.items.is_empty() && f.cache_items.is_empty() {
+            if f.items.is_empty() && f.cache_items.is_empty() {
                 list.sort_by(|a, b| item_order(a, b));
             }
         }
+        // Fields kept in the order of their labels.
+        for (list, field) in items.iter_mut().zip(&pivot.fields) {
+            field.sort_labels(list);
+        }
+        // The items filters by label leave out: of the fields on the rows
+        // and columns, whose filters they are.
+        let today = self.today_for_pivots(pivot);
+        let left_out: Vec<Vec<String>> = items
+            .iter()
+            .zip(&pivot.fields)
+            .enumerate()
+            .map(|(at, (list, field))| {
+                let on_axis = pivot.rows.contains(&at) || pivot.cols.contains(&at);
+                list.iter()
+                    .filter(|i| on_axis && !field.label_passes(i, today, self.date_system()))
+                    .cloned()
+                    .collect()
+            })
+            .collect();
+        let is_out = |field: usize, item: &String| {
+            pivot.fields[field].hidden.contains(item) || left_out[field].contains(item)
+        };
+        records.retain(|(r, c, _)| {
+            let mut both = pivot.rows.iter().zip(r).chain(pivot.cols.iter().zip(c));
+            !both.any(|(f, i)| left_out[*f].contains(i))
+        });
         // Where an item comes in its field's order.
         let rank = |field: usize, text: &str| {
             items[field]
@@ -1847,15 +1893,16 @@ impl Book {
             }
             keys.retain(|k| {
                 let mut both = fields.iter().zip(k);
-                both.clone().any(|(f, i)| is_calc(*f, i))
-                    && !both.any(|(f, i)| pivot.fields[*f].hidden.contains(i))
+                both.clone().any(|(f, i)| is_calc(*f, i)) && !both.any(|(f, i)| is_out(*f, i))
             });
             keys
         };
         let row_calc = calc_keys(&pivot.rows, &|r| &r.0);
         let col_calc = calc_keys(&pivot.cols, &|r| &r.1);
-        let ordered =
-            |dims: &[PivotDim], pick: &dyn Fn(&Record) -> &Vec<String>, extra: &[Vec<String>]| {
+        // The keys of an axis by its fields alone, level by level: each
+        // different set of their items among the records.
+        let field_keys =
+            |fields: &[usize], pick: &dyn Fn(&Record) -> &Vec<String>, extra: &[Vec<String>]| {
                 let mut keys: Vec<Vec<String>> = records.iter().map(|r| pick(r).clone()).collect();
                 keys.extend(extra.iter().cloned());
                 keys.sort();
@@ -1863,13 +1910,6 @@ impl Book {
                 // Fields that show their items with no data show every one
                 // of them under each item above: from the first of the
                 // innermost fields that all do.
-                let fields: Vec<usize> = dims
-                    .iter()
-                    .filter_map(|d| match d {
-                        PivotDim::Field(f) => Some(*f),
-                        PivotDim::Values => None,
-                    })
-                    .collect();
                 let from = fields.len()
                     - fields
                         .iter()
@@ -1883,7 +1923,7 @@ impl Book {
                     for field in &fields[from..] {
                         let shown: Vec<&String> = items[*field]
                             .iter()
-                            .filter(|i| !pivot.fields[*field].hidden.contains(i))
+                            .filter(|i| !is_out(*field, i))
                             .collect();
                         prefixes = prefixes
                             .into_iter()
@@ -1900,55 +1940,10 @@ impl Book {
                     keys.sort();
                     keys.dedup();
                 }
-                if let Some(at) = values_on(dims) {
-                    keys = keys
-                        .into_iter()
-                        .flat_map(|k| {
-                            (0..pivot.data.len()).map(move |d| {
-                                let mut k = k.clone();
-                                k.insert(at, d.to_string());
-                                k
-                            })
-                        })
-                        .collect();
-                }
-                keys.sort_by_key(|k| {
-                    k.iter()
-                        .zip(dims)
-                        .map(|(text, dim)| match dim {
-                            PivotDim::Field(f) => rank(*f, text),
-                            PivotDim::Values => text.parse().unwrap_or(usize::MAX),
-                        })
-                        .collect::<Vec<_>>()
-                });
                 keys
             };
-        let row_keys = ordered(&row_dims, &|r| &r.0, &row_calc);
-        let col_keys = ordered(&col_dims, &|r| &r.1, &col_calc);
-        // The lines and columns shown: collapsed items' without the ones
-        // under them.
-        let row_shown = pivot.folded(&row_dims, &row_keys);
-        let col_shown = pivot.folded(&col_dims, &col_keys);
-
-        // A key of an axis as the items of its fields, and the value
-        // field it names, if it does.
-        let split = |dims: &[PivotDim], key: &[String]| -> (Vec<String>, Option<usize>) {
-            let mut fields = Vec::new();
-            let mut data = None;
-            for (dim, text) in dims.iter().zip(key) {
-                match dim {
-                    PivotDim::Field(_) if text == PIVOT_FOLDED => {}
-                    PivotDim::Field(_) => fields.push(text.clone()),
-                    PivotDim::Values => data = text.parse().ok(),
-                }
-            }
-            (fields, data)
-        };
-        // The summary of the records whose row items start with `r` and
-        // whose column items start with `c`, of the value field they
-        // name, or `data`.
-        // The summary of value field `data` over the records whose row
-        // items start with `r` and column items with `c`.
+        let mut row_fields = field_keys(&pivot.rows, &|r| &r.0, &row_calc);
+        let mut col_fields = field_keys(&pivot.cols, &|r| &r.1, &col_calc);
         // The summary of value field `data` over the records in source
         // rows `rows`.
         let of_rows = |rows: &[u32], data: usize| -> Option<CellValue> {
@@ -1987,29 +1982,6 @@ impl Book {
         for (r, c, row) in &every {
             by_cell.entry((r, c)).or_default().push(*row);
         }
-        let leaves = |keys: &[Vec<String>], dims: &[PivotDim]| -> Vec<Vec<String>> {
-            let mut out: Vec<Vec<String>> = Vec::new();
-            for key in keys {
-                let fields: Vec<String> = key
-                    .iter()
-                    .zip(dims)
-                    .filter(|(_, d)| matches!(d, PivotDim::Field(_)))
-                    .map(|(k, _)| k.clone())
-                    .collect();
-                if !out.contains(&fields) {
-                    out.push(fields);
-                }
-            }
-            if out.is_empty() {
-                out.push(Vec::new());
-            }
-            out
-        };
-        let (row_leaves, col_leaves) = if itemised {
-            (leaves(&row_keys, &row_dims), leaves(&col_keys, &col_dims))
-        } else {
-            (Vec::new(), Vec::new())
-        };
         let record_value = |r: &[String], c: &[String], data: usize| {
             by_cell.get(&(r, c)).and_then(|rows| of_rows(rows, data))
         };
@@ -2020,10 +1992,19 @@ impl Book {
             items: &items,
             records: &record_value,
         };
-        type CellKey = (usize, usize, usize);
+        type CellKey = (Vec<String>, Vec<String>, usize);
         let finest_values: std::cell::RefCell<HashMap<CellKey, Option<CellValue>>> =
             std::cell::RefCell::default();
-        let summed = |r: &[String], c: &[String], data: usize| -> Option<CellValue> {
+        // The summary of value field `data` over those of `records` whose
+        // row items start with `r` and column items with `c`; with
+        // calculated items, over the cells of the axes' finest `leaves`.
+        type Leaves<'a> = (&'a [Vec<String>], &'a [Vec<String>]);
+        let summary_of = |records: &[Record],
+                          leaves: Leaves,
+                          r: &[String],
+                          c: &[String],
+                          data: usize|
+         -> Option<CellValue> {
             if !itemised {
                 let rows: Vec<u32> = records
                     .iter()
@@ -2035,15 +2016,13 @@ impl Book {
             // Every total over a field with calculated items is the value
             // field's function over the finest cells under it.
             let mut values: Vec<CellValue> = Vec::new();
-            for (ri, rl) in row_leaves.iter().enumerate() {
-                if !rl.starts_with(r) {
-                    continue;
-                }
-                for (ci, cl) in col_leaves.iter().enumerate() {
-                    if !cl.starts_with(c) {
-                        continue;
-                    }
-                    let key = (ri, ci, data);
+            // An axis with no fields is one of no items.
+            let none: [Vec<String>; 1] = [Vec::new()];
+            let rows = if leaves.0.is_empty() { &none } else { leaves.0 };
+            let cols = if leaves.1.is_empty() { &none } else { leaves.1 };
+            for rl in rows.iter().filter(|l| l.starts_with(r)) {
+                for cl in cols.iter().filter(|l| l.starts_with(c)) {
+                    let key = (rl.clone(), cl.clone(), data);
                     let known = finest_values.borrow().get(&key).cloned();
                     let value = known.unwrap_or_else(|| {
                         let v = finest.value(rl, cl, data, 0);
@@ -2055,12 +2034,105 @@ impl Book {
             }
             pivot_items::combined(pivot.data[data].function, &values)
         };
-        // The items of the base field `field` the table shows, in order.
-        let shown_items = |field: usize| -> Vec<String> {
-            let keys = if pivot.rows.contains(&field) {
-                &row_keys
+        // The value filters, in turn, each over what the ones before it
+        // left. The lines of the other axis stay, though empty.
+        for (on_rows, level, filter) in pivot.value_filters() {
+            let kept = {
+                let value = |own: &[String], other: &[String], data: usize| {
+                    let (r, c) = if on_rows { (own, other) } else { (other, own) };
+                    summary_of(&records, (&row_fields, &col_fields), r, c, data)
+                };
+                let keys = if on_rows { &row_fields } else { &col_fields };
+                kept_by_value(filter, level, keys, &value)
+            };
+            let keeps = |key: &Vec<String>| key.get(..=level).is_some_and(|k| kept.contains(k));
+            if on_rows {
+                row_fields.retain(keeps);
+                records.retain(|r| keeps(&r.0));
             } else {
-                &col_keys
+                col_fields.retain(keeps);
+                records.retain(|r| keeps(&r.1));
+            }
+        }
+        let summed = |r: &[String], c: &[String], data: usize| {
+            summary_of(&records, (&row_fields, &col_fields), r, c, data)
+        };
+        // The keys of an axis in order, with the values a level of it each
+        // of those once for each value field (its index the item).
+        let ordered = |dims: &[PivotDim], fields: &[Vec<String>], places: &Places| {
+            let mut keys: Vec<Vec<String>> = fields.to_vec();
+            if let Some(at) = values_on(dims) {
+                keys = keys
+                    .into_iter()
+                    .flat_map(|k| {
+                        (0..pivot.data.len()).map(move |d| {
+                            let mut k = k.clone();
+                            k.insert(at, d.to_string());
+                            k
+                        })
+                    })
+                    .collect();
+            }
+            keys.sort_by_cached_key(|k| {
+                let mut above: Vec<String> = Vec::new();
+                k.iter()
+                    .zip(dims)
+                    .map(|(text, dim)| match dim {
+                        PivotDim::Field(f) => {
+                            above.push(text.clone());
+                            // Sorted by values, by its place among those
+                            // under the same items.
+                            let place = places.get(&above).copied();
+                            place.unwrap_or_else(|| rank(*f, text))
+                        }
+                        PivotDim::Values => text.parse().unwrap_or(usize::MAX),
+                    })
+                    .collect::<Vec<_>>()
+            });
+            keys
+        };
+        type Places = HashMap<Vec<String>, usize>;
+        let row_places = pivot.value_places(
+            &pivot.rows,
+            &pivot.cols,
+            &row_fields,
+            &rank,
+            &|own, line, d| summed(own, line, d),
+        );
+        let col_places = pivot.value_places(
+            &pivot.cols,
+            &pivot.rows,
+            &col_fields,
+            &rank,
+            &|own, line, d| summed(line, own, d),
+        );
+        let row_keys = ordered(&row_dims, &row_fields, &row_places);
+        let col_keys = ordered(&col_dims, &col_fields, &col_places);
+        // The lines and columns shown: collapsed items' without the ones
+        // under them.
+        let row_shown = pivot.folded(&row_dims, &row_keys);
+        let col_shown = pivot.folded(&col_dims, &col_keys);
+
+        // A key of an axis as the items of its fields, and the value
+        // field it names, if it does.
+        let split = |dims: &[PivotDim], key: &[String]| -> (Vec<String>, Option<usize>) {
+            let mut fields = Vec::new();
+            let mut data = None;
+            for (dim, text) in dims.iter().zip(key) {
+                match dim {
+                    PivotDim::Field(_) if text == PIVOT_FOLDED => {}
+                    PivotDim::Field(_) => fields.push(text.clone()),
+                    PivotDim::Values => data = text.parse().ok(),
+                }
+            }
+            (fields, data)
+        };
+        // The items of the base field `field` the table shows, in order.
+        let shown_items = |field: usize, r: &[String], c: &[String]| -> Vec<String> {
+            let (axis, keys, cell) = if pivot.rows.contains(&field) {
+                (&pivot.rows, &row_keys, r)
+            } else {
+                (&pivot.cols, &col_keys, c)
             };
             let dims = if pivot.rows.contains(&field) {
                 &row_dims
@@ -2068,15 +2140,26 @@ impl Book {
                 &col_dims
             };
             let at = dims.iter().position(|d| *d == PivotDim::Field(field));
+            // Sorted by values, the items under the cell's own come first,
+            // in their order; others go anywhere after.
+            let by_value = pivot.fields[field]
+                .sort
+                .as_ref()
+                .is_some_and(|s| s.by.is_some());
+            let above = axis.iter().position(|f| *f == field).unwrap_or(0);
+            let own = cell.get(..above).unwrap_or_default();
+            let under = |key: &&Vec<String>| by_value && split(dims, key).0.starts_with(own);
             let mut out: Vec<String> = Vec::new();
-            for key in keys {
+            for key in keys.iter().filter(under).chain(keys) {
                 if let Some(item) = at.and_then(|at| key.get(at))
                     && !out.contains(item)
                 {
                     out.push(item.clone());
                 }
             }
-            out.sort_by_key(|i| rank(field, i));
+            if !by_value {
+                out.sort_by_key(|i| rank(field, i));
+            }
             out
         };
         // What the cell shows of value field `data` for row items `r` and
@@ -2102,7 +2185,7 @@ impl Book {
                     c: &c,
                     value,
                     sum: &|r: &[String], c: &[String]| summed(r, c, data),
-                    items: &shown_items,
+                    items: &|f: usize| shown_items(f, &r, &c),
                     base_items: &|f: usize| items.get(f).cloned().unwrap_or_default(),
                 },
             )
@@ -2707,6 +2790,11 @@ impl Book {
             .iter()
             .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
         for (field, items) in pivot.fields.iter_mut().zip(output.items) {
+            // Sorted, the file's list of them is to be written anew.
+            let kept = items.iter().filter(|i| field.items.contains(i));
+            if !kept.eq(&field.items) {
+                pivot.rearranged = true;
+            }
             field.items = items;
         }
         pivot.refreshed = true;
@@ -2735,6 +2823,7 @@ impl Book {
     /// formats taken off gave its cells goes.
     pub(super) fn settle_pivot(&mut self, index: usize, before: &PivotTable) {
         if let Some(pivot) = self.pivots.get_mut(index) {
+            pivot.follow_values(&before.data, &before.fields);
             pivot.follow_formats(before);
             if *pivot != *before {
                 // A change of layout alone (the form, subtotals, grand
@@ -2958,15 +3047,25 @@ mod tests {
             subtotal: true,
             ..PivotField::default()
         };
+        let mut fields = ["Region", "Product", "Quarter", "Amount", "Units"]
+            .map(field)
+            .to_vec();
+        // In the order of the data, as a hand has put them, rather than
+        // the A to Z they would first be listed in.
+        for (field, items) in fields.iter_mut().zip([
+            ["North", "South", "East"].as_slice(),
+            &["Apples", "Pears", "Figs"],
+            &["Q1", "Q2"],
+        ]) {
+            field.items = items.iter().map(|i| (*i).to_owned()).collect();
+        }
         let index = book.add_pivot_table(PivotTable {
             source: PivotSource {
                 sheet: Some("Data".to_owned()),
                 range: Some(range("A1:E13")),
                 name: None,
             },
-            fields: ["Region", "Product", "Quarter", "Amount", "Units"]
-                .map(field)
-                .to_vec(),
+            fields,
             rows: vec![0, 1],
             cols: vec![2],
             data: vec![DataField {
@@ -3989,7 +4088,7 @@ mod tests {
         // Other numbers in those cells lose the date format.
         book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![4], vec![]));
         book.refresh_pivot(index).unwrap();
-        assert_eq!(grid(&book, index)[1], ["10", "120"]);
+        assert_eq!(grid(&book, index)[1], ["2", "55"]);
         book.arrange_pivot(index, |p| {
             (p.rows, p.filters) = (vec![2], vec![(5, Some("45306".to_owned()))]);
         });

@@ -68,6 +68,7 @@ mod outline;
 mod pivot_bare_tests;
 mod pivot_calc;
 mod pivot_details;
+mod pivot_filters;
 mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
@@ -125,6 +126,10 @@ pub use notes::{
 };
 pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use pivot_details::{PivotDetails, PivotDrill};
+pub use pivot_filters::{
+    PivotCompare, PivotLabelFilter, PivotLabelTest, PivotSort, PivotSortBy, PivotTopOf,
+    PivotValueFilter, PivotValueTest,
+};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };

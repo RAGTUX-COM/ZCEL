@@ -117,7 +117,8 @@ use std::sync::Arc;
 use zcel_core::chart::{AxisField, AxisPart, Chart, ChartType, SeriesPart, automatic_color};
 use zcel_core::{
     Anchor, Axis, Book, CellRange, CellRef, DrawingKind, Follows, LineEdit, Marker, Note,
-    PasswordHash, PivotLayout, PivotSubtotals, SheetId,
+    PasswordHash, PivotCompare, PivotLabelTest, PivotLayout, PivotSort, PivotSortBy,
+    PivotSubtotals, PivotTopOf, PivotValueTest, SheetId,
 };
 
 fn fixtures() -> PathBuf {
@@ -243,7 +244,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 132);
+    assert_eq!(paths.len(), 209);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -410,6 +411,63 @@ fn details_of_a_value_are_excels() {
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
     assert_eq!(cases, 19);
+}
+
+/// The sorting and filters of each table `make-pivot-filters.ps1` made,
+/// taken off in zcel and saved, are gone from the file; set again and
+/// saved, they are written as Excel wrote them.
+#[test]
+fn sorting_and_filters_are_written_as_excel_writes_them() {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            name.starts_with("pivot-sort-") || name.starts_with("pivot-filter2-")
+        })
+        .collect();
+    paths.sort();
+    assert_eq!(paths.len(), 77);
+    let dir = tempfile::tempdir().unwrap();
+    let (off, on) = (dir.path().join("off.xlsx"), dir.path().join("on.xlsx"));
+    let mut failed = Vec::new();
+    for path in paths {
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let excel = with_format_codes(&path);
+        let mut book = zcel_io::load(&path).unwrap().book;
+        let set = book.pivot_tables()[0].clone();
+        book.arrange_pivot(0, |p| {
+            for f in &mut p.fields {
+                (f.sort, f.label_filter, f.value_filter) = (None, None, None);
+            }
+        });
+        book.refresh_pivot(0).unwrap();
+        zcel_io::save_as(&book, book.first_sheet(), &off, Some(&path)).unwrap();
+        let plain = with_format_codes(&off);
+        for gone in ["sortType", "autoSortScope", "<filters", "measureFilter"] {
+            assert!(!plain.contains(gone), "{file}: {gone} is left");
+        }
+        let mut book = zcel_io::load(&off).unwrap().book;
+        book.arrange_pivot(0, |p| {
+            for (f, was) in p.fields.iter_mut().zip(&set.fields) {
+                f.sort.clone_from(&was.sort);
+                f.label_filter.clone_from(&was.label_filter);
+                f.value_filter.clone_from(&was.value_filter);
+            }
+        });
+        book.refresh_pivot(0).unwrap();
+        zcel_io::save_as(&book, book.first_sheet(), &on, Some(&off)).unwrap();
+        let ours = with_format_codes(&on);
+        for name in ["pivotFields", "filters", "rowItems", "colItems"] {
+            let (o, e) = (element_of(&ours, name), element_of(&excel, name));
+            if o != e {
+                failed.push(format!("{file}: {name}\n  zcel:  {o:?}\n  excel: {e:?}"));
+            }
+        }
+        let several = |xml| attribute_of(xml, "pivotTableDefinition", "multipleFieldFilters");
+        assert_eq!(several(&ours), several(&excel), "{file}");
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// The element `name` of an XML part, as written: the first one, from its
@@ -4125,7 +4183,7 @@ fn write_files_for_excel() {
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");
     type Arrange = fn(&mut zcel_core::PivotTable);
-    let layouts: [(&str, Arrange); 18] = [
+    let layouts: [(&str, Arrange); 20] = [
         // Items collapsed, one and a whole field, down and across, with
         // the values under them; and no buttons or headers.
         ("drill-one", |p| {
@@ -4208,6 +4266,35 @@ fn write_files_for_excel() {
                 repeat_labels: false,
                 show_all: true,
             });
+        }),
+        // Sorted by its values and by one column's, and filtered by both
+        // kinds of filter.
+        ("sorted", |p| {
+            p.fields[0].sort = Some(PivotSort {
+                descending: true,
+                by: Some(PivotSortBy {
+                    data: 0,
+                    line: vec![("Quarter".to_owned(), "Q2".to_owned())],
+                }),
+            });
+            p.fields[1].sort = Some(PivotSort {
+                descending: true,
+                by: None,
+            });
+        }),
+        ("filtered", |p| {
+            let top = PivotValueTest::Top {
+                top: true,
+                of: PivotTopOf::Items,
+                count: 2.,
+            };
+            p.filter_values(0, Some((0, top)));
+            let test = PivotLabelTest::Text {
+                compare: PivotCompare::NotContains,
+                value: "i<g".to_owned(),
+                high: String::new(),
+            };
+            p.filter_labels(1, Some(test));
         }),
         // A filter set to an item.
         ("filter-item", |p| {

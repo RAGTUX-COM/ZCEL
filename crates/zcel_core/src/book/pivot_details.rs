@@ -396,9 +396,9 @@ mod tests {
                     .collect::<Vec<_>>()
             })
         };
-        // The items are in the order they were met: Pears, Apples.
-        assert_eq!(first("F2"), Some(vec![1, 8, 4]));
-        assert_eq!(first("F7"), Some(vec![1, 8, 4, 2]));
+        // Apples come before Pears.
+        assert_eq!(first("F2"), Some(vec![4, 1, 8]));
+        assert_eq!(first("F7"), Some(vec![4, 2, 1, 8]));
         assert_eq!(first("E2"), None, "a label");
         assert_eq!(first("F1"), None, "a heading");
         assert_eq!(first("A1"), None, "not in the table");

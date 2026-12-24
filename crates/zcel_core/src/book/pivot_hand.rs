@@ -1337,7 +1337,7 @@ mod tests {
         assert_eq!(book.pivot_label_at(index, at("C4")), None);
         assert_eq!(
             book.pivot_label_at(index, at("A6")),
-            Some((0, "North".to_owned()))
+            Some((0, "East".to_owned()))
         );
     }
 }

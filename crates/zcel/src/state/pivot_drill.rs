@@ -234,7 +234,7 @@ mod tests {
     }
 
     /// Region and City down the side with Amount summed, on a sheet of
-    /// its own: North (Oslo, Bergen) and South (Rome).
+    /// its own: North (Bergen, Oslo) and South (Rome).
     fn state() -> GridState {
         let mut state = GridState::new(Book::new());
         let rows = [
@@ -269,7 +269,7 @@ mod tests {
     #[test]
     fn items_and_fields_are_collapsed_and_expanded_with_undo() {
         let mut state = state();
-        let all = ["North", "Oslo", "Bergen", "South", "Rome", "Grand Total"];
+        let all = ["North", "Bergen", "Oslo", "South", "Rome", "Grand Total"];
         assert_eq!(column(&state, "A"), all);
         state.select(at("A4"), false);
         state.toggle_pivot_item().unwrap();
@@ -348,9 +348,9 @@ mod tests {
         // By city, then as the source has them.
         assert_eq!(
             ["B2", "B3", "B4"].map(|c| shown(&state, c)),
-            ["Oslo", "Oslo", "Bergen"]
+            ["Bergen", "Oslo", "Oslo"]
         );
-        assert_eq!(shown(&state, "D2"), "1/15/2024");
+        assert_eq!(shown(&state, "D2"), "3/15/2024");
         assert!(state.fit_pivots(|text, _| text.len() as f32 * 10.));
         assert!(!state.fit_pivots(|_, _| 0.));
 
@@ -365,7 +365,7 @@ mod tests {
         state.redo();
         assert_eq!(state.book.tables().len(), 1);
         assert_eq!(state.book.tables()[0], table);
-        assert_eq!(shown(&state, "B2"), "Oslo");
+        assert_eq!(shown(&state, "B2"), "Bergen");
         state.undo();
         assert_eq!(state.book.tables().len(), 0);
     }

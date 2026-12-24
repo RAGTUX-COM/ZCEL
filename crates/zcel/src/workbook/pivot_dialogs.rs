@@ -14,6 +14,7 @@ use zcel_core::{
 use super::dialog_field::{self, column, heading, labelled, row};
 use super::pivot_filter::FilterDialog;
 use super::pivot_settings::{CreateDialog, OptionsDialog, SettingsDialog, function_name};
+use super::pivot_sort::HeadingDialog;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
 use crate::state::{ValueSettings, value_field_name};
@@ -190,6 +191,7 @@ pub(super) struct FieldDialogs {
     pub(super) settings: Option<SettingsDialog>,
     pub(super) options: Option<OptionsDialog>,
     pub(super) filter: Option<FilterDialog>,
+    pub(super) heading: Option<HeadingDialog>,
 }
 
 impl FieldDialogs {
@@ -207,6 +209,7 @@ impl FieldDialogs {
             .or_else(|| self.settings.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.options.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.filter.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.heading.as_ref().map(|d| (d.index, &d.name)))
             .map(|(index, name)| (index, name.as_str()))
     }
 
@@ -216,6 +219,7 @@ impl FieldDialogs {
         group
             .or_else(|| self.calc.as_ref().map(|d| d.current))
             .or_else(|| self.create.as_ref().map(|d| d.current))
+            .or_else(|| self.heading.as_ref().map(|d| d.current))
             .unwrap_or(0)
     }
 
@@ -227,6 +231,9 @@ impl FieldDialogs {
             d.current = place;
         }
         if let Some(d) = &mut self.create {
+            d.current = place;
+        }
+        if let Some(d) = &mut self.heading {
             d.current = place;
         }
     }
@@ -241,6 +248,7 @@ impl FieldDialogs {
             .or_else(|| self.settings.as_mut().map(|d| &mut d.text))
             .or_else(|| self.options.as_mut().map(|d| &mut d.text))
             .or_else(|| self.filter.as_mut().map(|d| &mut d.search))
+            .or_else(|| self.heading.as_mut().map(HeadingDialog::buffer))
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
@@ -252,6 +260,7 @@ impl FieldDialogs {
             .or_else(|| self.settings.as_ref().map(|d| &d.text))
             .or_else(|| self.options.as_ref().map(|d| &d.text))
             .or_else(|| self.filter.as_ref().map(|d| &d.search))
+            .or_else(|| self.heading.as_ref().map(HeadingDialog::buffer_ref))
     }
 }
 
@@ -926,6 +935,8 @@ impl Workbook {
             self.options_panel(window, cx)
         } else if d.filter.is_some() {
             self.filter_panel(window, cx)
+        } else if d.heading.is_some() {
+            self.heading_panel(window, cx)
         } else if d.value.is_some() {
             self.value_panel(window, cx)
         } else if d.group.is_some() {

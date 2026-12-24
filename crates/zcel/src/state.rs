@@ -70,6 +70,7 @@ pub mod metrics;
 mod notes;
 mod pivot_drill;
 pub mod pivot_fields;
+mod pivot_sort;
 mod pivots;
 mod protection;
 mod rich;
