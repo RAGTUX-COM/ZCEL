@@ -7249,8 +7249,28 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   buttons turns them on. Left: the workbook's own slicer styles, which
   are kept and drawn as the first built-in one; New Slicer Style; the
   Format Slicer pane (position, layout, locking); slicers of a data
-  model, kept and not drawn; copying a slicer, by itself or with its
-  sheet.
+  model, kept and not drawn; copying a slicer with its sheet.
+  Reviewed with timelines, by another engineer, the same day. What was
+  asked of Excel (COM, and keys posted to its own window) and changed:
+  slicers are copied, cut, pasted and duplicated, a copy being one more
+  slicer of the same cache named "Region 1", names shared with timelines
+  and with the slicers of a data model kept in the file; the name in the
+  Selection pane is the slicer's own, and one taken is refused; Tab goes
+  into a slicer, to its buttons, its first item and the next drawing, and
+  Home, End and the page keys work there, while Enter, which went in, does
+  nothing; Escape goes to the cells; a sheet from right to left mirrors
+  it; deleting its sheet takes away the filter of a field in no area; a
+  PivotTable no longer keeps the name of a cache that is gone; caches are
+  named as Excel names them, for any header; look-ups no longer grow with
+  the square of the items; and the first slicer or timeline of a
+  PivotTable made in Excel numbers its cache in the extension Excel has
+  there already, where a second one made a file Excel did not open. Excel
+  opened every file `zcel_io/tests/slicers_kept_whole.rs` writes, and the
+  374 fixtures with a table or PivotTable, each saved with a slicer of
+  every one. Left: a new slicer whose
+  PivotTables are all deleted before the first save is not saved, where
+  Excel saves it; printing a sheet from right to left mirrors nothing;
+  slicers grouped with other drawings are kept and not drawn.
 - **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are
@@ -7398,14 +7418,25 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   `zcel_io/tests/timelines.rs` holds it. The layout and the colours were
   measured in Excel's window. Opening a file with a frame zcel keeps and
   does not draw (a slicer of a data model, a diagram) says so again.
-  Decisions: Enter goes into a timeline, Left and Right choose the period
-  beside, Shift grows the run, Alt+C clears and Tab goes round, since
-  Excel's own keys could not be read; the grips at the ends of the run
-  show under the pointer. Copied, cut, pasted and duplicated within its
+  The keys were read later the same day from an Excel that was posted
+  them: Tab goes to Clear Filter, the time level, the periods and the next
+  drawing; on a period the arrows, Home, End, Page Up and Page Down only
+  move and Enter or Space chooses it; elsewhere the arrows move the
+  timeline; Escape goes to the cells. On a sheet from right to left
+  everything in it is mirrored, and the Left key goes on. Decisions: Shift
+  with an arrow grows the run and Enter on the time level opens its menu,
+  zcel's own (no modifier reached that Excel, and Enter showed nothing
+  there); slicers follow a timeline at once, where Excel dims their items
+  at the next refresh, since a filter already in force is what they show;
+  the grips at the ends of the run show under the pointer. Excel makes no
+  timeline of dates after 9997 and opens no file with bounds past 9998, so
+  such dates take the timeline away at a refresh and the bounds are cut
+  off in the file. Copied, cut, pasted and duplicated within its
   workbook as in Excel, which was asked over COM: a copy is one more
   timeline of the same cache with the next number in its name, and one
   cut and pasted is connected and chosen in as before
-  (`state/copy_drawings.rs`, `Book::paste_timeline`). Excel makes
+  (`state/copy_drawings.rs`, `Book::paste_timeline`, and
+  `Book::paste_slicer`). Excel makes
   timelines for PivotTables only. Left: the workbook's own timeline
   styles, drawn as the first built-in one; copying a timeline with its
   sheet, which waits for PivotTables that are copied so, and as itself

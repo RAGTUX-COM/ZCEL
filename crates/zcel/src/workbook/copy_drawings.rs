@@ -10,7 +10,10 @@ use zcel_core::chart::{self, Align};
 use zcel_core::print::{Font, Measure};
 use zcel_core::shape::color::Rgba;
 use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Segment};
-use zcel_core::{Drawing, DrawingId, DrawingKind, Timeline, TimelineLook, TimelineShown};
+use zcel_core::{
+    Drawing, DrawingId, DrawingKind, Slicer, SlicerItem, SlicerLook, Timeline, TimelineLook,
+    TimelineShown,
+};
 use zcel_io::{FontBook, raster};
 
 use super::Workbook;
@@ -210,6 +213,19 @@ impl Workbook {
                 )?;
                 Some(ToDraw::Marks(marks))
             }
+            DrawingKind::Slicer(slicer) => {
+                let mut slicer = slicer.as_ref().clone();
+                let view = self.state.slicer_view(drawing.id)?;
+                slicer.start_item = u32::try_from(view.first_row)
+                    .unwrap_or(0)
+                    .saturating_mul(slicer.columns);
+                Some(ToDraw::Slicer {
+                    look: self.slicer_colors(&slicer),
+                    slicer,
+                    items: view.items.to_vec(),
+                    size,
+                })
+            }
             DrawingKind::Timeline(timeline) => {
                 let mut timeline = timeline.as_ref().clone();
                 let view = self.state.timeline_view(drawing.id)?;
@@ -234,6 +250,12 @@ enum ToDraw {
         data: chart::ChartData,
         size: (f32, f32),
     },
+    Slicer {
+        slicer: Slicer,
+        items: Vec<SlicerItem>,
+        look: SlicerLook,
+        size: (f32, f32),
+    },
     Timeline {
         timeline: Timeline,
         shown: TimelineShown,
@@ -250,6 +272,15 @@ impl ToDraw {
         let mut within = None;
         let marks = match self {
             Self::Marks(marks) => marks,
+            Self::Slicer {
+                slicer,
+                items,
+                look,
+                size,
+            } => {
+                let marks = zcel_core::slicer_marks(&slicer, &items, &look, size, &measure);
+                marks.iter().flat_map(|m| shape_marks(m, fonts)).collect()
+            }
             Self::Timeline {
                 timeline,
                 shown,

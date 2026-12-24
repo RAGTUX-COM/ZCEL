@@ -31,6 +31,11 @@ const EMU_PER_INCH: f32 = 914_400.;
 
 type Key = (SheetId, DrawingId);
 
+/// What is said of a name another slicer or timeline has.
+pub(super) fn name_taken(name: &str) -> String {
+    format!("There is another slicer or timeline called \u{201c}{name}\u{201d}")
+}
+
 /// The buttons of each cache, by its name.
 type CacheItems = HashMap<String, Rc<[SlicerItem]>>;
 
@@ -469,27 +474,6 @@ impl GridState {
 
     // ---- The keyboard --------------------------------------------------
 
-    /// Enter on a selected slicer: the keyboard goes into it, to its first
-    /// chosen item. Says whether there was one to go into.
-    pub fn enter_slicer(&mut self) -> bool {
-        if self.editor.is_some() || self.slicer_focus().is_some() {
-            return false;
-        }
-        let Some((id, _)) = self.selected_slicer() else {
-            return false;
-        };
-        let items = self.slicer_view(id).map(|v| v.items);
-        let first = items.and_then(|i| i.iter().position(|i| i.selected));
-        self.focus_slicer(id, SlicerSpot::Item(first.unwrap_or(0)));
-        true
-    }
-
-    /// Selects slicer `id` with the keyboard in it at `spot`.
-    pub fn focus_slicer(&mut self, id: DrawingId, spot: SlicerSpot) {
-        self.select_drawing(Some(id));
-        self.slicing.focus = Some(((self.sheet, id), spot));
-    }
-
     /// Escape in a slicer: the keyboard leaves it, the slicer staying
     /// selected. Says whether it was in one.
     pub fn leave_slicer(&mut self) -> bool {
@@ -537,21 +521,38 @@ impl GridState {
         Ok(true)
     }
 
-    /// Tab in a slicer: from its header's buttons to its items and round.
-    /// Says whether the keyboard was in one.
+    /// Tab with a slicer selected: into it, to its header's buttons and its
+    /// first item, and on out of it, as in Excel. Says whether it stays with
+    /// the slicer.
     pub fn slicer_tab(&mut self, back: bool) -> bool {
-        let Some((id, spot)) = self.slicer_focus() else {
+        let Some((id, slicer)) = self.selected_slicer() else {
             return false;
         };
-        let header = self.slicer_of(id).is_some_and(|s| s.show_header);
+        let spot = self.slicer_focus().map(|f| f.1);
         let item = SlicerSpot::Item(0);
         let next = match (spot, back) {
-            _ if !header => spot,
-            (SlicerSpot::Item(_), false) | (SlicerSpot::Clear, true) => SlicerSpot::Multi,
-            (SlicerSpot::Multi, false) | (SlicerSpot::Item(_), true) => SlicerSpot::Clear,
-            (SlicerSpot::Clear, false) | (SlicerSpot::Multi, true) => item,
+            (None, true) => return false,
+            (None, false) if slicer.show_header => Some(SlicerSpot::Multi),
+            (None, false) | (Some(SlicerSpot::Clear), false) => Some(item),
+            (Some(SlicerSpot::Multi), false) => Some(SlicerSpot::Clear),
+            (Some(SlicerSpot::Item(_)), false) | (Some(SlicerSpot::Multi), true) => None,
+            (Some(SlicerSpot::Clear), true) => Some(SlicerSpot::Multi),
+            (Some(SlicerSpot::Item(_)), true) => slicer.show_header.then_some(SlicerSpot::Clear),
         };
-        self.slicing.focus = Some(((self.sheet, id), next));
+        self.slicing.focus = next.map(|spot| ((self.sheet, id), spot));
+        // Back from the first is the slicer itself.
+        next.is_some() || back
+    }
+
+    /// Moves the keyboard to item `to` of the slicer it is among the items
+    /// of, or the last. Says whether it was.
+    pub fn slicer_to(&mut self, to: usize) -> bool {
+        let Some((id, SlicerSpot::Item(_))) = self.slicer_focus() else {
+            return false;
+        };
+        let count = self.slicer_view(id).map_or(0, |v| v.items.len());
+        let to = SlicerSpot::Item(to.min(count.saturating_sub(1)));
+        self.slicing.focus = Some(((self.sheet, id), to));
         true
     }
 
@@ -749,13 +750,8 @@ impl GridState {
             return Err("Type a name for the slicer".to_owned());
         }
         let sheet = self.sheet;
-        let taken = self.book.slicers().any(|(s, other, slicer)| {
-            (s, other) != (sheet, id) && slicer.name.to_lowercase() == name.to_lowercase()
-        });
-        if taken {
-            return Err(format!(
-                "There is another slicer called \u{201c}{name}\u{201d}"
-            ));
+        if self.book.is_slicer_name_taken(name, Some((sheet, id))) {
+            return Err(name_taken(name));
         }
         let Some(cache) = self.slicer_of(id).map(|s| s.cache.clone()) else {
             return Ok(());
@@ -1141,12 +1137,107 @@ mod tests {
     }
 
     #[test]
+    fn a_slicer_is_copied_cut_and_pasted_in_a_step_each() {
+        let mut s = pivot();
+        let id = make(&mut s, &["Region"]);
+        s.choose_in_slicer(id, 1, 1, PLAIN).unwrap();
+        let names = |s: &GridState| {
+            let all = s.book.slicers().map(|(_, _, one)| one.name.clone());
+            all.collect::<Vec<_>>()
+        };
+        let one = items(&s, id);
+        s.select_drawing(Some(id));
+        let copied = s.copy_drawing(None).unwrap();
+        assert!(s.paste_drawing(&copied, true));
+        assert_eq!(names(&s), ["Region", "Region 1"]);
+        let second = s.selected_slicer().unwrap().0;
+        assert_eq!(items(&s, second), one);
+        // The two are of one cache, so a choice in one is the other's.
+        s.choose_in_slicer(second, 0, 0, PLAIN).unwrap();
+        assert_eq!(items(&s, id), items(&s, second));
+        s.undo();
+        assert_eq!(items(&s, id), one);
+        s.undo();
+        assert_eq!(names(&s), ["Region"]);
+        s.redo();
+        assert_eq!(names(&s), ["Region", "Region 1"]);
+        s.undo();
+        // The last cut and pasted is as it was, filter and all.
+        s.select_drawing(Some(id));
+        let cut = s.copy_drawing(None).unwrap();
+        s.delete_drawing();
+        assert_eq!(
+            (s.book.slicers().count(), s.book.slicer_caches().len()),
+            (0, 0)
+        );
+        assert!(s.paste_drawing(&cut, true));
+        assert_eq!(names(&s), ["Region"]);
+        let back = s.selected_slicer().unwrap().0;
+        assert_eq!(items(&s, back), one);
+        s.undo();
+        assert_eq!(s.book.slicers().count(), 0);
+        s.undo();
+        assert_eq!(items(&s, id), one);
+        // Another workbook has nothing for it to filter.
+        let mut other = GridState::new(Book::new());
+        assert!(!other.paste_drawing(&cut, false));
+    }
+
+    #[test]
+    fn the_name_in_the_selection_pane_is_the_slicers_own() {
+        let mut s = table();
+        let id = make(&mut s, &["Region"]);
+        let other = make(&mut s, &["Quarter"]);
+        assert!(s.name_drawing(id, "Where"));
+        let name = |s: &GridState| {
+            let d = s.book.drawing(s.sheet(), id).unwrap();
+            let DrawingKind::Slicer(slicer) = &d.kind else {
+                panic!("not a slicer")
+            };
+            (d.name.clone(), slicer.name.clone())
+        };
+        assert_eq!(name(&s), ("Where".into(), "Where".into()));
+        assert!(!s.name_drawing(other, "WHERE"), "names are one each");
+        s.undo();
+        assert_eq!(name(&s), ("Region".into(), "Region".into()));
+    }
+
+    #[test]
+    fn deleting_the_sheet_of_a_slicer_takes_its_filter() {
+        let mut s = pivot();
+        let id = make(&mut s, &["Region"]);
+        s.choose_in_slicer(id, 1, 1, PLAIN).unwrap();
+        let was = items(&s, id);
+        s.select_drawing(Some(id));
+        let cut = s.copy_drawing(None).unwrap();
+        s.delete_drawing();
+        s.add_sheet();
+        assert!(s.paste_drawing(&cut, true));
+        let away = s.sheet();
+        let moved = s.selected_slicer().unwrap().0;
+        let of = s.slicer_view(moved).unwrap().slicer.cache.clone();
+        assert_eq!(items(&s, moved), was);
+        s.remove_sheet().unwrap();
+        assert_ne!(s.sheet(), away);
+        assert!(s.book.slicer_cache(&of).is_none());
+        assert!(s.book.pivot_tables().iter().all(|p| p.slicers.is_empty()));
+        // The deletion cannot be undone; the step before it, the cut, can.
+        s.undo();
+        assert!(s.book.slicer_cache(&of).is_some());
+        assert_eq!(s.book.slicer_pivots(&of).len(), 1);
+    }
+
+    #[test]
     fn the_keyboard_goes_into_a_slicer_and_about_it() {
         let mut s = table();
         let id = make(&mut s, &["Region"]);
         let spot = |s: &GridState| s.slicer_focus().map(|f| f.1);
         s.choose_in_slicer(id, 1, 1, PLAIN).unwrap();
-        assert!(s.enter_slicer());
+        for _ in 0..3 {
+            assert!(s.slicer_tab(false));
+        }
+        assert_eq!(spot(&s), Some(SlicerSpot::Item(0)));
+        s.slicer_arrow(Direction::Down, false).unwrap();
         assert_eq!(spot(&s), Some(SlicerSpot::Item(1)));
         assert!(s.slicer_arrow(Direction::Down, false).unwrap());
         assert_eq!(items(&s, id), "-East +North -South -West");
@@ -1156,6 +1247,12 @@ mod tests {
         assert_eq!(items(&s, id), "-East -North +South +West");
         s.slicer_arrow(Direction::Down, false).unwrap();
         assert_eq!(spot(&s), Some(SlicerSpot::Item(3)), "the last stays");
+        s.slicer_to(0);
+        assert_eq!(spot(&s), Some(SlicerSpot::Item(0)));
+        s.slicer_to(9);
+        assert_eq!(spot(&s), Some(SlicerSpot::Item(3)));
+        assert!(!s.slicer_tab(false), "on to the next drawing");
+        assert_eq!(spot(&s), None);
         assert!(s.slicer_tab(false));
         assert_eq!(spot(&s), Some(SlicerSpot::Multi));
         s.press_in_slicer(false).unwrap();
@@ -1230,8 +1327,8 @@ mod tests {
         assert!(s.move_drawings(10., 0.));
         assert_eq!(place(&s, slicer), was);
         assert_eq!(place(&s, shape), (own.0 + 10., own.1));
-        // Neither a group nor a copy has a slicer in it.
-        assert!(!s.can_group() && !s.copies_drawing());
+        // No group has a slicer in it.
+        assert!(!s.can_group());
         assert!(s.delete_drawing());
         assert_eq!(s.drawings().count(), 0);
         s.undo();

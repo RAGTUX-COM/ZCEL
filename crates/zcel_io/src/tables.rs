@@ -13,6 +13,7 @@ use zcel_core::{
 
 use crate::Error;
 use crate::archive::Archive;
+use crate::cells::unescape_excel;
 use crate::layout::{attributes, elements};
 
 /// A table as read from a sheet's table parts.
@@ -127,11 +128,13 @@ pub(crate) fn parse_table(
                     table = Some(t);
                 }
                 "tableColumn" => {
+                    let plain = |text: String| unescape_excel(&text).into_owned();
                     let mut a = attributes(&e);
                     columns.push(TableColumn {
                         id: a.get("id").and_then(|v| v.parse().ok()).unwrap_or(0),
-                        name: a.remove("name").unwrap_or_default(),
-                        totals_label: a.remove("totalsRowLabel"),
+                        // A line break in a header is `_x000a_` here.
+                        name: plain(a.remove("name").unwrap_or_default()),
+                        totals_label: a.remove("totalsRowLabel").map(plain),
                         totals_function: a.remove("totalsRowFunction"),
                         calculated_formula: None,
                         totals_formula: None,
