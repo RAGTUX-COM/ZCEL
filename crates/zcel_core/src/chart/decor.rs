@@ -43,6 +43,27 @@ impl Frame {
         length / self.count.max(1) as f32
     }
 
+    /// Where the bar of a series (by its place among `count`) in a category
+    /// starts along the category axis, and how wide it is: the bars of a
+    /// category run the way the categories do.
+    pub fn bars(
+        &self,
+        count: usize,
+        gap: f32,
+        overlap: f32,
+    ) -> impl Fn(usize, usize) -> (f32, f32) {
+        let step = 1. - overlap.clamp(-1., 1.);
+        let bars = 1. + (count.max(1) - 1) as f32 * step;
+        let width = self.band() / (bars + gap.max(0.));
+        let inset = (self.band() - width * bars) / 2.;
+        let starts: Vec<f32> = (0..self.count).map(|i| self.band_start(i)).collect();
+        let reversed = self.category_reversed;
+        move |i, n| {
+            let slot = if reversed { count - 1 - n } else { n };
+            (starts[i] + inset + width * step * slot as f32, width)
+        }
+    }
+
     /// Where `v` falls along value axis `group`.
     pub fn value_at(&self, group: usize, v: f64) -> f32 {
         let (v0, v1, reversed) = self.values[group];
@@ -389,14 +410,14 @@ pub(super) fn draw_error_bars(
     }
 }
 
-/// The fills Excel gives up and down bars, and the line round them and
-/// of drop and high-low lines.
-const UP_BAR: u32 = 0xFFFFFF;
-const DOWN_BAR: u32 = 0x404040;
-const PLOT_LINE: u32 = 0x404040;
-const BAR_EDGE: u32 = 0x595959;
+/// The fills Excel gives up and down bars with the lines round them, and
+/// the colours of high-low lines, and of drop and series lines.
+const UP_BAR: (u32, u32) = (0xFFFFFF, 0xD9D9D9);
+const DOWN_BAR: (u32, u32) = (0x595959, 0x595959);
+const HIGH_LOW_LINE: u32 = 0x404040;
+const DROP_LINE: u32 = 0xA6A6A6;
 
-/// A plot's drop lines, high-low lines and up/down bars.
+/// A plot's drop lines, high-low lines, up/down bars and series lines.
 pub(super) fn draw_plot_lines(
     frame: &Frame,
     group: usize,
@@ -418,10 +439,10 @@ pub(super) fn draw_plot_lines(
         }
         if drop {
             // To the axis, which is where the values cross zero.
-            marks.push(segment((x, at(high)), (x, at(0.)), PLOT_LINE, 1.));
+            marks.push(segment((x, at(high)), (x, at(0.)), DROP_LINE, 1.));
         }
         if line_like && lines.high_low && high > low {
-            marks.push(segment((x, at(high)), (x, at(low)), PLOT_LINE, 1.));
+            marks.push(segment((x, at(high)), (x, at(low)), HIGH_LOW_LINE, 1.));
         }
         if let Some(bars) = lines.up_down.as_ref().filter(|_| line_like)
             && spans.len() > 1
@@ -438,19 +459,47 @@ pub(super) fn draw_plot_lines(
                 w,
                 h: (a - z).abs().max(1.),
                 fill: Some(if last >= first {
-                    bars.up.unwrap_or(UP_BAR)
+                    bars.up.unwrap_or(UP_BAR.0)
                 } else {
-                    bars.down.unwrap_or(DOWN_BAR)
+                    bars.down.unwrap_or(DOWN_BAR.0)
                 }),
-                stroke: Some((BAR_EDGE, 1.)),
+                stroke: Some((if last >= first { UP_BAR.1 } else { DOWN_BAR.1 }, 1.)),
             });
+        }
+    }
+    if let PlotKind::Bar { gap, overlap, .. } = plot.kind
+        && lines.series
+    {
+        let bars = frame.bars(spans.len(), gap, overlap);
+        for (n, span) in spans.iter().enumerate() {
+            for i in 1..span.len() {
+                let (Some((_, before)), Some((_, after))) = (span[i - 1], span[i]) else {
+                    continue;
+                };
+                // Between the sides of the two bars that face each other.
+                let (a, z) = (bars(i - 1, n), bars(i, n));
+                let (a, z) = if a.0 < z.0 {
+                    (a.0 + a.1, z.0)
+                } else {
+                    (a.0, z.0 + z.1)
+                };
+                let point = |along: f32, v: f64| {
+                    if frame.horizontal {
+                        (at(v), along)
+                    } else {
+                        (along, at(v))
+                    }
+                };
+                marks.push(segment(point(a, before), point(z, after), DROP_LINE, 1.));
+            }
         }
     }
 }
 
 /// Draws the data table under the plot: the categories, then a row of
 /// values for each series, named at the left from `edge` on. Text wider
-/// than its cell is left out. The rows are `row` high.
+/// than its cell is left out. The first row is at `top`; each is `row`
+/// high.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_table(
     frame: &Frame,
@@ -458,17 +507,27 @@ pub(super) fn draw_table(
     data: &ChartData,
     categories: &[String],
     table: DataTable,
-    (edge, row): (f32, f32),
+    (edge, top, row): (f32, f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
 ) {
-    let series: Vec<_> = chart
+    let mut series: Vec<_> = chart
         .plots
         .iter()
         .zip(&data.plots)
         .flat_map(|(plot, series)| plot.series.iter().zip(series).map(move |p| (plot, p)))
         .collect();
-    let (top, right) = (frame.b, frame.l + frame.band() * frame.count as f32);
+    // Bars side by side have theirs in the order they are drawn, from the
+    // top down.
+    if frame.horizontal
+        && series
+            .iter()
+            .all(|(plot, _)| plot.kind.grouping() == Grouping::Standard)
+    {
+        series.reverse();
+    }
+    let right = frame.r;
+    let cell = (frame.r - frame.l) / frame.count.max(1) as f32;
     let bottom = top + row * (series.len() + 1) as f32;
     let mut rule = |from: (f32, f32), to: (f32, f32)| marks.push(segment(from, to, GRID, 1.));
     for n in 0..=series.len() + 1 {
@@ -479,7 +538,7 @@ pub(super) fn draw_table(
     }
     rule((edge, top + row), (edge, bottom));
     for i in 0..=frame.count {
-        let x = frame.l + frame.band() * i as f32;
+        let x = frame.l + cell * i as f32;
         rule((x, top), (x, bottom));
     }
     let text = |x: f32, n: usize, text: String, align: Align| Mark::Text {
@@ -491,8 +550,15 @@ pub(super) fn draw_table(
         color: TEXT,
         align,
     };
-    let fits = |t: &str| !t.is_empty() && measure(t, LABEL_SIZE, false) <= frame.band();
-    let middle = |i: usize| frame.band_start(i) + frame.band() / 2.;
+    let fits = |t: &str| !t.is_empty() && measure(t, LABEL_SIZE, false) <= cell;
+    let middle = |i: usize| {
+        let i = if chart.category_axis.reversed {
+            frame.count - 1 - i
+        } else {
+            i
+        };
+        frame.l + cell * (i as f32 + 0.5)
+    };
     for (i, name) in categories.iter().enumerate().take(frame.count) {
         if fits(name) {
             marks.push(text(middle(i), 0, name.clone(), Align::Center));
@@ -682,7 +748,7 @@ pub(super) fn draw_trendlines(
 
 /// Where a label of a plot of `kind` goes: where the file says if the
 /// kind allows it, else the kind's default, as Excel falls back.
-pub(super) fn label_position(kind: &PlotKind, given: Option<LabelPos>) -> LabelPos {
+pub(crate) fn label_position(kind: &PlotKind, given: Option<LabelPos>) -> LabelPos {
     use LabelPos::{Above, Below, BestFit, Center, InsideBase, InsideEnd, Left, OutsideEnd, Right};
     let (allowed, default): (&[LabelPos], LabelPos) = match kind {
         PlotKind::Bar {

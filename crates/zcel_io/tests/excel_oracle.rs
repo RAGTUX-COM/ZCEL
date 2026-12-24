@@ -1999,6 +1999,8 @@ fn prices(name: &str) -> Book {
             "Tue 140 24 35 18 22",
             "Wed 90 22 40 20 38",
             "Thu 160 38 42 24 30",
+            "Fri 90 30 33 28 29",
+            "Sat 80 29 31 25 27",
         ],
     )
 }
@@ -2076,7 +2078,9 @@ fn a_new_chart_is_in_its_kinds_first_style_as_excels() {
     let mut differ = Vec::new();
     for (kind, choice) in cases {
         let (mut book, end) = match kind {
-            "VolumeOhlc" => (prices(kind), "F5"),
+            // Of as many days as make its columns series; the ranges are
+            // cut to Excel's below.
+            "VolumeOhlc" => (prices(kind), "F7"),
             "Bubble" => {
                 let rows = ["Width Height Size", "1 10 5", "2 40 9", "3 25 2", "4 35 6"];
                 (data_of(kind, &rows), "C5")
@@ -2087,6 +2091,19 @@ fn a_new_chart_is_in_its_kinds_first_style_as_excels() {
         let s = book.first_sheet();
         let range = CellRange::new(at("A1"), at(end));
         let mut chart = book.chart_from_range(s, range, choice).unwrap();
+        if kind == "VolumeOhlc" {
+            for n in 0..5 {
+                for part in [SeriesPart::Categories, SeriesPart::Values] {
+                    let s = chart.all_series().nth(n).unwrap();
+                    let source = match part {
+                        SeriesPart::Values => &s.values,
+                        _ => &s.categories,
+                    };
+                    let input = source.as_ref().unwrap().input().replace("$7", "$5");
+                    chart.set_series_input(n, part, &input).unwrap();
+                }
+            }
+        }
         if kind == "Bubble" {
             // Excel takes the headings of three columns for a first bubble.
             for (part, input) in [
@@ -3647,19 +3664,31 @@ fn colour_icon_and_custom_filters_hide_excels_rows_and_are_written_as_excel_writ
 
 /// Gives `chart` every element of Add Chart Element's it can have.
 fn every_element(chart: &mut Chart) {
-    use zcel_core::chart::{AxisPart, ChartElement, DataTable, LegendPos, PlotLine};
+    use zcel_core::chart::{
+        AxisPart, ChartElement, DataTable, ErrorChoice, LabelChoice, LegendPos, PlotLine,
+        TitlePlace, TrendChoice,
+    };
     for element in [
         ChartElement::AxisTitle(AxisPart::Category),
         ChartElement::AxisTitle(AxisPart::Value),
         ChartElement::Gridlines(AxisPart::Category),
-        ChartElement::Title(true),
+        ChartElement::Title(Some(TitlePlace::Above)),
         ChartElement::Legend(Some(LegendPos::Right)),
         ChartElement::DataTable(Some(DataTable { keys: true })),
         ChartElement::Lines(PlotLine::Drop),
         ChartElement::Lines(PlotLine::HighLow),
         ChartElement::UpDownBars(true),
+        ChartElement::Lines(PlotLine::Series),
+        ChartElement::MinorGridlines(AxisPart::Category),
+        ChartElement::MinorGridlines(AxisPart::Value),
+        ChartElement::DataLabels(Some(LabelChoice::Shown)),
+        ChartElement::ErrorBars(Some(ErrorChoice::StandardError)),
     ] {
         chart.pick_element(element);
+    }
+    for n in chart.trend_series() {
+        chart.add_trendline(n, TrendChoice::LinearForecast);
+        chart.add_trendline(n, TrendChoice::MovingAverage);
     }
 }
 
@@ -5317,7 +5346,7 @@ fn write_files_for_excel() {
     let s = book.first_sheet();
     for (n, choice) in choices.iter().enumerate() {
         let count = (3..6).find(|n| !refused(*choice, *n)).unwrap();
-        let range = CellRange::new(at("A1"), CellRef::new(4, count as u32));
+        let range = CellRange::new(at("A1"), CellRef::new(6, count as u32));
         let chart = book.chart_from_range(s, range, *choice).unwrap();
         let chart = zcel_io::chart_in_its_style(&chart, &book, s);
         let kind = DrawingKind::Chart(Arc::new(chart));

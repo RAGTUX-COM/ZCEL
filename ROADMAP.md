@@ -6404,24 +6404,26 @@ and every chart element Excel can add can be added.
   (style 2 for a scatter chart made a combination, which keeps bare
   vertical gridlines). Left: bars, pies and scatter series in a
   combination.
-- **M** Chart elements and layout: Add Chart Element's missing elements
+- **M** ~~Chart elements and layout: Add Chart Element's missing elements
   (data table, drop lines, high-low lines, up/down bars, the rest), Quick
   Layout's layouts, Switch Row/Column, Move Chart (to a chart sheet),
   the Chart Elements box and the Format pane. After F2's panes. Done
-  when each writes what Excel writes. In part 2026-12-23: Add Chart
-  Element is Excel's menu, with the axes, axis titles, title, data table,
-  major gridlines, legend, drop and high-low lines and up/down bars shown,
-  hidden and drawn (`chart/elements.rs`, `chart/decor.rs`); Switch
-  Row/Column (`chart/switch.rs`) and Move Chart, to a chart sheet or a
-  worksheet, are one undo step each (`state/chart_design.rs`,
-  `workbook/chart_design.rs`). `zcel_io/tests/chart_elements.rs` holds
-  that each is written as in Excel's own charts
-  (`make-chart-elements.ps1`), and Excel 365 opens
+  when each writes what Excel writes.~~ Done 2026-12-23 but for the Format
+  pane: Add Chart Element is Excel's menu, every element of it shown,
+  hidden and drawn (`chart/elements.rs`, `chart/decor.rs`); a trendline
+  of several series asks which. Quick Layout has each kind's layouts as
+  Excel's `ApplyLayout` makes them (`chart/layouts.rs`), and the Chart
+  Elements button beside the selected chart ticks its parts on and off;
+  Switch Row/Column (`chart/switch.rs`; a combination keeps its kinds by
+  place, as Excel's does) and Move Chart are one undo step each
+  (`state/chart_design.rs`, `workbook/chart_design.rs`). A stock chart
+  of the wrong number of series is refused, as Excel refuses it, rather
+  than turned. `zcel_io/tests/chart_elements.rs` holds that each element
+  and the layouts of columns, lines and pies are written as in Excel's
+  own charts (`make-chart-elements.ps1`), and Excel 365 opens
   `chart-elements-changed` (`write_files_for_excel`) without repair.
-  Left: Quick Layout, the Chart Elements box, the Format pane; in the
-  menu, data labels, error bars and trendlines (they are in Edit Chart),
-  minor gridlines, the overlaid title, the secondary axes and series
-  lines.
+  Left: the Format pane, data callouts, and in some layouts the label of
+  the last point and a hidden axis line (`docs/limitations.md`).
 - **L** Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
   quartiles, outliers) in `chart::layout`. The layouts can start now.
@@ -6467,8 +6469,13 @@ and every chart element Excel can add can be added.
 - **L** 3-D charts drawn: column, bar, line, pie, area and surface with
   rotation, perspective and depth. Done when they draw within a few
   pixels of Excel's pictures.
-- **S** A series' ranges picked on any sheet and as whole rows or
-  columns. Done when the formulas written are Excel's.
+- **S** ~~A series' ranges picked on any sheet and as whole rows or
+  columns. Done when the formulas written are Excel's.~~ Done 2026-12-23:
+  while Edit Chart waits for a range, a tab shows its sheet and a header
+  picks its row or column (`workbook/charts.rs`); the field reads
+  `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
+  chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
+  holds it.
 
 ### 0.4-I. PivotTables and slicers
 

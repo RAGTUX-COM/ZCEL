@@ -227,11 +227,11 @@ on Microsoft's list is in zcel.
 | Treemap and sunburst | hierarchical charts from label columns | kept; a frame | the layouts Excel uses | M | the `chartex` reader | Insert > Hierarchy | 0.4-H |
 | 3-D charts | 3-D column, bar, line, pie, area and surface with rotation and depth | drawn flat | a projection of the plot | L | none | Insert > Charts | 0.4-H |
 | ~~Chart sheets~~ Done 2026-12-23 but for the rest of this row | a zoom of its own; pictures and shapes on one | shown to fit, edited, made with F11 (`zcel_core/src/book/chart_sheets.rs`) | the zoom and the drawings | M | none | Chart Design > Move Chart | 0.4-H |
-| Chart elements and layout | Quick Layout, the Chart Elements box, the Format pane; minor gridlines, overlaid titles and series lines | Add Chart Element, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`); labels, trendlines and error bars in Edit Chart | the rest of the elements, the layouts, the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
+| ~~Chart elements and layout~~ Done 2026-12-23 but for the rest of this row | the Format pane; data callouts | Add Chart Element, Quick Layout, the Chart Elements button, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`) | the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
 | Style fills, fonts and label placement | gradients, patterns, shadows, dark backgrounds, fonts; labels kept apart and leader lines | the colours, lines and markers (`zcel_core/src/chart/styles.rs`) | the fills and text in the chart's drawing | M | none | none (`docs/limitations.md`) | 0.4-H |
 | Recommended Charts | proposals from the selection's shape, and the All Charts page | Insert Chart | the rules and the page | M | the chart kinds | Insert > Recommended Charts | 0.4-H |
 | PivotCharts | a chart of a PivotTable with field buttons, following it | charts and PivotTables apart | the pivot source, the buttons | M | none | Insert > PivotChart, PivotTable Analyze | 0.4-I |
-| Ranges on other sheets and whole lines | a series' range picked on any sheet, or as whole columns | picked on the chart's sheet only | the picker across sheets | S | none | none (`docs/limitations.md`) | 0.4-H |
+| ~~Ranges on other sheets and whole lines~~ Done 2026-12-23 | a series' range picked on any sheet, or as whole rows or columns | picked from Edit Chart (`zcel/src/workbook/charts.rs`) | none | S | none | none | 0.4-H |
 
 ## PivotTables and slicers
 

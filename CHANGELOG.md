@@ -71,11 +71,17 @@ ordinary code changes meet the optimised build before a tag.
 ### Added
 
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
-  chart title, a data table, gridlines, the legend, drop lines, high-low
-  lines and up/down bars are shown, hidden and drawn from it, and written
-  as Excel writes them. Switch Row/Column turns the selected chart's rows
+  chart title (above the plot or over it), data labels, a data table,
+  error bars, major and minor gridlines, the legend, drop, high-low and
+  series lines, trendlines and up/down bars are shown, hidden and drawn
+  from it, those of the secondary axes too, and written as Excel writes
+  them. Quick Layout arranges a chart in one of the layouts Excel has for
+  its kind, and the + button beside the selected chart shows and hides
+  its elements. Switch Row/Column turns the selected chart's rows
   into its series and back, and Move Chart puts it on a chart sheet of its
   own or on another worksheet.
+- Edit Chart's ranges are picked on any sheet, by its tab, and as whole
+  rows or columns, by their headers.
 - Radar, bubble, stock (high-low-close, with opening prices, with
   volume) and contour charts, drawn where a file has them and made from
   Insert > Charts and Insert Chart in the style Excel gives them. Edit

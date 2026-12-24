@@ -8,8 +8,8 @@ use quick_xml::events::Event;
 
 use zcel_core::chart::{
     AxisOptions, Chart, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos,
-    LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TrendKind,
-    Trendline, UpDownBars,
+    LegendPos, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source, TickMark,
+    TrendKind, Trendline, UpDownBars,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -159,6 +159,11 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
                     .and_then(|v| v.parse::<f32>().ok())
                     .unwrap_or(150.)
                     / 100.,
+                overlap: node
+                    .val("overlap")
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(0.)
+                    / 100.,
             },
             "lineChart" | "line3DChart" => PlotKind::Line {
                 grouping,
@@ -255,6 +260,13 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             .and_then(|n| n.attr("val")?.parse().ok()),
         major_unit: node.val("majorUnit").and_then(|v| v.parse().ok()),
         gridlines: node.child("majorGridlines").is_some(),
+        minor_gridlines: node.child("minorGridlines").is_some(),
+        ticks: node.val("majorTickMark").map(|m| match m {
+            "in" => TickMark::Inside,
+            "out" => TickMark::Outside,
+            "none" => TickMark::None,
+            _ => TickMark::Cross,
+        }),
         format: node
             .child("numFmt")
             .filter(|f| !matches!(f.attr("sourceLinked"), Some("1" | "true")))
@@ -275,18 +287,31 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     };
     let value_axes: Vec<&Node> = area.all("valAx").filter(primary_axis).collect();
     // The secondary value axis: one the primary plot does not name, and
-    // not along the bottom or top when a scatter plot has two.
+    // not along the bottom or top when a scatter plot has two, where the
+    // other stands for its categories.
+    let scatter = plots.first().is_some_and(|p| p.kind.has_x_values());
+    let along = |n: &&Node| scatter && matches!(n.val("axPos"), Some("b" | "t"));
+    let secondary = |n: &&Node| !primary.is_empty() && !primary_axis(n);
     let secondary_value_axis = area
         .all("valAx")
-        .filter(|n| !primary.is_empty() && !primary_axis(n))
-        .find(|n| !matches!(n.val("axPos"), Some("b" | "t")))
+        .filter(secondary)
+        .find(|n| !along(n))
+        .map(axis);
+    let secondary_category_axis = area
+        .children
+        .iter()
+        .filter(secondary)
+        .find(|n| match n.name.as_str() {
+            "catAx" | "dateAx" => true,
+            "valAx" => along(n),
+            _ => false,
+        })
         .map(axis);
     let category = area
         .children
         .iter()
         .filter(primary_axis)
         .find(|n| matches!(n.name.as_str(), "catAx" | "dateAx" | "serAx"));
-    let scatter = plots.first().is_some_and(|p| p.kind.has_x_values());
     let (category_axis, value_axis) = if scatter {
         let bottom = |n: &&&Node| matches!(n.val("axPos"), Some("b" | "t"));
         (
@@ -297,6 +322,9 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         (category.map(axis), value_axes.first().map(|n| axis(n)))
     };
     let title = chart.child("title").map(title_of);
+    let title_overlay = chart
+        .child("title")
+        .is_some_and(|t| t.flag("overlay") == Some(true));
     let mut chart = Chart {
         title: title.and_then(|t| {
             let says = t.formula.is_some() || !t.cached.is_empty();
@@ -309,6 +337,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             }
         }),
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
+        title_overlay,
         plots,
         legend: chart.child("legend").map(|l| match l.val("legendPos") {
             Some("l") => LegendPos::Left,
@@ -319,6 +348,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         category_axis: category_axis.unwrap_or_default(),
         value_axis: value_axis.unwrap_or_default(),
         secondary_value_axis: secondary_value_axis.unwrap_or_default(),
+        secondary_category_axis: secondary_category_axis.unwrap_or_else(AxisOptions::hidden),
         accents,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         style: None,
@@ -607,6 +637,7 @@ fn plot_lines(node: &Node, accents: &[u32; 6]) -> PlotLines {
             up: fill(bars, "upBars"),
             down: fill(bars, "downBars"),
         }),
+        series: node.child("serLines").is_some(),
     }
 }
 
@@ -802,7 +833,8 @@ mod tests {
             PlotKind::Bar {
                 horizontal: false,
                 grouping: Grouping::Stacked,
-                gap: 0.8
+                gap: 0.8,
+                overlap: 0.,
             }
         );
         let series = &chart.plots[0].series[0];
@@ -863,7 +895,8 @@ mod tests {
             PlotKind::Bar {
                 horizontal: true,
                 grouping: Grouping::PercentStacked,
-                gap: 1.5
+                gap: 1.5,
+                overlap: 0.,
             }
         );
         assert_eq!(

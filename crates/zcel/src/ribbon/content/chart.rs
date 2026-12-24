@@ -31,15 +31,18 @@ pub const CHART_DESIGN: Tab = Tab {
                     |f| ra::element_menu(f.chart.as_ref()),
                 )
                 .with(st::chart)
-                .says("Show or hide the chart's titles, legend, axes, gridlines and lines."),
+                .says(
+                    "Show or hide the chart's titles, legend, axes, labels, gridlines and lines.",
+                ),
                 dropdown(
                     "chart_design.chart_layouts.quick_layout",
                     "Quick Layout",
                     "L",
                     fluent("layout_row_two"),
-                    no_menu,
+                    |f| ra::layout_menu(f.chart.as_ref()),
                 )
-                .missing(),
+                .with(st::chart)
+                .says("Arrange the chart's titles, legend, labels and axes at once."),
             ],
             launcher: None,
             templates: &[Template(&[

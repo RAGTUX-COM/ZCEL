@@ -884,10 +884,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   whichever shares more with it. A series' width
   or markers, or a colour set by hand, on a chart in a style may leave
   Excel reporting the style as 2. Not editable: the colours of single
-  points of lines, areas and scatter series, and the secondary axis'
-  gridlines. An axis title keeps its own look rather than the style's;
-  a new one takes the look of Excel's default style. A range can be picked only on the
-  chart's own sheet, and not as whole rows or columns. A copied sheet's
+  points of lines, areas and scatter series. An axis title keeps its own look rather than the style's;
+  a new one takes the look of Excel's default style. A whole row or
+  column in a series is drawn as far as the sheet has cells; Excel draws
+  every one of its cells, down to the last row. A copied sheet's
   chart given another palette before the copy is first saved keeps its
   series' old colours in the file. Luminance changes (`lumMod`,
   `lumOff`) are drawn by scaling red, green and blue, which comes close
@@ -907,22 +907,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   overlap, a pie's best-fit labels stay inside their slices, and leader
   lines, label fonts and fills, and a label or trendline label moved by
   hand in Excel are not drawn as set; error bars on percent-stacked
-  plots and a secondary category axis are not drawn. 3-D depth is not
+  plots are not drawn, and tick marks are drawn on category axes only.
+  3-D depth is not
   drawn: a 3-D surface is drawn as its contour, seen from above. The
   newer kinds (waterfall, treemap and so on) show a frame saying so.
   Text uses the window font.
-- **Chart elements.** Add Chart Element lists Data Labels, Error Bars
-  and Trendline disabled (they are in Edit Chart), and so the minor
-  gridlines and the title laid over the plot; it leaves out the secondary
-  axes. Data tables are drawn in the default look, leave out text wider
-  than a cell and are not drawn under bars. Up/down bars are drawn behind
-  the lines, where Excel draws them in front, and drop lines darker than
-  Excel's. An element added to a chart
-  in a dark style is written in the default style's look. Switching rows
-  and columns drops the formatting of the series, as Excel does; that of
-  a combination makes every series the kind of its first plot, which was
-  not compared with Excel, and bubble charts are refused. There is no
-  Quick Layout.
+- **Chart elements.** There are no data callouts and no Format pane; the
+  sizes and looks Excel sets there are kept from a file and cannot be
+  changed. Data tables are drawn in the default look and leave out text
+  wider than a cell. An element added to a chart in a dark style is
+  written in the default style's look. Quick Layout lists the layouts by
+  number and by what they show, where Excel has a picture of each; the
+  sixth layout of columns, bars, lines, scatter and stock charts leaves
+  out the label Excel puts on each series' last point, the layouts that
+  hide only an axis' line (some of lines, stocks and radars) keep it, and
+  a contour's layouts leave its depth axis as it was. The titles, labels
+  and gridlines of a secondary axis are listed only while a series is on
+  one. Switching rows and columns drops the formatting of the series, as
+  Excel does, and bubble charts are refused.
 - **Bubble, stock and surface charts.** Given an odd number of columns
   of numbers, Excel takes the headings of a new bubble chart into its
   values or reads it by rows; zcel always takes the first column as the

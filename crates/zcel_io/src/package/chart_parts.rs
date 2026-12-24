@@ -21,12 +21,13 @@
 
 use zcel_core::chart::{
     AxisOptions, Chart, ChartForm, ChartType, DataTable, Grouping, LegendPos, Plot, PlotKind,
-    Series, Source,
+    Series, Source, TickMark,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
 use super::{Doc, Tag, children, local, split_element};
 
+mod details;
 mod edits;
 mod looks;
 pub(crate) mod styles;
@@ -165,8 +166,9 @@ fn title_text(source: &Source, data: &Data<'_>) -> String {
 
 fn title(source: &Source, data: &Data<'_>) -> String {
     format!(
-        r#"<c:title>{}<c:overlay val="0"/></c:title>"#,
-        title_text(source, data)
+        r#"<c:title>{}<c:overlay val="{}"/></c:title>"#,
+        title_text(source, data),
+        bool_val(data.chart.title_overlay)
     )
 }
 
@@ -393,18 +395,21 @@ fn plot_xml(plot: &Plot, data: &Data<'_>, carried: &Carried) -> Option<String> {
         PlotKind::Bar {
             horizontal,
             grouping: g,
-            gap,
+            ..
         } => {
-            let overlap = if *g == Grouping::Standard {
-                String::new()
+            let overlap = edits::overlap(plot)
+                .map(|o| format!(r#"<c:overlap val="{o}"/>"#))
+                .unwrap_or_default();
+            let lines = if plot.lines.series {
+                "<c:serLines/>"
             } else {
-                r#"<c:overlap val="100"/>"#.to_owned()
+                ""
             };
             format!(
-                r#"<c:barChart><c:barDir val="{}"/><c:grouping val="{}"/>{vary}{series}<c:gapWidth val="{}"/>{overlap}{axes}</c:barChart>"#,
+                r#"<c:barChart><c:barDir val="{}"/><c:grouping val="{}"/>{vary}{series}<c:gapWidth val="{}"/>{overlap}{lines}{axes}</c:barChart>"#,
                 if *horizontal { "bar" } else { "col" },
                 grouping(*g, true),
-                (gap * 100.).round().clamp(0., 500.) as u32,
+                edits::gap(plot).unwrap_or(150),
             )
         }
         PlotKind::Line {
@@ -517,15 +522,28 @@ fn axis_common(id: u32, opts: &AxisOptions, side: Side, data: &Data<'_>) -> Stri
     if opts.gridlines {
         out += "<c:majorGridlines/>";
     }
+    if opts.minor_gridlines {
+        out += "<c:minorGridlines/>";
+    }
     if let Some(title) = &opts.title {
         out += &axis_title(title, matches!(side, Side::Left), data);
     }
     out
 }
 
-fn ticks(cross: u32) -> String {
+fn tick_mark(ticks: TickMark) -> &'static str {
+    match ticks {
+        TickMark::None => "none",
+        TickMark::Inside => "in",
+        TickMark::Outside => "out",
+        TickMark::Cross => "cross",
+    }
+}
+
+fn ticks(opts: &AxisOptions, cross: u32) -> String {
+    let marks = tick_mark(opts.ticks.unwrap_or(TickMark::None));
     format!(
-        r#"<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{cross}"/><c:crosses val="autoZero"/>"#
+        r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{cross}"/><c:crosses val="autoZero"/>"#
     )
 }
 
@@ -538,7 +556,7 @@ fn category_axis(opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
     format!(
         r#"<c:catAx>{}{format}{}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>"#,
         axis_common(CATEGORY_AXIS, opts, side, data),
-        ticks(VALUE_AXIS)
+        ticks(opts, VALUE_AXIS)
     )
 }
 
@@ -578,7 +596,7 @@ fn value_axis(
     format!(
         r#"<c:valAx>{}{format}{}<c:crossBetween val="{}"/>{unit}</c:valAx>"#,
         axis_common(id, opts, side, data),
-        ticks(cross),
+        ticks(opts, cross),
         if between { "between" } else { "midCat" }
     )
 }
@@ -664,7 +682,8 @@ fn plot_area(
             sideways,
             between,
             carried.secondary_value_axis.as_deref(),
-            (&chart.secondary_value_axis, data),
+            chart,
+            data,
         )
     } else {
         String::new()
@@ -721,9 +740,9 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
     // In its style, as Excel writes a new chart, and then as the chart
     // is where it differs from the style's (its legend, own colours...):
     // a chart drawn as its style draws it (`styled`) keeps the style.
-    let Some(styled) = look(chart).and_then(|id| styles::restyle(&plain, chart, id, false)) else {
-        return Some(plain);
-    };
+    let styled = look(chart)
+        .and_then(|id| styles::restyle(&plain, chart, id, false))
+        .unwrap_or(plain);
     let placed = placed(chart, &styled);
     Some(reconciled(&styled, &placed, book, sheet, chart.palette).unwrap_or(styled))
 }
@@ -764,14 +783,23 @@ fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
     let mut out = chart.clone();
     if picked {
         out.legend = read.legend;
-        for (axis, theirs) in [
-            (&mut out.category_axis, &read.category_axis),
-            (&mut out.value_axis, &read.value_axis),
-            (&mut out.secondary_value_axis, &read.secondary_value_axis),
-        ] {
+        out.title_overlay = read.title_overlay;
+    }
+    for (axis, theirs) in [
+        (&mut out.category_axis, &read.category_axis),
+        (&mut out.value_axis, &read.value_axis),
+        (&mut out.secondary_value_axis, &read.secondary_value_axis),
+        (
+            &mut out.secondary_category_axis,
+            &read.secondary_category_axis,
+        ),
+    ] {
+        if picked {
             axis.deleted = theirs.deleted;
             axis.gridlines = theirs.gridlines;
+            axis.minor_gridlines = theirs.minor_gridlines;
         }
+        axis.ticks = theirs.ticks;
     }
     for (plot, theirs) in out.plots.iter_mut().zip(&read.plots) {
         plot.kind = theirs.kind.clone();
@@ -787,7 +815,7 @@ fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
             }
             if picked {
                 s.point_fills.clone_from(&t.point_fills);
-                s.detail.labels.clone_from(&t.detail.labels);
+                s.set_labels(t.labels().cloned());
             }
             s.markers = t.markers;
             s.line_width = t.line_width;
@@ -1119,15 +1147,18 @@ fn ext_for(xml: &str, kind: &PlotKind) -> String {
 /// The axes of the plots on the secondary axes: a value axis on the side
 /// facing the primary one, keeping the scale and look of `carried` (the
 /// secondary value axis the part had) when there is one, and a category
-/// (or, for a scatter chart, x) axis it crosses, hidden, as Excel makes
-/// them.
+/// (or, for a scatter chart, x) axis it crosses, hidden unless the chart
+/// shows it, as Excel makes them. What else the chart says of them is
+/// patched in once the part is written ([`edits::apply`]).
 fn secondary_axes(
     scatter: bool,
     sideways: bool,
     between: bool,
     carried: Option<&str>,
-    (opts, data): (&AxisOptions, &Data<'_>),
+    chart: &Chart,
+    data: &Data<'_>,
 ) -> String {
+    let opts = &chart.secondary_value_axis;
     let (cat_pos, val_pos) = if sideways { ("l", "t") } else { ("b", "r") };
     let cross_between = if between { "between" } else { "midCat" };
     let value = carried
@@ -1174,13 +1205,23 @@ fn secondary_axes(
                 bool_val(opts.deleted)
             )
         });
+    let hidden = chart.secondary_category_axis.deleted;
+    let cat_pos = match (hidden, cat_pos) {
+        (true, near) => near,
+        (false, "l") => "r",
+        (false, _) => "t",
+    };
+    let crosses = if hidden {
+        ""
+    } else {
+        r#"<c:crosses val="max"/>"#
+    };
     let common = format!(
-        r#"<c:axId val="{SECONDARY_CATEGORY_AXIS}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="1"/><c:axPos val="{cat_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_VALUE_AXIS}"/>"#
+        r#"<c:axId val="{SECONDARY_CATEGORY_AXIS}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="{}"/><c:axPos val="{cat_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_VALUE_AXIS}"/>{crosses}"#,
+        bool_val(hidden)
     );
     let other = if scatter {
-        format!(
-            r#"<c:valAx>{common}<c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>"#
-        )
+        format!(r#"<c:valAx>{common}<c:crossBetween val="midCat"/></c:valAx>"#)
     } else {
         format!(
             r#"<c:catAx>{common}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>"#
@@ -1375,10 +1416,11 @@ fn reconciled(
     now.palette = chart.palette;
     let same_plots = chart.same_plots(&now);
 
+    let overlay_changed = chart.title.is_some() && was.title_overlay != chart.title_overlay;
     let title_changed = title_is(was.title.as_ref()) != title_is(chart.title.as_ref())
         || was.auto_title_deleted != chart.auto_title_deleted;
     let legend_changed = was.legend != chart.legend;
-    if !same_plots || title_changed || legend_changed {
+    if !same_plots || title_changed || overlay_changed || legend_changed {
         out = restructure(
             &out,
             chart,
@@ -1387,6 +1429,20 @@ fn reconciled(
             legend_changed,
             !same_plots,
         )?;
+    }
+    // Labels, trendlines and error bars the chart was given with a new
+    // kind (or before it was first written) go on the plots written.
+    let mut now = crate::charts::read(&out, chart.accents)?;
+    if !same_plots || !details::same(&now, chart) {
+        now.palette = chart.palette;
+        let placed = placed(chart, &out);
+        let data = Data {
+            chart: &placed,
+            ..data
+        };
+        if let Some(edited) = edits::apply(&out, &now, &placed, &data, &namespaces(&out)) {
+            out = edited;
+        }
     }
     (out != xml).then_some(out)
 }
@@ -1493,6 +1549,18 @@ fn restructure(
             }
             (None, None) => {}
         }
+    }
+    if let Some(i) = find(&kids, "title") {
+        let mut parts = children(&kids[i].xml);
+        let overlay = bool_val(chart.title_overlay).to_string();
+        if let Some(o) = find(&parts, "overlay")
+            && val_of(&parts[o].xml).as_deref() != Some(&overlay)
+        {
+            parts[o].xml = with_val(&parts[o].xml, &overlay);
+            kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
+        }
+    }
+    if title_changed {
         let deleted = bool_val(chart.auto_title_deleted).to_string();
         match find(&kids, "autoTitleDeleted") {
             Some(i) => kids[i].xml = with_val(&kids[i].xml, &deleted),
@@ -1618,6 +1686,16 @@ mod tests {
         clear(&mut chart.category_axis.title);
         clear(&mut chart.value_axis.title);
         clear(&mut chart.secondary_value_axis.title);
+        clear(&mut chart.secondary_category_axis.title);
+        // Tick marks a chart leaves to its style.
+        for axis in [
+            &mut chart.category_axis,
+            &mut chart.value_axis,
+            &mut chart.secondary_value_axis,
+            &mut chart.secondary_category_axis,
+        ] {
+            axis.ticks = None;
+        }
         // A series' automatic colour, which a part in a style writes out,
         // is none of its own.
         let autos: Vec<u32> = chart

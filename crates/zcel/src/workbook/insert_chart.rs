@@ -808,6 +808,7 @@ mod tests {
                 ["Item", "Qty", "Rate"],
                 ["pear", "3", "8"],
                 ["fig", "1", "9"],
+                ["plum", "2", "7"],
             ]
             .iter()
             .enumerate()
