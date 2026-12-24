@@ -12,7 +12,8 @@ use super::table_styles::TableLooks;
 use super::{Book, SheetId};
 use crate::theme::{Retheme, Theme, ThemeColors, ThemeFonts};
 use crate::{
-    Border, CellStyle, Color, ConditionalRule, DefaultFont, Gradient, GradientFill, StylePatch,
+    Border, CellRef, CellStyle, Color, ConditionalRule, DefaultFont, Gradient, GradientFill,
+    RichText, StylePatch,
 };
 
 /// A book's theme and everything a change of theme touched, as it was,
@@ -28,6 +29,8 @@ pub struct ThemeSnapshot {
     rules: Vec<(SheetId, Vec<ConditionalRule>)>,
     sparklines: Vec<(SheetId, Sparklines)>,
     tabs: BTreeMap<SheetId, Option<Color>>,
+    /// The cells of rich text a change of theme rewrote, with their runs.
+    rich: Vec<(SheetId, CellRef, RichText)>,
 }
 
 impl Retheme<'_> {
@@ -66,6 +69,17 @@ impl Retheme<'_> {
         if let Some(Some(gradient)) = &mut patch.gradient {
             *gradient = self.gradient(*gradient);
         }
+    }
+
+    /// Rich text in the new theme, when a run of it names the theme: its
+    /// runs' fonts and colours.
+    fn rich(&self, rich: &RichText) -> Option<RichText> {
+        let mut moved = rich.clone();
+        for font in moved.runs.iter_mut().filter_map(|r| r.font.as_mut()) {
+            font.family = font.family.map(|f| self.family(f));
+            font.color = font.color.map(|c| self.color(c));
+        }
+        (moved != *rich).then_some(moved)
     }
 
     /// A conditional format in the new theme: its format, and the
@@ -148,9 +162,33 @@ impl Book {
                 grid.sparklines = groups;
             }
         }
+        let mut was = was;
+        for sheet in self.sheet_ids() {
+            for (at, moved) in self.rethemed_rich(sheet, &change) {
+                let old = self.rich_text(sheet, at).cloned();
+                was.rich.extend(old.map(|old| (sheet, at, old)));
+                self.load_rich(sheet, at, &moved);
+            }
+        }
         self.theme = theme;
         self.appearance_changed();
         was
+    }
+
+    /// The cells of `sheet` whose rich text names the theme, with their
+    /// runs as `change` makes them.
+    fn rethemed_rich(&self, sheet: SheetId, change: &Retheme<'_>) -> Vec<(CellRef, RichText)> {
+        let Some(grid) = self.grid(sheet) else {
+            return Vec::new();
+        };
+        let all = crate::CellRange::new(
+            CellRef::new(0, 0),
+            CellRef::new(crate::MAX_ROWS - 1, crate::MAX_COLS - 1),
+        );
+        let cells = grid.cells.range(all);
+        cells
+            .filter_map(|(at, cell)| Some((at, change.rich(cell.rich()?)?)))
+            .collect()
     }
 
     /// Changes the theme's colours to `colors`, the rest of it staying.
@@ -189,13 +227,19 @@ impl Book {
                 .map(|(s, grid)| (s, grid.sparklines.clone()))
                 .collect(),
             tabs: sheets.iter().map(|s| (*s, self.tab_color(*s))).collect(),
+            rich: Vec::new(),
         }
     }
 
     /// Gives the book back the theme and looks of `snapshot`; returns
     /// those it has now, to change them back.
     pub fn swap_theme(&mut self, snapshot: ThemeSnapshot) -> ThemeSnapshot {
-        let now = self.theme_snapshot();
+        let mut now = self.theme_snapshot();
+        for (sheet, at, rich) in snapshot.rich {
+            let held = self.rich_text(sheet, at).cloned();
+            now.rich.extend(held.map(|held| (sheet, at, held)));
+            self.load_rich(sheet, at, &rich);
+        }
         self.theme = snapshot.theme;
         *self.table_looks = snapshot.table_looks;
         self.chart_accents = snapshot.chart_accents;
@@ -386,5 +430,77 @@ mod tests {
         assert_eq!(a1.font_family.unwrap().name(), "Arial");
         assert_eq!(a1.fill.unwrap().to_rgb(), 0x0F6FC6);
         assert_eq!(book.default_font().family.name(), "Arial");
+    }
+
+    #[test]
+    fn a_theme_moves_the_runs_of_rich_text_that_name_it() {
+        use crate::{RichText, RunFont, TextRun};
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let run = |text: &str, family, color| TextRun {
+            text: text.to_owned(),
+            font: Some(RunFont {
+                family: Some(family),
+                color,
+                ..RunFont::default()
+            }),
+        };
+        let rich = RichText {
+            runs: vec![
+                run(
+                    "body ",
+                    FontFamily::themed(ThemeFont::Minor, "Calibri"),
+                    Some(Color::themed(4, 0., 0x4472C4)),
+                ),
+                run(
+                    "head ",
+                    FontFamily::themed(ThemeFont::Major, "Calibri Light"),
+                    None,
+                ),
+                run(
+                    "own",
+                    FontFamily::named("Calibri"),
+                    Some(Color::rgb(0x4472C4)),
+                ),
+            ],
+            phonetic: String::new(),
+        };
+        book.load_rich(sheet, at("A1"), &rich);
+        // Runs that name nothing of the theme are not rewritten.
+        let plain = RichText {
+            runs: vec![
+                run("a", FontFamily::named("Georgia"), None),
+                run("b", FontFamily::named("Arial"), None),
+            ],
+            phonetic: String::new(),
+        };
+        book.load_rich(sheet, at("A2"), &plain);
+
+        let was = book.apply_theme(facet());
+        assert_eq!(was.rich.len(), 1);
+        let moved = book.rich_text(sheet, at("A1")).unwrap();
+        let fonts: Vec<_> = moved.runs.iter().map(|r| r.font.clone().unwrap()).collect();
+        let family = |i: usize| fonts[i].family.unwrap();
+        assert_eq!(
+            (family(0).name(), family(0).theme()),
+            ("Trebuchet MS", Some(ThemeFont::Minor))
+        );
+        assert_eq!(fonts[0].color, Some(Color::themed(4, 0., 0x90C226)));
+        assert_eq!(
+            (family(1).name(), family(1).theme()),
+            ("Trebuchet MS", Some(ThemeFont::Major))
+        );
+        assert_eq!(fonts[2], rich.runs[2].font.clone().unwrap());
+        assert_eq!(moved.text(), "body head own");
+        assert_eq!(book.rich_text(sheet, at("A2")), Some(&plain));
+
+        let again = book.swap_theme(was);
+        assert_eq!(book.rich_text(sheet, at("A1")), Some(&rich));
+        book.swap_theme(again);
+        let family = book.rich_text(sheet, at("A1")).unwrap().runs[0]
+            .font
+            .as_ref()
+            .and_then(|f| f.family);
+        assert_eq!(family.unwrap().name(), "Trebuchet MS");
     }
 }

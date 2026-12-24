@@ -1746,11 +1746,16 @@ impl Eval<'_> {
             }
             "TEXT" => {
                 let format = NumberFormat::new(text(1)?);
+                // Measured in Excel 365: text that is no number, and TRUE
+                // and FALSE, show inside the format's text section; a
+                // number under a format that is a text section alone
+                // shows as General, without what the section adds.
                 match one().check()? {
-                    Value::Bool(b) => Value::Text(Value::Bool(b).to_text()?),
+                    Value::Bool(b) => Value::Text(format.format_text(&Value::Bool(b).to_text()?)),
                     v => match v.to_number() {
+                        Ok(n) if format.is_text() => Value::Text(format_general(n)),
                         Ok(n) => Value::Text(format.format_in(n, self.cells.date_system())),
-                        Err(_) => Value::Text(v.to_text()?),
+                        Err(_) => Value::Text(format.format_text(&v.to_text()?)),
                     },
                 }
             }
@@ -2494,6 +2499,25 @@ mod tests {
             ("TEXT(46333, \"yyyy-mm-dd\")", "2026-11-07"),
             ("TEXT(\"abc\", \"0\")", "abc"),
             ("TEXT(TRUE, \"0\")", "TRUE"),
+            // A text value shows inside the format's text section, as
+            // Excel 365 gives it; so do TRUE and FALSE.
+            ("TEXT(\"abc\", \"\"\"ID \"\"@\")", "ID abc"),
+            ("TEXT(\"abc\", \"0;-0;0;\"\"t: \"\"@\")", "t: abc"),
+            ("TEXT(\"abc\", \"0;-0;0;\"\"none\"\"\")", "none"),
+            ("TEXT(\"abc\", \"0;-0;0;\")", ""),
+            ("TEXT(\"abc\", \"@@\")", "abcabc"),
+            ("TEXT(\"\", \"\"\"x\"\"@\"\"y\"\"\")", "xy"),
+            ("TEXT(TRUE, \"\"\"ID \"\"@\")", "ID TRUE"),
+            ("TEXT(TRUE, \"0;-0;0;\"\"none\"\"\")", "none"),
+            ("TEXT(\"abc\", \"0;-0;\")", "abc"),
+            // Text that is a number is formatted as the number, and a
+            // number under a text section alone shows as General.
+            ("TEXT(\"12\", \"0.00\")", "12.00"),
+            ("TEXT(\"12\", \"0;-0;0;\"\"t: \"\"@\")", "12"),
+            ("TEXT(\"12\", \"\"\"ID \"\"@\")", "12"),
+            ("TEXT(12, \"@@\")", "12"),
+            ("TEXT(-1.5, \"\"\"x\"\"@\"\"y\"\"\")", "-1.5"),
+            ("TEXT(1E+20, \"_(@_)\")", "1E+20"),
             ("VALUE(\"12%\")", "0.12"),
             ("VALUE(\"$1,200\")", "1200"),
             ("VALUE(\"x\")", "#VALUE!"),
