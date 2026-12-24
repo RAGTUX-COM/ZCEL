@@ -27,7 +27,15 @@ pub fn config_dir() -> Option<PathBuf> {
     // Tests open and save files as a person does, and must not touch the
     // lists, settings and recovery copies of the person running them.
     if cfg!(test) {
-        return Some(std::env::temp_dir().join(format!("zcel-tests-{}", std::process::id())));
+        // One of this run's own: Windows gives process ids out again, and
+        // an earlier run's lists would be read.
+        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let dir = DIR.get_or_init(|| {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            let now = now.map_or(0, |t| t.as_nanos());
+            std::env::temp_dir().join(format!("zcel-tests-{}-{now}", std::process::id()))
+        });
+        return Some(dir.clone());
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let home = PathBuf::from(home);

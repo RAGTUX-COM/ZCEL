@@ -1862,10 +1862,39 @@ mod tests {
                 }
             }
         }
-        let menus = super::owned_menus(super::super::menus());
+        // Not the files the tests beside this one open and save.
+        let menus = super::owned_menus(super::super::menus_with(&[]));
         let titles: Vec<OwnedMenuItem> =
             menus.iter().cloned().map(OwnedMenuItem::Submenu).collect();
         check("the bar", &titles);
+    }
+
+    #[test]
+    fn recent_files_of_one_name_share_a_letter_that_goes_from_one_to_the_next() {
+        let files = ["a", "b", "c"].map(|dir| std::path::Path::new(dir).join("x.x"));
+        let menu = super::owned_menus(vec![Menu {
+            disabled: false,
+            name: "Recent".into(),
+            items: vec![super::super::recent::menu(&files)],
+        }]);
+        let Some(OwnedMenuItem::Submenu(recent)) = menu[0].items.first() else {
+            panic!("no Open Recent");
+        };
+        let bar = vec![recent.clone()];
+        let mut menus = Menus::default();
+        let first = letters(&recent.items)[0].1;
+        menus.alt_letter(
+            super::letter_at(&recent.name, 0).unwrap(),
+            &bar,
+            &mut enabled,
+        );
+        for want in [1, 2, 0] {
+            assert!(matches!(
+                press(&mut menus, &bar, NavKey::Char(first)),
+                Outcome::Handled
+            ));
+            assert_eq!(menus.open.as_ref().unwrap().selected, Some(want));
+        }
     }
 
     #[test]
