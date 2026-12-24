@@ -270,6 +270,10 @@ impl Control {
         if matches!(self.run, Run::Missing) && !matches!(self.kind, Kind::Split { .. }) {
             state.enabled = false;
         }
+        // Excel greys it while sheets are grouped.
+        if facts.grouped && super::group_off::off_in_group(self.id) {
+            state.enabled = false;
+        }
         state
     }
 }

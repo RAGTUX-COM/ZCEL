@@ -11,15 +11,23 @@ use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog};
 use crate::state::format_size;
 
-actions!(zcel, [RowHeightDialog, ColumnWidthDialog]);
+actions!(
+    zcel,
+    [RowHeightDialog, ColumnWidthDialog, DefaultWidthDialog]
+);
 
 /// Excel's dialog is 200 wide with its frame, its field 73.
 const DIALOG_W: f32 = 200.;
 const FIELD_W: f32 = 73.;
+/// Standard Width's, whose label is longer.
+const STANDARD_W: f32 = 250.;
 const DIALOG_CONTEXT: &str = "SizeDialog";
 
 pub(super) struct SizeDialog {
     axis: Axis,
+    /// The width of the columns nobody sized (Default Width), not the
+    /// selected columns'.
+    standard: bool,
     text: TextBuffer,
     error: Option<String>,
 }
@@ -49,19 +57,29 @@ impl SizeUi {
 impl Workbook {
     pub(super) fn size_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &RowHeightDialog, window, cx| {
-            this.open_size_dialog(Axis::Rows, window, cx);
+            this.open_size_dialog(Axis::Rows, false, window, cx);
         }))
         .on_action(cx.listener(|this, _: &ColumnWidthDialog, window, cx| {
-            this.open_size_dialog(Axis::Cols, window, cx);
+            this.open_size_dialog(Axis::Cols, false, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &DefaultWidthDialog, window, cx| {
+            this.open_size_dialog(Axis::Cols, true, window, cx);
         }))
     }
 
-    fn open_size_dialog(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_size_dialog(
+        &mut self,
+        axis: Axis,
+        standard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_modal() || !self.state.commit() {
             cx.notify();
             return;
         }
         let size = match axis {
+            _ if standard => Some(self.state.default_col_chars()),
             Axis::Rows => self.state.selection_row_points(),
             Axis::Cols => self.state.selection_col_chars(),
         };
@@ -69,6 +87,7 @@ impl Workbook {
         text.select_all();
         self.size_ui.dialog = Some(SizeDialog {
             axis,
+            standard,
             text,
             error: None,
         });
@@ -86,10 +105,12 @@ impl Workbook {
         let Some(d) = self.size_ui.dialog.as_ref() else {
             return;
         };
-        let (axis, text) = (d.axis, d.text.text().to_owned());
+        let (axis, standard, text) = (d.axis, d.standard, d.text.text().to_owned());
         let mut result = Ok(());
         self.apply(cx, |s| {
             result = match axis {
+                _ if standard => crate::state::parse_size(&text, Axis::Cols)
+                    .and_then(|chars| s.set_default_col_chars(chars)),
                 Axis::Rows => s.set_row_height_text(&text),
                 Axis::Cols => s.set_col_width_text(&text),
             }
@@ -113,6 +134,11 @@ impl Workbook {
     ) -> Option<Div> {
         let d = self.size_ui.dialog.as_ref()?;
         let (title, label, name) = match d.axis {
+            _ if d.standard => (
+                "Standard Width",
+                "&Standard column width",
+                "Standard column width",
+            ),
             Axis::Rows => ("Row Height", "&Row height", "Row height"),
             Axis::Cols => ("Column Width", "&Column width", "Column width"),
         };
@@ -131,7 +157,8 @@ impl Workbook {
                 |_, _, _| {},
             )
             .w(px(FIELD_W));
-        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
+        let width = if d.standard { STANDARD_W } else { DIALOG_W };
+        let panel = dialog::panel(title, width, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.size_ui.focus)
             .child(

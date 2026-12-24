@@ -5852,12 +5852,12 @@ Names groups runs; none is shown disabled.
   none).
 - **M** Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
-  (~~Top, Middle and Bottom Align,~~ Orientation, ~~indents, Accounting
-  and Comma Style,~~ the Bottom Border half, ~~Double Underline, Clear
-  Comments and Notes,~~ Clear and Reapply filter, AutoFit, Default Width,
-  Move or Copy, ~~Lock Cell,~~ Gridlines and Headings Print, Scale to
+  (~~Top, Middle and Bottom Align, Orientation, indents, Accounting
+  and Comma Style, the Bottom Border half, Double Underline, Clear
+  Comments and Notes, Clear and Reapply filter, AutoFit, Default Width,
+  Move or Copy, Lock Cell, Gridlines and Headings Print, Scale to
   Fit, the Margins, Orientation and Size lists, the Calculation Options
-  items, Previous and Next Comment and Note, Show All Notes, one-step
+  items, Previous and Next Comment and Note, Show All Notes,~~ one-step
   Bring Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
   `docs/design-ribbon.md` reads "yes".
@@ -5883,12 +5883,66 @@ Names groups runs; none is shown disabled.
   does to a selection of locked and unlocked cells, and Clear Comments
   and Notes, were not asked of Excel (no `ExecuteMso` name was found for
   them).
-- **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series and Justify, and
+  Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
+  model holds, each read from Excel through `ExecuteMso` or COM first:
+  Orientation (`GridState::toggle_rotation`: an angle chosen again goes
+  back to level, one replaces another), the Borders button's own half
+  (`set_bottom_border`: a thin line under the selection's last row),
+  AutoFit Row Height and Column Width (`fit_selected_rows`,
+  `fit_selected_cols`: Excel fits a column to the cells selected, not
+  to the column, and leaves one whose selected cells are empty),
+  Default Width (`set_default_col_chars`, the Standard Width dialog:
+  columns with a width of their own keep it), Move or Copy Sheet
+  (`workbook/commands.rs`, Excel's dialog less its "To book" list),
+  Page Layout's Margins presets, Portrait and Landscape, paper sizes,
+  Width, Height and Scale and the two Print boxes (page setup, so no
+  undo step, as in Excel), Calculation Options' three modes, Previous
+  and Next Comment, Previous and Next Note (`state/notes.rs`: row by
+  row, then the next sheet, round to the first; Show/Hide Note and
+  Show All Notes were made here too and gave way, at the merge of
+  2026-12-23, to the notes lane's `ToggleNote` and `ShowAllNotes`,
+  which this branch's menu now runs). Corrected from the note above: Top Align and Middle Align
+  pressed again do go back to Bottom in Excel; the earlier reading was
+  of a hidden Excel's ribbon state, which is stale until the selection
+  changes. The three differences are closed but for the currencies:
+  indent steps each cell from its own (`Book::style_pieces` cuts the
+  selection where its cells differ; nothing happens when a cell is at
+  0 or 250 already; one undo step), and Comma Style and Accounting
+  apply the book's `Comma` and `Currency` cell styles
+  (`apply_number_style`).
+  Left, each wanting something zcel lacks or another lane's work:
+  one-step Bring Forward and Send Backward (the model has to-front and
+  to-back only; the drawings lane's), Change Data Source (the pivots
+  lane's), the Office Clipboard launcher,
+  Margins > Last Custom Setting, the Scale box's arrows, Accounting's
+  other currencies (their format codes could not be read through
+  `ExecuteMso`, which does not run gallery items), and the grid drawing
+  turned text (Orientation sets and saves the angle; the cell is still
+  drawn level). The margin presets' inches were not read from a running
+  Excel: `PageSetup` reads zeros on a machine without a printer.
+  The default column at 175% (120 device pixels in Excel, 112 in zcel)
+  was traced: Excel does the arithmetic of decision 13 in the pixels of
+  the screen, with the default font's digit as GDI gives it at that
+  size, where zcel does it at 100% and multiplies. For Calibri 11 the
+  digit is 7, 9, 11, 13 and 15 pixels at 100%, 125%, 150%, 175% and
+  200% (`GetCharWidth32` at 96 to 192 dpi), which makes a default
+  column of 64, 80, 96, 120 and 136 device pixels (eight digits, the
+  padding `2 x ceil(digit / 4) + 1`, up to a multiple of eight), and
+  `Worksheet.StandardWidth` 8.54 at 175% ((120 - 9) / 13). zcel's 64
+  logical pixels are 64, 80, 96, 112 and 128: the same up to 150% and
+  one step of eight short above it. Only the 175% figure was measured
+  in Excel (the screen here); the others follow from the rule. It is
+  not changed: every stored width, not the default alone, is counted
+  in the screen's digit in Excel (13 pixels for a character at 175%
+  where zcel has 12.25), so matching it means the grid's sizes are
+  worked out per screen scale, which decision 12 of
+  `docs/design.md` set aside.
+- **M** ~~Fill Up, Left, Across Worksheets, Series and Justify, and
   custom lists: the Series dialog (rows or columns, linear, growth, dates
   by day, weekday, month or year, trend, step and stop value), Justify
   joining and splitting text over a column's width, and the custom lists
-  edited and kept in the settings~~. Done when Excel's fills of the same
-  sources, from `Range.DataSeries` and `FillUp` and the rest, match.
+  edited and kept in the settings. Done when Excel's fills of the same
+  sources, from `Range.DataSeries` and `FillUp` and the rest, match.~~
   Done 2026-12-14, but for Across Worksheets and Justify: Fill Up and
   Fill Left; the Series dialog (`workbook/series_dialog.rs`) over
   `zcel_core::series`, whose values are Excel's for the cases of
@@ -5911,9 +5965,77 @@ Names groups runs; none is shown disabled.
   range."), and a number, a logical value or a formula refused in
   Excel's words. Held by the tests of those three files; run in a
   window through its key tips (Alt+H, F, I, J).
-  Left: Across Worksheets needs several sheets selected (a group, in
-  which Excel also writes every edit to each sheet), which zcel has
-  not, and which is a piece of its own. For Justify: how much of the
+  Sheet groups and Across Worksheets done 2026-12-23 (`04c/commands`).
+  Several tabs are selected by Ctrl+click (in and out of the group),
+  Shift+click (the sheets up to the tab), Ctrl+Shift+Page Down and Page
+  Up, and the tab menu's Select All Sheets; Ungroup Sheets, or showing
+  a sheet outside the group, ends it. The group is the window's
+  (`state/group.rs`, a field of `GridState` beside the selection), its
+  tabs are drawn and read as selected, and the title says
+  "Book  -  Group" as Excel 365's does (its caption reads
+  `Book1  -  Group - Excel`; "[Group]" was older versions' wording).
+  Read from Excel through `Worksheet.Select(False)` and `ExecuteMso`
+  over two sheets of four: showing a sheet of the group keeps it
+  unless every sheet is in it, when it ungroups; the sheets share the
+  selection; Bold is laid over what each sheet has and goes by the
+  active cell of the sheet shown; typing, Clear Contents, Paste, a row
+  inserted or deleted, a column width and Hide reach both sheets and
+  one Undo takes each back from both, the group staying; AutoFit fits
+  each sheet to its own cells. zcel does these by running the command
+  once for each sheet as one step (`GridState::over_group`, as
+  `over_areas` does for areas): entries (Enter, Ctrl+Enter), Delete and
+  the Clear commands, Paste of a copy, Fill Down, Right, Up and Left,
+  cell formats (font, fill, alignment, borders, number formats, cell
+  styles, indent, Clear Formats), row heights and column widths typed
+  or dragged, AutoFit, Hide and Unhide, and rows or columns inserted
+  or deleted. Fill > Across Worksheets (`fill_across_sheets`, Excel's
+  dialog of All, Contents and Formats in `workbook/sheet_group.rs`,
+  greyed without a group as Excel's is) copies the selection to the
+  same cells of the other sheets; from `Sheets.FillAcrossSheets`: a
+  formula goes as it reads, All and Formats put the source's formats
+  in place of the cells' own, and column widths, notes and cells
+  outside the selection stay. Held by the tests of `state/group.rs`
+  and `workbook/sheet_group.rs`; looked at in a window (two tabs
+  grouped from the keys, typed and made bold, the Fill menu open).
+  The commands Excel greys in a group are off in zcel too (same day):
+  `GetEnabledMso` was read for some 230 of Excel's control names with
+  one sheet selected and with two, and the 53 of zcel's ribbon
+  controls that go off are listed with Excel's names in
+  `ribbon/group_off.rs` (Conditional Formatting, Format as Table, Sort
+  & Filter, PivotTable, Table, Pictures, Shapes, the charts, the
+  sparklines, Link, Comment, Text Box, WordArt, Print Area,
+  Background, the tracing arrows, Error Checking, Evaluate Formula,
+  Refresh All, the sorts and filters, Text to Columns, Remove
+  Duplicates, Data Validation, Consolidate, What-If Analysis, Group,
+  Ungroup, Subtotal, New, Previous and Next Comment, Protect Sheet,
+  Custom Views; and Fill > Justify inside its menu). `Control::state_in`
+  shows them disabled while sheets are grouped, and the actions they
+  run, their menus' included, are refused with a notice whatever asks
+  (shortcut, context menu, command search): the kinds of action are
+  taken from the ribbon's own content, less any a control Excel leaves
+  on also runs (`refused_in_group`, `Workbook::group_refusals`). Held
+  by the tests of `group_off.rs` and by
+  `the_commands_excel_greys_in_a_group_are_refused`, which dispatches
+  every one. Hide, Delete and Tab Color take the whole group, as
+  `SheetHide` and `SheetDelete` did in Excel (the group's sheets go,
+  the next is shown alone, and a group of every sheet is refused).
+  Hide is one undo step for the group; Excel's Undo brought the sheets
+  back one at a time.
+  Left for groups: Move or Copy and Rename act on the sheet shown;
+  the grid's context menu still lists the refused commands as
+  available (they answer with the notice); the notice's words are
+  zcel's, Excel shows none; a few of Excel's names did not answer
+  (the Notes menu, Allow Edit Ranges, Flash Fill, Gridlines and
+  Headings Print) and those controls are left on; chart types other
+  than column, line and pie are off by likeness, not read; merged
+  cells, the Series dialog, the fill handle, Paste Special's
+  other choices beyond what Paste does, and the Wrap Text a line break
+  turns on reach the sheet shown only; where Ungroup Sheets stands in
+  Excel's tab menu, a cut pasted over a group, the fill handle and
+  Undo of Across Worksheets were not read from Excel; what Excel does
+  with Ctrl+Shift+Page Down past a sheet already grouped was not read
+  either (zcel adds the next tab and shows it).
+  For Justify: how much of the
   width Excel leaves free was narrowed to two to four pixels with runs
   of digits, and zcel leaves three; text is measured in one font (the
   first text's) and by zcel's own shaping, so a line near the limit can

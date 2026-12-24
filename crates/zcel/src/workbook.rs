@@ -318,6 +318,7 @@ mod charts;
 mod chrome;
 mod clipboard;
 mod command_search;
+mod commands;
 mod comments_pane;
 mod conditional;
 mod consolidate;
@@ -383,6 +384,7 @@ mod rich;
 mod scenarios;
 mod series_dialog;
 mod settings;
+mod sheet_group;
 mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
@@ -886,8 +888,8 @@ impl Focusable for Workbook {
 }
 
 /// The number formats Excel's Comma Style and Accounting Number Format
-/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
-/// the dollar an English Excel has).
+/// buttons give a cell in a book that has deleted its `Comma` and
+/// `Currency` styles, which the buttons otherwise apply.
 const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
 const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
 
@@ -3280,6 +3282,7 @@ impl Render for Workbook {
         // of their own, so that no frame grows large on the main thread's
         // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
         let root = self.root_el(window, cx);
+        let root = Self::group_refusals(root, cx);
         let root = Self::grid_handlers(root, cx);
         let root = Self::early_handlers(root, cx);
         let root = Self::command_handlers(root, cx);
@@ -3475,8 +3478,8 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
-            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
-            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            FormatComma => |s| s.apply_number_style("Comma", COMMA_STYLE),
+            FormatAccounting => |s| s.apply_number_style("Currency", ACCOUNTING_STYLE),
             ClearNotes => |s| {
                 let _ = s.clear_notes();
             },
@@ -3496,6 +3499,8 @@ impl Workbook {
         let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
+        let root = Self::command_actions(root, cx);
+        let root = Self::group_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_drill_actions(root, cx);
@@ -4086,6 +4091,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
+    bindings.extend(sheet_group::key_bindings(ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
     // Replace is Ctrl+H elsewhere, but Cmd+H on macOS hides the app.
     if cfg!(target_os = "macos") {
