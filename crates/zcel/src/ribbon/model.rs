@@ -35,6 +35,8 @@ pub enum Context {
     Chart,
     Picture,
     Sparkline,
+    /// A header or footer is being typed in Page Layout view.
+    HeaderFooter,
 }
 
 pub struct Group {

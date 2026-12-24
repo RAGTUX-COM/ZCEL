@@ -222,6 +222,7 @@ F2's.
 | Format (chart) | J A | a chart is selected | shown, Arrange only |
 | Picture Format | J P | a picture is selected | shown, Arrange only |
 | Sparkline | J D | the active cell holds a sparkline | shown |
+| Header & Footer | J H | a header or footer is being typed in Page Layout view | shown; Excel selects it when the typing starts |
 
 Contextual tabs follow the main ones, in the order above. When the
 selection gains a contextual tab Excel does not switch to it; the
@@ -320,7 +321,7 @@ pub struct Tab {
 pub struct Step(pub &'static [(&'static str, u8)]);
 
 /// What makes a contextual tab appear.
-pub enum Context { Table, PivotTable, Chart, Picture, Sparkline }
+pub enum Context { Table, PivotTable, Chart, Picture, Sparkline, HeaderFooter }
 
 pub struct Group {
     pub id: &'static str,            // "home.clipboard"
@@ -445,6 +446,7 @@ set. `Facts::contexts()` returns the set for the selection:
 | `Chart` | `selected_chart()` is `Some` |
 | `Picture` | `selected_drawing()` is a picture |
 | `Sparkline` | `selected_sparkline_group()` is `Some` |
+| `HeaderFooter` | a header or footer is being typed in place (the workbook's, not `GridState`'s: `Workbook::header_facts`) |
 
 The ribbon keeps the selected tab by id. When the selected tab is a
 contextual one and its context goes, the selection returns to the tab
@@ -1453,7 +1455,7 @@ KeyTip N.
 | 29 | Links | Link | split | large | N, I 2 | `links::InsertHyperlink`; menu: recent items missing, Insert Link (`InsertHyperlink`) | yes | `link` 32/16 |
 | 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
 | 31 | Text | Text Box | toggle | large | N, X | missing | disabled | `textbox` 32/16, filled |
-| 32 |  | Header & Footer... | button | large | N, H 1 | `PageSetupOn { page: HeaderFooter }` (new, see piece R2) | yes | `document_header_footer` 32/16 |
+| 32 |  | Header & Footer... | button | large | N, H 1 | `page_layout::InsertHeaderFooter`: Page Layout view, with the header of the active cell's page open to type in, as in Excel | yes | `document_header_footer` 32/16 |
 | 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
 | 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
@@ -1608,10 +1610,10 @@ KeyTip W.
 | 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
 | 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing (pressed: the only view) | disabled | compose: table (toggled while no other view) |
 | 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
-| 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
+| 8 |  | Page Layout | toggle | large | W, P | `page_layout::ViewPageLayout`; toggled in the view | yes | `document_one_page` 32/16, filled |
 | 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
 | 10 | Show | Navigation | toggle | large | W, K | `ToggleNavigation` | yes | `panel_left` 32/16, filled |
-| 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
+| 11 |  | Ruler | checkbox (on) | small | W, R | `page_layout::ToggleRuler`; enabled in Page Layout view | yes | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
 | 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |
 | 14 |  | Headings | checkbox (on) | small | W, V H | `ToggleHeadings` | yes | none (check box) |
@@ -1809,6 +1811,32 @@ KeyTip J D. Shown while the selection is a cell with a sparkline.
 | 15 |  | Group | button | small | J D, G | `sparkline_edit::GroupSparklines` | yes | `group` 20→16 |
 | 16 |  | Ungroup | button | small | J D, U | `sparkline_edit::UngroupSparklines` | yes | `group_dismiss` 20→16 |
 | 17 |  | Clear | split | small | J D, C | `drawings::ClearSparklines`; menu: Clear Selected Sparklines, Clear Selected Sparkline Groups (`sparkline_edit::ClearSparklineGroups`) | yes | `eraser` 20→16 |
+
+### Header & Footer (contextual)
+
+KeyTip J H. Shown while a header or footer is typed in Page Layout view;
+Excel selects it when the typing starts. Read from Excel's window with
+UI Automation on 2026-12-24 (names, kinds and KeyTips).
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Header & Footer | Header | dropdown | large | J H, H | menu: the ready-made headers (`page_layout::SetHeaderPreset`), Excel's list without the ones that name the user | yes | `document_header_footer` 32/16 |
+| 2 |  | Footer | dropdown | large | J H, O | menu: the ready-made footers (`SetHeaderPreset`) | yes | `document_header_footer` 32/16 |
+| 3 | Header & Footer Elements | Page Number | button | large | J H, P | `InsertHeaderElement { Page }` | yes | `number_symbol` 32/16 |
+| 4 |  | Number of Pages | button | large | J H, U | `InsertHeaderElement { Pages }` | yes | `document_page_break` 32/16 |
+| 5 |  | Current Date | button | large | J H, D | `InsertHeaderElement { Date }` | yes | `calendar_clock` 32/16 |
+| 6 |  | Current Time | button | large | J H, R | `InsertHeaderElement { Time }` | yes | `calendar_clock` 32/16 |
+| 7 |  | File Path | button | large | J H, T | `InsertHeaderElement { Path }` | yes | `link` 32/16 |
+| 8 |  | File Name | button | large | J H, N | `InsertHeaderElement { File }` | yes | `document_text` 32/16 |
+| 9 |  | Sheet Name | button | large | J H, S | `InsertHeaderElement { Tab }` | yes | `table_simple` 32/16 |
+| 10 |  | Picture | button | large | J H, I | missing (a header's picture is kept, not placed) | disabled | `image` 32/16 |
+| 11 |  | Format Picture | button | large | J H, C | missing | disabled | `image_edit` 32/16 |
+| 12 | Navigation | Go to Header | button | large | J H, E | `GoToHeader`; enabled in a footer | yes | `arrow_up` 32/16 |
+| 13 |  | Go to Footer | button | large | J H, G | `GoToFooter`; enabled in a header | yes | `arrow_down` 32/16 |
+| 14 | Options | Different First Page | checkbox | small | J H, F | `ToggleHeaderOption { DifferentFirst }` | yes | none (check box) |
+| 15 |  | Different Odd & Even Pages | checkbox | small | J H, V | `ToggleHeaderOption { DifferentOddEven }` | yes | none (check box) |
+| 16 |  | Scale with Document | checkbox (on) | small | J H, A | `ToggleHeaderOption { ScaleWithDocument }` | yes | none (check box) |
+| 17 |  | Align with Page Margins | checkbox (on) | small | J H, L | `ToggleHeaderOption { AlignWithMargins }` | yes | none (check box) |
 
 ## Build pieces
 

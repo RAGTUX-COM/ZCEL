@@ -79,9 +79,9 @@ impl GridState {
     /// fewer at the end of the sheet.
     pub fn cols_on_screen(&self, width: f32) -> Vec<u32> {
         let mut cols = Vec::new();
-        let mut filled = 0.;
         // The first column may have been hidden since the view last moved.
         let mut col = self.book.step_visible_cols(self.sheet, self.origin.col, 0);
+        let mut filled = self.page_own_lead(Axis::Cols, col);
         while filled < width {
             cols.push(col);
             filled += self.col_width(col);
@@ -89,6 +89,7 @@ impl GridState {
             if next == col {
                 break;
             }
+            filled += self.page_leads(Axis::Cols, col, next);
             col = next;
         }
         cols

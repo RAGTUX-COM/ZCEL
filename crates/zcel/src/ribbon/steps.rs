@@ -186,6 +186,14 @@ pub static PICTURE_FORMAT: &[Step] = &[
     Step(&[("picture_format.picture_styles", FOLDED)]),
 ];
 
+pub static HEADER_FOOTER: &[Step] = &[
+    Step(&[("header_footer.elements", 1)]),
+    Step(&[("header_footer.options", FOLDED)]),
+    Step(&[("header_footer.navigation", FOLDED)]),
+    Step(&[("header_footer.header_footer", FOLDED)]),
+    Step(&[("header_footer.elements", FOLDED)]),
+];
+
 pub static SPARKLINE: &[Step] = &[
     Step(&[("sparkline.style", 1)]),
     Step(&[("sparkline.style", 2)]),

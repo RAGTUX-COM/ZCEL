@@ -310,6 +310,7 @@ macro_rules! arrange {
 mod chart;
 mod data;
 mod formulas;
+mod header_footer;
 mod home;
 mod insert;
 mod page_layout;
@@ -336,6 +337,7 @@ pub static TABS: &[Tab] = &[
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,
     sparkline::SPARKLINE,
+    header_footer::HEADER_FOOTER,
 ];
 
 /// The tab with this id.

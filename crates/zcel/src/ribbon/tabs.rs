@@ -42,6 +42,8 @@ impl Objects {
             Context::Chart => self.charts,
             Context::Picture => self.pictures,
             Context::Sparkline => self.sparklines,
+            // Nothing of the sheet's: typing in a header brings the tab.
+            Context::HeaderFooter => 0,
         }
     }
 }

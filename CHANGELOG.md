@@ -73,6 +73,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Page Layout view (View > Page Layout, and the button in the status
+  bar). The sheet is drawn as the sheets of paper it prints on, each
+  with its margins, at the paper's size for the print scale, with empty
+  pages after the last that say "Click to add data". Cells are selected,
+  typed in and scrolled as in the normal view. A header or footer is
+  typed in place: a click in one of its three sections opens it, as
+  does Insert > Header & Footer (which used to open Page Setup), with
+  the Header & Footer tab for the page number, the number of pages, the
+  date, the time, the file's path and name and the sheet's name, the
+  ready-made headers and footers, Go to Header and Go to Footer, and
+  the options for a different first page, different odd and even pages,
+  scaling with the document and aligning with the margins. Rulers
+  across the top and down the left measure the page of the active cell
+  in inches or centimetres, by the system's region, and a margin is
+  dragged where it ends on a ruler; View > Ruler hides them. A click
+  between two pages hides the white space round them, and another
+  shows it again. Frozen panes are unfrozen on the way in, after
+  asking, as in Excel. The view starts at 100%, keeps a zoom of its
+  own and is saved in the file.
 - Workbooks encrypted with a password open once it is typed, and File >
   Info > Encrypt with Password sets, changes or removes a workbook's
   password. The files are encrypted as Excel 365 encrypts them, and
