@@ -388,6 +388,17 @@ pub(super) fn command_menu() -> Vec<MenuItem> {
             ],
         ),
         show(Item::Info),
+        submenu(
+            "Info",
+            vec![
+                MenuItem::action("Mark as Final", super::final_mark::MarkAsFinal),
+                MenuItem::action("Inspect Document", super::inspect::InspectDocument),
+                MenuItem::action(
+                    "Check Compatibility",
+                    super::compatibility::CheckCompatibility,
+                ),
+            ],
+        ),
         MenuItem::action("Save", Save),
         show(Item::SaveAs),
         submenu("Save As", vec![MenuItem::action("Browse\u{2026}", SaveAs)]),
@@ -711,6 +722,9 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let page = self.backstage.page?;
+        if page == Item::Info {
+            self.summarise_inspection();
+        }
         let nav = self.backstage_nav(page, cx);
         // A control of the page a key moves the focus to is scrolled
         // into view.

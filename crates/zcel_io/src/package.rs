@@ -183,6 +183,15 @@ pub(crate) const STYLES_ORDER: &[&str] = &[
     "extLst",
 ];
 
+/// [`has_macros`] of the file at `path`, of which only the list of parts
+/// is read. A file that cannot be read has none to keep.
+pub fn file_has_macros(path: &std::path::Path) -> bool {
+    std::fs::File::open(path)
+        .ok()
+        .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).ok())
+        .is_some_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
+}
+
 /// The content type of the workbook part in a file of `format`, which is
 /// what makes a package a workbook or a template, with macros or without.
 fn main_type(format: Format) -> &'static str {
@@ -211,8 +220,9 @@ pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
 }
 
-/// Whether the package holds a VBA project.
-pub(crate) fn has_macros(bytes: &[u8]) -> bool {
+/// Whether the package in `bytes` holds a VBA project. A macro-enabled
+/// file may hold none.
+pub fn has_macros(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
 }
 

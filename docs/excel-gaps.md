@@ -264,7 +264,7 @@ on Microsoft's list is in zcel.
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Spelling | F7 checks cells, notes and charts' text against a dictionary and a custom one | none | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
-| AutoCorrect and AutoFormat as you type | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
+| ~~AutoCorrect and AutoFormat as you type~~ Done 2026-12-24 | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
 | ~~Workbook Statistics~~ Done 2026-12-23 | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
 | Check Accessibility | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | alt text read | the rules, a pane, alt text editing | M | task panes (F2) | Review > Accessibility | 0.4-K |
 | Check Performance | finds formatting past the used range and removes it | the model | the scan and the pane | M | task panes (F2) | Review > Performance | 0.4-K |
@@ -281,7 +281,7 @@ on Microsoft's list is in zcel.
 | Saving as `.xlsb` | the binary workbook | read through calamine | a BIFF12 writer | L | none | File > Save As | 0.4-K |
 | Saving as `.ods` | OpenDocument | read through calamine | an ODF writer | L | none | File > Save As | 0.4-K |
 | Saving as `.xls` | Excel 97-2003 | read through calamine | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
-| Mark as Final, Inspect Document, Check Compatibility | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
+| ~~Mark as Final, Inspect Document, Check Compatibility~~ Done 2026-12-24 | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
 
 ## Not planned
 

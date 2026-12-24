@@ -55,6 +55,8 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
+pub use package::properties::{package_parts, package_parts_in};
+pub use package::{file_has_macros, has_macros};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
@@ -72,9 +74,6 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
-    /// An .xlsm or .xltm file was asked for, but there is no VBA project to put in
-    /// it; Excel does not open a macro-enabled file without one.
-    NoMacros,
     /// A format zcel reads but does not write (.xls, .xlsb, .ods).
     ReadOnlyFormat(String),
     /// The file is a zip archive larger than any workbook zcel can hold,
@@ -101,10 +100,6 @@ impl fmt::Display for Error {
                 "the data does not fit in {MAX_ROWS} rows by {MAX_COLS} columns"
             ),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported file type \"{ext}\""),
-            Self::NoMacros => f.write_str(
-                "there are no macros to keep in a macro-enabled file; save it as .xlsx or .xltx \
-                 instead",
-            ),
             Self::ReadOnlyFormat(ext) => {
                 write!(
                     f,
@@ -311,8 +306,8 @@ pub fn save(book: &Book, sheet: SheetId, path: &Path) -> Result<(), Error> {
 /// the file gave them, so a renamed sheet keeps its drawings. Without a
 /// source the content comes from `path` itself, which is what saving a file
 /// in place needs. A book that was not loaded from an xlsx file is written
-/// from scratch. Saving as .xlsm with no macros to carry fails with
-/// [`Error::NoMacros`], since Excel would not open the result.
+/// from scratch. A macro-enabled file needs no macros in it: what makes it
+/// one is the content type of its workbook part, and Excel opens it.
 pub fn save_as(
     book: &Book,
     sheet: SheetId,
@@ -411,14 +406,10 @@ fn save_over(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(original)?;
-                    if format.keeps_macros() && !package::has_macros(original) {
-                        return Err(Error::NoMacros);
-                    }
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if format.keeps_macros() => return Err(Error::NoMacros),
-                None if format.is_template() => package::of_format(&generated, format)?,
-                None => generated,
+                None if format == Format::Xlsx => generated,
+                None => package::of_format(&generated, format)?,
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;

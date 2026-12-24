@@ -1,0 +1,129 @@
+//! Mark as Final: a workbook with the mark (`DocProperties::is_final`,
+//! which its file keeps) is read and not changed until someone takes the
+//! mark off with Edit Anyway. Every step is refused where protection
+//! refuses its own (`push_change`); what changes the book without a step
+//! asks [`GridState::refuse_final`] first. Selecting, copying, finding,
+//! zooming and freezing panes work, as in Excel.
+
+use zcel_core::DocProperties;
+
+use super::{Change, GridState, SizeStep};
+
+pub const FINAL: &str = "This workbook is marked as final, so it can\u{2019}t be changed. Choose \
+                         Edit Anyway in the bar above the sheet to change it.";
+/// What Excel sets the status property to along with the mark.
+const FINAL_STATUS: &str = "Final";
+
+impl GridState {
+    /// Whether the workbook is marked as final.
+    pub fn is_final(&self) -> bool {
+        self.book.properties().is_final
+    }
+
+    /// Marks the workbook as final, or takes the mark off, with the
+    /// status property Excel sets, as one undoable step.
+    pub fn set_final(&mut self, is_final: bool) {
+        let mut properties: DocProperties = self.book.properties().clone();
+        properties.is_final = is_final;
+        if is_final {
+            FINAL_STATUS.clone_into(&mut properties.status);
+        } else if properties.status == FINAL_STATUS {
+            properties.status.clear();
+        }
+        self.set_doc_properties(properties);
+    }
+
+    /// Why `change` may not be made to a workbook marked as final, if it
+    /// is marked. The step that put the mark on may.
+    pub(super) fn final_refusal(&self, change: &Change) -> Option<&'static str> {
+        let marks = change.properties.as_ref().is_some_and(|was| !was.is_final);
+        let panes = matches!(change.size, Some(SizeStep::Frozen(_)));
+        (self.is_final() && !marks && !panes).then_some(FINAL)
+    }
+
+    /// Whether the workbook is marked as final; refuses if so.
+    pub(super) fn refuse_final(&mut self) -> bool {
+        if self.is_final() {
+            self.refuse(FINAL);
+        }
+        self.is_final()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zcel_core::{Axis, Book};
+
+    use super::*;
+
+    fn marked() -> GridState {
+        let mut s = GridState::new(Book::new());
+        s.type_text("1");
+        assert!(s.commit());
+        s.set_final(true);
+        s
+    }
+
+    #[test]
+    fn a_final_workbook_is_not_changed() {
+        let mut s = marked();
+        assert!(s.is_final());
+        assert_eq!(s.book.properties().status, "Final");
+        assert_eq!(s.take_refusal(), None);
+        let sheet = s.sheet();
+        // Typing does not even open an entry.
+        s.type_text("2");
+        assert!(s.editor().is_none());
+        assert_eq!(s.take_refusal().as_deref(), Some(FINAL));
+        s.begin_edit();
+        assert!(s.editor().is_none());
+        s.delete();
+        s.add_sheet();
+        s.hide_lines(Axis::Rows).unwrap();
+        s.set_doc_property(zcel_core::DocProperty::Title, "T");
+        let mut page = s.page_setup().clone();
+        page.orientation = zcel_core::print::Orientation::Landscape;
+        s.set_page_setup(page.clone());
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        assert_eq!(s.take_refusal().as_deref(), Some(FINAL));
+        assert_eq!(s.input(zcel_core::CellRef::new(0, 0)).as_deref(), Some("1"));
+        assert_eq!(s.book.sheet_count(), 1);
+        assert!(!s.is_row_hidden(0));
+        assert_eq!(s.book.properties().title, "");
+        assert_ne!(s.page_setup(), &page);
+        assert!(s.book.active_protection(sheet).is_none());
+    }
+
+    #[test]
+    fn the_mark_comes_off_and_undo_takes_it_back() {
+        let mut s = marked();
+        // The entry before the mark is out of reach until it is off.
+        s.undo();
+        assert!(!s.is_final());
+        assert_eq!(s.book.properties().status, "");
+        s.redo();
+        assert!(s.is_final());
+        s.set_final(false);
+        assert!(!s.is_final());
+        assert_eq!(s.book.properties().status, "");
+        assert_eq!(s.take_refusal(), None);
+        s.type_text("2");
+        assert!(s.commit());
+        s.undo();
+        s.undo();
+        assert!(s.is_final());
+    }
+
+    #[test]
+    fn a_workbook_opened_final_undoes_nothing_before_the_mark() {
+        let mut s = marked();
+        // As a mark made without a step, by a file, would leave it.
+        s.undo();
+        let mut properties = s.book.properties().clone();
+        properties.is_final = true;
+        s.book.set_properties(properties);
+        s.undo();
+        assert_eq!(s.input(zcel_core::CellRef::new(0, 0)).as_deref(), Some("1"));
+        assert_eq!(s.take_refusal().as_deref(), Some(FINAL));
+    }
+}

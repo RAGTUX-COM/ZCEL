@@ -13,6 +13,7 @@
 use zcel_core::{Axis, CellRange, CellRef, PasswordHash, SheetProtection, WorkbookProtection};
 
 use super::data::DataStep;
+use super::final_mark::FINAL;
 use super::{Change, GridState, LinesStep, SizeStep};
 
 pub const LOCKED: &str = "The cell you're trying to change is on a protected sheet. Unprotect \
@@ -209,6 +210,9 @@ impl GridState {
     /// are added, deleted, renamed, moved, hidden, shown and coloured
     /// only after this says no.
     pub(super) fn refuse_structure(&mut self) -> bool {
+        if self.refuse_final() {
+            return true;
+        }
         if self.book.structure_locked() {
             self.refuse(STRUCTURE);
             return true;
@@ -220,6 +224,9 @@ impl GridState {
     /// when an editable range's password would open it, asks for that
     /// and does `then` once it is given.
     pub(super) fn refuse_entry(&mut self, then: AfterUnlock) -> bool {
+        if self.refuse_final() {
+            return true;
+        }
         if self.on_chart_sheet() {
             self.refuse(super::chart_sheets::NO_CELLS);
             return true;
@@ -396,7 +403,7 @@ impl GridState {
     /// Protects the current sheet with `protection` (its password given
     /// in clear, hashed here).
     pub fn protect_sheet(&mut self, mut protection: SheetProtection, password: &str) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         protection.on = true;
@@ -408,6 +415,9 @@ impl GridState {
     /// Unprotects the current sheet, if `password` is its password (or it
     /// has none).
     pub fn unprotect_sheet(&mut self, password: &str) -> Result<(), &'static str> {
+        if self.is_final() {
+            return Err(FINAL);
+        }
         let Some(p) = self.book.active_protection(self.sheet).cloned() else {
             return Ok(());
         };
@@ -428,7 +438,7 @@ impl GridState {
     }
 
     pub fn protect_workbook(&mut self, password: &str) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         self.book.set_workbook_protection(Some(WorkbookProtection {
@@ -440,6 +450,9 @@ impl GridState {
     }
 
     pub fn unprotect_workbook(&mut self, password: &str) -> Result<(), &'static str> {
+        if self.is_final() {
+            return Err(FINAL);
+        }
         let Some(p) = self.book.workbook_protection().cloned() else {
             return Ok(());
         };
