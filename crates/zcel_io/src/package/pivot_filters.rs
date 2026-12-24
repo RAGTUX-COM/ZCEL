@@ -15,6 +15,10 @@ use super::pivots::{TABLE_ORDER, escape, parsed, set_flag};
 use super::{Child, Doc, Tag, children, local, merge_children, split_element};
 use crate::charts::Node;
 
+const X15_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
+/// The extension of a filter by dates that says it is of whole days.
+const WHOLE_DAY_EXT: &str = "{0605FD5F-26C8-4aeb-8148-2DB25E43C511}";
+
 /// The number a pivot area's reference names the value fields by.
 const VALUES: &str = "4294967294";
 
@@ -204,6 +208,49 @@ fn read_test(kind: &str, filter: &Node) -> Option<Test> {
         .map(|k| Test::Label(PivotLabelTest::Period(k)))
 }
 
+/// The test of a timeline's own filter (`timelinePivotFilter`) of type
+/// `kind`, which has the elements a table's does.
+pub(super) fn date_test(kind: &str, filter: &Node) -> Option<PivotLabelTest> {
+    match read_test(kind, filter)? {
+        Test::Label(test) if test.is_of_dates() => Some(test),
+        _ => None,
+    }
+}
+
+/// A run of days or none.
+type Days = Option<(f64, f64)>;
+
+/// The type of a filter by dates, what its column holds, and the days it
+/// lets through where they are one run: as `test` has them, or for a
+/// period the first and the one after the last, as 1900 serials.
+pub(super) fn date_test_parts(test: &PivotLabelTest, today: f64) -> Option<(String, String, Days)> {
+    match test {
+        PivotLabelTest::Text { .. } => None,
+        PivotLabelTest::Date {
+            compare,
+            value,
+            high,
+        } => {
+            let (_, _, ending) = COMPARES.iter().find(|(c, _, _)| c == compare)?;
+            let run = match compare {
+                PivotCompare::Between => Some((*value, *high)),
+                PivotCompare::Equal => Some((*value, *value)),
+                _ => None,
+            };
+            let column = conditions(*compare, &value.to_string(), &high.to_string());
+            Some((format!("date{ending}"), column, run))
+        }
+        PivotLabelTest::Period(kind) => {
+            let (name, run) = (kind.name(), kind.period(today));
+            let days = run.map_or_else(String::new, |(from, to)| {
+                format!(r#" val="{from}" maxVal="{to}""#)
+            });
+            let column = format!(r#"<dynamicFilter type="{name}"{days}/>"#);
+            Some((name.to_string(), column, run))
+        }
+    }
+}
+
 /// The conditions of a comparison with the bounds `low` and `high`, as a
 /// filter's column has them.
 fn conditions(compare: PivotCompare, low: &str, high: &str) -> String {
@@ -245,7 +292,14 @@ fn filter_xml(field: usize, kind: &str, turn: u32, attrs: &str, column: &str) ->
     )
 }
 
-fn label_xml(field: usize, filter: &PivotLabelFilter, today: f64) -> String {
+/// `timeline` is the name of the timeline of the field, which Excel writes
+/// with the filter.
+fn label_xml(
+    field: usize,
+    filter: &PivotLabelFilter,
+    today: f64,
+    timeline: Option<&str>,
+) -> String {
     let ending = |compare: PivotCompare| {
         COMPARES
             .iter()
@@ -271,24 +325,17 @@ fn label_xml(field: usize, filter: &PivotLabelFilter, today: f64) -> String {
             let kind = format!("caption{}", ending(*compare).0);
             filter_xml(field, &kind, filter.turn, &attrs, &column)
         }
-        PivotLabelTest::Date {
-            compare,
-            value,
-            high,
-        } => filter_xml(
-            field,
-            &format!("date{}", ending(*compare).1),
-            filter.turn,
-            "",
-            &conditions(*compare, &value.to_string(), &high.to_string()),
-        ),
-        PivotLabelTest::Period(kind) => {
-            let name = kind.name();
-            let days = kind.period(today).map_or_else(String::new, |(from, to)| {
-                format!(r#" val="{from}" maxVal="{to}""#)
-            });
-            let column = format!(r#"<dynamicFilter type="{name}"{days}/>"#);
-            filter_xml(field, &name, filter.turn, "", &column)
+        test => {
+            let (kind, column, _) = date_test_parts(test, today).unwrap_or_default();
+            let Some(timeline) = timeline else {
+                return filter_xml(field, &kind, filter.turn, "", &column);
+            };
+            // With a timeline the days it names are whole ones.
+            let name = format!(r#" name="{}""#, escape(timeline));
+            let whole = format!(
+                r#"<extLst><ext uri="{WHOLE_DAY_EXT}" xmlns:x15="{X15_NS}"><x15:pivotFilter useWholeDay="1"/></ext></extLst></filter>"#
+            );
+            filter_xml(field, &kind, filter.turn, &name, &column).replace("</filter>", &whole)
         }
     }
 }
@@ -323,8 +370,14 @@ fn value_xml(field: usize, filter: &PivotValueFilter) -> String {
     }
 }
 
-/// The `filters` of a table, none when it has none.
-fn filters_xml(pivot: &PivotTable, today: f64) -> Option<String> {
+/// The `filters` of a table, none when it has none; `timelines` are the
+/// names of the timelines of its fields.
+fn filters_xml(pivot: &PivotTable, today: f64, timelines: &[(usize, String)]) -> Option<String> {
+    let timeline = |field: usize| {
+        let mut all = timelines.iter();
+        all.find(|(f, _)| *f == field)
+            .map(|(_, name)| name.as_str())
+    };
     let fields = || pivot.fields.iter().enumerate();
     let mut labels: Vec<_> = fields()
         .filter_map(|(at, f)| Some((at, f.label_filter.as_ref()?)))
@@ -337,7 +390,7 @@ fn filters_xml(pivot: &PivotTable, today: f64) -> Option<String> {
     let count = labels.len() + values.len();
     let inner: String = labels
         .into_iter()
-        .map(|(at, f)| label_xml(at, f, today))
+        .map(|(at, f)| label_xml(at, f, today, timeline(at)))
         .chain(values.into_iter().map(|(at, f)| value_xml(at, f)))
         .collect();
     (count > 0).then(|| format!(r#"<filters count="{count}">{inner}</filters>"#))
@@ -371,6 +424,7 @@ pub(super) fn with_sorting(
     pivot: &PivotTable,
     lists: &dyn Fn(usize) -> Vec<String>,
     today: f64,
+    timelines: &[(usize, String)],
 ) -> Option<String> {
     let mut doc = Doc::parse(xml)?;
     let node = parsed(xml)?;
@@ -484,7 +538,7 @@ pub(super) fn with_sorting(
         .all(|(a, b)| a.label_filter == b.label_filter && a.value_filter == b.value_filter);
     if known && !same {
         changed = true;
-        let filters: Vec<String> = filters_xml(pivot, today).into_iter().collect();
+        let filters: Vec<String> = filters_xml(pivot, today, timelines).into_iter().collect();
         let replace = BTreeMap::from([("filters", filters)]);
         doc.children = merge_children(&doc.children, &replace, TABLE_ORDER)
             .into_iter()

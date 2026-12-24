@@ -12,6 +12,9 @@ pub enum Unsupported {
     Charts,
     Pictures,
     Shapes,
+    /// Slicers, timelines, diagrams and the like: frames of a kind zcel
+    /// does not draw.
+    Objects,
     PivotTables,
     Sparklines,
     ExternalLinks,
@@ -44,6 +47,7 @@ impl Unsupported {
             Self::Charts => noun("chart", "charts"),
             Self::Pictures => noun("picture", "pictures"),
             Self::Shapes => noun("shape", "shapes"),
+            Self::Objects => noun("drawing object", "drawing objects"),
             Self::PivotTables => noun("pivot table", "pivot tables"),
             Self::Sparklines => noun("sparkline group", "sparkline groups"),
             Self::ExternalLinks => noun("link to another program", "links to other programs"),

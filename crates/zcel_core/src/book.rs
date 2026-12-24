@@ -106,6 +106,8 @@ mod spatial;
 mod special_cells;
 mod spill;
 mod split_lines;
+mod timeline_look;
+mod timelines;
 mod validation;
 mod value_reads;
 mod views;
@@ -216,6 +218,14 @@ pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
 pub use theme::ThemeSnapshot;
+pub use timeline_look::{
+    TIMELINE_STYLES, TimelineBar, TimelineBlock, TimelineLayout, TimelineLook, TimelineSpot,
+    timeline_layout, timeline_look, timeline_marks,
+};
+pub use timelines::{
+    DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
+    TimelineShown, TimelineTies, timeline_days_label,
+};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::{SheetView, SheetViewMode};
 
@@ -790,6 +800,8 @@ pub struct Book {
     pivots: Vec<PivotTable>,
     /// What the book's slicers filter (see `slicers.rs`).
     slicer_caches: Vec<slicers::SlicerCache>,
+    /// What its timelines filter (see `timelines.rs`).
+    timeline_caches: Vec<timelines::TimelineCache>,
     /// Who threaded comments are by (see `notes.rs`).
     persons: Vec<notes::Person>,
     /// Every sheet's notes as the file had them (see `notes.rs`).
@@ -856,6 +868,7 @@ impl Book {
             next_drawing: 0,
             pivots: Vec::new(),
             slicer_caches: Vec::new(),
+            timeline_caches: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,

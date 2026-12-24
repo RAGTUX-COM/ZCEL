@@ -278,12 +278,13 @@ pub(crate) fn read(archive: &Archive, path: Option<&Path>) -> Vec<ExternalBook> 
         .collect();
     // What else than cells and names reads them.
     for name in archive.entry_names() {
-        if name.ends_with(".xml") && !is_modelled(&name) {
-            if let Some(xml) = archive.read_entry(&name) {
-                for (n, _) in numbers_in(&xml) {
-                    if let Some(book) = n.checked_sub(1).and_then(|i| books.get_mut(i)) {
-                        book.elsewhere = true;
-                    }
+        if name.ends_with(".xml")
+            && !is_modelled(&name)
+            && let Some(xml) = archive.read_entry(&name)
+        {
+            for (n, _) in numbers_in(&xml) {
+                if let Some(book) = n.checked_sub(1).and_then(|i| books.get_mut(i)) {
+                    book.elsewhere = true;
                 }
             }
         }

@@ -51,6 +51,7 @@ pub(crate) mod shapes;
 pub(crate) mod slicers;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
+pub(crate) mod timelines;
 mod vml;
 
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;

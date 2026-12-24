@@ -110,6 +110,7 @@ mod sparklines;
 mod table_styles;
 mod tables;
 mod theme;
+mod timelines;
 pub use copy_drawings::CopiedDrawing;
 use drawings::DrawingStep;
 pub use drawings::{CHART_SIZE, Handle, Rect};
@@ -129,6 +130,7 @@ pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
 pub use theme::ThemeChoice;
+pub use timelines::{TimelineFocus, TimelinePart, TimelineView};
 mod cell_styles;
 mod checkboxes;
 mod clipboard;
@@ -628,6 +630,8 @@ pub struct GridState {
     typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
     /// What this window remembers of the slicers it shows.
     slicing: slicers::SlicerSession,
+    /// And of the timelines.
+    timing: timelines::TimelineSession,
     /// The fixed corner of the selection.
     anchor: CellRef,
     /// The far corner of the selection, moved by shift-navigation.
@@ -775,6 +779,7 @@ impl GridState {
             also_drawings: (zcel_core::DrawingId(0), Vec::new()),
             typing_step: None,
             slicing: slicers::SlicerSession::default(),
+            timing: timelines::TimelineSession::default(),
             extent: start.extent,
             editor: None,
             tab_origin: None,
