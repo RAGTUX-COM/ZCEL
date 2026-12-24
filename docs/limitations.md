@@ -33,6 +33,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet are carried on to the next row; what Excel does with others was
   measured only for a range from a fixed first cell, which it does not
   carry on either.
+- **Find while sheets are grouped** looks on the sheet shown, or in the
+  whole workbook; Excel looks on the sheets of the group. Replace All
+  replaces on all of them.
 - **Entries while sheets are grouped** are not given a list's format or
   formulas, and addresses in them do not become links; what Excel does
   there was not measured.
@@ -41,10 +44,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Enable automatic percent entry") is missing.
 - **Circular references.** Excel works an array out an element at a time,
   so `=ROWS(A1:A3+0)` or `=INDEX(A1:A5+0,3)` typed in A1 is not circular
-  there; zcel makes the whole array first and calls it circular. On a
+  there; zcel makes the whole array first and calls it circular, and the same
+  goes for a cell among those a `FILTER` does not pick. On a
   circle Excel leaves the value a cell had, where zcel shows 0.
 - **Mark as Final.** The bar that says a workbook is marked as final is
-  under the formula bar and not under the ribbon.
+  under the formula bar and not under the ribbon. Excel greys the commands
+  that would change the workbook; zcel leaves most of them on and says
+  why when one is chosen.
 - **Check Accessibility.** Excel's pane also lists missing hyperlink text
   and programmatic access; nothing tried made Excel report either, so
   zcel leaves them out. Its wording is zcel's own. A workbook of more
@@ -55,10 +61,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   workbooks tried, but the counts differ: zcel counts the cells of the
   ranges it lists, and a whole row as one. Excel cannot undo its
   clearing; zcel can.
-- **Inspect Document.** Excel Surveys are not looked for. People stay on
-  threaded comments after personal information is removed; removing the
-  comments takes them out. More than 2,000 separate groups of hidden rows
-  or columns are not removed at once. Excel offers to save the workbook
+- **Inspect Document.** Excel Surveys are not looked for. More than 2,000
+  separate groups of hidden rows or columns are not removed at once. Excel offers to save the workbook
   before it inspects; zcel does not, and most of its removals can be
   undone.
 - **Check Compatibility.** The checker lists what a sheet uses of the
@@ -613,16 +617,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Grouped sheets.** With several tabs selected, what is typed,
   cleared, pasted, filled, formatted, sized, hidden, inserted or
   deleted goes to every sheet of the group, as in Excel. Not everything
-  does: merging cells, the Series dialog, the fill handle and the Wrap
-  Text that a line break turns on reach the sheet shown only. The
+  does: the Series dialog and the Wrap Text that a line break turns on
+  reach the sheet shown only. The
   commands Excel greys while sheets are grouped (Sort, Filter, tables,
   PivotTables, charts, conditional formatting, data validation,
   comments, Protect Sheet, hyperlinks, pictures and shapes, print
   areas and others) are greyed in the ribbon and refused with a notice
   from a shortcut or a menu; the cell menu still lists them as
   available, and Excel says nothing where zcel shows the notice. The
-  Notes menu and Allow Edit Ranges were not read from Excel and stay
-  on; nor were Flash Fill and Forecast Sheet, which are greyed. The
+  Notes menu was not read from Excel and stays on. The
   number format an entry keeps (`5` typed over `12%`) is kept on the
   sheet shown only. Hiding a group's sheets is one step to undo,
   where Excel brings them back one at a time. Move or Copy and Rename
@@ -780,7 +783,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   be selected. The fill handle on a protected sheet is still checked
   only when released, since which cells it fills is not known before.
   Format Cells can still change the Locked flag where formatting is
-  allowed. Protecting clears the undo history, as in Excel.
+  allowed. Protecting clears the undo history, as in Excel. Most of what
+  a protected sheet refuses (fonts, fills, alignment, number formats,
+  sorting and filtering, validation, outlines, tracing) is enabled in
+  the ribbon and answered with a notice, where Excel greys it.
 - **Tables.** A formula typed over one cell of a calculated column
   changes that cell alone; Excel gives the whole column the new formula.
   Where a table is to move down for its header row and a
@@ -1235,6 +1241,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a selection with the mouse, and closes with the menu once a tool is
   used. Accounting Number Format and Comma Style are shown on it
   disabled.
+- Spelling stops at the words Excel stops at but for what the two
+  dictionaries differ in: zcel's (SCOWL's, with some words of
+  spreadsheets and business) knows fewer names of people and places and
+  fewer brands, and takes some abbreviations without their full stop
+  (`etc`, `mgr`) that Excel stops at. Each change is a step to undo of
+  its own, where Excel makes all of a run one step; changes to a header
+  or footer are no step, as nothing of the page's setup is, and only the
+  dialog's Undo Last takes them back. Undo Last also takes back every
+  Ignore and Add, Excel's only some. A word typed over the wrong one is
+  put in without being looked up. The cells of a PivotTable are passed
+  over, and so are the captions of form controls, which Excel checks.
+  The spelling of another language needs a Hunspell dictionary in UTF-8
+  or Latin-1 where the system, LibreOffice or the `dictionaries` folder
+  beside zcel's settings has it; the dictionaries of Windows and of
+  Office are not read. There is one custom dictionary, and Excel's
+  choices for French, Spanish and other languages are not there.
 - Dialogs other than Format Cells have the new frame, buttons and marks
   but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
 

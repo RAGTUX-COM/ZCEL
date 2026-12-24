@@ -90,8 +90,18 @@ impl GridState {
         if !group.contains(&next) {
             group.push(next);
         }
-        self.group.sheets = group;
+        self.set_group(group);
         self.show_grouped(next);
+    }
+
+    /// Groups `sheets`. A drawing selected is let go: in a group only
+    /// cells are.
+    pub(super) fn set_group(&mut self, sheets: Vec<SheetId>) {
+        self.group.sheets = sheets;
+        if self.is_grouped() {
+            self.drawing = None;
+            self.also_drawings.1.clear();
+        }
     }
 
     /// Ungroup Sheets: the sheet shown is the only one selected.
@@ -104,7 +114,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        self.group.sheets = self.book.visible_sheet_ids();
+        self.set_group(self.book.visible_sheet_ids());
     }
 
     /// A click on `sheet`'s tab: shows it. A sheet of the group is shown
@@ -158,7 +168,7 @@ impl GridState {
         } else {
             group.push(sheet);
         }
-        self.group.sheets = group;
+        self.set_group(group);
     }
 
     /// Shift+click on `sheet`'s tab: the group is the sheets from the one
@@ -174,7 +184,7 @@ impl GridState {
         ) else {
             return;
         };
-        self.group.sheets = tabs[a.min(b)..=a.max(b)].to_vec();
+        self.set_group(tabs[a.min(b)..=a.max(b)].to_vec());
     }
 
     /// Shows `sheet`, one of the group, with the cells selected on the
@@ -271,7 +281,7 @@ impl GridState {
         let home = self.sheet;
         let was = (self.anchor, self.extent, self.active, self.origin);
         let held = self.held_areas();
-        let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
+        let (view, undo_len, refusals) = (self.view(), self.undo.len(), self.refusal_count());
         self.error = None;
         self.group.spreading = true;
         let mut done = true;
@@ -291,8 +301,7 @@ impl GridState {
             self.keep_areas(held);
         }
         // The steps taken become one, each still done on its own sheet.
-        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
-        let steps = steps.min(self.undo.len());
+        let steps = self.undo.len().saturating_sub(undo_len);
         if steps > 0 {
             let mut parts: Vec<Change> = (0..steps).filter_map(|_| self.undo.pop()).collect();
             parts.reverse();
@@ -326,7 +335,7 @@ impl GridState {
             return Some(Err(SheetError::LastSheet));
         }
         let home = self.sheet;
-        let (view, pushed) = (self.view(), self.pushed);
+        let (view, undo_len) = (self.view(), self.undo.len());
         self.ungroup_sheets();
         let mut result = Ok(());
         let others = group.iter().filter(|s| **s != home);
@@ -337,8 +346,7 @@ impl GridState {
                 break;
             }
         }
-        let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
-        let steps = steps.min(self.undo.len());
+        let steps = self.undo.len().saturating_sub(undo_len);
         if steps > 0 {
             let mut parts: Vec<Change> = (0..steps).filter_map(|_| self.undo.pop()).collect();
             parts.reverse();
@@ -459,6 +467,24 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn no_drawing_is_selected_in_a_group() {
+        let (mut s, ids) = four();
+        s.set_cell(at("A1"), "1").unwrap();
+        s.set_cell(at("A2"), "2").unwrap();
+        s.insert_chart(zcel_core::chart::ChartType::Column).unwrap();
+        let id = s.selected_drawing().expect("a new chart is selected").id;
+        s.ctrl_click_sheet(ids[1]);
+        assert!(s.is_grouped());
+        assert!(s.selected_drawing().is_none(), "grouping lets go of it");
+        s.select_drawing(Some(id));
+        assert!(!s.delete_drawing(), "Delete is for cells");
+        assert_eq!(s.drawings().count(), 1);
+        s.ungroup_sheets();
+        s.select_drawing(Some(id));
+        assert!(s.selected_drawing().is_some());
     }
 
     /// A book of four sheets, the first shown.
@@ -755,6 +781,43 @@ mod tests {
         assert!(s.is_grouped());
     }
 
+    /// A command that is several steps folded into one on each sheet
+    /// leaves the steps made before it alone.
+    #[test]
+    fn undoing_a_grouped_command_takes_back_that_command_only() {
+        type Command = fn(&mut GridState);
+        let commands: [(&str, Command); 5] = [
+            ("delete cells", |s| {
+                s.shift_cells(false, Axis::Cols).unwrap()
+            }),
+            ("insert cells", |s| s.shift_cells(true, Axis::Rows).unwrap()),
+            ("insert rows", |s| s.insert_lines(Axis::Rows).unwrap()),
+            ("clear", |s| s.delete()),
+            ("cut and paste", |s| {
+                s.copy(true);
+                s.select(at("D4"), false);
+                s.paste(None);
+            }),
+        ];
+        for (name, command) in commands {
+            let (mut s, ids) = four();
+            for (cell, text) in [("A1", "1"), ("B1", "2"), ("A2", "3"), ("B2", "4")] {
+                typed(&mut s, cell, text);
+            }
+            s.ctrl_click_sheet(ids[1]);
+            typed(&mut s, "C1", "5");
+            s.select(at("A1"), false);
+            let steps = s.undo_len();
+            command(&mut s);
+            assert_eq!(s.undo_len(), steps + 1, "{name}");
+            s.undo();
+            assert_eq!(s.undo_len(), steps, "{name}");
+            let cells = ["A1", "B1", "A2", "B2", "C1"].map(|c| input(&s, ids[0], c));
+            assert_eq!(cells, ["1", "2", "3", "4", "5"], "{name}");
+            assert_eq!(input(&s, ids[1], "C1"), "5", "{name}");
+        }
+    }
+
     /// Read from Excel 365 (`Sheets.FillAcrossSheets` of A1:A2, with 5
     /// formatted 0.00 on red and a bold `=A1*2`, onto a sheet holding
     /// italic text): All and Contents bring the number and the formula
@@ -802,5 +865,111 @@ mod tests {
             assert!(!s.book.style_at(ids[1], at("A2")).bold);
             assert_eq!(s.sheet(), ids[0]);
         }
+    }
+
+    /// Read from Excel with `ExecuteMso` on two sheets grouped.
+    #[test]
+    fn merging_and_how_sheets_show_and_print_go_to_the_group() {
+        let (mut s, ids) = four();
+        s.book.set_input(ids[1], at("B1"), "goes").unwrap();
+        s.book.set_input(ids[1], at("A1"), "stays").unwrap();
+        s.ctrl_click_sheet(ids[1]);
+        s.select(at("A1"), false);
+        s.select(at("B2"), true);
+        let merged = |s: &GridState| ids.iter().map(|i| s.book.merges(*i).len()).collect();
+        let counts: Vec<usize> = {
+            assert_eq!(s.merge_cells(crate::state::MergeKind::Center), Ok(1));
+            merged(&s)
+        };
+        assert_eq!(counts, [1, 1, 0, 0]);
+        s.undo();
+        let counts: Vec<usize> = merged(&s);
+        assert_eq!(counts, [0, 0, 0, 0], "one step");
+        assert_eq!(s.book.input(ids[1], at("B1")).as_deref(), Some("goes"));
+
+        s.toggle_gridlines();
+        s.toggle_headings();
+        s.toggle_zeros();
+        s.toggle_show_formulas();
+        for (i, on) in [(0, false), (1, false), (2, true)] {
+            assert_eq!(s.book.show_gridlines(ids[i]), on);
+            assert_eq!(s.book.show_headings(ids[i]), on);
+            assert_eq!(s.book.show_zeros(ids[i]), on);
+            assert_eq!(s.book.show_formulas(ids[i]), !on);
+        }
+
+        // The breaks each sheet has of its own stay.
+        let mut own = s.book.page_setup(ids[1]).clone();
+        own.scale = 70;
+        own.row_breaks.insert(9);
+        s.book.set_page_setup(ids[1], own);
+        s.select(at("A4"), false);
+        s.insert_page_break();
+        let mut setup = s.page_setup().clone();
+        setup.paper = 9;
+        s.set_page_setup(setup);
+        let other = s.book.page_setup(ids[1]);
+        assert_eq!((other.scale, other.paper), (100, 9), "copied whole");
+        assert_eq!(other.row_breaks, [3, 9].into());
+        assert!(s.book.page_setup(ids[2]).is_default());
+    }
+
+    /// What one sheet of the group refuses is done to none.
+    #[test]
+    fn a_protected_sheet_in_the_group_keeps_all_as_they_are() {
+        let (mut s, ids) = four();
+        s.switch_sheet(ids[1]);
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        s.switch_sheet(ids[0]);
+        s.ctrl_click_sheet(ids[1]);
+        s.select(at("A1"), false);
+        s.type_text("x");
+        s.commit();
+        s.toggle_font(FontToggle::Bold);
+        assert!(s.insert_lines(Axis::Rows).is_err() || s.take_refusal().is_some());
+        for id in &ids {
+            assert_eq!(s.book.input(*id, at("A1")), None);
+            assert!(!s.book.style_at(*id, at("A1")).bold);
+        }
+    }
+
+    #[test]
+    fn filling_painting_and_replacing_go_to_the_group() {
+        let (mut s, ids) = four();
+        for id in &ids {
+            s.book.set_input(*id, at("A1"), "7").unwrap();
+        }
+        s.toggle_font(FontToggle::Bold);
+        s.ctrl_click_sheet(ids[1]);
+        s.select(at("A1"), false);
+        s.fill_to_with(CellRange::new(at("A1"), at("A3")), false);
+        let shows = |s: &GridState, cell: &str| {
+            let cells = ids.iter().map(|i| s.book.input(*i, at(cell)));
+            cells
+                .map(|c| c.unwrap_or_default().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shows(&s, "A3"), ["7", "7", "", ""]);
+        s.undo();
+        assert_eq!(shows(&s, "A3"), ["", "", "", ""]);
+
+        s.select(at("A1"), false);
+        s.toggle_format_painter(false);
+        s.select(at("C1"), false);
+        s.paint_formats().unwrap();
+        let bold = ids.iter().map(|i| s.book.style_at(*i, at("C1")).bold);
+        assert_eq!(bold.collect::<Vec<_>>(), [true, true, false, false]);
+
+        s.set_default_col_chars(20.).unwrap();
+        let widths = ids.iter().map(|i| s.book.default_col_width(*i).width);
+        let widths: Vec<bool> = widths.map(|w| w.is_some()).collect();
+        assert_eq!(widths, [true, true, false, false]);
+
+        let seven = zcel_core::Search::new("7", Default::default()).unwrap();
+        let done = s.replace_all(&seven, s.search_scope(false), "8");
+        assert_eq!(done.cells, 2);
+        assert_eq!(shows(&s, "A1"), ["8", "8", "7", "7"]);
+        s.undo();
+        assert_eq!(shows(&s, "A1"), ["7", "7", "7", "7"]);
     }
 }
