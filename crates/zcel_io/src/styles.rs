@@ -8,8 +8,8 @@
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use rust_xlsxwriter::{
-    Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatDiagonalBorder,
-    FormatPattern, FormatScript, FormatUnderline,
+    Color as XlsxColor, FontScheme, Format as XlsxFormat, FormatAlign, FormatBorder,
+    FormatDiagonalBorder, FormatPattern, FormatScript, FormatUnderline,
 };
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -17,7 +17,7 @@ use std::io::Cursor;
 use zcel_core::{
     Border, BorderStyle, CellStyle, Color, Diagonal, FillPattern, FontFamily, FontSize, Gradient,
     GradientFill, GradientKind, HAlign, ReadingOrder, Rotation, Script, Side, StyleName,
-    StylePatch, Underline, VAlign,
+    StylePatch, ThemeFont, Underline, VAlign,
 };
 
 use crate::Error;
@@ -80,6 +80,8 @@ impl RawColor {
 #[derive(Debug, Default, Clone)]
 struct Font {
     name: Option<String>,
+    /// The theme font it is named by (`scheme`).
+    scheme: Option<ThemeFont>,
     size: Option<FontSize>,
     bold: bool,
     italic: bool,
@@ -250,7 +252,10 @@ fn parse(xml: &str) -> Sheet {
         let a = attributes(&e);
         match (section.as_str(), name) {
             ("fonts", "font") => sheet.fonts.push(Font::default()),
-            ("fonts", "b" | "i" | "strike" | "u" | "vertAlign" | "color" | "name" | "sz") => {
+            (
+                "fonts",
+                "b" | "i" | "strike" | "u" | "vertAlign" | "color" | "name" | "sz" | "scheme",
+            ) => {
                 let Some(font) = sheet.fonts.last_mut() else {
                     continue;
                 };
@@ -267,6 +272,13 @@ fn parse(xml: &str) -> Sheet {
                         };
                     }
                     "name" => font.name = a.get("val").cloned(),
+                    "scheme" => {
+                        font.scheme = match a.get("val").map(String::as_str) {
+                            Some("major") => Some(ThemeFont::Major),
+                            Some("minor") => Some(ThemeFont::Minor),
+                            _ => None,
+                        };
+                    }
                     "sz" => {
                         font.size = a
                             .get("val")
@@ -581,12 +593,30 @@ pub fn default_font(styles: &str) -> (FontFamily, FontSize) {
     let calibri = zcel_core::DefaultFont::calibri();
     let first = parse(styles).fonts.into_iter().next().unwrap_or_default();
     (
-        first
-            .name
-            .filter(|n| !n.trim().is_empty())
-            .map_or(calibri.family, |n| FontFamily::named(&n)),
+        first.family().unwrap_or(calibri.family),
         first.size.unwrap_or(calibri.size),
     )
+}
+
+impl Font {
+    /// The font's family, the theme's where the file names it so.
+    fn family(&self) -> Option<FontFamily> {
+        let name = self.name.as_ref().filter(|n| !n.trim().is_empty())?;
+        Some(match self.scheme {
+            Some(which) => FontFamily::themed(which, name),
+            None => FontFamily::named(name),
+        })
+    }
+}
+
+/// `format` in `family`, named by the theme where the family is.
+fn in_family(format: XlsxFormat, family: FontFamily) -> XlsxFormat {
+    let format = format.set_font_name(family.name());
+    match family.theme() {
+        Some(ThemeFont::Major) => format.set_font_scheme(FontScheme::Headings),
+        Some(ThemeFont::Minor) => format.set_font_scheme(FontScheme::Body),
+        None => format,
+    }
 }
 
 /// The writer format of text in `font` and nothing else: the format of
@@ -596,9 +626,7 @@ pub fn default_format(font: &zcel_core::DefaultFont) -> XlsxFormat {
     if font.is_calibri_11() {
         XlsxFormat::new()
     } else {
-        XlsxFormat::new()
-            .set_font_name(font.family.name())
-            .set_font_size(font.size.points())
+        in_family(XlsxFormat::new(), font.family).set_font_size(font.size.points())
     }
 }
 
@@ -617,6 +645,7 @@ fn looks(sheet: &Sheet, palette: &Palette, xfs: &[Xf], cells: bool) -> Vec<CellS
     // Text in the default font (the first one), its colour, family or
     // size, has none of its own.
     let default_font = sheet.fonts.first().cloned().unwrap_or_default();
+    let default_family = default_font.family();
     let default_text = default_font.color.and_then(resolve);
     xfs.iter()
         .map(|xf| {
@@ -678,10 +707,9 @@ fn looks(sheet: &Sheet, palette: &Palette, xfs: &[Xf], cells: bool) -> Vec<CellS
                 .filter(|(_, _, normal)| !normal)
                 .map(|(_, name, _)| StyleName::named(name));
             CellStyle {
-                font_family: font
-                    .name
-                    .filter(|n| Some(n) != default_font.name.as_ref())
-                    .map(|n| FontFamily::named(&n)),
+                // A font of the default's name that does not follow the
+                // theme as the default does is the cell's own.
+                font_family: font.family().filter(|f| Some(*f) != default_family),
                 font_size: font.size.filter(|s| Some(*s) != default_font.size),
                 bold: font.bold,
                 italic: font.italic,
@@ -1004,7 +1032,7 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle, base: &XlsxFormat) -> 
         f = f.set_num_format(code);
     }
     if let Some(family) = style.font_family {
-        f = f.set_font_name(family.name());
+        f = in_family(f, family);
     }
     if let Some(size) = style.font_size {
         f = f.set_font_size(size.points());
@@ -1311,7 +1339,7 @@ fn without_mark(font: &str) -> String {
 
 /// A colour as a `<color>` element names it: by theme where the colour
 /// remembers one.
-fn color_xml(color: Color) -> String {
+pub(crate) fn color_xml(color: Color) -> String {
     match color.theme() {
         Some((index, tint)) if tint != 0. => {
             format!(r#"<color theme="{index}" tint="{tint}"/>"#)
@@ -1319,6 +1347,73 @@ fn color_xml(color: Color) -> String {
         Some((index, _)) => format!(r#"<color theme="{index}"/>"#),
         None => format!(r#"<color rgb="FF{:06X}"/>"#, color.to_rgb()),
     }
+}
+
+/// A differential format as a `<dxf>` element, the way Excel writes the
+/// formats of a table style's elements: only what the format sets, a
+/// solid fill as a pattern fill's `bgColor`, and the lines on the edges
+/// of the element before those between its cells.
+pub(crate) fn dxf_xml(format: &zcel_core::TableFormat) -> String {
+    let patch = &format.patch;
+    let mut font = String::new();
+    for (name, on) in [
+        ("b", patch.bold),
+        ("i", patch.italic),
+        ("strike", patch.strikethrough),
+    ] {
+        font.push_str(&match on {
+            Some(true) => format!("<{name}/>"),
+            Some(false) => format!(r#"<{name} val="0"/>"#),
+            None => String::new(),
+        });
+    }
+    font.push_str(match patch.underline {
+        Some(Underline::None) => r#"<u val="none"/>"#,
+        Some(Underline::Single) => "<u/>",
+        Some(Underline::Double) => r#"<u val="double"/>"#,
+        Some(Underline::SingleAccounting) => r#"<u val="singleAccounting"/>"#,
+        Some(Underline::DoubleAccounting) => r#"<u val="doubleAccounting"/>"#,
+        None => "",
+    });
+    font.push_str(&match patch.font_color {
+        Some(Some(color)) => color_xml(color),
+        Some(None) => r#"<color auto="1"/>"#.to_owned(),
+        None => String::new(),
+    });
+    let mut out = String::from("<dxf>");
+    if !font.is_empty() {
+        out.push_str(&format!("<font>{font}</font>"));
+    }
+    match patch.fill {
+        Some(Some(color)) => {
+            let color = color_xml(color).replacen("color", "bgColor", 1);
+            out.push_str(&format!("<fill><patternFill>{color}</patternFill></fill>"));
+        }
+        Some(None) => out.push_str(r#"<fill><patternFill patternType="none"/></fill>"#),
+        None => {}
+    }
+    let line = |name: &str, border: Option<Border>| {
+        border.map_or_else(String::new, |b| {
+            let color = b.color.map_or_else(String::new, color_xml);
+            format!(r#"<{name} style="{}">{color}</{name}>"#, b.style.name())
+        })
+    };
+    let lines: String = [
+        ("left", patch.left.flatten()),
+        ("right", patch.right.flatten()),
+        ("top", patch.top.flatten()),
+        ("bottom", patch.bottom.flatten()),
+        ("vertical", format.vertical),
+        ("horizontal", format.horizontal),
+    ]
+    .into_iter()
+    .map(|(name, border)| line(name, border))
+    .collect();
+    if !lines.is_empty() {
+        out.push_str(&format!("<border>{lines}</border>"));
+    }
+    out.push_str("</dxf>");
+    out
 }
 
 /// A gradient as a `<fill>` element, the way Excel writes one.
@@ -1869,7 +1964,7 @@ mod tests {
     /// A stylesheet as a save into a file leaves it before the marks are
     /// applied: the writer's fonts and formats, two of them marked, with
     /// the file's two named styles and their fonts after.
-    const MARKED: &str = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts><fonts count="6"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font><font><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="3"/><charset val="1"/></font><font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="3"/><charset val="1"/></font><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="3"/><charset val="2"/></font><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font><font><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/><charset val="1"/><scheme val="minor"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/><bgColor rgb="FFC6EFCE"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="2"><xf numFmtId="0" fontId="4" fillId="0" borderId="0"/><xf numFmtId="0" fontId="5" fillId="3" borderId="0" applyNumberFormat="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="2" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Good" xfId="1" builtinId="26"/></cellStyles></styleSheet>"#;
+    const MARKED: &str = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts><fonts count="6"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font><font><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="3"/><charset val="1"/><scheme val="minor"/></font><font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="3"/><charset val="1"/><scheme val="minor"/></font><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="3"/><charset val="2"/><scheme val="minor"/></font><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font><font><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/><charset val="1"/><scheme val="minor"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/><bgColor rgb="FFC6EFCE"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="2"><xf numFmtId="0" fontId="4" fillId="0" borderId="0"/><xf numFmtId="0" fontId="5" fillId="3" borderId="0" applyNumberFormat="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="2" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Good" xfId="1" builtinId="26"/></cellStyles></styleSheet>"#;
 
     #[test]
     fn marks_become_the_style_and_the_gradient() {
@@ -1914,7 +2009,7 @@ mod tests {
         assert_eq!(fonts.len(), 4, "the marked fonts nothing is in are gone");
         assert_eq!(
             fonts[1],
-            r#"<font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/></font>"#
+            r#"<font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>"#
         );
         assert!(
             fonts[3].contains(r#"<charset val="1"/>"#),
@@ -2015,7 +2110,10 @@ mod tests {
                 FontSize::from_points(12.)
             )
         );
-        let calibri = (FontFamily::named("Calibri"), FontSize::from_points(11.));
+        // Calibri as the theme's body font, as a new book has it.
+        let calibri = zcel_core::DefaultFont::calibri();
+        let calibri = (calibri.family, calibri.size);
+        assert_eq!(calibri.0.theme(), Some(ThemeFont::Minor));
         assert_eq!(default_font(""), calibri);
         assert_eq!(
             default_font(r#"<styleSheet><fonts><font><b/></font></fonts></styleSheet>"#),

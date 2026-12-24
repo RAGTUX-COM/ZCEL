@@ -1832,7 +1832,7 @@ fn the_default_font_is_read_as_excel_wrote_it() {
         let book = zcel_io::load(&fixtures().join(file)).unwrap().book;
         let s = book.first_sheet();
         let font = book.default_font();
-        assert_eq!(font.family, FontFamily::named(family), "{file}");
+        assert_eq!(font.family.name(), family, "{file}");
         assert_eq!(font.size, FontSize::from_points(size), "{file}");
         assert_eq!(font.row_points, row, "{file}");
         assert_eq!(book.default_row_height(s), row, "{file}");
@@ -1869,7 +1869,7 @@ fn the_default_font_is_read_as_excel_wrote_it() {
 /// height is left to the font, not set.
 #[test]
 fn the_default_font_survives_a_save() {
-    use zcel_core::{FontFamily, FontSize};
+    use zcel_core::FontSize;
     let dir = tempfile::tempdir().unwrap();
     for (file, family, size, row) in DEFAULT_FONTS {
         let source = fixtures().join(file);
@@ -1907,7 +1907,10 @@ fn the_default_font_survives_a_save() {
             let again = zcel_io::load(&out).unwrap().book;
             let s = again.first_sheet();
             let font = again.default_font();
-            assert_eq!(font.family, FontFamily::named(family), "{file}");
+            assert_eq!(font.family.name(), family, "{file}");
+            // Named by the theme or not, as the file had it.
+            let was = zcel_io::load(&fixtures().join(file)).unwrap().book;
+            assert_eq!(font.family, was.default_font().family, "{file}");
             assert_eq!(font.size, FontSize::from_points(size), "{file}");
             // In the writer's whole pixels.
             assert!((font.row_points - row).abs() <= 0.375, "{file}: {font:?}");
@@ -5585,6 +5588,78 @@ fn write_files_for_excel() {
         std::fs::copy(fixtures().join("theme-src.xlsx"), &path).unwrap();
         zcel_io::save(&book, book.first_sheet(), &path).unwrap();
 
+        // The workbook's own table styles, saved both ways, and with a
+        // style changed, one deleted and one made:
+        // `make-table-styles.ps1 -Check` prints Excel's reading of each.
+        use zcel_core::{TableElement, TableFormat, TableStyleDef};
+        let source = fixtures().join("table-styles.xlsx");
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let path = out.join("table-styles.xlsx");
+        std::fs::copy(&source, &path).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+        let path = out.join("table-styles-new.xlsx");
+        zcel_io::save_as(&book, book.first_sheet(), &path, None).unwrap();
+        let format = |rgb| TableFormat {
+            patch: StylePatch {
+                fill: Some(Some(Color::rgb(rgb))),
+                italic: Some(true),
+                ..StylePatch::default()
+            },
+            ..TableFormat::default()
+        };
+        let mut mine = book.own_table_style("Mine").unwrap().clone();
+        mine.name = "Renamed".to_owned();
+        mine.set_element(TableElement::HeaderRow, Some(format(0x336699)));
+        mine.set_element(TableElement::LastTotalCell, None);
+        book.change_table_style("Mine", mine).unwrap();
+        book.delete_table_style("Both").unwrap();
+        let mut made = TableStyleDef {
+            name: "Made in zcel".to_owned(),
+            for_tables: false,
+            ..TableStyleDef::default()
+        };
+        made.set_element(TableElement::FirstSubtotalRow, Some(format(0xFFEEDD)));
+        book.add_table_style(made).unwrap();
+        book.set_default_table_style("TableStyleLight9", false);
+        book.set_default_table_style("Made in zcel", true);
+        let path = out.join("table-styles-edited.xlsx");
+        std::fs::copy(&source, &path).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+
+        // Table styles with formats zcel does not model whole, saved both
+        // ways, and with a stripe that has a size and no format:
+        // `make-table-style-formats.ps1 -Check` prints Excel's reading.
+        let source = fixtures().join("table-style-formats.xlsx");
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let path = out.join("table-style-formats.xlsx");
+        std::fs::copy(&source, &path).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+        let path = out.join("table-style-formats-new.xlsx");
+        zcel_io::save_as(&book, book.first_sheet(), &path, None).unwrap();
+        let mut rich = book.own_table_style("Rich").unwrap().clone();
+        rich.set_element(
+            TableElement::SecondColumnStripe,
+            Some(TableFormat::default()),
+        );
+        for element in &mut rich.elements {
+            if element.0 == TableElement::SecondColumnStripe {
+                element.1 = 2;
+            }
+        }
+        book.change_table_style("Rich", rich).unwrap();
+        let path = out.join("table-style-formats-stripe.xlsx");
+        zcel_io::save_as(&book, book.first_sheet(), &path, None).unwrap();
+
+        // What names the theme beside what equals it, saved both ways:
+        // `make-theme-refs.ps1 -Check` prints Excel's reading of each.
+        let source = fixtures().join("theme-refs.xlsx");
+        let book = zcel_io::load(&source).unwrap().book;
+        let path = out.join("theme-refs.xlsx");
+        std::fs::copy(&source, &path).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+        let path = out.join("theme-refs-new.xlsx");
+        zcel_io::save_as(&book, book.first_sheet(), &path, None).unwrap();
+
         let mut book = Book::new();
         let sheet = book.first_sheet();
         for index in 0..12u8 {
@@ -6007,7 +6082,12 @@ fn themed_looks(book: &Book, named: bool) -> Vec<String> {
         for col in 0..10 {
             let cell = CellRef::new(row, col);
             let style = book.style_at(sheet, cell);
-            let family = style.font_family.map(|f| f.name());
+            // A font with the theme font it names when `named`.
+            let family = style.font_family.unwrap_or(book.default_font().family);
+            let family = match family.theme() {
+                Some(which) if named => format!("{} {which:?}", family.name()),
+                _ => family.name().to_owned(),
+            };
             let sides = [Side::Left, Side::Right, Side::Top, Side::Bottom].map(|side| {
                 let border = style.borders.get(side);
                 border.map_or("-".to_owned(), |b| {
@@ -6015,8 +6095,7 @@ fn themed_looks(book: &Book, named: bool) -> Vec<String> {
                 })
             });
             looks.push(format!(
-                "{cell}: {} font {} fill {} {} borders {sides:?}",
-                family.unwrap_or(book.default_font().family.name()),
+                "{cell}: {family} font {} fill {} {} borders {sides:?}",
                 said(style.font_color),
                 said(style.fill),
                 said(style.fill_background),
@@ -6072,6 +6151,347 @@ fn schemes_of(path: &Path) -> (String, String) {
     (colors, latin.join(", "))
 }
 
+/// A file's table styles as its stylesheet says them: the `tableStyles`
+/// element with each element's `dxfId` replaced by the format it names.
+fn table_styles_said(path: &Path) -> String {
+    let styles = part_text(path, "xl/styles.xml");
+    let dxfs = element_of(&styles, "dxfs").unwrap_or_default();
+    let dxfs: Vec<&str> = dxfs.split("<dxf>").skip(1).collect();
+    let said = element_of(&styles, "tableStyles").unwrap();
+    let mut out = String::new();
+    let mut rest = said.as_str();
+    while let Some(at) = rest.find(" dxfId=\"") {
+        let from = at + " dxfId=\"".len();
+        let len = rest[from..].find('"').unwrap();
+        let id: usize = rest[from..from + len].parse().unwrap();
+        let dxf = dxfs[id].split("</dxf>").next().unwrap();
+        out.push_str(&rest[..at]);
+        out.push_str(&format!(" dxf=[{dxf}]"));
+        rest = &rest[from + len + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The workbook's own table and PivotTable styles (`table-styles.xlsx`,
+/// from `make-table-styles.ps1`: a style with every element of a table,
+/// one for PivotTables only, one for both, a copy Excel made of Table
+/// Style Medium 2, and two of them the workbook's defaults) are read
+/// with what they are offered for, and written as Excel wrote them.
+#[test]
+fn the_workbooks_own_table_styles_are_read_and_written_as_excel_writes_them() {
+    use zcel_core::{BorderStyle, Color, TableElement};
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixtures().join("table-styles.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let looks = book.table_looks().clone();
+    let offered: Vec<(&str, bool, bool)> = looks
+        .custom
+        .iter()
+        .map(|s| (s.name.as_str(), s.for_tables, s.for_pivots))
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            ("Both", true, true),
+            ("Medium2 Copy", true, false),
+            ("Mine", true, false),
+            ("Pivots", false, true),
+        ]
+    );
+    assert_eq!(book.default_table_style(), "Mine");
+    assert_eq!(book.default_pivot_style(), "Pivots");
+    assert!(book.table_style_names().contains(&"Mine".to_owned()));
+    assert!(!book.table_style_names().contains(&"Pivots".to_owned()));
+    assert!(book.pivot_style_names().contains(&"Pivots".to_owned()));
+    assert!(!book.pivot_style_names().contains(&"Mine".to_owned()));
+
+    let mine = book.own_table_style("Mine").unwrap();
+    assert_eq!(mine.elements.len(), 13);
+    let (size, whole) = mine.element(TableElement::WholeTable).unwrap();
+    assert_eq!(size, 1);
+    let left = whole.patch.left.flatten().unwrap();
+    assert_eq!(
+        (left.style, left.color),
+        (BorderStyle::Medium, Some(Color::rgb(0x204080)))
+    );
+    assert_eq!(whole.vertical.unwrap().style, BorderStyle::Dashed);
+    let between = whole.horizontal.unwrap().color.unwrap();
+    assert_eq!(between.theme().map(|t| t.0), Some(4));
+    assert_eq!(mine.element(TableElement::FirstRowStripe).unwrap().0, 2);
+    assert_eq!(mine.element(TableElement::FirstColumnStripe).unwrap().0, 3);
+    let pivots = book.own_table_style("Pivots").unwrap();
+    let kinds: Vec<TableElement> = pivots.elements.iter().map(|e| e.0).collect();
+    assert_eq!(
+        kinds,
+        [
+            TableElement::WholeTable,
+            TableElement::HeaderRow,
+            TableElement::FirstSubtotalRow,
+            TableElement::PageFieldLabels,
+        ]
+    );
+    // Excel's copy of Medium 2 is zcel's Medium 2 in the file's theme.
+    let copy = book.own_table_style("Medium2 Copy").unwrap();
+    let built_in = book.table_style("TableStyleMedium2").unwrap();
+    assert_eq!(copy.in_order(), built_in.in_order());
+
+    // Saved into a copy of the file it came from, and as a new file.
+    let into = dir.path().join("into.xlsx");
+    std::fs::copy(&source, &into).unwrap();
+    zcel_io::save(&book, book.first_sheet(), &into).unwrap();
+    let fresh = dir.path().join("fresh.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &fresh, None).unwrap();
+    // Every format is the file's own text of it, the identifier Excel
+    // stamped on each style too.
+    for saved in [&into, &fresh] {
+        let back = zcel_io::load(saved).unwrap().book;
+        assert_eq!(*back.table_looks(), looks, "{saved:?}");
+        assert_eq!(
+            table_styles_said(saved),
+            table_styles_said(&source),
+            "{saved:?}"
+        );
+        let table = part_text(saved, "xl/tables/table1.xml");
+        assert!(table.contains(r#"<tableStyleInfo name="Mine""#), "{table}");
+    }
+    // Saved again, no format of a style is left behind.
+    let count = |path: &Path| attribute_of(&part_text(path, "xl/styles.xml"), "dxfs", "count");
+    let again = zcel_io::load(&into).unwrap().book;
+    let before = count(&into);
+    zcel_io::save(&again, again.first_sheet(), &into).unwrap();
+    assert_eq!(count(&into), before);
+    assert_eq!(count(&into), count(&source));
+}
+
+/// What a table style's elements have that zcel does not model whole
+/// (`table-style-formats.xlsx`, from `make-table-style-formats.ps1`: a
+/// style for tables and one for PivotTables with a pattern fill of two
+/// colours, one in theme colours, a gradient, a struck-through font in
+/// a tinted theme colour, six kinds of line with both inner ones, and
+/// stripes two to four wide) is saved as the file had it, to the
+/// letter, until the element is changed; and then only that element is
+/// the model's.
+#[test]
+fn a_table_styles_formats_are_saved_as_the_file_had_them() {
+    use zcel_core::{StylePatch, TableElement, TableFormat};
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixtures().join("table-style-formats.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let said = table_styles_said(&source);
+    for wanted in [
+        r#"<patternFill patternType="lightGray"><fgColor rgb="FFC00000"/><bgColor rgb="FFFFFFC0"/>"#,
+        r#"<patternFill patternType="lightUp"><fgColor theme="5" tint="0.39997558519241921"/>"#,
+        r#"<gradientFill degree="90"><stop position="0">"#,
+        r#"<font><strike/><color theme="4" tint="-0.499984740745262"/></font>"#,
+        r#"<vertical style="hair">"#,
+        r#"<horizontal style="dashDot">"#,
+        r#"type="firstColumnStripe" size="4""#,
+        r#" xr9:uid="{"#,
+        r#"<tableStyle name="Rich Pivot" table="0" count="7""#,
+    ] {
+        assert!(said.contains(wanted), "the fixture has no {wanted}: {said}");
+    }
+    let into = dir.path().join("into.xlsx");
+    std::fs::copy(&source, &into).unwrap();
+    zcel_io::save(&book, book.first_sheet(), &into).unwrap();
+    let fresh = dir.path().join("fresh.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &fresh, None).unwrap();
+    let count = |path: &Path| attribute_of(&part_text(path, "xl/styles.xml"), "dxfs", "count");
+    for saved in [&into, &fresh] {
+        assert_eq!(table_styles_said(saved), said, "{saved:?}");
+        assert_eq!(count(saved), count(&source), "{saved:?}");
+        let back = zcel_io::load(saved).unwrap().book;
+        assert_eq!(back.table_looks(), book.table_looks(), "{saved:?}");
+        // And again from what was saved.
+        let again = dir.path().join("again.xlsx");
+        zcel_io::save_as(&back, back.first_sheet(), &again, None).unwrap();
+        assert_eq!(table_styles_said(&again), said, "{saved:?}");
+    }
+    // The identifier's namespace is one the new file's stylesheet says.
+    let styles = part_text(&fresh, "xl/styles.xml");
+    assert!(styles.contains(r#"xmlns:xr9=""#), "{styles}");
+
+    // Another theme leaves the text, which names the theme, as it is.
+    let themes = zcel_core::theme::THEMES.iter();
+    let facet = themes.clone().find(|t| t.label == "Facet").unwrap();
+    let mut themed = book.clone();
+    themed.apply_theme(facet.into());
+    let path = dir.path().join("themed.xlsx");
+    zcel_io::save_as(&themed, themed.first_sheet(), &path, None).unwrap();
+    assert_eq!(table_styles_said(&path), said);
+
+    // A copy has the formats and not the identifier; a changed element
+    // is written from the model, the others still as the file had them.
+    let rich = book.own_table_style("Rich").unwrap().clone();
+    let copy = rich.copy_named("Rich 2".to_owned());
+    book.add_table_style(copy).unwrap();
+    let mut changed = rich;
+    let bold = TableFormat {
+        patch: StylePatch {
+            bold: Some(true),
+            ..StylePatch::default()
+        },
+        ..TableFormat::default()
+    };
+    changed.set_element(TableElement::TotalRow, Some(bold));
+    book.change_table_style("Rich", changed).unwrap();
+    let path = dir.path().join("changed.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &path, None).unwrap();
+    let now = table_styles_said(&path);
+    let style = |said: &str, name: &str| {
+        let from = said.find(&format!(r#"<tableStyle name="{name}""#)).unwrap();
+        let len = said[from..].find("</tableStyle>").unwrap();
+        said[from..from + len].to_owned()
+    };
+    let uid = |style: &str| style.contains(" xr9:uid=");
+    let elements = |style: &str| style[style.find('>').unwrap()..].to_owned();
+    assert!(uid(&style(&now, "Rich")) && !uid(&style(&now, "Rich 2")));
+    assert_eq!(
+        elements(&style(&now, "Rich 2")),
+        elements(&style(&said, "Rich"))
+    );
+    assert_eq!(style(&now, "Rich Pivot"), style(&said, "Rich Pivot"));
+    let total = r#"<tableStyleElement type="totalRow" dxf=[<font><b/></font>]/>"#;
+    let was = elements(&style(&said, "Rich"));
+    let at = was.find(r#"<tableStyleElement type="totalRow""#).unwrap();
+    let end = at + was[at..].find("]/>").unwrap() + 3;
+    let expected = format!("{}{total}{}", &was[..at], &was[end..]);
+    assert_eq!(elements(&style(&now, "Rich")), expected);
+}
+
+/// A book with no style of its own says Excel's defaults, and a style
+/// made, set as the default and deleted is written and gone.
+#[test]
+fn table_styles_made_in_zcel_are_written_and_deleted_ones_are_gone() {
+    use zcel_core::{Color, StylePatch, TableElement, TableFormat, TableStyleDef};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("styles.xlsx");
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    zcel_io::save(&book, sheet, &path).unwrap();
+    assert_eq!(
+        table_styles_said(&path),
+        r#"<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>"#
+    );
+    let mut style = TableStyleDef {
+        name: "Q&A <1>".to_owned(),
+        for_pivots: false,
+        ..TableStyleDef::default()
+    };
+    let format = TableFormat {
+        patch: StylePatch {
+            bold: Some(true),
+            fill: Some(Some(Color::themed(4, 0., 0x4472C4))),
+            ..StylePatch::default()
+        },
+        ..TableFormat::default()
+    };
+    style.set_element(TableElement::HeaderRow, Some(format));
+    book.add_table_style(style).unwrap();
+    book.set_default_table_style("Q&A <1>", false);
+    zcel_io::save(&book, sheet, &path).unwrap();
+    assert_eq!(
+        table_styles_said(&path),
+        concat!(
+            r#"<tableStyles count="1" defaultTableStyle="Q&amp;A &lt;1&gt;" defaultPivotStyle="PivotStyleLight16">"#,
+            r#"<tableStyle name="Q&amp;A &lt;1&gt;" pivot="0" count="1">"#,
+            r#"<tableStyleElement type="headerRow" dxf=[<font><b/></font><fill><patternFill><bgColor theme="4"/></patternFill></fill>]/>"#,
+            r#"</tableStyle></tableStyles>"#
+        )
+    );
+    let mut back = zcel_io::load(&path).unwrap().book;
+    // As it was made, and with the file's text of its format beside it.
+    let mut read = back.table_looks().custom.clone();
+    assert_eq!(read[0].kept.formats.len(), 1);
+    read[0].kept = zcel_core::TableStyleKept::default();
+    assert_eq!(read, book.table_looks().custom);
+    assert_eq!(back.default_table_style(), "Q&A <1>");
+    back.delete_table_style("q&a <1>").unwrap();
+    zcel_io::save(&back, back.first_sheet(), &path).unwrap();
+    let styles = part_text(&path, "xl/styles.xml");
+    assert!(
+        styles.contains(r#"<dxfs count="0"/><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>"#),
+        "{styles}"
+    );
+}
+
+/// What names the theme is told from what only equals it
+/// (`theme-refs.xlsx`, from `make-theme-refs.ps1`): a fill, a line and a
+/// rule in an accent and in the accent's colour by value, text in text 1,
+/// in text 1 darkened (black still) and in black, cells in the theme's
+/// fonts and in fonts of those names. A save keeps each as the file said
+/// it, and given the Facet theme by zcel the book is Excel's given it
+/// (`theme-refs-facet.xlsx`): only what named the theme has moved.
+#[test]
+fn what_names_the_theme_is_told_from_what_equals_it() {
+    use zcel_core::theme::THEMES;
+    use zcel_core::{Color, FontFamily, ThemeFont};
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixtures().join("theme-refs.xlsx");
+    let excel = zcel_io::load(&fixtures().join("theme-refs-facet.xlsx"))
+        .unwrap()
+        .book;
+    let facet = THEMES.iter().find(|t| t.label == "Facet").unwrap();
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let style = |book: &Book, cell: &str| book.style_at(sheet, cell.parse().unwrap());
+    let accent = 0x156082;
+    assert_eq!(style(&book, "A1").fill, Some(Color::themed(4, 0., accent)));
+    assert_eq!(style(&book, "A2").fill, Some(Color::rgb(accent)));
+    assert_eq!(
+        style(&book, "A3").fill,
+        Some(Color::themed(0, 0., 0xFFFFFF))
+    );
+    assert_eq!(style(&book, "A4").fill, Some(Color::rgb(0xFFFFFF)));
+    // Text 1 is the default text's colour, so the cell has none of its own.
+    assert_eq!(style(&book, "A5").font_color, None);
+    let darker = style(&book, "A6").font_color.unwrap();
+    assert_eq!((darker.to_rgb(), darker.theme().unwrap().0), (0, 1));
+    assert_eq!(style(&book, "A7").font_color, Some(Color::rgb(0)));
+    assert_eq!(book.default_font().family.theme(), Some(ThemeFont::Minor));
+    assert_eq!(style(&book, "B1").font_family, None);
+    let by_name = Some(FontFamily::named("Aptos Narrow"));
+    assert_eq!(style(&book, "B2").font_family, by_name);
+    let heading = Some(FontFamily::themed(ThemeFont::Major, "Aptos Display"));
+    assert_eq!(style(&book, "B3").font_family, heading);
+    let by_name = Some(FontFamily::named("Aptos Display"));
+    assert_eq!(style(&book, "B4").font_family, by_name);
+    assert_eq!(book.tab_color(sheet), Some(Color::rgb(accent)));
+
+    // Saved into a copy of the file it came from, and as a new file.
+    let into = dir.path().join("into.xlsx");
+    std::fs::copy(&source, &into).unwrap();
+    zcel_io::save(&book, sheet, &into).unwrap();
+    let fresh = dir.path().join("fresh.xlsx");
+    zcel_io::save_as(&book, sheet, &fresh, None).unwrap();
+    for saved in [&into, &fresh] {
+        let mut back = zcel_io::load(saved).unwrap().book;
+        assert_eq!(looks_apart(&back, &book, true), [], "{saved:?}");
+        assert_ne!(looks_apart(&back, &excel, true), []);
+        back.apply_theme(facet.into());
+        assert_eq!(looks_apart(&back, &excel, true), [], "{saved:?}");
+        let b2 = style(&back, "B2").font_family.unwrap();
+        assert_eq!((b2.name(), b2.theme()), ("Aptos Narrow", None));
+    }
+    // The file says each as Excel's did.
+    let styles = part_text(&fresh, "xl/styles.xml");
+    for said in [
+        r#"<fgColor theme="4"/>"#,
+        r#"<fgColor rgb="FF156082"/>"#,
+        r#"<fgColor theme="0"/>"#,
+        r#"<fgColor rgb="FFFFFFFF"/>"#,
+        r#"<color rgb="FF000000"/>"#,
+        r#"<name val="Aptos Display"/><family val="2"/><scheme val="major"/>"#,
+        r#"<name val="Aptos Display"/><family val="2"/></font>"#,
+        r#"<name val="Aptos Narrow"/><family val="2"/></font>"#,
+    ] {
+        assert!(styles.contains(said), "{said} in {styles}");
+    }
+    let sheet_xml = part_text(&fresh, "xl/worksheets/sheet1.xml");
+    assert!(sheet_xml.contains(r#"<tabColor rgb="FF156082"/>"#));
+}
+
 /// A workbook in theme colours, tints, fonts, cell styles, a table and a
 /// rule (`theme-src.xlsx`, from `make-themes.ps1`), given the Facet theme
 /// by zcel, looks as it does given it by Excel (`theme-facet.xlsx`), and
@@ -6120,9 +6540,9 @@ fn a_theme_applied_gives_the_colours_fonts_and_theme_part_excel_gives() {
             assert_eq!(schemes_of(saved), schemes_of(&excel_path), "{name}");
             let back = zcel_io::load(saved).unwrap().book;
             assert_eq!(theme_said(&back), theme_said(&excel), "{name}");
-            // By their colours: black and black darkened are one colour,
-            // which a save names in one way (see `note_theme`).
-            assert_eq!(looks_apart(&back, &excel, false), [], "{name}");
+            // Each colour by the theme colour it names, black and black
+            // darkened apart, and each font by the theme font.
+            assert_eq!(looks_apart(&back, &excel, true), [], "{name}");
         }
         // The cells name the theme's colours still, not their values.
         let styles = part_text(&into, "xl/styles.xml");
