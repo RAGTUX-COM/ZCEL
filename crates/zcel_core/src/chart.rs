@@ -736,6 +736,36 @@ impl Book {
         source: &Source,
         visible_only: bool,
     ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
+        self.chart_cells(sheet, source, visible_only, |value| match value {
+            CellValue::Number(n) => Some(*n),
+            _ => None,
+        })
+    }
+
+    /// [`Book::chart_source`] for what a chart plots: words (those of a
+    /// formula that gives none too) and errors stand at zero and `TRUE` at
+    /// one, as in Excel; only a blank cell and `#N/A` leave a gap.
+    pub fn chart_values(
+        &self,
+        sheet: SheetId,
+        source: &Source,
+        visible_only: bool,
+    ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
+        self.chart_cells(sheet, source, visible_only, |value| match value {
+            CellValue::Number(n) => Some(*n),
+            CellValue::Bool(b) => Some(f64::from(u8::from(*b))),
+            CellValue::Error(crate::CellError::NA) => None,
+            CellValue::Text(_) | CellValue::Error(_) => Some(0.),
+        })
+    }
+
+    fn chart_cells(
+        &self,
+        sheet: SheetId,
+        source: &Source,
+        visible_only: bool,
+        number: impl Fn(&CellValue) -> Option<f64>,
+    ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
         let ranges = source
             .formula
             .as_deref()
@@ -775,10 +805,7 @@ impl Book {
                         continue;
                     }
                     let at = crate::CellRef::new(row, col);
-                    let number = match self.get(s, at) {
-                        Some(CellValue::Number(n)) => Some(*n),
-                        _ => None,
-                    };
+                    let number = self.get(s, at).and_then(&number);
                     if format.is_none() && number.is_some() {
                         format = self.format_at(s, at).cloned();
                     }
@@ -863,7 +890,13 @@ impl Book {
                         );
                         let (values, format) = series.values.as_ref().map_or_else(
                             || (Vec::new(), None),
-                            |s| self.chart_source(sheet, s, chart.visible_only),
+                            |s| match &plot.kind {
+                                // The newer kinds take numbers alone.
+                                PlotKind::Extended(_) => {
+                                    self.chart_source(sheet, s, chart.visible_only)
+                                }
+                                _ => self.chart_values(sheet, s, chart.visible_only),
+                            },
                         );
                         if value_format.is_none() {
                             value_format = format.clone();
@@ -2479,14 +2512,34 @@ mod tests {
         assert_eq!(data.plots[0][0].name, "North");
         assert_eq!(data.plots[0][0].categories, ["Jan", "Feb", "Mar"]);
         assert_eq!(data.plots[0][1].values, [Some(30.), Some(-5.), Some(20.)]);
-        // An edit shows; text is no value; a hidden row is left out.
+        // An edit shows; text is at zero; a hidden row is left out.
         book.set_input(S, "B3".parse().unwrap(), "45").unwrap();
         book.set_input(S, "C4".parse().unwrap(), "n/a").unwrap();
         book.set_row_hidden(S, 1, true);
         let data = book.chart_data(S, &chart);
         assert_eq!(data.plots[0][0].values, [Some(45.), Some(50.)]);
-        assert_eq!(data.plots[0][1].values, [Some(-5.), None]);
+        assert_eq!(data.plots[0][1].values, [Some(-5.), Some(0.)]);
         assert_eq!(data.plots[0][0].categories, ["Feb", "Mar"]);
+    }
+
+    /// Where Excel 365 put the points of a column and a line chart of
+    /// these cells (`Point.Top`).
+    #[test]
+    fn only_a_blank_and_a_missing_value_leave_a_gap() {
+        let mut book = Book::new();
+        let cells = ["10", "=\"\"", "text", "=1/0", "=NA()", "TRUE", "", "30"];
+        for (row, text) in cells.iter().enumerate() {
+            book.set_input(S, crate::CellRef::new(row as u32, 0), text)
+                .unwrap();
+        }
+        let source = Source::reading("Sheet1!$A$1:$A$8");
+        let (points, _) = book.chart_values(S, &source, true);
+        let values: Vec<Option<f64>> = points.into_iter().map(|(n, _)| n).collect();
+        let zero = Some(0.);
+        assert_eq!(
+            values,
+            [Some(10.), zero, zero, zero, None, Some(1.), None, Some(30.)]
+        );
     }
 
     #[test]

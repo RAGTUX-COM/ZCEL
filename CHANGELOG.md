@@ -441,6 +441,8 @@ ordinary code changes meet the optimised build before a tag.
   columns of a hundred thousand points are drawn with the marks their
   size can show, and treemaps, sunbursts, Paretos and box and whisker
   charts of many thousands of names no longer hold the window up.
+- Charts draw words, `""` and errors among their values at zero and
+  `TRUE` at one, as Excel does; only blank cells and `#N/A` are gaps.
 
 ## [0.2.0] - 2026-12-15
 

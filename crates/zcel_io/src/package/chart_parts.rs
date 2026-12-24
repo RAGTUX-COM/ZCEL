@@ -72,6 +72,13 @@ impl Data<'_> {
         (points, format)
     }
 
+    /// [`Data::points`] as a chart plots them.
+    fn values(&self, source: &Source, visible_only: bool) -> (Vec<(Option<f64>, String)>, String) {
+        let (points, format) = self.book.chart_values(self.sheet, source, visible_only);
+        let format = format.map_or_else(|| "General".to_owned(), |f| f.code().to_owned());
+        (points, format)
+    }
+
     fn str_cache(points: &[(Option<f64>, String)]) -> String {
         let mut out = format!(r#"<c:ptCount val="{}"/>"#, points.len());
         for (i, (_, text)) in points.iter().enumerate() {
@@ -112,7 +119,7 @@ impl Data<'_> {
 
     /// Numbers (`numRef`, `numLit`), with their cache.
     fn numbers(&self, source: &Source) -> String {
-        let (points, format) = self.points(source, self.visible_only);
+        let (points, format) = self.values(source, self.visible_only);
         match &source.formula {
             Some(f) => format!(
                 "<c:numRef><c:f>{}</c:f><c:numCache>{}</c:numCache></c:numRef>",
@@ -1399,11 +1406,11 @@ fn reconciled(
         };
         // Names and titles read hidden cells too.
         let visible_only = chart.visible_only && !names.contains(&slot);
-        let (points, format) = data.points(source, visible_only);
         Some(if numeric {
+            let (points, format) = data.values(source, visible_only);
             Data::num_cache(&points, &format)
         } else {
-            Data::str_cache(&points)
+            Data::str_cache(&data.points(source, visible_only).0)
         })
     };
     let mut out = crate::charts::with_formulas_cached(xml, &formulas, &cache)
