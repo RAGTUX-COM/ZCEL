@@ -3311,8 +3311,6 @@ mod tests {
         .concat()
     }
 
-    /// Thousands of tabs could name one sheet's records, and the book be
-    /// thousands of times the file.
     #[test]
     fn what_a_sheet_loses_is_said() {
         for (kind, what) in [
@@ -3332,6 +3330,8 @@ mod tests {
         }
     }
 
+    /// Thousands of tabs could name one sheet's records, and the book be
+    /// thousands of times the file.
     #[test]
     fn no_record_is_read_for_two_tabs() {
         let sheets = [sheet(7.), sheet(8.)].concat();

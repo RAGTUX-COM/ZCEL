@@ -94,6 +94,17 @@ does not model and what was not understood, so the user is told once.
   `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
   readers, and writes the rest as XML itself. `encryption/legacy.rs`
   decrypts the stream first where it is encrypted.
+- Both converters take their files as untrusted: every read is checked
+  (`binary/reader.rs`), what a record repeats or points at is read once,
+  and formula text, which a small file can ask for any amount of, comes
+  out of a fixed room (`Refs::room_for`).
+- **An encrypted workbook** is a compound file round the package.
+  `encryption.rs` opens it before the format's reader sees it and
+  encrypts it after everything else is written, both in memory, so that
+  no plain copy is on disk. A `Password` is wiped when the last copy of it
+  is dropped and prints as `Password(..)`; the window keeps the one for
+  the next save and the one that opens the file (`workbook/encryption.rs`),
+  and recovery copies are written under them (`workbook/recovery.rs`).
 - **ods**, and .xls files older than Excel 97, are read through
   `calamine::open_workbook_auto` (`read_other`). All of these are
   read-only.

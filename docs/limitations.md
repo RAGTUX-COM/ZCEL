@@ -74,12 +74,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
   shapes and controls, tables and PivotTables (their cells stay, as plain
-  values and formats), macros, connections and queries, custom views and
-  phonetic guides. The message shown on opening names those the file has,
-  except connections and phonetic guides. Text properties of the document
-  are read when they are in Unicode, in the Western European code page or
-  in plain ASCII, and the hyperlink base and the mark as final are not
-  read. A formula zcel cannot decode keeps its value.
+  values and formats), macros, connections and queries, custom views, the
+  sort a sheet remembers and phonetic guides. The message shown on
+  opening names those the file has. Text properties of the document are
+  read when they are in Unicode, in the Western European code page or in
+  plain ASCII, and the hyperlink base and the mark as final are not read.
+  A formula zcel cannot decode keeps its value.
 - **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
   read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
@@ -88,9 +88,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   table or sheet remembers, checkboxes in cells, phonetic guides, and
   which Windows accounts may edit a protected range without its password.
   Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
-  them, and Excel shows them.
-  A formula zcel cannot decode keeps its value, and the message shown on
-  opening says so.
+  them, and Excel shows them. A formula zcel cannot decode keeps its
+  value. The message shown on opening names those the file has, except
+  checkboxes in cells.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number
@@ -233,30 +233,51 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Encrypted workbooks** (password to open). zcel opens Agile encryption
   (what Excel has written since 2010) and Standard encryption (Office
   2007) with the password, and writes what Excel 365 writes today: AES
-  256 with SHA-512 spun 100,000 times, with new salts at each save. It
+  256 with SHA-512 spun 100,000 times, with new salts and keys at each
+  save. A file Excel encrypted with its own password opens without asking
+  and is saved without one, as in Excel. It
   does not open a book encrypted for a certificate or under rights
   management, or one with a cipher mode or hash Excel does not write. An
   `.xls` file with a password to open (RC4, as Excel 97 and later write)
   opens too, though not one only obscured as before Excel 97; that format
   has no check that shows damage. The `.xlsx` you save of it is encrypted
-  with the same password. A changed or damaged file is
-  refused. So is an Agile file without the integrity check that would
-  show it, which Excel opens. Standard encryption has no such check, so
-  damage to one of those files shows only if the package inside is
-  broken. Setting or removing the password is not an undo step, as in
-  Excel, and asks for the password twice in one dialog where Excel shows a
-  second. The password to modify and the read-only recommendation of
+  with the same password. An Agile file that was changed or damaged after
+  it was saved, or has lost the integrity check that would show it, opens
+  if the workbook inside can still be read, as in Excel, which says
+  nothing; zcel says that what it holds may not be what was saved. The
+  other kinds have no such check, so damage to one of those files shows
+  only if the workbook inside is broken. Setting or removing the password
+  is not an undo step, as in Excel, and asks for the password twice in one
+  dialog where Excel shows a second. The password to modify and the read-only recommendation of
   Excel's Save As > General Options are not offered. A CSV or TSV file
-  cannot be encrypted: saving an encrypted workbook as one says so and
-  writes it readable.
+  cannot be encrypted, nor can a PDF: saving or exporting an encrypted
+  workbook as one says so and writes it readable. Printing goes through a
+  PDF too, in a folder of zcel's in your temporary folder (on Linux beside
+  the recovery copies); it is deleted at the next print or start ten
+  minutes or more later, as zcel is not told when the program that prints
+  it is done.
 - **Recovery copies of encrypted workbooks** are encrypted with the
-  workbook's password, so nothing of the workbook is on disk unprotected,
+  workbook's password, so they hold nothing of the workbook unprotected,
   and recovering one asks for that password. Cancelling the question
-  keeps the copy for the next start. The password itself is held only in
+  keeps the copy for the next start. Setting a password replaces the
+  copy there is at once, and after taking one off the copies stay under it
+  until the file is saved without. A copy recovered then has its password
+  again. The password itself is held only in
   memory, while a window has the workbook open.
 - **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
+  formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
+  left out and its value kept, as are the formulas after the first 512
+  megabytes of formula text in a file (fewer in a smaller one, though
+  never under 64). Excel writes none so long, and the message shown on
+  opening says when some were left out.
+- **Very large array formulas in files.** The array formulas entered over
+  a block (Ctrl+Shift+Enter) of a file are worked out while the blocks
+  have 4,194,304 cells or fewer, all together; one that goes past that
+  keeps the value the file has.
 - **Very large packages** are refused: more than 100,000 zip entries, more
-  than 4 GiB uncompressed, or an entry with an extreme compression ratio.
+  than 4 GiB uncompressed, sheets that share one content and repeat more
+  than 32 MiB of it, or an entry with an extreme compression ratio.
 - **CSV import** asks for the encoding, delimiter, decimal and thousands
   separators and date order for the whole file, and a type for each of
   the first 100 columns. A trailing minus (`5-`) stays text, leading zeros stay (`007`, which

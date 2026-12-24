@@ -484,7 +484,42 @@ ordinary code changes meet the optimised build before a tag.
 - Opening a CSV file month first leaves dates written with points
   (`1.2.2024`) as text, as Excel does.
 
+### Security
+
+- Small crafted `.xls` and `.xlsb` files could make zcel hang or use
+  memory without bound: with formulas nested thousands deep, arrays of
+  billions of empty rows, thousands of sheets, notes or links to other
+  workbooks that share one content, and fonts or number formats repeated
+  for each use. Work and memory now go by the size of the file.
+- In every Excel format, an array formula over a whole sheet, or thousands
+  of sheets that share one content, could use all the memory there is;
+  the first is now kept as the file has it, the second refused. Workbooks
+  of hundreds of sheets also open faster.
+- Setting a password replaces an autosaved copy from before it at once,
+  which stayed readable until the next autosave. After a password is
+  removed the copies stay encrypted until the file is saved without it.
+- A crash log no longer quotes the text a crash was about.
+- On Windows, printing a workbook could run a command written into the
+  name of one of its sheets.
+- The PDF that printing goes through is deleted later; it stayed in the
+  temporary folder, readable, for encrypted workbooks too.
+- Passwords are checked in constant time, and the ciphers' keys are wiped
+  from memory after use.
+
 ### Fixed
+
+- An encrypted workbook that was damaged, or whose integrity check is
+  missing, opens with a warning when it can still be read, as in Excel. It
+  was refused.
+- `.xlsx` and `.xlsb` files Excel encrypted with its own password open
+  without asking, as `.xls` files did.
+- `.xls` files encrypted with RC4 keys of 48 to 120 bits open.
+- A record cut short in an `.xlsb` file, or a sparkline group whose date
+  axis zcel cannot read, no longer costs the rest of its sheet.
+- Opening an `.xls` or `.xlsb` file now says when connections to outside
+  data or phonetic guides are not kept.
+- Exporting an encrypted workbook as PDF says that the file opens without
+  the password.
 
 - TEXT shows text inside the format's text section, as Excel does:
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
