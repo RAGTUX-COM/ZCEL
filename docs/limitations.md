@@ -331,6 +331,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   separator may differ from what Excel accepts in that language.
   `tools/oracle/windows/formula-local.ps1` makes the comparison on a
   machine with a localised Excel.
+- **Ranges between a spill or brackets and a cell.** `=SUM(E1#:E5)` and
+  `=SUM(E4:(E6))` are refused when typed; Excel takes both.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
   cover 18 languages; other locale ids fall back to English.
 - **Shared formulas.** A formula shares its parsed form with the copies
