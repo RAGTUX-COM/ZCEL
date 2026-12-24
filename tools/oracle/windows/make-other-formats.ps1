@@ -1,0 +1,295 @@
+# Has Excel for Windows make the workbooks of
+# crates/zcel_io/tests/fixtures/twins (or $Out), each saved as .xlsx and
+# the same book as .xlsb, .xls and .ods, so that a test can load the one
+# and the other and compare the books. An .xls file holds less than the
+# others, so Excel opens it again and saves NAME.xls.xlsx, what it holds:
+#   looks     fonts, fills, borders, alignment, number formats, styles,
+#             widths, heights, hidden and grouped lines, merges, panes,
+#             rich text, two more sheets of which one is hidden
+#   rules     notes, links, conditional formats, validation, names, a
+#             filter, protection, page setup, breaks
+#   formulas  operators, functions, references to sheets, names and
+#             another workbook, shared and array formulas, a table
+#   objects   a chart and a picture
+# Personal information is left out by Excel; run scrub.py and check before
+# committing. PowerShell 7 and a desktop Excel.
+param(
+    [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\twins",
+    [string] $Only = '*'
+)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\own-excel.ps1"
+$Out = [IO.Path]::GetFullPath($Out)
+New-Item -ItemType Directory -Force $Out | Out-Null
+$none = [Type]::Missing
+# PowerShell keeps the type a property was first set with; this does not.
+function Put($range, $value) {
+    [void] $range.GetType().InvokeMember('Value2', [Reflection.BindingFlags]::SetProperty, $null, $range, @($value))
+}
+
+function Looks($w) {
+    $s = $w.Sheets(1); $s.Name = 'Looks'
+    $n = 1
+    $cell = { param($text) $c = $s.Cells($script:n, 2); Put $c $text; $script:n++; $c }
+    $script:n = 1
+    (& $cell 'bold').Font.Bold = $true
+    (& $cell 'italic').Font.Italic = $true
+    (& $cell 'single').Font.Underline = 2
+    (& $cell 'double').Font.Underline = -4119
+    (& $cell 'single accounting').Font.Underline = 4
+    (& $cell 'struck').Font.Strikethrough = $true
+    (& $cell 'super').Font.Superscript = $true
+    (& $cell 'sub').Font.Subscript = $true
+    $c = & $cell 'Courier 14 red'; $c.Font.Name = 'Courier New'; $c.Font.Size = 14; $c.Font.Color = 255
+    $c = & $cell 'accent 2, darker'; $c.Font.ThemeColor = 6; $c.Font.TintAndShade = -0.25
+    (& $cell 'yellow').Interior.Color = 65535
+    $c = & $cell 'accent 1, lighter'; $c.Interior.ThemeColor = 5; $c.Interior.TintAndShade = 0.6
+    $c = & $cell 'pattern'; $c.Interior.Pattern = 14; $c.Interior.PatternColor = 16711680; $c.Interior.Color = 13434879
+    $c = & $cell 'thin box'; foreach ($e in 7, 8, 9, 10) { $c.Borders($e).LineStyle = 1 }
+    $script:n++
+    $c = & $cell 'mixed box'
+    $c.Borders(7).LineStyle = 1; $c.Borders(7).Weight = 4
+    $c.Borders(8).LineStyle = -4115; $c.Borders(8).Color = 255
+    $c.Borders(9).LineStyle = -4119
+    $c.Borders(10).LineStyle = 4; $c.Borders(10).Weight = -4138
+    $script:n++
+    $c = & $cell 'diagonal'; $c.Borders(5).LineStyle = 1; $c.Borders(6).LineStyle = 1
+    (& $cell 'left').HorizontalAlignment = -4131
+    (& $cell 'centre').HorizontalAlignment = -4108
+    (& $cell 'right').HorizontalAlignment = -4152
+    (& $cell 'fill').HorizontalAlignment = 5
+    (& $cell 'justify').HorizontalAlignment = -4130
+    (& $cell 'across').HorizontalAlignment = 7
+    (& $cell 'distributed').HorizontalAlignment = -4117
+    (& $cell 'top').VerticalAlignment = -4160
+    (& $cell 'middle').VerticalAlignment = -4108
+    $c = & $cell 'indent 3'; $c.HorizontalAlignment = -4131; $c.IndentLevel = 3
+    (& $cell 'wrapped text over more than a line').WrapText = $true
+    (& $cell 'shrunk to fit its cell').ShrinkToFit = $true
+    (& $cell 'up 45').Orientation = 45
+    (& $cell 'down 30').Orientation = -30
+    (& $cell 'stacked').Orientation = -4166
+    (& $cell 'right to left').ReadingOrder = -5004
+    (& $cell 'unlocked').Locked = $false
+    (& $cell 'hidden formula').FormulaHidden = $true
+    (& $cell 'good').Style = 'Good'
+    (& $cell 'heading').Style = 'Heading 1'
+    $st = $w.Styles.Add('My style'); $st.Font.Color = 16711680; $st.Interior.Color = 15773696; $st.NumberFormat = '0.000'
+    (& $cell 'mine').Style = 'My style'
+    # Number formats, built in and not.
+    $r = 1
+    foreach ($f in 'General', '0', '0.00', '#,##0', '#,##0.00', '0%', '0.00%', '0.00E+00', '# ?/?', '# ??/??',
+        'm/d/yyyy', 'd-mmm-yy', 'd-mmm', 'mmm-yy', 'h:mm AM/PM', 'h:mm:ss', 'm/d/yyyy h:mm', '@',
+        '$#,##0.00_);[Red]($#,##0.00)', '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)',
+        '[Blue]0.0;[Red]-0.0;"none"', 'yyyy-mm-dd', '[h]:mm', '0.0,,"M"', '[$-409]dddd, mmmm d, yyyy', '000-00') {
+        $s.Cells($r, 4).NumberFormat = $f
+        Put $s.Cells($r, 4) (1234.5678)
+        $r++
+    }
+    Put $s.Range('D30') (-0.000123456789)
+    Put $s.Range('D31') (1e300)
+    Put $s.Range('D32') (12345678901)
+    Put $s.Range('D33') ($true)
+    $s.Range('D34').Formula = '#N/A'
+    $s.Range('D35').NumberFormat = '@'; Put $s.Range('D35') ('007')
+    Put $s.Range('D36') ("two`nlines & <marks>"); $s.Rows(36).RowHeight = 30
+    # Lines.
+    $s.Columns('A').ColumnWidth = 2.5
+    $s.Columns('B').ColumnWidth = 31.7
+    $s.Columns('D').ColumnWidth = 24
+    $s.Columns('F').Hidden = $true
+    $s.Columns('H:J').Group() | Out-Null
+    $s.Columns('I').Group() | Out-Null
+    $s.Rows(3).RowHeight = 33
+    $s.Rows(5).Hidden = $true
+    $s.Rows('20:24').Group() | Out-Null
+    $s.Rows('21:22').Group() | Out-Null
+    $s.Rows(40).Font.Bold = $true; $s.Rows(40).Interior.Color = 14348258
+    $s.Columns('L').NumberFormat = '0.00'; $s.Columns('L').Interior.Color = 13434828
+    $s.Range('M2:O3').Merge(); Put $s.Range('M2') ('merged'); $s.Range('M2:O3').Interior.Color = 10092543
+    $s.Range('M5:M8').Merge()
+    $rich = $s.Range('M10'); Put $rich 'plain bold red'
+    $rich.Characters(7, 4).Font.Bold = $true
+    $rich.Characters(12, 3).Font.Color = 255
+    $g = $s.Range('M12').Interior; $g.Pattern = 4000; $g.Gradient.Degree = 90
+    $g.Gradient.ColorStops.Clear(); $g.Gradient.ColorStops.Add(0).Color = 255; $g.Gradient.ColorStops.Add(1).ThemeColor = 5
+    $s.Tab.Color = 5287936
+    $s.Activate()
+    $win = $w.Windows(1)
+    $win.SplitRow = 1; $win.SplitColumn = 2; $win.FreezePanes = $true
+    $win.Zoom = 85
+    $two = $w.Sheets.Add($none, $w.Sheets($w.Sheets.Count)); $two.Name = "It's two"
+    Put $two.Range('A1') ('no gridlines')
+    $two.Range('C4').Select() | Out-Null
+    $win.DisplayGridlines = $false; $win.DisplayHeadings = $false; $win.DisplayZeros = $false
+    $two.StandardWidth = 14
+    $three = $w.Sheets.Add($none, $w.Sheets($w.Sheets.Count)); $three.Name = 'Hidden'
+    Put $three.Range('A1') ('hidden sheet')
+    $three.Visible = 0
+    $two.Activate()
+}
+
+function Rules($w) {
+    $s = $w.Sheets(1); $s.Name = 'Rules'
+    for ($r = 2; $r -le 12; $r++) { for ($c = 1; $c -le 6; $c++) { Put $s.Cells($r, $c) (($r * 7 + $c * 13) % 23) } }
+    $h = 'One', 'Two', 'Three', 'Four', 'Five', 'Six'
+    for ($c = 0; $c -lt 6; $c++) { Put $s.Cells(1, $c + 1) ($h[$c]) }
+    # Conditional formats.
+    $f = $s.Range('A2:A12').FormatConditions.Add(1, 5, '=10'); $f.Font.Color = 255; $f.Font.Bold = $true
+    $f = $s.Range('A2:A12').FormatConditions.Add(1, 1, '=2', '=4'); $f.Interior.Color = 65535; $f.StopIfTrue = $false
+    $f = $s.Range('B2:B12').FormatConditions.Add(2, 0, '=B2>$A2'); $f.Interior.Color = 5296274; $f.Borders.LineStyle = 1
+    $s.Range('C2:C12').FormatConditions.AddColorScale(3) | Out-Null
+    $s.Range('D2:D12').FormatConditions.AddDatabar() | Out-Null
+    $f = $s.Range('E2:E12').FormatConditions.AddIconSetCondition(); $f.IconSet = $w.IconSets(4)
+    $f = $s.Range('F2:F12').FormatConditions.AddTop10(); $f.Rank = 3; $f.NumberFormat = '0.0'
+    $f = $s.Range('F2:F12').FormatConditions.AddUniqueValues(); $f.DupeUnique = 1; $f.Font.Italic = $true
+    $f = $s.Range('H2:H12').FormatConditions.Add(9, $none, $none, $none, 'ab', 0); $f.Font.Color = 16711680
+    # Validation.
+    $v = $s.Range('H2:H5').Validation
+    $v.Add(3, 1, 1, 'yes,no,"maybe"') | Out-Null; $v.InputTitle = 'Pick'; $v.InputMessage = 'One of these'
+    $v = $s.Range('I2:I5').Validation
+    $v.Add(1, 2, 1, '1', '=A2+5') | Out-Null; $v.ErrorTitle = 'No'; $v.ErrorMessage = 'A whole number'; $v.IgnoreBlank = $false
+    $v = $s.Range('J2:J5').Validation; $v.Add(7, 3, 1, '=LEN(J2)<5') | Out-Null
+    $v = $s.Range('K2:K5').Validation; $v.Add(4, 1, 5, '1/1/2020') | Out-Null
+    $v = $s.Range('L2:L5').Validation; $v.Add(3, 1, 1, '=$A$2:$A$12') | Out-Null; $v.InCellDropdown = $false
+    # Notes and links.
+    $s.Range('A2').AddComment("first note`nof two lines") | Out-Null
+    $s.Range('C5').AddComment('second note') | Out-Null; $s.Range('C5').Comment.Visible = $true
+    $s.Hyperlinks.Add($s.Range('H8'), 'https://example.com/a?b=1&c=2', '', 'A tip', 'example') | Out-Null
+    $s.Hyperlinks.Add($s.Range('H9'), '', "'Other sheet'!B3", '', 'inside') | Out-Null
+    $s.Hyperlinks.Add($s.Range('H10'), 'mailto:nobody@example.com') | Out-Null
+    $o = $w.Sheets.Add($none, $s); $o.Name = 'Other sheet'
+    Put $o.Range('B3') ('here')
+    for ($r = 1; $r -le 9; $r++) { Put $o.Cells($r, 4) ("k$($r % 3)"); Put $o.Cells($r, 5) ($r) }
+    Put $o.Range('D1') ('Key'); Put $o.Range('E1') ('Amount')
+    $o.Range('D1:E9').AutoFilter(1, 'k1') | Out-Null
+    $o.Range('G1:G3').Locked = $false
+    $o.Protect('', $true, $true, $true, $false, $true) | Out-Null
+    # Names.
+    $w.Names.Add('Rate', '=0.075') | Out-Null
+    $w.Names.Add('Block', '=Rules!$A$2:$B$12') | Out-Null
+    $w.Names.Add('Both', "=Rules!`$A`$2,'Other sheet'!`$E`$2:`$E`$9") | Out-Null
+    $s.Names.Add('Local', '=Rules!$C$3') | Out-Null
+    $w.Names.Add('Beside', '=Rules!B1') | Out-Null
+    $w.Names.Add('Unseen', '=Rate*2', $false) | Out-Null
+    # Page setup.
+    $s.Activate()
+    $p = $s.PageSetup
+    $p.PrintArea = '$A$1:$L$12'; $p.PrintTitleRows = '$1:$1'; $p.PrintTitleColumns = '$A:$A'
+    $p.Orientation = 2; $p.PaperSize = 9
+    $p.LeftMargin = 36; $p.RightMargin = 36; $p.TopMargin = 54; $p.BottomMargin = 72; $p.HeaderMargin = 18; $p.FooterMargin = 27
+    $p.CenterHeader = '&"Arial,Bold"&12Title && more'; $p.LeftFooter = '&P of &N'; $p.RightFooter = '&D'
+    $p.PrintGridlines = $true; $p.CenterHorizontally = $true
+    $p.Zoom = $false; $p.FitToPagesWide = 1; $p.FitToPagesTall = 3
+    $o.PageSetup.Zoom = 70
+    $s.HPageBreaks.Add($s.Range('A7')) | Out-Null
+    # More filters and rules, on a sheet protected with a password.
+    $m = $w.Sheets.Add($none, $o); $m.Name = 'More'
+    for ($c = 1; $c -le 6; $c++) { Put $m.Cells(1, $c) ("h$c"); for ($r = 2; $r -le 12; $r++) { Put $m.Cells($r, $c) (($r * 5 + $c * 11) % 17) } }
+    $m.Range('A1:F12').AutoFilter(1, '>3', 1, '<=14') | Out-Null
+    $m.Range('A1:F12').AutoFilter(2, '8', 3) | Out-Null
+    $f = $m.Range('A2:A12').FormatConditions.AddIconSetCondition(); $f.IconSet = $w.IconSets(6); $f.ReverseOrder = $true; $f.ShowIconOnly = $true
+    $f.IconCriteria(2).Type = 0; $f.IconCriteria(2).Value = 4; $f.IconCriteria(2).Operator = 5
+    $f = $m.Range('B2:B12').FormatConditions.AddDatabar(); $f.ShowValue = $false; $f.BarFillType = 0; $f.BarColor.Color = 255
+    $f.MinPoint.Modify(0, 2); $f.MaxPoint.Modify(4, '=$A$2*9')
+    $f = $m.Range('C2:C12').FormatConditions.AddAboveAverage(); $f.AboveBelow = 1; $f.Interior.Color = 65535
+    $f = $m.Range('D2:D12').FormatConditions.Add(2, 0, '=D2>Rules!$A$2'); $f.Interior.Color = 65280
+    $v = $m.Range('H2').Validation; $v.Add(3, 1, 1, "='Other sheet'!`$D`$2:`$D`$4") | Out-Null
+    $f = $m.Range('E2:E12,A14:B15').FormatConditions.Add(2, 0, '=E2>$A3'); $f.Font.Underline = 2
+    $m.PageSetup.Order = 2; $m.PageSetup.BlackAndWhite = $true; $m.PageSetup.OddAndEvenPagesHeaderFooter = $true
+    $m.PageSetup.EvenPage.CenterHeader.Text = 'even'; $m.PageSetup.CenterHeader = 'odd'; $m.PageSetup.FirstPageNumber = 5
+    $m.VPageBreaks.Add($m.Range('D1')) | Out-Null
+    $m.Protect('zcel-test-1') | Out-Null
+    $w.Protect('zcel-test-1', $true) | Out-Null
+}
+
+function Formulas($w) {
+    $s = $w.Sheets(1); $s.Name = 'Sums'
+    $o = $w.Sheets.Add($none, $s); $o.Name = 'Data 2'
+    for ($r = 1; $r -le 10; $r++) { Put $o.Cells($r, 1) ($r); Put $o.Cells($r, 2) ($r * $r); Put $s.Cells($r, 1) ($r * 1.5); Put $s.Cells($r, 2) ("t$r") }
+    $w.Names.Add('Rate', '=0.25') | Out-Null
+    $w.Names.Add('Squares', "='Data 2'!`$B`$1:`$B`$10") | Out-Null
+    $r = 1
+    foreach ($f in '=A1+A2*2-A3/4', '=-(A1+A2)^2%', '=+A1', '=A1&" x ""y"" "&B1', '=A1<=A2', '=A1<>A2', '=A1=1.5', '=1E-3+0.1+100000',
+        '=SUM(A1:A10)', '=SUM($A$1:A5,A7,$A9)', '=SUM(A:A)', '=SUM(1:2)', "=SUM('Data 2'!A1:B10)", "='Data 2'!`$B`$3", '=SUM(Squares)*Rate',
+        '=IF(A1>2,"big",IF(A2>2,"mid","small"))', '=IF(A1>2,1)', '=CHOOSE(2,A1,A2,A3)', '=IFERROR(1/0,"none")', '=VLOOKUP(3,''Data 2''!A1:B10,2,FALSE)',
+        '=INDEX(''Data 2''!B1:B10,MATCH(4,''Data 2''!A1:A10,0))', '=SUMIFS(A1:A10,A1:A10,">3",A1:A10,"<9")', '=COUNTIF(A1:A10,">3")',
+        '=AVERAGEIF(A1:A10,">3")', '=TEXT(A1,"0.00")', '=LEFT(B1,1)&MID(B1,2,1)', '=ROUND(PI(),2)', '=TODAY()>0', '=AND(TRUE,NOT(FALSE))', '=SUM({1,2;3,4})',
+        '=MATCH("b",{"a","b","c"},0)', '=SUM((A1:A3,A5:A6))', '=SUM(A1:A5 A3:A9)', '=ISERROR(#REF!)', '=#N/A', '=SUM(''Sums:Data 2''!A1)', '=OFFSET(A1,1,0)',
+        '=SUM(OFFSET(A1,0,0,3,1):A5)', '=DATE(2020,1,31)', '=NETWORKDAYS(DATE(2020,1,1),DATE(2020,1,31))', '=CEILING.MATH(4.3)', '=STDEV.S(A1:A10)',
+        '=XLOOKUP(3,''Data 2''!A1:A10,''Data 2''!B1:B10)', '=TEXTJOIN(",",TRUE,B1:B3)', '=IFS(A1>5,"a",TRUE,"b")', '=LET(x,A1,x*2)', '=SUM( A1 , A2 )', '=SUM(A1,,A2)', '=(A1)', '=ROW()', '=NOW()-NOW()',
+        '=SUBTOTAL(9,A1:A10)', '=AGGREGATE(9,5,A1:A10)', '=HYPERLINK("https://example.com","go")') {
+        $s.Cells($r, 4).Formula2 = $f
+        $r++
+    }
+    $s.Range('F1:F10').Formula = '=A1*2+$A$1'
+    $s.Range('G1:J1').Formula = '=A1&G$1'
+    $s.Range('G1:J1').Formula = '=$A2*COLUMN()'
+    $s.Range('L1:L3').FormulaArray = '=A1:A3*2'
+    $s.Range('M1').FormulaArray = '=SUM(A1:A3*A1:A3)'
+    $s.Range('O1').Formula2 = '=A1:A4*10'
+    $s.Range('P1').Formula2 = '=SEQUENCE(3)'
+    Put $s.Range('R2') (1); Put $s.Range('R3') (2); $s.Range('S1').Formula = '=A1*3'
+    $s.Range('R1:S3').Table($none, $s.Range('A1')) | Out-Null
+    $t = $w.Sheets.Add($none, $o); $t.Name = 'Table'
+    Put $t.Range('A1') ('Item'); Put $t.Range('B1') ('Qty'); Put $t.Range('C1') ('Price'); Put $t.Range('D1') ('Total')
+    for ($r = 2; $r -le 6; $r++) { Put $t.Cells($r, 1) ("i$r"); Put $t.Cells($r, 2) ($r); Put $t.Cells($r, 3) ($r / 4) }
+    $l = $t.ListObjects.Add(1, $t.Range('A1:D6'), $null, 1); $l.Name = 'Items'; $l.TableStyle = 'TableStyleMedium4'
+    $l.ListColumns(4).DataBodyRange.Formula = '=[@Qty]*[@Price]'
+    $l.ShowTotals = $true
+    $l.ListColumns(4).TotalsCalculation = 1
+    $t.Range('F1').Formula = '=SUM(Items[Total])'
+    $t.Range('F2').Formula = '=COUNTA(Items[[#Headers],[Item]:[Price]])'
+    $t.Range('F3').Formula = '=ROWS(Items[#All])'
+    $s.Activate()
+}
+
+function Objects($w) {
+    $s = $w.Sheets(1); $s.Name = 'Objects'
+    for ($r = 1; $r -le 5; $r++) { Put $s.Cells($r, 1) ("c$r"); Put $s.Cells($r, 2) ($r * 3 % 7) }
+    $c = $s.ChartObjects().Add(150, 20, 300, 180); $c.Name = 'A chart'
+    $c.Chart.ChartType = 51; $c.Chart.SetSourceData($s.Range('A1:B5'))
+    $c.Chart.HasTitle = $true; $c.Chart.ChartTitle.Text = 'Bars'
+    Add-Type -AssemblyName System.Drawing
+    $png = Join-Path $Out 'dot.png'
+    $b = [Drawing.Bitmap]::new(12, 8); for ($x = 0; $x -lt 12; $x++) { for ($y = 0; $y -lt 8; $y++) { $b.SetPixel($x, $y, [Drawing.Color]::FromArgb(20 * $x, 30 * $y, 90)) } }
+    $b.Save($png, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+    $s.Shapes.AddPicture($png, 0, -1, 40, 120, 60, 40).Name = 'A picture'
+    Remove-Item $png -Confirm:$false
+}
+
+$x = Start-OwnExcel -Seconds 900
+try {
+    foreach ($name in 'looks', 'rules', 'formulas', 'objects') {
+        if ($name -notlike $Only) { continue }
+        $w = $x.Workbooks.Add()
+        $w.RemovePersonalInformation = $true
+        try { & $name $w } catch { "  $name line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; throw }
+        $w.CheckCompatibility = $false
+        foreach ($f in @('xlsx', 51), @('xlsb', 50), @('xls', 56), @('ods', 60)) {
+            $path = Join-Path $Out "$name.$($f[0])"
+            if (Test-Path $path) { Remove-Item $path -Confirm:$false }
+            # The .xlsx is saved first and opened again for each of the
+            # others: a save as .xls takes away what that cannot hold.
+            if ($f[1] -eq 51) { $w.SaveAs($path, 51); $w.Close($false); continue }
+            $w = $x.Workbooks.Open((Join-Path $Out "$name.xlsx"))
+            $w.CheckCompatibility = $false
+            $w.RemovePersonalInformation = $true
+            # An .ods file cannot hold passwords.
+            if ($f[1] -eq 60 -and $name -eq 'rules') { $w.Unprotect('zcel-test-1'); $w.Sheets('More').Unprotect('zcel-test-1') }
+            # Excel encrypts an .xls file whose structure is protected, and
+            # so hides from scrub.py what is in it.
+            if ($f[1] -eq 56 -and $name -eq 'rules') { $w.Unprotect('zcel-test-1') }
+            $w.SaveAs($path, $f[1])
+            $w.Close($false)
+            if ($f[1] -eq 56) {
+                $w = $x.Workbooks.Open($path)
+                $w.RemovePersonalInformation = $true
+                if (Test-Path "$path.xlsx") { Remove-Item "$path.xlsx" -Confirm:$false }
+                $w.SaveAs("$path.xlsx", 51)
+                $w.Close($false)
+            }
+        }
+        $name
+    }
+} finally { Stop-OwnExcel $x }

@@ -279,7 +279,7 @@ fn a_book_without_macros_is_saved_as_xlsm_as_excel_saves_it() {
         );
         assert!(!types.contains("vbaProject"), "{types}");
         assert_eq!(entry(&path, "xl/vbaProject.bin"), None);
-        assert!(!zcel_io::has_macros(&std::fs::read(&path).unwrap()));
+        assert!(!zcel_io::has_macros(&std::fs::read(&path).unwrap(), None));
         let book = zcel_io::load(&path).unwrap().book;
         zcel_io::save(&book, book.first_sheet(), &path).unwrap();
         if let Ok(folder) = std::env::var("ZCEL_KEEP_TEMPLATES") {

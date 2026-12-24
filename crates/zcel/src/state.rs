@@ -3327,6 +3327,12 @@ impl GridState {
         self.revision
     }
 
+    /// Counts a change to the workbook that is no edit of the book and no
+    /// undo step: its password.
+    pub fn mark_changed(&mut self) {
+        self.revision += 1;
+    }
+
     /// Whether there is a change to revert, which the Undo button shows.
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
