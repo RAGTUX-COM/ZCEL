@@ -30,6 +30,7 @@ pub(super) enum Form {
     Evaluate(Box<zcel_core::FormulaSteps>),
     Error(error_checking::ErrorDialog),
     MoveChart(chart_design::MoveChartDialog),
+    AddTrendline(chart_design::AddTrendlineDialog),
     Zoom(zoom_dialog::ZoomDialog),
     CustomViews(custom_views::CustomViewsDialog),
     AddView(custom_views::AddViewDialog),
@@ -79,6 +80,7 @@ impl FormsUi {
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
+            | Form::AddTrendline(_)
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
             | Form::PickWindow(_) => None,
@@ -101,6 +103,7 @@ impl FormsUi {
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
+            | Form::AddTrendline(_)
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
             | Form::PickWindow(_) => None,
@@ -228,6 +231,7 @@ impl Workbook {
             Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
             Form::Error(d) => self.error_panel(d, window, cx),
             Form::MoveChart(d) => self.move_chart_panel(d, window, cx),
+            Form::AddTrendline(d) => self.add_trendline_panel(d, window, cx),
             Form::Zoom(d) => self.zoom_panel(d, window, cx),
             Form::CustomViews(d) => self.custom_views_panel(d, window, cx),
             Form::AddView(d) => self.add_view_panel(d, window, cx),

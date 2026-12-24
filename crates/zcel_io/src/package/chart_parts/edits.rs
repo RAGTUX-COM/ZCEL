@@ -13,8 +13,10 @@
 //!   accent written as one; a line's colour goes to its markers' outline
 //!   too;
 //! - an axis taken away stays in the file with its `delete` set;
-//! - drop lines, high-low lines, up/down bars and the data table come in
-//!   the look of the default chart style;
+//! - drop lines, high-low lines, series lines, up/down bars, the data
+//!   table, data labels, trendlines and error bars come in the look of the
+//!   default chart style (see [`super::details`]);
+//! - a secondary category axis shown is put along the far side;
 //! - an axis' bounds are `max` and `min` in its `scaling`, its unit
 //!   `majorUnit`, its format a `numFmt` not linked to the source, and a
 //!   title read from a cell a `strRef` in its `tx`; the secondary value
@@ -30,7 +32,9 @@ use zcel_core::chart::palette::{self, DEFAULT_PALETTE};
 use zcel_core::chart::{AxisOptions, Chart, Plot, PlotKind, Series, Source};
 
 use super::super::{Child, Tag, children, local};
-use super::{Data, child, declared, esc, looks, num, rebuilt, series_xml, title_is, with_val};
+use super::{
+    Data, child, declared, details, esc, looks, num, rebuilt, series_xml, title_is, with_val,
+};
 
 /// The fill elements a shape or a line has one of.
 const FILLS: [&str; 6] = [
@@ -42,13 +46,13 @@ const FILLS: [&str; 6] = [
     "grpFill",
 ];
 
-fn find(kids: &[Child], name: &str) -> Option<usize> {
+pub(super) fn find(kids: &[Child], name: &str) -> Option<usize> {
     kids.iter().position(|k| local(&k.name) == name)
 }
 
 /// Where to put an element that comes after any of `before`: after the
 /// last of them there is, else at `default`.
-fn after(kids: &[Child], before: &[&str], default: usize) -> usize {
+pub(super) fn after(kids: &[Child], before: &[&str], default: usize) -> usize {
     kids.iter()
         .rposition(|k| before.contains(&local(&k.name)))
         .map_or(default, |i| i + 1)
@@ -56,7 +60,7 @@ fn after(kids: &[Child], before: &[&str], default: usize) -> usize {
 
 /// A solid fill of `rgb`: one of the theme's accents by name, as Excel
 /// writes a colour picked from them, so it follows the theme.
-fn solid(rgb: u32, accents: &[u32; 6]) -> String {
+pub(super) fn solid(rgb: u32, accents: &[u32; 6]) -> String {
     match accents.iter().position(|a| *a == rgb) {
         Some(i) => format!(
             r#"<a:solidFill><a:schemeClr val="accent{}"/></a:solidFill>"#,
@@ -77,20 +81,20 @@ fn own(color: Option<u32>, chart: &Chart, index: u32) -> Option<u32> {
 }
 
 /// A solid fill of a palette's colour.
-fn toned(tone: palette::Tone) -> String {
+pub(super) fn toned(tone: palette::Tone) -> String {
     format!("<a:solidFill>{}</a:solidFill>", tone.xml())
 }
 
-struct Ctx<'a> {
-    accents: &'a [u32; 6],
+pub(super) struct Ctx<'a> {
+    pub accents: &'a [u32; 6],
     decls: &'a str,
     /// The chart as the file has it, and as it is now.
-    was: &'a Chart,
-    chart: &'a Chart,
+    pub was: &'a Chart,
+    pub chart: &'a Chart,
 }
 
 impl Ctx<'_> {
-    fn el(&self, name: &str, xml: String) -> Child {
+    pub(super) fn el(&self, name: &str, xml: String) -> Child {
         child(name, declared(&xml, self.decls))
     }
 
@@ -191,7 +195,7 @@ fn patch_series(
     xml: &str,
     old: &Series,
     new: &Series,
-    plot: &Plot,
+    (was, plot): (&Plot, &Plot),
     points: u32,
     ctx: &Ctx<'_>,
 ) -> Option<String> {
@@ -263,6 +267,7 @@ fn patch_series(
             || (plot.vary_colors && plot.series.len() == 1);
         changed |= patch_points(&mut kids, old, new, varies, points, ctx);
     }
+    changed |= details::patch_series(&mut kids, (was, old), (plot, new), ctx);
     if !changed {
         return None;
     }
@@ -600,7 +605,14 @@ fn patch_plot(
                     .values
                     .as_ref()
                     .map_or(0, |v| data.points(v, data.visible_only).0.len() as u32);
-                match patch_series(&kids[i].xml, &was.series[j], series, plot, points, ctx) {
+                match patch_series(
+                    &kids[i].xml,
+                    &was.series[j],
+                    series,
+                    (was, plot),
+                    points,
+                    ctx,
+                ) {
                     Some(new) => {
                         changed = true;
                         written.push(child(&kids[i].name, new));
@@ -634,7 +646,8 @@ fn patch_plot(
         changed = true;
         moved = true;
     }
-    if !changed {
+    let labels_change = !details::same_labels(was, plot, &matched);
+    if !changed && !labels_change {
         return None;
     }
     // The series stand together, after what a plot starts with.
@@ -665,6 +678,9 @@ fn patch_plot(
             .filter(|k| local(&k.name) != "ser")
             .cloned(),
     );
+    if labels_change {
+        details::patch_labels(&mut out, was, plot, &matched, ctx);
+    }
     Some((rebuilt(xml, &out)?, moved))
 }
 
@@ -673,7 +689,7 @@ fn patch_plot(
 /// they are the same.
 fn patch_lines(xml: &str, was: &Plot, plot: &Plot, ctx: &Ctx<'_>) -> Option<String> {
     let (old, new) = (&was.lines, &plot.lines);
-    if old.same_as(new) {
+    if old.same_as(new) && was.kind == plot.kind {
         return None;
     }
     let wanted = children(&format!(
@@ -696,7 +712,83 @@ fn patch_lines(xml: &str, was: &Plot, plot: &Plot, ctx: &Ctx<'_>) -> Option<Stri
         }
         before.push(name);
     }
+    // How far apart bars are, and how large a doughnut's hole.
+    let settings = [
+        ("gapWidth", gap(was), gap(plot)),
+        ("overlap", overlap(was), overlap(plot)),
+        ("holeSize", hole(was), hole(plot)),
+    ];
+    before.push("firstSliceAng");
+    for (name, old, new) in settings {
+        let i = find(&kids, name);
+        match (new, i) {
+            _ if old == new => {}
+            (None, Some(i)) => {
+                kids.remove(i);
+            }
+            (None, None) => {}
+            (Some(v), Some(i)) => kids[i].xml = with_val(&kids[i].xml, &v.to_string()),
+            (Some(v), None) => {
+                let at = after(&kids, &before, 0);
+                kids.insert(
+                    at,
+                    ctx.el(&format!("c:{name}"), format!(r#"<c:{name} val="{v}"/>"#)),
+                );
+            }
+        }
+        before.push(name);
+    }
+    if old.series != new.series {
+        kids.retain(|k| local(&k.name) != "serLines");
+        if new.series && matches!(plot.kind, PlotKind::Bar { .. }) {
+            let at = after(&kids, &before, 0);
+            kids.insert(at, ctx.dressed("c:serLines", "<c:serLines/>".to_owned()));
+        }
+    }
     rebuilt(xml, &kids)
+}
+
+/// A bar plot's gap width, in the file's percent.
+pub(super) fn gap(plot: &Plot) -> Option<i32> {
+    match plot.kind {
+        PlotKind::Bar { gap, .. } => Some((gap * 100.).round().clamp(0., 500.) as i32),
+        _ => None,
+    }
+}
+
+/// A bar plot's overlap, unless it is none, which goes unsaid.
+pub(super) fn overlap(plot: &Plot) -> Option<i32> {
+    match plot.kind {
+        PlotKind::Bar { overlap, .. } => {
+            Some((overlap * 100.).round().clamp(-100., 100.) as i32).filter(|o| *o != 0)
+        }
+        _ => None,
+    }
+}
+
+/// A doughnut's hole; a pie has none.
+pub(super) fn hole(plot: &Plot) -> Option<i32> {
+    match plot.kind {
+        PlotKind::Pie { hole, .. } if hole > 0. => {
+            Some((hole * 100.).round().clamp(10., 90.) as i32)
+        }
+        _ => None,
+    }
+}
+
+/// Whether two plots are of one kind, but for how far apart their bars
+/// are and the size of their hole, which can be set where they are.
+fn same_kind(a: &Plot, b: &Plot) -> bool {
+    let bare = |p: &Plot| {
+        let mut kind = p.kind.clone();
+        match &mut kind {
+            PlotKind::Bar { gap, overlap, .. } => (*gap, *overlap) = (0., 0.),
+            PlotKind::Pie { hole, .. } if *hole > 0. => *hole = 1.,
+            _ => {}
+        }
+        kind
+    };
+    a.secondary == b.secondary && bare(a) == bare(b)
 }
 
 /// Sets each series' `order` to its place among them all, closed up: the
@@ -827,12 +919,14 @@ pub(super) fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str)
 }
 
 /// An axis element changed to show `new` where it differs from `old`:
-/// whether it shows, its title, bounds, unit, format and gridlines. `None`
-/// if nothing did.
+/// whether it shows, its title, bounds, unit, format, tick marks and
+/// gridlines. `far` for the secondary category axis, which is along the
+/// far side when it is shown. `None` if nothing changed.
 fn patch_axis(
     xml: &str,
     old: &AxisOptions,
     new: &AxisOptions,
+    far: bool,
     data: &Data<'_>,
     ctx: &Ctx<'_>,
 ) -> Option<String> {
@@ -878,21 +972,78 @@ fn patch_axis(
             let name = if values { "valAx" } else { "catAx" };
             kids.splice(at..at, looks::parts(name, ctx.decls));
         }
+        if far {
+            let sides = [("b", "t"), ("l", "r")].map(|(near, far)| {
+                if new.deleted {
+                    (far, near)
+                } else {
+                    (near, far)
+                }
+            });
+            if let Some(i) = find(&kids, "axPos")
+                && let Some(pos) = super::val_of(&kids[i].xml)
+                && let Some((_, side)) = sides.iter().find(|(from, _)| *from == pos)
+            {
+                kids[i].xml = with_val(&kids[i].xml, side);
+            }
+            // One not shown does not say where it crosses.
+            match find(&kids, "crosses") {
+                Some(i) if new.deleted => {
+                    kids.remove(i);
+                }
+                Some(i) => kids[i].xml = with_val(&kids[i].xml, "max"),
+                None => {
+                    if let Some(at) = find(&kids, "crossAx").filter(|_| !new.deleted) {
+                        let crosses = ctx.el("c:crosses", r#"<c:crosses val="max"/>"#.to_owned());
+                        kids.insert(at + 1, crosses);
+                    }
+                }
+            }
+        }
         changed = true;
     }
-    if old.gridlines != new.gridlines {
-        match find(&kids, "majorGridlines") {
-            Some(i) if !new.gridlines => {
-                kids.remove(i);
+    for (name, was, shown) in [
+        ("majorGridlines", old.gridlines, new.gridlines),
+        ("minorGridlines", old.minor_gridlines, new.minor_gridlines),
+    ] {
+        if was == shown {
+            continue;
+        }
+        kids.retain(|k| local(&k.name) != name);
+        if shown {
+            let before = ["axId", "scaling", "delete", "axPos", "majorGridlines"];
+            let end = before
+                .iter()
+                .position(|b| *b == name)
+                .unwrap_or(before.len());
+            let at = after(&kids, &before[..end], 0);
+            let name = format!("c:{name}");
+            let el = ctx.dressed(&name, format!("<{name}/>"));
+            kids.insert(at, el);
+        }
+        changed = true;
+    }
+    if let Some(ticks) = new.ticks
+        && old.ticks != new.ticks
+    {
+        let val = super::tick_mark(ticks);
+        match find(&kids, "majorTickMark") {
+            Some(i) => kids[i].xml = with_val(&kids[i].xml, val),
+            None => {
+                let before = [
+                    "axId",
+                    "scaling",
+                    "delete",
+                    "axPos",
+                    "majorGridlines",
+                    "minorGridlines",
+                    "title",
+                    "numFmt",
+                ];
+                let at = after(&kids, &before, 0);
+                let xml = format!(r#"<c:majorTickMark val="{val}"/>"#);
+                kids.insert(at, ctx.el("c:majorTickMark", xml));
             }
-            None if new.gridlines => {
-                let at = after(&kids, &["axId", "scaling", "delete", "axPos"], 0);
-                kids.insert(
-                    at,
-                    ctx.dressed("c:majorGridlines", "<c:majorGridlines/>".to_owned()),
-                );
-            }
-            _ => {}
         }
         changed = true;
     }
@@ -1014,25 +1165,37 @@ fn rebuilt_or_empty(xml: &str, kids: &[Child]) -> Option<String> {
     Some(tag.to_xml(&inner))
 }
 
-/// The secondary value axis, found as `charts::read` finds it: a value
-/// axis the first plot with axes does not name, not along the bottom or
-/// top.
-fn secondary_axis(area: &[Child]) -> Option<usize> {
+/// The secondary category (or x) axis and value axis, found as
+/// `charts::read` finds them: axes the first plot with axes does not name.
+fn secondary_axes(area: &[Child], scatter: bool) -> (Option<usize>, Option<usize>) {
     let ids = |xml: &str| super::axis_ids(&children(xml));
     let primary = area
         .iter()
         .filter(|c| local(&c.name).ends_with("Chart"))
         .map(|c| ids(&c.xml))
-        .find(|ids| !ids.is_empty())?;
-    area.iter().position(|c| {
-        if local(&c.name) != "valAx" || ids(&c.xml).first().is_none_or(|id| primary.contains(id)) {
-            return false;
-        }
+        .find(|ids| !ids.is_empty())
+        .unwrap_or_default();
+    let secondary = |c: &&Child| {
+        local(&c.name).ends_with("Ax")
+            && ids(&c.xml).first().is_some_and(|id| !primary.contains(id))
+    };
+    let along = |c: &Child| {
         let kids = children(&c.xml);
         find(&kids, "axPos")
             .and_then(|p| super::val_of(&kids[p].xml))
-            .is_none_or(|p| p != "b" && p != "t")
-    })
+            .is_some_and(|p| p == "b" || p == "t")
+    };
+    let category = |c: &Child| match local(&c.name) {
+        "catAx" | "dateAx" => true,
+        "valAx" => scatter && along(c),
+        _ => false,
+    };
+    let value = |c: &Child| local(&c.name) == "valAx" && !(scatter && along(c));
+    let place = |test: &dyn Fn(&Child) -> bool| {
+        area.iter()
+            .position(|c| !primary.is_empty() && secondary(&c) && test(c))
+    };
+    (place(&category), place(&value))
 }
 
 /// `xml` (the chart space's `c:style`, or the `mc:AlternateContent`
@@ -1121,7 +1284,7 @@ pub(super) fn apply(
             .plots
             .iter()
             .zip(&chart.plots)
-            .all(|(a, b)| a.kind == b.kind && a.secondary == b.secondary);
+            .all(|(a, b)| same_kind(a, b));
     if !same_shape {
         return None;
     }
@@ -1170,23 +1333,20 @@ pub(super) fn apply(
     if chart.has_axes() {
         let scatter = chart.plots.first().is_some_and(|p| p.kind.has_x_values());
         let (category, value) = primary_axes(&area, scatter);
-        let secondary = chart
-            .plots
-            .iter()
-            .any(|p| p.secondary)
-            .then(|| secondary_axis(&area))
-            .flatten();
-        for (i, old, new) in [
-            (category, &was.category_axis, &chart.category_axis),
-            (value, &was.value_axis, &chart.value_axis),
-            (
-                secondary,
-                &was.secondary_value_axis,
-                &chart.secondary_value_axis,
-            ),
-        ] {
+        let (far, secondary) = if chart.has_secondary_axis() {
+            secondary_axes(&area, scatter)
+        } else {
+            (None, None)
+        };
+        let places = [category, value, secondary, far];
+        for (n, ((i, old), new)) in places
+            .into_iter()
+            .zip(was.axes())
+            .zip(chart.axes())
+            .enumerate()
+        {
             if let Some(i) = i
-                && let Some(xml) = patch_axis(&area[i].xml, old, new, data, &ctx)
+                && let Some(xml) = patch_axis(&area[i].xml, old, new, n == 3, data, &ctx)
             {
                 area[i].xml = xml;
                 changed = true;

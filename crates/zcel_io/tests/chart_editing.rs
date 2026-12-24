@@ -56,6 +56,15 @@ fn bare(chart: &Chart) -> Chart {
         }
     };
     clear(&mut chart.title);
+    for axis in [
+        &mut chart.category_axis,
+        &mut chart.value_axis,
+        &mut chart.secondary_value_axis,
+        &mut chart.secondary_category_axis,
+    ] {
+        // The style's, which a new chart leaves unsaid.
+        axis.ticks = None;
+    }
     // A series' automatic colour, which a part in a style writes out, is
     // none of its own.
     let autos: Vec<u32> = chart
@@ -139,7 +148,13 @@ fn add_chart(book: &mut Book, kind: impl Into<ChartChoice>) -> Chart {
         ChartChoice::Form(form) => (2..6).find(|n| form.refusal(*n).is_none()).unwrap(),
         ChartChoice::Combo(_) => 2,
     };
-    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, columns as u32));
+    // More days than prices, or the days would be the series.
+    let rows = if columns > 3 { 6 } else { 3 };
+    for (row, col) in (4..=rows).flat_map(|r| (0..=columns as u32).map(move |c| (r, c))) {
+        let text = if col == 0 { "Day" } else { "8" };
+        book.set_input(sheet, CellRef::new(row, col), text).unwrap();
+    }
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(rows, columns as u32));
     let chart = book.chart_from_range(sheet, range, kind).unwrap();
     assert_eq!(chart.all_series().last().unwrap().index as usize + 1, {
         // Bubbles take their columns in pairs.

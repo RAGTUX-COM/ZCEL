@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use zcel_core::chart::{Chart, ChartElement};
+use zcel_core::chart::{Chart, ChartElement, ChartPart, TrendChoice};
 use zcel_core::{Anchor, DrawingKind, Follows, Marker, SheetError, SheetId};
 
 use super::drawings::{CHART_SIZE, DrawingStep, Rect};
@@ -24,9 +24,39 @@ const SELECT_CHART: &str = "Select a chart first";
 impl GridState {
     /// Picks `element` for the selected chart (Add Chart Element).
     pub fn pick_chart_element(&mut self, element: ChartElement) -> Result<(), &'static str> {
+        self.change_chart(|c| c.pick_element(element))
+    }
+
+    /// Shows `part` of the selected chart, or takes it away (the Chart
+    /// Elements button).
+    pub fn toggle_chart_part(&mut self, part: ChartPart) -> Result<(), &'static str> {
+        self.change_chart(|c| c.toggle_part(part))
+    }
+
+    /// Adds a trendline to series `n` of the selected chart.
+    pub fn add_chart_trendline(
+        &mut self,
+        n: usize,
+        choice: TrendChoice,
+    ) -> Result<(), &'static str> {
+        self.change_chart(|c| c.add_trendline(n, choice))
+    }
+
+    /// Arranges the selected chart as layout `n` of its kind (Quick
+    /// Layout).
+    pub fn lay_out_chart(&mut self, n: usize) -> Result<(), &'static str> {
+        self.change_chart(|c| c.apply_layout(n))
+    }
+
+    /// The selected chart with `change` made, one undoable step, if it
+    /// says it changed anything.
+    fn change_chart(
+        &mut self,
+        change: impl FnOnce(&mut Chart) -> bool,
+    ) -> Result<(), &'static str> {
         let (id, chart) = self.selected_chart().ok_or(SELECT_CHART)?;
         let mut chart = (*chart).clone();
-        if chart.pick_element(element) {
+        if change(&mut chart) {
             self.edit_chart(id, chart);
         }
         Ok(())
@@ -178,6 +208,23 @@ mod tests {
         assert!(!chart(&s).shows_element(legend));
         s.select_drawing(None);
         assert_eq!(s.switch_chart(), Err(SELECT_CHART));
+    }
+
+    #[test]
+    fn a_layout_a_part_and_a_trendline_are_a_step_each() {
+        let mut s = charted();
+        let start = chart(&s);
+        s.lay_out_chart(8).unwrap();
+        assert!(chart(&s).category_axis.title.is_some() && chart(&s).legend.is_none());
+        s.toggle_chart_part(ChartPart::Legend).unwrap();
+        assert_eq!(chart(&s).legend, Some(LegendPos::Right));
+        s.add_chart_trendline(1, TrendChoice::Linear).unwrap();
+        let trends = |c: &Chart| c.all_series().map(|s| s.trendlines().len()).sum::<usize>();
+        assert_eq!(trends(&chart(&s)), 1);
+        for _ in 0..3 {
+            s.undo();
+        }
+        assert_eq!(chart(&s), start);
     }
 
     #[test]
