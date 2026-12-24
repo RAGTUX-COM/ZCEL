@@ -13,6 +13,7 @@ use std::sync::Arc;
 use zip::ZipArchive;
 
 use zcel_core::chart::{Chart, ChartType};
+use zcel_core::control::Control;
 use zcel_core::{
     Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture, SlicerSource,
 };
@@ -57,14 +58,21 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
-        let Some(part) = archive
+        let Some(sheet_rels) = archive
             .read_entry(&rels_part(&sheet.part))
             .and_then(|x| Rels::parse(&x))
-            .and_then(|r| r.all().into_iter().find(|r| r.kind.ends_with("/drawing")))
+        else {
+            continue;
+        };
+        let Some(part) = sheet_rels
+            .all()
+            .into_iter()
+            .find(|r| r.kind.ends_with("/drawing"))
             .map(|r| r.part(dir_of(&sheet.part)))
         else {
             continue;
         };
+        let mut controls = super::controls::read(archive, &sheet.part, &sheet_rels);
         let Some(doc) = archive.read_entry(&part).and_then(|x| Doc::parse(&x)) else {
             continue;
         };
@@ -133,7 +141,22 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
             .children
             .iter()
             .map(|child| {
-                let (name, description, anchor, kind) = read_anchor(child, &mut image, &mut chart);
+                let (name, description, anchor, mut kind) =
+                    read_anchor(child, &mut image, &mut chart);
+                if let DrawingKind::Other(what) = &kind
+                    && &**what == "control"
+                    && let Some(control) =
+                        super::controls::stands_for(&child.xml).and_then(|n| controls.remove(&n))
+                {
+                    let look = anchor_element(child)
+                        .and_then(|e| super::shapes::read(&e.xml, &mut image))
+                        .and_then(|object| match object.kind {
+                            zcel_core::shape::ObjectKind::Shape(shape) => Some(*shape),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
+                }
                 LoadedDrawing {
                     name,
                     description,
@@ -165,6 +188,18 @@ fn dir_of(part: &str) -> &str {
     part.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
+/// The anchor in a top-level element of a drawing part: newer content
+/// comes wrapped with a fallback, and its first choice has the anchor.
+fn anchor_element(child: &Child) -> Option<Child> {
+    if local(&child.name) != "AlternateContent" {
+        return Some(child.clone());
+    }
+    children(&child.xml)
+        .into_iter()
+        .find(|c| local(&c.name) == "Choice")
+        .and_then(|choice| children(&choice.xml).into_iter().next())
+}
+
 /// One top-level element of a drawing part. Whatever it is counts as a
 /// drawing, so that positions in the part and in the book agree.
 fn read_anchor(
@@ -172,16 +207,7 @@ fn read_anchor(
     image: &mut dyn FnMut(&str) -> Option<Arc<Picture>>,
     chart: &mut dyn FnMut(&str) -> Option<Arc<Chart>>,
 ) -> (String, Option<String>, Anchor, DrawingKind) {
-    // Newer content comes wrapped with a fallback; its first choice has
-    // the anchor.
-    let element = if local(&child.name) == "AlternateContent" {
-        children(&child.xml)
-            .into_iter()
-            .find(|c| local(&c.name) == "Choice")
-            .and_then(|choice| children(&choice.xml).into_iter().next())
-    } else {
-        Some(child.clone())
-    };
+    let element = anchor_element(child);
     let unknown = |what: &str| {
         (
             String::new(),
@@ -218,7 +244,8 @@ fn read_anchor(
         let tag = Tag::parse(&c.xml)?;
         Some((tag.get(a)?.parse().ok()?, tag.get(b)?.parse().ok()?))
     };
-    // The size the object's own transform gives, when it gives one.
+    // The size the object's own transform gives, when it gives one: that
+    // of the box around it, as the corners of the anchor are.
     let own_size = object.and_then(|o| {
         let at = o.xml.find("xfrm")?;
         let rest = &o.xml[at..];
@@ -226,7 +253,13 @@ fn read_anchor(
         let end = rest[ext..].find('>')?;
         let tag = Tag::parse(&format!("<e {}", rest[ext..][..=end].split_once(' ')?.1))?;
         let size: (i64, i64) = (tag.get("cx")?.parse().ok()?, tag.get("cy")?.parse().ok()?);
-        (size.0 > 0 && size.1 > 0).then_some(size)
+        (size.0 > 0 && size.1 > 0).then(|| {
+            if is_sideways(&o.xml) {
+                (size.1, size.0)
+            } else {
+                size
+            }
+        })
     });
     let anchor = match local(&element.name) {
         "twoCellAnchor" => find("from").zip(find("to")).map(|(from, to)| {
@@ -286,7 +319,13 @@ fn read_anchor(
                 || DrawingKind::Other("graphicFrame".into()),
                 DrawingKind::Chart,
             ),
-        other => DrawingKind::Other(other.into()),
+        // The stand-in for a form control, whose looks are in the sheet's
+        // legacy drawing.
+        "sp" if object.xml.contains("compatExt") => DrawingKind::Other("control".into()),
+        other => super::shapes::read(&element.xml, image).map_or_else(
+            || DrawingKind::Other(other.into()),
+            |shape| DrawingKind::Shape(Arc::new(shape)),
+        ),
     };
     (name, description, anchor, kind)
 }
@@ -327,11 +366,13 @@ fn marker(element: &Child) -> Marker {
 /// without it only pictures and charts, which the book holds whole, can
 /// be written. A copy of a sheet gets a drawing part of its own, with
 /// copies of the charts (and of what they refer to) of the part the
-/// original's drawings were read from.
+/// original's drawings were read from. `controls` has the numbers of the
+/// form controls written anew (see `controls.rs`).
 pub(crate) fn apply(
     package: Vec<u8>,
     book: &Book,
     original: Option<&[u8]>,
+    controls: &super::controls::NewShapes,
 ) -> Result<Vec<u8>, Error> {
     let merged = original.is_some();
     let sheets = book.sheet_ids();
@@ -356,9 +397,16 @@ pub(crate) fn apply(
     // Image parts written in this save, by the picture they hold.
     let mut media: Vec<(Arc<Picture>, String)> = Vec::new();
     // The original file, for the drawing parts copies of its sheets take
-    // their drawings from.
+    // their drawings from, and the chart parts of charts moved to another
+    // sheet.
     let mut copied_from = match original {
-        Some(bytes) if sheets.iter().any(|&s| is_copy(book, s)) => Some(Sources::open(bytes)?),
+        Some(bytes)
+            if sheets
+                .iter()
+                .any(|&s| is_copy(book, s) || book.drawings(s).any(|d| d.moved_from.is_some())) =>
+        {
+            Some(Sources::open(bytes)?)
+        }
         _ => None,
     };
 
@@ -474,7 +522,8 @@ pub(crate) fn apply(
                     taken: &mut taken,
                     types: &mut types,
                 };
-                write_styles(&mut zip, &chart_part, chart, &mut out);
+                let was = text(&mut zip, &chart_part);
+                write_styles(&mut zip, &chart_part, chart, was.as_deref(), &mut out);
             }
         }
         // A copy takes what its elements refer to along under the same
@@ -498,27 +547,29 @@ pub(crate) fn apply(
                         continue;
                     }
                     let target = rel.part(dir_of(&from.part));
-                    let name = sources.copy_part(
-                        &target,
-                        &mut copied,
-                        &mut taken,
-                        &mut types,
-                        &mut added,
-                    )?;
-                    if let DrawingKind::Chart(chart) = &drawing.kind
-                        && is_chart(&rel.kind)
-                        && is_chart_ex(&rel.kind) == is_extended(chart)
-                        && let Some((_, bytes)) = added.iter_mut().find(|(n, _)| *n == name)
-                        && let xml = String::from_utf8_lossy(bytes)
-                        && let Some(new) = if is_extended(chart) {
-                            crate::chart_ex::patched(&xml, chart, book, sheet, &names)
-                        } else {
-                            let (palette, style) = (chart.palette, chart.style);
-                            super::chart_parts::patched(&xml, chart, book, sheet, palette, style)
+                    let mut out = Out {
+                        replaced: &mut replaced,
+                        added: &mut added,
+                        taken: &mut taken,
+                        types: &mut types,
+                    };
+                    let name = match &drawing.kind {
+                        DrawingKind::Chart(chart)
+                            if is_chart(&rel.kind)
+                                && is_chart_ex(&rel.kind) == is_extended(chart) =>
+                        {
+                            sources.copy_chart(
+                                &target, chart, book, sheet, &names, &mut zip, &mut out,
+                            )?
                         }
-                    {
-                        *bytes = new.into_bytes();
-                    }
+                        _ => sources.copy_part(
+                            &target,
+                            &mut copied,
+                            out.taken,
+                            out.types,
+                            out.added,
+                        )?,
+                    };
                     part_rels.add(&rid, &rel.kind, &relative(dir_of(&part), &name));
                 }
             }
@@ -560,13 +611,23 @@ pub(crate) fn apply(
             if let Some((xml, was)) = &drawing.source
                 && keeps(drawing)
             {
+                let mut new = if *was == drawing.anchor {
+                    xml.to_string()
+                } else {
+                    moved(xml, &drawing.anchor)
+                };
+                if let DrawingKind::Shape(object) = &drawing.kind {
+                    new = with_links(&new, object);
+                }
+                if let DrawingKind::Control(control) = &drawing.kind {
+                    if let Some(number) = controls.get(&(sheet, drawing.id)) {
+                        new = super::controls::renumbered(&new, *number);
+                    }
+                    new = super::controls::with_print(&new, control.prints);
+                }
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
-                    xml: if *was == drawing.anchor {
-                        xml.to_string()
-                    } else {
-                        moved(xml, &drawing.anchor)
-                    },
+                    xml: new,
                 });
                 if let (DrawingKind::Slicer(slicer), Some(kept)) =
                     (&drawing.kind, anchors.last_mut())
@@ -592,6 +653,73 @@ pub(crate) fn apply(
                     true => ("chartEx", CHART_EX_REL, CHART_EX_TYPE),
                     false => ("chart", CHART_REL, CHART_TYPE),
                 };
+                // A chart moved here from another sheet keeps its part:
+                // the one an earlier save put here under its name, or the
+                // one it had there.
+                if let Some((file_sheet, was)) = &drawing.moved_from {
+                    let here = original
+                        .iter()
+                        .flat_map(|doc| &doc.children)
+                        .filter(|c| names_of(&c.xml).as_deref() == Some(drawing.name.as_str()))
+                        .flat_map(|c| relationship_ids(&c.xml))
+                        .filter(|id| !claimed.contains(id))
+                        .find_map(|id| part_rels.by_id(&id))
+                        .filter(|r| r.kind == chart_rel && !r.external)
+                        .map(|r| (r.id.clone(), r.part(dir_of(&part))));
+                    let mut out = Out {
+                        replaced: &mut replaced,
+                        added: &mut added,
+                        taken: &mut taken,
+                        types: &mut types,
+                    };
+                    let rid = match here {
+                        Some((rid, name)) => {
+                            let old = text(&mut zip, &name);
+                            let palette = file_palette(&mut zip, &name);
+                            let style = file_style(&mut zip, &name);
+                            if let Some(new) = old.as_deref().and_then(|xml| {
+                                rewritten(xml, chart, book, sheet, (palette, style), &names)
+                            }) {
+                                out.replaced.insert(name.clone(), new.into_bytes());
+                            }
+                            write_styles(&mut zip, &name, chart, old.as_deref(), &mut out);
+                            Some(rid)
+                        }
+                        None => {
+                            let there = copied_from.as_mut().and_then(|sources| {
+                                let from = sources.drawing_part(*file_sheet)?;
+                                let rel = relationship_ids(was)
+                                    .iter()
+                                    .find_map(|id| from.rels.by_id(id))
+                                    .filter(|r| r.kind == chart_rel && !r.external)?;
+                                Some((sources, rel.part(dir_of(&from.part))))
+                            });
+                            match there {
+                                Some((sources, there)) => {
+                                    let name = sources.copy_chart(
+                                        &there, chart, book, sheet, &names, &mut zip, &mut out,
+                                    )?;
+                                    let rid = part_rels.fresh_id();
+                                    part_rels.add(&rid, chart_rel, &relative(dir_of(&part), &name));
+                                    Some(rid)
+                                }
+                                None => None,
+                            }
+                        }
+                    };
+                    if let Some(rid) = rid {
+                        claimed.insert(rid.clone());
+                        anchors.push(Child {
+                            name: "xdr:twoCellAnchor".to_owned(),
+                            xml: match newer {
+                                true => frame_ex_xml(drawing, &rid, next_shape_id),
+                                false => frame_xml(drawing, &rid, next_shape_id),
+                            },
+                        });
+                        next_shape_id += 1;
+                        continue;
+                    }
+                }
                 let made = if newer {
                     crate::chart_ex::part(chart, book, sheet)
                 } else {
@@ -621,7 +749,7 @@ pub(crate) fn apply(
                             taken: &mut taken,
                             types: &mut types,
                         };
-                        write_styles(&mut zip, &name, chart, &mut out);
+                        write_styles(&mut zip, &name, chart, None, &mut out);
                         rel.id
                     }
                     None => {
@@ -640,7 +768,7 @@ pub(crate) fn apply(
                             taken: &mut taken,
                             types: &mut types,
                         };
-                        write_styles(&mut zip, &name, chart, &mut out);
+                        write_styles(&mut zip, &name, chart, None, &mut out);
                         let rid = part_rels.fresh_id();
                         part_rels.add(&rid, chart_rel, &target);
                         rid
@@ -915,7 +1043,7 @@ fn is_copy(book: &Book, sheet: zcel_core::SheetId) -> bool {
 struct Sources<'a> {
     zip: Zip<'a>,
     types: Types,
-    /// Each worksheet's part, by `sheetId`.
+    /// The part of each worksheet and chart sheet, by `sheetId`.
     sheets: HashMap<u32, String>,
 }
 
@@ -937,7 +1065,7 @@ impl<'a> Sources<'a> {
             .ok_or_else(|| malformed(CONTENT_TYPES))?;
         let sheets = sheet_entries(&workbook, &rels)
             .into_iter()
-            .filter(|s| s.kind.ends_with("/worksheet"))
+            .filter(|s| s.kind.ends_with("/worksheet") || s.kind.ends_with("/chartsheet"))
             .map(|s| (s.sheet_id, s.part))
             .collect();
         Ok(Self { zip, types, sheets })
@@ -1022,6 +1150,37 @@ impl<'a> Sources<'a> {
     }
 }
 
+impl Sources<'_> {
+    /// Copies the chart part `part` with all it refers to, as `chart`, on
+    /// `sheet`, now has it, and returns the copy's name.
+    #[allow(clippy::too_many_arguments)]
+    fn copy_chart(
+        &mut self,
+        part: &str,
+        chart: &Chart,
+        book: &Book,
+        sheet: zcel_core::SheetId,
+        names: &crate::chart_ex::Names,
+        zip: &mut Zip<'_>,
+        out: &mut Out<'_>,
+    ) -> Result<String, Error> {
+        let name = self.copy_part(part, &mut HashMap::new(), out.taken, out.types, out.added)?;
+        let was = text(&mut self.zip, part);
+        let beside = (
+            file_palette(&mut self.zip, part),
+            file_style(&mut self.zip, part),
+        );
+        if let Some(new) = was
+            .as_deref()
+            .and_then(|xml| rewritten(xml, chart, book, sheet, beside, names))
+        {
+            out.put(&name, new.into_bytes(), false);
+        }
+        write_styles(zip, &name, chart, was.as_deref(), out);
+        Ok(name)
+    }
+}
+
 /// The target a relationship from a part in `dir` gives `part`.
 fn relative(dir: &str, part: &str) -> String {
     let from: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
@@ -1080,6 +1239,53 @@ struct Out<'a> {
     types: &'a mut Types,
 }
 
+impl Out<'_> {
+    /// Part `name` as this save has it so far.
+    fn text(&self, zip: &mut Zip<'_>, name: &str) -> Option<String> {
+        let added = || self.added.iter().find(|(n, _)| n == name).map(|(_, b)| b);
+        self.replaced
+            .get(name)
+            .or_else(added)
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .or_else(|| text(zip, name))
+    }
+
+    /// Gives part `name` new content; `exists` says whether there is one.
+    fn put(&mut self, name: &str, bytes: Vec<u8>, exists: bool) {
+        match self.added.iter_mut().find(|(n, _)| n == name) {
+            Some((_, old)) => *old = bytes,
+            None if exists => {
+                self.replaced.insert(name.to_owned(), bytes);
+            }
+            None => self.added.push((name.to_owned(), bytes)),
+        }
+    }
+}
+
+/// The chart part `xml`, of a chart in the palette and style `beside` it,
+/// as `chart` now has it; `None` when it says the same.
+fn rewritten(
+    xml: &str,
+    chart: &Chart,
+    book: &Book,
+    sheet: zcel_core::SheetId,
+    beside: (u32, Option<u32>),
+    names: &crate::chart_ex::Names,
+) -> Option<String> {
+    if is_extended(chart) {
+        crate::chart_ex::patched(xml, chart, book, sheet, names)
+    } else {
+        super::chart_parts::patched(xml, chart, book, sheet, beside.0, beside.1)
+    }
+}
+
+/// The name an anchor element gives its object.
+fn names_of(xml: &str) -> Option<String> {
+    let at = xml.find("cNvPr ")?;
+    let end = xml[at..].find('>')?;
+    Tag::parse(&format!("<{}", &xml[at..][..=end]))?.get("name")
+}
+
 /// The palette the colours part beside chart part `chart_part` names,
 /// or the default when it has none.
 fn file_palette(zip: &mut Zip<'_>, chart_part: &str) -> u32 {
@@ -1111,29 +1317,40 @@ fn file_style(zip: &mut Zip<'_>, chart_part: &str) -> Option<u32> {
 /// Gives the chart part `chart_part` the colours part of `chart`'s
 /// palette and, when zcel wrote it in a style, the style part, as Excel
 /// writes them beside every chart.
-fn write_styles(zip: &mut Zip<'_>, chart_part: &str, chart: &Chart, out: &mut Out<'_>) {
+/// `was` is what the chart part said before this save, if it was there.
+fn write_styles(
+    zip: &mut Zip<'_>,
+    chart_part: &str,
+    chart: &Chart,
+    was: Option<&str>,
+    out: &mut Out<'_>,
+) {
     let style = chart
         .style
         .filter(|id| styles::has_style(chart, *id))
         .and_then(|id| Some((id, styles::style_part(id)?)))
         // Excel opens no chart of the newer kinds without one.
         .or_else(|| styles::extended_style(chart));
-    write_palette(zip, chart_part, chart.palette, style.is_some(), out);
+    // A chart of those in a style of its own, which zcel does not read,
+    // keeps it as long as it is of its kind.
+    let has_part = out
+        .text(zip, &rels_part(chart_part))
+        .as_deref()
+        .and_then(Rels::parse)
+        .is_some_and(|rels| {
+            rels.all()
+                .iter()
+                .any(|r| !r.external && r.kind == STYLE_REL)
+        });
+    let keeps = has_part && was.is_some_and(|xml| crate::chart_ex::is_of_kind(xml, chart));
+    let style = style.filter(|_| !keeps);
+    let always = style.is_some() && !has_part;
+    write_palette(zip, chart_part, chart.palette, always, out);
     let Some((id, part)) = style else {
         return;
     };
     let rels_name = rels_part(chart_part);
-    let rels_xml = out
-        .replaced
-        .get(&rels_name)
-        .or_else(|| {
-            out.added
-                .iter()
-                .find(|(n, _)| *n == rels_name)
-                .map(|(_, b)| b)
-        })
-        .map(|b| String::from_utf8_lossy(b).into_owned())
-        .or_else(|| text(zip, &rels_name));
+    let rels_xml = out.text(zip, &rels_name);
     let mut rels = rels_xml
         .as_deref()
         .and_then(Rels::parse)
@@ -1144,8 +1361,8 @@ fn write_styles(zip: &mut Zip<'_>, chart_part: &str, chart: &Chart, out: &mut Ou
         .find(|r| !r.external && r.kind == STYLE_REL)
     {
         let name = rel.part(dir_of(chart_part));
-        if text(zip, &name).as_deref().and_then(styles::style_id) != Some(id) {
-            out.replaced.insert(name, part.as_bytes().to_vec());
+        if out.text(zip, &name).as_deref().and_then(styles::style_id) != Some(id) {
+            out.put(&name, part.as_bytes().to_vec(), true);
         }
         return;
     }
@@ -1158,11 +1375,7 @@ fn write_styles(zip: &mut Zip<'_>, chart_part: &str, chart: &Chart, out: &mut Ou
     let rid = rels.fresh_id();
     rels.add(&rid, STYLE_REL, name.rsplit('/').next().unwrap_or(&name));
     out.added.push((name, part.as_bytes().to_vec()));
-    let xml = rels.to_xml();
-    match out.added.iter_mut().find(|(n, _)| *n == rels_name) {
-        Some((_, bytes)) => *bytes = xml.into_bytes(),
-        None => put(out.replaced, out.added, &rels_name, xml, rels_xml.is_some()),
-    }
+    out.put(&rels_name, rels.to_xml().into_bytes(), rels_xml.is_some());
 }
 
 /// Gives the chart part `chart_part` the colours part of `palette`, as
@@ -1179,11 +1392,7 @@ fn write_palette(
 ) {
     use zcel_core::chart::palette as p;
     let rels_name = rels_part(chart_part);
-    let rels_xml = out
-        .replaced
-        .get(&rels_name)
-        .map(|b| String::from_utf8_lossy(b).into_owned())
-        .or_else(|| text(zip, &rels_name));
+    let rels_xml = out.text(zip, &rels_name);
     let mut rels = rels_xml
         .as_deref()
         .and_then(Rels::parse)
@@ -1194,10 +1403,9 @@ fn write_palette(
         .find(|r| !r.external && r.kind == COLORS_REL);
     if let Some(rel) = colors {
         let name = rel.part(dir_of(chart_part));
-        let had = text(zip, &name).and_then(|x| p::read_colors_part(&x));
+        let had = out.text(zip, &name).and_then(|x| p::read_colors_part(&x));
         if had.unwrap_or(p::DEFAULT_PALETTE) != palette {
-            out.replaced
-                .insert(name, p::colors_part(palette).into_bytes());
+            out.put(&name, p::colors_part(palette).into_bytes(), true);
         }
         return;
     }
@@ -1213,13 +1421,7 @@ fn write_palette(
     let rid = rels.fresh_id();
     rels.add(&rid, COLORS_REL, name.rsplit('/').next().unwrap_or(&name));
     out.added.push((name, p::colors_part(palette).into_bytes()));
-    put(
-        out.replaced,
-        out.added,
-        &rels_name,
-        rels.to_xml(),
-        rels_xml.is_some(),
-    );
+    out.put(&rels_name, rels.to_xml().into_bytes(), rels_xml.is_some());
 }
 
 fn put(
@@ -1263,7 +1465,7 @@ fn shape_ids(xml: &str) -> Vec<u32> {
         .collect()
 }
 
-fn marker_xml(prefix: &str, m: Marker) -> String {
+pub(super) fn marker_xml(prefix: &str, m: Marker) -> String {
     format!(
         "<{prefix}col>{}</{prefix}col><{prefix}colOff>{}</{prefix}colOff>\
          <{prefix}row>{}</{prefix}row><{prefix}rowOff>{}</{prefix}rowOff>",
@@ -1333,7 +1535,13 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
         }
     };
     match anchor {
-        Anchor::TwoCell { from, to, size, .. } => {
+        Anchor::TwoCell {
+            from,
+            to,
+            size,
+            follows,
+        } => {
+            out = with_follows(&out, *follows);
             set_inner(&mut out, "from", &|p| marker_xml(p, *from));
             set_inner(&mut out, "to", &|p| marker_xml(p, *to));
             if let Some(size) = size {
@@ -1354,32 +1562,121 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
     out
 }
 
-/// `xml` with the extent of each object transform that gives one set to
-/// `size`. A transform with no extent (a chart's frame has zeros) is left.
-fn with_own_size(xml: &str, size: (i64, i64)) -> String {
-    let mut out = xml.to_owned();
-    let mut from = 0;
-    while let Some(xfrm) = out[from..].find("xfrm").map(|s| from + s) {
-        let Some(ext) = out[xfrm..].find(":ext ").map(|s| xfrm + s) else {
-            break;
-        };
-        let (Some(start), Some(end)) = (
-            out[..ext].rfind('<'),
-            out[ext..].find('>').map(|e| ext + e + 1),
-        ) else {
-            break;
-        };
-        from = end;
-        if let Some(mut tag) = Tag::parse(&out[start..end])
-            && tag.get("cx").is_some_and(|v| v != "0")
-        {
-            tag.set("cx", size.0.to_string());
-            tag.set("cy", size.1.to_string());
-            let new = tag.to_xml("");
-            out.replace_range(start..end, &new);
-            from = start + new.len();
-        }
+/// `xml` with its anchor saying what it does when the cells under it move.
+fn with_follows(xml: &str, follows: Follows) -> String {
+    let Some(start) = xml
+        .find("twoCellAnchor")
+        .and_then(|at| xml[..at].rfind('<'))
+    else {
+        return xml.to_owned();
+    };
+    let Some(end) = xml[start..].find('>').map(|e| start + e + 1) else {
+        return xml.to_owned();
+    };
+    let Some(mut tag) = Tag::parse(&xml[start..end]) else {
+        return xml.to_owned();
+    };
+    let word = match follows {
+        Follows::MoveAndSize => "twoCell",
+        Follows::Move => "oneCell",
+        Follows::Stay => "absolute",
+    };
+    if tag.get("editAs").as_deref().unwrap_or("twoCell") == word {
+        return xml.to_owned();
     }
+    tag.set("editAs", word);
+    let whole = tag.to_xml(" ");
+    let open = whole.find('>').map_or(whole.len(), |e| e + 1);
+    format!("{}{}{}", &xml[..start], &whole[..open], &xml[end..])
+}
+
+/// `xml` with the extent the object's own transform gives set to `size`,
+/// the size of the box around it. A transform with no extent (a chart's
+/// frame has zeros) is left, as are the transforms of a group's members,
+/// which are in the group's own plane. A wrapped anchor has the object in
+/// its choice and in its fallback.
+fn with_own_size(xml: &str, size: (i64, i64)) -> String {
+    let set = |part: &str| -> String {
+        let Some((start, end)) = own_extent(part) else {
+            return part.to_owned();
+        };
+        let Some(mut tag) = Tag::parse(&part[start..end]) else {
+            return part.to_owned();
+        };
+        if tag.get("cx").is_none_or(|v| v == "0") {
+            return part.to_owned();
+        }
+        let (w, h) = if is_sideways(part) {
+            (size.1, size.0)
+        } else {
+            size
+        };
+        tag.set("cx", w.to_string());
+        tag.set("cy", h.to_string());
+        format!("{}{}{}", &part[..start], tag.to_xml(""), &part[end..])
+    };
+    let wrapped = Tag::parse(xml).is_some_and(|t| local(&t.name) == "AlternateContent");
+    match xml.rfind(":Fallback>").filter(|_| wrapped) {
+        Some(end) => {
+            // From the last closing tag back to where the fallback starts.
+            let at = xml[..end].rfind(":Fallback").unwrap_or(end);
+            format!("{}{}", set(&xml[..at]), set(&xml[at..]))
+        }
+        None => set(xml),
+    }
+}
+
+/// Where the extent of the first transform in `xml` is.
+fn own_extent(xml: &str) -> Option<(usize, usize)> {
+    let xfrm = xml.find("xfrm")?;
+    let ext = xfrm + xml[xfrm..].find(":ext ")?;
+    let start = xml[..ext].rfind('<')?;
+    Some((start, ext + xml[ext..].find('>')? + 1))
+}
+
+/// Whether the first transform in `xml` turns its object on its side, so
+/// that the anchor is around it turned (see `Place::is_sideways`).
+fn is_sideways(xml: &str) -> bool {
+    let turn = || {
+        let at = xml.find("xfrm")?;
+        let end = at + xml[at..].find('>')?;
+        let tag = Tag::parse(&format!("<{}/>", xml[at..end].trim_end_matches('/')))?;
+        tag.get("rot")?.parse::<f64>().ok()
+    };
+    zcel_core::shape::Place {
+        turn: turn().unwrap_or(0.) / 60_000.,
+        ..Default::default()
+    }
+    .is_sideways()
+}
+
+/// `xml` with the formulas linking its shapes to cells as `object` has
+/// them, which the book may have moved.
+fn with_links(xml: &str, object: &zcel_core::shape::Object) -> String {
+    let mut links = Vec::new();
+    object.visit(&mut |o| {
+        if let zcel_core::shape::ObjectKind::Shape(shape) = &o.kind
+            && let Some(link) = &shape.link
+        {
+            links.push(link.as_str());
+        }
+    });
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    let mut links = links.into_iter();
+    const KEY: &str = " textlink=\"";
+    while let Some(start) = rest.find(KEY).map(|at| at + KEY.len()) {
+        let Some(end) = rest[start..].find('"').map(|e| start + e) else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        match (end > start).then(|| links.next()).flatten() {
+            Some(link) => out.push_str(&escape(link)),
+            None => out.push_str(&rest[start..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -1578,7 +1875,7 @@ mod tests {
             frame
         );
         let (_, _, anchor, kind) = read_anchor(&child(&wrapped), &mut |_| None, &mut |_| None);
-        assert_eq!(kind, DrawingKind::Other("sp".into()));
+        assert!(matches!(kind, DrawingKind::Shape(_)));
         let to = Anchor::TwoCell {
             from: Marker::new(0, 5, 0, 6),
             to: Marker::new(2, 7, 3, 8),

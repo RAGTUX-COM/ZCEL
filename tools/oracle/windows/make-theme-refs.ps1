@@ -17,9 +17,15 @@
 #
 # With -Check file, nothing is made: the cells of that file are printed
 # the same way, to compare a save of zcel's with the fixture.
+#
+# With -Runs file, nothing is made either: the font of each character of
+# A1 in that file is printed where it changes (its name, whether it is a
+# theme font, its colour), to see what Excel reads of rich text zcel
+# wrote (`theme-runs-new.xlsx`, `theme-runs-facet.xlsx`).
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
-    [string] $Check
+    [string] $Check,
+    [string] $Runs
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
@@ -62,6 +68,26 @@ function Show-Cells($sheet, [string] $title) {
 
 $x = Start-OwnExcel -Seconds 240
 try {
+    if ($Runs) {
+        $book = $x.Workbooks.Open([IO.Path]::GetFullPath($Runs), 0, $true)
+        $cell = $book.Sheets(1).Range('A1')
+        # As the file has them, then under Ion given by Excel, which
+        # moves the runs that name a theme font and no other.
+        $ion = Join-Path (Join-Path (Split-Path $x.Path) 'Document Themes 16') 'Ion.thmx'
+        foreach ($title in (Split-Path -Leaf $Runs), 'given Ion by Excel') {
+            "== ${title}: $($cell.Value2)"
+            $last = ''
+            foreach ($i in 1..([string] $cell.Value2).Length) {
+                $font = $cell.Characters($i, 1).Font
+                $says = "$($font.Name) themeFont=$(Get-Quiet { $font.ThemeFont }) color $(Format-Rgb $font.Color) theme=$(Get-Quiet { $font.ThemeColor })"
+                if ($says -ne $last) { "from $i`t$says"; $last = $says }
+            }
+            "theme fonts`t$($book.Theme.ThemeFontScheme.MajorFont(1).Name), $($book.Theme.ThemeFontScheme.MinorFont(1).Name)"
+            $book.ApplyTheme($ion)
+        }
+        $book.Close($false)
+        return
+    }
     if ($Check) {
         $book = $x.Workbooks.Open([IO.Path]::GetFullPath($Check), 0, $true)
         Show-Cells $book.Sheets(1) (Split-Path -Leaf $Check)

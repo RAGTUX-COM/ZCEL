@@ -465,13 +465,8 @@ fn tables_made_in_zcel_share_a_cache_for_a_slicer_of_both() {
 
 #[test]
 fn drawn_slicers_are_not_reported_as_shapes_left_out() {
-    let said = |file: &str| {
-        let loaded = zcel_io::load(&fixture(file)).unwrap();
-        loaded.report.summary().unwrap_or_default()
-    };
-    assert!(!said("slicers-pivot.xlsx").contains("shape"));
-    // A timeline is kept and not drawn.
-    assert!(said("slicers-timeline.xlsx").contains("1 shape is kept"));
+    let loaded = zcel_io::load(&fixture("slicers-pivot.xlsx")).unwrap();
+    assert_eq!(loaded.report.summary(), None);
 }
 
 #[test]

@@ -31,6 +31,9 @@ const EMU_PER_INCH: f32 = 914_400.;
 
 type Key = (SheetId, DrawingId);
 
+/// The buttons of each cache, by its name.
+type CacheItems = HashMap<String, Rc<[SlicerItem]>>;
+
 /// What this window remembers of the slicers it shows, which no file holds.
 #[derive(Debug, Default)]
 pub(super) struct SlicerSession {
@@ -43,7 +46,7 @@ pub(super) struct SlicerSession {
     /// Where the keyboard is in the selected slicer.
     focus: Option<(Key, SlicerSpot)>,
     /// The buttons of each cache, for the revision they were made at.
-    items: RefCell<(u64, HashMap<String, Rc<[SlicerItem]>>)>,
+    items: RefCell<(u64, CacheItems)>,
 }
 
 /// A part of a slicer the keyboard can be on.
@@ -363,7 +366,7 @@ impl GridState {
             return Ok(());
         }
         let lists = self.custom_lists.clone();
-        self.slicer_step(&[cache.clone()], move |book| {
+        self.slicer_step(std::slice::from_ref(&cache), |book| {
             Ok(book.pick_in_slicer(&cache, pick, &lists))
         })
     }

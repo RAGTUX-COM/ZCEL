@@ -1597,11 +1597,14 @@ fn a_copied_sheet_takes_its_charts_shapes_and_pictures_along() {
                 .map(|d| match &d.kind {
                     DrawingKind::Picture(_) => "picture".to_owned(),
                     DrawingKind::Chart(_) => "chart".to_owned(),
+                    DrawingKind::Shape(_) => "shape".to_owned(),
+                    DrawingKind::Slicer(_) => "slicer".to_owned(),
+                    DrawingKind::Control(control) => control.kind.name().to_owned(),
                     DrawingKind::Other(name) => name.to_string(),
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(kinds(copy), ["chart", "chart", "sp", "picture"]);
+        assert_eq!(kinds(copy), ["chart", "chart", "shape", "picture"]);
         assert_eq!(kinds(copy), kinds(data));
         let charts: Vec<_> = again.drawings(copy).take(2).collect();
         assert!(
@@ -5684,6 +5687,41 @@ fn write_files_for_excel() {
         book.apply_theme_colors(slate.into());
         book.apply_theme_fonts(fonts.into());
         zcel_io::save(&book, sheet, &out.join("theme-new-parts.xlsx")).unwrap();
+
+        // Rich text whose runs name the theme's fonts and a colour of it,
+        // in a new file and after another theme: Excel is to read each
+        // run's `Font.ThemeFont` and name (`make-theme-refs.ps1 -Runs`).
+        use zcel_core::{FontFamily, RichText, RunFont, TextRun, ThemeFont};
+        let run = |text: &str, family, color| TextRun {
+            text: text.into(),
+            font: Some(RunFont {
+                family: Some(family),
+                color,
+                ..RunFont::default()
+            }),
+        };
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let rich = RichText {
+            runs: vec![
+                run(
+                    "body ",
+                    FontFamily::themed(ThemeFont::Minor, "Calibri"),
+                    Some(Color::themed(4, 0., 0x4472C4)),
+                ),
+                run(
+                    "heading ",
+                    FontFamily::themed(ThemeFont::Major, "Calibri Light"),
+                    None,
+                ),
+                run("own", FontFamily::named("Calibri"), None),
+            ],
+            phonetic: String::new(),
+        };
+        book.load_rich(sheet, CellRef::new(0, 0), &rich);
+        zcel_io::save(&book, sheet, &out.join("theme-runs-new.xlsx")).unwrap();
+        book.apply_theme(facet.into());
+        zcel_io::save(&book, sheet, &out.join("theme-runs-facet.xlsx")).unwrap();
     }
     {
         // Rich text as zcel's cell editor commits it: the cell in its first

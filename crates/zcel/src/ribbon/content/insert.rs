@@ -1,4 +1,4 @@
-//! The Insert tab. Left out: Controls and Symbols (zcel has
+//! The Insert tab. Left out: Symbols (zcel has
 //! none of their commands), Forms, Icons, 3D Models and Maps (online
 //! services).
 
@@ -136,6 +136,23 @@ pub const INSERT: Tab = Tab {
                     ],
                 )]),
             ],
+        },
+        Group {
+            id: "insert.controls",
+            label: "Controls",
+            keytip: "ZN",
+            icon: fluent("checkbox_checked"),
+            controls: &[button(
+                "insert.controls.checkbox",
+                "Checkbox",
+                "CB",
+                fluent("checkbox_checked"),
+                act!(ra::InsertCheckbox),
+            )
+            .with(st::data_tool)
+            .says("Show TRUE and FALSE in the selected cells as boxes to tick.")],
+            launcher: None,
+            templates: &[Template(&[Large("checkbox")])],
         },
         Group {
             id: "insert.charts",

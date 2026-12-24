@@ -13,7 +13,7 @@ use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, autocorrect, chart_design, commands,
     create_names, custom_lists, custom_views, dialog, error_checking, forecast_sheet,
-    function_dialogs, series_dialog, special_dialog, what_if, zoom_dialog,
+    format_control, function_dialogs, series_dialog, special_dialog, what_if, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -37,6 +37,7 @@ pub(super) enum Form {
     CustomViews(custom_views::CustomViewsDialog),
     AddView(custom_views::AddViewDialog),
     ArrangeWindows(arrange::ArrangeDialog),
+    Control(Box<format_control::FormatControlDialog>),
     PickWindow(arrange::PickWindow),
     MoveOrCopy(commands::MoveOrCopyDialog),
     FillAcross(crate::state::FillAcross),
@@ -80,6 +81,7 @@ impl FormsUi {
             Form::AddView(d) => Some(&mut d.name),
             Form::GoalSeek(d) => Some(d.buffer()),
             Form::DataTable(d) => Some(d.buffer()),
+            Form::Control(d) => d.buffer(),
             Form::Forecast(d) => Some(d.buffer()),
             Form::Special(_)
             | Form::CreateNames(_)
@@ -107,6 +109,7 @@ impl FormsUi {
             Form::AddView(d) => Some(&d.name),
             Form::GoalSeek(d) => Some(d.buffer_ref()),
             Form::DataTable(d) => Some(d.buffer_ref()),
+            Form::Control(d) => d.buffer_ref(),
             Form::Forecast(d) => Some(d.buffer_ref()),
             Form::Special(_)
             | Form::CreateNames(_)
@@ -249,6 +252,7 @@ impl Workbook {
             Form::Zoom(d) => self.zoom_panel(d, window, cx),
             Form::CustomViews(d) => self.custom_views_panel(d, window, cx),
             Form::AddView(d) => self.add_view_panel(d, window, cx),
+            Form::Control(d) => self.format_control_panel(d, window, cx),
             Form::ArrangeWindows(d) => self.arrange_panel(d, window, cx),
             Form::PickWindow(d) => self.pick_window_panel(d, window, cx),
             Form::MoveOrCopy(d) => self.move_or_copy_panel(d, window, cx),

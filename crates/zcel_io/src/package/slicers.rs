@@ -1147,7 +1147,7 @@ fn write_sheet(
         out.write(part, slicers.to_xml());
         kinds[kind].get_or_insert(rid.clone());
     }
-    for kind in 0..2 {
+    for (kind, listed) in kinds.iter_mut().enumerate() {
         let new: String = ours
             .iter()
             .filter(|(_, k)| *k == kind)
@@ -1163,7 +1163,7 @@ fn write_sheet(
         let rid = rels.fresh_id();
         let file = part.rsplit('/').next().unwrap_or(&part);
         rels.add(&rid, SLICERS_REL, &format!("../slicers/{file}"));
-        kinds[kind] = Some(rid);
+        *listed = Some(rid);
     }
     let drop: Vec<&str> = drop.iter().map(String::as_str).collect();
     for (kind, uri) in SHEET_EXTS.iter().enumerate() {

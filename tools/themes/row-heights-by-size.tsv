@@ -1,0 +1,691 @@
+dpi	168
+size	Arial	6	7.71428571428571
+size	Arial	7	8.57142857142857
+size	Arial	8	10.2857142857143
+size	Arial	9	11.5714285714286
+size	Arial	10	12.4285714285714
+size	Arial	10.5	13.2857142857143
+size	Arial	11	14.1428571428571
+size	Arial	12	15
+size	Arial	13	16.2857142857143
+size	Arial	14	17.5714285714286
+size	Arial	15	18.8571428571429
+size	Arial	16	19.7142857142857
+size	Arial	17	21.4285714285714
+size	Arial	18	22.2857142857143
+size	Arial	19	23.5714285714286
+size	Arial	20	24.8571428571429
+size	Arial	22	27
+size	Arial	24	30
+size	Arial	26	32.1428571428571
+size	Arial	28	34.2857142857143
+size	Arial	30	37.2857142857143
+size	Arial	32	39.4285714285714
+size	Arial	36	45.4285714285714
+size	Arial	40	49.7142857142857
+size	Arial	44	55.2857142857143
+size	Arial	48	60
+size	Arial	54	67.2857142857143
+size	Arial	60	75.4285714285714
+size	Arial	66	82.7142857142857
+size	Arial	72	90
+size	Times New Roman	6	7.71428571428571
+size	Times New Roman	7	9
+size	Times New Roman	8	10.7142857142857
+size	Times New Roman	9	11.5714285714286
+size	Times New Roman	10	12.8571428571429
+size	Times New Roman	10.5	13.7142857142857
+size	Times New Roman	11	14.1428571428571
+size	Times New Roman	12	15.4285714285714
+size	Times New Roman	13	16.2857142857143
+size	Times New Roman	14	18
+size	Times New Roman	15	18.8571428571429
+size	Times New Roman	16	20.1428571428571
+size	Times New Roman	17	21.8571428571429
+size	Times New Roman	18	22.7142857142857
+size	Times New Roman	19	24
+size	Times New Roman	20	25.2857142857143
+size	Times New Roman	22	27.4285714285714
+size	Times New Roman	24	30.4285714285714
+size	Times New Roman	26	33.8571428571429
+size	Times New Roman	28	36
+size	Times New Roman	30	38.5714285714286
+size	Times New Roman	32	41.1428571428571
+size	Times New Roman	36	45.8571428571429
+size	Times New Roman	40	50.5714285714286
+size	Times New Roman	44	56.1428571428571
+size	Times New Roman	48	61.7142857142857
+size	Times New Roman	54	69
+size	Times New Roman	60	76.7142857142857
+size	Times New Roman	66	84
+size	Times New Roman	72	91.7142857142857
+size	Constantia	6	8.14285714285714
+size	Constantia	7	9
+size	Constantia	8	10.7142857142857
+size	Constantia	9	12
+size	Constantia	10	12.8571428571429
+size	Constantia	10.5	14.1428571428571
+size	Constantia	11	14.5714285714286
+size	Constantia	12	15.8571428571429
+size	Constantia	13	16.7142857142857
+size	Constantia	14	18.4285714285714
+size	Constantia	15	19.2857142857143
+size	Constantia	16	20.5714285714286
+size	Constantia	17	22.2857142857143
+size	Constantia	18	23.1428571428571
+size	Constantia	19	24.4285714285714
+size	Constantia	20	26.1428571428571
+size	Constantia	22	28.2857142857143
+size	Constantia	24	30.8571428571429
+size	Constantia	26	33.4285714285714
+size	Constantia	28	35.5714285714286
+size	Constantia	30	38.5714285714286
+size	Constantia	32	41.1428571428571
+size	Constantia	36	46.2857142857143
+size	Constantia	40	51
+size	Constantia	44	56.5714285714286
+size	Constantia	48	61.2857142857143
+size	Constantia	54	69
+size	Constantia	60	76.7142857142857
+size	Constantia	66	84
+size	Constantia	72	91.7142857142857
+size	Cambria	6	7.71428571428571
+size	Cambria	7	9
+size	Cambria	8	10.2857142857143
+size	Cambria	9	11.5714285714286
+size	Cambria	10	12.4285714285714
+size	Cambria	10.5	13.7142857142857
+size	Cambria	11	14.1428571428571
+size	Cambria	12	15
+size	Cambria	13	16.2857142857143
+size	Cambria	14	17.5714285714286
+size	Cambria	15	18.8571428571429
+size	Cambria	16	19.7142857142857
+size	Cambria	17	21.4285714285714
+size	Cambria	18	22.2857142857143
+size	Cambria	19	23.5714285714286
+size	Cambria	20	24.8571428571429
+size	Cambria	22	27
+size	Cambria	24	29.5714285714286
+size	Cambria	26	32.5714285714286
+size	Cambria	28	34.2857142857143
+size	Cambria	30	37.2857142857143
+size	Cambria	32	39.8571428571429
+size	Cambria	36	44.5714285714286
+size	Cambria	40	49.2857142857143
+size	Cambria	44	54.4285714285714
+size	Cambria	48	59.1428571428571
+size	Cambria	54	66.4285714285714
+size	Cambria	60	73.7142857142857
+size	Cambria	66	81
+size	Cambria	72	88.2857142857143
+size	Calibri	6	8.14285714285714
+size	Calibri	7	9
+size	Calibri	8	10.7142857142857
+size	Calibri	9	12
+size	Calibri	10	12.8571428571429
+size	Calibri	10.5	14.1428571428571
+size	Calibri	11	14.5714285714286
+size	Calibri	12	15.8571428571429
+size	Calibri	13	16.7142857142857
+size	Calibri	14	18.4285714285714
+size	Calibri	15	19.2857142857143
+size	Calibri	16	20.5714285714286
+size	Calibri	17	22.2857142857143
+size	Calibri	18	23.1428571428571
+size	Calibri	19	24.4285714285714
+size	Calibri	20	26.1428571428571
+size	Calibri	22	28.2857142857143
+size	Calibri	24	30.8571428571429
+size	Calibri	26	33.4285714285714
+size	Calibri	28	35.5714285714286
+size	Calibri	30	38.5714285714286
+size	Calibri	32	41.1428571428571
+size	Calibri	36	46.2857142857143
+size	Calibri	40	51
+size	Calibri	44	56.5714285714286
+size	Calibri	48	61.2857142857143
+size	Calibri	54	69
+size	Calibri	60	76.7142857142857
+size	Calibri	66	84
+size	Calibri	72	91.7142857142857
+size	Candara	6	8.14285714285714
+size	Candara	7	9
+size	Candara	8	10.7142857142857
+size	Candara	9	12
+size	Candara	10	12.8571428571429
+size	Candara	10.5	14.1428571428571
+size	Candara	11	14.5714285714286
+size	Candara	12	15.8571428571429
+size	Candara	13	16.7142857142857
+size	Candara	14	18.4285714285714
+size	Candara	15	19.2857142857143
+size	Candara	16	20.5714285714286
+size	Candara	17	22.2857142857143
+size	Candara	18	23.1428571428571
+size	Candara	19	24.4285714285714
+size	Candara	20	26.1428571428571
+size	Candara	22	28.2857142857143
+size	Candara	24	30.8571428571429
+size	Candara	26	33.4285714285714
+size	Candara	28	35.5714285714286
+size	Candara	30	38.5714285714286
+size	Candara	32	41.1428571428571
+size	Candara	36	46.2857142857143
+size	Candara	40	51
+size	Candara	44	56.5714285714286
+size	Candara	48	61.2857142857143
+size	Candara	54	69
+size	Candara	60	76.7142857142857
+size	Candara	66	84
+size	Candara	72	91.7142857142857
+size	Palatino Linotype	6	9
+size	Palatino Linotype	7	10.2857142857143
+size	Palatino Linotype	8	12
+size	Palatino Linotype	9	12.8571428571429
+size	Palatino Linotype	10	14.1428571428571
+size	Palatino Linotype	10.5	15
+size	Palatino Linotype	11	15.8571428571429
+size	Palatino Linotype	12	16.7142857142857
+size	Palatino Linotype	13	18.8571428571429
+size	Palatino Linotype	14	20.5714285714286
+size	Palatino Linotype	15	21.4285714285714
+size	Palatino Linotype	16	22.7142857142857
+size	Palatino Linotype	17	24.4285714285714
+size	Palatino Linotype	18	25.2857142857143
+size	Palatino Linotype	19	26.5714285714286
+size	Palatino Linotype	20	28.2857142857143
+size	Palatino Linotype	22	31.2857142857143
+size	Palatino Linotype	24	33.8571428571429
+size	Palatino Linotype	26	36.8571428571429
+size	Palatino Linotype	28	39
+size	Palatino Linotype	30	41.5714285714286
+size	Palatino Linotype	32	45.4285714285714
+size	Palatino Linotype	36	50.1428571428571
+size	Palatino Linotype	40	56.1428571428571
+size	Palatino Linotype	44	61.7142857142857
+size	Palatino Linotype	48	67.7142857142857
+size	Palatino Linotype	54	75.4285714285714
+size	Palatino Linotype	60	84
+size	Palatino Linotype	66	92.5714285714286
+size	Palatino Linotype	72	100.285714285714
+size	Century Gothic	6	9
+size	Century Gothic	7	9.85714285714286
+size	Century Gothic	8	10.2857142857143
+size	Century Gothic	9	11.1428571428571
+size	Century Gothic	10	12
+size	Century Gothic	10.5	14.1428571428571
+size	Century Gothic	11	14.5714285714286
+size	Century Gothic	12	15.4285714285714
+size	Century Gothic	13	16.7142857142857
+size	Century Gothic	14	18
+size	Century Gothic	15	18.8571428571429
+size	Century Gothic	16	19.7142857142857
+size	Century Gothic	17	21.8571428571429
+size	Century Gothic	18	22.7142857142857
+size	Century Gothic	19	25.7142857142857
+size	Century Gothic	20	26.1428571428571
+size	Century Gothic	22	28.2857142857143
+size	Century Gothic	24	31.2857142857143
+size	Century Gothic	26	33.8571428571429
+size	Century Gothic	28	36
+size	Century Gothic	30	36.8571428571429
+size	Century Gothic	32	40.2857142857143
+size	Century Gothic	36	44.5714285714286
+size	Century Gothic	40	49.2857142857143
+size	Century Gothic	44	54.4285714285714
+size	Century Gothic	48	59.1428571428571
+size	Century Gothic	54	68.1428571428571
+size	Century Gothic	60	74.5714285714286
+size	Century Gothic	66	82.7142857142857
+size	Century Gothic	72	90
+size	Century Schoolbook	6	7.71428571428571
+size	Century Schoolbook	7	9
+size	Century Schoolbook	8	10.2857142857143
+size	Century Schoolbook	9	11.5714285714286
+size	Century Schoolbook	10	12.4285714285714
+size	Century Schoolbook	10.5	13.2857142857143
+size	Century Schoolbook	11	14.1428571428571
+size	Century Schoolbook	12	15
+size	Century Schoolbook	13	15.8571428571429
+size	Century Schoolbook	14	17.5714285714286
+size	Century Schoolbook	15	18.8571428571429
+size	Century Schoolbook	16	19.7142857142857
+size	Century Schoolbook	17	21.4285714285714
+size	Century Schoolbook	18	22.2857142857143
+size	Century Schoolbook	19	23.5714285714286
+size	Century Schoolbook	20	24.8571428571429
+size	Century Schoolbook	22	27
+size	Century Schoolbook	24	29.5714285714286
+size	Century Schoolbook	26	32.1428571428571
+size	Century Schoolbook	28	34.2857142857143
+size	Century Schoolbook	30	36.8571428571429
+size	Century Schoolbook	32	39.4285714285714
+size	Century Schoolbook	36	44.1428571428571
+size	Century Schoolbook	40	48.8571428571429
+size	Century Schoolbook	44	54
+size	Century Schoolbook	48	58.7142857142857
+size	Century Schoolbook	54	66
+size	Century Schoolbook	60	73.2857142857143
+size	Century Schoolbook	66	80.5714285714286
+size	Century Schoolbook	72	87.8571428571429
+size	Verdana	6	7.71428571428571
+size	Verdana	7	8.57142857142857
+size	Verdana	8	10.2857142857143
+size	Verdana	9	11.1428571428571
+size	Verdana	10	12.4285714285714
+size	Verdana	10.5	14.1428571428571
+size	Verdana	11	14.5714285714286
+size	Verdana	12	15
+size	Verdana	13	15.8571428571429
+size	Verdana	14	17.5714285714286
+size	Verdana	15	18.4285714285714
+size	Verdana	16	20.1428571428571
+size	Verdana	17	21
+size	Verdana	18	22.7142857142857
+size	Verdana	19	23.1428571428571
+size	Verdana	20	25.2857142857143
+size	Verdana	22	26.5714285714286
+size	Verdana	24	29.1428571428571
+size	Verdana	26	31.7142857142857
+size	Verdana	28	33.8571428571429
+size	Verdana	30	37.2857142857143
+size	Verdana	32	39.8571428571429
+size	Verdana	36	43.7142857142857
+size	Verdana	40	48.8571428571429
+size	Verdana	44	54.8571428571429
+size	Verdana	48	58.7142857142857
+size	Verdana	54	65.5714285714286
+size	Verdana	60	73.7142857142857
+size	Verdana	66	81
+size	Verdana	72	88.2857142857143
+size	Franklin Gothic Book	6	8.14285714285714
+size	Franklin Gothic Book	7	9.42857142857143
+size	Franklin Gothic Book	8	11.1428571428571
+size	Franklin Gothic Book	9	12
+size	Franklin Gothic Book	10	13.2857142857143
+size	Franklin Gothic Book	10.5	14.5714285714286
+size	Franklin Gothic Book	11	15
+size	Franklin Gothic Book	12	16.2857142857143
+size	Franklin Gothic Book	13	17.1428571428571
+size	Franklin Gothic Book	14	17.5714285714286
+size	Franklin Gothic Book	15	18.8571428571429
+size	Franklin Gothic Book	16	19.7142857142857
+size	Franklin Gothic Book	17	21.4285714285714
+size	Franklin Gothic Book	18	22.2857142857143
+size	Franklin Gothic Book	19	23.1428571428571
+size	Franklin Gothic Book	20	24.4285714285714
+size	Franklin Gothic Book	22	29.1428571428571
+size	Franklin Gothic Book	24	31.7142857142857
+size	Franklin Gothic Book	26	34.7142857142857
+size	Franklin Gothic Book	28	36.8571428571429
+size	Franklin Gothic Book	30	39.4285714285714
+size	Franklin Gothic Book	32	42.4285714285714
+size	Franklin Gothic Book	36	47.5714285714286
+size	Franklin Gothic Book	40	52.7142857142857
+size	Franklin Gothic Book	44	58.2857142857143
+size	Franklin Gothic Book	48	63
+size	Franklin Gothic Book	54	71.1428571428571
+size	Franklin Gothic Book	60	78.8571428571429
+size	Franklin Gothic Book	66	86.5714285714286
+size	Franklin Gothic Book	72	94.7142857142857
+size	Corbel	6	8.14285714285714
+size	Corbel	7	9
+size	Corbel	8	10.7142857142857
+size	Corbel	9	12
+size	Corbel	10	12.8571428571429
+size	Corbel	10.5	14.1428571428571
+size	Corbel	11	14.5714285714286
+size	Corbel	12	15.8571428571429
+size	Corbel	13	16.7142857142857
+size	Corbel	14	18.4285714285714
+size	Corbel	15	19.2857142857143
+size	Corbel	16	20.5714285714286
+size	Corbel	17	22.2857142857143
+size	Corbel	18	23.1428571428571
+size	Corbel	19	24.4285714285714
+size	Corbel	20	26.1428571428571
+size	Corbel	22	28.2857142857143
+size	Corbel	24	30.8571428571429
+size	Corbel	26	33.4285714285714
+size	Corbel	28	35.5714285714286
+size	Corbel	30	38.5714285714286
+size	Corbel	32	41.1428571428571
+size	Corbel	36	46.2857142857143
+size	Corbel	40	51
+size	Corbel	44	56.5714285714286
+size	Corbel	48	61.2857142857143
+size	Corbel	54	69
+size	Corbel	60	76.7142857142857
+size	Corbel	66	84
+size	Corbel	72	91.7142857142857
+size	Trebuchet MS	6	8.14285714285714
+size	Trebuchet MS	7	10.2857142857143
+size	Trebuchet MS	8	10.7142857142857
+size	Trebuchet MS	9	12
+size	Trebuchet MS	10	12.8571428571429
+size	Trebuchet MS	10.5	14.1428571428571
+size	Trebuchet MS	11	14.5714285714286
+size	Trebuchet MS	12	16.2857142857143
+size	Trebuchet MS	13	16.7142857142857
+size	Trebuchet MS	14	18.4285714285714
+size	Trebuchet MS	15	19.2857142857143
+size	Trebuchet MS	16	20.5714285714286
+size	Trebuchet MS	17	21.8571428571429
+size	Trebuchet MS	18	23.1428571428571
+size	Trebuchet MS	19	24.4285714285714
+size	Trebuchet MS	20	26.1428571428571
+size	Trebuchet MS	22	28.2857142857143
+size	Trebuchet MS	24	31.2857142857143
+size	Trebuchet MS	26	33.8571428571429
+size	Trebuchet MS	28	36
+size	Trebuchet MS	30	38.5714285714286
+size	Trebuchet MS	32	41.5714285714286
+size	Trebuchet MS	36	46.2857142857143
+size	Trebuchet MS	40	51
+size	Trebuchet MS	44	56.1428571428571
+size	Trebuchet MS	48	60.8571428571429
+size	Trebuchet MS	54	68.5714285714286
+size	Trebuchet MS	60	76.7142857142857
+size	Trebuchet MS	66	84
+size	Trebuchet MS	72	91.7142857142857
+size	Garamond	6	8.14285714285714
+size	Garamond	7	9
+size	Garamond	8	10.7142857142857
+size	Garamond	9	12
+size	Garamond	10	12.8571428571429
+size	Garamond	10.5	14.1428571428571
+size	Garamond	11	14.5714285714286
+size	Garamond	12	15.4285714285714
+size	Garamond	13	16.7142857142857
+size	Garamond	14	18.4285714285714
+size	Garamond	15	19.2857142857143
+size	Garamond	16	20.5714285714286
+size	Garamond	17	22.2857142857143
+size	Garamond	18	23.1428571428571
+size	Garamond	19	24.4285714285714
+size	Garamond	20	25.7142857142857
+size	Garamond	22	27.8571428571429
+size	Garamond	24	30.8571428571429
+size	Garamond	26	33.4285714285714
+size	Garamond	28	35.5714285714286
+size	Garamond	30	38.1428571428571
+size	Garamond	32	41.1428571428571
+size	Garamond	36	45.8571428571429
+size	Garamond	40	50.5714285714286
+size	Garamond	44	56.1428571428571
+size	Garamond	48	60.8571428571429
+size	Garamond	54	68.5714285714286
+size	Garamond	60	76.2857142857143
+size	Garamond	66	84
+size	Garamond	72	91.2857142857143
+size	Georgia	6	7.71428571428571
+size	Georgia	7	8.57142857142857
+size	Georgia	8	10.2857142857143
+size	Georgia	9	11.5714285714286
+size	Georgia	10	12.8571428571429
+size	Georgia	10.5	13.7142857142857
+size	Georgia	11	14.1428571428571
+size	Georgia	12	15
+size	Georgia	13	16.2857142857143
+size	Georgia	14	17.5714285714286
+size	Georgia	15	18.8571428571429
+size	Georgia	16	19.7142857142857
+size	Georgia	17	21.4285714285714
+size	Georgia	18	22.2857142857143
+size	Georgia	19	23.5714285714286
+size	Georgia	20	24.8571428571429
+size	Georgia	22	27.4285714285714
+size	Georgia	24	30
+size	Georgia	26	32.1428571428571
+size	Georgia	28	34.7142857142857
+size	Georgia	30	37.2857142857143
+size	Georgia	32	39.8571428571429
+size	Georgia	36	44.5714285714286
+size	Georgia	40	49.2857142857143
+size	Georgia	44	54.4285714285714
+size	Georgia	48	59.1428571428571
+size	Georgia	54	66.4285714285714
+size	Georgia	60	73.7142857142857
+size	Georgia	66	80.5714285714286
+size	Georgia	72	88.2857142857143
+size	Gill Sans MT	6	10.2857142857143
+size	Gill Sans MT	7	11.1428571428571
+size	Gill Sans MT	8	12.4285714285714
+size	Gill Sans MT	9	14.1428571428571
+size	Gill Sans MT	10	15.4285714285714
+size	Gill Sans MT	10.5	15.4285714285714
+size	Gill Sans MT	11	15.8571428571429
+size	Gill Sans MT	12	18
+size	Gill Sans MT	13	19.2857142857143
+size	Gill Sans MT	14	21
+size	Gill Sans MT	15	21.8571428571429
+size	Gill Sans MT	16	24
+size	Gill Sans MT	17	25.2857142857143
+size	Gill Sans MT	18	27.4285714285714
+size	Gill Sans MT	19	27.4285714285714
+size	Gill Sans MT	20	29.1428571428571
+size	Gill Sans MT	22	32.1428571428571
+size	Gill Sans MT	24	35.1428571428571
+size	Gill Sans MT	26	38.5714285714286
+size	Gill Sans MT	28	40.2857142857143
+size	Gill Sans MT	30	43.2857142857143
+size	Gill Sans MT	32	46.7142857142857
+size	Gill Sans MT	36	51
+size	Gill Sans MT	40	56.5714285714286
+size	Gill Sans MT	44	63.8571428571429
+size	Gill Sans MT	48	68.5714285714286
+size	Gill Sans MT	54	78.4285714285714
+size	Gill Sans MT	60	86.1428571428571
+size	Gill Sans MT	66	94.2857142857143
+size	Gill Sans MT	72	102.857142857143
+size	Rockwell	6	7.71428571428571
+size	Rockwell	7	9
+size	Rockwell	8	10.2857142857143
+size	Rockwell	9	11.5714285714286
+size	Rockwell	10	12.4285714285714
+size	Rockwell	10.5	13.7142857142857
+size	Rockwell	11	14.1428571428571
+size	Rockwell	12	15
+size	Rockwell	13	16.2857142857143
+size	Rockwell	14	17.5714285714286
+size	Rockwell	15	18.8571428571429
+size	Rockwell	16	19.7142857142857
+size	Rockwell	17	21.4285714285714
+size	Rockwell	18	22.2857142857143
+size	Rockwell	19	23.5714285714286
+size	Rockwell	20	24.8571428571429
+size	Rockwell	22	27
+size	Rockwell	24	30
+size	Rockwell	26	32.5714285714286
+size	Rockwell	28	34.7142857142857
+size	Rockwell	30	37.2857142857143
+size	Rockwell	32	39.8571428571429
+size	Rockwell	36	44.5714285714286
+size	Rockwell	40	49.2857142857143
+size	Rockwell	44	54.4285714285714
+size	Rockwell	48	59.1428571428571
+size	Rockwell	54	66.4285714285714
+size	Rockwell	60	74.1428571428571
+size	Rockwell	66	81.4285714285714
+size	Rockwell	72	88.7142857142857
+size	Tw Cen MT	6	7.71428571428571
+size	Tw Cen MT	7	9
+size	Tw Cen MT	8	10.7142857142857
+size	Tw Cen MT	9	11.5714285714286
+size	Tw Cen MT	10	12.8571428571429
+size	Tw Cen MT	10.5	13.7142857142857
+size	Tw Cen MT	11	14.1428571428571
+size	Tw Cen MT	12	15.4285714285714
+size	Tw Cen MT	13	16.2857142857143
+size	Tw Cen MT	14	18
+size	Tw Cen MT	15	18.8571428571429
+size	Tw Cen MT	16	20.1428571428571
+size	Tw Cen MT	17	21.8571428571429
+size	Tw Cen MT	18	22.7142857142857
+size	Tw Cen MT	19	23.5714285714286
+size	Tw Cen MT	20	25.2857142857143
+size	Tw Cen MT	22	27.4285714285714
+size	Tw Cen MT	24	30.4285714285714
+size	Tw Cen MT	26	32.5714285714286
+size	Tw Cen MT	28	34.7142857142857
+size	Tw Cen MT	30	37.7142857142857
+size	Tw Cen MT	32	39.8571428571429
+size	Tw Cen MT	36	45
+size	Tw Cen MT	40	49.7142857142857
+size	Tw Cen MT	44	54.8571428571429
+size	Tw Cen MT	48	59.5714285714286
+size	Tw Cen MT	54	66.8571428571429
+size	Tw Cen MT	60	74.1428571428571
+size	Tw Cen MT	66	81.8571428571429
+size	Tw Cen MT	72	89.5714285714286
+size	Goudy Old Style	6	8.57142857142857
+size	Goudy Old Style	7	9.42857142857143
+size	Goudy Old Style	8	10.7142857142857
+size	Goudy Old Style	9	12
+size	Goudy Old Style	10	12.8571428571429
+size	Goudy Old Style	10.5	14.1428571428571
+size	Goudy Old Style	11	14.5714285714286
+size	Goudy Old Style	12	15.4285714285714
+size	Goudy Old Style	13	17.5714285714286
+size	Goudy Old Style	14	19.2857142857143
+size	Goudy Old Style	15	20.1428571428571
+size	Goudy Old Style	16	21.4285714285714
+size	Goudy Old Style	17	22.7142857142857
+size	Goudy Old Style	18	24
+size	Goudy Old Style	19	24.8571428571429
+size	Goudy Old Style	20	26.5714285714286
+size	Goudy Old Style	22	28.7142857142857
+size	Goudy Old Style	24	32.1428571428571
+size	Goudy Old Style	26	35.1428571428571
+size	Goudy Old Style	28	37.2857142857143
+size	Goudy Old Style	30	39.8571428571429
+size	Goudy Old Style	32	43.2857142857143
+size	Goudy Old Style	36	48.4285714285714
+size	Goudy Old Style	40	53.1428571428571
+size	Goudy Old Style	44	59.5714285714286
+size	Goudy Old Style	48	64.7142857142857
+size	Goudy Old Style	54	72.8571428571429
+size	Goudy Old Style	60	80.5714285714286
+size	Goudy Old Style	66	89.1428571428571
+size	Goudy Old Style	72	97.7142857142857
+size	Tahoma	6	7.71428571428571
+size	Tahoma	7	8.57142857142857
+size	Tahoma	8	10.2857142857143
+size	Tahoma	9	11.1428571428571
+size	Tahoma	10	12.4285714285714
+size	Tahoma	10.5	13.2857142857143
+size	Tahoma	11	13.7142857142857
+size	Tahoma	12	15
+size	Tahoma	13	15.8571428571429
+size	Tahoma	14	17.5714285714286
+size	Tahoma	15	18.4285714285714
+size	Tahoma	16	19.7142857142857
+size	Tahoma	17	21
+size	Tahoma	18	22.2857142857143
+size	Tahoma	19	23.1428571428571
+size	Tahoma	20	24.8571428571429
+size	Tahoma	22	27
+size	Tahoma	24	29.5714285714286
+size	Tahoma	26	32.1428571428571
+size	Tahoma	28	33.8571428571429
+size	Tahoma	30	36.4285714285714
+size	Tahoma	32	39
+size	Tahoma	36	43.7142857142857
+size	Tahoma	40	48.4285714285714
+size	Tahoma	44	53.5714285714286
+size	Tahoma	48	58.2857142857143
+size	Tahoma	54	65.5714285714286
+size	Tahoma	60	72.8571428571429
+size	Tahoma	66	80.1428571428571
+size	Tahoma	72	87.4285714285714
+size	Consolas	6	8.14285714285714
+size	Consolas	7	9
+size	Consolas	8	10.7142857142857
+size	Consolas	9	11.5714285714286
+size	Consolas	10	12.8571428571429
+size	Consolas	10.5	13.7142857142857
+size	Consolas	11	14.5714285714286
+size	Consolas	12	15.4285714285714
+size	Consolas	13	16.7142857142857
+size	Consolas	14	18
+size	Consolas	15	19.2857142857143
+size	Consolas	16	20.1428571428571
+size	Consolas	17	21.8571428571429
+size	Consolas	18	23.1428571428571
+size	Consolas	19	24
+size	Consolas	20	25.7142857142857
+size	Consolas	22	27.8571428571429
+size	Consolas	24	30.4285714285714
+size	Consolas	26	33
+size	Consolas	28	35.1428571428571
+size	Consolas	30	38.1428571428571
+size	Consolas	32	40.7142857142857
+size	Consolas	36	45.4285714285714
+size	Consolas	40	50.1428571428571
+size	Consolas	44	55.7142857142857
+size	Consolas	48	60.4285714285714
+size	Consolas	54	68.1428571428571
+size	Consolas	60	75.4285714285714
+size	Consolas	66	83.1428571428571
+size	Consolas	72	90.4285714285714
+size	Segoe UI	6	9
+size	Segoe UI	7	9.85714285714286
+size	Segoe UI	8	11.5714285714286
+size	Segoe UI	9	14.5714285714286
+size	Segoe UI	10	14.5714285714286
+size	Segoe UI	10.5	16.7142857142857
+size	Segoe UI	11	17.1428571428571
+size	Segoe UI	12	18
+size	Segoe UI	13	19.2857142857143
+size	Segoe UI	14	21
+size	Segoe UI	15	21.8571428571429
+size	Segoe UI	16	23.1428571428571
+size	Segoe UI	17	24.8571428571429
+size	Segoe UI	18	26.5714285714286
+size	Segoe UI	19	27.8571428571429
+size	Segoe UI	20	28.2857142857143
+size	Segoe UI	22	31.2857142857143
+size	Segoe UI	24	33.8571428571429
+size	Segoe UI	26	37.7142857142857
+size	Segoe UI	28	39.8571428571429
+size	Segoe UI	30	42.4285714285714
+size	Segoe UI	32	45.8571428571429
+size	Segoe UI	36	51
+size	Segoe UI	40	56.5714285714286
+size	Segoe UI	44	62.5714285714286
+size	Segoe UI	48	68.1428571428571
+size	Segoe UI	54	75.8571428571429
+size	Segoe UI	60	84.4285714285714
+size	Segoe UI	66	92.5714285714286
+size	Segoe UI	72	100.285714285714
+size	Courier New	6	8.14285714285714
+size	Courier New	7	9
+size	Courier New	8	10.7142857142857
+size	Courier New	9	12
+size	Courier New	10	12.8571428571429
+size	Courier New	10.5	14.1428571428571
+size	Courier New	11	14.5714285714286
+size	Courier New	12	15.8571428571429
+size	Courier New	13	16.7142857142857
+size	Courier New	14	18.4285714285714
+size	Courier New	15	19.7142857142857
+size	Courier New	16	20.5714285714286
+size	Courier New	17	22.2857142857143
+size	Courier New	18	23.5714285714286
+size	Courier New	19	24.4285714285714
+size	Courier New	20	26.1428571428571
+size	Courier New	22	28.2857142857143
+size	Courier New	24	30.8571428571429
+size	Courier New	26	33.8571428571429
+size	Courier New	28	36
+size	Courier New	30	38.5714285714286
+size	Courier New	32	41.5714285714286
+size	Courier New	36	46.2857142857143
+size	Courier New	40	51
+size	Courier New	44	56.5714285714286
+size	Courier New	48	61.7142857142857
+size	Courier New	54	69.4285714285714
+size	Courier New	60	76.7142857142857
+size	Courier New	66	84.4285714285714
+size	Courier New	72	92.1428571428571

@@ -121,7 +121,9 @@ use sparklines::SparklineStep;
 pub use tables::TableOption;
 pub use theme::ThemeChoice;
 mod cell_styles;
+mod checkboxes;
 mod clipboard;
+mod form_controls;
 mod formula_aids;
 mod print;
 mod shared;
@@ -1151,7 +1153,7 @@ impl GridState {
         if self.refuse_structure() {
             return;
         }
-        if !self.commit() || self.over_group(|s| s.set_tab_color(color)) {
+        if !self.commit() || self.over_tabs(|s| s.set_tab_color(color)) {
             return;
         }
         let before = self.book.tab_color(self.sheet);
@@ -3011,7 +3013,7 @@ impl GridState {
             let inputs = self.for_group(at, &input);
             match formats {
                 Some(_) => self.apply_inputs_with(inputs, formats),
-                None => self.apply_entry(inputs),
+                None => self.apply_entry(inputs, None),
             }
             if self.refusal_count() != refusals {
                 return true;
@@ -3133,8 +3135,13 @@ impl GridState {
 
     /// [`GridState::apply_inputs_with`] for what is typed or cleared: the
     /// cells keep the number formats they show, where Excel's would, and
-    /// take those of the entries otherwise.
-    fn apply_entry(&mut self, edits: Vec<(SheetId, CellRef, CellInput)>) {
+    /// take those of the entries otherwise. `previous` are layers the
+    /// caller has already changed, as in [`GridState::apply_with`].
+    fn apply_entry(
+        &mut self,
+        edits: Vec<(SheetId, CellRef, CellInput)>,
+        previous: Option<FormatLayers>,
+    ) {
         let had: Vec<_> = edits
             .iter()
             // A step puts back the formats of its own sheet alone.
@@ -3146,7 +3153,7 @@ impl GridState {
             })
             .collect();
         let refusals = self.refusal_count();
-        self.apply_inputs_with(edits, None);
+        self.apply_inputs_with(edits, previous);
         if self.refusal_count() != refusals {
             return;
         }
@@ -3179,7 +3186,7 @@ impl GridState {
             self.book.set_format(self.sheet, range, format);
         }
         if let Some(change) = self.undo.last_mut() {
-            change.formats = Some(FormatStep::Layers(before));
+            change.formats.get_or_insert(FormatStep::Layers(before));
         }
     }
 
@@ -3583,41 +3590,54 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                // Every sheet of a group and every area selected is
-                // cleared, as in Excel.
+                // Every sheet of a group is cleared, as in Excel.
                 if self.over_group(Self::delete) {
                     return;
                 }
-                if self.over_areas(Self::delete) {
-                    return;
-                }
-                let (sheet, range) = (self.sheet, self.selection());
-                // A Ctrl+Shift+Enter block only clears as a whole.
-                let whole =
-                    |block: &CellRange| range.contains(block.start) && range.contains(block.end);
-                if self
-                    .book
-                    .fixed_arrays_in(sheet, range)
-                    .iter()
-                    .any(|b| !whole(b))
-                {
-                    self.error = Some("You can't change part of an array".into());
-                    return;
-                }
-                let edits = self
-                    .book
-                    .inputs_in(sheet, range)
-                    .into_iter()
-                    .map(|(at, _)| (sheet, at, CellInput::Typed(String::new())))
-                    .collect();
-                let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
-                let refusals = self.refusal_count();
-                self.apply_entry(edits);
-                // Excel's Clear Contents takes the cells' links too.
-                if self.refusal_count() == refusals {
-                    self.clear_links_touching(range, links, undo_len);
-                }
+                let unticks = self.delete_unticks();
+                self.delete_cells(unticks);
             }
+        }
+    }
+
+    /// Empties the selected cells. `unticks` is what becomes of the
+    /// checkbox cells among them (see [`GridState::delete_unticks`]):
+    /// `None` leaves them empty boxes.
+    fn delete_cells(&mut self, unticks: Option<bool>) {
+        // Every area selected is cleared, as in Excel.
+        if self.over_areas(|s| s.delete_cells(unticks)) {
+            return;
+        }
+        let (sheet, range) = (self.sheet, self.selection());
+        // A Ctrl+Shift+Enter block only clears as a whole.
+        let whole = |block: &CellRange| range.contains(block.start) && range.contains(block.end);
+        if self
+            .book
+            .fixed_arrays_in(sheet, range)
+            .iter()
+            .any(|b| !whole(b))
+        {
+            self.error = Some("You can't change part of an array".into());
+            return;
+        }
+        let edits = self
+            .book
+            .inputs_in(sheet, range)
+            .into_iter()
+            .map(|(at, _)| (sheet, at, CellInput::Typed(self.deleted_input(at, unticks))))
+            .collect();
+        let layers = (unticks == Some(false)).then(|| {
+            let before = FormatLayers::capture(&self.book, sheet);
+            self.book
+                .set_style(sheet, range, checkboxes::with_checkbox(false));
+            before
+        });
+        let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
+        let refusals = self.refusal_count();
+        self.apply_entry(edits, layers);
+        // Excel's Clear Contents takes the cells' links too.
+        if self.refusal_count() == refusals {
+            self.clear_links_touching(range, links, undo_len);
         }
     }
 

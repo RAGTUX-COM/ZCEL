@@ -220,11 +220,11 @@ impl Workbook {
         let last = layout.last_first_row;
         let first = layout.first_row;
         let row = (view.slicer.button_height as f32 / zcel_core::EMU_PER_PIXEL as f32) * zoom;
-        let el = Access::new(Role::Group, view.slicer.caption.clone())
-            .description("Slicer")
-            .apply(div().id(("slicer", id.0 as usize)));
+        // The frame round it is the group a screen reader hears it as.
         Some(
-            el.size_full()
+            div()
+                .id(("slicer", id.0 as usize))
+                .size_full()
                 .relative()
                 .overflow_hidden()
                 .bg(rgb(look.back))

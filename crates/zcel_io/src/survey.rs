@@ -1,5 +1,5 @@
 //! A look through an xlsx package for content the book does not model:
-//! charts, pictures, comments, pivot tables and so on. Loading reads past it,
+//! charts, embedded objects, form controls and so on. Loading reads past it,
 //! and saving into the file carries it through unseen, so the load report
 //! says it is there.
 
@@ -14,14 +14,14 @@ use crate::layout::attributes;
 use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `drawn_charts`
-/// is how many charts were read into the book and can be drawn,
-/// `read_pivots` how many pivot tables were read into it and
-/// `drawn_slicers` how many slicers.
+/// is how many charts were read into the book and can be drawn, and
+/// `read_pivots` and `drawn_controls` how many pivot tables and form
+/// controls were read into it.
 pub(crate) fn survey(
     archive: &Archive,
     drawn_charts: usize,
     read_pivots: usize,
-    drawn_slicers: usize,
+    drawn_controls: usize,
     report: &mut LoadReport,
 ) {
     // Parts counted by their content type.
@@ -57,26 +57,6 @@ pub(crate) fn survey(
         count(&["spreadsheetml.externalLink+xml"]),
     );
 
-    let names = archive.names();
-    let part_names = |dir: &str| -> Vec<String> {
-        names
-            .iter()
-            .filter(|n| n.starts_with(dir) && n.ends_with(".xml"))
-            .cloned()
-            .collect()
-    };
-
-    // Shapes sit in drawings; charts are their own parts. Pictures are
-    // read into the book, which reports the ones it could not take.
-    let mut shapes = 0;
-    for name in part_names("xl/drawings/") {
-        shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
-    }
-    // Beside each chart of a newer kind, and each slicer, is a shape for
-    // programs that do not know it.
-    let stand_ins = count(&["ms-office.chartex+xml"]) + drawn_slicers;
-    report.unsupported(Unsupported::Shapes, shapes.saturating_sub(stand_ins));
-
     // Print settings are the book's; pictures in headers are not.
     let mut printing: Vec<String> = Vec::new();
 
@@ -98,6 +78,8 @@ pub(crate) fn survey(
     // own test.
     let _ = sparklines;
     report.unsupported(Unsupported::EmbeddedObjects, objects);
+    // ActiveX controls, and kinds no longer made, are only kept.
+    let controls = controls.saturating_sub(drawn_controls);
     report.unsupported(Unsupported::FormControls, controls);
     report.unsupported(Unsupported::PrintSettings, printing.len());
 }
@@ -150,30 +132,6 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
         }
         buf.clear();
     }
-}
-
-/// How many elements named one of `tags` the entry holds; `0` if it
-/// cannot be read.
-fn count_elements(archive: &Archive, entry: &str, tags: &[&str]) -> usize {
-    archive
-        .stream(entry, |source| {
-            let mut reader = Reader::from_reader(source);
-            let mut buf = Vec::new();
-            let mut count = 0;
-            loop {
-                match reader.read_event_into(&mut buf) {
-                    Ok(Event::Start(e) | Event::Empty(e)) => {
-                        if tags.contains(&e.local_name().as_ref()) {
-                            count += 1;
-                        }
-                    }
-                    Ok(Event::Eof) | Err(_) => return count,
-                    _ => {}
-                }
-                buf.clear();
-            }
-        })
-        .unwrap_or(0)
 }
 
 /// Attributes of every element named `tag` in `xml`.

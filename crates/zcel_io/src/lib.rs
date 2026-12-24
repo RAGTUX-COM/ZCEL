@@ -30,6 +30,7 @@ mod panes;
 mod pdf;
 mod print;
 mod protection;
+pub mod raster;
 mod report;
 mod rich;
 mod scenarios;
@@ -45,7 +46,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
-pub use pdf::{FontBook, export_job, export_pdf, layout_job, layout_pages, write_pdf};
+pub use pdf::{FontBook, LineTables, export_job, export_pdf, layout_job, layout_pages, write_pdf};
 
 use archive::Archive;
 use calamine::{Data, Reader};
@@ -400,7 +401,7 @@ fn save_over(
                 .zip(&file_ids)
                 .map(|(&s, id)| merged && id.is_some() && !book.notes_changed(s))
                 .collect();
-            let (generated, marks) = write_xlsx(book, &keep_notes, merged)?;
+            let (generated, marks) = write_xlsx(book, &keep_notes)?;
             let package = match &original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
@@ -415,7 +416,8 @@ fn save_over(
             // The book's own table styles, which the writer cannot say.
             let package = tables::with_table_styles(&package, book)?;
             let package = package::chart_sheets::apply(package, book)?;
-            let package = package::drawings::apply(package, book, original.as_deref())?;
+            let (package, shapes) = package::controls::apply(package, book)?;
+            let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
@@ -1122,6 +1124,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
             book.set_theme(theme::read(theme));
         }
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
+        if let Some(theme) = theme.as_deref().and_then(package::shapes::theme) {
+            book.set_shape_theme(theme);
+        }
         book.set_named_styles(styles::named_styles(&styles, theme.as_deref()));
         let palette = styles::Palette::new(&styles, theme.as_deref());
         match package::sparklines::read(&archive, &palette) {
@@ -1143,7 +1148,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("pivot tables"),
     }
-    let mut drawn_charts = 0;
+    let (mut drawn_charts, mut drawn_controls) = (0, 0);
     match package::drawings::read(&archive) {
         Some(drawings) => {
             // A picture linked to a file elsewhere has no image to show.
@@ -1155,6 +1160,20 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 )
                 .count();
             report.unsupported(Unsupported::Pictures, unseen);
+            // Charts and form controls that are not drawn are counted by
+            // the survey, from their parts.
+            let shapes = drawings
+                .values()
+                .flatten()
+                .filter(|d| match &d.kind {
+                    zcel_core::DrawingKind::Other(kind) => {
+                        !matches!(&**kind, "pic" | "graphicFrame" | "control")
+                    }
+                    zcel_core::DrawingKind::Shape(shape) => !shape.hidden && !shape.is_drawn(),
+                    _ => false,
+                })
+                .count();
+            report.unsupported(Unsupported::Shapes, shapes);
             drawn_charts = drawings
                 .values()
                 .flatten()
@@ -1165,6 +1184,11 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                         .any(|p| matches!(p.kind, zcel_core::chart::PlotKind::Other(_))),
                     _ => false,
                 })
+                .count();
+            drawn_controls = drawings
+                .values()
+                .flatten()
+                .filter(|d| matches!(d.kind, zcel_core::DrawingKind::Control(_)))
                 .count();
             for (name, drawings) in drawings {
                 if let Some(sheet) = sheet_named(&name) {
@@ -1302,12 +1326,11 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    let drawn_slicers = book.slicers().count();
     survey::survey(
         &archive,
         drawn_charts,
         read_pivots,
-        drawn_slicers,
+        drawn_controls,
         &mut report,
     );
     archive.check()?;
@@ -1536,11 +1559,7 @@ fn natural_row_points(size: zcel_core::FontSize) -> f32 {
 /// into the file a book came from merges this into that file.
 /// `keep_notes[i]` says the i-th sheet keeps the comment parts of the file
 /// saved into, so its notes and threads are not written.
-fn write_xlsx(
-    book: &Book,
-    keep_notes: &[bool],
-    themed: bool,
-) -> Result<(Vec<u8>, styles::Marks), Error> {
+fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Marks), Error> {
     let mut workbook = Workbook::new();
     // The book's default font is the format of cells with no style, and
     // what every other format's text is in unless it says otherwise.
@@ -1801,7 +1820,7 @@ fn write_xlsx(
         workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
-    let bytes = rich::with_rich_strings(&bytes, &riches, themed)?;
+    let bytes = rich::with_rich_strings(&bytes, &riches)?;
     // The writer has no hidden flag or comment for names.
     let details: Vec<package::NameDetails> = book
         .names()

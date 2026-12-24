@@ -1,7 +1,7 @@
 //! The Font page of Format Cells.
 
 use gpui::ScrollHandle;
-use zcel_core::DefaultFont;
+use zcel_core::{DefaultFont, ThemeFont};
 
 use super::*;
 
@@ -34,6 +34,18 @@ const UNDERLINES: [(&str, Underline); 5] = [
     ("Double Accounting", Underline::DoubleAccounting),
 ];
 const FONT_STYLES: [&str; 4] = ["Regular", "Italic", "Bold", "Bold Italic"];
+
+/// What the list says after the theme's heading font and its body font.
+const THEME_SUFFIX: [(&str, ThemeFont); 2] = [
+    (" (Headings)", ThemeFont::Major),
+    (" (Body)", ThemeFont::Minor),
+];
+
+/// The theme's font `name` as the list says it: "Calibri (Body)".
+pub(super) fn theme_entry(name: &str, which: ThemeFont) -> SharedString {
+    let suffix = THEME_SUFFIX.iter().find(|(_, w)| *w == which);
+    format!("{name}{}", suffix.map_or("", |(s, _)| s)).into()
+}
 
 /// What the boxes over the Font page's three lists hold, and what the
 /// lists need.
@@ -82,6 +94,17 @@ impl FontBoxes {
         }
     }
 
+    /// The theme's font `listed` names, when it is one of the two the
+    /// list starts with, said as the list says them.
+    fn theme_font(&self, listed: &str) -> Option<FontFamily> {
+        let mut entries = self.fonts.iter().take(2);
+        let entry = entries.find(|f| f.eq_ignore_ascii_case(listed.trim()))?;
+        THEME_SUFFIX.iter().find_map(|(suffix, which)| {
+            let name = entry.strip_suffix(suffix)?;
+            Some(FontFamily::themed(*which, name))
+        })
+    }
+
     fn family_of(&self, style: &CellStyle) -> FontFamily {
         style.font_family.unwrap_or(self.default.family)
     }
@@ -118,8 +141,16 @@ fn face_of(style: &CellStyle) -> usize {
 
 impl FormatDialog {
     /// Gives the style the font `family`, none when it is the book's own.
-    fn set_family(&mut self, family: &str) {
-        if self.font.family_of(&self.style).name() != family {
+    pub(super) fn set_family(&mut self, family: &str) {
+        if let Some(themed) = self.font.theme_font(family) {
+            let own = themed != self.font.default.family;
+            self.style.font_family = own.then_some(themed);
+            return;
+        }
+        // A font by its name is the cell's own, also where the cell is
+        // in the theme's font of that name.
+        let now = self.font.family_of(&self.style);
+        if now.name() != family || self.style.font_family.is_some_and(|f| f.theme().is_some()) {
             let own = !family.eq_ignore_ascii_case(self.font.default.family.name());
             self.style.font_family = own.then(|| FontFamily::named(family));
         }

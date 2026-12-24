@@ -1,13 +1,17 @@
 //! Drawings: the pictures, charts and shapes that float over a sheet's
 //! cells, each anchored to the cells under it. A picture holds its image;
-//! a chart holds what its part describes (see `chart.rs`); anything else
-//! (shapes, connectors, groups, controls) is only known to be there, so a
-//! save keeps it where the file had it.
+//! a chart holds what its part describes (see `chart.rs`); a shape or a
+//! group holds what is drawn of it (see `shape.rs`); anything else is only
+//! known to be there, so a save keeps it where the file had it.
 
 use std::sync::Arc;
 
 use super::{Book, Grid};
-use crate::chart::Chart;
+use crate::chart::{Chart, Source};
+use crate::control::Control;
+use crate::print::Measure;
+use crate::shape::mark::Mark;
+use crate::shape::{Object, Scene, ShapeTheme};
 use crate::{Axis, CellRange, CellRef, LineEdit, SheetId};
 
 /// English Metric Units, which drawings measure in, per pixel at 96 dpi.
@@ -266,9 +270,38 @@ pub enum DrawingKind {
     Chart(Arc<Chart>),
     /// Buttons that filter a table or PivotTables (see `slicers.rs`).
     Slicer(Arc<super::slicers::Slicer>),
+    /// A shape, a text box, a connector or a group of them.
+    Shape(Arc<Object>),
+    /// A form control.
+    Control(Arc<Control>),
     /// Something zcel does not draw: the element's name in the file
-    /// (`sp`, `grpSp`, `cxnSp`, `graphicFrame`...).
+    /// (`graphicFrame`, a `pic` without its image, `contentPart`...).
     Other(Box<str>),
+}
+
+impl DrawingKind {
+    /// The same drawing with its formulas put through `rewrite`, or `None`
+    /// when none of them changes.
+    fn with_formulas(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
+        match self {
+            Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
+            Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
+            Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
+            Self::Picture(_) | Self::Slicer(_) | Self::Other(_) => None,
+        }
+    }
+
+    /// Whether the two are one and the same object.
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
+            (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
+            (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
+            (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
+            (Self::Other(a), Self::Other(b)) => a == b,
+            _ => false,
+        }
+    }
 }
 
 /// Identifies a drawing for as long as its book is open.
@@ -289,6 +322,10 @@ pub struct Drawing {
     /// element back as it was, moved if the anchor changed, so what zcel
     /// does not model in it is kept.
     pub source: Option<(Arc<str>, Anchor)>,
+    /// For a chart moved here from another sheet: that sheet's number in
+    /// the file and the anchor element it had there, whose part a save
+    /// brings along.
+    pub moved_from: Option<(u32, Arc<str>)>,
 }
 
 /// A drawing as a file has it: what [`Book::load_drawings`] takes.
@@ -334,6 +371,11 @@ impl DrawingSnapshot {
             .filter(move |(id, _)| *id == sheet)
             .flat_map(|(_, drawings)| drawings.iter())
     }
+
+    /// The sheets it holds the drawings of.
+    pub(super) fn sheets(&self) -> impl Iterator<Item = SheetId> {
+        self.0.iter().map(|(id, _)| *id)
+    }
 }
 
 impl Book {
@@ -368,6 +410,7 @@ impl Book {
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
+                    moved_from: None,
                 }
             })
             .collect();
@@ -392,7 +435,8 @@ impl Book {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Slicer(_) => "Slicer",
-            DrawingKind::Other(_) => "Shape",
+            DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
+            DrawingKind::Control(control) => control.kind.name(),
         };
         let number = (1..)
             .find(|n| {
@@ -407,6 +451,7 @@ impl Book {
             anchor,
             kind,
             source: None,
+            moved_from: None,
         });
         self.next_drawing += 1;
         Some(id)
@@ -430,6 +475,28 @@ impl Book {
     pub fn set_drawing_kind(&mut self, sheet: SheetId, id: DrawingId, kind: DrawingKind) {
         if let Some(drawing) = self.drawing_mut(sheet, id) {
             drawing.kind = kind;
+        }
+    }
+
+    /// Gives the drawing `to`, just made from what `from` shows on another
+    /// sheet, what else belongs to it: its alternative text, the part the
+    /// file has of it and, between worksheets, its name, as Excel's Move
+    /// Chart does.
+    pub fn carry_drawing(&mut self, from: (SheetId, DrawingId), to: (SheetId, DrawingId)) {
+        let Some(old) = self.drawing(from.0, from.1).cloned() else {
+            return;
+        };
+        let moved_from = old.moved_from.or_else(|| {
+            let (xml, _) = old.source?;
+            Some((self.drawings_file_sheet(from.0)?, xml))
+        });
+        let named = !self.is_chart_sheet(from.0) && !self.is_chart_sheet(to.0);
+        if let Some(new) = self.drawing_mut(to.0, to.1) {
+            new.description = old.description;
+            new.moved_from = moved_from;
+            if named {
+                new.name = old.name;
+            }
         }
     }
 
@@ -461,6 +528,60 @@ impl Book {
     /// Sets the accent colours of the theme the book's file has.
     pub fn set_chart_accents(&mut self, accents: [u32; 6]) {
         self.chart_accents = accents;
+    }
+
+    /// The parts of the book's theme that shapes take, but its colours,
+    /// which are in [`Book::table_looks`].
+    pub fn shape_theme(&self) -> &ShapeTheme {
+        &self.shape_theme
+    }
+
+    pub fn set_shape_theme(&mut self, theme: ShapeTheme) {
+        self.shape_theme = Arc::new(theme);
+    }
+
+    /// What draws `object` of `sheet` in a box `size` pixels big (at 100%),
+    /// in the book's theme, a shape linked to a cell showing the cell's
+    /// text.
+    pub fn shape_marks(
+        &self,
+        sheet: SheetId,
+        object: &Object,
+        size: (f64, f64),
+        measure: &dyn Measure,
+    ) -> Vec<Mark> {
+        self.with_scene(sheet, measure, |scene| object.draw(size, scene))
+    }
+
+    /// Runs `draw` with what the shapes of `sheet` are drawn with.
+    pub(super) fn with_scene<T>(
+        &self,
+        sheet: SheetId,
+        measure: &dyn Measure,
+        draw: impl FnOnce(&Scene<'_>) -> T,
+    ) -> T {
+        let linked = |formula: &str| {
+            let source = Source {
+                formula: Some(formula.to_owned()),
+                ..Source::default()
+            };
+            // Of a range it shows the first cell.
+            self.chart_source(sheet, &source, false)
+                .0
+                .into_iter()
+                .next()
+                .map(|(_, text)| text)
+        };
+        let colors = match &self.table_looks().theme[..] {
+            [] => &crate::book::table_styles::OFFICE_THEME[..],
+            colors => colors,
+        };
+        draw(&Scene {
+            measure,
+            theme: &self.shape_theme,
+            colors,
+            linked: &linked,
+        })
     }
 
     /// Takes a drawing off its sheet.
@@ -495,22 +616,22 @@ impl Book {
             .find(|d| d.id == id)
     }
 
-    /// Puts every formula of every chart in the book through `rewrite`,
-    /// which is given the sheet the chart is on.
+    /// Puts every formula of every chart in the book, and the ones shapes
+    /// are linked to cells by, through `rewrite`, which is given the sheet
+    /// the drawing is on.
     fn rewrite_chart_formulas(&mut self, rewrite: &dyn Fn(SheetId, &str) -> String) {
         let mut changes = Vec::new();
         for data in &self.sheets {
             for (index, drawing) in data.grid.drawings.items.iter().enumerate() {
-                if let DrawingKind::Chart(chart) = &drawing.kind
-                    && let Some(chart) = chart.with_formulas(&|f| rewrite(data.id, f))
-                {
-                    changes.push((data.id, index, chart));
+                let rewrite = |f: &str| rewrite(data.id, f);
+                if let Some(kind) = drawing.kind.with_formulas(&rewrite) {
+                    changes.push((data.id, index, kind));
                 }
             }
         }
-        for (sheet, index, chart) in changes {
+        for (sheet, index, kind) in changes {
             if let Some(grid) = self.grid_mut(sheet) {
-                grid.drawings.items[index].kind = DrawingKind::Chart(Arc::new(chart));
+                grid.drawings.items[index].kind = kind;
             }
         }
     }
@@ -591,19 +712,13 @@ impl Book {
     pub(super) fn delete_sheet_in_charts(
         &mut self,
         old: &str,
-    ) -> Vec<(SheetId, DrawingId, Arc<Chart>)> {
+    ) -> Vec<(SheetId, DrawingId, DrawingKind)> {
         let charts = |book: &Self| {
             book.sheets
                 .iter()
                 .flat_map(|s| {
-                    s.grid
-                        .drawings
-                        .items
-                        .iter()
-                        .filter_map(move |d| match &d.kind {
-                            DrawingKind::Chart(chart) => Some((s.id, d.id, chart.clone())),
-                            _ => None,
-                        })
+                    let items = s.grid.drawings.items.iter();
+                    items.map(move |d| (s.id, d.id, d.kind.clone()))
                 })
                 .collect::<Vec<_>>()
         };
@@ -613,19 +728,19 @@ impl Book {
         before
             .into_iter()
             .zip(after)
-            .filter(|(was, now)| !Arc::ptr_eq(&was.2, &now.2))
+            .filter(|(was, now)| !was.2.is_same(&now.2))
             .map(|(was, _)| was)
             .collect()
     }
 
     /// Puts back charts [`Book::delete_sheet_in_charts`] changed, where
     /// they still are.
-    pub(super) fn restore_charts(&mut self, charts: Vec<(SheetId, DrawingId, Arc<Chart>)>) {
-        for (sheet, id, chart) in charts {
+    pub(super) fn restore_charts(&mut self, charts: Vec<(SheetId, DrawingId, DrawingKind)>) {
+        for (sheet, id, kind) in charts {
             if let Some(drawing) = self.drawing_mut(sheet, id)
-                && matches!(drawing.kind, DrawingKind::Chart(_))
+                && std::mem::discriminant(&drawing.kind) == std::mem::discriminant(&kind)
             {
-                drawing.kind = DrawingKind::Chart(chart);
+                drawing.kind = kind;
             }
         }
     }
@@ -662,18 +777,17 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     }
 }
 
-/// Makes a copied sheet's drawings its own: its charts read the copy
-/// where they read the sheet it was copied from, named `from`, and what
-/// they read elsewhere stays. Each keeps the element it was read from,
-/// which a save writes into the copy's own drawing part.
+/// Makes a copied sheet's drawings its own: its charts and the shapes
+/// linked to a cell read the copy where they read the sheet it was copied
+/// from, named `from`, and what they read elsewhere stays. Each keeps the
+/// element it was read from, which a save writes into the copy's own
+/// drawing part.
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
     super::slicers::leave_behind(&mut grid.drawings.items);
     for drawing in &mut grid.drawings.items {
-        if let DrawingKind::Chart(chart) = &drawing.kind
-            && let Some(chart) =
-                chart.with_formulas(&|f| crate::formula::rename_sheet_references(f, from, Some(to)))
-        {
-            drawing.kind = DrawingKind::Chart(Arc::new(chart));
+        let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
+        if let Some(kind) = drawing.kind.with_formulas(&rewrite) {
+            drawing.kind = kind;
         }
     }
 }

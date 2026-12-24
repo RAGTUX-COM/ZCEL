@@ -341,10 +341,9 @@ impl Book {
             .iter_mut()
             .find(|t| t.name.eq_ignore_ascii_case(table))?;
         // Columns made since the file was read have no id yet.
-        let mut next = t.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-        for c in t.columns.iter_mut().filter(|c| c.id == 0) {
-            c.id = next;
-            next += 1;
+        let next = t.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+        for (id, c) in (next..).zip(t.columns.iter_mut().filter(|c| c.id == 0)) {
+            c.id = id;
         }
         let c = t
             .columns

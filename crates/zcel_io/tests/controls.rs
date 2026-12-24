@@ -1,0 +1,206 @@
+//! Form controls against `form-controls.xlsx`, which Excel made
+//! (`tools/oracle/windows/make-form-controls.ps1`): read with their state,
+//! worked, moved, deleted and copied, and saved with all of it.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use zcel_core::control::{Checked, Control, ControlKind, Picks};
+use zcel_core::{Anchor, Book, CellRef, DrawingId, DrawingKind, Follows, Pick, SheetId, Work};
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/form-controls.xlsx")
+}
+
+fn id(book: &Book, sheet: SheetId, name: &str) -> DrawingId {
+    book.drawings(sheet)
+        .find(|d| d.name == name)
+        .unwrap_or_else(|| panic!("no {name}"))
+        .id
+}
+
+fn control(book: &Book, sheet: SheetId, name: &str) -> Control {
+    book.control(sheet, id(book, sheet, name)).unwrap()
+}
+
+fn shown(book: &Book, sheet: SheetId, cell: &str) -> String {
+    book.display(sheet, cell.parse::<CellRef>().unwrap())
+        .unwrap_or_default()
+}
+
+/// Everything a sheet's controls are, by name.
+type All = BTreeMap<String, (Anchor, Control)>;
+
+fn all(book: &Book, sheet: SheetId) -> All {
+    book.drawings(sheet)
+        .filter(|d| matches!(d.kind, DrawingKind::Control(_)))
+        .map(|d| {
+            let mut control = book.control(sheet, d.id).unwrap();
+            // Where Shift goes on from, in a list that takes several, is
+            // not kept.
+            if control.picks != Picks::Single {
+                control.value = 0;
+            }
+            (d.name.clone(), (d.anchor, control))
+        })
+        .collect()
+}
+
+#[track_caller]
+fn same(a: &All, b: &All) {
+    assert!(a.keys().eq(b.keys()));
+    for (name, control) in a {
+        assert_eq!(control, &b[name], "{name}");
+    }
+}
+
+/// Saved over a copy of `from`, and loaded again.
+fn saved(book: &Book, from: &Path, name: &str) -> (Book, PathBuf) {
+    let dir = std::env::var_os("ZCEL_ORACLE_DIR").map_or_else(
+        || Path::new(env!("CARGO_TARGET_TMPDIR")).to_owned(),
+        PathBuf::from,
+    );
+    let out = dir.join(name);
+    std::fs::copy(from, &out).unwrap();
+    zcel_io::save(book, book.first_sheet(), &out).unwrap();
+    (zcel_io::load(&out).unwrap().book, out)
+}
+
+#[test]
+fn controls_are_read_with_their_state() {
+    let loaded = zcel_io::load(&fixture()).unwrap();
+    assert_eq!(loaded.report.summary(), None);
+    let (book, sheet) = (&loaded.book, loaded.book.first_sheet());
+    let controls = all(book, sheet);
+    assert_eq!(controls.len(), 25);
+    let of = |name: &str| &controls[name].1;
+    assert_eq!(of("Check on").checked, Checked::On);
+    assert_eq!(of("Check mixed").checked, Checked::Mixed);
+    assert_eq!(of("Check off").checked, Checked::Off);
+    assert!(of("Check raised").shaded && !of("Check on").shaded);
+    assert_eq!(of("One b").checked, Checked::On);
+    assert_eq!(of("Two a").checked, Checked::On);
+    let list = of("List multi");
+    assert_eq!((list.picks, &*list.picked), (Picks::Multi, &[2, 4][..]));
+    assert_eq!(book.control_items(sheet, list)[3], "Damson");
+    let spin = of("Spin");
+    assert_eq!((spin.value, spin.min, spin.max, spin.step), (20, 5, 50, 5));
+    let bar = of("Scroll across");
+    assert_eq!((bar.value, bar.page, bar.across), (75, 20, true));
+    assert_eq!((of("Combo").value, of("Combo").lines), (2, 5));
+    assert!(!of("A button").prints && of("Combo").prints);
+    let text = of("Styled button").look.text.as_ref().unwrap();
+    assert_eq!(text.plain(), "Two words");
+}
+
+/// What Excel does on the same presses (`click-form-controls.ps1`), and
+/// all of it as Excel keeps it, saved.
+#[test]
+fn controls_worked_are_saved_so() {
+    let mut book = zcel_io::load(&fixture()).unwrap().book;
+    let sheet = book.first_sheet();
+    for (name, work, cell, then) in [
+        ("Check on", Work::Press, "K2", "FALSE"),
+        ("Check mixed", Work::Press, "K3", "FALSE"),
+        ("Check off", Work::Press, "K1", "TRUE"),
+        ("One a", Work::Press, "K5", "1"),
+        ("Two b", Work::Press, "K6", "2"),
+        ("Free b", Work::Press, "K7", "2"),
+        ("List single", Work::Item(1, Pick::Only), "K8", "1"),
+        ("List multi", Work::Item(1, Pick::Toggle), "K9", "0"),
+        ("Combo empty", Work::Item(3, Pick::Only), "K11", "3"),
+        ("Spin", Work::Value(25), "K12", "25"),
+        ("Scroll down", Work::Value(40), "K13", "40"),
+    ] {
+        let at = id(&book, sheet, name);
+        book.work_control(sheet, at, work);
+        assert_eq!(shown(&book, sheet, cell), then, "{name}");
+    }
+    let (again, _) = saved(&book, &fixture(), "controls-worked.xlsx");
+    let now = all(&again, again.first_sheet());
+    same(&now, &all(&book, sheet));
+    assert_eq!(now["List multi"].1.picked, [1, 2, 4]);
+}
+
+#[test]
+fn controls_changed_moved_and_deleted_are_saved_so() {
+    let mut book = zcel_io::load(&fixture()).unwrap().book;
+    let sheet = book.first_sheet();
+    let spin = id(&book, sheet, "Spin");
+    let mut new = control(&book, sheet, "Spin");
+    (new.max, new.link, new.prints) = (30, Some("$L$3".to_owned()), false);
+    book.set_control(sheet, spin, new);
+    let list = id(&book, sheet, "List single");
+    let mut new = control(&book, sheet, "List single");
+    (new.range, new.picks) = (Some("$Z$2:$Z$4".to_owned()), Picks::Extended);
+    book.set_control(sheet, list, new);
+    let check = id(&book, sheet, "Check off");
+    let Anchor::TwoCell {
+        mut from, mut to, ..
+    } = book.drawing(sheet, check).unwrap().anchor
+    else {
+        panic!("corners");
+    };
+    (from.row, to.row) = (from.row + 20, to.row + 20);
+    let anchor = Anchor::TwoCell {
+        from,
+        to,
+        follows: Follows::Stay,
+        size: None,
+    };
+    book.set_drawing_anchor(sheet, check, anchor);
+    let gone = id(&book, sheet, "Combo");
+    book.remove_drawing(sheet, gone);
+    let (again, path) = saved(&book, &fixture(), "controls-changed.xlsx");
+    let now = all(&again, again.first_sheet());
+    same(&now, &all(&book, sheet));
+    assert_eq!(now.len(), 24);
+    // Put back after that save, it is written whole again.
+    let whole = zcel_io::load(&fixture()).unwrap().book;
+    let (again, _) = saved(&whole, &path, "controls-put-back.xlsx");
+    same(
+        &all(&again, again.first_sheet()),
+        &all(&whole, whole.first_sheet()),
+    );
+}
+
+#[test]
+fn a_copied_sheet_has_controls_of_its_own() {
+    let mut book = zcel_io::load(&fixture()).unwrap().book;
+    let sheet = book.first_sheet();
+    let copy = book.duplicate_sheet(sheet).unwrap();
+    assert_eq!(all(&book, copy).len(), 25);
+    let at = id(&book, copy, "Spin");
+    book.work_control(copy, at, Work::Value(45));
+    assert_eq!(shown(&book, copy, "K12"), "45");
+    assert_eq!(shown(&book, sheet, "K12"), "20");
+    let (again, _) = saved(&book, &fixture(), "controls-copied.xlsx");
+    let sheets = again.sheet_ids();
+    same(&all(&again, sheets[0]), &all(&book, sheet));
+    same(&all(&again, sheets[1]), &all(&book, copy));
+}
+
+#[test]
+fn each_kind_is_pressed_part_by_part() {
+    use zcel_core::control::ControlPart::{Item, Less, More, PageLess, PageMore, Thumb, Whole};
+    let book = zcel_io::load(&fixture()).unwrap().book;
+    let sheet = book.first_sheet();
+    let part = |name: &str, size: (f64, f64), at: (f64, f64)| {
+        let control = control(&book, sheet, name);
+        assert_ne!(control.kind, ControlKind::Label);
+        let items = book.control_items(sheet, &control).len();
+        control.part_at(size, at, items)
+    };
+    assert_eq!(part("Check on", (120., 24.), (100., 12.)), Some(Whole));
+    assert_eq!(part("Box one", (146., 93.), (70., 40.)), None);
+    assert_eq!(part("Spin", (24., 48.), (12., 10.)), Some(Less));
+    assert_eq!(part("Spin", (24., 48.), (12., 40.)), Some(More));
+    let bar = |y| part("Scroll down", (21., 146.), (10., y));
+    assert_eq!(bar(5.), Some(Less));
+    assert_eq!(bar(25.), Some(PageLess));
+    assert_eq!(bar(53.), Some(Thumb));
+    assert_eq!(bar(100.), Some(PageMore));
+    assert_eq!(bar(140.), Some(More));
+    assert_eq!(part("List single", (120., 106.), (30., 20.)), Some(Item(2)));
+    assert_eq!(part("List single", (120., 106.), (110., 100.)), Some(More));
+}

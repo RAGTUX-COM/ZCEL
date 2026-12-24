@@ -5753,7 +5753,8 @@ found") come back from zcel's save with nothing dropped, and
   `checkboxes_are_written_into_a_new_book_and_a_file_that_had_none`;
   Excel reads the cells of the saves as checkboxes
   (`Range.CellControl.Type`) and opens them cleanly. Left: the cell
-  shows TRUE or FALSE, not a box, until 0.4-G, and nothing inserts one.
+  shows TRUE or FALSE, not a box, and nothing inserts one (both done in
+  0.4-G).
 - **S** ~~An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
   when Excel can Clear the filter in zcel's save of its filtered sheet.~~
@@ -6628,23 +6629,63 @@ Exit: every object Excel draws on a sheet, zcel draws; shapes, text
 boxes and form controls can be made and edited; no drawing shows as a
 dashed outline.
 
-- **L** Shapes, text boxes, connectors and groups drawn in grid and
+- **L** ~~Shapes, text boxes, connectors and groups drawn in grid and
   print: DrawingML's preset geometries (from ECMA-376's definitions),
   custom geometry, solid, gradient and picture fills, lines with dashes
   and arrowheads, text bodies with their runs, alignment, insets and
   autofit, groups with their transforms. Done when every shape of a
   corpus Excel made lies within a pixel or two of Excel's picture of it
-  (`Shape.CopyPicture`), and prints so.
-- **M** Form controls drawn and working: check box, option button,
+  (`Shape.CopyPicture`), and prints so.~~ Done 2026-12-23: a shape is laid
+  out as marks (`zcel_core/src/shape.rs`, `shape/*`; the 187 presets are
+  ECMA-376's, put in `shape/presets.txt` by `tools/shapes/generate.py`)
+  that the grid and Print Preview draw as images
+  (`zcel_io/src/raster.rs`, `workbook/shapes.rs`) and the PDF as vectors
+  (`pdf/shapes.rs`). They are pressed, moved and sized where they are
+  drawn. The corpus is `shapes.xlsx` (`make-shapes.ps1`): the 182 AutoShapes
+  Excel can add, its styles, fills, lines, arrowheads, text and groups.
+  Its pictures were taken from Excel's PDFs, which leave the clipboard
+  alone, and measured (`measure-shapes.py`); in `tests/shapes.rs`
+  `every_preset_has_the_outline_excel_draws` finds every point measured
+  within a pixel and a quarter of zcel's outline, and
+  `text_is_set_where_excel_sets_it` every line of text within a pixel and
+  a half. Left: shadows, glows and the other effects, WordArt's bent text,
+  gradients in text, and charts inside a group (`docs/limitations.md`).
+- **M** ~~Form controls drawn and working: check box, option button,
   list box, combo box, spin button, scroll bar, group box, label and
   button (which runs no macro), each linked to its cell and range as
   `ctrlProp` says, Format Control for each. Done when clicking each in
   zcel changes its linked cell as in Excel, and the saved controls open
-  in Excel with the same state.
-- **M** Cell checkboxes: Insert > Checkbox makes the selection's cells
+  in Excel with the same state.~~ Done 2026-12-23: a control
+  (`zcel_core/src/control.rs`) shows what its linked cell holds and a
+  press puts what is chosen there (`book/controls.rs`), as one undo step
+  (`state/form_controls.rs`, `workbook/form_controls.rs`); a right press
+  offers Format Control, with Excel's Control and Properties tabs
+  (`workbook/format_control.rs`). `zcel_io/src/package/controls.rs` reads
+  and writes the `ctrlProp` parts with the sheet's and the VML's copies of
+  them. Excel made `form-controls.xlsx` (`make-form-controls.ps1`) and
+  answered the same presses (`click-form-controls.ps1`) that
+  `each_control_pressed_changes_its_cell` makes in zcel;
+  `zcel_io/tests/controls.rs` holds the saves, which Excel opens without
+  repair and reads back in the same state. Left: Format Control's Size,
+  Protection, Alt Text, Colors and Font tabs, and making a control
+  (Developer > Insert).
+- **M** ~~Cell checkboxes: Insert > Checkbox makes the selection's cells
   show a box for TRUE and FALSE, Space and a click toggle it, Delete
   clears it, and other values show as Excel shows them. Needs 0.4-B.
-  Done when checkbox cells made in zcel open in Excel as checkboxes.
+  Done when checkbox cells made in zcel open in Excel as checkboxes.~~
+  Done 2026-12-23: the box's size, place and colours are Excel's as
+  measured on its PDF (`zcel_core/src/checkbox.rs`,
+  `tools/oracle/windows/make-checkboxes.ps1`), on the sheet
+  (`zcel/src/workbook/checkboxes.rs`) and in print. Space sets every
+  selected box to the opposite of the active one, a click on a box
+  ticks that cell, and Delete unticks the boxes and, when none is
+  ticked, takes them away (`zcel/src/state/checkboxes.rs`; Excel's own
+  answers are what `checkbox-keys.ps1` prints). Screen readers are told
+  whether a box is ticked. Tests: `state::checkboxes`,
+  `workbook::checkboxes`,
+  `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
+  round trips in `cell_formats.rs`. Left: a whole column is filled with
+  FALSE only as far as the sheet is used.
 - **M** Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, alt text for every object, Reset, Compress, border
   and the common effects. Done when Excel reads back zcel's crop,
@@ -7050,8 +7091,18 @@ Themes galleries apply what Excel's do.
   counted in the tests and listed in `docs/limitations.md`. Left: the
   Locale and Calendar type lists of Format Cells; the calendars zcel
   does not have (Hebrew, Gregorian with other names, lunar, Saka,
-  Persian), which show Gregorian dates as before; TEXT with a text value
-  under a text section.
+  Persian), which show Gregorian dates as before; ~~TEXT with a text value
+  under a text section.~~ Done 2026-12-24: TEXT shows text that is no
+  number, and TRUE and FALSE, inside the format's text section
+  (`NumberFormat::format_text`): the fourth section whatever it holds
+  (`0;-0;0;"none"` gives none, an empty one nothing), or of fewer the
+  last when it has an `@`; a format without one gives the text as it
+  is. A number, or text that is one, under a format that is a text
+  section alone comes back as General without what the section adds
+  (`TEXT(12,"""ID ""@")` is 12), as Excel gives it. Measured over 30
+  formats and five values in Excel 365 (in the tests of
+  `zcel_core/src/format.rs` and `formula/eval.rs`). A cell still shows
+  text as it is, whatever its format's text section says.
 - **L** ~~Themes: the theme in the model; the Themes, Colors and Fonts
   lists with Excel's built-in themes (their colours and font names as
   measured, no Microsoft file copied). Done when applying each theme
@@ -7086,13 +7137,13 @@ Themes galleries apply what Excel's do.
 - **M** Themes, the rest: the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
-  cannot be done without Excel's theme files); Customize Colors and
-  Customize Fonts; saving and opening `.thmx`; the 19 themes Excel's
+  cannot be done without Excel's theme files); ~~Customize Colors and
+  Customize Fonts~~; saving and opening `.thmx`; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
   to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
-  the font the theme happens to use stays~~; the default row height, which
+  the font the theme happens to use stays~~; ~~the default row height, which
   Excel changes with the body font (Arial 14.15, Trebuchet MS 14.6) and
-  zcel leaves; galleries with colour swatches and font samples.
+  zcel leaves; galleries with colour swatches and font samples.~~
   Done 2026-12-23, the references: a font remembers the theme font a
   file named it by (`FontFamily::themed`, `ThemeFont` in
   `zcel_core/src/style.rs`, as `Color::themed` does for colours), read
@@ -7110,10 +7161,10 @@ Themes galleries apply what Excel's do.
   Excel's `theme-refs-facet.xlsx`
   (`what_names_the_theme_is_told_from_what_equals_it` in
   `zcel_io/tests/excel_oracle.rs`; `color_marks` tests; `book/theme.rs`
-  tests). Left: the font lists have no Theme Fonts section, so nothing
+  tests). Left: ~~the font lists have no Theme Fonts section, so nothing
   but a file or a cell style gives a cell a theme font; the runs of
   rich text keep their `scheme` as text of the file and are not moved
-  by a theme; a colour written by a step after the writer that is not
+  by a theme~~ (both done 2026-12-24, below); a colour written by a step after the writer that is not
   a colour filter's (none known) would be read as the theme colour
   standing at its value.
   Measured 2026-12-24, the default row height: Excel's height of a row
@@ -7136,6 +7187,75 @@ Themes galleries apply what Excel's do.
   Excel takes the height GDI gives the font at that pixel size, which
   for these fonts is not the design ascent and descent scaled. Not
   fixed: it needs GDI's text metrics, which the app does not read.
+  Done 2026-12-24, the rule: it was found from those rows and 690 more
+  (23 fonts at 30 sizes, `tools/themes/row-heights-by-size.tsv`, made by
+  `measure-row-heights.ps1 -BySize`), with what Excel saves as
+  `x14ac:dyDescent` telling the top of a row from its bottom. With the
+  em, the ascent, the descent and the external leading in whole pixels
+  as GDI gives them, the top is the em plus the smaller half of the
+  leading less a pixel, or the ascent plus the larger half, whichever
+  is taller; the bottom is the descent and as much again as the top is
+  over the em; and a pixel for the gridline (`metrics::row_px`). GDI's
+  numbers come from the font's own tables with no call to GDI: the
+  `VDMX` row for the size where the font has one for Windows' character
+  set and square pixels (Tahoma's is for another set and is not used),
+  else the `OS/2` Windows ascent and descent scaled and rounded half
+  up, and for the leading the `hhea` line gap less what the Windows
+  metrics hold over the `hhea` ascender and descender
+  (`zcel_io::LineTables`, read with ttf-parser where fontdb finds the
+  family; `FontMetrics::from_tables`). The rule gives Excel's pixels for
+  all 790 measured rows of the 23 fonts whose files Windows has
+  (`a_row_of_every_measured_font_is_as_tall_as_excel_makes_it`, over
+  `tools/themes/font-lines.tsv`, the numbers of those tables at the
+  measured sizes). Rows a file gives a height keep it: only rows nobody
+  sized follow the font, as before. Left: the eight fonts Office
+  downloads on demand (Aptos, Aptos Narrow and Aptos Light among them)
+  are not files Windows lists, so their tables were not read and their
+  rows stay on the metrics the text system gives, which for Aptos Narrow
+  11 is Excel's height; a font fontdb does not find (and every font in a
+  test) is measured as before; Excel on a Mac was not measured.
+  Done 2026-12-24, the galleries and the theme fonts: Page Layout >
+  Themes, Colors and Fonts open galleries (`workbook/book_themes.rs`),
+  laid out from Excel's own by UI Automation (four themes to a row with
+  the name under each; a row of eight swatches and the name for each
+  colour set, dark 2 and light 2 then the six accents; "Aa", the name
+  and the heading and body fonts in themselves for each font pair, said
+  to a screen reader in Excel's words, "Office, Heading Font: Aptos
+  Display, Body Font: Aptos Narrow"), the current one marked and the
+  keyboard starting on it. Customize Colors and Customize Fonts open
+  Create New Theme Colors (the twelve colours with Excel's labels and
+  access keys, a sample on the dark and the light ground, Name, Reset,
+  Save) and Create New Theme Fonts (Heading font, Body font, a sample,
+  Name, Save); Save gives the book's theme the set under its name as
+  one undo step (`GridState::apply_custom_colors`,
+  `apply_custom_fonts`), and the gallery lists it under Custom while
+  the book is in it. The Font box of the Home tab and the Font page of
+  Format Cells start with the theme's two fonts, "Calibri Light
+  (Headings)" and "Calibri (Body)" as Excel lists them, which give a
+  cell the theme font by reference (`GridState::set_theme_font`). The
+  runs of rich text hold their `scheme` in the model (the run's
+  `FontFamily`, no longer text kept from the file), so a theme moves
+  the runs that name its fonts or its colours (`Retheme::rich`,
+  undone with the rest) and a save, a new file too, writes the scheme
+  from the model. Checked against Excel: `theme-runs-new.xlsx` and
+  `theme-runs-facet.xlsx` of `write_files_for_excel` open with no
+  repair, Excel reads the runs' fonts and theme colour as zcel wrote
+  them, and Excel's own Ion moves the two runs that name a theme font
+  and leaves the third (`make-theme-refs.ps1 -Runs`). Decisions: a
+  custom set lives in the book's theme and nowhere else (Excel keeps
+  them as files in the user's templates and lists them in every book;
+  Save in Excel's dialogs was not pressed, as it writes such a file),
+  so there is one at a time and choosing a built-in set drops it; a
+  colour of Create New Theme Colors is chosen from the palette of the
+  other dialogs with More Colors, whose first item gives back the
+  colour the dialog opened with; a theme's picture has a band of its
+  dark 2 where Excel has a picture of the theme's own; the galleries
+  are panels like Cell Styles, with a Close button, and the menus by
+  name remain for the menu bar and the command search. Left: Browse
+  for Themes and Save Current Theme (`.thmx`); the Format Cells Font
+  box says a theme font by its plain name until one is chosen from the
+  list; the Theme Fonts of the Home tab are the first two items of its
+  menu, without Excel's headings "Theme Fonts" and "All Fonts".
 - **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
