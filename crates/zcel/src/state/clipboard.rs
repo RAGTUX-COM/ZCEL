@@ -5,6 +5,7 @@
 //! and moving the references of a cut along with its cells.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{
@@ -14,8 +15,7 @@ use zcel_core::paint::{CopiedFormats, PaintConditional, PaintOptions, painted_ra
 use zcel_core::print::absolute_range;
 use zcel_core::{
     Anchor, CellError, CellInput, CellRange, CellRef, CellValue, ColWidth, Hyperlink, KeptFormula,
-    MAX_COLS, MAX_ROWS, MergeError, Note, Picture, SheetId, SparklineGroup, ValidationRule,
-    delimited,
+    MAX_COLS, MAX_ROWS, MergeError, Note, SheetId, SparklineGroup, ValidationRule, delimited,
 };
 
 use super::drawings::DrawingStep;
@@ -23,7 +23,7 @@ use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
-use super::{Change, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
+use super::{Change, CopiedDrawing, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
 
 /// What Excel says of a paste onto several areas that are not each a
 /// whole number of copies.
@@ -87,7 +87,8 @@ pub struct Clip {
 /// One of several things pasted together ([`GridState::paste_items`]).
 pub enum PasteItem {
     Cells(Box<Clip>),
-    Picture(Picture),
+    /// A copied drawing, and whether it was copied in this book.
+    Drawing(Arc<CopiedDrawing>, bool),
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -517,13 +518,11 @@ impl GridState {
             lines(&rows, occupied(&|at| at.row)),
             lines(&cols, occupied(&|at| at.col)),
         );
-        let (book, sheet) = (&self.book, self.sheet);
+        let shown = &*self;
         let text = delimited::write(
             rows.iter().map(|&row| {
-                cols.iter().map(move |&col| {
-                    book.display(sheet, CellRef::new(row, col))
-                        .unwrap_or_default()
-                })
+                cols.iter()
+                    .map(move |&col| shown.display(CellRef::new(row, col)).unwrap_or_default())
             }),
             '\t',
             "\n",
@@ -556,12 +555,11 @@ impl GridState {
             .map(|(at, _)| at.col)
             .max()
             .unwrap_or(source.start.col);
+        let shown = &*self;
         let text = delimited::write(
             (source.start.row..=last_row).map(|row| {
-                (source.start.col..=last_col).map(move |col| {
-                    book.display(sheet, CellRef::new(row, col))
-                        .unwrap_or_default()
-                })
+                (source.start.col..=last_col)
+                    .map(move |col| shown.display(CellRef::new(row, col)).unwrap_or_default())
             }),
             '\t',
             "\n",
@@ -818,8 +816,9 @@ impl GridState {
                         }
                         row = s.selection().end.row + 1;
                     }
-                    PasteItem::Picture(picture) => {
-                        if !s.insert_picture(picture, None) {
+                    PasteItem::Drawing(copied, here) => {
+                        s.select_drawing(None);
+                        if !s.paste_drawing(&copied, here) {
                             return false;
                         }
                         let to = s.selected_drawing().and_then(|d| match d.anchor {
@@ -1099,8 +1098,9 @@ impl GridState {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }
         if moving && clip.follow && landed {
-            // Conditional formats that read the cells go on reading them.
-            let rules = self.book.move_conditional_references(
+            // Conditional formats go with the cells, and those that read
+            // them go on reading them.
+            let rules = self.book.move_conditional_formats(
                 clip.sheet.expect("moving"),
                 clip.source,
                 sheet,

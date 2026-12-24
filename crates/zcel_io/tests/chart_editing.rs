@@ -535,3 +535,109 @@ fn series_colours_and_axes_edited_in_place_and_saved_again_unchanged() {
     let read = zcel_io::load(&new).unwrap().book;
     assert_eq!(bare(&charts(&read, sheet)[0]), edited);
 }
+
+/// The title Excel gives a chart by itself is written as Excel writes it,
+/// without words, and is one still when it is read.
+#[test]
+fn an_automatic_title_stays_automatic() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("titled.xlsx");
+    for kind in [ChartType::Column, ChartType::Pie] {
+        let mut book = sales();
+        let sheet = book.first_sheet();
+        let made = add_chart(&mut book, kind);
+        assert!(made.has_automatic_title());
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let xml = text(&path, "xl/charts/chart1.xml");
+        let title = xml.split_once("<c:title>").unwrap().1;
+        let title = title.split_once("</c:title>").unwrap().0;
+        assert!(!title.contains("<c:tx>"), "{title}");
+        assert!(xml.contains(r#"<c:autoTitleDeleted val="0"/>"#));
+        let again = zcel_io::load(&path).unwrap().book;
+        let read = &charts(&again, again.first_sheet())[0];
+        assert!(read.has_automatic_title());
+        assert_eq!(read.title, made.title);
+    }
+}
+
+/// A logarithmic axis, where the axes cross, where their labels are and
+/// what a blank cell is drawn as: written with a new chart, patched in
+/// one from a file, read back the same, and taken away again.
+#[test]
+fn how_axes_run_and_blanks_are_drawn_is_kept() {
+    use zcel_core::chart::{AxisField, AxisPart, Blanks, Crossing, LabelSide};
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = sales();
+    let sheet = book.first_sheet();
+    add_chart(&mut book, ChartType::Line);
+    let plain = dir.path().join("plain.xlsx");
+    zcel_io::save(&book, sheet, &plain).unwrap();
+
+    let set = |chart: &mut Chart| {
+        for (axis, field, input) in [
+            (AxisPart::Value, AxisField::LogBase, "10"),
+            // Where the category axis crosses the values, and the value
+            // axis the categories.
+            (AxisPart::Value, AxisField::Crossed, "5"),
+            (AxisPart::Category, AxisField::Crossed, "max"),
+        ] {
+            chart.set_axis_input(axis, field, input).unwrap();
+        }
+        chart.blanks = Blanks::Joined;
+    };
+    let written = [
+        r#"<c:logBase val="10"/>"#,
+        r#"<c:crossesAt val="5"/>"#,
+        r#"<c:crosses val="max"/>"#,
+        r#"<c:dispBlanksAs val="span"/>"#,
+    ];
+    let check = |book: &Book, from: Option<&Path>, name: &str| {
+        let out = dir.path().join(name);
+        zcel_io::save_as(book, sheet, &out, from).unwrap();
+        let xml = text(&out, "xl/charts/chart1.xml");
+        for part in written {
+            assert_eq!(xml.matches(part).count(), 1, "{part} in {xml}");
+        }
+        let read = zcel_io::load(&out).unwrap().book;
+        let chart = charts(&read, sheet)[0].clone();
+        assert_eq!(chart.value_axis.log, Some(10.));
+        assert_eq!(chart.category_axis.crosses, Crossing::At(5.));
+        assert_eq!(chart.value_axis.crosses, Crossing::Max);
+        assert_eq!(chart.value_axis.labels, LabelSide::Near);
+        assert_eq!(chart.blanks, Blanks::Joined);
+        out
+    };
+    // In a chart never saved, and in one from a file.
+    let id = book.drawings(sheet).next().unwrap().id;
+    let mut chart = (*charts(&book, sheet)[0]).clone();
+    set(&mut chart);
+    assert!(book.set_chart(sheet, id, chart));
+    check(&book, None, "new.xlsx");
+    let mut book = zcel_io::load(&plain).unwrap().book;
+    let id = book.drawings(sheet).next().unwrap().id;
+    let was = (*charts(&book, sheet)[0]).clone();
+    let mut chart = was.clone();
+    set(&mut chart);
+    assert!(book.set_chart(sheet, id, chart));
+    let out = check(&book, Some(&plain), "patched.xlsx");
+
+    // And back to an axis and gaps as they were.
+    let mut book = zcel_io::load(&out).unwrap().book;
+    let id = book.drawings(sheet).next().unwrap().id;
+    let mut chart = (*charts(&book, sheet)[0]).clone();
+    for (axis, field) in [
+        (AxisPart::Value, AxisField::LogBase),
+        (AxisPart::Value, AxisField::Crossed),
+        (AxisPart::Category, AxisField::Crossed),
+    ] {
+        chart.set_axis_input(axis, field, "").unwrap();
+    }
+    chart.blanks = Blanks::Gap;
+    assert!(book.set_chart(sheet, id, chart));
+    let back = dir.path().join("back.xlsx");
+    zcel_io::save_as(&book, sheet, &back, Some(&out)).unwrap();
+    let xml = text(&back, "xl/charts/chart1.xml");
+    assert!(!xml.contains("logBase") && !xml.contains("crossesAt"));
+    let read = zcel_io::load(&back).unwrap().book;
+    assert_eq!(bare(&charts(&read, sheet)[0]), bare(&was));
+}

@@ -141,17 +141,8 @@ impl Workbook {
     /// the copy's id as metadata, and the copy itself shared with the
     /// app's other windows.
     pub(super) fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
-        // A selected picture is what is copied, as an image any
-        // application can paste.
-        if let Some(image) = self.selected_picture_image() {
-            cx.write_to_clipboard(ClipboardItem::new_image(&image));
-            office_clipboard::keep(Held::Picture(Arc::new(image)), cx);
-            if cut {
-                self.update(cx, |s| {
-                    s.delete_drawing();
-                });
-            }
-            cx.notify();
+        // A selected drawing is what is copied.
+        if self.copy_selected_drawing(cut, cx) {
             return;
         }
         let Some(text) = self.state.copy(cut) else {
@@ -183,6 +174,9 @@ impl Workbook {
     /// when the text is that copy's, else the text itself.
     pub(super) fn paste_with(&mut self, special: PasteSpecial, cx: &mut Context<Self>) {
         let item = cx.read_from_clipboard();
+        if self.paste_copied_drawing(item.as_ref(), cx) {
+            return;
+        }
         let text = item.as_ref().and_then(ClipboardItem::text);
         // An image on the clipboard, with no text beside it, goes on the
         // sheet as a picture at the active cell.

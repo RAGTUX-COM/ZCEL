@@ -242,6 +242,33 @@ pub static TABS: &[Tab] = &[
         ],
     },
     Tab {
+        id: "shape_format",
+        groups: &[
+            (
+                "shape_format.insert_shapes",
+                &[294.3, 233.1, 100.6],
+                Some(68.0),
+            ),
+            (
+                "shape_format.shape_styles",
+                &[558.9, 334.9, 266.9],
+                Some(60.0),
+            ),
+            (
+                "shape_format.wordart_styles",
+                &[323.4, 266.9, 113.7],
+                Some(63.4),
+            ),
+            ("shape_format.accessibility", &[57.1], None),
+            ("shape_format.arrange", &[326.9, 234.9, 195.4], Some(61.1)),
+            ("shape_format.size", &[153.1, 112.0], Some(54.9)),
+        ],
+        steps: &[
+            1840.0, 1746.7, 1706.7, 1480.0, 1426.7, 1360.0, 1320.0, 1173.3, 1120.0, 986.7, 906.7,
+            773.3, 733.3, 693.3,
+        ],
+    },
+    Tab {
         id: "sparkline",
         groups: &[
             ("sparkline.sparkline", &[57.7], None),

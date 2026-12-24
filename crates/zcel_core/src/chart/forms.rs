@@ -3,10 +3,9 @@
 //! combinations of them, a form and an axis for each series. Their
 //! defaults are what Excel 365 gives a chart it makes.
 
-use super::elements::CHART_TITLE;
 use super::{
     AxisOptions, Bins, BoxOptions, Chart, ChartType, DataLabels, Extended, Grouping, LabelPos,
-    LegendPos, Plot, PlotKind, PlotLines, Series, Source, UpDownBars,
+    LegendPos, Plot, PlotKind, PlotLines, Series, UpDownBars,
 };
 
 /// A chart as Excel's galleries have it: a subtype of a [`ChartType`].
@@ -766,6 +765,10 @@ impl Chart {
     /// lines. When every series is given the secondary axis they are all
     /// on the primary one, as a chart has to have one.
     pub fn set_series_forms(&mut self, forms: &[SeriesForm]) {
+        self.keeping_title(|chart| chart.make_series_forms(forms));
+    }
+
+    fn make_series_forms(&mut self, forms: &[SeriesForm]) {
         if self.series_forms() == forms && !forms.is_empty() {
             return;
         }
@@ -906,7 +909,7 @@ impl Chart {
     /// above where there is something to tell apart.
     pub(super) fn settle_extended(&mut self, form: ChartForm) {
         if self.title.is_none() && !self.auto_title_deleted {
-            self.title = Some(Source::text(CHART_TITLE));
+            self.title_itself();
         }
         if matches!(form, ChartForm::Waterfall | ChartForm::Treemap) {
             self.legend = Some(LegendPos::Top);
@@ -927,6 +930,10 @@ impl Chart {
     /// lost. A chart whose series the form cannot draw
     /// ([`ChartForm::refusal`]) stays as it is.
     pub fn set_form(&mut self, form: ChartForm) {
+        self.keeping_title(|chart| chart.make_form(form));
+    }
+
+    fn make_form(&mut self, form: ChartForm) {
         let one_each = |secondary: bool| {
             self.plots
                 .iter()

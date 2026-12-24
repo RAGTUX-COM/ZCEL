@@ -29,7 +29,7 @@
 //!   when a series is added; the chart's `c:style` follows.
 
 use zcel_core::chart::palette::{self, DEFAULT_PALETTE};
-use zcel_core::chart::{AxisOptions, Chart, Plot, PlotKind, Series, Source};
+use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Source};
 
 use super::super::{Child, Tag, children, local};
 use super::{
@@ -936,10 +936,16 @@ fn patch_axis(
     let turned = find(&kids, "axPos")
         .and_then(|i| super::val_of(&kids[i].xml))
         .is_some_and(|p| p == "l" || p == "r");
-    if values && (old.min != new.min || old.max != new.max) {
+    if values && (old.min, old.max, old.log) != (new.min, new.max, new.log) {
         let i = find(&kids, "scaling")?;
         let mut parts = children(&kids[i].xml);
         parts.retain(|p| !matches!(local(&p.name), "min" | "max"));
+        if old.log != new.log {
+            parts.retain(|p| local(&p.name) != "logBase");
+            if new.log.is_some() {
+                parts.insert(0, ctx.el("c:logBase", super::log_base(new)));
+            }
+        }
         let at = after(&parts, &["logBase", "orientation"], 0);
         let mut bounds = Vec::new();
         if let Some(max) = new.max {
@@ -1000,6 +1006,18 @@ fn patch_axis(
                 }
             }
         }
+        changed = true;
+    }
+    if old.crosses != new.crosses
+        && let Some(at) = find(&kids, "crossAx")
+    {
+        kids.retain(|k| !matches!(local(&k.name), "crosses" | "crossesAt"));
+        let xml = super::crosses(new.crosses);
+        let name = match new.crosses {
+            Crossing::At(_) => "c:crossesAt",
+            _ => "c:crosses",
+        };
+        kids.insert(at + 1, ctx.el(name, xml));
         changed = true;
     }
     for (name, was, shown) in [
@@ -1394,10 +1412,22 @@ pub(super) fn apply(
         }
     }
 
-    if !changed {
+    let blanks = was.blanks != chart.blanks;
+    if !changed && !blanks {
         return None;
     }
     kids[area_at].xml = rebuilt(&kids[area_at].xml, &area)?;
+    if blanks {
+        let val = super::blanks(chart.blanks);
+        match find(&kids, "dispBlanksAs") {
+            Some(i) => kids[i].xml = with_val(&kids[i].xml, val),
+            None => {
+                let at = after(&kids, &["plotArea", "legend", "plotVisOnly"], area_at + 1);
+                let xml = format!(r#"<c:dispBlanksAs val="{val}"/>"#);
+                kids.insert(at, ctx.el("c:dispBlanksAs", xml));
+            }
+        }
+    }
     doc.children[at].xml = rebuilt(&doc.children[at].xml, &kids)?;
     Some(doc.to_xml())
 }

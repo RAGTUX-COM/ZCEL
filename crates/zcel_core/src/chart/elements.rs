@@ -245,6 +245,67 @@ pub(super) const AXIS_TITLE: &str = "Axis Title";
 const MARKED_LINES: (u32, f32) = (332, 2.19);
 
 impl Chart {
+    /// Whether a title that says nothing of its own shows a series' name:
+    /// the only series', or the first of a pie's, if it has one. The
+    /// others' says [`CHART_TITLE`], as do the kinds Excel 2016 brought.
+    pub fn takes_series_name(&self) -> bool {
+        let pie = matches!(
+            self.plots.as_slice(),
+            [Plot { kind: PlotKind::Pie { hole, .. }, .. }] if *hole <= 0.
+        );
+        let mut series = self.all_series();
+        super::extended::of(self).is_none()
+            && series.next().is_some_and(|s| s.name.is_some())
+            && (pie || series.next().is_none())
+    }
+
+    /// Whether the chart shows a series' name for want of a title, which
+    /// a file without one leaves to the only series there is.
+    pub(super) fn named_by_series(&self) -> bool {
+        self.title.is_none()
+            && !self.auto_title_deleted
+            && (self.takes_series_name()
+                || (super::extended::of(self).is_none() && self.all_series().count() == 1))
+    }
+
+    /// Whether the title is the one Excel gives a chart by itself: a
+    /// series' name, or [`CHART_TITLE`].
+    pub fn has_automatic_title(&self) -> bool {
+        !self.auto_title_deleted
+            && match &self.title {
+                None => self.takes_series_name(),
+                Some(title) => {
+                    title.formula.is_none()
+                        && title.input() == CHART_TITLE
+                        && !self.takes_series_name()
+                }
+            }
+    }
+
+    /// Gives the chart the title Excel gives it by itself.
+    pub(super) fn title_itself(&mut self) {
+        self.title = (!self.takes_series_name()).then(|| Source::text(CHART_TITLE));
+    }
+
+    /// Makes a change to the chart's series after which a title that is
+    /// automatic says what it does for those there are then.
+    pub(super) fn keeping_title<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+        let automatic = self.has_automatic_title();
+        let out = change(self);
+        if automatic && !self.auto_title_deleted {
+            self.title_itself();
+        }
+        out
+    }
+
+    /// Whether what blank cells are drawn as shows in charts of the kind:
+    /// in lines and areas.
+    pub fn draws_blanks(&self) -> bool {
+        self.plots
+            .iter()
+            .any(|p| p.kind.is_lined() || matches!(p.kind, PlotKind::Area { .. }))
+    }
+
     /// Whether the chart's kind can have the element.
     pub fn takes_element(&self, element: ChartElement) -> bool {
         if let Some(kind) = super::extended::of(self) {
@@ -318,8 +379,7 @@ impl Chart {
 
     /// Whether the chart shows the element, or has made that choice.
     pub fn shows_element(&self, element: ChartElement) -> bool {
-        let titled =
-            || self.title.is_some() || (!self.auto_title_deleted && self.all_series().count() == 1);
+        let titled = || self.title.is_some() || self.named_by_series();
         let drop = || self.plots.iter().any(|p| p.lines.drop);
         let high_low = || self.plots.iter().any(|p| p.lines.high_low);
         let series_lines = || self.plots.iter().any(|p| p.lines.series);
@@ -418,8 +478,7 @@ impl Chart {
                 self.auto_title_deleted = false;
                 self.title_overlay = place == TitlePlace::Overlay;
                 // The only series' name is the title by itself.
-                let extended = super::extended::of(self).is_some();
-                if self.title.is_none() && (extended || self.all_series().count() != 1) {
+                if self.title.is_none() && !self.takes_series_name() {
                     self.title = Some(Source::text(CHART_TITLE));
                 }
             }
@@ -659,6 +718,7 @@ mod tests {
         }
         assert_eq!(c.value_axis.title.as_ref().unwrap().input(), "Axis Title");
         for choice in [
+            ChartElement::Title(None),
             ChartElement::Title(Some(TitlePlace::Above)),
             ChartElement::Title(Some(TitlePlace::Overlay)),
             ChartElement::Legend(Some(LegendPos::Left)),
@@ -680,6 +740,34 @@ mod tests {
             assert!(!c.pick_element(choice), "already so");
         }
         assert!(c.auto_title_deleted);
+    }
+
+    #[test]
+    fn a_new_chart_has_the_title_excel_gives_it() {
+        // Two named series: words of Excel's, but for a pie.
+        for (kind, own) in [
+            (ChartType::Column, false),
+            (ChartType::Line, false),
+            (ChartType::Scatter, false),
+            (ChartType::Pie, true),
+            (ChartType::Radar, false),
+        ] {
+            let mut c = chart(kind);
+            let title = |c: &Chart| c.title.as_ref().map(Source::input);
+            assert_eq!(title(&c).is_none(), own, "{kind:?}");
+            assert!(c.has_automatic_title() && !c.auto_title_deleted);
+            // One left gives it its name, and takes it back with it.
+            if !own {
+                let kept = c.clone();
+                assert!(c.remove_series(1));
+                assert_eq!(title(&c), None, "{kind:?}");
+                c = kept;
+            }
+            // A title typed stays whatever becomes of the series.
+            c.set_title("Mine");
+            assert!(c.remove_series(1));
+            assert_eq!(title(&c).as_deref(), Some("Mine"));
+        }
     }
 
     #[test]

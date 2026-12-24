@@ -9,17 +9,16 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::{
     AnyElement, App, Context, Div, ElementId, EntityId, Global, Image, SharedString, Stateful,
-    Window, actions, div, img, prelude::*, px,
+    WeakEntity, Window, actions, div, img, prelude::*, px,
 };
 
 use super::a11y_shell::Access;
 use super::chrome::icon;
-use super::clipboard::picture_of;
 use super::controls::Button;
 use super::task_pane::{self, PaneId};
 use super::tokens;
 use super::{Cancel, Confirm, Workbook, colors, dialog};
-use crate::state::{Clip, PasteItem, PasteSpecial};
+use crate::state::{Clip, CopiedDrawing, PasteItem, PasteSpecial};
 
 actions!(zcel, [OfficeClipboard]);
 
@@ -41,7 +40,9 @@ pub(super) enum Held {
     Cells(Arc<Clip>, EntityId),
     /// Text chosen in an entry.
     Text(SharedString),
-    Picture(Arc<Image>),
+    /// A chart, a shape or a picture with all its file says of it, and
+    /// the window it is of; the image a picture is.
+    Drawing(Arc<CopiedDrawing>, WeakEntity<Workbook>, Option<Arc<Image>>),
 }
 
 impl Held {
@@ -49,7 +50,7 @@ impl Held {
         match self {
             Self::Cells(clip, _) => clip.weight(),
             Self::Text(text) => text.len(),
-            Self::Picture(image) => image.bytes.len(),
+            Self::Drawing(copied, ..) => copied.weight(),
         }
     }
 
@@ -58,7 +59,7 @@ impl Held {
         let text = match self {
             Self::Cells(clip, _) => clip.text(),
             Self::Text(text) => text,
-            Self::Picture(_) => return "Picture".to_owned(),
+            Self::Drawing(copied, ..) => return copied.drawing.name.clone(),
         };
         // No more is read than is shown: a copy may be a whole sheet.
         let start: String = text.chars().take(PREVIEW_CHARS).collect();
@@ -131,7 +132,10 @@ impl Workbook {
                 )))
             }
             Held::Text(text) => Some(PasteItem::Cells(Box::new(Clip::from_text(text)))),
-            Held::Picture(image) => picture_of(image).map(PasteItem::Picture),
+            Held::Drawing(copied, from, _) => {
+                let here = self.is_of(from, cx);
+                Some(PasteItem::Drawing(copied.clone(), here))
+            }
         }
     }
 
@@ -148,8 +152,8 @@ impl Workbook {
                     s.try_paste_from(Some(*clip), Some(&text), &PasteSpecial::default())
                 });
             }
-            Some(PasteItem::Picture(picture)) => self.update(cx, |s| {
-                s.insert_picture(picture, None);
+            Some(PasteItem::Drawing(copied, here)) => self.update(cx, |s| {
+                s.paste_drawing(&copied, here);
             }),
             None => {}
         }
@@ -278,7 +282,9 @@ impl Workbook {
         .py(px(tokens::SPACE_4))
         .justify_start();
         let paste = match held {
-            Held::Picture(image) => paste.child(img(image.clone()).h(px(PICTURE_H)).max_w_full()),
+            Held::Drawing(.., Some(image)) => {
+                paste.child(img(image.clone()).h(px(PICTURE_H)).max_w_full())
+            }
             _ => paste.child(
                 div()
                     .w_full()
@@ -388,6 +394,34 @@ mod tests {
             wb.paste_held(id, window, cx);
         });
         vcx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_chart_is_pasted_again_as_a_chart(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.select(at("A1"), false);
+                s.insert_chart(zcel_core::chart::ChartType::Column).unwrap();
+            });
+            wb.copy(false, cx);
+        });
+        vcx.run_until_parked();
+        copy(&wb, vcx, "C1", "C1");
+        assert_eq!(listed(), ["7", "Chart 1"]);
+        paste(&wb, vcx, 1, "E5");
+        let charts = |wb: &Workbook| {
+            let is_chart =
+                |d: &&zcel_core::Drawing| matches!(d.kind, zcel_core::DrawingKind::Chart(_));
+            wb.state.drawings().filter(is_chart).count()
+        };
+        assert_eq!(wb.read_with(vcx, |wb, _| charts(wb)), 2);
+        // All of them, in one step.
+        wb.update_in(vcx, |wb, window, cx| wb.paste_all_held(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| charts(wb)), 3);
+        wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.undo()));
+        assert_eq!(wb.read_with(vcx, |wb, _| charts(wb)), 2);
     }
 
     #[gpui::test]

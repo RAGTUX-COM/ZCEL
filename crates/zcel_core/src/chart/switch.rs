@@ -180,6 +180,9 @@ impl Book {
                 out.plots = plots;
             }
         }
+        if chart.has_automatic_title() {
+            out.title_itself();
+        }
         Ok(out)
     }
 

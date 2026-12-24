@@ -15,14 +15,14 @@ use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
 use zcel_core::{
-    Border, BorderStyle, CellStyle, Color, Diagonal, FillPattern, FontFamily, FontSize, Gradient,
-    GradientFill, GradientKind, HAlign, ReadingOrder, Rotation, Script, Side, StyleName,
-    StylePatch, ThemeFont, Underline, VAlign,
+    Border, BorderStyle, CellStyle, Color, ConditionalRule, Diagonal, FillPattern, FontFamily,
+    FontSize, Gradient, GradientFill, GradientKind, HAlign, NumberFormat, ReadingOrder, Rotation,
+    Script, Side, StyleName, StylePatch, ThemeFont, Underline, VAlign,
 };
 
 use crate::Error;
 use crate::layout::attributes;
-use crate::package::{Doc, Tag, children, split_element};
+use crate::package::{Doc, Tag, children, local, split_element};
 
 mod named;
 pub(crate) use named::read as named_styles;
@@ -809,10 +809,12 @@ fn dxf_formats_and_fills(
                         {
                             *last = Some(fg);
                         }
-                        if let (Some(f), false) = (formats.last_mut(), none)
-                            && let Some(c) = bg.or(fg)
-                        {
-                            f.patch.fill = Some(Some(c));
+                        if let Some(f) = formats.last_mut() {
+                            // No fill at all takes the cell's away.
+                            f.patch.fill = match none {
+                                true => Some(None),
+                                false => bg.or(fg).map(Some),
+                            };
                         }
                         part.clear();
                     }
@@ -919,54 +921,203 @@ fn patch_side(patch: &mut StylePatch, side: Side) -> &mut Option<Option<Border>>
     }
 }
 
-/// The writer format for a conditional format's `patch`: what the patch
-/// turns on, colours and draws. Formats in files cannot turn things off.
-pub fn dxf_format(patch: &StylePatch) -> XlsxFormat {
-    let color = |c: Color| XlsxColor::RGB(c.to_rgb());
-    let mut f = XlsxFormat::new();
-    if patch.bold == Some(true) {
-        f = f.set_bold();
-    }
-    if patch.italic == Some(true) {
-        f = f.set_italic();
-    }
-    if let Some(kind) = patch.underline.and_then(underline_kind) {
-        f = f.set_underline(kind);
-    }
-    if patch.strikethrough == Some(true) {
-        f = f.set_font_strikethrough();
-    }
-    if let Some(Some(c)) = patch.font_color {
-        f = f.set_font_color(color(c));
-    }
-    if let Some(Some(c)) = patch.fill {
-        f = f.set_background_color(color(c));
-    }
-    if let Some(Some(b)) = patch.left {
-        f = f.set_border_left(border_kind(b.style));
-        if let Some(c) = b.color {
-            f = f.set_border_left_color(color(c));
+/// What a conditional format's `<dxf>` says.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RuleFormat {
+    pub(crate) patch: StylePatch,
+    pub(crate) number_format: Option<NumberFormat>,
+    /// The element as written, when it says more than zcel would write of
+    /// the two; else nothing.
+    pub(crate) text: String,
+}
+
+/// The formats of `<dxfs>` in `styles.xml` as conditional formats have
+/// them: [`dxf_styles`] with their number formats and pattern fills.
+pub(crate) fn rule_formats(styles: &str, palette: &Palette) -> Vec<RuleFormat> {
+    let patches = dxf_styles(styles, palette);
+    let written = Doc::parse(styles).map_or_else(Vec::new, |doc| {
+        if local(&doc.root.name) == "dxfs" {
+            return doc.children;
         }
-    }
-    if let Some(Some(b)) = patch.right {
-        f = f.set_border_right(border_kind(b.style));
-        if let Some(c) = b.color {
-            f = f.set_border_right_color(color(c));
+        doc.child("dxfs")
+            .map_or_else(Vec::new, |d| children(&d.xml))
+    });
+    let written = written.into_iter().map(Some).chain(std::iter::repeat(None));
+    patches
+        .into_iter()
+        .zip(written)
+        .map(|(mut patch, written)| {
+            let text = written.map(|c| c.xml).unwrap_or_default();
+            let mut number_format = None;
+            for part in children(&text) {
+                match local(&part.name) {
+                    "numFmt" => {
+                        let Some(tag) = Tag::parse(&part.xml) else {
+                            continue;
+                        };
+                        let id = tag.get("numFmtId").and_then(|v| v.parse().ok());
+                        let builtin = || match id? {
+                            0u32 => Some("General"),
+                            id => crate::layout::builtin_format(id),
+                        };
+                        let code = tag
+                            .get("formatCode")
+                            .or_else(|| builtin().map(str::to_owned));
+                        number_format = code.map(NumberFormat::new);
+                    }
+                    "fill" => {
+                        let Some(fill) = children(&part.xml)
+                            .into_iter()
+                            .find(|c| local(&c.name) == "patternFill")
+                        else {
+                            continue;
+                        };
+                        let pattern = Tag::parse(&fill.xml)
+                            .and_then(|t| FillPattern::from_name(&t.get("patternType")?))
+                            .filter(|p| *p != FillPattern::Solid);
+                        let Some(pattern) = pattern else {
+                            continue;
+                        };
+                        let color = |name: &str| {
+                            let colors = children(&fill.xml);
+                            let color = colors.iter().find(|c| local(&c.name) == name)?;
+                            let tag = Tag::parse(&color.xml)?;
+                            palette.color(&tag.attrs.iter().cloned().collect())
+                        };
+                        // A pattern with no colour is drawn in black.
+                        patch.fill = Some(Some(color("fgColor").unwrap_or(Color::BLACK)));
+                        patch.fill_pattern = Some(pattern);
+                        patch.fill_background = Some(color("bgColor"));
+                    }
+                    _ => {}
+                }
+            }
+            let own = rule_dxf(patch, number_format.as_ref());
+            let text = match without_format_id(&own) == without_format_id(&text) {
+                true => String::new(),
+                false => text,
+            };
+            RuleFormat {
+                patch,
+                number_format,
+                text,
+            }
+        })
+        .collect()
+}
+
+/// A conditional format's `<dxf>` as zcel writes it.
+fn rule_dxf(patch: StylePatch, number_format: Option<&NumberFormat>) -> String {
+    let format = zcel_core::TableFormat {
+        patch,
+        ..Default::default()
+    };
+    dxf_with_number_format(&format, number_format)
+}
+
+/// A `<dxf>` without the id of its number format, which is each file's
+/// own.
+fn without_format_id(dxf: &str) -> String {
+    let id = "numFmtId=\"";
+    match dxf.split_once(id) {
+        Some((head, tail)) => {
+            let rest = tail.split_once('"').map_or("", |(_, rest)| rest);
+            format!("{head}{id}{rest}")
         }
+        None => dxf.to_owned(),
     }
-    if let Some(Some(b)) = patch.top {
-        f = f.set_border_top(border_kind(b.style));
-        if let Some(c) = b.color {
-            f = f.set_border_top_color(color(c));
+}
+
+/// The `<dxf>` elements of the book's conditional formats, which the
+/// writer cannot say in full: it is given a number format standing for
+/// each, and [`RuleFormats::apply`] puts them in once it is done.
+#[derive(Debug, Default)]
+pub(crate) struct RuleFormats {
+    texts: Vec<String>,
+    index: HashMap<String, usize>,
+}
+
+/// What the code of a number format standing for a `<dxf>` starts with.
+const STANDS: &str = "zcel-dxf-";
+
+impl RuleFormats {
+    /// The format to give the writer for `rule`, or `None` when the rule
+    /// sets nothing.
+    pub(crate) fn mark(&mut self, rule: &ConditionalRule) -> Option<XlsxFormat> {
+        let text = match rule.kept_format() {
+            Some(text) => text.to_owned(),
+            None if rule.format.is_empty() && rule.number_format.is_none() => return None,
+            None => rule_dxf(rule.format, rule.number_format.as_ref()),
+        };
+        let next = self.texts.len();
+        let index = *self.index.entry(text.clone()).or_insert(next);
+        if index == next {
+            self.texts.push(text);
         }
+        Some(XlsxFormat::new().set_num_format(format!("{STANDS}{index}")))
     }
-    if let Some(Some(b)) = patch.bottom {
-        f = f.set_border_bottom(border_kind(b.style));
-        if let Some(c) = b.color {
-            f = f.set_border_bottom_color(color(c));
+
+    /// The `generated` package with the formats in their places.
+    pub(crate) fn apply(&self, generated: &[u8]) -> Result<Vec<u8>, crate::Error> {
+        if self.texts.is_empty() {
+            return Ok(generated.to_vec());
         }
+        crate::patched(generated, |name, xml| {
+            (name == "xl/styles.xml").then(|| self.replaced(xml))
+        })
     }
-    f
+
+    fn replaced(&self, styles: &str) -> String {
+        let code = format!(r#"formatCode="{STANDS}"#);
+        let mut out = String::with_capacity(styles.len());
+        let mut rest = styles;
+        while let Some(at) = rest.find(&code) {
+            let Some((start, end)) = rest[..at]
+                .rfind("<dxf>")
+                .zip(rest[at..].find("</dxf>").map(|e| at + e + "</dxf>".len()))
+            else {
+                break;
+            };
+            let number: String = rest[at + code.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            let text = number.parse::<usize>().ok().and_then(|i| self.texts.get(i));
+            out.push_str(&rest[..start]);
+            match text {
+                // The writer gave the number format an id of its own.
+                Some(text) => out.push_str(&with_format_id(text, &rest[start..end])),
+                None => out.push_str(&rest[start..end]),
+            }
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
+/// The `<dxf>` `text`, its number format under the id that of `written`
+/// has, unless it is a built-in one.
+fn with_format_id(text: &str, written: &str) -> String {
+    let format_of = |dxf: &str| {
+        let formats = children(dxf);
+        formats.into_iter().find(|c| local(&c.name) == "numFmt")
+    };
+    let id_of = |xml: &str| Tag::parse(xml)?.get("numFmtId");
+    let ids = format_of(text).zip(format_of(written)).and_then(|(a, b)| {
+        let (own, new) = (id_of(&a.xml)?, id_of(&b.xml)?);
+        let custom = own.parse::<u32>().is_ok_and(|id| id >= 164);
+        custom.then_some((a.xml, own, new))
+    });
+    let Some((xml, own, new)) = ids else {
+        return text.to_owned();
+    };
+    let named = xml.replacen(
+        &format!(r#"numFmtId="{own}""#),
+        &format!(r#"numFmtId="{new}""#),
+        1,
+    );
+    text.replacen(&xml, &named, 1)
 }
 
 fn underline_kind(underline: Underline) -> Option<FormatUnderline> {
@@ -1354,6 +1505,14 @@ pub(crate) fn color_xml(color: Color) -> String {
 /// solid fill as a pattern fill's `bgColor`, and the lines on the edges
 /// of the element before those between its cells.
 pub(crate) fn dxf_xml(format: &zcel_core::TableFormat) -> String {
+    dxf_with_number_format(format, None)
+}
+
+/// [`dxf_xml`] with a number format too, as a conditional format may have.
+fn dxf_with_number_format(
+    format: &zcel_core::TableFormat,
+    number_format: Option<&NumberFormat>,
+) -> String {
     let patch = &format.patch;
     let mut font = String::new();
     for (name, on) in [
@@ -1384,9 +1543,23 @@ pub(crate) fn dxf_xml(format: &zcel_core::TableFormat) -> String {
     if !font.is_empty() {
         out.push_str(&format!("<font>{font}</font>"));
     }
+    if let Some(format) = number_format {
+        let code = quick_xml::escape::escape(format.code());
+        out.push_str(&format!(r#"<numFmt numFmtId="164" formatCode="{code}"/>"#));
+    }
+    let named = |color: Color, name: &str| color_xml(color).replacen("color", name, 1);
     match patch.fill {
+        Some(Some(color)) if patch.fill_pattern.is_some_and(|p| p != FillPattern::Solid) => {
+            let pattern = patch.fill_pattern.unwrap_or_default().name();
+            let back = patch.fill_background.flatten();
+            let back = back.map_or_else(String::new, |c| named(c, "bgColor"));
+            out.push_str(&format!(
+                r#"<fill><patternFill patternType="{pattern}">{}{back}</patternFill></fill>"#,
+                named(color, "fgColor")
+            ));
+        }
         Some(Some(color)) => {
-            let color = color_xml(color).replacen("color", "bgColor", 1);
+            let color = named(color, "bgColor");
             out.push_str(&format!("<fill><patternFill>{color}</patternFill></fill>"));
         }
         Some(None) => out.push_str(r#"<fill><patternFill patternType="none"/></fill>"#),

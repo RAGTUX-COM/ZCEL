@@ -3,7 +3,9 @@
 
 use std::borrow::Cow;
 
-use super::{CellSource, Expr, evaluate, parse_with, shift_references};
+use super::{
+    CellSource, Expr, evaluate_cell, parse_with, shift_references, shift_references_wrapping,
+};
 use crate::{CellError, CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId};
 
 /// A formula written for one cell (the first a rule covers, or a list's
@@ -22,11 +24,15 @@ pub(crate) struct RelativeFormula {
 impl RelativeFormula {
     pub(crate) fn new(book: &dyn CellSource, text: &str, anchor: CellRef) -> Self {
         let parse = |src: &str| parse_with(src, &|name| book.sheet_by_name(name)).ok();
+        // A reference that goes round the sheet's edge does not line up
+        // with itself one cell on.
+        let probe = shift_references(text, 1, 1);
+        let lines_up = probe == shift_references_wrapping(text, 1, 1);
         Self {
             text: text.to_owned(),
             anchor,
             base: parse(text),
-            probe: parse(&shift_references(text, 1, 1)),
+            probe: lines_up.then(|| parse(&probe)).flatten(),
         }
     }
 
@@ -45,7 +51,7 @@ impl RelativeFormula {
         {
             return Some(Cow::Owned(e));
         }
-        let text = shift_references(&self.text, dr, dc);
+        let text = shift_references_wrapping(&self.text, dr, dc);
         parse_with(&text, &|name| book.sheet_by_name(name))
             .ok()
             .map(Cow::Owned)
@@ -70,6 +76,8 @@ impl RelativeFormula {
         }
     }
 
+    /// The formula's result for the cell at `at`, which ROW() and COLUMN()
+    /// without arguments give the place of.
     pub(crate) fn value(
         &self,
         book: &dyn CellSource,
@@ -77,7 +85,7 @@ impl RelativeFormula {
         at: CellRef,
     ) -> Option<CellValue> {
         let expr = self.at(book, at)?;
-        Some(evaluate(&expr, book, sheet))
+        Some(evaluate_cell(&expr, book, sheet, at).value)
     }
 }
 
@@ -93,52 +101,46 @@ fn relocate(
     dc: i64,
     records: Option<(SheetId, CellRange)>,
 ) -> Option<Expr> {
-    let moved = |a: CellRef, b: CellRef| -> Option<CellRef> {
+    // References past the sheet's edge go round it, as in Excel.
+    let moved = |a: CellRef, b: CellRef| -> CellRef {
         let shift = |v: u32, p: u32, d: i64, max: u32| {
             let v = i64::from(v) + if p != v { d } else { 0 };
-            u32::try_from(v).ok().filter(|v| *v < max)
+            v.rem_euclid(i64::from(max)) as u32
         };
-        Some(CellRef::new(
-            shift(a.row, b.row, dr, MAX_ROWS)?,
-            shift(a.col, b.col, dc, MAX_COLS)?,
-        ))
+        CellRef::new(
+            shift(a.row, b.row, dr, MAX_ROWS),
+            shift(a.col, b.col, dc, MAX_COLS),
+        )
     };
-    let range = |a: &CellRange, b: &CellRange| -> Option<CellRange> {
-        Some(CellRange::new(
-            moved(a.start, b.start)?,
-            moved(a.end, b.end)?,
-        ))
-    };
+    let range =
+        |a: &CellRange, b: &CellRange| CellRange::new(moved(a.start, b.start), moved(a.end, b.end));
     let gone = Expr::Error(CellError::Ref);
     Some(match (base, probe) {
         (Expr::Ref(a), Expr::Ref(b)) => match (moved(*a, *b), records) {
-            (None, _) => gone,
-            (Some(at), Some((sheet, records))) if a.row != b.row => {
+            (at, Some((sheet, records))) if a.row != b.row => {
                 if records.contains(at) {
                     Expr::SheetRef(sheet, CellRange::single(at))
                 } else {
                     gone
                 }
             }
-            (Some(at), _) => Expr::Ref(at),
+            (at, _) => Expr::Ref(at),
         },
-        (Expr::Range(a), Expr::Range(b)) => range(a, b)
-            .and_then(|cells| match records {
-                Some((sheet, records)) if (a.start.row, a.end.row) != (b.start.row, b.end.row) => {
-                    Some(Expr::SheetRef(sheet, cells.intersection(&records)?))
-                }
-                _ => Some(Expr::Range(cells)),
-            })
-            .unwrap_or(gone),
-        (Expr::SheetRef(s, a), Expr::SheetRef(t, b)) if s == t => {
-            range(a, b).map_or(gone, |r| Expr::SheetRef(*s, r))
-        }
+        (Expr::Range(a), Expr::Range(b)) => match (range(a, b), records) {
+            (cells, Some((sheet, records)))
+                if (a.start.row, a.end.row) != (b.start.row, b.end.row) =>
+            {
+                cells
+                    .intersection(&records)
+                    .map_or(gone, |cells| Expr::SheetRef(sheet, cells))
+            }
+            (cells, _) => Expr::Range(cells),
+        },
+        (Expr::SheetRef(s, a), Expr::SheetRef(t, b)) if s == t => Expr::SheetRef(*s, range(a, b)),
         (Expr::SheetSpan(s, t, a), Expr::SheetSpan(s2, t2, b)) if s == s2 && t == t2 => {
-            range(a, b).map_or(gone, |r| Expr::SheetSpan(*s, *t, r))
+            Expr::SheetSpan(*s, *t, range(a, b))
         }
-        (Expr::Spill(s, a), Expr::Spill(t, b)) if s == t => {
-            moved(*a, *b).map_or(gone, |at| Expr::Spill(*s, at))
-        }
+        (Expr::Spill(s, a), Expr::Spill(t, b)) if s == t => Expr::Spill(*s, moved(*a, *b)),
         (Expr::Intersect(l, r), Expr::Intersect(l2, r2)) => Expr::Intersect(
             Box::new(relocate(l, l2, dr, dc, records)?),
             Box::new(relocate(r, r2, dr, dc, records)?),
@@ -227,9 +229,15 @@ mod tests {
                 assert_eq!(*f.at(&book, to).unwrap(), want, "{text} at {to}");
             }
         }
-        // References pushed off the sheet fall back to the text.
-        let last = CellRef::new(crate::MAX_ROWS - 1, 0);
-        let f = RelativeFormula::new(&book, "A1048576>0", last);
-        assert!(f.probe.is_some() && f.at(&book, last).is_some());
+        // References past the sheet's edge go round it, moved in the tree
+        // or in the text.
+        let f = RelativeFormula::new(&book, "A1>XFD1", CellRef::new(0, 0));
+        let g = RelativeFormula::new(&book, "B1>A1", CellRef::new(0, 1));
+        for at in ["A1", "B1", "C7", "XFD1048576"] {
+            let at: CellRef = at.parse().unwrap();
+            assert_eq!(f.at(&book, at), g.at(&book, at), "{at}");
+        }
+        let a1 = g.at(&book, CellRef::new(0, 0)).unwrap().into_owned();
+        assert_eq!(a1, parse_with("A1>XFD1", &|_| None).unwrap());
     }
 }

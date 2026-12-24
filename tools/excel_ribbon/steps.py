@@ -35,6 +35,7 @@ TABS = [
     ("Format-chart", "chart_format"),
     ("Picture_Format-picture", "picture_format"),
     ("Sparkline-spark", "sparkline"),
+    ("Shape_Format-shape", "shape_format"),
 ]
 
 

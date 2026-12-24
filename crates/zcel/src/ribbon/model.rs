@@ -34,6 +34,7 @@ pub enum Context {
     PivotTable,
     Chart,
     Picture,
+    Shape,
     Slicer,
     Sparkline,
     /// A header or footer is being typed in Page Layout view.

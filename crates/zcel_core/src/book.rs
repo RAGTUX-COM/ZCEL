@@ -134,8 +134,9 @@ pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::marked_decorative;
 pub use drawings::{
-    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
-    LoadedDrawing, Marker, Picture, PictureFormat,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
+    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows, LoadedDrawing, Marker, Picture,
+    PictureFormat,
 };
 pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
@@ -525,6 +526,14 @@ struct Grid {
     /// The sheet shows no row numbers and column letters
     /// (`showRowColHeaders="0"`).
     headings_hidden: bool,
+    /// The sheet runs from right to left: column A at the right
+    /// (`rightToLeft="1"`).
+    right_to_left: bool,
+    /// Page Layout view goes without its rulers (`showRuler="0"`).
+    ruler_hidden: bool,
+    /// Page Layout view hides the white space round its pages
+    /// (`showWhiteSpace="0"`).
+    white_space_hidden: bool,
     /// How large the cells are drawn, in percent, when known
     /// (`zoomScale`).
     zoom: Option<u16>,
@@ -1399,7 +1408,7 @@ impl Book {
 
     /// Checks formula text (without its `=`) against this book's sheets.
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
-        let expr = formula::parse_with(src, &|name| self.worksheet_by_name(name))?;
+        let expr = self.parse_entry(src)?;
         self.check_tables(&expr)?;
         formula::check_references(&expr)
     }
@@ -1701,7 +1710,7 @@ impl Book {
     ) -> Result<Option<(Content, Option<NumberFormat>)>, FormulaError> {
         Ok(match input.strip_prefix('=') {
             Some(src) => {
-                let expr = formula::parse_with(src, &|name| self.worksheet_by_name(name))?;
+                let expr = self.parse_entry(src)?;
                 self.check_tables(&expr)?;
                 let formula = Formula {
                     deps: Vec::new(), // resolved in `write`, which knows the sheet
@@ -1902,6 +1911,25 @@ impl Book {
                 None => crate::entry::general_shown(*n),
             },
             other => other.to_string(),
+        })
+    }
+
+    /// What a cell shows on its sheet, under `format`: [`Self::display`]
+    /// with text in the format's text section.
+    pub fn shown_in(
+        &self,
+        sheet: SheetId,
+        at: CellRef,
+        format: Option<&NumberFormat>,
+    ) -> Option<String> {
+        if self.hides_zero(sheet, at) {
+            return Some(String::new());
+        }
+        Some(match (self.get(sheet, at)?, format) {
+            (CellValue::Number(n), Some(format)) => format.format_in(*n, self.date_system),
+            (CellValue::Number(n), None) => crate::entry::general_shown(*n),
+            (CellValue::Text(t), Some(format)) => format.format_text(t),
+            (other, _) => other.to_string(),
         })
     }
 
@@ -2229,6 +2257,41 @@ impl Book {
     pub fn set_show_headings(&mut self, sheet: SheetId, show: bool) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.headings_hidden = !show;
+        }
+    }
+
+    /// Whether `sheet` runs from right to left, its first column at the
+    /// right of the window.
+    pub fn right_to_left(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_some_and(|g| g.right_to_left)
+    }
+
+    pub fn set_right_to_left(&mut self, sheet: SheetId, on: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.right_to_left = on;
+        }
+    }
+
+    /// Whether `sheet` shows its rulers in Page Layout view.
+    pub fn show_ruler(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.ruler_hidden)
+    }
+
+    pub fn set_show_ruler(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.ruler_hidden = !show;
+        }
+    }
+
+    /// Whether `sheet` shows the white space round its pages in Page
+    /// Layout view: their margins and the gaps between them.
+    pub fn show_white_space(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.white_space_hidden)
+    }
+
+    pub fn set_show_white_space(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.white_space_hidden = !show;
         }
     }
 

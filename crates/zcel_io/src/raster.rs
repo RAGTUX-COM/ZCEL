@@ -34,6 +34,15 @@ pub struct Raster {
 }
 
 impl Raster {
+    /// The image as a PNG file.
+    pub fn png(self) -> Option<Vec<u8>> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_raw(self.width, self.height, self.rgba)?
+            .write_to(&mut out, image::ImageFormat::Png)
+            .ok()?;
+        Some(out.into_inner())
+    }
+
     /// The image as the window's renderer takes it: blue first.
     pub fn into_frame(mut self) -> image::Frame {
         for pixel in self.rgba.as_chunks_mut::<4>().0 {

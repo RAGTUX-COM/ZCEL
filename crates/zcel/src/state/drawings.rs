@@ -90,7 +90,7 @@ const MAX_INSERTED: f32 = 640.;
 
 /// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
 /// inches.
-pub(super) const CHART_SIZE: (f32, f32) = (480., 288.);
+pub const CHART_SIZE: (f32, f32) = (480., 288.);
 /// What Insert Chart says of several areas it cannot chart: ones that
 /// do not close up into a block, or whose series would read cells that
 /// are apart (`docs/limitations.md`).
@@ -118,13 +118,35 @@ impl GridState {
             return;
         }
         self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        self.also_drawings.1.clear();
     }
 
-    fn emu_to_pixels(&self, emu: i64) -> f32 {
+    /// Selects the drawing in front of the selected one (or behind it), as
+    /// Tab does, going round at the ends. Says whether one was selected.
+    pub(super) fn next_drawing(&mut self, forward: bool) -> bool {
+        if self.on_chart_sheet() {
+            return false;
+        }
+        let Some(now) = self.selected_drawing().map(|d| d.id) else {
+            return false;
+        };
+        let ids: Vec<DrawingId> = self
+            .drawings()
+            .filter(|d| d.id == now || !d.hidden)
+            .map(|d| d.id)
+            .collect();
+        let at = ids.iter().position(|id| *id == now).unwrap_or(0);
+        let step = if forward { 1 } else { ids.len() - 1 };
+        self.drawing = Some(ids[(at + step) % ids.len()]);
+        self.also_drawings.1.clear();
+        true
+    }
+
+    pub(super) fn emu_to_pixels(&self, emu: i64) -> f32 {
         emu as f32 / EMU_PER_PIXEL as f32 * self.zoom()
     }
 
-    fn pixels_to_emu(&self, pixels: f32) -> i64 {
+    pub(super) fn pixels_to_emu(&self, pixels: f32) -> i64 {
         (f64::from(pixels / self.zoom()) * EMU_PER_PIXEL as f64).round() as i64
     }
 
@@ -302,52 +324,61 @@ impl GridState {
         self.record_drawings(before);
     }
 
-    /// Moves the selected drawing by a pixel step (arrow keys).
+    /// Moves the selected drawings by a pixel step (arrow keys).
     pub fn nudge_drawing(&mut self, dx: f32, dy: f32) {
-        if let Some(drawing) = self.selected_drawing() {
-            let (id, rect) = (drawing.id, self.anchor_rect(&drawing.anchor));
-            self.place_drawing(
-                id,
-                Rect {
-                    x: rect.x + dx,
-                    y: rect.y + dy,
-                    ..rect
-                },
-            );
-        }
+        self.move_drawings(dx, dy);
     }
 
-    /// Takes the selected drawing off the sheet, as one undoable step.
+    /// Takes the selected drawings off the sheet, as one undoable step.
     /// Says whether there was one.
     pub fn delete_drawing(&mut self) -> bool {
         // A chart sheet's chart goes with its sheet.
         if self.on_chart_sheet() {
             return false;
         }
-        let Some(id) = self.selected_drawing().map(|d| d.id) else {
+        let ids = self.selected_drawings();
+        if ids.is_empty() {
             return false;
-        };
-        if self.book.slicer(self.sheet, id).is_some() {
-            if let Err(e) = self.remove_slicer(id) {
-                self.refuse(&e);
+        }
+        let (slicers, others): (Vec<_>, Vec<_>) = ids
+            .into_iter()
+            .partition(|id| self.book.slicer(self.sheet, *id).is_some());
+        let take_others = |s: &mut Self| {
+            let before = DrawingStep::capture(s);
+            for id in others {
+                s.book.remove_drawing(s.sheet, id);
             }
+            s.drawing = None;
+            s.record_drawings(before);
+        };
+        if slicers.is_empty() {
+            take_others(self);
             return true;
         }
-        let before = DrawingStep::capture(self);
-        self.book.remove_drawing(self.sheet, id);
-        self.drawing = None;
-        self.record_drawings(before);
+        self.one_step(|s| {
+            for id in slicers {
+                if let Err(e) = s.remove_slicer(id) {
+                    s.refuse(&e);
+                    return false;
+                }
+            }
+            take_others(s);
+            true
+        });
         true
     }
 
-    /// Brings the selected drawing in front of the others, or sends it
-    /// behind them, as one undoable step.
+    /// Brings the selected drawings in front of the others, or sends them
+    /// behind, as one undoable step.
     pub fn reorder_drawing(&mut self, to_front: bool) {
-        let Some(id) = self.selected_drawing().map(|d| d.id) else {
-            return;
-        };
+        let mut ids = self.selected_drawings();
+        if !to_front {
+            ids.reverse();
+        }
         let before = DrawingStep::capture(self);
-        self.book.reorder_drawing(self.sheet, id, to_front);
+        for id in ids {
+            self.book.reorder_drawing(self.sheet, id, to_front);
+        }
         self.record_drawings(before);
     }
 
@@ -445,6 +476,16 @@ impl GridState {
             .ok_or("Select the numbers to chart, with their headings if they have them")?;
         chart.set_series_forms(forms);
         chart.style = chart.first_style();
+        self.place_chart(chart);
+        Ok(())
+    }
+
+    /// Puts `chart`, one recommended for the selection, beside it. One
+    /// undoable step.
+    pub fn insert_made_chart(&mut self, chart: Chart) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Err("Finish the entry first");
+        }
         self.place_chart(chart);
         Ok(())
     }
@@ -566,7 +607,7 @@ impl GridState {
 
     /// Makes a change to drawings (from `before`) an undoable step. Does
     /// nothing if they did not change.
-    fn record_drawings(&mut self, before: DrawingStep) {
+    pub(super) fn record_drawings(&mut self, before: DrawingStep) {
         if self.book.drawing_snapshot() == before.0 {
             return;
         }

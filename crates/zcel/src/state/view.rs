@@ -76,7 +76,7 @@ impl GridState {
 
     /// The sheet shown and those grouped with it, which Excel shows one
     /// way.
-    fn shown_together(&self) -> Vec<SheetId> {
+    pub(super) fn shown_together(&self) -> Vec<SheetId> {
         let mut sheets = self.grouped_sheets();
         if sheets.is_empty() {
             sheets.push(self.sheet);

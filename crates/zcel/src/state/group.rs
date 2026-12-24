@@ -100,6 +100,7 @@ impl GridState {
         self.group.sheets = sheets;
         if self.is_grouped() {
             self.drawing = None;
+            self.also_drawings.1.clear();
         }
     }
 

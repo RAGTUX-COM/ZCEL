@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use super::{Book, Grid};
-use crate::chart::{Chart, Source};
+use crate::chart::{Chart, Datum, Source};
 use crate::control::Control;
 use crate::print::Measure;
 use crate::shape::mark::Mark;
@@ -315,6 +315,8 @@ pub struct Drawing {
     pub name: String,
     /// Alternative text.
     pub description: Option<String>,
+    /// Hidden in the Selection Pane: neither shown nor printed.
+    pub hidden: bool,
     /// Marked as decorative: there is nothing in it to describe.
     pub decorative: bool,
     pub anchor: Anchor,
@@ -324,10 +326,50 @@ pub struct Drawing {
     /// element back as it was, moved if the anchor changed, so what zcel
     /// does not model in it is kept.
     pub source: Option<(Arc<str>, Anchor)>,
+    /// For a copy, what its element names in the file it was read from,
+    /// which a save writes along with it; `None` for a drawing that is
+    /// where its file has it, or that names nothing.
+    pub carried: Option<Arc<Carried>>,
     /// For a chart moved here from another sheet: that sheet's number in
     /// the file and the anchor element it had there, whose part a save
     /// brings along.
     pub moved_from: Option<(u32, Arc<str>)>,
+}
+
+/// The parts of a file a copied drawing takes with it: a chart's part with
+/// its style and colours, the image a shape is filled with, the address a
+/// picture links to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Carried {
+    /// What the drawing's element names.
+    pub rels: Vec<CarriedRel>,
+    pub parts: Vec<CarriedPart>,
+}
+
+/// A relationship of a copied drawing, or of a part it carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarriedRel {
+    pub id: String,
+    /// The relationship's type.
+    pub kind: String,
+    pub target: CarriedTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CarriedTarget {
+    /// An address outside the file.
+    External(String),
+    /// One of [`Carried::parts`].
+    Part(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarriedPart {
+    /// Its name in the file it comes from.
+    pub name: String,
+    pub content_type: Option<String>,
+    pub bytes: Arc<[u8]>,
+    pub rels: Vec<CarriedRel>,
 }
 
 /// Whether an anchor element says of its object, in the first properties
@@ -356,6 +398,22 @@ pub struct LoadedDrawing {
     pub kind: DrawingKind,
     /// The anchor element as written.
     pub xml: Arc<str>,
+}
+
+/// Whether the element `xml` hides its object (Selection Pane, or
+/// `Visible` in VBA). The shape a form control keeps for newer versions is
+/// hidden too, while the control shows; it does not count.
+fn hides(xml: &str) -> bool {
+    let own = xml
+        .split('<')
+        .find(|tag| {
+            let name = tag.split([' ', '>', '/']).next().unwrap_or_default();
+            name.rsplit(':').next() == Some("cNvPr")
+        })
+        .and_then(|tag| tag.split('>').next())
+        .unwrap_or_default();
+    (own.contains(" hidden=\"1\"") || own.contains(" hidden=\"true\""))
+        && !xml.contains("compatExt")
 }
 
 /// A sheet's drawings, back to front.
@@ -426,10 +484,12 @@ impl Book {
                     id: DrawingId(next),
                     name,
                     description,
+                    hidden: hides(&xml),
                     decorative: marked_decorative(&xml),
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
+                    carried: None,
                     moved_from: None,
                 }
             })
@@ -449,8 +509,6 @@ impl Book {
         kind: DrawingKind,
         description: Option<String>,
     ) -> Option<DrawingId> {
-        let id = DrawingId(self.next_drawing + 1);
-        let grid = self.grid_mut(sheet)?;
         let word = match &kind {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
@@ -458,24 +516,104 @@ impl Book {
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
             DrawingKind::Control(control) => control.kind.name(),
         };
-        let number = (1..)
-            .find(|n| {
-                let name = format!("{word} {n}");
-                !grid.drawings.items.iter().any(|d| d.name == name)
-            })
-            .expect("some number is free");
-        grid.drawings.items.push(Drawing {
-            id,
-            name: format!("{word} {number}"),
-            description,
-            decorative: false,
-            anchor,
-            kind,
-            source: None,
-            moved_from: None,
-        });
+        self.paste_drawing(
+            sheet,
+            Drawing {
+                id: DrawingId(0),
+                name: format!("{word} 0"),
+                description,
+                hidden: false,
+                decorative: false,
+                anchor,
+                kind,
+                source: None,
+                carried: None,
+                moved_from: None,
+            },
+        )
+    }
+
+    /// Puts a copy of a drawing in front of a sheet's others, with an id
+    /// of its own. One with a name and number ("Picture 3") is given the
+    /// first number free on the sheet; a name the user gave is kept, as
+    /// Excel does both.
+    pub fn paste_drawing(&mut self, sheet: SheetId, mut drawing: Drawing) -> Option<DrawingId> {
+        let id = DrawingId(self.next_drawing + 1);
+        let grid = self.grid_mut(sheet)?;
+        let numbered = drawing
+            .name
+            .rsplit_once(' ')
+            .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if let Some((word, _)) = numbered {
+            drawing.name = (1..)
+                .map(|n| format!("{word} {n}"))
+                .find(|name| !grid.drawings.items.iter().any(|d| d.name == *name))
+                .expect("some number is free");
+        }
+        drawing.id = id;
+        grid.drawings.items.push(drawing);
         self.next_drawing += 1;
         Some(id)
+    }
+
+    /// What `drawing` of `sheet` is on its own, for a copy in a book that
+    /// does not have the cells it reads: a chart with the values it draws
+    /// now written in it, a shape with the text of the cell it is linked
+    /// to.
+    pub fn drawing_alone(&self, sheet: SheetId, drawing: &Drawing) -> DrawingKind {
+        match &drawing.kind {
+            DrawingKind::Chart(chart) => {
+                let mut chart = Chart::clone(chart);
+                chart.write_values_in(&|source, text| {
+                    let (items, format) = self.chart_source(sheet, source, false);
+                    let whole = |(number, shown): (Option<f64>, String)| match number {
+                        Some(n) if !text => Some(Datum::Number(n)),
+                        _ if shown.is_empty() => None,
+                        _ => Some(Datum::Text(shown)),
+                    };
+                    Source {
+                        formula: None,
+                        slot: None,
+                        cached: items.into_iter().map(whole).collect(),
+                        format: format.map(|f| f.code().to_owned()),
+                    }
+                });
+                DrawingKind::Chart(Arc::new(chart))
+            }
+            DrawingKind::Shape(object) => {
+                let text = |link: &str| {
+                    let source = Source {
+                        formula: Some(link.to_owned()),
+                        ..Source::default()
+                    };
+                    let first = self.chart_source(sheet, &source, false).0.into_iter();
+                    first.map(|(_, text)| text).next().unwrap_or_default()
+                };
+                match object.unlinked(&text) {
+                    Some(object) => DrawingKind::Shape(Arc::new(object)),
+                    None => drawing.kind.clone(),
+                }
+            }
+            kind => kind.clone(),
+        }
+    }
+
+    /// `kind`, a drawing of `sheet`, with the formulas that name no sheet
+    /// naming that one, so that it reads the same cells from another.
+    pub fn naming_sheet(&self, sheet: SheetId, kind: &DrawingKind) -> DrawingKind {
+        let name = self.sheet_name(sheet);
+        let qualified = |formula: &str| {
+            if formula.contains('!') || !formula.contains(['$', ':']) {
+                return formula.to_owned();
+            }
+            let bare = formula.trim_start_matches('=');
+            match crate::print::parse_range(bare) {
+                Some(_) => format!("{}!{bare}", crate::formula::quote_sheet_name(name)),
+                None => formula.to_owned(),
+            }
+        };
+        kind.with_formulas(&qualified)
+            .unwrap_or_else(|| kind.clone())
     }
 
     /// Puts a new drawing called `name` in front of a sheet's others.
@@ -507,7 +645,12 @@ impl Book {
         let Some(old) = self.drawing(from.0, from.1).cloned() else {
             return;
         };
-        let moved_from = old.moved_from.or_else(|| {
+        // A copy from another book has its part with it.
+        let copy = old.source.clone().filter(|_| old.carried.is_some());
+        let moved_from = old.moved_from.filter(|_| copy.is_none()).or_else(|| {
+            if copy.is_some() {
+                return None;
+            }
             let (xml, _) = old.source?;
             Some((self.drawings_file_sheet(from.0)?, xml))
         });
@@ -516,6 +659,10 @@ impl Book {
             new.description = old.description;
             new.decorative = old.decorative;
             new.moved_from = moved_from;
+            new.hidden = old.hidden;
+            if copy.is_some() {
+                (new.source, new.carried) = (copy, old.carried);
+            }
             if named {
                 new.name = old.name;
             }
@@ -647,6 +794,73 @@ impl Book {
             items.insert(0, drawing);
         }
         true
+    }
+
+    /// Puts a drawing in front of the next one, or behind the one before
+    /// it. Says whether it moved.
+    pub fn step_drawing(&mut self, sheet: SheetId, id: DrawingId, forward: bool) -> bool {
+        let Some(items) = self.grid_mut(sheet).map(|g| &mut g.drawings.items) else {
+            return false;
+        };
+        let Some(at) = items.iter().position(|d| d.id == id) else {
+            return false;
+        };
+        let to = if forward { at + 1 } else { at.wrapping_sub(1) };
+        let moves = to < items.len();
+        if moves {
+            items.swap(at, to);
+        }
+        moves
+    }
+
+    /// Puts `drawing` in the place of the one with its id. Says whether
+    /// there was one.
+    pub fn set_drawing(&mut self, sheet: SheetId, drawing: Drawing) -> bool {
+        self.drawing_mut(sheet, drawing.id)
+            .map(|d| *d = drawing)
+            .is_some()
+    }
+
+    /// Takes the drawings `gone` off a sheet and puts `new` where the front
+    /// one of them was, with ids of their own and the names they have.
+    pub fn replace_drawings(
+        &mut self,
+        sheet: SheetId,
+        gone: &[DrawingId],
+        new: Vec<Drawing>,
+    ) -> Vec<DrawingId> {
+        let mut next = self.next_drawing;
+        let Some(items) = self.grid_mut(sheet).map(|g| &mut g.drawings.items) else {
+            return Vec::new();
+        };
+        let front = items.iter().rposition(|d| gone.contains(&d.id));
+        let behind = |d: &&Drawing| !gone.contains(&d.id);
+        let at = front.map_or(items.len(), |front| {
+            items[..front].iter().filter(behind).count()
+        });
+        items.retain(|d| !gone.contains(&d.id));
+        let ids: Vec<DrawingId> = new
+            .iter()
+            .map(|_| {
+                next += 1;
+                DrawingId(next)
+            })
+            .collect();
+        let new = new
+            .into_iter()
+            .zip(&ids)
+            .map(|(d, id)| Drawing { id: *id, ..d });
+        items.splice(at..at, new);
+        self.next_drawing = next;
+        ids
+    }
+
+    /// The first name of `word` and a number no drawing of a sheet has.
+    pub fn free_drawing_name(&self, sheet: SheetId, word: &str) -> String {
+        (1..)
+            .map(|n| format!("{word} {n}"))
+            .find(|name| !self.drawings(sheet).any(|d| d.name == *name))
+            .expect("some number is free")
     }
 
     pub(super) fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {

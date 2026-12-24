@@ -74,6 +74,7 @@ impl SheetViewMode {
 struct Look {
     gridlines_hidden: bool,
     headings_hidden: bool,
+    right_to_left: bool,
     zeros_hidden: bool,
     show_formulas: bool,
     frozen: Frozen,
@@ -159,6 +160,7 @@ impl Book {
         self.grid(sheet).map(|g| Look {
             gridlines_hidden: g.gridlines_hidden,
             headings_hidden: g.headings_hidden,
+            right_to_left: g.right_to_left,
             zeros_hidden: g.zeros_hidden,
             show_formulas: g.show_formulas,
             frozen: g.frozen,
@@ -179,6 +181,7 @@ impl Book {
         if let Some(g) = self.grid_mut(sheet) {
             g.gridlines_hidden = look.gridlines_hidden;
             g.headings_hidden = look.headings_hidden;
+            g.right_to_left = look.right_to_left;
             g.zeros_hidden = look.zeros_hidden;
             g.show_formulas = look.show_formulas;
             g.frozen = look.frozen;

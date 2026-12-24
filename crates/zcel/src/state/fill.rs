@@ -53,6 +53,28 @@ impl Fill {
         }
     }
 
+    /// The fill as copies of cells over others, each copy starting at the
+    /// first cell of both: filling back, the source repeats from its end.
+    fn copies(&self) -> Vec<(CellRange, CellRange)> {
+        let (from, len) = self.source_span();
+        let (lo, hi) = (*self.dest_span().start(), *self.dest_span().end());
+        let lanes = self.lanes();
+        let span =
+            |a: u32, b: u32| CellRange::new(self.at(a, *lanes.start()), self.at(b, *lanes.end()));
+        let part = (hi - lo + 1) % len;
+        if hi >= from || part == 0 {
+            return vec![(self.source, self.dest)];
+        }
+        let mut copies = vec![(
+            span(from + len - part, from + len - 1),
+            span(lo, lo + part - 1),
+        )];
+        if lo + part <= hi {
+            copies.push((self.source, span(lo + part, hi)));
+        }
+        copies
+    }
+
     fn lanes(&self) -> std::ops::RangeInclusive<u32> {
         if self.vertical {
             self.source.start.col..=self.source.end.col
@@ -652,11 +674,30 @@ impl GridState {
             ));
         }
 
-        if edits.is_empty() && rich.is_empty() && layers.is_empty() && style_runs.is_empty() {
+        // Conditional formats are formats too, where they may change.
+        let either = |r: &CellRange| {
+            r.intersection(&fill.source).is_some() || r.intersection(&fill.dest).is_some()
+        };
+        let allowed = self
+            .book
+            .active_protection(sheet)
+            .is_none_or(|p| p.format_cells);
+        let rules = allowed
+            && self
+                .book
+                .conditional_rules(sheet)
+                .iter()
+                .any(|rule| rule.pivot.is_none() && rule.ranges.iter().any(either));
+        if edits.is_empty()
+            && rich.is_empty()
+            && layers.is_empty()
+            && style_runs.is_empty()
+            && !rules
+        {
             return;
         }
         let view = self.view();
-        let formats = (!layers.is_empty() || !style_runs.is_empty())
+        let formats = (!layers.is_empty() || !style_runs.is_empty() || rules)
             .then(|| FormatLayers::capture(&self.book, sheet));
         for (range, format) in layers {
             self.book.set_format(sheet, range, format);
@@ -665,6 +706,11 @@ impl GridState {
             let range = CellRange::new(fill.at(first, across), fill.at(last, across));
             self.book
                 .set_style(sheet, range, StylePatch::from_style(style));
+        }
+        if rules {
+            for (source, dest) in fill.copies() {
+                self.book.copy_conditional_rules(sheet, source, sheet, dest);
+            }
         }
         let mut inverse = self.book.apply(&edits);
         if !rich.is_empty() {
@@ -711,6 +757,45 @@ mod tests {
             .iter()
             .map(|c| s.input(at(c)).as_deref().unwrap_or_default().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_fill_takes_conditional_formats_with_it() {
+        use zcel_core::ConditionalRule;
+        use zcel_core::conditional::Rule;
+        let mut s = state(&[("B2", "1"), ("B3", "5"), ("B4", "2"), ("C2", "x")]);
+        let ranges = |s: &GridState| -> Vec<String> {
+            let rules = s.conditional_rules().iter();
+            rules.map(ConditionalRule::ranges_text).collect()
+        };
+        select(&mut s, "B3:B4");
+        s.add_conditional_rule(
+            Rule::Duplicates { unique: false },
+            StylePatch::default(),
+            false,
+        )
+        .unwrap();
+        s.fill_to(CellRange::new(at("B3"), at("B9")));
+        assert_eq!(ranges(&s), ["B3:B9"]);
+        s.undo();
+        assert_eq!(ranges(&s), ["B3:B4"]);
+        // Back over three cells by a pattern of two, only the first with
+        // the rule: every other one takes it.
+        select(&mut s, "B4:B5");
+        s.fill_to(CellRange::new(at("B1"), at("B5")));
+        assert_eq!(ranges(&s), ["B2", "B4"]);
+        s.undo();
+        // Cells without one take it away.
+        select(&mut s, "C3:C4");
+        s.add_conditional_rule(
+            Rule::Duplicates { unique: true },
+            StylePatch::default(),
+            false,
+        )
+        .unwrap();
+        select(&mut s, "C2:C4");
+        s.fill_down();
+        assert_eq!(ranges(&s), ["B3:B4"]);
     }
 
     #[test]

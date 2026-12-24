@@ -12,6 +12,9 @@ use super::{GridState, SizeStep, metrics};
 
 /// The tallest row Excel allows, in points.
 pub const MAX_ROW_POINTS: f32 = 409.;
+
+/// The tallest a row grows to fit its cells, as in Excel.
+pub const MAX_FITTED_POINTS: f32 = 409.5;
 /// The widest column Excel allows, in characters.
 pub const MAX_COL_CHARS: f32 = 255.;
 

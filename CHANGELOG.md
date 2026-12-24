@@ -74,6 +74,51 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Right-to-left sheets. A sheet saved from right to left opens that
+  way, and Page Layout > Sheet Right-to-Left turns the current sheet
+  (zcel shows the command always; Excel only when a right-to-left
+  editing language is installed). Column A is at the right with the
+  row headers and the outline bar past it, the vertical scroll bar is
+  at the left, and the horizontal one runs from the right. The
+  selection, the fill handle, frozen and split panes, merged cells,
+  borders, notes' and errors' marks, filter and list buttons, table
+  handles, drawings, charts, tracer arrows, Page Break Preview and
+  Page Layout view with its rulers all follow. The left and right
+  arrows go the way they point, Tab goes on along the columns, and Home
+  goes to column A, as in Excel. Text that begins with a Hebrew or
+  Arabic letter stands at the right of its cell under the General
+  alignment, on any sheet, and so does text whose reading order is
+  set to right-to-left. The direction is each sheet's own, read from
+  and written to the file (`rightToLeft`); a new sheet runs from left
+  to right.
+- Insert > Recommended Charts offers charts drawn from the selection, in
+  the order Excel recommends them; every kind is on the All Charts page
+  beside it.
+- Charts draw logarithmic axes, axes that cross where the file says,
+  axis labels along either side of the plot, tick marks on value axes,
+  and blank cells as gaps, as zeros or passed over by the line. Edit
+  Chart sets the log base, the crossing and the empty cells.
+- Quick Layout for waterfall, funnel, histogram, Pareto, box and whisker,
+  treemap and sunburst charts, with Excel's layouts for each.
+- Shapes and text boxes are made: Insert > Shapes is a gallery of Excel's
+  157 shapes, drawn by a drag (Shift for a square or a level line), by a
+  click, or with Enter at the active cell. Text is typed in a shape as it
+  will stay; the handles size it, turn it and change its form, turned with
+  it; the Shape Format tab has the theme's styles, fill, outline with
+  weights, dashes and arrows, Change Shape and the size in inches. The
+  Font and Alignment groups work on a selected shape.
+- Several objects are selected with Shift or Ctrl and a click, and moved,
+  sized, lined up, spaced, grouped and ungrouped, turned, flipped and put
+  a step forward or backward together. The Selection pane lists the
+  objects of the sheet, front to back, to select, name, order, hide and
+  show them.
+- Charts, shapes and pictures are copied, cut and pasted, on their sheet,
+  on another and in another workbook, with all that their file says of
+  them; Ctrl+D and dragging with Ctrl held duplicate one. Each is one step
+  to undo, and other applications are given an image of it.
+- Tab and Shift+Tab go round the drawings of a sheet once one is selected,
+  and screen readers are told the name and the alternative text of charts
+  and pictures.
 - Page Layout view (View > Page Layout, and the button in the status
   bar). The sheet is drawn as the sheets of paper it prints on, each
   with its margins, at the paper's size for the print scale, with empty
@@ -478,6 +523,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- A new chart has a title, as Excel gives it: the name of its only
+  series, or Chart Title.
+- Charts of very many points with markers, and pies, doughnuts,
+  waterfalls, funnels and sunbursts of very many values, draw much
+  faster.
 - The ribbon folds by measurements of Excel taken again on
   2026-12-24, wider and narrower than before. In a wide window Home's
   Cell Styles gallery shows five and four columns and Data > Outline
@@ -590,18 +640,78 @@ ordinary code changes meet the optimised build before a tag.
   zeros and formulas, page breaks, the page setup, the fill handle, the
   Format Painter, the default column width and Replace All go to every
   sheet of the group; they went to the one shown. The commands Excel
-  greys then and zcel did not (the Table Design and Sparkline tabs, Checkbox, Show
-  Comments, Allow Edit Ranges, the outline's details, filter menus) are
-  off, and no chart, picture or slicer can be selected, moved or deleted.
+  greys then and zcel did not (the Table Design and Sparkline tabs,
+  Checkbox, Show Comments, Allow Edit Ranges, the outline's details,
+  filter menus) are off, and no chart, picture or slicer can be selected, moved or deleted.
 - A workbook marked as final keeps its gridlines, headings, zeros,
   outline symbols, Show Formulas and view, and Delete Cells no longer
   moves the cells beside or below there.
 - The Office Clipboard counts all a copy holds towards its limit of
   memory; long texts counted for a third of what they take.
+- Cells with Excel's own fraction formats, Up to one digit and Up to two
+  digits, keep them: a workbook opened with them showed decimals and was
+  saved without the format.
+- Text shows inside its format's text section in cells and on paper, as
+  in Excel: `abc` under `"ID "@` is ID abc, in the section's colour, and
+  `;;;` hides it.
+- More number formats show what Excel shows: `.00` (which lost its
+  decimals), fractions with zeros, thousands separators or a percent
+  sign (`0 0/0`, `#,##0 ?/?`, `# ?/?%`), minutes after seconds or a day,
+  `[h]` alone for negative and very large numbers, times within half a
+  second of the next hour, the day's name just before midnight,
+  `[$-F800]` with no date after it, quoted text before an exponent, the
+  sign of a negative number that shows only text, and conditions that
+  take all numbers below one.
+- Conditional formats follow Excel where they did not: ROW() and COLUMN()
+  in a rule's formula are the cell's; duplicate values are those COUNTIF
+  finds equal (1 and the text "1", any case, wildcards); rules for
+  blanks take text of spaces and leave errors out; standard deviations
+  include the limit; dates typed as text fall in their periods; a
+  colour scale whose thresholds are out of order puts them in order;
+  a rule's number format shows; and references of a rule run round the
+  edge of the sheet.
+- Inserting or deleting rows or columns inside the range of a rule or a
+  data validation whose formula reads other rows gives each cell the
+  formula Excel gives it, splitting the rule where it must.
+- Text in the automatic colour is black on a dark fill too, as Excel
+  shows it, and the colour of a number format's section (`[Red]`) goes
+  before the cell's font colour, on screen and on paper, in merged cells
+  and in text running over its neighbours as well.
+- Cutting cells moves their conditional formats with them, which stayed
+  behind reading the wrong cells, and filling carries them along. A copy
+  beside the rule it came from joins it, so a colour scale filled down
+  stays one scale.
+- Conditional formats can be changed on a protected sheet that allows
+  formatting cells, as in Excel, and those a file gives for whole
+  columns written short (`A:C`) are read.
+- Rows fitted to their text are no taller than Excel allows, 409.5
+  points.
+- Saving keeps all of a conditional format: number format, patterns and
+  gradients, bold or a fill turned off were dropped.
+- TRIM takes only spaces off, not tabs and non-breaking spaces.
+- In Page Layout view a merged cell is drawn over its cells: it stood
+  a margin above and before them. Whether a sheet shows its rulers and
+  the white space round its pages there is kept in the file, as Excel
+  keeps it, each sheet with its own.
+- Text among the values of a waterfall, treemap, sunburst, histogram,
+  Pareto, box and whisker or funnel chart counts as zero, as in Excel,
+  rather than as a gap.
+- The box that older programs show in place of such a chart is resized
+  with the chart.
+- A formula naming a chart sheet is refused with the reason, that a chart
+  sheet has no cells to refer to.
 - In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
   OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
 - Go To, Add Watch and Options stay open on a click outside them, as
   Excel's dialogs do.
+- The list of a validated cell opens under the cell whatever is above the
+  sheet; it stood too high by the height of the ribbon and the title bar.
+- A file read again after another program changed it (or in place of an
+  empty workbook) no longer shows charts, sparklines, page breaks and
+  found cells worked out for the workbook before it.
+- A drawing whose anchor was made one of another kind (to a cell and a
+  size, or to a place on the sheet) is saved with that anchor; the file
+  kept the old one.
 - Circular references are those Excel reports. A formula is circular when
   working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
   `=SUMIFS(...)` down a column it also adds from, and the like now give
@@ -609,7 +719,8 @@ ordinary code changes meet the optimised build before a tag.
 - TEXT shows text inside the format's text section, as Excel does:
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
   text is none. A number under a format that is a text section alone
-  comes back as the number, without what the section adds.
+  comes back as the number, without what the section adds, and a cell
+  shows it so too.
 - A PivotTable in the tabular form shows its style as Excel does: the
   labels of outer fields are set apart down their column, and a subtotal
   is filled from its own label.

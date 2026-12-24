@@ -106,11 +106,12 @@ mod tests {
         s.toggle_zeros();
         s.toggle_show_formulas();
         s.toggle_outline_symbols();
+        s.toggle_right_to_left();
         s.set_view_mode(SheetViewMode::PageLayout);
         assert_eq!(s.revision(), revision);
         assert_eq!(s.take_refusal().as_deref(), Some(FINAL));
         assert!(s.show_gridlines() && s.show_headings() && s.show_zeros());
-        assert!(!s.show_formulas() && s.show_outline_symbols());
+        assert!(!s.show_formulas() && s.show_outline_symbols() && !s.right_to_left());
         assert_eq!(s.view_mode(), SheetViewMode::Normal);
         s.set_final(false);
         s.toggle_gridlines();
