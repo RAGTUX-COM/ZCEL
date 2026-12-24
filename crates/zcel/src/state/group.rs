@@ -51,6 +51,18 @@ impl GridState {
         sheets
     }
 
+    /// The sheets a setting of the sheet goes to that is no step to
+    /// undo (how it is shown, how it prints): the group, or the sheet
+    /// shown alone.
+    pub(super) fn sheets_set_together(&self) -> Vec<SheetId> {
+        let group = self.grouped_sheets();
+        if group.is_empty() {
+            vec![self.sheet]
+        } else {
+            group
+        }
+    }
+
     /// Whether sheets are grouped, which the title bar says.
     pub fn is_grouped(&self) -> bool {
         !self.grouped_sheets().is_empty()

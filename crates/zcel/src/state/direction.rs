@@ -68,11 +68,7 @@ impl GridState {
             return;
         }
         let on = !self.right_to_left();
-        let mut sheets = self.grouped_sheets();
-        if sheets.is_empty() {
-            sheets.push(self.sheet);
-        }
-        for sheet in sheets {
+        for sheet in self.sheets_set_together() {
             self.book.set_right_to_left(sheet, on);
         }
         self.revision += 1;

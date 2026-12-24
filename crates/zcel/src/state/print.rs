@@ -3,7 +3,7 @@
 //! none of these is an undoable step; each changes the document.
 
 use zcel_core::print::PageSetup;
-use zcel_core::{CellRange, MAX_COLS, MAX_ROWS};
+use zcel_core::{CellRange, MAX_COLS, MAX_ROWS, SheetId};
 
 use super::GridState;
 
@@ -13,13 +13,63 @@ impl GridState {
         self.book.page_setup(self.sheet)
     }
 
-    /// Changes how the sheet shown prints.
+    /// Changes how the sheet shown prints. The sheets grouped with it
+    /// take the whole of its setup, margins and headers too, as in Excel;
+    /// each keeps its own print area, titles and page breaks.
     pub fn set_page_setup(&mut self, setup: PageSetup) {
-        if !self.commit() || &setup == self.page_setup() || self.refuse_final() {
+        if !self.commit() {
             return;
         }
-        self.book.set_page_setup(self.sheet, setup);
+        let shown = self.sheet;
+        self.set_page_setups(|sheet, own| {
+            if sheet == shown {
+                return setup.clone();
+            }
+            let own = own.clone();
+            PageSetup {
+                print_area: own.print_area,
+                title_rows: own.title_rows,
+                title_cols: own.title_cols,
+                row_breaks: own.row_breaks,
+                col_breaks: own.col_breaks,
+                ..setup.clone()
+            }
+        });
+    }
+
+    /// Gives the sheet shown and those grouped with it the setup `make`
+    /// answers for the sheet and the one it has.
+    fn set_page_setups(&mut self, make: impl Fn(SheetId, &PageSetup) -> PageSetup) {
+        let mut setups = Vec::new();
+        for sheet in self.sheets_set_together() {
+            if sheet != self.sheet && self.book.is_chart_sheet(sheet) {
+                continue;
+            }
+            let own = self.book.page_setup(sheet);
+            let setup = make(sheet, own);
+            if setup != *own {
+                setups.push((sheet, setup));
+            }
+        }
+        if setups.is_empty() || self.refuse_final() {
+            return;
+        }
+        for (sheet, setup) in setups {
+            self.book.set_page_setup(sheet, setup);
+        }
         self.revision += 1;
+    }
+
+    /// Changes the manual page breaks, on every sheet of a group.
+    fn edit_page_breaks(&mut self, f: impl Fn(&mut PageSetup)) {
+        if !self.commit() {
+            return;
+        }
+        self.set_page_setups(|_, own| {
+            let mut setup = own.clone();
+            f(&mut setup);
+            setup
+        });
     }
 
     fn edit_page_setup(&mut self, f: impl FnOnce(&mut PageSetup)) {
@@ -59,7 +109,7 @@ impl GridState {
     pub fn insert_page_break(&mut self) {
         let (at, range) = (self.active(), self.selection());
         let (rows, cols) = breaks_at(at, range);
-        self.edit_page_setup(|s| {
+        self.edit_page_breaks(|s| {
             if let Some(row) = rows {
                 s.row_breaks.insert(row);
             }
@@ -73,7 +123,7 @@ impl GridState {
     /// edges go.
     pub fn remove_page_break(&mut self) {
         let at = self.active();
-        self.edit_page_setup(|s| {
+        self.edit_page_breaks(|s| {
             s.row_breaks.remove(&at.row);
             s.col_breaks.remove(&at.col);
         });
@@ -81,7 +131,7 @@ impl GridState {
 
     /// Reset All Page Breaks: only the automatic ones are left.
     pub fn reset_page_breaks(&mut self) {
-        self.edit_page_setup(|s| {
+        self.edit_page_breaks(|s| {
             s.row_breaks.clear();
             s.col_breaks.clear();
         });
@@ -119,6 +169,56 @@ mod tests {
         let now = s.revision();
         s.set_page_setup(setup);
         assert_eq!(s.revision(), now, "the same setup is no change");
+    }
+
+    /// Read from Excel 365: with two of three sheets grouped, printing
+    /// the gridlines gave the second the first's margins, paper, scale
+    /// and header too, and left it its print area and titles; Insert Page
+    /// Break and Remove Page Break went to both.
+    #[test]
+    fn a_group_prints_as_the_sheet_shown() {
+        let mut s = state();
+        s.add_sheet();
+        s.add_sheet();
+        let ids = s.book.sheet_ids();
+        let area = CellRange::new(CellRef::new(0, 0), CellRef::new(2, 1));
+        let mut own = PageSetup {
+            paper: 9,
+            print_area: vec![area],
+            title_rows: Some((0, 0)),
+            ..PageSetup::default()
+        };
+        own.margins.left = 0.4;
+        own.header_footer.odd_header = "&Ctwo".into();
+        own.row_breaks.insert(7);
+        s.book.set_page_setup(ids[1], own.clone());
+        s.book.set_page_setup(ids[2], own.clone());
+        s.switch_sheet(ids[0]);
+        s.ctrl_click_sheet(ids[1]);
+        let mut setup = s.page_setup().clone();
+        setup.gridlines = true;
+        setup.header_footer.odd_header = "&Cone".into();
+        s.set_page_setup(setup.clone());
+        assert_eq!(s.page_setup(), &setup);
+        let second = s.book.page_setup(ids[1]);
+        assert!(second.gridlines);
+        assert_eq!(second.header_footer.odd_header, "&Cone");
+        assert_eq!((second.paper, second.margins), (1, setup.margins));
+        assert_eq!(second.print_area, [area]);
+        assert_eq!(second.title_rows, Some((0, 0)));
+        assert_eq!(second.row_breaks, own.row_breaks);
+        assert_eq!(s.book.page_setup(ids[2]), &own, "not in the group");
+
+        s.select(CellRef::new(4, 0), false);
+        s.insert_page_break();
+        for sheet in &ids[..2] {
+            assert!(s.book.page_setup(*sheet).row_breaks.contains(&4));
+        }
+        assert!(s.book.page_setup(ids[1]).row_breaks.contains(&7));
+        s.remove_page_break();
+        for sheet in &ids[..2] {
+            assert!(!s.book.page_setup(*sheet).row_breaks.contains(&4));
+        }
     }
 
     #[test]

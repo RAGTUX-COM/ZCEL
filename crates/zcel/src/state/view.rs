@@ -32,12 +32,8 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        let mut sheets = self.grouped_sheets();
-        if sheets.is_empty() {
-            sheets.push(self.sheet);
-        }
         let mut changed = false;
-        for sheet in sheets {
+        for sheet in self.sheets_set_together() {
             if self.book.view_mode(sheet) == mode || self.book.is_chart_sheet(sheet) {
                 continue;
             }
@@ -77,12 +73,17 @@ impl GridState {
         self.book.show_gridlines(self.sheet)
     }
 
+    /// Shows or hides the gridlines, on every sheet of a group what the
+    /// sheet shown now does, as Excel does; so do the headings and the
+    /// formulas.
     pub fn toggle_gridlines(&mut self) {
         if !self.commit() {
             return;
         }
         let show = !self.show_gridlines();
-        self.book.set_show_gridlines(self.sheet, show);
+        for sheet in self.sheets_set_together() {
+            self.book.set_show_gridlines(sheet, show);
+        }
         self.revision += 1;
     }
 
@@ -97,7 +98,9 @@ impl GridState {
             return;
         }
         let show = !self.show_formulas();
-        self.book.set_show_formulas(self.sheet, show);
+        for sheet in self.sheets_set_together() {
+            self.book.set_show_formulas(sheet, show);
+        }
         self.revision += 1;
         // Every column is another width now.
         self.resizes += 1;
@@ -122,7 +125,9 @@ impl GridState {
             return;
         }
         let show = !self.show_headings();
-        self.book.set_show_headings(self.sheet, show);
+        for sheet in self.sheets_set_together() {
+            self.book.set_show_headings(sheet, show);
+        }
         self.revision += 1;
     }
 
@@ -164,6 +169,26 @@ mod tests {
         s.toggle_gridlines();
         s.toggle_gridlines();
         assert!(s.show_gridlines());
+    }
+
+    /// Read from Excel 365 with two of three sheets grouped: View >
+    /// Gridlines and Headings and Show Formulas changed both.
+    #[test]
+    fn view_toggles_go_to_every_sheet_of_a_group() {
+        let mut s = GridState::new(Book::new());
+        s.add_sheet();
+        s.add_sheet();
+        let ids = s.book.sheet_ids();
+        s.switch_sheet(ids[0]);
+        s.ctrl_click_sheet(ids[1]);
+        s.toggle_gridlines();
+        s.toggle_headings();
+        s.toggle_show_formulas();
+        for (sheet, plain) in [(ids[0], false), (ids[1], false), (ids[2], true)] {
+            assert_eq!(s.book.show_gridlines(sheet), plain);
+            assert_eq!(s.book.show_headings(sheet), plain);
+            assert_eq!(s.book.show_formulas(sheet), !plain);
+        }
     }
 
     fn at(s: &str) -> zcel_core::CellRef {

@@ -600,6 +600,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- With sheets grouped, page setup (margins, paper, headers and the rest),
+  page breaks, and showing gridlines, headings or formulas go to every
+  sheet of the group, as in Excel. Each sheet keeps its print area and
+  titles.
 - Deleting or inserting cells in a workbook marked as final, and showing
   a table's total row there or on a protected sheet, change nothing: the
   command was refused, but the table, the conditional formats under it
