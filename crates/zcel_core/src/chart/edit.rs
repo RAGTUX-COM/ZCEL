@@ -10,7 +10,10 @@
 //! which a save writes afresh, carrying over what the file had that zcel
 //! does not draw; see `Chart::same_plots` and `Chart::set_type`.
 
-use super::{AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source, palette};
+use super::{
+    AxisOptions, Chart, ChartChoice, ChartForm, Grouping, LegendPos, Plot, PlotKind, Series,
+    Source, palette,
+};
 use crate::formula::quote_sheet_name;
 use crate::print::absolute_range;
 use crate::{Book, CellRange, CellRef, CellValue, SheetId};
@@ -26,16 +29,25 @@ pub enum ChartType {
     Pie,
     Scatter,
     Area,
+    Bubble,
+    Stock,
+    /// Contours, as seen from above.
+    Surface,
+    Radar,
 }
 
 impl ChartType {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Column,
         Self::Bar,
         Self::Line,
         Self::Pie,
         Self::Scatter,
         Self::Area,
+        Self::Bubble,
+        Self::Stock,
+        Self::Surface,
+        Self::Radar,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -46,33 +58,16 @@ impl ChartType {
             Self::Pie => "Pie",
             Self::Scatter => "Scatter",
             Self::Area => "Area",
+            Self::Bubble => "Bubble",
+            Self::Stock => "Stock",
+            Self::Surface => "Surface",
+            Self::Radar => "Radar",
         }
     }
 
     /// The plot a new chart of this kind has, with Excel's defaults.
     pub fn plot_kind(self) -> PlotKind {
-        match self {
-            Self::Column | Self::Bar => PlotKind::Bar {
-                horizontal: self == Self::Bar,
-                grouping: Grouping::Standard,
-                gap: 2.19,
-            },
-            Self::Line => PlotKind::Line {
-                grouping: Grouping::Standard,
-                markers: false,
-            },
-            Self::Pie => PlotKind::Pie {
-                hole: 0.,
-                first_angle: 0.,
-            },
-            Self::Scatter => PlotKind::Scatter {
-                lines: false,
-                markers: true,
-            },
-            Self::Area => PlotKind::Area {
-                grouping: Grouping::Standard,
-            },
-        }
+        ChartForm::from(self).plot_kind()
     }
 
     /// The kind a plot is, as near as this list comes.
@@ -88,18 +83,24 @@ impl ChartType {
             PlotKind::Pie { .. } => Self::Pie,
             PlotKind::Scatter { .. } => Self::Scatter,
             PlotKind::Area { .. } => Self::Area,
+            PlotKind::Bubble { .. } => Self::Bubble,
+            PlotKind::Stock => Self::Stock,
+            PlotKind::Surface { .. } => Self::Surface,
+            PlotKind::Radar { .. } => Self::Radar,
             PlotKind::Other(_) => return None,
         })
     }
 }
 
-/// One of the three things a series reads.
+/// One of the things a series reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeriesPart {
     Name,
     /// Category labels, or a scatter series' x values.
     Categories,
     Values,
+    /// The sizes of a bubble series' bubbles.
+    Sizes,
 }
 
 /// One of the chart's axes the dialog edits.
@@ -187,9 +188,12 @@ impl Source {
 }
 
 impl Chart {
-    /// The kind of the chart's first plot.
+    /// The kind of the chart, or of its first plot when it is of several.
     pub fn chart_type(&self) -> Option<ChartType> {
-        ChartType::of(&self.plots.first()?.kind)
+        match self.form() {
+            Some(form) => Some(form.chart_type()),
+            None => ChartType::of(&self.plots.first()?.kind),
+        }
     }
 
     /// Every series of every plot, in order.
@@ -201,14 +205,10 @@ impl Chart {
         self.plots.iter_mut().flat_map(|p| &mut p.series).nth(n)
     }
 
-    /// Makes the chart a plot of `kind` holding all its series, and a
-    /// second one of that kind for the series on a secondary axis. Formats
-    /// the old kind implied (a scatter's missing lines, markers) go. Data
-    /// labels, trendlines and error bars stay where `kind` can have them,
-    /// as Excel keeps them: a pie has no trendlines, error bars or axes,
-    /// and only a scatter chart has error bars along x. Unlike Excel, which
-    /// moves every series onto the primary axis, a secondary axis stays.
-    /// [`Chart::type_warning`] says what is lost.
+    /// Makes the chart one of `kind`, in the first form of its gallery that
+    /// can draw its series,
+    /// unless it is one already, in whatever form (see
+    /// [`Chart::set_form`]).
     pub fn set_type(&mut self, kind: ChartType) {
         let one_each = |secondary: bool| {
             self.plots
@@ -217,108 +217,63 @@ impl Chart {
                 .count()
                 <= 1
         };
-        if !self.plots.is_empty()
-            && self
+        let of_kind = self.form().map(ChartForm::chart_type) == Some(kind)
+            || self
                 .plots
                 .iter()
-                .all(|p| ChartType::of(&p.kind) == Some(kind))
-            && one_each(false)
-            && one_each(true)
-        {
+                .all(|p| ChartType::of(&p.kind) == Some(kind));
+        if !self.plots.is_empty() && of_kind && one_each(false) && one_each(true) {
             return;
         }
-        let pie = kind == ChartType::Pie;
-        let flat: Vec<bool> = self
-            .plots
-            .iter()
-            .flat_map(|p| p.series.iter().map(|_| p.secondary))
-            .collect();
-        // The formulas outside the series follow the cells still if every
-        // element holding one stays, in the order it was.
-        let keeps_formulas = !pie && self.lost_by_type(kind).is_empty() && flat.is_sorted();
-        let (mut primary, mut secondary) = (Vec::new(), Vec::new());
-        for plot in self.plots.drain(..) {
-            for mut s in plot.series {
-                s.no_line = kind == ChartType::Scatter;
-                s.markers = (kind == ChartType::Line).then_some(false);
-                s.point_fills.clear();
-                if pie {
-                    s.extras.trendlines = 0;
-                    s.extras.error_bars = 0;
-                }
-                if kind != ChartType::Scatter {
-                    s.extras.x_error_bars = 0;
-                }
-                if plot.secondary && !pie {
-                    secondary.push(s);
-                } else {
-                    primary.push(s);
-                }
-            }
-        }
-        // A chart has its primary axes first.
-        if primary.is_empty() {
-            primary = std::mem::take(&mut secondary);
-        }
-        let plot = |series, secondary| Plot {
-            kind: kind.plot_kind(),
-            series,
-            vary_colors: pie,
-            secondary,
-        };
-        self.plots = vec![plot(primary, false)];
-        if !secondary.is_empty() {
-            self.plots.push(plot(secondary, true));
-        }
-        if !keeps_formulas {
-            self.other_formulas.clear();
-        }
-        if pie && self.legend.is_none() {
-            self.legend = Some(LegendPos::Right);
-        }
-        // A style stays when the new kind's gallery has it, as Excel's
-        // does; else the chart takes the first of that gallery, so that
-        // the part written for it says how it is formatted. A chart
-        // without one stays without.
-        if self.style.is_some() {
-            self.style = self.gallery_style();
-        }
+        self.set_form(ChartForm::for_count(kind, self.all_series().count()));
     }
 
-    /// What the chart has that a chart of `kind` cannot, and changing to
+    /// What the chart has that a chart of `form` cannot, and changing to
     /// it takes away.
-    pub fn lost_by_type(&self, kind: ChartType) -> Vec<&'static str> {
+    pub fn lost_by_type(&self, form: impl Into<ChartForm>) -> Vec<&'static str> {
+        let form = form.into();
+        let kind = form.chart_type();
         let extras = || self.all_series().map(|s| s.extras);
         let mut lost = Vec::new();
-        if kind == ChartType::Pie {
-            if extras().any(|e| e.trendlines > 0) {
-                lost.push("trendlines");
-            }
+        if !form.has_trendlines() && extras().any(|e| e.trendlines > 0) {
+            lost.push("trendlines");
+        }
+        if !form.has_error_bars() {
             if extras().any(|e| e.error_bars > 0 || e.x_error_bars > 0) {
                 lost.push("error bars");
             }
-            if self.plots.iter().any(|p| p.secondary) {
+            if self.plots.iter().any(|p| p.secondary) && self.chart_type() != Some(ChartType::Stock)
+            {
                 lost.push("a secondary axis");
             }
-        } else if kind != ChartType::Scatter && extras().any(|e| e.x_error_bars > 0) {
+        } else if !kind.plot_kind().has_x_values() && extras().any(|e| e.x_error_bars > 0) {
             lost.push("horizontal error bars");
+        }
+        if kind == ChartType::Surface && extras().any(|e| e.labels) {
+            lost.push("data labels");
         }
         lost
     }
 
-    /// A warning to show before the chart becomes a chart of `kind`, if
+    /// A warning to show before the chart becomes a chart of `form`, if
     /// that takes something away.
-    pub fn type_warning(&self, kind: ChartType) -> Option<String> {
-        let lost = self.lost_by_type(kind);
+    pub fn type_warning(&self, form: impl Into<ChartForm>) -> Option<String> {
+        let form = form.into();
+        let lost = self.lost_by_type(form);
         let (last, rest) = lost.split_last()?;
         let list = if rest.is_empty() {
             (*last).to_owned()
         } else {
             format!("{} or {last}", rest.join(", "))
         };
+        // Named for its form where that is what cannot have them.
+        let name = match form.grouping() {
+            Grouping::Standard => form.chart_type().name(),
+            _ => form.name(),
+        };
         Some(format!(
             "A {} chart cannot have {list}: they are removed on OK.",
-            kind.name().to_lowercase()
+            name.to_lowercase()
         ))
     }
 
@@ -356,9 +311,15 @@ impl Chart {
         let source = match (part, formula) {
             (_, Some(f)) if !f.is_empty() => Some(Source::reading(f)),
             (SeriesPart::Name, None) if !input.is_empty() => Some(Source::text(input)),
-            (SeriesPart::Name | SeriesPart::Categories, _) if input.is_empty() => None,
+            (SeriesPart::Name | SeriesPart::Categories | SeriesPart::Sizes, _)
+                if input.is_empty() =>
+            {
+                None
+            }
             // A bare reference for a range is taken as one.
-            (SeriesPart::Categories | SeriesPart::Values, None) if !input.is_empty() => {
+            (SeriesPart::Categories | SeriesPart::Values | SeriesPart::Sizes, None)
+                if !input.is_empty() =>
+            {
                 Some(Source::reading(input))
             }
             _ => return Err(ChartInputError::NotARange),
@@ -368,6 +329,7 @@ impl Chart {
             SeriesPart::Name => &mut series.name,
             SeriesPart::Categories => &mut series.categories,
             SeriesPart::Values => &mut series.values,
+            SeriesPart::Sizes => &mut series.sizes,
         };
         // A changed formula keeps its place in the file.
         let keep = slot.as_ref().and_then(|s| s.slot);
@@ -409,23 +371,28 @@ impl Chart {
                 s.index,
                 has(&s.name),
                 has(&s.categories),
-                has(&s.values),
+                // Sizes written in the chart are Excel's for bubbles all
+                // alike.
+                (has(&s.values), has(&s.sizes) == Some(true)),
                 own(s.fill),
                 own(s.line),
                 s.no_line,
                 s.line_width,
                 s.markers,
+                s.smooth,
                 points,
             )
         };
         let varies = |p: &Plot| {
             matches!(p.kind, PlotKind::Pie { .. }) || (p.vary_colors && p.series.len() == 1)
         };
-        self.plots.len() == other.plots.len()
+        self.data_table == other.data_table
+            && self.plots.len() == other.plots.len()
             && self.plots.iter().zip(&other.plots).all(|(a, b)| {
                 a.kind == b.kind
                     && a.vary_colors == b.vary_colors
                     && a.secondary == b.secondary
+                    && a.lines.same_as(&b.lines)
                     && a.series.len() == b.series.len()
                     && a.series.iter().zip(&b.series).all(|(x, y)| {
                         shape(x, varies(a)) == shape(y, varies(b))
@@ -561,12 +528,8 @@ impl Chart {
         let taken: Vec<u32> = self.all_series().map(|s| s.index).collect();
         let index = (0..).find(|i| !taken.contains(i)).unwrap_or_default();
         if self.plots.is_empty() {
-            self.plots.push(Plot {
-                kind: ChartType::Column.plot_kind(),
-                series: Vec::new(),
-                vary_colors: false,
-                secondary: false,
-            });
+            self.plots
+                .push(Plot::new(ChartType::Column.plot_kind(), Vec::new()));
         }
         let plot = &mut self.plots[0];
         let series = match plot.series.last() {
@@ -579,6 +542,7 @@ impl Chart {
                 no_line: last.no_line,
                 line_width: last.line_width,
                 markers: last.markers,
+                smooth: last.smooth,
                 ..Series::default()
             },
             None => Series {
@@ -626,11 +590,10 @@ impl Chart {
         None
     }
 
-    /// Whether the `n`th series is a line or a scatter series, which has
-    /// a line width and markers to set.
+    /// Whether the `n`th series is a line or a scatter series (or a
+    /// radar's), which has a line width and markers to set.
     pub fn series_is_lined(&self, n: usize) -> bool {
-        self.plot_of(n)
-            .is_some_and(|p| matches!(p.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. }))
+        self.plot_of(n).is_some_and(|p| p.kind.is_lined())
     }
 
     /// The colour of the `n`th series as drawn: its own, or its automatic
@@ -701,7 +664,12 @@ impl Chart {
     /// Whether the `n`th series marks its points, as drawn.
     pub fn series_markers(&self, n: usize) -> bool {
         let default = match self.plot_of(n).map(|p| &p.kind) {
-            Some(PlotKind::Line { markers, .. } | PlotKind::Scatter { markers, .. }) => *markers,
+            Some(
+                PlotKind::Line { markers, .. }
+                | PlotKind::Scatter { markers, .. }
+                | PlotKind::Radar { markers, .. },
+            ) => *markers,
+            Some(PlotKind::Stock) => true,
             _ => return false,
         };
         self.all_series()
@@ -875,7 +843,7 @@ impl Book {
             .sum()
     }
 
-    /// A chart of `kind` drawing the cells of `range` on `sheet`, with its
+    /// A chart of `choice` drawing the cells of `range` on `sheet`, with its
     /// series found as Excel finds them: a first row of text holds the
     /// series' names and a first column of text (or dates) their
     /// categories, a blank top-left cell making both labels; series run
@@ -886,14 +854,14 @@ impl Book {
         &self,
         sheet: SheetId,
         range: CellRange,
-        kind: ChartType,
+        choice: impl Into<ChartChoice>,
     ) -> Option<Chart> {
         let range = if range.is_single() {
             self.current_region(sheet, range.start)
         } else {
             range
         };
-        self.chart_from_areas(sheet, &[range], kind)
+        self.chart_from_areas(sheet, &[range], choice)
     }
 
     /// [`Book::chart_from_range`] for the areas of a selection, which
@@ -907,8 +875,16 @@ impl Book {
         &self,
         sheet: SheetId,
         areas: &[CellRange],
-        kind: ChartType,
+        choice: impl Into<ChartChoice>,
     ) -> Option<Chart> {
+        let choice = choice.into();
+        // A combination starts as columns, which its series are then
+        // given forms from.
+        let form = match choice {
+            ChartChoice::Form(form) => form,
+            ChartChoice::Combo(_) => ChartForm::ClusteredColumn,
+        };
+        let kind = form.chart_type();
         // A whole row or column stops where the sheet's cells do.
         let used = self.used_range(sheet)?;
         let areas: Vec<CellRange> = areas
@@ -987,7 +963,16 @@ impl Book {
             return None;
         }
         let (data_rows, data_cols) = (&row_lines[first..], &col_lines[first_col..]);
-        let by_rows = data_cols.len() > data_rows.len();
+        let mut by_rows = data_cols.len() > data_rows.len();
+        // A stock chart of few days has more columns than rows, and only
+        // one way round has the number of series it takes.
+        let refused = |by_rows: bool| {
+            let count = if by_rows { data_rows } else { data_cols };
+            form.refusal(count.len()).is_some()
+        };
+        if kind == ChartType::Stock && refused(by_rows) && !refused(!by_rows) {
+            by_rows = !by_rows;
+        }
         let at = |r: CellRange| {
             format!(
                 "{}!{}",
@@ -1029,54 +1014,77 @@ impl Book {
             has.then(|| line_range(if by_rows { top } else { left }))
         };
         let mut lines = lines;
-        // A scatter chart takes its x values from the first line of
-        // numbers when there are no labels and more than one line.
-        if kind == ChartType::Scatter && categories.is_none() && lines.len() > 1 {
+        // A scatter or bubble chart takes its x values from the first line
+        // of numbers when there are no labels and more than one line.
+        let xy = form.plot_kind().has_x_values();
+        if xy && categories.is_none() && lines.len() > 1 {
             categories = Some(line_range(lines[0]));
             lines = &lines[1..];
         }
+        // Bubbles take the lines in pairs, values and then their sizes; a
+        // last one alone has bubbles all alike.
+        let each = if kind == ChartType::Bubble { 2 } else { 1 };
         let series: Vec<Series> = lines
-            .iter()
+            .chunks(each)
             .enumerate()
-            .map(|(i, &line)| Series {
-                index: i as u32,
-                name: name_cell(line).map(|c| Source::reading(at(CellRange::single(c)))),
-                categories: categories.map(|r| Source::reading(at(r))),
-                values: Some(Source::reading(at(line_range(line)))),
-                no_line: kind == ChartType::Scatter,
-                // Excel's line chart has no markers.
-                markers: (kind == ChartType::Line).then_some(false),
-                ..Series::default()
+            .map(|(i, pair)| {
+                let line = pair[0];
+                let mut series = Series {
+                    index: i as u32,
+                    name: name_cell(line).map(|c| Source::reading(at(CellRange::single(c)))),
+                    categories: categories.map(|r| Source::reading(at(r))),
+                    values: Some(Source::reading(at(line_range(line)))),
+                    sizes: pair.get(1).map(|l| Source::reading(at(line_range(*l)))),
+                    ..Series::default()
+                };
+                form.dress(&mut series);
+                series
             })
             .collect();
+        if form.refusal(series.len()).is_some() {
+            return None;
+        }
         let several = series.len() > 1;
         let gridlines = AxisOptions {
             gridlines: true,
             ..AxisOptions::default()
         };
-        Some(Chart {
-            plots: vec![Plot {
-                kind: kind.plot_kind(),
-                series,
-                vary_colors: kind == ChartType::Pie,
-                secondary: false,
-            }],
+        let mut chart = Chart {
+            plots: form.plots(series),
             // Excel 2013 on: a legend below when there is more than one
-            // thing to tell apart.
-            legend: (several || kind == ChartType::Pie).then_some(LegendPos::Bottom),
+            // thing to tell apart, above on a radar chart.
+            legend: (several || kind == ChartType::Pie).then_some(if kind == ChartType::Radar {
+                LegendPos::Top
+            } else {
+                LegendPos::Bottom
+            }),
             // A scatter chart's x axis has gridlines too, as Excel's style
-            // for it gives them.
-            category_axis: if kind == ChartType::Scatter {
+            // for it gives them, and a stock chart's prices beside its
+            // volume.
+            secondary_value_axis: if form.has_volume() {
+                gridlines.clone()
+            } else {
+                AxisOptions::default()
+            },
+            category_axis: if xy {
                 gridlines.clone()
             } else {
                 AxisOptions::default()
             },
             value_axis: gridlines,
             accents: self.chart_accents(),
-            // The first style of its kind's gallery, as Excel's new chart.
-            style: crate::chart::styles::first_style(&kind.plot_kind()),
             ..Chart::default()
-        })
+        };
+        if let ChartChoice::Combo(_) = choice {
+            // It takes two to combine.
+            if !several {
+                return None;
+            }
+            chart.set_choice(choice);
+        }
+        // The style Excel's new chart of the kind has.
+        chart.style = chart.first_style();
+        Some(chart)
     }
 }
 
@@ -1417,6 +1425,7 @@ mod tests {
                     ],
                     vary_colors: false,
                     secondary: false,
+                    lines: Default::default(),
                 },
                 Plot {
                     kind: ChartType::Line.plot_kind(),
@@ -1426,6 +1435,7 @@ mod tests {
                     }],
                     vary_colors: false,
                     secondary: true,
+                    lines: Default::default(),
                 },
             ],
             other_formulas: vec![(4, "Sheet1!$D$1".into())],
@@ -1671,6 +1681,7 @@ mod tests {
                 ],
                 vary_colors: false,
                 secondary: false,
+                lines: Default::default(),
             }],
             ..Chart::default()
         }
@@ -1817,5 +1828,154 @@ mod tests {
         assert!(!chart.same_plots(&combination()));
         chart.set_type(ChartType::Pie);
         assert!(!chart.has_secondary_axis());
+    }
+
+    /// A sheet of `rows` from A1, and the range they fill.
+    fn sheet(rows: &[&str]) -> (Book, CellRange) {
+        let mut book = Book::new();
+        let mut end = CellRef::new(0, 0);
+        for (r, row) in rows.iter().enumerate() {
+            for (c, text) in row.split(' ').enumerate() {
+                let at = CellRef::new(r as u32, c as u32);
+                book.set_input(S, at, text).unwrap();
+                end = CellRef::new(end.row.max(at.row), end.col.max(at.col));
+            }
+        }
+        (book, CellRange::new(CellRef::new(0, 0), end))
+    }
+
+    const PRICES: [&str; 4] = [
+        "Day Volume Open High Low Close",
+        "Mon 100 20 30 12 24",
+        "Tue 140 24 35 18 22",
+        "Wed 90 22 40 20 38",
+    ];
+
+    /// As Excel 365 makes them (`AddChart2` over the same cells).
+    #[test]
+    fn bubbles_take_x_values_then_pairs_of_values_and_sizes() {
+        let sizes = |chart: &Chart| -> Vec<Option<String>> {
+            chart
+                .all_series()
+                .map(|s| s.sizes.as_ref().and_then(|s| s.formula.clone()))
+                .collect()
+        };
+        let (book, all) = sheet(&["W H S T", "1 10 5 7", "2 40 9 8", "3 25 2 9", "4 35 6 3"]);
+        let chart = book
+            .chart_from_range(S, all, ChartType::Bubble)
+            .expect("bubbles");
+        assert_eq!(chart.form(), Some(ChartForm::Bubble));
+        let x = Some("Sheet1!$A$2:$A$5".to_owned());
+        assert_eq!(
+            series(&chart),
+            [
+                (
+                    Some("Sheet1!$B$1".into()),
+                    x.clone(),
+                    "Sheet1!$B$2:$B$5".into()
+                ),
+                (Some("Sheet1!$D$1".into()), x, "Sheet1!$D$2:$D$5".into()),
+            ]
+        );
+        // The last has no column of sizes left: its bubbles are alike.
+        assert_eq!(sizes(&chart), [Some("Sheet1!$C$2:$C$5".into()), None]);
+        assert!(chart.category_axis.gridlines);
+        // As another kind the sizes go, and with them their formulas.
+        let mut line = chart.clone();
+        line.set_type(ChartType::Line);
+        assert_eq!(sizes(&line), [None, None]);
+        assert!(!line.same_plots(&chart));
+    }
+
+    #[test]
+    fn a_stock_chart_takes_its_series_in_number_and_order() {
+        let (book, all) = sheet(&PRICES);
+        let make = |from: &str, form: ChartForm| {
+            let range = CellRange::new(from.parse().unwrap(), all.end);
+            book.chart_from_range(S, range, form)
+        };
+        // Volume as columns, the prices on the secondary axes.
+        let chart = make("A1", ChartForm::VolumeOpenHighLowClose).unwrap();
+        assert_eq!(chart.form(), Some(ChartForm::VolumeOpenHighLowClose));
+        assert_eq!(chart.chart_type(), Some(ChartType::Stock));
+        assert!(!chart.is_combo());
+        assert_eq!(chart.first_style(), Some(322));
+        let [volume, prices] = chart.plots.as_slice() else {
+            panic!("two plots")
+        };
+        assert!(matches!(volume.kind, PlotKind::Bar { .. }) && !volume.secondary);
+        assert_eq!((volume.series.len(), prices.series.len()), (1, 4));
+        assert!(prices.secondary && prices.lines.high_low);
+        assert!(prices.lines.up_down.is_some());
+        assert!(prices.series.iter().all(|s| s.no_line));
+        // Any other number of series is refused, and says what it wants.
+        for form in [ChartForm::OpenHighLowClose, ChartForm::VolumeHighLowClose] {
+            assert!(make("A1", form).is_none(), "{form:?}");
+            assert!(form.refusal(5).unwrap().contains("in this order"));
+        }
+        // Without the volume; its columns then go for good with the kind.
+        let mut close = make("D1", ChartForm::HighLowClose).unwrap();
+        assert_eq!(close.form(), Some(ChartForm::HighLowClose));
+        assert_eq!(close.all_series().last().unwrap().markers, Some(true));
+        close.set_form(ChartForm::OpenHighLowClose);
+        assert_eq!(close.form(), Some(ChartForm::HighLowClose), "three series");
+
+        // To another kind and back: every series on the primary axes.
+        let mut changed = chart.clone();
+        changed.set_type(ChartType::Line);
+        assert_eq!(changed.plots.len(), 1);
+        assert!(!changed.plots[0].secondary);
+        assert_eq!(changed.plots[0].lines, Default::default());
+        assert!(changed.all_series().all(|s| !s.no_line));
+        changed.set_type(ChartType::Stock);
+        assert_eq!(changed.form(), chart.form());
+        assert!(changed.same_plots(&chart));
+    }
+
+    #[test]
+    fn radars_and_surfaces_have_a_series_for_each_line() {
+        let (book, all) = sheet(&["M N S", "Jan 1 2", "Feb 3 4", "Mar 5 1"]);
+        for form in [
+            ChartForm::Radar,
+            ChartForm::RadarMarkers,
+            ChartForm::FilledRadar,
+        ] {
+            let chart = book.chart_from_range(S, all, form).unwrap();
+            assert_eq!(chart.form(), Some(form));
+            assert_eq!(chart.legend, Some(LegendPos::Top));
+            assert_eq!(chart.all_series().count(), 2);
+        }
+        for form in [ChartForm::Contour, ChartForm::WireframeContour] {
+            let chart = book.chart_from_range(S, all, form).unwrap();
+            assert_eq!((chart.form(), chart.style), (Some(form), None));
+            // A surface lies between two series or more.
+            let one = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 1));
+            assert!(book.chart_from_range(S, one, form).is_none());
+        }
+    }
+
+    #[test]
+    fn a_kind_without_them_loses_error_bars_and_labels() {
+        let (book, all) = sheet(&["M N S", "Jan 1 2", "Feb 3 4", "Mar 5 1"]);
+        let mut chart = book.chart_from_range(S, all, ChartType::Column).unwrap();
+        chart.plots[0].series[0].extras = SeriesExtras {
+            labels: true,
+            trendlines: 1,
+            error_bars: 1,
+            x_error_bars: 0,
+        };
+        assert_eq!(
+            chart.lost_by_type(ChartForm::Radar),
+            ["trendlines", "error bars"]
+        );
+        assert_eq!(
+            chart.lost_by_type(ChartForm::Contour),
+            ["trendlines", "error bars", "data labels"]
+        );
+        assert!(chart.lost_by_type(ChartForm::Bubble).is_empty());
+        chart.set_type(ChartType::Radar);
+        let extras = chart.plots[0].series[0].extras;
+        assert_eq!((extras.trendlines, extras.error_bars), (0, 0));
+        assert!(extras.labels);
     }
 }

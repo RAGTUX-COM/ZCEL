@@ -70,6 +70,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
+  chart title, a data table, gridlines, the legend, drop lines, high-low
+  lines and up/down bars are shown, hidden and drawn from it, and written
+  as Excel writes them. Switch Row/Column turns the selected chart's rows
+  into its series and back, and Move Chart puts it on a chart sheet of its
+  own or on another worksheet.
+- Radar, bubble, stock (high-low-close, with opening prices, with
+  volume) and contour charts, drawn where a file has them and made from
+  Insert > Charts and Insert Chart in the style Excel gives them. Edit
+  Chart sets the sizes of a bubble chart's series.
+- Charts: stacked and 100% stacked columns, bars, lines and areas, lines
+  with markers, doughnuts, scatter charts with straight and smooth lines,
+  and combinations of columns, lines and areas with a secondary axis,
+  from the menus of Insert > Charts, Insert Chart and Change Chart Type,
+  whose Combo page gives each series a type and an axis. Each has the
+  Chart Styles gallery Excel gives it.
+- Chart sheets: a sheet that is one chart is shown, as large as the
+  window has room for, and its chart edited, restyled, printed and saved
+  as an embedded one is. F11 makes one of the selection.
 - Several areas selected at once: Ctrl+click and Ctrl+drag on cells and
   on row and column headers add an area, Ctrl+click or Ctrl+drag over
   selected cells takes them out, and Shift+F8 (Add or Remove Selection)
@@ -124,6 +143,14 @@ ordinary code changes meet the optimised build before a tag.
   with the print settings and the hidden rows, columns and filters if
   wanted, and goes back to it. Views are read from and written to
   Excel's files. As in Excel, a workbook with a table has none.
+- View > Navigation opens a pane listing the sheets with their tables,
+  PivotTables, names, charts, pictures, shapes and blocks of cells, with
+  a box to search them. A click or Enter goes to one.
+- On Windows, View > Arrange All tiles, stacks or cascades the open
+  windows, Hide and Unhide take one off the screen and bring it back, and
+  View Side by Side puts two one above the other, scrolling together
+  while Synchronous Scrolling is on; Reset Window Position gives them the
+  same room again. Switch Windows lists the open windows.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
 - Data > Advanced: a list filtered by a range of criteria (computed ones
@@ -158,6 +185,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Two windows on one workbook each have their own gridlines, headings,
+  zeros, Show Formulas and frozen panes. New Window opens at A1 and 100%,
+  a step below the window it came from, and the titles are numbered
+  `Budget.xlsx  -  2`, as in Excel. A save keeps the view of the first
+  window.
 - A cut pasted (or cells dragged) over other cells leaves the formulas
   and names that read the cells pasted over as Excel leaves them: `#REF!`
   where the whole reference was pasted over, a shorter range where its end
@@ -197,6 +229,13 @@ ordinary code changes meet the optimised build before a tag.
   the rows added later. Every row used to read the cells of the first.
 - The calculated column formula in a saved table follows rows inserted
   above the table.
+- The data tools (Subtotal, Text to Columns, Advanced Filter,
+  Consolidate) no longer write into a PivotTable or over part of a data
+  table: they are refused.
+- Remove Duplicates over rows of a PivotTable is refused.
+- A formula that reads the criteria or the extract range of an advanced
+  filter by name (`=DSUM(A1:B9,"Sales",Criteria)`) is read from Excel's
+  files. It used to show `#NAME?`.
 - At zooms where a row or a column is no whole number of the screen's
   pixels, the headings and some cells' contents drifted away from the
   gridlines down and across the sheet.
@@ -953,6 +992,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A chart title that Excel shows as "Chart Title", before anything is
+  typed in it, is shown so, and text typed in a title of a chart in a
+  style keeps the title's look.
+- A scatter chart's horizontal axis covers its x values. It was scaled
+  as if they were 1, 2, 3 and so on unless the chart had a trendline or
+  error bars, which put larger ones outside the plot.
 - Subtotal on long lists: 20,000 rows in 2,000 groups took 19 seconds
   and now take less than a tenth of one. Undo, Replace current
   subtotals and Remove All are faster too.

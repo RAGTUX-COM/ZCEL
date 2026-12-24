@@ -40,7 +40,11 @@ pub(super) fn absolute(range: CellRange) -> String {
 impl GridState {
     /// What the name box shows: a name standing for exactly the selection,
     /// else the selection itself (`B2`, `A1:C3`, `B:D`, `2:5` or `All`).
+    /// Nothing on a chart sheet, which has no cells.
     pub fn name_box_text(&self) -> String {
+        if self.on_chart_sheet() {
+            return String::new();
+        }
         // Of several areas Excel shows the active cell.
         if self.several_areas() {
             return self.active.to_string();

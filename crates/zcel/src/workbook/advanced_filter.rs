@@ -7,6 +7,7 @@ use zcel_core::{AdvancedFilterOptions, CellRange, SheetId, TextBuffer};
 
 use super::data_tools::DataDialog;
 use super::dialog_field::{column, disabled_field, error_line, framed, labelled, row};
+use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog};
 
@@ -19,6 +20,9 @@ const FIELD_W: f32 = 176.;
 /// Excel's question when the records need more rows than were given.
 const OVERFLOW: &str = "The destination range is not large enough to accommodate all the copied \
                         rows. Data below the destination range will be lost.";
+
+/// What Excel says when the sheet ends before the records do.
+const CUT_SHORT: &str = "Not all source records have been copied.";
 
 /// The boxes of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +84,14 @@ impl Workbook {
     }
 
     fn open_advanced_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let [list, criteria, copy_to] = self.state.advanced_filter_ranges().map(|range| {
+        let ranges = match self.state.advanced_filter_ranges() {
+            Ok(ranges) => ranges,
+            Err(e) => {
+                self.notice = Some(Notice::error(e));
+                return cx.notify();
+            }
+        };
+        let [list, criteria, copy_to] = ranges.map(|range| {
             TextBuffer::new(range.map_or_else(String::new, |r| self.absolute_reference(r, false)))
         });
         let mut form = AdvancedForm {
@@ -182,14 +193,20 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut result = Ok(());
+        let mut result = Ok(false);
         self.apply(cx, |s| {
-            result = s
-                .plan_advanced_filter(options)
-                .and_then(|plan| s.run_advanced_filter(plan));
+            result = s.plan_advanced_filter(options).and_then(|plan| {
+                let cut_short = plan.cut_short;
+                s.run_advanced_filter(plan).map(|()| cut_short)
+            });
         });
         match result {
-            Ok(()) => self.close_data_dialog(window, cx),
+            Ok(cut_short) => {
+                self.close_data_dialog(window, cx);
+                if cut_short {
+                    self.notice = Some(Notice::error(CUT_SHORT));
+                }
+            }
             Err(e) => self.refuse_advanced(Field::List, e, cx),
         }
     }
@@ -376,6 +393,22 @@ mod tests {
         vcx.dispatch_action(ClearFilter);
         vcx.run_until_parked();
         assert!(wb.read_with(vcx, |wb, _| hidden(wb).is_empty()));
+    }
+
+    #[gpui::test]
+    fn records_the_sheet_has_no_room_for_are_told_of(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(AdvancedFilterDialog);
+        vcx.run_until_parked();
+        press(vcx, "alt-o alt-t");
+        press(vcx, "g 1 0 4 8 5 7 5 enter");
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.data_ui.dialog.is_none());
+            let last = wb.state.display(at("G1048576"));
+            assert_eq!(last.as_deref(), Some("apple"));
+            let notice = wb.notice.as_ref().map(|n| n.text.to_string());
+            assert_eq!(notice.as_deref(), Some(CUT_SHORT));
+        });
     }
 
     #[gpui::test]

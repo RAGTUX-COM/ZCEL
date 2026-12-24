@@ -3,12 +3,13 @@
 //! a control. Nothing here knows about a window.
 
 use gpui::SharedString;
+use zcel_core::chart::{AxisPart, Chart, ChartElement, DataTable, LegendPos, PlotKind, PlotLine};
 use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
-use crate::workbook::ribbon_actions::FocusCell;
+use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -39,6 +40,8 @@ pub struct Facts {
     pub objects: Objects,
     /// A picture, a chart or another drawing is selected.
     pub drawing: bool,
+    /// The selected chart, if one is.
+    pub chart: Option<ChartFacts>,
     /// The table the active cell is in.
     pub table: Option<TableFacts>,
     /// The layout choices that hold for the PivotTable the active cell
@@ -76,6 +79,10 @@ pub struct Facts {
     pub comments_open: bool,
     /// The Watch Window is open in the dock.
     pub watch_open: bool,
+    /// The Navigation pane is.
+    pub navigation_open: bool,
+    /// The other windows, as the view last saw them.
+    pub windows: WindowFacts,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -95,6 +102,70 @@ pub struct TableFacts {
     pub last_column: bool,
     pub filter_buttons: bool,
 }
+
+/// What Add Chart Element's menu shows of a chart.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChartFacts {
+    /// Its bars run sideways: the horizontal axis is the values'.
+    pub sideways: bool,
+    /// The menu's elements the chart's kind can have, and those it shows.
+    pub takes: Vec<ChartElement>,
+    pub shows: Vec<ChartElement>,
+}
+
+impl ChartFacts {
+    fn read(chart: &Chart) -> Self {
+        let mut facts = Self {
+            sideways: chart.plots.iter().any(|p| {
+                matches!(
+                    p.kind,
+                    PlotKind::Bar {
+                        horizontal: true,
+                        ..
+                    }
+                )
+            }),
+            ..Self::default()
+        };
+        for element in CHART_ELEMENTS {
+            if chart.takes_element(element) {
+                facts.takes.push(element);
+                if chart.shows_element(element) {
+                    facts.shows.push(element);
+                }
+            }
+        }
+        facts
+    }
+}
+
+/// Every element of Add Chart Element's menu.
+const CHART_ELEMENTS: [ChartElement; 21] = {
+    use ChartElement::{Axis, AxisTitle, Gridlines, Legend, Lines, Title, UpDownBars};
+    [
+        Axis(AxisPart::Category),
+        Axis(AxisPart::Value),
+        AxisTitle(AxisPart::Category),
+        AxisTitle(AxisPart::Value),
+        Gridlines(AxisPart::Category),
+        Gridlines(AxisPart::Value),
+        Title(false),
+        Title(true),
+        ChartElement::DataTable(None),
+        ChartElement::DataTable(Some(DataTable { keys: true })),
+        ChartElement::DataTable(Some(DataTable { keys: false })),
+        Legend(None),
+        Legend(Some(LegendPos::Right)),
+        Legend(Some(LegendPos::Top)),
+        Legend(Some(LegendPos::Left)),
+        Legend(Some(LegendPos::Bottom)),
+        Lines(PlotLine::None),
+        Lines(PlotLine::Drop),
+        Lines(PlotLine::HighLow),
+        UpDownBars(false),
+        UpDownBars(true),
+    ]
+};
 
 /// A sparkline group's kind and the points it picks out.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -265,6 +336,10 @@ impl Facts {
             contexts,
             objects,
             drawing: drawing.is_some(),
+            chart: match drawing {
+                Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
+                _ => None,
+            },
             table,
             pivot_design: PIVOT_DESIGNS
                 .into_iter()
@@ -294,6 +369,8 @@ impl Facts {
             field_list_open: false,
             comments_open: false,
             watch_open: false,
+            navigation_open: false,
+            windows: WindowFacts::default(),
             modal: false,
             names: state.names_to_use().into_iter().map(Into::into).collect(),
         }
@@ -465,6 +542,29 @@ pub fn filter(f: &Facts) -> ControlState {
     idle(f).toggled(f.filtered)
 }
 
+/// Arrange All and Hide: where zcel can move and hide its windows.
+pub fn place_windows(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place)
+}
+
+pub fn unhide_window(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place && f.windows.hidden)
+}
+
+/// View Side by Side, which takes two windows.
+pub fn side_by_side(f: &Facts) -> ControlState {
+    let two = f.windows.shown.len() > 1;
+    ControlState::enabled(f.idle() && f.windows.can_place && two).toggled(f.windows.paired)
+}
+
+pub fn scroll_together(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired).toggled(f.windows.scrolls)
+}
+
+pub fn reset_position(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired)
+}
+
 pub fn split(f: &Facts) -> ControlState {
     idle(f).toggled(f.split)
 }
@@ -547,6 +647,11 @@ pub fn show_comments(f: &Facts) -> ControlState {
 /// Formulas > Watch Window: on while the Watch Window is open.
 pub fn watch_window(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.watch_open)
+}
+
+/// View > Navigation: on while the Navigation pane is open.
+pub fn navigation(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.navigation_open)
 }
 
 /// A command on the selected chart.

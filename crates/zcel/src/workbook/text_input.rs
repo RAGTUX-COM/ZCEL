@@ -84,6 +84,8 @@ pub(super) enum TextTarget {
     CommentReply,
     /// The search box of the PivotTable Fields pane.
     PivotSearch,
+    /// The search box of the Navigation pane.
+    Navigation,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -205,6 +207,7 @@ impl Workbook {
             TextTarget::CellStyle,
             TextTarget::CommentReply,
             TextTarget::PivotSearch,
+            TextTarget::Navigation,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -244,6 +247,7 @@ impl Workbook {
             TextTarget::CellStyle => &self.cell_styles.focus,
             TextTarget::CommentReply => &self.task_panes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
+            TextTarget::Navigation => &self.task_panes.nav.focus,
         }
     }
 
@@ -290,6 +294,7 @@ impl Workbook {
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
+            TextTarget::Navigation => Some(&self.task_panes.nav.search),
         }
     }
 
@@ -431,6 +436,7 @@ impl Workbook {
                     f(b);
                 }
             }
+            TextTarget::Navigation => f(&mut self.task_panes.nav.search),
             TextTarget::PivotSearch => {
                 if let Some(b) = self.pivots.pane.buffer() {
                     f(b);

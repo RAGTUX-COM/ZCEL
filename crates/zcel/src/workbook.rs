@@ -295,12 +295,15 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 mod a11y;
 mod a11y_shell;
 mod advanced_filter;
+mod arrange;
 mod autosum;
 mod backstage;
 mod border_lines;
 mod breaks;
 mod calc;
 mod cell_styles;
+mod chart_design;
+mod chart_sheets;
 mod charts;
 mod chrome;
 mod clipboard;
@@ -344,6 +347,7 @@ mod more_colors;
 mod motion;
 mod name_box;
 mod names;
+mod navigation;
 mod notes;
 mod options;
 mod outline;
@@ -397,6 +401,8 @@ mod views;
 mod watch_window;
 mod what_if;
 mod widgets;
+#[cfg(windows)]
+mod window_place;
 mod windows;
 mod zoom_dialog;
 
@@ -406,6 +412,7 @@ use text_input::Surface;
 use theme::colors;
 use tokens::TokenStyle;
 
+pub use arrange::window_closed;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -809,6 +816,10 @@ pub struct Workbook {
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
     focus_cell: focus_cell::FocusCell,
+    /// What the ribbon shows of the other windows (`arrange.rs`).
+    window_facts: arrange::WindowFacts,
+    /// Where the last frame was scrolled and zoomed to.
+    scroll_seen: Option<(CellRef, f32)>,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -953,6 +964,8 @@ impl Workbook {
             traced_from: None,
             forms: forms::FormsUi::new(cx),
             focus_cell: focus_cell::FocusCell::shared(cx),
+            window_facts: arrange::WindowFacts::default(),
+            scroll_seen: None,
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -2123,6 +2136,14 @@ impl Workbook {
         // Columns are counted in the widest digit of the book's default
         // font and rows are as tall as a line of it, as it is drawn here.
         self.state.set_font_metrics(styling::book_font_metrics());
+        if self.state.on_chart_sheet() {
+            let height = f32::from(window.viewport_size().height)
+                - self.grid_top()
+                - STATUS_H
+                - tabs::TAB_BAR_H;
+            let room = (self.sheet_width(window), height);
+            return self.render_chart_sheet(room, window, cx);
+        }
         let viewport = window.viewport_size();
         let grid_h = f32::from(viewport.height)
             - self.formula_bar_top()
@@ -3165,6 +3186,7 @@ impl Render for Workbook {
         }
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
+        self.settle_desk(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
@@ -3397,6 +3419,7 @@ impl Workbook {
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
+        let root = Self::chart_design_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
@@ -3635,6 +3658,7 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
@@ -3642,6 +3666,7 @@ impl Workbook {
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
+        let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);
@@ -3964,6 +3989,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(pivots::key_bindings(ctx));
     bindings.extend(outline::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
+    bindings.push(KeyBinding::new("f11", charts::InsertChartSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));

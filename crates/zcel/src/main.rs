@@ -67,12 +67,8 @@ fn main() {
         // Out of the key press's window update, which would hide that
         // window (and its unsaved changes) from the windows quitting asks.
         cx.on_action(|_: &Quit, cx| cx.defer(workbook::quit));
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
+        cx.on_window_closed(|cx, _| workbook::window_closed(cx))
+            .detach();
 
         let files: Vec<PathBuf> = files.into_iter().chain(launch_files).collect();
         if files.is_empty() {

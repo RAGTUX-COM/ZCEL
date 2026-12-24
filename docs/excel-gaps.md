@@ -179,9 +179,9 @@ on Microsoft's list is in zcel.
 | ~~Zeros, headings, formula bar and ruler shown or not~~ Done 2026-12-23 but for the ruler, which waits for Page Layout | Show zeros per sheet, Headings, Formula Bar, Ruler | `showZeros` and `showRowColHeaders` kept, not honoured | honouring and toggling them | S | none | View > Show, Page Layout > Sheet Options | 0.4-E |
 | ~~Custom Views~~ Done 2026-12-23 | named sets of hidden rows and columns, filters, print settings and window; refused in a book with a table | `customSheetViews` and the `Z_..._.wvu` names kept | the dialog, showing a view, the writer | M | none | View > Custom Views | 0.4-E |
 | Right-to-left sheets | column A at the right, the grid, keys and selection mirrored | `rightToLeft` kept; drawn left to right | the mirrored grid, print and PDF too | L | none | Page Layout > Sheet Right-to-Left (Arabic and Hebrew editing languages) | 0.4-E |
-| Window commands | Arrange All, Hide and Unhide a window, View Side by Side, Synchronous Scrolling, Reset Window Position | several windows on a book, `zcel/src/workbook/windows.rs` | the commands per platform | M | none | View > Window | 0.4-E |
+| ~~Window commands~~ Done 2026-12-23 on Windows | Arrange All, Hide and Unhide a window, View Side by Side, Synchronous Scrolling, Reset Window Position | several windows on a book, `zcel/src/workbook/windows.rs` | the commands per platform | M | none | View > Window | 0.4-E |
 | ~~Zoom dialog, Zoom to Selection, 10%~~ Done 2026-12-23 | a dialog of sizes, zoom fitting the selection, 10% to 400% | zoom from 25% to 400%, `zcel/src/state/view.rs` | the dialog, the fit, the lower bound | S | none | View > Zoom | 0.4-E |
-| Navigation pane | a pane listing sheets and their objects to go to | the name box | the pane | M | task panes (F2) | View > Show | 0.4-E |
+| ~~Navigation pane~~ Done 2026-12-23 | a pane listing sheets and their objects to go to | the name box | the pane | M | task panes (F2) | View > Show | 0.4-E |
 | ~~Focus Cell~~ Done 2026-12-23 | shades the active cell's row and column | none | the drawing and its colour choice | S | none | View > Show | 0.4-E |
 
 ## Formula auditing
@@ -221,13 +221,13 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Doughnut, combo and stacked charts made | the galleries make doughnuts, stacked and 100% plots and combinations with a secondary axis | drawn when read; made only as six plain kinds (`zcel/src/workbook/charts.rs`, `zcel_core/src/chart/edit.rs`) | the gallery entries and Change Chart Type's combo page | M | none | Insert > Charts | 0.4-H |
-| Radar, bubble, stock and surface | drawn and made | "a frame saying so" (`PlotKind::Other` in `zcel_core/src/chart.rs`) | layouts in `chart::layout`, galleries | M | none | Insert > Charts | 0.4-H |
+| ~~Doughnut, combo and stacked charts made~~ Done 2026-12-23 but for the rest of this row | bars, pies, doughnuts and scatter series in a combination | every form, and combinations of columns, lines and areas (`zcel_core/src/chart/forms.rs`) | those kinds in Change Chart Type's combo page | M | none | Insert > Charts | 0.4-H |
+| ~~Radar, bubble, stock and surface~~ Done 2026-12-23 but for the rest of this row | the 3-D surfaces | radars, bubbles, stock charts and contours (`zcel_core/src/chart/`) | the 3-D charts' projection | M | none | Insert > Charts | 0.4-H |
 | Waterfall, funnel, histogram, Pareto, box and whisker | the `cx:chart` kinds, with their binning and totals | kept; a frame | reading `chartex` parts, layouts, galleries | L | none | Insert > Statistic, Waterfall charts | 0.4-H |
 | Treemap and sunburst | hierarchical charts from label columns | kept; a frame | the layouts Excel uses | M | the `chartex` reader | Insert > Hierarchy | 0.4-H |
 | 3-D charts | 3-D column, bar, line, pie, area and surface with rotation and depth | drawn flat | a projection of the plot | L | none | Insert > Charts | 0.4-H |
-| Chart sheets | a sheet that is one chart | kept; not shown | the tab and the full-window chart | M | none | Chart Design > Move Chart | 0.4-H |
-| Chart elements and layout | Add Chart Element (data table, drop and high-low lines, up/down bars and the rest), Quick Layout, Switch Row/Column, Move Chart, Chart Elements box, Format pane | titles, legend, axes, labels, trendlines, error bars in Edit Chart | the missing elements, the commands, the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
+| ~~Chart sheets~~ Done 2026-12-23 but for the rest of this row | a zoom of its own; pictures and shapes on one | shown to fit, edited, made with F11 (`zcel_core/src/book/chart_sheets.rs`) | the zoom and the drawings | M | none | Chart Design > Move Chart | 0.4-H |
+| Chart elements and layout | Quick Layout, the Chart Elements box, the Format pane; minor gridlines, overlaid titles and series lines | Add Chart Element, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`); labels, trendlines and error bars in Edit Chart | the rest of the elements, the layouts, the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
 | Style fills, fonts and label placement | gradients, patterns, shadows, dark backgrounds, fonts; labels kept apart and leader lines | the colours, lines and markers (`zcel_core/src/chart/styles.rs`) | the fills and text in the chart's drawing | M | none | none (`docs/limitations.md`) | 0.4-H |
 | Recommended Charts | proposals from the selection's shape, and the All Charts page | Insert Chart | the rules and the page | M | the chart kinds | Insert > Recommended Charts | 0.4-H |
 | PivotCharts | a chart of a PivotTable with field buttons, following it | charts and PivotTables apart | the pivot source, the buttons | M | none | Insert > PivotChart, PivotTable Analyze | 0.4-I |

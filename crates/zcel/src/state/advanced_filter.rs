@@ -25,7 +25,10 @@ impl GridState {
     /// What the Advanced Filter dialog starts with: the list the selection
     /// is in, or else the one filtered last, the sheet's criteria and
     /// where it last copied to.
-    pub fn advanced_filter_ranges(&self) -> [Option<CellRange>; 3] {
+    pub fn advanced_filter_ranges(&self) -> Result<[Option<CellRange>; 3], &'static str> {
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
+        }
         let list = Some(self.tool_list())
             .filter(|list| list.rows() > 1 && !self.book.inputs_in(self.sheet, *list).is_empty())
             .or_else(|| self.book.advanced_filter(self.sheet).map(|f| f.range));
@@ -35,7 +38,7 @@ impl GridState {
             let (sheet, range) = self.book.name_target(self.sheet, name)?;
             (sheet == self.sheet).then_some(range)
         };
-        [list, named(CRITERIA_NAME), named(EXTRACT_NAME)]
+        Ok([list, named(CRITERIA_NAME), named(EXTRACT_NAME)])
     }
 
     /// What an advanced filter would do on the current sheet.
@@ -178,7 +181,8 @@ mod tests {
         assert_eq!(hidden(&s), [2, 4]);
         assert!(s.can_clear_filter() && !s.can_reapply_filter());
         // The dialog finds the criteria again.
-        let ranges = s.advanced_filter_ranges().map(|r| r.map(|r| r.to_string()));
+        let ranges = s.advanced_filter_ranges().unwrap();
+        let ranges = ranges.map(|r| r.map(|r| r.to_string()));
         assert_eq!(ranges, [Some("A1:A4".into()), Some("C1:C2".into()), None]);
         s.clear_filter();
         assert_eq!(hidden(&s), [0u32; 0]);

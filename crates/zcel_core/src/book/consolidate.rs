@@ -288,10 +288,8 @@ impl SubtotalFunction {
             Self::VarP => variance(0.),
             Self::Count | Self::CountNumbers => None,
         };
-        // To the 15 digits a cell takes, rather than cut to them there.
         result
             .filter(|n| !n.is_nan())
-            .map(|n| format!("{n:.14e}").parse().unwrap_or(n))
             .map_or(CellValue::Error(CellError::Div0), CellValue::number)
     }
 }
@@ -311,6 +309,20 @@ impl Book {
     ) -> Option<Consolidation> {
         let grid = self.grid_mut(sheet)?;
         std::mem::replace(&mut grid.consolidation, consolidation.map(Box::new)).map(|c| *c)
+    }
+
+    /// The references the sheets remember follow a sheet's new name.
+    pub(super) fn rename_sheet_in_consolidations(&mut self, old: &str, new: &str) {
+        for data in &mut self.sheets {
+            for source in data
+                .grid
+                .consolidation
+                .iter_mut()
+                .flat_map(|c| &mut c.sources)
+            {
+                *source = formula::rename_sheet_references(source, old, Some(new));
+            }
+        }
     }
 
     /// The values of a line of cells.
@@ -510,6 +522,7 @@ impl Book {
                 inputs.insert(at, value_as_input(label));
             }
         }
+        let mut numbers = Vec::new();
         let mut formats = Vec::new();
         for (r, c) in p.places() {
             let Some(cells) = p.gathered.get(&(r, c)) else {
@@ -520,11 +533,18 @@ impl Book {
                 .filter_map(|c| self.get(c.sheet, c.at))
                 .collect();
             let at = p.at(r, c);
-            inputs.insert(at, value_as_input(&function.over(&values)));
+            match function.over(&values) {
+                CellValue::Number(n) => {
+                    inputs.remove(&at);
+                    numbers.push((at, n));
+                }
+                other => drop(inputs.insert(at, value_as_input(&other))),
+            }
             formats.push((at, self.format_or_general(cells[0].sheet, cells[0].at)));
         }
         let mut edits = self.formats_laid(p.sheet, formats);
         edits.push(SheetEdit::Inputs(in_order(inputs)));
+        edits.push(SheetEdit::Numbers(numbers));
         edits
     }
 
@@ -567,8 +587,10 @@ impl Book {
             })
             .collect();
         let added: usize = lines.iter().map(Vec::len).sum();
-        if u64::from(p.area.end.row) + added as u64 >= u64::from(MAX_ROWS)
-            || p.area.end.col + shift >= MAX_COLS
+        // Whole rows or columns given have room past the results.
+        let last = p.at(p.size.0 - 1, 0).row;
+        if u64::from(last) + added as u64 >= u64::from(MAX_ROWS)
+            || p.results_end() + shift >= MAX_COLS
         {
             return Err(ConsolidateError::NoRoom);
         }
@@ -696,8 +718,11 @@ impl Book {
         sheet: SheetId,
         formats: Vec<(CellRef, NumberFormat)>,
     ) -> Vec<SheetEdit> {
-        let other =
-            |(at, format): &(CellRef, NumberFormat)| self.format_or_general(sheet, *at) != *format;
+        // A format the cell's input implies goes with the input.
+        let general = NumberFormat::general();
+        let other = |(at, format): &(CellRef, NumberFormat)| {
+            self.applied_format(sheet, *at).unwrap_or(&general) != format
+        };
         runs_of(formats.into_iter().filter(other).collect())
             .map(|(range, format)| SheetEdit::Format(range, format))
             .collect()
@@ -819,6 +844,73 @@ mod tests {
             Err(ConsolidateError::Nothing) => Ok(book.apply_batch(S, vec![]).unwrap()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    fn typed(cells: &[(&str, &str)]) -> Book {
+        let mut book = Book::new();
+        for (at, input) in cells {
+            book.set_input(S, at.parse().unwrap(), input).unwrap();
+        }
+        book
+    }
+
+    fn sum(links: bool) -> Consolidation {
+        Consolidation {
+            links,
+            ..Consolidation::default()
+        }
+    }
+
+    #[test]
+    fn results_keep_every_digit_and_the_sources_format() {
+        // The destination has the same format, but only by what is typed.
+        let mut book = typed(&[("A1", "0.1"), ("A2", "0.2"), ("B1", "5%"), ("D1", "x")]);
+        book.set_input(S, "E1".parse().unwrap(), "7%").unwrap();
+        let sources = [(S, range("A1:B1")), (S, range("A2:B2"))];
+        let edits = book.consolidate_edits(S, range("D1"), &sources, &sum(false), "");
+        let undo = book.apply_batch(S, edits.unwrap()).unwrap();
+        let at = |s: &str| s.parse::<CellRef>().unwrap();
+        // The bits Excel's `Value2` has.
+        let result = CellValue::Number(0.300_000_000_000_000_04);
+        assert_eq!(book.get(S, at("D1")), Some(&result));
+        assert_eq!(book.display(S, at("E1")).as_deref(), Some("5%"));
+        let redo = book.undo_batch(undo);
+        assert_eq!(book.input(S, at("D1")).as_deref(), Some("x"));
+        assert_eq!(book.display(S, at("E1")).as_deref(), Some("7%"));
+        book.undo_batch(redo);
+        assert_eq!(book.get(S, at("D1")), Some(&result));
+    }
+
+    #[test]
+    fn links_go_into_a_whole_column() {
+        let mut book = Book::new();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        for (at, input) in [("A1", "1"), ("A2", "2")] {
+            book.set_input(other, at.parse().unwrap(), input).unwrap();
+        }
+        let sources = [(other, range("A1:A2"))];
+        let edits = book.consolidate_edits(S, CellRange::columns(1, 1), &sources, &sum(true), "");
+        book.apply_batch(S, edits.unwrap()).unwrap();
+        let inputs = book.inputs_in(S, range("B1:B5"));
+        let inputs: Vec<&str> = inputs.iter().map(|(_, i)| i.as_ref()).collect();
+        // What Excel writes.
+        let excel = ["=Other!$A$1", "=SUM(B1)", "=Other!$A$2", "=SUM(B3)"];
+        assert_eq!(inputs, excel);
+    }
+
+    #[test]
+    fn remembered_sources_follow_a_renamed_sheet() {
+        let mut book = Book::new();
+        let other = book.add_sheet(Some("Src"), None).unwrap();
+        let sources = vec!["Src!$A$2:$B$4".into(), "Zone".into()];
+        let remembered = Consolidation {
+            sources,
+            ..Consolidation::default()
+        };
+        book.set_consolidation(S, Some(remembered));
+        book.rename_sheet(other, "New one").unwrap();
+        let sources = &book.consolidation(S).unwrap().sources;
+        assert_eq!(sources, &["'New one'!$A$2:$B$4", "Zone"]);
     }
 
     #[test]
