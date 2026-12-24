@@ -80,6 +80,11 @@ ordinary code changes meet the optimised build before a tag.
   its elements. Switch Row/Column turns the selected chart's rows
   into its series and back, and Move Chart puts it on a chart sheet of its
   own or on another worksheet.
+- Charts are drawn in the fills of their style or file: gradients,
+  patterns, shadows, glows and dark backgrounds, with the colour, size
+  and weight of its text. Margins, legends and the steps of the axes are
+  Excel's; an area chart runs from edge to edge. The labels of a pie's
+  small slices stand clear of one another, with leader lines.
 - Edit Chart's ranges are picked on any sheet, by its tab, and as whole
   rows or columns, by their headers.
 - Radar, bubble, stock (high-low-close, with opening prices, with

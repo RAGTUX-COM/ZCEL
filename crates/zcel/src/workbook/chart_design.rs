@@ -700,6 +700,20 @@ mod tests {
         let frame = seen::last_frame();
         let button = |a: &&Access| a.role == Role::Button && a.label == "Chart Elements";
         assert!(frame.iter().any(|a| button(&a)));
+        // It is away while the chart is pressed, and back once let go.
+        let (id, _) = wb.read_with(vcx, |wb, _| wb.state.selected_chart().unwrap());
+        vcx.update(|window, cx| {
+            wb.update(cx, |wb, cx| {
+                let event = MouseDownEvent::default();
+                wb.drawing_mouse_down(id, None, &event, window, cx);
+                cx.notify();
+            });
+        });
+        vcx.run_until_parked();
+        assert!(!seen::last_frame().iter().any(|a| button(&a)));
+        wb.update(vcx, |wb, cx| wb.end_drag((false, false), cx));
+        vcx.run_until_parked();
+        assert!(seen::last_frame().iter().any(|a| button(&a)));
         vcx.update(|window, cx| {
             wb.update(cx, |wb, cx| {
                 let at = wb.drawings.elements_at;

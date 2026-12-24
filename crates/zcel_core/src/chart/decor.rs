@@ -1,15 +1,14 @@
 //! What a chart draws over its series: error bars, trendlines and data
 //! labels, placed as Excel 365 places them.
 
+use super::look::{self, Lettering, Surface};
 use super::{
-    Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, GRID, Grouping, LABEL_SIZE, LINE,
-    LabelPos, Mark, Plot, PlotKind, SeriesData, Span, TEXT, TrendKind, Trendline, error_extents,
-    fit, fit::Fit, series_color,
+    Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, Grouping, LINE, LabelPos, Mark,
+    Plot, PlotKind, SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit,
+    series_color,
 };
 use crate::{NumberFormat, format_general};
 
-/// The colour of data label text: Excel's text at 75%.
-const LABEL_TEXT: u32 = 0x404040;
 /// Error bars are drawn in Excel's text colour at 65%.
 const ERROR_BAR: u32 = 0x595959;
 /// Data labels and trendline labels are 9pt, as Excel's.
@@ -30,6 +29,9 @@ pub(super) struct Frame {
     pub x_scale: Option<(f64, f64)>,
     pub count: usize,
     pub category_reversed: bool,
+    /// The first and last categories are on the edges of the plot, as an
+    /// area chart's are, not half a category in.
+    pub edges: bool,
 }
 
 impl Frame {
@@ -40,7 +42,7 @@ impl Frame {
         } else {
             self.r - self.l
         };
-        length / self.count.max(1) as f32
+        length / (self.count - usize::from(self.edges)).max(1) as f32
     }
 
     /// Where the bar of a series (by its place among `count`) in a category
@@ -98,8 +100,13 @@ impl Frame {
         } else {
             i
         };
+        self.start() + self.band() * i as f32
+    }
+
+    /// Where the first place along the category axis starts.
+    fn start(&self) -> f32 {
         let start = if self.horizontal { self.top } else { self.l };
-        start + self.band() * i as f32
+        start - if self.edges { self.band() / 2. } else { 0. }
     }
 
     /// The middle of category `x`, counting from 1, and between two.
@@ -108,8 +115,7 @@ impl Frame {
         if self.category_reversed {
             i = (self.count as f64 - 1.) - i;
         }
-        let start = if self.horizontal { self.top } else { self.l };
-        start + self.band() * (i as f32 + 0.5)
+        self.start() + self.band() * (i as f32 + 0.5)
     }
 
     /// Where `x` falls along a scatter chart's x axis.
@@ -410,22 +416,17 @@ pub(super) fn draw_error_bars(
     }
 }
 
-/// The fills Excel gives up and down bars with the lines round them, and
-/// the colours of high-low lines, and of drop and series lines.
-const UP_BAR: (u32, u32) = (0xFFFFFF, 0xD9D9D9);
-const DOWN_BAR: (u32, u32) = (0x595959, 0x595959);
-const HIGH_LOW_LINE: u32 = 0x404040;
-const DROP_LINE: u32 = 0xA6A6A6;
-
 /// A plot's drop lines, high-low lines, up/down bars and series lines.
 pub(super) fn draw_plot_lines(
     frame: &Frame,
     group: usize,
+    chart: &Chart,
     plot: &Plot,
     spans: &[Vec<Span>],
     marks: &mut Vec<Mark>,
 ) {
     let lines = &plot.lines;
+    let (look, ground) = (chart.look(), chart.ground());
     let line_like = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Stock);
     let drop = lines.drop && (line_like || matches!(plot.kind, PlotKind::Area { .. }));
     let at = |v: f64| frame.value_at(group, frame.clamp(group, v));
@@ -439,10 +440,15 @@ pub(super) fn draw_plot_lines(
         }
         if drop {
             // To the axis, which is where the values cross zero.
-            marks.push(segment((x, at(high)), (x, at(0.)), DROP_LINE, 1.));
+            look::stroke(&[(x, at(high)), (x, at(0.))], &look.drop, ground, marks);
         }
         if line_like && lines.high_low && high > low {
-            marks.push(segment((x, at(high)), (x, at(low)), HIGH_LOW_LINE, 1.));
+            look::stroke(
+                &[(x, at(high)), (x, at(low))],
+                &look.high_low,
+                ground,
+                marks,
+            );
         }
         if let Some(bars) = lines.up_down.as_ref().filter(|_| line_like)
             && spans.len() > 1
@@ -453,18 +459,21 @@ pub(super) fn draw_plot_lines(
         {
             let w = frame.band() / (1. + bars.gap.max(0.));
             let (a, z) = (at(*first), at(*last));
-            marks.push(Mark::Rect {
-                x: x - w / 2.,
-                y: a.min(z),
-                w,
-                h: (a - z).abs().max(1.),
-                fill: Some(if last >= first {
-                    bars.up.unwrap_or(UP_BAR.0)
-                } else {
-                    bars.down.unwrap_or(DOWN_BAR.0)
-                }),
-                stroke: Some((if last >= first { UP_BAR.1 } else { DOWN_BAR.1 }, 1.)),
-            });
+            let up = last >= first;
+            let (body, color) = if up {
+                (&look.up, bars.up)
+            } else {
+                (&look.down, bars.down)
+            };
+            // In a colour given since the chart was read, that alone.
+            let mut body = body.clone();
+            if let Some(color) = color.filter(|c| body.fill.color(ground) != Some(*c))
+                && matches!(body.fill, look::Paint::Solid(_))
+            {
+                body.fill = look::Paint::Solid(look::Shade::solid(color));
+            }
+            let place = (x - w / 2., a.min(z), w, (a - z).abs().max(1.));
+            look::paint_rect(place, &body, ground, marks);
         }
     }
     if let PlotKind::Bar { gap, overlap, .. } = plot.kind
@@ -490,7 +499,12 @@ pub(super) fn draw_plot_lines(
                         (along, at(v))
                     }
                 };
-                marks.push(segment(point(a, before), point(z, after), DROP_LINE, 1.));
+                look::stroke(
+                    &[point(a, before), point(z, after)],
+                    &look.drop,
+                    ground,
+                    marks,
+                );
             }
         }
     }
@@ -529,7 +543,10 @@ pub(super) fn draw_table(
     let right = frame.r;
     let cell = (frame.r - frame.l) / frame.count.max(1) as f32;
     let bottom = top + row * (series.len() + 1) as f32;
-    let mut rule = |from: (f32, f32), to: (f32, f32)| marks.push(segment(from, to, GRID, 1.));
+    let (lettering, line) = chart.look().table;
+    let ground = chart.ground();
+    let mut rule =
+        |from: (f32, f32), to: (f32, f32)| look::stroke(&[from, to], &line, ground, marks);
     for n in 0..=series.len() + 1 {
         let y = top + row * n as f32;
         // The names have no cell above them.
@@ -541,16 +558,11 @@ pub(super) fn draw_table(
         let x = frame.l + cell * i as f32;
         rule((x, top), (x, bottom));
     }
-    let text = |x: f32, n: usize, text: String, align: Align| Mark::Text {
-        x,
-        y: top + row * n as f32 + 2.,
-        text,
-        size: LABEL_SIZE,
-        bold: false,
-        color: TEXT,
-        align,
+    let text = |x: f32, n: usize, text: String, align: Align| {
+        let y = top + row * (n as f32 + 0.5) - lettering.line() / 2.;
+        lettering.mark(x, y, &text, align)
     };
-    let fits = |t: &str| !t.is_empty() && measure(t, LABEL_SIZE, false) <= cell;
+    let fits = |t: &str| !t.is_empty() && lettering.width(t, measure) <= cell;
     let middle = |i: usize| {
         let i = if chart.category_axis.reversed {
             frame.count - 1 - i
@@ -567,14 +579,13 @@ pub(super) fn draw_table(
     for (n, (plot, (s, d))) in series.iter().enumerate() {
         let mut x = edge + 4.;
         if table.keys {
-            marks.push(Mark::Rect {
-                x,
-                y: top + row * (n + 1) as f32 + row / 2. - 4.,
-                w: 8.,
-                h: 8.,
-                fill: Some(super::series_color(chart, plot, s)),
-                stroke: None,
-            });
+            let y = top + row * (n + 1) as f32 + row / 2. - 4.;
+            let mut body = chart.body(plot, s);
+            if plot.kind.is_lined() {
+                body = Surface::solid(super::series_color(chart, plot, s));
+            }
+            body.shadow = None;
+            look::paint_rect((x, y, 8., 8.), &body, ground, marks);
             x += 12.;
         }
         marks.push(text(x, n + 1, d.name.clone(), Align::Start));
@@ -592,7 +603,7 @@ pub(super) fn draw_table(
 }
 
 /// `points` cut into dashes `on` long with gaps `off` long.
-fn dashes(points: &[(f32, f32)], on: f32, off: f32) -> Vec<Vec<(f32, f32)>> {
+pub(super) fn dashes(points: &[(f32, f32)], on: f32, off: f32) -> Vec<Vec<(f32, f32)>> {
     let mut out = Vec::new();
     let mut current: Vec<(f32, f32)> = Vec::new();
     // How far into the current dash or gap, and which.
@@ -736,7 +747,7 @@ pub(super) fn draw_trendlines(
                     text: text.clone(),
                     size,
                     bold: false,
-                    color: LABEL_TEXT,
+                    color: chart.look().label.color,
                     align: Align::Start,
                 });
                 x += measure(text, size, false);
@@ -827,20 +838,36 @@ pub(super) fn label_text(
 }
 
 /// Draws the lines of a label: `x` and `align` as for one line of text,
-/// `y` the top of the first.
-fn draw_label(lines: &[String], x: f32, y: f32, align: Align, marks: &mut Vec<Mark>) {
-    for (n, text) in lines.iter().enumerate() {
-        marks.push(Mark::Text {
-            x,
-            y: y + n as f32 * SIZE * LINE,
-            text: text.clone(),
-            size: SIZE,
-            bold: false,
-            color: LABEL_TEXT,
-            align,
-        });
+/// `y` the top of the first; with the box round them if they have one.
+#[allow(clippy::too_many_arguments)]
+fn draw_label(
+    lines: &[String],
+    x: f32,
+    y: f32,
+    align: Align,
+    (text, surface): &(Lettering, Surface),
+    ground: u32,
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+    marks: &mut Vec<Mark>,
+) {
+    if *surface != Surface::NONE {
+        let w = text.widest(lines, measure);
+        let left = match align {
+            Align::Start => x,
+            Align::Center => x - w / 2.,
+            Align::End => x - w,
+        };
+        let h = text.line() * lines.len() as f32;
+        let place = (left - PAD.0, y - PAD.1, w + PAD.0 * 2., h + PAD.1 * 2.);
+        look::paint_rect(place, surface, ground, marks);
+    }
+    for (n, line) in lines.iter().enumerate() {
+        marks.push(text.mark(x, y + n as f32 * text.line(), line, align));
     }
 }
+
+/// The room between a label's text and its box.
+const PAD: (f32, f32) = (4., 1.5);
 
 /// The data labels of a chart with axes, by the points they label.
 pub(super) fn draw_labels(
@@ -848,8 +875,10 @@ pub(super) fn draw_labels(
     chart: &Chart,
     data: &ChartData,
     placed: &[Placed],
+    measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
 ) {
+    let ground = chart.ground();
     for at in placed {
         let plot = &chart.plots[at.plot];
         let Some(labels) = &plot.series[at.series].detail.labels else {
@@ -859,7 +888,8 @@ pub(super) fn draw_labels(
         let Some(lines) = label_text(labels, d, at.point, None, false) else {
             continue;
         };
-        let height = SIZE * LINE * lines.len() as f32;
+        let look = chart.label_look(plot, &plot.series[at.series], at.point);
+        let height = look.0.line() * lines.len() as f32;
         let position = label_position(&plot.kind, labels.position);
         let gap = 3.;
         let (x, y, align) = match at.anchor {
@@ -902,7 +932,7 @@ pub(super) fn draw_labels(
                 }
             }
         };
-        draw_label(&lines, x, y, align, marks);
+        draw_label(&lines, x, y, align, &look, ground, measure, marks);
     }
 }
 
@@ -917,6 +947,7 @@ pub(super) fn pie_labels(
     (cx, cy): (f32, f32),
     (radius, inner): (f32, f32),
     slices: &[(usize, f64)],
+    room: (f32, f32, f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
 ) {
@@ -924,43 +955,163 @@ pub(super) fn pie_labels(
     let Some(labels) = plot.series.get(n).and_then(|s| s.detail.labels.as_ref()) else {
         return;
     };
+    let ground = chart.ground();
     let position = label_position(&plot.kind, labels.position);
+    let mut around: Vec<PieLabel> = Vec::new();
     for &(i, angle) in slices {
         let share = d.values.get(i).copied().flatten().map(|v| v.abs() / total);
         let Some(lines) = label_text(labels, d, i, share, true) else {
             continue;
         };
-        let height = SIZE * LINE * lines.len() as f32;
-        let (sin, cos) = (angle.sin() as f32, angle.cos() as f32);
-        let at = |r: f32| (cx + r * sin, cy - r * cos);
-        if position == LabelPos::OutsideEnd {
-            // Beside the edge, leaning away from the middle.
-            let (x, y) = at(radius + 6.);
-            let align = if sin.abs() < 0.2 {
-                Align::Center
-            } else if sin > 0. {
-                Align::Start
-            } else {
-                Align::End
-            };
-            draw_label(&lines, x, y - height / 2. - cos * height / 2., align, marks);
-            continue;
-        }
+        let look = chart.label_look(plot, &plot.series[n], i);
+        let half = (
+            look.0.widest(&lines, measure) / 2. + PAD.0,
+            look.0.line() * lines.len() as f32 / 2. + PAD.1,
+        );
+        let dir = (angle.sin() as f32, -angle.cos() as f32);
+        // How far out a label inside the edge has its middle.
+        let within = radius - half.0.hypot(half.1);
         let r = match position {
-            _ if inner > 0. => (radius + inner) / 2.,
-            LabelPos::Center => radius / 2.,
-            LabelPos::InsideEnd => {
-                let widest = lines
-                    .iter()
-                    .map(|t| measure(t, SIZE, false))
-                    .fold(0., f32::max);
-                (radius - widest.max(height) / 2. - 4.).max(radius / 2.)
+            _ if inner > 0. => Some((radius + inner) / 2.),
+            LabelPos::Center => Some(radius / 2.),
+            LabelPos::InsideEnd => Some(within.max(radius / 3.)),
+            LabelPos::OutsideEnd => None,
+            // Best fit: inside the edge where the slice is wide enough.
+            _ => {
+                let sweep = share.unwrap_or(0.) as f32 * std::f32::consts::TAU;
+                let across = half.0 * dir.1.abs() + half.1 * dir.0.abs();
+                let wide = if sweep >= std::f32::consts::PI {
+                    f32::MAX
+                } else {
+                    within * (sweep / 2.).tan()
+                };
+                (within > radius / 3. && wide > across * 0.8).then_some(within)
             }
-            // Best fit: inside, two thirds of the way out, where Excel
-            // puts a label that fits there.
-            _ => radius * 0.65,
         };
-        let (x, y) = at(r);
-        draw_label(&lines, x, y - height / 2., Align::Center, marks);
+        // What the label's box lies on: its slice, or the chart.
+        let ground = match r {
+            Some(_) => chart
+                .point_body(plot, &plot.series[n], i, d.values.len(), true)
+                .fill
+                .color(ground)
+                .unwrap_or(ground),
+            None => ground,
+        };
+        let label = PieLabel {
+            dir,
+            middle: match r {
+                Some(r) => (cx + r * dir.0, cy + r * dir.1),
+                None => (
+                    cx + (radius + 3.5) * dir.0 + half.0 * (dir.0 * 3.3).clamp(-1., 1.),
+                    cy + (radius + 3.5) * dir.1 + half.1 * dir.1,
+                ),
+            },
+            half,
+            lines,
+            look,
+        };
+        if r.is_none() && position != LabelPos::OutsideEnd {
+            around.push(label);
+        } else {
+            label.draw(ground, measure, marks);
+        }
     }
+    // Those outside keep clear of one another, with a line to its slice
+    // for one that had to move away.
+    let mut taken: Vec<PieLabel> = Vec::new();
+    for mut label in around {
+        let home = label.middle;
+        label.middle = clear_place(&label, &taken, (cx, cy), radius, room);
+        let moved = (label.middle.0 - home.0).hypot(label.middle.1 - home.1);
+        if moved > 10. {
+            let edge = (cx + radius * label.dir.0, cy + radius * label.dir.1);
+            // To the side of the label nearest the slice.
+            let (mx, my) = label.middle;
+            let side = if (mx - edge.0).abs() > label.half.0 {
+                (mx - label.half.0 * (mx - edge.0).signum(), my)
+            } else {
+                (mx, my - label.half.1 * (my - edge.1).signum())
+            };
+            look::stroke(&[edge, side], &chart.look().leader, ground, marks);
+        }
+        label.draw(ground, measure, marks);
+        taken.push(label);
+    }
+}
+
+/// A label of a slice: which way from the middle of the pie the slice is,
+/// where the label's middle is and how far its box reaches from there.
+struct PieLabel {
+    dir: (f32, f32),
+    middle: (f32, f32),
+    half: (f32, f32),
+    lines: Vec<String>,
+    look: (Lettering, Surface),
+}
+
+impl PieLabel {
+    fn draw(&self, ground: u32, measure: &dyn Fn(&str, f32, bool) -> f32, marks: &mut Vec<Mark>) {
+        let (x, y) = (self.middle.0, self.middle.1 - self.half.1 + PAD.1);
+        draw_label(
+            &self.lines,
+            x,
+            y,
+            Align::Center,
+            &self.look,
+            ground,
+            measure,
+            marks,
+        );
+    }
+}
+
+/// The place nearest a label's own where it meets none of `taken`, nor
+/// the pie, inside `(l, t, r, b)`.
+fn clear_place(
+    label: &PieLabel,
+    taken: &[PieLabel],
+    (cx, cy): (f32, f32),
+    radius: f32,
+    (l, t, r, b): (f32, f32, f32, f32),
+) -> (f32, f32) {
+    let free = |(x, y): (f32, f32)| {
+        let nearest = (
+            (cx - x).clamp(-label.half.0, label.half.0) + x - cx,
+            (cy - y).clamp(-label.half.1, label.half.1) + y - cy,
+        );
+        nearest.0.hypot(nearest.1) >= radius
+            && taken.iter().all(|t| {
+                (t.middle.0 - x).abs() >= t.half.0 + label.half.0
+                    || (t.middle.1 - y).abs() >= t.half.1 + label.half.1
+            })
+    };
+    let home = label.middle;
+    if free(home) {
+        return home;
+    }
+    // Of so many none could be read.
+    if taken.len() > 60 {
+        return home;
+    }
+    let mut best: Option<(f32, (f32, f32))> = None;
+    let step = 7.;
+    for across in -40i32..=40 {
+        for down in -24i32..=24 {
+            let (dx, dy) = (across as f32 * step, down as f32 * step);
+            let (x, y) = (home.0 + dx, home.1 + dy);
+            // Better further away than on another side of the pie, where
+            // its line would cross the others'.
+            let (ox, oy) = (x - cx, y - cy);
+            let turned = (ox * label.dir.0 + oy * label.dir.1) / ox.hypot(oy).max(1.);
+            let far = dx.hypot(dy) + turned.clamp(-1., 1.).acos() * radius * 2.;
+            let inside = x - label.half.0 >= l
+                && x + label.half.0 <= r
+                && y - label.half.1 >= t
+                && y + label.half.1 <= b;
+            if inside && best.is_none_or(|(d, _)| far < d) && free((x, y)) {
+                best = Some((far, (x, y)));
+            }
+        }
+    }
+    best.map_or(home, |(_, place)| place)
 }

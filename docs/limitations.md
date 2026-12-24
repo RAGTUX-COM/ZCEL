@@ -902,10 +902,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   read from a cell, bounds, a unit, a number format and gridlines, and
   given a style of Excel's Chart Styles gallery for its kind, which is
   written as Excel writes it (with the style's part, so Excel reports
-  it). zcel draws what a style shows (legend, data labels, axes,
-  gridlines) and its series' lines and markers, but not its fills,
-  gradients, patterns, shadows, dark backgrounds or fonts. A
-  combination is of columns, lines and areas; Excel also lets one hold
+  it). A style's fills, gradients, patterns, shadows, glows, dark
+  backgrounds and the colour, size and weight of its text are drawn, but
+  for these: where fills that are seen through overlap, the upper one
+  hides the lower instead of mixing with it; a gradient along a line is
+  one colour; an inner shadow, a bevel and the light on a contour are not
+  drawn, nor is a picture used as a fill, which leaves the series' own
+  colour; patterns of dots and shapes are one colour between their two;
+  letters are not spaced out, and text turned on its side (axis titles,
+  and the data labels of one column style) is level. The theme's dark 2
+  and light 2 are Office's whatever the workbook's. An element shown on
+  a chart that did not have it has the chart's plain text until the chart
+  is saved and opened. A combination is of columns, lines and areas; Excel also lets one hold
   bars, pies, doughnuts and scatter series, which zcel keeps from a file
   and does not make. A combination of one series cannot be made. A
   combination in a style is formatted after Excel's own of columns with
@@ -918,9 +926,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   column in a series is drawn as far as the sheet has cells; Excel draws
   every one of its cells, down to the last row. A copied sheet's
   chart given another palette before the copy is first saved keeps its
-  series' old colours in the file. Luminance changes (`lumMod`,
-  `lumOff`) are drawn by scaling red, green and blue, which comes close
-  to Excel's for the palettes' variations. A chart of Excel 2007's (no
+  series' old colours in the file. A chart of Excel 2007's (no
   style) stays without one when its kind changes, so Excel reports its
   palette and style as 2. Removing a series whose error bars read cells leaves the chart's other
   formulas outside series not following moved cells until the file is
@@ -932,10 +938,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   its default, as in Excel. The rewrite still loses the primary axes'
   formatting and the colours of single points; an axis title read from
   a cell stays one. Data labels, trendlines, error bars and a secondary
-  value axis are drawn, but labels do not move apart where they
-  overlap, a pie's best-fit labels stay inside their slices, and leader
-  lines, label fonts and fills, and a label or trendline label moved by
-  hand in Excel are not drawn as set; error bars on percent-stacked
+  value axis are drawn. A pie's best-fit labels that fit no slice stand
+  clear of one another outside it, with leader lines, though not always
+  in the places Excel finds, and a long one is not broken over lines; a
+  label or trendline label, a legend or a plot moved by hand in Excel is
+  drawn where it would be by itself. A bubble chart's value axis can
+  start or step otherwise than Excel's. Error bars on percent-stacked
   plots are not drawn, and tick marks are drawn on category axes only.
   3-D depth is not
   drawn: a 3-D surface is drawn as its contour, seen from above. The

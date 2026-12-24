@@ -1387,6 +1387,8 @@ impl Workbook {
             }
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
+            // Pressed and let go: what a drag hides beside it comes back.
+            Drag::Drawing { .. } => cx.notify(),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),

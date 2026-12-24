@@ -3,8 +3,7 @@
 
 use super::decor::{self, Anchor, Placed};
 use super::{
-    Align, Chart, ChartData, GRID, LABEL_SIZE, LINE, Mark, PlotKind, TEXT, axis_label, axis_scale,
-    dot, line_width, runs, series_color, steps,
+    Align, Chart, ChartData, Mark, PlotKind, axis_label, axis_scale, look, runs, steps, steps_up,
 };
 
 /// Draws a radar chart in a box: rings of gridlines, a corner for each
@@ -36,17 +35,12 @@ pub(super) fn draw(
             (lo.min(*v), hi.max(*v))
         });
     // The rings end at the last value's step: no room is left above it.
-    let scale = axis_scale(lo, hi, &chart.value_axis, 0.);
-    let (v0, v1, step) = scale;
-
-    let line = LABEL_SIZE * LINE;
+    let [text, value_look, ..] = &chart.look().axes;
+    let ground = chart.ground();
+    let line = text.text.line();
     let labelled = !chart.category_axis.deleted;
     let widest = if labelled {
-        categories
-            .iter()
-            .map(|c| measure(c, LABEL_SIZE, false))
-            .fold(0., f32::max)
-            .min((r - l) * 0.3)
+        text.text.widest(categories, measure).min((r - l) * 0.3)
     } else {
         0.
     };
@@ -55,6 +49,8 @@ pub(super) fn draw(
     if radius < 4. {
         return;
     }
+    let scale = axis_scale(lo, hi, &chart.value_axis, 0., steps_up(radius));
+    let (v0, v1, step) = scale;
     let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
     // Clockwise from the top, as Excel goes round.
     let at = |i: usize, share: f32| {
@@ -70,15 +66,11 @@ pub(super) fn draw(
     let ticks = steps(scale);
     if chart.value_axis.gridlines {
         for v in ticks.iter().skip(1) {
-            marks.push(Mark::Line {
-                points: ring(share(*v)),
-                color: GRID,
-                width: 1.,
-            });
+            look::stroke(&ring(share(*v)), &value_look.gridlines, ground, marks);
         }
     }
     if labelled {
-        for (i, text) in categories.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
+        for (i, name) in categories.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
             let (x, y) = at(i, 1.);
             let (dx, dy) = ((x - cx) / radius, (y - cy) / radius);
             let align = if dx.abs() < 0.05 {
@@ -88,15 +80,8 @@ pub(super) fn draw(
             } else {
                 Align::End
             };
-            marks.push(Mark::Text {
-                x: x + dx * 6.,
-                y: y + dy * (line / 2. + 3.) - line / 2.,
-                text: text.clone(),
-                size: LABEL_SIZE,
-                bold: false,
-                color: TEXT,
-                align,
-            });
+            let top = y + dy * (line / 2. + 3.) - line / 2.;
+            marks.push(text.text.mark(x + dx * 6., top, name, align));
         }
     }
 
@@ -106,7 +91,7 @@ pub(super) fn draw(
             continue;
         };
         for (n, (s, d)) in plot.series.iter().zip(series).enumerate() {
-            let color = series_color(chart, plot, s);
+            let body = chart.body(plot, s);
             let point = |i: usize, v: f64| at(i, share(v));
             placed.extend(d.values.iter().enumerate().filter_map(|(i, v)| {
                 let (x, y) = point(i, (*v)?);
@@ -123,12 +108,10 @@ pub(super) fn draw(
             }));
             if filled {
                 // A category with no value is one at the middle.
-                marks.push(Mark::Polygon {
-                    points: (0..count)
-                        .map(|i| point(i, d.values.get(i).copied().flatten().unwrap_or(v0)))
-                        .collect(),
-                    fill: color,
-                });
+                let points: Vec<(f32, f32)> = (0..count)
+                    .map(|i| point(i, d.values.get(i).copied().flatten().unwrap_or(v0)))
+                    .collect();
+                look::paint(&points, &body, ground, marks);
                 continue;
             }
             let spans: Vec<_> = (0..count)
@@ -136,21 +119,18 @@ pub(super) fn draw(
                 .collect();
             let whole = spans.iter().all(Option::is_some);
             for run in runs(&spans) {
-                let mut points: Vec<(f32, f32)> =
-                    run.iter().map(|&(i, (_, v))| point(i, v)).collect();
-                if s.markers.unwrap_or(markers) {
-                    marks.extend(points.iter().map(|at| dot(*at, 3.5, color)));
-                }
+                let points: Vec<(f32, f32)> = run.iter().map(|&(i, (_, v))| point(i, v)).collect();
                 // Round to where it started, unless a value is missing.
+                let mut path = points.clone();
                 if whole {
-                    points.extend(points.first().copied());
+                    path.extend(points.first().copied());
                 }
-                if !s.no_line && points.len() > 1 {
-                    marks.push(Mark::Line {
-                        points,
-                        color,
-                        width: line_width(s),
-                    });
+                look::cast_line(&path, &body, ground, marks);
+                look::paint_line(&path, &body, ground, marks);
+                if let Some(marker) = chart.marker(plot, s, markers) {
+                    for at in &points {
+                        look::paint_marker(*at, &marker, ground, marks);
+                    }
                 }
             }
         }
@@ -158,16 +138,10 @@ pub(super) fn draw(
     if !chart.value_axis.deleted {
         for v in &ticks {
             let (x, y) = at(0, share(*v));
-            marks.push(Mark::Text {
-                x: x - 8.,
-                y: y - line / 2.,
-                text: axis_label(&chart.value_axis, data.value_format.as_ref(), step, *v),
-                size: LABEL_SIZE,
-                bold: false,
-                color: TEXT,
-                align: Align::End,
-            });
+            let label = axis_label(&chart.value_axis, data.value_format.as_ref(), step, *v);
+            let text = &value_look.text;
+            marks.push(text.mark(x - 8., y - text.line() / 2., &label, Align::End));
         }
     }
-    decor::draw_labels(false, chart, data, &placed, marks);
+    decor::draw_labels(false, chart, data, &placed, measure, marks);
 }

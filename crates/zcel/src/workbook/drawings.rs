@@ -486,7 +486,7 @@ impl Workbook {
     }
 
     /// Selects the drawing and starts dragging it, or one of its handles.
-    fn drawing_mouse_down(
+    pub(super) fn drawing_mouse_down(
         &mut self,
         id: DrawingId,
         handle: Option<Handle>,

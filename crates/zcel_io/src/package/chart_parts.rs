@@ -781,6 +781,7 @@ fn placed(chart: &Chart, xml: &str) -> Chart {
 /// by hand; a chart of a new kind keeps its own.
 fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
     let mut out = chart.clone();
+    out.painted = read.painted.clone();
     if picked {
         out.legend = read.legend;
         out.title_overlay = read.title_overlay;

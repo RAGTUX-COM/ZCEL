@@ -6521,10 +6521,19 @@ and every chart element Excel can add can be added.
   quartiles, outliers) in `chart::layout`. The layouts can start now.
   Done when each kind of a corpus Excel made is drawn within a few
   pixels of Excel's picture and made charts open in Excel.
-- **M** Style fills and text: gradients, patterns, pictures, shadows,
+- **M** ~~Style fills and text: gradients, patterns, pictures, shadows,
   dark backgrounds and the style's fonts drawn; data labels kept apart
   where they overlap and leader lines drawn. Done when the 0.3-B chart
-  styles' corpus draws within a few pixels of Excel's pictures.
+  styles' corpus draws within a few pixels of Excel's pictures.~~ Done
+  2026-12-23 but for picture fills: a chart keeps how its file or style
+  paints each part (`chart/look.rs`, read by `zcel_io/src/chart_look.rs`),
+  drawn in the marks there were, a gradient as bands and a pattern as
+  lines. The margins, the legend and the steps of the value axes are
+  Excel's, measured on the pictures it exports; the 206 charts of the two
+  corpora were compared with those by eye and
+  `zcel_io/tests/chart_looks.rs` holds five of the measurements. Left:
+  pictures as fills, fills that mix where they overlap, and text turned
+  on its side, which GPUI does not draw.
 - **M** ~~Chart sheets shown, with their tab, the chart filling the
   window, edited as embedded charts are. Done when Excel's chart sheets
   show and round-trip.~~ Done 2026-12-23: a chart sheet is a sheet whose
@@ -6538,7 +6547,9 @@ and every chart element Excel can add can be added.
   (`make-chart-sheets.ps1`) keep every byte when nothing changed and take
   a chart, tab colour or page changed, and that a new one is written as
   Excel writes it; Excel 365 opens `chart-sheets-made` and
-  `chart-sheets-changed` (`write_files_for_excel`) without repair. Left:
+  `chart-sheets-changed` (`write_files_for_excel`) without repair, the
+  second ten times in a row after one run in which it had shown a
+  dialog that did not come back. Left:
   a zoom other than to fit, and pictures and shapes on a chart sheet.
 - **M** ~~Radar, bubble, stock and surface (contour and wireframe) drawn
   and made. Done as for the kinds above.~~ Done 2026-12-23: radars

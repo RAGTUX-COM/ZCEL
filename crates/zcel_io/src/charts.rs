@@ -292,21 +292,16 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     let scatter = plots.first().is_some_and(|p| p.kind.has_x_values());
     let along = |n: &&Node| scatter && matches!(n.val("axPos"), Some("b" | "t"));
     let secondary = |n: &&Node| !primary.is_empty() && !primary_axis(n);
-    let secondary_value_axis = area
-        .all("valAx")
-        .filter(secondary)
-        .find(|n| !along(n))
-        .map(axis);
-    let secondary_category_axis = area
-        .children
-        .iter()
-        .filter(secondary)
-        .find(|n| match n.name.as_str() {
-            "catAx" | "dateAx" => true,
-            "valAx" => along(n),
-            _ => false,
-        })
-        .map(axis);
+    let secondary_value_axis = area.all("valAx").filter(secondary).find(|n| !along(n));
+    let secondary_category_axis =
+        area.children
+            .iter()
+            .filter(secondary)
+            .find(|n| match n.name.as_str() {
+                "catAx" | "dateAx" => true,
+                "valAx" => along(n),
+                _ => false,
+            });
     let category = area
         .children
         .iter()
@@ -315,12 +310,24 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     let (category_axis, value_axis) = if scatter {
         let bottom = |n: &&&Node| matches!(n.val("axPos"), Some("b" | "t"));
         (
-            value_axes.iter().find(bottom).map(|n| axis(n)),
-            value_axes.iter().find(|n| !bottom(n)).map(|n| axis(n)),
+            value_axes.iter().find(bottom).copied(),
+            value_axes.iter().find(|n| !bottom(n)).copied(),
         )
     } else {
-        (category.map(axis), value_axes.first().map(|n| axis(n)))
+        (category, value_axes.first().copied())
     };
+    let axis_nodes = [
+        category_axis,
+        value_axis,
+        secondary_value_axis,
+        secondary_category_axis,
+    ];
+    let [
+        category_axis,
+        value_axis,
+        secondary_value_axis,
+        secondary_category_axis,
+    ] = axis_nodes.map(|n| n.map(axis));
     let title = chart.child("title").map(title_of);
     let title_overlay = chart
         .child("title")
@@ -330,7 +337,8 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             let says = t.formula.is_some() || !t.cached.is_empty();
             // One that says nothing shows the only series' name, or
             // Excel's words where there are several.
-            let several = plots.iter().map(|p| p.series.len()).sum::<usize>() > 1;
+            let mut series = plots.iter().flat_map(|p| &p.series);
+            let several = series.next().is_none_or(|s| s.name.is_none()) || series.next().is_some();
             match says {
                 true => Some(t),
                 false => several.then(|| Source::text("Chart Title")),
@@ -357,7 +365,10 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         data_table: chart.at(&["plotArea", "dTable"]).map(|table| DataTable {
             keys: table.flag("showKeys").unwrap_or(true),
         }),
+        painted: Default::default(),
     };
+    let look = crate::chart_look::read(space, &chart, axis_nodes);
+    chart.painted = zcel_core::chart::look::Painted::new(look);
     // The formulas nothing above took: they are kept to follow the cells.
     let taken: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();
     fn formulas(node: &Node, out: &mut Vec<(u32, String)>) {
@@ -545,33 +556,7 @@ fn data(node: &Node) -> Option<Source> {
 /// The colour a fill names: an RGB value, or one of the theme's accents,
 /// with the lightening and darkening the file asks of it.
 fn color(fill: &Node, accents: &[u32; 6]) -> Option<u32> {
-    let (node, base) = if let Some(rgb) = fill.child("srgbClr") {
-        (rgb, u32::from_str_radix(rgb.attr("val")?, 16).ok()?)
-    } else {
-        let scheme = fill.child("schemeClr")?;
-        let base = match scheme.attr("val")? {
-            "accent1" => accents[0],
-            "accent2" => accents[1],
-            "accent3" => accents[2],
-            "accent4" => accents[3],
-            "accent5" => accents[4],
-            "accent6" => accents[5],
-            "tx1" | "dk1" => 0x000000,
-            "bg1" | "lt1" => 0xFFFFFF,
-            "tx2" | "dk2" => 0x44546A,
-            "bg2" | "lt2" => 0xE7E6E6,
-            _ => return None,
-        };
-        (scheme, base)
-    };
-    let share = |name: &str| node.val(name).and_then(|v| v.parse::<u32>().ok());
-    Some(zcel_core::chart::palette::changed(
-        base,
-        share("lumMod"),
-        share("lumOff"),
-        share("shade"),
-        share("tint"),
-    ))
+    crate::chart_look::shade(fill, accents).map(|s| s.rgb)
 }
 
 /// What a `dLbls` shows; `None` when it is deleted.
@@ -842,7 +827,7 @@ mod tests {
         let slots: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();
         assert_eq!(slots, [0, 1, 2]);
         assert_eq!(series.fill, Some(0xFF0000));
-        assert_eq!(series.line, Some(0x773F19), "accent 2 at half its light");
+        assert_eq!(series.line, Some(0x843C0B), "accent 2 at half its light");
         assert_eq!(series.line_width, Some(1.5));
         assert_eq!(series.point_fills, [(1, 0x00FF00)]);
         let name = series.name.as_ref().unwrap();

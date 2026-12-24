@@ -772,7 +772,7 @@ mod tests {
         chart.pick_element(ChartElement::DataTable(Some(DataTable { keys: false })));
         let marks = draw(&chart);
         let at = |wanted: &str| {
-            let found = marks.iter().find_map(|m| match m {
+            let found = marks.iter().rev().find_map(|m| match m {
                 Mark::Text { x, y, text, .. } if text == wanted => Some((*x, *y)),
                 _ => None,
             });
