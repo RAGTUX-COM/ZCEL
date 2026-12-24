@@ -172,6 +172,7 @@ pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do o
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show
+pwsh tools/oracle/windows/circular-runs.ps1               # the same for runs of entries over two sheets, with iterative calculation too
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```

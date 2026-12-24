@@ -458,4 +458,50 @@ mod tests {
         s.undo();
         assert!(!s.style_at(at("A6")).bold && !s.style_at(at("A6")).wraps());
     }
+
+    /// Typed into cells formatted 0.00% in Excel 365: what each entry
+    /// leaves.
+    #[test]
+    fn entries_in_percent_cells_read_as_excels() {
+        let numbers = [
+            ("1,234", 12.34),
+            ("(5)", -5.),
+            ("$5", 5.),
+            ("1e3", 10.),
+            ("+7", 0.07),
+            ("1 1/2", 0.015),
+            ("0", 0.),
+            ("00.5", 0.005),
+            ("-.5", -0.5),
+            ("-0.5", -0.005),
+            ("5 %", 0.05),
+            ("1.5e2", 1.5),
+        ];
+        let texts = [
+            "1/2/2026", "10:30", "5 apples", "5-3", "12abc", "2pm", "5e", "3 jan",
+        ];
+        let entered = |text: &str| {
+            let mut s = GridState::new(Book::new());
+            let format = NumberFormat::new("0.00%");
+            s.book
+                .set_format(s.sheet(), CellRange::single(at("B2")), format);
+            typed(&mut s, "B2", text);
+            s.value(at("B2")).cloned()
+        };
+        for (text, n) in numbers {
+            let got = entered(text);
+            assert!(
+                matches!(&got, Some(zcel_core::CellValue::Number(v)) if (v - n).abs() < 1e-12),
+                "{text}: {got:?}"
+            );
+        }
+        for text in texts {
+            let got = entered(text);
+            let with_sign = format!("{text}%");
+            assert!(
+                matches!(&got, Some(zcel_core::CellValue::Text(t)) if **t == *with_sign),
+                "{text}: {got:?}"
+            );
+        }
+    }
 }

@@ -4,9 +4,9 @@
 //! those enabled with one and disabled with two are here. Controls Excel
 //! leaves on in a group (formats, sizes, rows and columns, the sheet
 //! commands, names, Find and Replace, the page setup lists, page breaks,
-//! the views, Show All Notes, Protect Workbook) are not, nor are those
-//! whose name Excel did not answer to (the Notes menu, Allow Edit
-//! Ranges, Flash Fill).
+//! the views, Show All Notes, Protect Workbook) are not. Those whose name
+//! Excel does not answer to were read off its ribbon through UI
+//! Automation.
 
 use std::any::TypeId;
 
@@ -44,6 +44,7 @@ pub const OFF_IN_GROUP: &[&str] = &[
     // Slicer reads off with the PivotTable and table commands it is for.
     "insert.filters.slicer",                      // SlicerInsert
     "insert.filters.timeline",                    // TimelineInsert
+    "insert.controls.checkbox",                   // read off the ribbon
     "insert.links.link",                          // HyperlinkInsert
     "insert.comments.comment",                    // InsertNewComment
     "insert.text.text_box",                       // TextBoxInsertExcel
@@ -60,20 +61,27 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "data.sort_filter.sort_z_to_a",               // SortDescendingExcel
     "data.sort_filter.sort",                      // SortDialog
     "data.sort_filter.filter",                    // Filter
+    "data.sort_filter.clear",                     // as those beside it
+    "data.sort_filter.reapply",                   // as those beside it
     "data.sort_filter.advanced",                  // AdvancedFilterDialog
     "data.data_tools.text_to_columns",            // ConvertTextToTable
-    "data.data_tools.flash_fill",                 // no answer; as those beside it
+    "data.data_tools.flash_fill",                 // read off the ribbon
     "data.data_tools.remove_duplicates",          // RemoveDuplicates
     "data.data_tools.data_validation",            // DataValidationMenu
     "data.data_tools.consolidate",                // Consolidate
     "data.forecast.what_if_analysis",             // WhatIfAnalysisMenu
-    "data.forecast.forecast_sheet",               // no answer; as the one beside it
+    "data.forecast.forecast_sheet",               // read off the ribbon
     "data.outline.group",                         // OutlineGroupMenu
     "data.outline.ungroup",                       // OutlineUngroupMenu
+    "data.outline.show_detail",                   // as the group's dialog
+    "data.outline.hide_detail",                   // as the group's dialog
+    "data.outline.launcher",                      // read off the ribbon
     "data.outline.subtotal",                      // OutlineSubtotals
     "review.comments.new_comment",                // ReviewNewComment
     "review.comments.previous_comment",           // ReviewPreviousComment
     "review.comments.next_comment",               // ReviewNextComment
+    "review.comments.show_comments",              // read off the ribbon
+    "review.protect.allow_edit_ranges",           // read off the ribbon
     "review.protect.protect_sheet",               // SheetProtect
     "view.workbook_views.custom_views",           // ViewCustomViews
     // Excel takes the PivotTable tabs away in a group, and what is on
@@ -111,9 +119,12 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "pivot_design.pivottable_styles.quick_styles", // PivotTableStylesGallery
 ];
 
+/// The tabs Excel shows in a group with everything on them greyed.
+const TABS_OFF: &[&str] = &["table_design.", "sparkline."];
+
 /// Whether `id` is a control Excel greys in a group.
 pub fn off_in_group(id: &str) -> bool {
-    OFF_IN_GROUP.contains(&id)
+    OFF_IN_GROUP.contains(&id) || TABS_OFF.iter().any(|tab| id.starts_with(tab))
 }
 
 /// The actions `control` runs: its own, and those of its menu, the
@@ -137,6 +148,24 @@ fn actions_of(control: &Control, facts: &Facts, into: &mut Vec<Box<dyn Action>>)
     {
         items(menu(facts), into);
     }
+}
+
+/// Every action the ribbon runs, its menus' included, with the id of its
+/// control.
+#[cfg(test)]
+pub fn every_action() -> Vec<(&'static str, Box<dyn Action>)> {
+    let facts = Facts::default();
+    let mut all = Vec::new();
+    for tab in TABS {
+        for group in tab.groups {
+            for control in group.controls.iter().chain(&group.launcher) {
+                let mut own = Vec::new();
+                actions_of(control, &facts, &mut own);
+                all.extend(own.into_iter().map(|a| (control.id, a)));
+            }
+        }
+    }
+    all
 }
 
 /// One action of each kind that is refused while sheets are grouped:
@@ -224,6 +253,7 @@ mod tests {
             "zcel::InsertTable",
             "zcel::GoalSeek",
             "zcel::FlashFill",
+            "zcel::ConvertToRange",
         ] {
             assert!(names.contains(&name), "{name} is not among {names:?}");
         }

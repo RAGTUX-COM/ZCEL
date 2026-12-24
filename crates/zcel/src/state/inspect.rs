@@ -3,7 +3,8 @@
 //! hidden sheets, and headers and footers, which cannot be undone, as
 //! deleting a sheet and Page Setup cannot anywhere.
 
-use zcel_core::{Axis, CellRange, DocProperties, InspectItem, LineEdit, MAX_ROWS, NO_ONE, SheetId};
+use zcel_core::print::HeaderFooter;
+use zcel_core::{Axis, CellRange, DocProperties, InspectItem, LineEdit, MAX_ROWS, SheetId};
 
 use super::drawings::DrawingStep;
 use super::notes::NoteStep;
@@ -76,9 +77,13 @@ impl GridState {
     }
 
     /// Runs `run` on each of `sheets` as the current one, in one undo
-    /// step, and comes back to the sheet shown.
+    /// step, and comes back to the sheet shown. Sheets grouped with it are
+    /// done one by one with the others: a deletion that went to the whole
+    /// group would be done again on each.
     fn on_sheets(&mut self, sheets: &[SheetId], mut run: impl FnMut(&mut Self) -> bool) -> bool {
         let here = self.sheet;
+        let group = self.grouped_sheets();
+        self.ungroup_sheets();
         let done = self.one_step(|s| {
             sheets.iter().all(|sheet| {
                 s.switch_sheet(*sheet);
@@ -86,6 +91,7 @@ impl GridState {
             })
         });
         self.switch_sheet(here);
+        self.set_group(group);
         done
     }
 
@@ -99,9 +105,8 @@ impl GridState {
         self.record_notes(before, undo_len);
     }
 
-    /// Empties the document properties, and signs notes and scenarios by
-    /// no one; from now on a save leaves out who made it. People in
-    /// threaded comments stay, since the threads are theirs.
+    /// Empties the document properties, and signs notes, threads and
+    /// scenarios by no one; from now on a save leaves out who made it.
     fn remove_personal(&mut self) {
         self.one_step(|s| s.unsign_sheets() && s.empty_properties());
     }
@@ -116,11 +121,9 @@ impl GridState {
                 .notes(s.sheet)
                 .into_iter()
                 .flatten()
-                .filter(|(_, n)| !n.threaded && n.author.as_deref().is_some_and(|a| a != NO_ONE))
-                .map(|(at, note)| (*at, note.clone()))
+                .filter_map(|(at, note)| Some((*at, note.unsigned()?)))
                 .collect();
-            for (at, mut note) in signed {
-                note.author = Some(NO_ONE.to_owned());
+            for (at, note) in signed {
                 s.book.set_note(s.sheet, at, Some(note));
             }
             s.record_notes(before, undo_len);
@@ -144,6 +147,9 @@ impl GridState {
     }
 
     fn remove_headers(&mut self) {
+        let views: Vec<String> = (self.book.custom_views().iter())
+            .map(|v| v.id.clone())
+            .collect();
         for sheet in self.book.sheet_ids() {
             let mut setup = self.book.page_setup(sheet).clone();
             let h = &mut setup.header_footer;
@@ -160,6 +166,16 @@ impl GridState {
             h.different_first = false;
             h.different_odd_even = false;
             self.book.set_page_setup(sheet, setup);
+            // Custom views with the print settings have headers too.
+            for id in views.iter() {
+                let Some(mut view) = self.book.sheet_custom_view(sheet, id).cloned() else {
+                    continue;
+                };
+                if let Some(page) = &mut view.print {
+                    page.header_footer = HeaderFooter::default();
+                    self.book.set_sheet_custom_view(sheet, id, view);
+                }
+            }
         }
         self.revision += 1;
     }
@@ -393,5 +409,68 @@ mod tests {
         s.remove_inspected(InspectItem::HeadersFooters).unwrap();
         assert!(found(&s, InspectItem::HeadersFooters).is_empty());
         assert_eq!(s.page_setup().orientation, Orientation::Landscape);
+    }
+
+    #[test]
+    fn grouped_sheets_lose_their_own_hidden_lines_only() {
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let second = book.add_sheet(Some("Two"), None).unwrap();
+        book.add_sheet(Some("Three"), None).unwrap();
+        for sheet in [first, second] {
+            for row in 0..6 {
+                let value = (row + 1).to_string();
+                book.set_input(sheet, CellRef::new(row, 0), &value).unwrap();
+            }
+        }
+        book.set_lines_hidden(first, Axis::Rows, [1], true);
+        book.set_lines_hidden(second, Axis::Rows, [3], true);
+        let mut s = GridState::new(book);
+        s.ctrl_click_sheet(second);
+        assert!(s.is_grouped());
+        s.remove_inspected(InspectItem::HiddenLines).unwrap();
+        let left = |s: &GridState, sheet| -> String {
+            (0..6)
+                .filter_map(|row| s.book.input(sheet, CellRef::new(row, 0)))
+                .collect()
+        };
+        assert_eq!(left(&s, first), "13456");
+        assert_eq!(left(&s, second), "12356");
+        assert_eq!(s.grouped_sheets(), [first, second]);
+        s.undo();
+        assert_eq!(left(&s, first), "123456");
+        assert_eq!(left(&s, second), "123456");
+    }
+
+    /// A custom view that keeps the print settings has the headers too,
+    /// and showing it would bring them back.
+    #[test]
+    fn headers_go_from_custom_views() {
+        let mut s = GridState::new(Book::new());
+        let mut page = s.page_setup().clone();
+        page.header_footer.odd_header = "&LName".into();
+        s.set_page_setup(page);
+        s.add_custom_view("Mine", true, true, Vec::new());
+        s.remove_inspected(InspectItem::HeadersFooters).unwrap();
+        let id = s.book.custom_views()[0].id.clone();
+        let view = s.book.sheet_custom_view(s.sheet(), &id).unwrap();
+        let print = view.print.as_ref().expect("the view has print settings");
+        assert_eq!(print.header_footer, HeaderFooter::default());
+    }
+
+    #[test]
+    fn personal_information_goes_from_threads_in_the_same_step() {
+        let mut s = GridState::new(Book::new());
+        s.start_thread("Hello").unwrap();
+        let author = |s: &GridState| {
+            let (_, note) = s.book.notes(s.sheet()).into_iter().flatten().next()?;
+            note.author.clone()
+        };
+        let was = author(&s);
+        s.remove_inspected(InspectItem::Properties).unwrap();
+        assert_eq!(author(&s).as_deref(), Some(zcel_core::NO_ONE));
+        assert!(found(&s, InspectItem::Properties).is_empty());
+        s.undo();
+        assert_eq!(author(&s), was);
     }
 }

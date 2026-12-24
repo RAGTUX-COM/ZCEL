@@ -115,7 +115,7 @@ use drawings::DrawingStep;
 pub use drawings::{CHART_SIZE, Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
-pub(crate) use notes::account_name;
+pub(crate) use notes::{account_name, set_user_name};
 pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{

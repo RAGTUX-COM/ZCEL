@@ -33,6 +33,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet are carried on to the next row; what Excel does with others was
   measured only for a range from a fixed first cell, which it does not
   carry on either.
+- **Find while sheets are grouped** looks on the sheet shown, or in the
+  whole workbook; Excel looks on the sheets of the group. Replace All
+  replaces on all of them.
 - **Entries while sheets are grouped** are not given a list's format or
   formulas, and addresses in them do not become links; what Excel does
   there was not measured.
@@ -41,10 +44,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Enable automatic percent entry") is missing.
 - **Circular references.** Excel works an array out an element at a time,
   so `=ROWS(A1:A3+0)` or `=INDEX(A1:A5+0,3)` typed in A1 is not circular
-  there; zcel makes the whole array first and calls it circular. On a
+  there; zcel makes the whole array first and calls it circular, and the same
+  goes for a cell among those a `FILTER` does not pick. On a
   circle Excel leaves the value a cell had, where zcel shows 0.
 - **Mark as Final.** The bar that says a workbook is marked as final is
-  under the formula bar and not under the ribbon.
+  under the formula bar and not under the ribbon. Excel greys the commands
+  that would change the workbook; zcel leaves most of them on and says
+  why when one is chosen.
 - **Check Accessibility.** Excel's pane also lists missing hyperlink text
   and programmatic access; nothing tried made Excel report either, so
   zcel leaves them out. Its wording is zcel's own. A workbook of more
@@ -55,10 +61,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   workbooks tried, but the counts differ: zcel counts the cells of the
   ranges it lists, and a whole row as one. Excel cannot undo its
   clearing; zcel can.
-- **Inspect Document.** Excel Surveys are not looked for. People stay on
-  threaded comments after personal information is removed; removing the
-  comments takes them out. More than 2,000 separate groups of hidden rows
-  or columns are not removed at once. Excel offers to save the workbook
+- **Inspect Document.** Excel Surveys are not looked for. More than 2,000
+  separate groups of hidden rows or columns are not removed at once. Excel offers to save the workbook
   before it inspects; zcel does not, and most of its removals can be
   undone.
 - **Check Compatibility.** The checker lists what a sheet uses of the

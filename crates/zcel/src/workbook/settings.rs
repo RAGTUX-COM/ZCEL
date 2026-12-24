@@ -27,6 +27,8 @@
 //! - AutoCorrect (Options > Proofing), `autocorrect-off = days, links`:
 //!   what is switched off, and the user's changes to the words replaced,
 //!   `autocorrect-added = zc, zcel` and `autocorrect-removed = teh`;
+//! - who new workbooks, notes and comments are by (Options > General),
+//!   `user-name = Jo Doe`: the system's account when it is not there;
 //! - whether the formula bar shows (View > Formula Bar), `formula-bar =
 //!   on` or `off`.
 
@@ -386,6 +388,33 @@ pub fn office_theme_menu() -> MenuItem {
         name: "Office Theme".into(),
         items,
     })
+}
+
+const USER_NAME: &str = "user-name";
+
+/// The user name a settings file has, `None` for the system's account.
+fn user_name_in(settings: Vec<(String, String)>) -> Option<String> {
+    let last = settings.into_iter().rev().find(|(k, _)| k == USER_NAME);
+    last.map(|(_, v)| v).filter(|v| !v.is_empty())
+}
+
+/// The user name set in Options, `None` when it is the system's account.
+/// Tests have the account's, whatever the settings of the machine say.
+pub fn user_name() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    user_name_in(read_settings(settings_file()))
+}
+
+/// Options > General > User name: who new workbooks, notes and comments
+/// are by from now on. An empty name is the system's account again.
+pub fn set_user_name(name: &str) {
+    let name = name.trim();
+    if cfg!(not(test)) {
+        write_setting(settings_file(), USER_NAME, name);
+    }
+    crate::state::set_user_name((!name.is_empty()).then(|| name.to_owned()));
 }
 
 const AUTORECOVER: &str = "autorecover";
@@ -1094,5 +1123,13 @@ other = x
             "autorecover = off\n"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_user_name_is_the_last_one_set_and_none_when_empty() {
+        let name = |text: &str| user_name_in(parse_settings(text));
+        assert_eq!(name("ribbon = always"), None);
+        assert_eq!(name("user-name = Jo Doe\n").as_deref(), Some("Jo Doe"));
+        assert_eq!(name("user-name = Jo\nuser-name =\n"), None);
     }
 }

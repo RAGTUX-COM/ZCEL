@@ -13,7 +13,7 @@ use zip::ZipArchive;
 
 use super::{
     CONTENT_TYPES, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, children, entry_names, escape,
-    inner_text, local, malformed, merge_children, required, rewrite_zip, sheet_entries,
+    inner_text, local, malformed, merge_children, privacy, required, rewrite_zip, sheet_entries,
     split_element, text, zip_error,
 };
 use crate::Error;
@@ -117,6 +117,10 @@ fn read_parts(core: Option<&Doc>, app: Option<&Doc>, custom: Option<&Doc>) -> Do
                     .first()
                     .is_some_and(|v| matches!(inner_text(&v.xml).trim(), "true" | "1"))
             }),
+        custom: custom.map_or(0, |d| {
+            let own = d.children.iter().filter(|c| local(&c.name) == "property");
+            own.filter(|c| !is_final_mark(&c.xml)).count()
+        }),
         remove_personal: false,
         drop_custom_xml: false,
     }
@@ -517,8 +521,14 @@ fn with_final_mark(custom: &mut Doc, is_final: bool) {
 }
 
 /// `package`, which holds `book` otherwise, with the book's document
-/// properties, saved at `now` (ISO 8601 in UTC).
-pub(crate) fn apply(package: Vec<u8>, book: &Book, now: &str) -> Result<Vec<u8>, Error> {
+/// properties, saved at `now` (ISO 8601 in UTC), and without the parts of
+/// the package it is saved `from` that nothing in it has any more.
+pub(crate) fn apply(
+    package: Vec<u8>,
+    book: &Book,
+    now: &str,
+    from: Option<&[u8]>,
+) -> Result<Vec<u8>, Error> {
     let mut zip = ZipArchive::new(Cursor::new(package.as_slice())).map_err(zip_error)?;
     let names = entry_names(&mut zip)?;
     let mut rels =
@@ -632,10 +642,14 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, now: &str) -> Result<Vec<u8>,
         with_texts(app, &APP, APP_ORDER, list);
         with_contents(app, &contents(&workbook, &workbook_rels));
     }
-    let final_changed = was.is_final != now_is.is_final;
+    let unmade = was.custom > 0 && now_is.custom == 0;
+    let custom_changed = was.is_final != now_is.is_final || unmade;
     if let Some(custom) = &mut custom
-        && final_changed
+        && custom_changed
     {
+        if unmade {
+            custom.children.clear();
+        }
         with_final_mark(custom, now_is.is_final);
     }
 
@@ -655,7 +669,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, now: &str) -> Result<Vec<u8>,
     };
     put(&CORE, core_name, had_core, core);
     put(&APP, app_name, had_app, app);
-    if final_changed && custom.is_some() {
+    if custom_changed && custom.is_some() {
         if custom.as_ref().is_some_and(|c| c.children.is_empty()) {
             rels.remove(|r| r.kind == CUSTOM.relationship);
             types.remove_part(&custom_name);
@@ -676,12 +690,44 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, now: &str) -> Result<Vec<u8>,
         // The relationship to an item, from the workbook or the package.
         workbook_rels.remove(|r| r.kind.ends_with("/customXml"));
         rels.remove(|r| r.kind.ends_with("/customXml"));
-        replaced.insert(
-            WORKBOOK_RELS.to_owned(),
-            workbook_rels.to_xml().into_bytes(),
-        );
     }
+    // The people of threads that are all gone go with them.
+    let parts = names.iter().filter(|n| !removed.contains(*n)).cloned();
+    if !privacy::has_threads(&types, parts) {
+        workbook_rels.remove(|r| r.kind.ends_with("/person"));
+    }
+    replaced.insert(
+        WORKBOOK_RELS.to_owned(),
+        workbook_rels.to_xml().into_bytes(),
+    );
     replaced.insert(PACKAGE_RELS.to_owned(), rels.to_xml().into_bytes());
+    let changed: HashMap<&str, &[u8]> = replaced
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .chain(added.iter().map(|(n, b)| (n.as_str(), b.as_slice())))
+        .collect();
+    for name in privacy::left_behind(&mut zip, &changed, &removed, from) {
+        types.remove_part(&name);
+        replaced.remove(&name);
+        removed.insert(name);
+    }
+    if private {
+        let scenarios = book
+            .sheet_ids()
+            .iter()
+            .any(|s| book.scenarios(*s).is_some_and(|all| !all.list.is_empty()));
+        for name in names.iter().filter(|n| !removed.contains(*n)) {
+            let Some(kind) = types.type_of(name) else {
+                continue;
+            };
+            if privacy::may_name_people(&kind, scenarios)
+                && let Some(xml) = text(&mut zip, name)
+                && let Some(xml) = privacy::without_people(&kind, &xml)
+            {
+                replaced.insert(name.clone(), xml.into_bytes());
+            }
+        }
+    }
     replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
     rewrite_zip(&mut zip, replaced, &removed, added)
 }

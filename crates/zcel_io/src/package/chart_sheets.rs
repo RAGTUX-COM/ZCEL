@@ -131,9 +131,13 @@ fn new_part(made: &Doc) -> String {
 }
 
 /// The file's chart sheet part `orig` with the tab colour, the selected
-/// tab and the page setup of the worksheet `made` for the sheet.
-pub(super) fn merged(orig: &Doc, made: &Doc) -> String {
+/// tab and the page setup of the worksheet `made` for the sheet, and
+/// without the pictures of its header when those are `unpictured`.
+pub(super) fn merged(orig: &Doc, made: &Doc, unpictured: bool) -> String {
     let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    if unpictured {
+        replace.insert("legacyDrawingHF", Vec::new());
+    }
     replace.insert(
         "sheetPr",
         sheet_pr(orig.child("sheetPr"), made).into_iter().collect(),

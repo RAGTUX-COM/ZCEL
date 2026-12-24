@@ -282,6 +282,13 @@ impl GridState {
         if !self.commit() || !self.may_resize(Axis::Cols) {
             return Ok(());
         }
+        let each = |s: &mut Self| {
+            // More than nothing was asked for, so none can fail.
+            let _ = s.set_default_col_chars(chars);
+        };
+        if self.over_group(each) {
+            return Ok(());
+        }
         let before = self.book.default_col_width(self.sheet);
         let stored = chars_to_stored(chars, self.digit_width);
         let now = zcel_core::DefaultColWidth {

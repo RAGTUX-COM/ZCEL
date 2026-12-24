@@ -2,6 +2,8 @@
 //! cell or taking it off, and starting, answering, editing, resolving and
 //! deleting a thread there, each as an undoable step.
 
+use std::cell::RefCell;
+
 use zcel_core::{
     Anchor, Book, BoxCorner, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteBox, NoteSnapshot,
     SheetId,
@@ -24,13 +26,26 @@ impl NoteStep {
     }
 }
 
-/// Who new notes are signed by: the user's account name, as Excel uses
-/// the Office user name.
+thread_local! {
+    /// The user name of Options, for every window: they share the thread.
+    static USER_NAME: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Has new notes, comments and workbooks be by `name`, or by the system's
+/// account.
+pub(crate) fn set_user_name(name: Option<String>) {
+    USER_NAME.set(name);
+}
+
+/// Who new notes and workbooks are by: the user name of Options, as in
+/// Excel, and the system's account until there is one.
 pub(crate) fn account_name() -> Option<String> {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .ok()
-        .filter(|u| !u.trim().is_empty())
+    USER_NAME.with_borrow(Clone::clone).or_else(|| {
+        std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .ok()
+            .filter(|u| !u.trim().is_empty())
+    })
 }
 
 /// Who new comments in a thread are by. A thread needs a name; Excel signs

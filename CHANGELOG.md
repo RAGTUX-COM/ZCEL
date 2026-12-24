@@ -26,6 +26,7 @@ and their files can rely on.
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
     `custom-lists` (the lists of the Custom Lists dialog),
+    `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
     AutoCorrect dialog) and
     `recent-functions` (Recently Used's functions) among them;
@@ -611,6 +612,53 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Removing document properties and personal information (Inspect
+  Document) takes names out of the whole file, now and at every later
+  save: the people of threaded comments and those they mention, who made
+  a scenario and who refreshed a PivotTable were still in it. Custom
+  document properties go too, and are counted.
+- What is deleted leaves nothing of itself in the saved file. The parts
+  of a deleted sheet, with its pictures, its drawings and the list of
+  people whose comments were all deleted, stayed in the package where no
+  program showed them.
+- Removing headers and footers takes their pictures out of the file, and
+  the headers custom views kept.
+- Inspect Document no longer counts, or deletes, the empty rows hidden
+  from below the data to the end of the sheet, which Excel leaves.
+- Custom XML data removed before a crash stays removed when the workbook
+  is recovered and saved.
+- A recovered workbook keeps its recovery copy until its changes are
+  saved or given up; it was deleted as soon as it was opened, and no new
+  one was written before the next change. Changes made while a file is
+  being saved reach the next recovery copy, and one still being written
+  as the workbook is saved or closed no longer comes back at the next
+  start.
+- Options > General has Excel's User name: who new workbooks, notes and
+  comments are by. It was always the name of the Windows account.
+- With iterative calculation on, every calculation takes circular
+  references through their iterations again, F9 among them, as in Excel;
+  before, only a change to a cell they read did. Iterations end when
+  numbers change by less than the maximum change, and at once for
+  text, as Excel's do.
+- An array that spills over cells its own formula reads by way of other
+  cells is reported as a circular reference.
+- Arrays each sized by what the one before spills are all worked out,
+  however long the chain; from the ninth on they could show old values.
+- Removing hidden rows and columns with Inspect Document while sheets are
+  grouped takes from each sheet its own; it deleted the rows hidden on
+  one sheet from the others of the group too.
+- While sheets are grouped, merging cells, showing gridlines, headings,
+  zeros and formulas, page breaks, the page setup, the fill handle, the
+  Format Painter, the default column width and Replace All go to every
+  sheet of the group; they went to the one shown. The commands Excel
+  greys then and zcel did not (the Table Design and Sparkline tabs,
+  Checkbox, Show Comments, Allow Edit Ranges, the outline's details,
+  filter menus) are off, and no chart, picture or slicer can be selected, moved or deleted.
+- A workbook marked as final keeps its gridlines, headings, zeros,
+  outline symbols, Show Formulas and view, and Delete Cells no longer
+  moves the cells beside or below there.
+- The Office Clipboard counts all a copy holds towards its limit of
+  memory; long texts counted for a third of what they take.
 - Cells with Excel's own fraction formats, Up to one digit and Up to two
   digits, keep them: a workbook opened with them showed decimals and was
   saved without the format.

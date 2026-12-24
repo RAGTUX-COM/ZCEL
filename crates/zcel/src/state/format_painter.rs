@@ -60,6 +60,18 @@ impl GridState {
         let Some(painter) = self.painter else {
             return Ok(());
         };
+        if !self.group_others().is_empty() {
+            let mut result = Ok(());
+            self.over_group_while(|s| {
+                s.painter = Some(painter);
+                result = s.paint_formats();
+                result.is_ok()
+            });
+            if !painter.locked {
+                self.painter = None;
+            }
+            return result;
+        }
         if !painter.locked {
             self.painter = None;
         }
