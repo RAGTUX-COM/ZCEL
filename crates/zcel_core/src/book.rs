@@ -526,6 +526,9 @@ struct SheetData {
     tab_color: Option<crate::Color>,
     /// Where it was left, when known (see `views.rs`).
     view: Option<SheetView>,
+    /// Every area selected where it was left, in the order selected,
+    /// when they were several (else empty).
+    view_areas: Vec<crate::CellRange>,
 }
 
 /// The number formats of a sheet's cells, kept to give them back.
@@ -754,6 +757,7 @@ impl Book {
                 drawings_from: None,
                 tab_color: None,
                 view: None,
+                view_areas: Vec::new(),
             }],
             next_id: 1,
             date_system: DateSystem::From1900,
@@ -868,6 +872,7 @@ impl Book {
                 drawings_from: None,
                 tab_color: None,
                 view: None,
+                view_areas: Vec::new(),
             },
         );
         Ok(id)

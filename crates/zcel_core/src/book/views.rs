@@ -112,6 +112,19 @@ impl Book {
         }
     }
 
+    /// Every area selected where the sheet was left, in the order they
+    /// were selected, when they were several: the view's own selection
+    /// is the one of them that holds the active cell. Empty otherwise.
+    pub fn selection_areas(&self, sheet: SheetId) -> &[CellRange] {
+        self.data(sheet).map_or(&[], |s| &s.view_areas)
+    }
+
+    pub fn set_selection_areas(&mut self, sheet: SheetId, areas: Vec<CellRange>) {
+        if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
+            data.view_areas = if areas.len() > 1 { areas } else { Vec::new() };
+        }
+    }
+
     /// How the sheet's view was split into panes, if it was.
     pub fn sheet_split(&self, sheet: SheetId) -> Option<crate::PaneSplit> {
         self.grid(sheet).and_then(|g| g.split)

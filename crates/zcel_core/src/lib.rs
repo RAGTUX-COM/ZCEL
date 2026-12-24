@@ -14,6 +14,7 @@ pub mod entry;
 pub mod fill;
 pub mod format;
 pub mod formula;
+pub mod justify;
 mod lines;
 pub mod paint;
 mod panes;

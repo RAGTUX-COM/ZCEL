@@ -89,6 +89,8 @@ pub struct SheetLayout {
     pub tab_color: Option<Color>,
     /// Where the first view left the sheet: its selection and scroll.
     pub view: Option<SheetView>,
+    /// Every area of the first view's selection, when it has several.
+    pub view_areas: Vec<CellRange>,
     /// Filter columns holding nothing zcel reads, which are left out.
     pub skipped_filters: usize,
     /// Colour filters by column, with the `dxfId` naming the colour and
@@ -447,12 +449,20 @@ fn sheet_layout(
                     if selected.is_none() || for_active_pane {
                         let active: Option<CellRef> =
                             attrs.get("activeCell").and_then(|c| c.parse().ok());
-                        let range = attrs
+                        // Of several areas, the one `activeCellId` counts
+                        // to holds the active cell.
+                        let areas: Vec<CellRange> = attrs
                             .get("sqref")
-                            .and_then(|s| s.split_whitespace().next())
-                            .and_then(parse_range);
+                            .map(|s| s.split_whitespace().filter_map(parse_range).collect())
+                            .unwrap_or_default();
+                        let id: usize = attrs
+                            .get("activeCellId")
+                            .and_then(|i| i.parse().ok())
+                            .unwrap_or(0);
+                        let range = areas.get(id).or(areas.first()).copied();
                         if let Some(active) = active.or(range.map(|r| r.start)) {
                             selected = Some((active, range.unwrap_or(CellRange::single(active))));
+                            layout.view_areas = if areas.len() > 1 { areas } else { Vec::new() };
                         }
                     }
                 }

@@ -146,6 +146,19 @@ impl GridState {
         Ok(true)
     }
 
+    /// Clear > Clear Comments and Notes: takes every note and thread
+    /// off the cells selected, in every area, as one undoable step.
+    pub fn clear_notes(&mut self) -> Result<(), String> {
+        self.finish_entry()?;
+        let before = NoteStep::capture(self);
+        let undo_len = self.undo.len();
+        for area in self.areas() {
+            self.book.take_notes(self.sheet, area);
+        }
+        self.record_notes(before, undo_len);
+        Ok(())
+    }
+
     /// Starts a thread mentioning no one.
     #[cfg(test)]
     pub fn start_thread(&mut self, text: &str) -> Result<(), String> {
@@ -799,5 +812,31 @@ mod tests {
             Err(NOT_YOURS.to_owned())
         );
         assert!(state.own_comments(at("B1")).is_empty());
+    }
+
+    #[test]
+    fn clear_comments_and_notes_takes_them_off_every_cell_selected() {
+        let mut s = GridState::new(Book::new());
+        for cell in ["A1", "A2", "C1", "E1"] {
+            s.select(cell.parse().unwrap(), false);
+            s.set_note("a note").unwrap();
+        }
+        s.select("C1".parse().unwrap(), false);
+        s.set_cell("C1".parse().unwrap(), "kept").unwrap();
+        crate::state::areas::tests::selecting(&mut s, "A1:A2,C1");
+        let steps = s.undo_len();
+        s.clear_notes().unwrap();
+        let has = |s: &GridState, cell: &str| s.note_at(cell.parse().unwrap()).is_some();
+        assert!(!has(&s, "A1") && !has(&s, "A2") && !has(&s, "C1"));
+        assert!(has(&s, "E1"), "outside the selection");
+        assert_eq!(s.input("C1".parse().unwrap()).as_deref(), Some("kept"));
+        assert_eq!(s.undo_len(), steps + 1, "one step");
+        s.undo();
+        assert!(has(&s, "A1") && has(&s, "A2") && has(&s, "C1"));
+        // Nothing to take off is no step.
+        s.select("G1".parse().unwrap(), false);
+        let steps = s.undo_len();
+        s.clear_notes().unwrap();
+        assert_eq!(s.undo_len(), steps);
     }
 }

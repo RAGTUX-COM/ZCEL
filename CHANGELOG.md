@@ -119,6 +119,23 @@ ordinary code changes meet the optimised build before a tag.
   Columns, Group, sparklines, data tables, the Format Painter and
   links refuse several areas as Excel does ("This action won't work on
   multiple selections."). Go To Special selects every area it finds.
+- Several areas selected, continued. Undo and Redo select every area
+  a step was made from again. AutoSum gives each area its totals at
+  once. Insert Chart charts areas that close up into one block
+  (`A1:A5,C1:C5` draws column C over the labels in A). A copy of
+  several areas is repeated over a larger selection as a copy of one
+  block is. F8 turns Extend Selection on and off: the arrows and a
+  click then extend the selection as with Shift held. The areas
+  selected on each sheet are written to the file and read from it, as
+  Excel writes them.
+- Home's Top Align, Middle Align and Bottom Align, Decrease Indent and
+  Increase Indent, Comma Style and Accounting Number Format, Underline >
+  Double Underline, Clear > Clear Comments and Notes and Format > Lock
+  Cell run; they were shown disabled.
+- Home > Fill > Justify: the text down the first column of the
+  selection is joined and broken again into lines as wide as the
+  selection, one line to a cell, as Excel's does. It asks before lines
+  go below the selection, and refuses numbers and formulas.
 - Formulas > Create from Selection (Ctrl+Shift+F3): names from the
   labels in the top row, left column, bottom row or right column of
   the selection, the names Excel makes of the same labels. Define Name
@@ -204,6 +221,16 @@ ordinary code changes meet the optimised build before a tag.
   borders, as Excel does; they were left unformatted.
 - Dragging cells onto cells that hold something asks "There's already
   data here. Do you want to replace it?" first, as Excel does.
+- A copy pasted onto a selection one row high or one column wide is
+  repeated along it when the other way fits (two rows copied and pasted
+  onto `E1:G1` fill `E1:G2`), as in Excel; it was pasted once.
+- The Underline button over a double underline gives a single one, as
+  in Excel; it took the underline off.
+- The line round each of several areas selected is grey, as in Excel;
+  only the active cell's is green.
+- A defined name may read as a row or column past the sheet's last
+  (`R1048577`, `C0`), and may not start with a row or column the sheet
+  has in R1C1's way (`R2X`, `C3PO`), as Excel has it.
 - Text to Columns reads a day and month without a year (`1/2`) in the
   order chosen for the column, and leaves a date with a time to General,
   as Excel does.

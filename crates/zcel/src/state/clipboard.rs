@@ -639,7 +639,7 @@ impl GridState {
         let steps = self.undo.split_off(undo_len);
         // Steps made over several areas are kept whole, as parts.
         if steps.iter().any(|step| !step.parts.is_empty()) {
-            let view = steps[0].view;
+            let view = steps[0].view.clone();
             self.undo.push(Change {
                 parts: steps,
                 ..Change::at(view)
@@ -785,34 +785,63 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
-        let start = self.selection().start;
+        let target = match self.selection() {
+            s if self.selection_is_cell() => CellRange::single(s.start),
+            s => s,
+        };
+        let start = target.start;
         let rest = std::mem::take(&mut clip.rest);
-        let pieces = std::iter::once((clip, (0, 0))).chain(rest);
+        // Each piece with where it lands in the block and its size there.
+        let pieces: Vec<_> = std::iter::once((clip, (0, 0)))
+            .chain(rest)
+            .map(|(piece, (down, right))| {
+                let (rows, cols) = (piece.source.rows(), piece.source.cols());
+                if special.transpose {
+                    (piece, (right, down), (cols, rows))
+                } else {
+                    (piece, (down, right), (rows, cols))
+                }
+            })
+            .collect();
+        // The block the areas close up into, which the selection takes
+        // as many times as a copy of one block of its size.
+        let size = pieces
+            .iter()
+            .fold((0, 0), |(rows, cols), (_, (down, right), (high, wide))| {
+                (rows.max(down + high), cols.max(right + wide))
+            });
+        let cells: u64 = pieces.iter().map(|(p, ..)| p.cells.len() as u64).sum();
+        let (tile_rows, tile_cols) = Self::tiles(target, size)
+            .filter(|(down, across)| {
+                u64::from(*down) * u64::from(*across) * cells.max(1) <= MAX_TILED_EDITS
+            })
+            .unwrap_or((1, 1));
+        let tiles = (0..tile_rows).flat_map(|r| (0..tile_cols).map(move |c| (r, c)));
         let (view, pushed, refusals) = (self.view(), self.pushed, self.refusal_count());
         let mut block: Option<CellRange> = None;
         let mut result = Ok(());
-        for (piece, (down, right)) in pieces {
-            let (down, right) = if special.transpose {
-                (right, down)
-            } else {
-                (down, right)
-            };
-            let at = start.offset(i64::from(down), i64::from(right));
-            if at.row >= MAX_ROWS || at.col >= MAX_COLS {
-                continue;
+        'tiles: for (tile_row, tile_col) in tiles {
+            for (piece, (down, right), _) in &pieces {
+                let at = start.offset(
+                    i64::from(tile_row * size.0 + down),
+                    i64::from(tile_col * size.1 + right),
+                );
+                if at.row >= MAX_ROWS || at.col >= MAX_COLS {
+                    continue;
+                }
+                self.drop_areas();
+                (self.anchor, self.extent, self.active) = (at, at, at);
+                match self.paste_from(Some(piece.clone()), None, special) {
+                    Ok(Some(dest)) => self.after_table_paste(dest),
+                    Ok(None) => {}
+                    Err(e) => result = Err(e),
+                }
+                if result.is_err() || self.refusal_count() != refusals {
+                    break 'tiles;
+                }
+                let pasted = self.selection();
+                block = Some(block.map_or(pasted, |b| b.union(&pasted)));
             }
-            self.drop_areas();
-            (self.anchor, self.extent, self.active) = (at, at, at);
-            match self.paste_from(Some(piece), None, special) {
-                Ok(Some(dest)) => self.after_table_paste(dest),
-                Ok(None) => {}
-                Err(e) => result = Err(e),
-            }
-            if result.is_err() || self.refusal_count() != refusals {
-                break;
-            }
-            let pasted = self.selection();
-            block = Some(block.map_or(pasted, |b| b.union(&pasted)));
         }
         let steps = usize::try_from(self.pushed - pushed).unwrap_or(usize::MAX);
         self.fold_steps(steps, view);
@@ -997,21 +1026,28 @@ impl GridState {
             s if self.selection_is_cell() => CellRange::single(s.start),
             s => s,
         };
-        let tiles = (
-            u64::from(target.rows() / rows),
-            u64::from(target.cols() / cols),
-        );
-        let fits = target.rows().is_multiple_of(rows) && target.cols().is_multiple_of(cols);
-        let small = tiles.0 * tiles.1 * (clip.cells.len() as u64).max(1) <= MAX_TILED_EDITS;
-        let tiles = if fits && small && !clip.cut {
-            (tiles.0 as u32, tiles.1 as u32)
-        } else {
-            (1, 1)
-        };
+        let tiles = Self::tiles(target, (rows, cols));
+        let small = tiles.is_some_and(|(down, across)| {
+            u64::from(down) * u64::from(across) * (clip.cells.len() as u64).max(1)
+                <= MAX_TILED_EDITS
+        });
+        let tiles = tiles.filter(|_| small && !clip.cut).unwrap_or((1, 1));
         let end = target
             .start
             .offset(i64::from(rows * tiles.0) - 1, i64::from(cols * tiles.1) - 1);
         (CellRange::new(target.start, end), tiles)
+    }
+
+    /// How many times a copy of `size` rows and columns goes down and
+    /// across `target`, as Excel has it: along each way the cells
+    /// selected are a whole number of copies, or one row or column,
+    /// which takes one copy. `None` when either way is neither: the
+    /// copy is then pasted once.
+    fn tiles(target: CellRange, (rows, cols): (u32, u32)) -> Option<(u32, u32)> {
+        let along = |selected: u32, copied: u32| {
+            (selected == 1 || selected.is_multiple_of(copied)).then(|| (selected / copied).max(1))
+        };
+        Some((along(target.rows(), rows)?, along(target.cols(), cols)?))
     }
 
     /// How far each tile of a paste lands from the copied cells.
@@ -2647,5 +2683,84 @@ mod tests {
                 assert_eq!(s.input(at("G8")).as_deref(), Some("=D4"));
             }
         }
+    }
+
+    #[test]
+    fn a_paste_tiles_over_the_selection_as_excels_does() {
+        // What `Worksheet.Paste` wrote and left selected, for a block of
+        // 11..33 in A1:C3 with the cells in the first column copied and
+        // those in the second selected.
+        let cases = [
+            ("A1:A2", "E1:G1", "E1:G2"),
+            ("A1:A2", "E1:G2", "E1:G2"),
+            ("A1:A2", "E1:G3", "E1:E2"),
+            ("A1:A2", "E1:G4", "E1:G4"),
+            ("A1:B1", "E1:E3", "E1:F3"),
+            ("A1:B1", "E1:G3", "E1:F1"),
+            ("A1:B1", "E1:H3", "E1:H3"),
+            ("A1:B2", "E1:H1", "E1:H2"),
+            ("A1:B2", "E1:E4", "E1:F4"),
+            ("A1:B2", "E1:G1", "E1:F2"),
+            ("A1:B2", "E1:G4", "E1:F2"),
+            ("A1:B2", "E1:H4", "E1:H4"),
+            ("A1:B2", "E1:H3", "E1:F2"),
+            ("A1:A2,C1:C2", "E1", "E1:F2"),
+            ("A1:A2,C1:C2", "E1:H2", "E1:H2"),
+            ("A1:A2,C1:C2", "E1:H4", "E1:H4"),
+            ("A1:A2,C1:C2", "E1:E4", "E1:F4"),
+            ("A1:A2,C1:C2", "E1:G2", "E1:F2"),
+        ];
+        for (copied, onto, pasted) in cases {
+            let mut s = state();
+            for row in 1..=3 {
+                for (i, col) in ["A", "B", "C"].iter().enumerate() {
+                    let value = (row * 10 + i + 1).to_string();
+                    s.set_cell(at(&format!("{col}{row}")), &value).unwrap();
+                }
+            }
+            crate::state::areas::tests::selecting(&mut s, copied);
+            s.copy(false).unwrap();
+            crate::state::areas::tests::selecting(&mut s, onto);
+            let steps = s.undo_len();
+            s.paste(None);
+            let case = format!("{copied} onto {onto}");
+            assert_eq!(crate::state::areas::tests::shown(&s), pasted, "{case}");
+            // The copied columns, closed up, repeat over what was pasted.
+            let cols: Vec<u32> = copied
+                .split(',')
+                .flat_map(|a| {
+                    let (from, to) = a.split_once(':').unwrap();
+                    at(from).col..=at(to).col
+                })
+                .collect();
+            let rows = at(copied.split_once(':').unwrap().1.split(',').next().unwrap()).row + 1;
+            let dest = s.selection();
+            for cell in s
+                .book
+                .inputs_in(s.sheet, CellRange::new(at("E1"), at("L12")))
+            {
+                assert!(dest.contains(cell.0), "{case}: {} written", cell.0);
+            }
+            for row in dest.start.row..=dest.end.row {
+                for col in dest.start.col..=dest.end.col {
+                    let from_col = cols[(col - dest.start.col) as usize % cols.len()];
+                    let from_row = (row - dest.start.row) % rows;
+                    let want = ((from_row + 1) * 10 + from_col + 1).to_string();
+                    let got = s.input(CellRef::new(row, col)).unwrap_or_default();
+                    assert_eq!(got, want.as_str(), "{case}: {}", CellRef::new(row, col));
+                }
+            }
+            assert_eq!(s.undo_len(), steps + 1, "{case}: one step");
+        }
+        // A copy of several areas does not go onto several.
+        let mut s = state();
+        crate::state::areas::tests::selecting(&mut s, "A1:A2,C1:C2");
+        s.copy(false).unwrap();
+        crate::state::areas::tests::selecting(&mut s, "E1:F2,E5:F6");
+        s.paste(None);
+        assert_eq!(
+            s.take_refusal().as_deref(),
+            Some(super::super::MULTIPLE_SELECTIONS)
+        );
     }
 }
