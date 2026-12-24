@@ -36,15 +36,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Entries while sheets are grouped** are not given a list's format or
   formulas, and addresses in them do not become links; what Excel does
   there was not measured.
-- **Percentages.** A number typed into a cell already formatted as a
-  percentage is taken as it is: `9` is 900%. Excel's automatic percent
-  entry makes it 9%.
-- **Circular references.** Typed in A1, `=IF(FALSE,A1,5)`,
-  `=INDEX(A1:A5,3)` and `=LET(r,A1:A3,ROWS(r))` are circular in zcel. In
-  Excel they are not, since they do not come to read A1's value.
-- **Mark as Final.** A workbook marked as final can be recalculated (F9)
-  and saved, where Excel disables both. The bar that says so is under the
-  formula bar and not under the ribbon.
+- **Percentages.** A number typed into a cell formatted as a percentage
+  gets its `%` as in Excel; the option that turns this off (Advanced,
+  "Enable automatic percent entry") is missing.
+- **Circular references.** Excel works an array out an element at a time,
+  so `=ROWS(A1:A3+0)` or `=INDEX(A1:A5+0,3)` typed in A1 is not circular
+  there; zcel makes the whole array first and calls it circular. On a
+  circle Excel leaves the value a cell had, where zcel shows 0.
+- **Mark as Final.** The bar that says a workbook is marked as final is
+  under the formula bar and not under the ribbon.
+- **Check Accessibility.** Excel's pane also lists missing hyperlink text
+  and programmatic access; nothing tried made Excel report either, so
+  zcel leaves them out. Its wording is zcel's own. A workbook of more
+  than 200,000 cells is checked again when asked, not after each change.
+  There is no Accessibility item in the status bar, no recommended
+  actions menu, and no suggested alternative text.
+- **Check Performance.** The cells found are those Excel found in the
+  workbooks tried, but the counts differ: zcel counts the cells of the
+  ranges it lists, and a whole row as one. Excel cannot undo its
+  clearing; zcel can.
 - **Inspect Document.** Excel Surveys are not looked for. People stay on
   threaded comments after personal information is removed; removing the
   comments takes them out. More than 2,000 separate groups of hidden rows
@@ -603,6 +613,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
+- **The Office Clipboard** lists what is copied in zcel's sheets and
+  entries, not in its dialogs or in other programs. Its pane is at the
+  right, where Excel's is at the left, and has no options. Clear All
+  leaves the system clipboard as it is, and pasting an item does not put
+  it there. An item that was cut is pasted as a copy. The oldest go early
+  when the copies together take more than about 256 MB.
 - **Cut and paste.** A cut pasted over other cells changes the references
   to them as Excel does for the cases in
   `crates/zcel_core/tests/oracle/cut-over.txt` (`#REF!` for a reference
@@ -807,8 +823,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rounded as Excel's are. A custom view keeps the size and place of the
   window for Excel, but showing it does not move zcel's window; the views
   a file has of its chart sheets stay in the file as they were. Rows and
-  columns Excel froze out of sight are shown with the frozen ones. The status bar has no Accessibility item and no
-  resize grip.
+  columns Excel froze out of sight are shown with the frozen ones. The
+  status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
   functions of several forms show one form, without asking which; its
@@ -1262,12 +1278,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   own default) is set in another, and may wrap elsewhere.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
   Format Control has the Control and Properties tabs only: not Size,
-  Protection, Alt Text, or a label's and a button's font and alignment. A
+  Protection, or a label's and a button's font and alignment; its Alt Text
+  is the pane of that name. A
   button's macro does not run, as no macro does. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show as a
   dashed outline.
-- **Pictures.** No cropping, rotation, effects or alternative-text editing.
-  EMF and WMF pictures show as a dashed outline. Linked (not
+- **Pictures.** No cropping, rotation or effects. EMF and WMF pictures show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot
   be copied, and a pasted picture comes in at its natural size.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,

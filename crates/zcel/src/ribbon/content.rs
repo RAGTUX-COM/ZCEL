@@ -177,6 +177,28 @@ fn no_menu(_: &Facts) -> Vec<MenuItem> {
 
 /// The Arrange group of Page Layout, Chart Format and Picture Format,
 /// whose controls differ only in their ids.
+macro_rules! alt_text {
+    ($tab:literal) => {
+        Group {
+            id: concat!($tab, ".accessibility"),
+            label: "Accessibility",
+            keytip: "ZC",
+            icon: fluent("image_alt_text"),
+            controls: &[toggle(
+                concat!($tab, ".accessibility.alt_text"),
+                "Alt Text",
+                "AT",
+                fluent("image_alt_text"),
+                act!(ra::AltText),
+            )
+            .with(st::alt_text)
+            .says("Describe the picture or chart for people who cannot see it.")],
+            launcher: None,
+            templates: &[Template(&[Large("alt_text")])],
+        }
+    };
+}
+
 macro_rules! arrange {
     ($tab:literal) => {
         Group {

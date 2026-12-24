@@ -40,8 +40,13 @@ const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadshe
 // ---- Reading -----------------------------------------------------------
 
 /// The controls of the sheet in `part`, by the number of their shape,
-/// each without its looks.
-pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, Control> {
+/// each without its looks, and its alternative text, which Excel reads
+/// here and not from the drawing.
+pub(super) fn read(
+    archive: &Archive,
+    part: &str,
+    rels: &Rels,
+) -> HashMap<u32, (Control, Option<String>)> {
     if !rels.all().iter().any(|r| r.kind == CONTROL_REL) {
         return HashMap::new();
     }
@@ -63,7 +68,7 @@ pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, C
             let xml = archive.read_entry(&rel.part(dir_of(part)))?;
             let mut control = read_props(&Doc::parse(&xml)?)?;
             control.prints = entry.prints;
-            Some((entry.shape, control))
+            Some((entry.shape, (control, entry.alt)))
         })
         .collect()
 }
@@ -85,6 +90,7 @@ struct Entry {
     shape: u32,
     rid: String,
     prints: bool,
+    alt: Option<String>,
 }
 
 impl Entry {
@@ -97,6 +103,10 @@ impl Entry {
         Some(Self {
             shape: tag.get("shapeId")?.parse().ok()?,
             rid: tag.get("r:id")?,
+            alt: look
+                .as_ref()
+                .and_then(|t| t.get("altText"))
+                .filter(|alt| !alt.is_empty()),
             prints: look
                 .and_then(|t| t.get("print"))
                 .is_none_or(|v| v != "0" && v != "false"),
@@ -887,8 +897,8 @@ fn anchor_xml(anchor: &Anchor) -> String {
     ))
 }
 
-/// A sheet's element for a control, with its anchor and whether it prints
-/// as the book has them.
+/// A sheet's element for a control, with its anchor, its alternative text
+/// and whether it prints as the book has them.
 fn moved(item: &str, drawing: &Drawing, now: &Control) -> String {
     let mut out = item.to_owned();
     let Some(start) = out.find("<controlPr") else {
@@ -897,13 +907,19 @@ fn moved(item: &str, drawing: &Drawing, now: &Control) -> String {
     let Some(end) = out[start..].find('>').map(|e| start + e + 1) else {
         return out;
     };
+    let alt = |tag: &Tag| tag.get("altText").filter(|alt| !alt.is_empty());
     if let Some(mut tag) = Tag::parse(&out[start..end])
-        && tag.get("print").is_none_or(|v| v != "0" && v != "false") != now.prints
+        && (tag.get("print").is_none_or(|v| v != "0" && v != "false") != now.prints
+            || alt(&tag) != drawing.description)
     {
         if now.prints {
             tag.remove("print");
         } else {
             tag.set("print", "0");
+        }
+        match &drawing.description {
+            Some(text) => tag.set("altText", escape(text)),
+            None => tag.remove("altText"),
         }
         let whole = tag.to_xml(" ");
         let open = whole.find('>').map_or(whole.len(), |e| e + 1);
@@ -946,10 +962,15 @@ fn new_item(drawing: &Drawing, now: &Control, shape: u32, rid: &str) -> String {
         ""
     };
     let print = if now.prints { "" } else { r#" print="0""# };
+    let alt = drawing.description.as_deref().unwrap_or_default();
+    let alt = match alt {
+        "" => String::new(),
+        alt => format!(" altText=\"{}\"", escape(alt)),
+    };
     format!(
         "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice Requires=\"x14\" \
          xmlns:x14=\"{X14_NS}\"><control xmlns:r=\"{R_NS}\" shapeId=\"{shape}\" r:id=\"{rid}\" \
-         name=\"{}\"><controlPr xmlns:xdr=\"{XDR_NS}\" defaultSize=\"0\"{print}{filled} \
+         name=\"{}\"><controlPr xmlns:xdr=\"{XDR_NS}\" defaultSize=\"0\"{alt}{print}{filled} \
          autoPict=\"0\">{}</controlPr></control></mc:Choice></mc:AlternateContent>",
         escape(&drawing.name),
         anchor_xml(&drawing.anchor)

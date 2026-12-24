@@ -493,6 +493,20 @@ impl GridState {
         true
     }
 
+    /// Gives a drawing of this sheet its alternative text, or marks it as
+    /// decorative, which has none, as one undoable step.
+    pub fn set_alt_text(&mut self, id: DrawingId, text: Option<String>, decorative: bool) -> bool {
+        if !self.commit() || self.refuse_final() {
+            return false;
+        }
+        let before = DrawingStep::capture(self);
+        if !self.book.set_alt_text(self.sheet, id, text, decorative) {
+            return false;
+        }
+        self.record_drawings(before);
+        true
+    }
+
     /// Moves the ranges charts read for cells inserted or deleted on this
     /// sheet as `edit` in `lanes` (see [`zcel_core::Book::shift_cells_in_charts`]),
     /// from the drawings as they were before (`before`), as part of the

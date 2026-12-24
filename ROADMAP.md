@@ -5982,7 +5982,7 @@ Names groups runs; none is shown disabled.
   Left, each wanting something zcel lacks or another lane's work:
   one-step Bring Forward and Send Backward (the model has to-front and
   to-back only; the drawings lane's), Change Data Source (the pivots
-  lane's), the Office Clipboard launcher,
+  lane's),
   Margins > Last Custom Setting, the Scale box's arrows, Accounting's
   other currencies (their format codes could not be read through
   `ExecuteMso`, which does not run gallery items), and the grid drawing
@@ -6304,10 +6304,13 @@ Names groups runs; none is shown disabled.
   several areas, references in charts to cells pasted over, moving a cut
   cell's conditional formats with it, the Insert Options button, and the question's
   "don't show again".
-- **M** Office Clipboard: the pane of the last 24 items copied in zcel,
+- **M** ~~Office Clipboard: the pane of the last 24 items copied in zcel,
   pasted from it, Paste All, Clear All. After F2's task panes. Done when
   copying several ranges and pasting each from the pane gives the cells
-  each copy gave.
+  each copy gave.~~ Done 2026-12-24: `workbook/office_clipboard.rs`, held
+  by its tests (`each_copy_is_pasted_again_as_it_was`,
+  `all_are_pasted_one_under_the_other_in_one_step`). The items are in
+  memory only. What differs is in `docs/limitations.md`.
 
 ### 0.4-D. Data tools and what-if
 
@@ -7411,10 +7414,27 @@ under "Not planned" with its reason.
   `zcel_io/tests/workbook_statistics.rs`, against what Excel's dialog
   said of every visible sheet of the corpus and of the oracle's fixtures
   (`tools/oracle/windows/workbook-statistics.ps1`).
-- **M** Check Accessibility: Excel's rules, the pane with fixes, alt text
-  edited for every object. After F2's panes.
-- **M** Check Performance: the cells formatted past the used range found
-  and cleared, as Excel's pane does.
+- **M** ~~Check Accessibility: Excel's rules, the pane with fixes, alt text
+  edited for every object. After F2's panes.~~ Done 2026-12-24: the rules
+  are in `zcel_core/src/book/accessibility.rs`, each as Excel's checker
+  answered for a workbook of cases, which that module's tests hold. The
+  pane and the Alt Text pane are in `workbook/access_pane.rs`; a fix is
+  one undo step. `zcel_io/tests/checks.rs` holds the text and the mark of
+  decorative objects through a save, in objects the file had and in new
+  ones. Left: the Accessibility item of the status bar.
+- **M** ~~Check Performance: the cells formatted past the used range found
+  and cleared, as Excel's pane does.~~ Done 2026-12-24:
+  `zcel_core/src/book/excess.rs` finds and clears what Excel's pane did in
+  the cases measured, held by its tests and by
+  `cleared_formatting_is_not_in_the_file`; the pane is
+  `workbook/performance_pane.rs`. Clearing is one undo step here, though
+  not in Excel.
+- Decided 2026-12-24, with those: circular references follow what a
+  formula reads as it is worked out (`book/value_reads.rs`, against
+  `tools/oracle/windows/circular.ps1`'s answers in
+  `zcel_core/tests/circular_oracle.rs`); a number typed into a percentage
+  gets its sign (`state/autocorrect.rs`); and a workbook marked as final
+  has Calculate Now and Save disabled and says Read-Only in the title bar.
 - **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
   backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
   and taken off in `zcel/src/state/final_mark.rs`, with a bar above the

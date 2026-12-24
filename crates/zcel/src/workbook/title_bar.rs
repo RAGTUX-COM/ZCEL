@@ -201,12 +201,20 @@ impl Chrome {
 
 /// What the bar says of the file after its name, as Excel does ("Saved
 /// to this PC"). Excel shows nothing of unsaved changes there without
-/// AutoSave; zcel says "Edited", as its window title has.
-pub(super) fn saved_state(has_file: bool, dirty: bool, saving: bool) -> Option<&'static str> {
+/// AutoSave; zcel says "Edited", as its window title has. A workbook
+/// marked as final is `read_only`.
+pub(super) fn saved_state(
+    has_file: bool,
+    dirty: bool,
+    saving: bool,
+    read_only: bool,
+) -> Option<&'static str> {
     if saving {
         Some("Saving\u{2026}")
     } else if dirty {
         Some("Edited")
+    } else if read_only {
+        Some("Read-Only")
     } else if has_file {
         Some(if cfg!(target_os = "macos") {
             "Saved to my Mac"
@@ -439,7 +447,8 @@ impl Workbook {
             self.window_number(),
             self.group_title()
         );
-        match saved_state(self.path.is_some(), self.is_dirty(), self.saving) {
+        let read_only = self.state.is_final();
+        match saved_state(self.path.is_some(), self.is_dirty(), self.saving, read_only) {
             Some(state) => format!("{name}  \u{2022}  {state}"),
             None => name,
         }
@@ -1030,12 +1039,16 @@ mod tests {
 
     #[test]
     fn the_bar_says_how_the_file_stands() {
-        assert_eq!(saved_state(false, false, false), None);
-        assert_eq!(saved_state(false, true, false), Some("Edited"));
-        assert_eq!(saved_state(true, true, false), Some("Edited"));
-        assert_eq!(saved_state(true, true, true), Some("Saving\u{2026}"));
+        assert_eq!(saved_state(false, false, false, false), None);
+        assert_eq!(saved_state(false, true, false, false), Some("Edited"));
+        assert_eq!(saved_state(true, true, false, true), Some("Edited"));
+        assert_eq!(saved_state(true, true, true, false), Some("Saving\u{2026}"));
+        assert_eq!(saved_state(true, false, false, true), Some("Read-Only"));
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(saved_state(true, false, false), Some("Saved to this PC"));
+        assert_eq!(
+            saved_state(true, false, false, false),
+            Some("Saved to this PC")
+        );
     }
 
     #[test]

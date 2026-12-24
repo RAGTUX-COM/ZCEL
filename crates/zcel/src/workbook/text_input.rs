@@ -13,6 +13,7 @@ use gpui::{
 };
 use zcel_core::{CellStyle, Direction, TextBuffer, VertAlign};
 
+use super::task_pane::PaneId;
 use super::{
     Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
     JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, Redo, SelectAll,
@@ -88,6 +89,8 @@ pub(super) enum TextTarget {
     ThemeSet,
     /// The reply box of a card of the Comments pane.
     CommentReply,
+    /// The text of a drawing for those who cannot see it.
+    AltText,
     /// The search box of the PivotTable Fields pane.
     PivotSearch,
     /// The search box of the Navigation pane.
@@ -220,8 +223,12 @@ impl Workbook {
             TextTarget::MoreColors,
             TextTarget::CellStyle,
             TextTarget::TableStyle,
+            // The panes that share a focus: the one shown has the text.
+            match self.task_panes.dock.shown() {
+                Some(PaneId::AltText | PaneId::Accessibility) => TextTarget::AltText,
+                _ => TextTarget::CommentReply,
+            },
             TextTarget::ThemeSet,
-            TextTarget::CommentReply,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
         ]
@@ -263,8 +270,8 @@ impl Workbook {
             TextTarget::MoreColors => &self.more_colors.focus,
             TextTarget::CellStyle => &self.cell_styles.focus,
             TextTarget::TableStyle => &self.table_styles.focus,
+            TextTarget::CommentReply | TextTarget::AltText => &self.task_panes.focus,
             TextTarget::ThemeSet => &self.themes.focus,
-            TextTarget::CommentReply => &self.task_panes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
         }
@@ -315,6 +322,7 @@ impl Workbook {
             TextTarget::ThemeSet => self.themes.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
+            TextTarget::AltText => self.alt_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
             TextTarget::Navigation => Some(&self.task_panes.nav.search),
         }
@@ -465,6 +473,11 @@ impl Workbook {
             }
             TextTarget::Options => {
                 if let Some(b) = self.options.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
+                }
+            }
+            TextTarget::AltText => {
+                if let Some(b) = self.alt_buffer() {
                     f(b);
                 }
             }

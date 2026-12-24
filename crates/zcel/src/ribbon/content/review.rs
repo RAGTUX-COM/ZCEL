@@ -1,5 +1,4 @@
-//! The Review tab. Left out: Spelling and Thesaurus, Performance and
-//! Accessibility (zcel has none of their commands), Language, Changes and Ink (online
+//! The Review tab. Left out: Spelling and Thesaurus, Language, Changes and Ink (online
 //! services, co-authoring, ink), Unshare Workbook.
 
 use super::*;
@@ -29,6 +28,40 @@ pub const REVIEW: Tab = Tab {
                 Template(&[Large("workbook_statistics")]),
                 Template(&[Stack(3, &[Lab("workbook_statistics")])]),
             ],
+        },
+        Group {
+            id: "review.performance",
+            label: "Performance",
+            keytip: "ZE",
+            icon: zcel("check_performance"),
+            controls: &[toggle(
+                "review.performance.check_performance",
+                "Check Performance",
+                "K",
+                zcel("check_performance"),
+                act!(ra::CheckPerformance),
+            )
+            .with(st::check_performance)
+            .says("Find empty cells with formatting nothing needs, and clear it.")],
+            launcher: None,
+            templates: &[Template(&[Large("check_performance")])],
+        },
+        Group {
+            id: "review.accessibility",
+            label: "Accessibility",
+            keytip: "ZA",
+            icon: fluent("accessibility_checkmark"),
+            controls: &[toggle(
+                "review.accessibility.check_accessibility",
+                "Check Accessibility",
+                "A",
+                fluent("accessibility_checkmark"),
+                act!(ra::CheckAccessibility),
+            )
+            .with(st::check_accessibility)
+            .says("Find what makes the workbook hard to read for some people, and put it right.")],
+            launcher: None,
+            templates: &[Template(&[Large("check_accessibility")])],
         },
         Group {
             id: "review.comments",

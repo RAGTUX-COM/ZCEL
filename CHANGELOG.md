@@ -427,8 +427,28 @@ ordinary code changes meet the optimised build before a tag.
 - Show Formulas draws every column twice as wide, as Excel does, and
   gives the widths back when it is switched off.
 
+- Review > Check Accessibility: a pane of what makes the workbook hard
+  to read for some people, by Excel's rules: text that is hard to tell
+  from its background, negative numbers told by red alone, pictures and
+  charts without alternative text, tables without a header, merged cells
+  and default sheet names. Each is shown on its sheet with what puts it
+  right.
+- Alternative text can be read and changed for every picture, chart and
+  shape, or the object marked as decorative: in a pane, from the object's
+  menu and the Alt Text button of its Format tab.
+- Review > Check Performance finds formatting on empty cells away from
+  the data, sheet by sheet, and clears it from a sheet or from all. One
+  undo brings it back.
+- The Office Clipboard, from the corner button of Home > Clipboard: a
+  pane of the last 24 things copied in zcel, to paste any of them again,
+  or all, one under the other. They are kept in memory only.
+
 ### Changed
 
+- A number typed into a cell formatted as a percentage gets its `%` as
+  it is typed, as in Excel: `9` is 9%. It used to be 900%.
+- In a workbook marked as final, Calculate Now, Calculate Sheet and Save
+  are disabled, and the title bar says Read-Only.
 - Rows nobody sized are as tall as Excel makes them in the workbook's
   font, for every font whose file is installed: Arial, Trebuchet MS,
   Verdana, Gill Sans MT, Franklin Gothic Book, Century Gothic, Segoe UI
@@ -486,6 +506,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Circular references are those Excel reports. A formula is circular when
+  working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
+  `=SUMIFS(...)` down a column it also adds from, and the like now give
+  their values.
 - TEXT shows text inside the format's text section, as Excel does:
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
   text is none. A number under a format that is a text section alone

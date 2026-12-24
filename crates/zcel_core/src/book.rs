@@ -35,6 +35,7 @@ mod trace;
 pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
 
+mod accessibility;
 mod advanced_filter;
 mod arguments;
 mod auto_outline;
@@ -63,6 +64,7 @@ use rich::rich_content;
 mod derived;
 mod drawings;
 mod duplicates;
+mod excess;
 mod extend;
 mod filter;
 mod forecast_sheet;
@@ -106,6 +108,7 @@ mod value_reads;
 mod views;
 mod watches;
 
+pub use accessibility::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
 pub use advanced_filter::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
     AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
@@ -127,6 +130,7 @@ pub use create_names::{LabelSides, name_from_label};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
+pub use drawings::marked_decorative;
 pub use drawings::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
@@ -134,6 +138,7 @@ pub use drawings::{
 pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
 pub use evaluate::{FormulaSteps, StepPlace};
+pub use excess::{Excess, ExcessCells, SheetLooks};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
