@@ -73,6 +73,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- EMF and WMF pictures are drawn, on the sheet, in Print Preview and in
+  print, sharp at every zoom, where a dashed outline stood for them; so
+  are such pictures inside groups and as fills of shapes. An embedded
+  object (a Word document, a file shown as an icon) and an ActiveX
+  control show the picture their program left in the file. The files
+  keep all of them as they were.
 - Right-to-left sheets. A sheet saved from right to left opens that
   way, and Page Layout > Sheet Right-to-Left turns the current sheet
   (zcel shows the command always; Excel only when a right-to-left

@@ -131,7 +131,7 @@ pub enum PictureFormat {
     Tiff,
     Webp,
     Svg,
-    /// Windows metafiles, which zcel keeps but cannot draw.
+    /// Windows metafiles: drawings, which are drawn again at each size.
     Emf,
     Wmf,
 }
@@ -168,9 +168,18 @@ impl PictureFormat {
             Some(Self::Tiff)
         } else if starts(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
             Some(Self::Webp)
+        } else if starts(b"\x01\0\0\0") && bytes.get(40..44) == Some(b" EMF") {
+            Some(Self::Emf)
+        } else if starts(b"\xd7\xcd\xc6\x9a") {
+            Some(Self::Wmf)
         } else {
             None
         }
+    }
+
+    /// Whether it is a list of things to draw, for GDI, and no image.
+    pub const fn is_metafile(self) -> bool {
+        matches!(self, Self::Emf | Self::Wmf)
     }
 
     pub const fn extension(self) -> &'static str {
@@ -222,7 +231,8 @@ impl Picture {
     }
 
     /// Width and height in pixels, read from the image's header (PNG, GIF,
-    /// BMP and JPEG).
+    /// BMP and JPEG), or for a metafile, at 96 to the inch, from the size
+    /// it says it has.
     pub fn pixel_size(&self) -> Option<(u32, u32)> {
         let b = &self.bytes[..];
         let be16 = |at: usize| {
@@ -257,6 +267,23 @@ impl Picture {
                     at += 2 + be16(at + 2)? as usize;
                 }
             }
+            PictureFormat::Emf => {
+                // Its frame, in hundredths of a millimetre.
+                let side = |from: usize, to: usize| {
+                    let long = |at: usize| Some(f64::from(le32(at)?.cast_signed()));
+                    Some(((long(to)? - long(from)?) / 2540. * 96.).round() as u32)
+                };
+                (side(24, 32)?, side(28, 36)?)
+            }
+            PictureFormat::Wmf if b.starts_with(b"\xd7\xcd\xc6\x9a") => {
+                // Its box, in units it says how many make an inch.
+                let inch = f64::from(le16(14)?.max(1));
+                let side = |from: usize, to: usize| {
+                    let short = |at: usize| Some(f64::from(le16(at)? as u16 as i16));
+                    Some(((short(to)? - short(from)?).abs() / inch * 96.).round() as u32)
+                };
+                (side(6, 10)?, side(8, 12)?)
+            }
             _ => return None,
         };
         (size.0 > 0 && size.1 > 0).then_some(size)
@@ -274,12 +301,25 @@ pub enum DrawingKind {
     Shape(Arc<Object>),
     /// A form control.
     Control(Arc<Control>),
+    /// Another program's document or control in the sheet, with the
+    /// picture it left of itself, which is all that zcel shows of it.
+    Embedded(Arc<Picture>),
     /// Something zcel does not draw: the element's name in the file
     /// (`graphicFrame`, a `pic` without its image, `contentPart`...).
     Other(Box<str>),
 }
 
 impl DrawingKind {
+    /// The picture of one that is drawn as a shape is, from its marks: a
+    /// metafile, and what another program left of an object.
+    pub fn drawn_picture(&self) -> Option<&Arc<Picture>> {
+        match self {
+            Self::Picture(picture) if picture.format.is_metafile() => Some(picture),
+            Self::Embedded(picture) => Some(picture),
+            _ => None,
+        }
+    }
+
     /// The same drawing with its formulas put through `rewrite`, or `None`
     /// when none of them changes.
     fn with_formulas(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
@@ -287,14 +327,16 @@ impl DrawingKind {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
             Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
-            Self::Picture(_) | Self::Slicer(_) | Self::Other(_) => None,
+            Self::Picture(_) | Self::Slicer(_) | Self::Embedded(_) | Self::Other(_) => None,
         }
     }
 
     /// Whether the two are one and the same object.
     fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
+            (Self::Picture(a), Self::Picture(b)) | (Self::Embedded(a), Self::Embedded(b)) => {
+                Arc::ptr_eq(a, b)
+            }
             (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
             (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
             (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
@@ -514,6 +556,7 @@ impl Book {
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Slicer(_) => "Slicer",
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
+            DrawingKind::Embedded(_) => "Object",
             DrawingKind::Control(control) => control.kind.name(),
         };
         self.paste_drawing(

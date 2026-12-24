@@ -1,0 +1,106 @@
+1260 945 9
+fff*140
+fff*140
+fff*3 fee*41 fff*24 efe eee*2 fff*69
+fff*2 fee b32*40 d76 fff*18 ded adb 8c8 5b6 4a5 394*5 4a4 4a5 6b7 9c9 bdc efe fff*62
+fff*2 fee b32*40 d76 fff*15 eee 9ca 5a6 394*15 3a4 6b7 bdb fff*60
+fff*2 fee b32*40 d76 fff*13 ded 7b7 394*21 4a5 9ca fff*58
+fff*2 fee b32*40 d76 fff*12 9c9 3a4 394*24 5a5 cec fff*56
+fff*2 fee b32*40 d76 fff*10 ded 5a6 394*28 8c8 fff*55
+fff*2 fee b32*40 d76 fff*9 ded 4a5 394*30 6b7 fff*54
+fff*2 fee b32*40 d76 fff*8 ded 4a5 394*32 6b7 fff*53
+fff*2 fee b32*40 d76 fff*7 efe 4a5 394*34 9c9 fff*52
+fff*2 fee b32*11 c54 d76*17 b32*11 d76 fff*7 6b6 394*36 cdc fff*51
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*6 bdc 394*37 6b7 fff*51
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*6 6b7 394*38 ded fff*50
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*5 efe 3a4 394*38 9ca fff*20 eef 9bd*13 ace fff*15
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*5 cec 394*39 5b6 fff*20 cde 26b*13 69d fff*15
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*5 adb 394*39 5b6 fff*20 cde 26b*13 8ad fff*15
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*5 adb 394*39 4a5 fff*20 cde 26b*13 cde fff*15
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*5 ced 394*39 7b7 fff*20 cde 26b*12 47c fff*16
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*5 ded 3a4 394*38 9c9 fff*20 cde 26b*12 bce fff*16
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*6 6b6 394*38 cec fff*20 cde 26b*11 8ad fff*17
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*6 9ca 394*37 4a5 fff*21 cde 26b*10 8ad fff*18
+fff*2 fee b32*11 d88 fff*17 b32*11 d76 fff*7 4a5 394*36 ada fff*21 cde 26b*9 9ad fff*19
+fff*2 fee b32*11 c54 d76*17 b32*11 d76 fff*7 bdc 3a4 394*34 6b7 fff*22 cde 26b*7 47c dde fff*20
+fff*2 fee b32*40 d76 fff*8 8c8 394*33 4a5 ded fff*22 cde 26b*4 36b 79d cde fff*22
+fff*2 fee b32*40 d76 fff*9 8c9 394*31 4a5 ded fff*23 dde 47c 8ad abd cde fff*25
+fff*2 fee b32*40 d76 fff*10 9c9 394*29 4a5 ded fff*54
+fff*2 fee b32*40 d76 fff*11 cec 5a6 394*26 7b8 efe fff*55
+fff*2 fee b32*40 d76 fff*12 efe 9ca 3a4 394*22 4a5 cec fff*57
+fff*2 fee b32*40 d76 fff*14 eee 9ca 4a5 394*18 6b7 bdc fff*59
+fff*2 fee b32*40 d76 fff*17 ced 8c9 6b7 3a4 394*10 4a5 7b8 ada efe fff*61
+fff*2 fee b32*40 d76 fff*21 ded cdc bdb ada 8c8 7b8 ada bdb cec dee fff*65
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*15 eef cde*2 dde eef fff*40 eef cde*3 eef fff*42 dee cde*2 dde fff*29
+fff*11 cde 8ad 58c 26b*6 36c 68c 9bd eef fff*32 dde 8ad 58c 26b*7 58c 8ad dde fff*34 bce 79d 47c 26b*6 37c 69d abe eff fff*24
+fff*9 9bd 47c 26b*13 58c cde fff*28 bce 58c 26b*13 58c bce fff*29 eef 8ad 36c 26b*13 79d dee fff*22
+fff*7 dee 58c 26b*17 8ad eff fff*24 eef 69d 26b*17 69d eef fff*26 cde 47c 26b*16 36b 9bd fff*21
+fff*6 cde 26b*20 47c eef fff*22 def 47c 26b*19 36c dde fff*24 9bd 26b*20 69d fff*20
+fff*5 cde 26b*22 47c eef fff*20 def 47c 26b*21 36c dde fff*22 9bd 26b*22 69d fff*19
+fff*4 dee 26b*24 58c fff*19 eff 47c 26b*23 47c fff*21 bce 26b*24 8ad fff*18
+fff*4 58c 26b*25 ace fff*18 7ad 26b*25 8ad fff*19 eff 36c 26b*25 dde fff*17
+fff*3 cde 26b*26 58c fff*17 eef 26b*26 36c eef fff*18 9bd 26b*26 79d fff*17
+fff*3 69d 26b*27 bce fff*16 8ad 26b*27 abd fff*18 37c 26b*27 eef fff*16
+fff*3 37c 26b*27 9bd fff*16 68c 26b*27 69d fff*17 eef 26b*28 cde fff*16
+fff*3 26b*28 9ad fff*16 47c 26b*27 69c fff*17 cde 26b*28 cde fff*16
+fff*2 eef 36b 26b*27 47c 8ad*8 9bd fff*7 47c 26b*13 47c 9bd*13 8ad*10 fff*8 cde 26b*14 79d 9bd*13 cde fff*16
+fff*3 58c 26b*36 58c fff*7 69d 26b*13 69d fff*13 9bd 26b*9 fff*9 26b*14 bce fff*30
+fff*3 58c 26b*36 58c fff*7 79d 26b*13 69d fff*13 79d 26b*9 fff*9 36c 26b*13 bce fff*30
+fff*3 9bd 26b*36 58c fff*7 cde 26b*13 69d fff*13 37c 26b*9 fff*9 79d 26b*13 bce fff*30
+fff*3 eff 47c 26b*35 58c fff*8 58c 26b*12 69d fff*12 ace 26b*10 fff*9 dee 36b 26b*12 bce fff*30
+fff*4 bce 26b*35 58c fff*8 cde 26b*12 69d fff*11 eef 47c 26b*10 fff*10 8ad 26b*12 bce fff*30
+fff*5 8ad 26b*34 58c fff*9 abe 26b*11 69d fff*11 69d 26b*11 fff*10 eff 58c 26b*11 bce fff*30
+fff*6 8ad 26b*33 58c fff*10 ace 26b*10 69d fff*10 69d 26b*12 fff*12 58c 26b*10 bce fff*30
+fff*7 abd 26b*32 58c fff*11 bce 36c 26b*8 69d fff*8 eef 68c 26b*13 fff*13 8ad 26b*9 bce fff*30
+fff*8 dee 69c 26b*30 58c fff*12 eff 79d 26b*7 69d fff*7 ace 36b 26b*14 fff*14 cde 48c 26b*7 bce fff*30
+fff*10 dee 8ad 47c 26b*27 58c fff*14 eef 9bd 47c 26b*4 69d fff*4 dde 8ad 37c 26b*16 fff*16 cde 79d 37c 26b*4 bce fff*30
+fff*13 eef bce abd 8ad 47c 26b*22 58c fff*17 eef bce abe 8ad*2 ace 79d 58c 36c 26b*19 fff*19 dee bce 9bd 7ad cde fff*30
+fff*17 8ad 26b*22 58c fff*21 bce 26b*23 fff*54
+fff*17 8ad 26b*22 58c fff*21 bce 26b*23 fff*54
+fff*17 8ad 26b*22 58c fff*21 bce 26b*23 fff*54
+fff*17 8ad 26b*22 58c fff*21 bce 26b*23 fff*54
+fff*17 8ad 26b*22 58c fff*21 bce 26b*23 fff*54
+fff*17 9ad 37c*22 69c fff*21 bce 37c*23 fff*54
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*117 ddd ccc*3 eee fff*18
+fff*113 ccc 777 232 000*6 010 444 888 ddd fff*14
+fff*17 ccc aaa*28 ccc fff*64 bbb 333 000*2 131 152 262 273*3 262 152 121 000*2 555 cdc fff*12
+fff*17 bbb 888*28 bbb fff*37 dcc caa*13 cba fff*10 eee 565 000 010 262 394*10 393 252 010 000 777 fff*11
+fff*17 bbb 888*28 bbb fff*37 c88 b32*13 b43 fff*9 ddd 222 000 142 394*15 142 000 555 fff*10
+fff*17 bbb 888*28 bbb fff*37 c88 b32*13 b43 fff*8 ddd 222 000 273 394*17 262 000 555 fff*9
+fff*17 bbb 888*28 bbb fff*17 fea*11 feb fff*8 c88 b32*13 b43 fff*7 eee 222 000 273 394*19 262 000 555 fff*8
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*7 777 000 273 394*21 131 000 ddd fff*7
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 ddd 000 131 394*22 141 000 444 fff*7
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 787 000 393 394*22 383 010 000 ddd fff*6
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 333 121 394*24 142 000 999 fff*6
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 111 142 394*24 283 000 777 fff*6
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*5 eee 000 131 394*25 000 666 fff*6
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*5 eee 121 131 394*25 000 777 fff*6
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 444 000 394*24 383 000 999 fff*6
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 555 000 273 394*23 273 000 ccc fff*6
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 9a9 000 141 394*23 142 111 fff*7
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*6 eee 121 010 263 394*21 283 000 777 fff*7
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*7 abb 000 141 394*21 131 222 eee fff*7
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*8 555 000 152 394*19 142 000 aaa fff*8
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*9 565 000 142 394*17 142 000 999 fff*9
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*10 666 000 131 283 394*13 273 021 000 999 fff*10
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c88 b32*13 b43 fff*11 aaa 111 000 131 273 394*9 262 121 000 222 bbb fff*11
+fff*17 bbb 888*28 bbb fff*17 ed4 ec3*10 ed6 fff*8 c99 b54*13 a65 fff*12 eee 888 111 000*2 121 131 142 252 142 131 121 000*2 333 aaa fff*13
+fff*17 bbb 888*28 bbb fff*17 ffe*12 fff*38 bbb 777 444 333 111 000 111 333 555 888 ccc fff*15
+fff*17 ddd bbb*28 ddd fff*72 ddd eee fff*19
+fff*140
+fff*140
+fff*140
+fff*140

@@ -323,7 +323,7 @@ impl Workbook {
             let drawn = match &drawing.kind {
                 DrawingKind::Shape(object) => object.is_drawn(),
                 DrawingKind::Control(_) => true,
-                _ => false,
+                kind => kind.drawn_picture().is_some(),
             };
             if drawing.hidden {
                 continue;
@@ -366,7 +366,10 @@ impl Workbook {
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
                 DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
-                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
+                DrawingKind::Shape(_)
+                | DrawingKind::Control(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
             let is_selected = selected.contains(&id);
@@ -818,7 +821,7 @@ impl Workbook {
 /// text, and that the keyboard is on it while it is selected.
 fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
     let role = match &drawing.kind {
-        DrawingKind::Picture(_) => Role::Image,
+        DrawingKind::Picture(_) | DrawingKind::Embedded(_) => Role::Image,
         _ => Role::Group,
     };
     // Its alternative text, or what it is.
@@ -829,6 +832,7 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
             title => format!("Chart: {title}"),
         },
         (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
+        (_, DrawingKind::Embedded(_)) => "Embedded object".to_owned(),
         (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
         _ => "Shape".to_owned(),
     };
@@ -1140,6 +1144,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
         DrawingKind::Slicer(_) => "Slicer",
+        DrawingKind::Embedded(_) => "Embedded object",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",

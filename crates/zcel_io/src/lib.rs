@@ -25,6 +25,7 @@ mod ignored_errors;
 mod layout;
 mod merges;
 mod metadata;
+mod metafile;
 mod names;
 mod outline;
 mod package;

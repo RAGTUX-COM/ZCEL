@@ -77,6 +77,45 @@ fn dir_of(part: &str) -> &str {
     part.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
+/// The pictures other programs left of their objects in a sheet, documents
+/// (`oleObject`) and controls (ActiveX), by the number of the shape that
+/// stands for each: the part each is in. `sheet` is the sheet's part.
+pub(super) fn previews(archive: &Archive, sheet: &str, rels: &Rels) -> HashMap<u32, String> {
+    // Only a sheet with an image has any, and most have none.
+    if !rels.all().iter().any(|r| r.kind.ends_with("/image")) {
+        return HashMap::new();
+    }
+    let Some(xml) = archive.read_entry(sheet) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for (list, item, look) in [
+        ("oleObjects", "<oleObject ", "<objectPr "),
+        ("controls", "<control ", "<controlPr "),
+    ] {
+        let Some(from) = xml.rfind(&format!("<{list}")) else {
+            continue;
+        };
+        let to = xml[from..]
+            .find(&format!("</{list}>"))
+            .map_or(xml.len(), |end| from + end);
+        for item in xml[from..to].split(item).skip(1) {
+            // Its own picture, and not the next one's: each begins anew.
+            let found = Tag::parse(&format!("<o {item}")).and_then(|tag| {
+                let shape = tag.get("shapeId")?.parse().ok()?;
+                let look = Tag::parse(&item[item.find(look)?..])?;
+                let rel = rels.by_id(&look.get("r:id")?)?;
+                let is_image = !rel.external && rel.kind.ends_with("/image");
+                is_image.then(|| (shape, rel.part(dir_of(sheet))))
+            });
+            if let Some((shape, part)) = found {
+                out.entry(shape).or_insert(part);
+            }
+        }
+    }
+    out
+}
+
 /// The elements of a `controls` element: each a control, or one wrapped
 /// with a fallback.
 fn items(controls: &str) -> Vec<String> {

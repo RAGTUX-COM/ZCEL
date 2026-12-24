@@ -355,7 +355,11 @@ pub(super) fn objects(
             };
             // A line across or down has a box with no height or width, and
             // a turned shape reaches out of its box.
-            if let DrawingKind::Shape(_) | DrawingKind::Control(_) = &drawing.kind {
+            if matches!(
+                drawing.kind,
+                DrawingKind::Shape(_) | DrawingKind::Control(_)
+            ) || drawing.kind.drawn_picture().is_some()
+            {
                 let clip = Rect {
                     w: (room.0 - region.clip.x).max(region.clip.w),
                     h: (room.1 - region.clip.y).max(region.clip.h),
@@ -416,7 +420,10 @@ pub(super) fn objects(
                     let marks = crate::slicer_marks(slicer, &shown, &look, size, &text);
                     marks_to_items(&marks, (rect.x, rect.y), k, region.clip, measure, items);
                 }
-                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Shape(_)
+                | DrawingKind::Control(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Other(_) => {}
             }
         }
     }
