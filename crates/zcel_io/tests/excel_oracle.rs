@@ -2352,6 +2352,70 @@ fn a_new_chart_is_in_its_kinds_first_style_as_excels() {
     assert!(differ.is_empty(), "{}", differ.join("\n\n"));
 }
 
+/// `chart-3d.xlsx`, a chart of each kind in three dimensions but bubbles
+/// as Excel makes it, a sheet for each (`make-chart-3d.ps1`).
+fn charts_with_depth() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/package/chart_parts/chart-3d.xlsx")
+}
+
+/// Each kind of chart in three dimensions made in zcel is written as Excel
+/// writes one of the same data, but the automatic title: how it is
+/// turned, its walls, its plot's elements and the axis of its series.
+#[test]
+fn a_new_chart_in_three_dimensions_is_written_as_excels() {
+    let source = charts_with_depth();
+    let excels = zcel_io::load(&source).unwrap().book;
+    let dir = tempfile::tempdir().unwrap();
+    let mut differ = Vec::new();
+    let forms = ChartForm::ALL.into_iter().filter(|f| f.is_solid());
+    let mut seen = 0;
+    for form in forms {
+        let (n, sheet) = excels
+            .sheet_ids()
+            .into_iter()
+            .enumerate()
+            .find(|(_, s)| {
+                excels
+                    .drawings(*s)
+                    .any(|d| matches!(&d.kind, DrawingKind::Chart(c) if c.form() == Some(form)))
+            })
+            .unwrap_or_else(|| panic!("no {}", form.name()));
+        seen += 1;
+        let name = excels.sheet_name(sheet);
+        let mut book = styled_data(name);
+        let s = book.first_sheet();
+        let range = CellRange::new(at("A1"), at("D5"));
+        let chart = book.chart_from_range(s, range, form).unwrap();
+        let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+        book.add_drawing(s, anchor(6), DrawingKind::Chart(Arc::new(chart)), None)
+            .unwrap();
+        let path = dir.path().join(format!("{name}.xlsx"));
+        zcel_io::save(&book, s, &path).unwrap();
+        let mine = look_without_title(&part_text(&path, "xl/charts/chart1.xml"));
+        let part = format!("xl/charts/chart{}.xml", n + 1);
+        let theirs = look_without_title(&part_text(&source, &part));
+        if mine != theirs {
+            let at = (mine.bytes().zip(theirs.bytes()))
+                .position(|(a, b)| a != b)
+                .unwrap_or(mine.len().min(theirs.len()));
+            let from = at.saturating_sub(200);
+            differ.push(format!(
+                "{name} differs at {at}:\nzcel:  {}\nExcel: {}",
+                &mine[from..(at + 200).min(mine.len())],
+                &theirs[from..(at + 200).min(theirs.len())]
+            ));
+        }
+        let again = zcel_io::load(&path).unwrap().book;
+        let DrawingKind::Chart(read) = &again.drawings(s).next().unwrap().kind else {
+            panic!("a chart")
+        };
+        assert_eq!(read.form(), Some(form));
+        assert_eq!(read.view, form.view(), "{name}");
+    }
+    assert_eq!(seen, 14);
+    assert!(differ.is_empty(), "{}", differ.join("\n\n"));
+}
+
 /// Excel's column chart in `chart-styles-gallery-src.xlsx` (Colorful
 /// Palette 3, a series and a column coloured by hand) given Style 5 of
 /// the gallery in zcel is Excel's in `chart-styles-gallery.xlsx`, given

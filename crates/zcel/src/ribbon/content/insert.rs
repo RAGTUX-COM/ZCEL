@@ -251,8 +251,6 @@ pub const INSERT: Tab = Tab {
                         items.push(MenuItem::separator());
                         items.extend(ra::form_items(ChartForm::of_type(ChartType::Stock)));
                         items.push(MenuItem::separator());
-                        items.push(ra::missing_item("3-D Surface"));
-                        items.push(ra::missing_item("Wireframe 3-D Surface"));
                         items.extend(ra::form_items(ChartForm::of_type(ChartType::Surface)));
                         items.push(MenuItem::separator());
                         items.extend(ra::form_items(ChartForm::of_type(ChartType::Radar)));
